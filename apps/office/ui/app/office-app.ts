@@ -13,7 +13,7 @@
  *   /documents/embed/edit/:fileId                → document_editor_embed
  */
 
-import { html, css, nothing } from 'lit';
+import { html } from 'lit';
 import { PlatformApp } from '@platform/lib/base/PlatformApp.js';
 import { createRouterEffect } from '@platform/lib/events/effects/router.effect.js';
 
@@ -74,7 +74,6 @@ import { COMPANIES_EVENTS } from '@platform/lib/events/reducers/companies.js';
 import { buildOfficeAssistantContext } from '../_helpers/platform-assistant-context.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
-import '@platform/lib/components/layout/platform-island.js';
 import '../components/office-sidebar.js';
 import '../components/sheets/office-workspace-picker-sheet.js';
 import '@platform/lib/components/platform-onlyoffice-host.js';
@@ -95,7 +94,7 @@ import '../modals/document-create-empty-modal.js';
 import '../modals/document-upload-modal.js';
 import '../modals/office-access-modal.js';
 import '../pages/office-public-preview-page.js';
-import type {CSSResultGroup, PropertyValues} from 'lit';
+import type { PropertyValues } from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { EventEffect } from '@platform/lib/events/bus.js';
 import type { RouterRoute } from '@platform/lib/events/reducers/router.js';
@@ -183,34 +182,6 @@ export class OfficeApp extends PlatformApp {
     publicCatalogBindingOpenOp,
 ];
 
-    static override styles: CSSResultGroup = [
-        PlatformApp.styles,
-        css`
-            .main {
-                flex: 1;
-                min-width: 0;
-                height: var(--app-vh, 100vh);
-                display: flex;
-                flex-direction: column;
-                padding: var(--space-4);
-                overflow: hidden;
-            }
-            .main--bleed {
-                padding: 0;
-                overflow: hidden;
-            }
-            platform-island {
-                flex: 1;
-                min-height: 0;
-                min-width: 0;
-            }
-            @media (max-width: 767px) {
-                .main { padding: 0; }
-                .sidebar { position: absolute; width: 0; height: 0; overflow: visible; }
-            }
-        `,
-    ];
-
     override getBaseUrl() { return '/documents'; }
 
     override getRoutes(): RouterRoute[] { return []; }
@@ -259,65 +230,37 @@ export class OfficeApp extends PlatformApp {
 
     override renderRoute(routeKey: string | null, params: Record<string, string>) {
         let content;
-        let editorMode = false;
-        let explorerFullBleed = false;
         switch (routeKey) {
             case 'platform_services':
                 content = html`<platform-services-page></platform-services-page>`;
                 break;
             case 'documents_list':
             case 'documents_recent':
-                explorerFullBleed = true;
                 content = html`<office-documents-explorer-page
                     .initialExplorerView=${routeKey === 'documents_recent' ? 'recent' : 'catalog'}
                 ></office-documents-explorer-page>`;
                 break;
             case 'document_editor':
-                editorMode = true;
-                content = html`<office-document-editor-page
-                    .fileId=${params.fileId}
-                ></office-document-editor-page>`;
-                break;
             case 'document_editor_embed':
-                editorMode = true;
-                content = html`<office-document-editor-page
-                    .fileId=${params.fileId}
-                    ?embedded=${true}
-                ></office-document-editor-page>`;
-                return html`
-                    <div class="main main--bleed">
-                        <platform-island
-                            padding="none"
-                            ?content-no-scroll=${true}
-                        >${content}</platform-island>
-                    </div>
-                `;
+                return this.renderIsland(html`
+                    <office-document-editor-page
+                        .fileId=${params.fileId}
+                        ?embedded=${routeKey === 'document_editor_embed'}
+                    ></office-document-editor-page>
+                `, { padding: 'none', contentNoScroll: true });
             case 'documents_public_preview':
-                editorMode = true;
-                return html`
-                    <div class="main main--bleed">
-                        <platform-island padding="none" ?content-no-scroll=${true}>
-                            <office-public-preview-page .token=${params.token}></office-public-preview-page>
-                        </platform-island>
-                    </div>
-                `;
+                return this.renderIsland(html`
+                    <office-public-preview-page .token=${params.token}></office-public-preview-page>
+                `, { padding: 'none', contentNoScroll: true });
             default:
                 content = html`<office-documents-explorer-page></office-documents-explorer-page>`;
         }
-        /** Редактор и explorer: остров без inset + без скролла у `.island-content`. Остальные маршруты — `padding="md"`. */
-        const islandContentNoScroll = editorMode || explorerFullBleed;
-        const mainBleed = editorMode || explorerFullBleed;
-        return html`
-            ${editorMode
-                ? nothing
-                : html`<div class="sidebar"><office-sidebar></office-sidebar></div>`}
-            <div class="main ${mainBleed ? 'main--bleed' : ''}">
-                <platform-island
-                    padding=${islandContentNoScroll ? 'none' : 'md'}
-                    ?content-no-scroll=${islandContentNoScroll}
-                >${content}</platform-island>
-            </div>
-        `;
+        const explorer = routeKey !== 'platform_services';
+        return this.renderIsland(content, {
+            sidebar: html`<office-sidebar></office-sidebar>`,
+            padding: explorer ? 'none' : 'md',
+            contentNoScroll: explorer,
+        });
     }
 }
 

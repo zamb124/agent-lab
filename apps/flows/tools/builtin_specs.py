@@ -134,6 +134,8 @@ BUILTIN_TOOL_SPECS: tuple[tuple[str, str], ...] = (
     ("apps.flows.tools.flows.editor_client_tools", "flows_editor_get_selection"),
     ("apps.flows.tools.flows.editor_client_tools", "flows_editor_focus_node"),
     ("apps.flows.tools.flows.editor_client_tools", "flows_editor_highlight_dataflow"),
+    ("apps.flows.tools.flows.editor_client_tools", "flows_editor_read_interface"),
+    ("apps.flows.tools.flows.editor_client_tools", "flows_editor_propose_interface"),
     ("apps.flows.tools.files.docx_template", "fill_docx_template"),
     ("apps.flows.tools.misc.agent_session_tools", "final_answer"),
     ("apps.flows.tools.misc.finish_tool", "finish"),

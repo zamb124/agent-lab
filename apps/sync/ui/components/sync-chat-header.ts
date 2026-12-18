@@ -1,10 +1,6 @@
 /**
- * sync-chat-header — шапка чата и единая шапка экранов Sync:
- *   - `header-mode="channel"` (по умолчанию): аватар, заголовок, подзаголовок, звонок/настройки/⋯
- *     На ширине ≤767px в строке действий только кнопка звонка; видео, участники,
- *     настройки и статус WebSocket — под меню ⋯.
- *   - `header-mode="list"`: тот же ряд (меню, иконка, title/subtitle), без действий канала — список каналов, встречи, настройки
- *   - баннер активного звонка (свёрнутого) — открывает overlay.
+ * sync-chat-header — панель активного диалога с аватаром, присутствием и звонками.
+ * На телефоне дополнительные действия доступны через меню.
  *
  * Источники: useResource('sync/channels'), useResource('sync/company_members'),
  *            select syncPresence (typing), syncCallUi.
@@ -45,22 +41,12 @@ function isSyncCallUiSlice(value: unknown): value is SyncCallUiSlice {
 
 export class SyncChatHeader extends PlatformElement {
     static override properties: PropertyDeclarations = {
-        /**
-         * `channel` — шапка диалога (телефон, настройки, …).
-         * `list` — те же отступы и меню, без действий канала: список каналов, встречи, настройки.
-         */
-        headerMode: { type: String, reflect: true, attribute: 'header-mode' },
-        listTitle: { type: String, attribute: 'list-title' },
-        listSubtitle: { type: String, attribute: 'list-subtitle' },
         channelId: { type: String },
         _menuOpen: { state: true },
         _headerAvatarFailed: { state: true },
         /** Узкий экран: в строке только звонок, остальные действия — под ⋯ */
         _headerMobile: { state: true },
     };
-    declare headerMode: string;
-    declare listTitle: string;
-    declare listSubtitle: string;
     declare channelId: string;
     declare _menuOpen: boolean;
     declare _headerAvatarFailed: boolean;
@@ -73,11 +59,8 @@ export class SyncChatHeader extends PlatformElement {
             display: flex;
             align-items: center;
             gap: var(--space-3);
-            padding: var(--space-3) var(--space-6);
+            padding: var(--space-3) var(--island-page-inset);
             border-bottom: 1px solid var(--glass-border-medium);
-            background: var(--glass-solid-subtle);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
             min-height: 72px;
             flex-shrink: 0;
             position: relative;
@@ -277,14 +260,14 @@ export class SyncChatHeader extends PlatformElement {
         }
         .ws-dot.connected { background: var(--success); }
         .ws-dot.connecting { background: var(--warning); }
-        .avatar.list-mark {
+        .avatar.loading-mark {
             display: inline-flex;
             align-items: center;
             justify-content: center;
             color: var(--accent);
             cursor: default;
         }
-        .avatar.list-mark platform-icon {
+        .avatar.loading-mark platform-icon {
             display: block;
         }
         .overflow-anchor {
@@ -310,9 +293,6 @@ export class SyncChatHeader extends PlatformElement {
 
     constructor() {
         super();
-        this.headerMode = 'channel';
-        this.listTitle = '';
-        this.listSubtitle = '';
         this.channelId = '';
         this._menuOpen = false;
         this._headerMobile =
@@ -405,23 +385,6 @@ export class SyncChatHeader extends PlatformElement {
             return;
         }
         this.navigate('shell', {});
-    }
-
-    _renderListChrome(title: string, subtitle: string) {
-        if (typeof title !== 'string' || title === '') {
-            throw new Error('sync-chat-header: list chrome title required');
-        }
-        const sub = typeof subtitle === 'string' && subtitle !== '' ? subtitle : '';
-        return html`
-            <span class="avatar list-mark" aria-hidden="true">
-                <platform-icon name="chat" size="22"></platform-icon>
-            </span>
-            <div class="text">
-                <div class="title">${title}</div>
-                ${sub !== '' ? html`<div class="subtitle">${sub}</div>` : ''}
-            </div>
-            <div class="actions"></div>
-        `;
     }
 
     async _onInviteCall() {
@@ -540,18 +503,10 @@ export class SyncChatHeader extends PlatformElement {
     }
 
     override render(): TemplateResult {
-        if (this.headerMode === 'list') {
-            if (typeof this.listTitle !== 'string' || this.listTitle === '') {
-                throw new Error('sync-chat-header: list mode requires listTitle');
-            }
-            const st =
-                typeof this.listSubtitle === 'string' && this.listSubtitle !== '' ? this.listSubtitle : '';
-            return this._renderListChrome(this.listTitle, st);
-        }
         const channel = this._channel();
         if (!channel) {
             return html`
-                <span class="avatar list-mark" aria-hidden="true">
+                <span class="avatar loading-mark" aria-hidden="true">
                     <platform-icon name="chat" size="22"></platform-icon>
                 </span>
                 <div class="text">

@@ -1,3 +1,4 @@
+import { mobileResumeHash } from '@platform/lib/utils/mobile-chat.js';
 import { mobileShell } from '@platform/lib/utils/mobile-shell.js';
 /**
  * Страница login — public-маршрут /login.
@@ -24,15 +25,20 @@ export class LoginPage extends PlatformPage {
         `,
     ];
 
+    private readonly authenticated = this.select(state => state.auth.status === 'authenticated');
+    private leaving = false;
+
+    override updated(): void {
+        // A restored session may already be loaded when the login page mounts.
+        if (!mobileShell || !this.authenticated.value || this.leaving) return;
+        this.leaving = true;
+        const target = this._loginReturnPathFromAddress();
+        const resume = location.hash === mobileResumeHash && (target === null || target === '/flows/');
+        window.location.replace((target ?? '/dashboard') + (resume ? mobileResumeHash : ''));
+    }
+
     constructor() {
         super();
-        const session = this.select(state => state.auth.status);
-        this.useEvent(CoreEvents.AUTH_USER_LOADED, () => {
-            if (mobileShell && session.value === 'authenticated') {
-                const target = this._loginReturnPathFromAddress();
-                window.location.replace(target === null ? '/dashboard' : target);
-            }
-        });
         const loginClosed = this.select((state) => state.router.routeKey === 'login' && state.modals.stack.length === 0);
         this.useEvent(CoreEvents.UI_MODAL_CLOSED, () => {
             if (loginClosed.value) {
@@ -70,6 +76,7 @@ export class LoginPage extends PlatformPage {
 
     override connectedCallback(): void {
         super.connectedCallback();
+        if (mobileShell && this.authenticated.value) return;
         const returnPath = this._loginReturnPathFromAddress();
         if (returnPath !== null) {
             this.openModal('auth.login', { returnPath });

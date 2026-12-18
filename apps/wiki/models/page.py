@@ -9,6 +9,7 @@ from oxyde import F, Index, atomic, execute_raw
 from oxyde import Field as DbField
 
 from apps.wiki.content.prosemirror import ProseMirrorNode
+from apps.wiki.content.starter import starter_page_id
 from apps.wiki.models.comment import WikiComment
 from apps.wiki.models.domain import (
     WikiLinkPermission,
@@ -105,12 +106,17 @@ class WikiPage(PlatformModel):
         company_id: str,
         namespace: str,
         wiki_page_id: str,
+        *,
+        unchanged_since: datetime | None = None,
     ) -> int:
-        return await cls.objects.filter(
+        query = cls.objects.filter(
             company_id=company_id,
             namespace=namespace,
             wiki_page_id=wiki_page_id,
-        ).delete()
+        )
+        if unchanged_since is not None:
+            query = query.filter(updated_at=unchanged_since, deleted_at=None)
+        return await query.delete()
 
     @classmethod
     async def update_location(
@@ -320,8 +326,20 @@ class WikiPage(PlatformModel):
             deleted_at=None,
         )
 
+    @classmethod
+    async def exists_for_company_outside_ids(cls, company_id: str, page_ids: list[str]) -> bool:
+        """Учитываем даже закрытые страницы и страницы других пространств компании."""
+        return await cls.objects.filter(company_id=company_id, deleted_at=None).exclude(
+            wiki_page_id__in=page_ids
+        ).exists()
+
+    @classmethod
+    async def list_unordered_by_ids_including_deleted(cls, company_id: str, page_ids: list[str]) -> list[Self]:
+        """Перенос в другое пространство и корзина не освобождают идентификатор страницы."""
+        return await cls.objects.filter(company_id=company_id, wiki_page_id__in=page_ids).all()
+
     @staticmethod
-    def _summary(page: WikiPage, has_children: bool) -> WikiPageSummary:
+    def summary(page: WikiPage, has_children: bool) -> WikiPageSummary:
         return WikiPageSummary(
             wiki_page_id=page.wiki_page_id,
             namespace=page.namespace,
@@ -334,6 +352,7 @@ class WikiPage(PlatformModel):
             company_visible=page.company_visible,
             is_published=page.is_published,
             is_template=page.is_template,
+            is_start_page=page.parent_page_id is None and page.wiki_page_id == starter_page_id(page.company_id, "home"),
             has_children=has_children,
             updated_at=page.updated_at,
             last_edited_by_user_id=page.last_edited_by_user_id,
@@ -368,7 +387,7 @@ class WikiPage(PlatformModel):
         """Сводки живых страниц namespace, ORDER BY depth, position, title ASC. Предела нет. У страницы с детьми has_children. Пустые поля не проверяются."""
         pages = await cls._alive(company_id, namespace).order_by("depth", "position", "title").all()
         parents = {page.parent_page_id for page in pages if page.parent_page_id is not None}
-        return [cls._summary(page, page.wiki_page_id in parents) for page in pages]
+        return [cls.summary(page, page.wiki_page_id in parents) for page in pages]
 
     @classmethod
     async def list_unordered_subtree(
@@ -416,7 +435,7 @@ class WikiPage(PlatformModel):
             page.parent_page_id for page in collected if page.parent_page_id is not None
         }
         return [
-            cls._summary(page, page.wiki_page_id in parents_with_published_child)
+            cls.summary(page, page.wiki_page_id in parents_with_published_child)
             for page in collected
         ]
 

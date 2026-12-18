@@ -414,6 +414,22 @@ async def test_stream_context_layer_clamps_to_candidate_context_length_and_repor
 
 
 @pytest.mark.asyncio
+async def test_stream_disables_openrouter_reasoning_at_generation() -> None:
+    model = "optional-reasoning"
+    server = _OpenAICompatibleTestServer({model: lambda writer: _write_sse_text(writer, "ok")})
+    await server.start()
+    try:
+        client = _client_for(server, [_candidate(model, provider="openrouter", base_url=server.base_url)])
+        async for _ in client.stream([_message("hello")], reasoning_effort="none"):
+            pass
+        body = server.requests[0].body
+        assert body["reasoning"] == {"enabled": False}
+        assert "reasoning_effort" not in body
+    finally:
+        await server.close()
+
+
+@pytest.mark.asyncio
 async def test_stream_context_layer_adds_openrouter_anthropic_cache_control() -> None:
     server = _OpenAICompatibleTestServer(
         {

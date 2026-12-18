@@ -12,7 +12,7 @@ import { toolbarShellStyles } from '@platform/lib/styles/shared/toolbar-shell.st
 import { workspacePaletteStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import { clearGraphDraft, readGraphDraft, writeGraphDraft } from '../_helpers/flow-graph-draft.js';
 import { inlineAlert, inlineNotice } from '@platform/lib/styles/shared/records.styles.js';
-import type { OpController, SliceController, ControllerFor } from '@platform/lib/base/use-resource.js';
+import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { CoreEvents } from '@platform/lib/events/index.js';
@@ -53,7 +53,7 @@ import {
 import '../components/editor/flows-agent-focus-studio.js';
 import { FlowsInterfaceEditor } from '../components/interface-editor/flows-interface-editor.js';
 import '../components/interface-editor/flows-interface-toolbar.js';
-import { acknowledgeDraft, interfaceDocumentKey, stableStringify } from '../components/interface-editor/interface-editor-drafts.js';
+import { acknowledgeDraft, interfaceDocumentKey, interfaceDraftDirty, resolvedInterfaceConfig, stableStringify } from '../components/interface-editor/interface-editor-drafts.js';
 import { hasBlockingProblems } from '../_helpers/interface-editor-domain.js';
 import type { InterfaceEditorUiSlice } from '../events/editor.types.js';
 import '../modals/flows-interface-template-modal.js';
@@ -117,6 +117,7 @@ export class FlowEditorPage extends PlatformPage {
         _paletteOpen: { state: true, type: Boolean },
         _nodeAiHelperOpen: { state: true, type: Boolean },
         _publishFailure: { state: true },
+        _dataflowError: { state: true },
         _draftNotice: { state: true },
     }
     declare blank: boolean;
@@ -127,6 +128,7 @@ export class FlowEditorPage extends PlatformPage {
     declare _paletteOpen: boolean;
     declare _nodeAiHelperOpen: boolean;
     declare _publishFailure: string | null;
+    declare _dataflowError: string | null;
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
@@ -227,13 +229,11 @@ export class FlowEditorPage extends PlatformPage {
     private readonly _auth = this.select(state => state.auth);
     private _flowUpdate: ControllerFor<'flows/flow_update'>;
     private _flows: ControllerFor<'flows/flows'>;
-    private _editorStateOp: OpController;
-    private _dataflowInspectOp: OpController;
+    private _editorStateOp: ControllerFor<'flows/code_editor_state'>;
+    private _dataflowInspectOp: ControllerFor<'flows/dataflow_inspect'>;
     private _interfaceUi: ControllerFor<'flows/interface_editor'>;
-    private _assistOp: OpController;
     private _dataflowTimer: ReturnType<typeof setTimeout> | null;
     private _lastDataflowKey: string;
-    private _pendingDataflowKey: string;
     private _dataflowSeq: number;
     private _previewGeneration = 0;
     private _graphScope: string | null = null;
@@ -257,11 +257,13 @@ export class FlowEditorPage extends PlatformPage {
         this._editorStateOp = this.useOp('flows/code_editor_state');
         this._dataflowInspectOp = this.useOp('flows/dataflow_inspect');
         this._interfaceUi = this.useSlice('flows/interface_editor');
-        this._assistOp = this.useOp('flows/flow_ui_assist');
         this._dataflowTimer = null;
         this._lastDataflowKey = '';
-        this._pendingDataflowKey = '';
+        this._dataflowError = null;
         this._dataflowSeq = 0;
+        this.useEvent(CoreEvents.WS_CONNECTED, () => {
+            if (this._dataflowError) this._retryDataflow();
+        });
         this.useEvent(CoreEvents.ROUTER_ROUTE_CHANGED, () => this._loadFlowIfNeeded());
         this.useEvent('flows/flows/item_loaded', (e) => {
             const payload = isPlainObject(e.payload) ? e.payload : null;
@@ -281,10 +283,7 @@ export class FlowEditorPage extends PlatformPage {
 
     override disconnectedCallback(): void {
         this._cacheGraph();
-        if (this._dataflowTimer) {
-            clearTimeout(this._dataflowTimer);
-            this._dataflowTimer = null;
-        }
+        this._resetDataflow();
         super.disconnectedCallback();
     }
 
@@ -302,6 +301,7 @@ export class FlowEditorPage extends PlatformPage {
             this._publishFailure = null;
             this._loadFlowIfNeeded();
         }
+        this._scheduleDataflowRefresh(editorState(this._editor.state));
     }
 
     private _graphKey() {
@@ -406,14 +406,13 @@ export class FlowEditorPage extends PlatformPage {
         if (previewExecutionState !== null) {
             (this._editor.setPreviewExecutionState({ snapshot: previewExecutionState }));
         }
-        this._scheduleDataflowRefresh(editorState(this._editor.state));
     }
 
     _buildDataflowPayload(state: Record<string, unknown>) {
         const branchData = isPlainObject(state.branchData) ? state.branchData : null;
         if (!branchData || !isPlainObject(branchData.nodes)) return null;
         const apiBranch = executionBranchId(this.branchId);
-        const interfaceConfig = this._resolvedInterfaceConfig(state);
+        const interfaceConfig = resolvedInterfaceConfig(state.flowConfig, this.branchId);
         return {
             flow_id: this.flowId.length > 0
                 ? this.flowId
@@ -430,34 +429,43 @@ export class FlowEditorPage extends PlatformPage {
         };
     }
 
+    private _resetDataflow() {
+        if (this._dataflowTimer !== null) clearTimeout(this._dataflowTimer);
+        this._dataflowTimer = null;
+        this._dataflowSeq++;
+        this._lastDataflowKey = '';
+        this._dataflowError = null;
+    }
+
+    private _retryDataflow() {
+        this._lastDataflowKey = '';
+        this._scheduleDataflowRefresh(editorState(this._editor.state));
+    }
+
     _scheduleDataflowRefresh(state: Record<string, unknown>) {
-        if (this.blank) return;
-        const payload = this._buildDataflowPayload(state);
+        const payload = this.blank ? null : this._buildDataflowPayload(state);
         if (!payload) {
-            if (state.dataflow) (this._editor.setDataflow({ dataflow: null }));
+            if (this._lastDataflowKey) this._resetDataflow();
+            if (state.dataflow) this._editor.setDataflow({ dataflow: null });
             return;
         }
         const key = stableStringify(payload);
-        if (key === this._lastDataflowKey || key === this._pendingDataflowKey) return;
-        this._pendingDataflowKey = key;
-        if (this._dataflowTimer) clearTimeout(this._dataflowTimer);
+        // Keep a failed key until the draft changes, retry is requested or the socket reconnects.
+        if (key === this._lastDataflowKey) return;
+        this._resetDataflow();
+        this._lastDataflowKey = key;
+        const seq = this._dataflowSeq;
         this._dataflowTimer = setTimeout(() => {
             this._dataflowTimer = null;
-            void this._refreshDataflow(key, payload);
+            void this._refreshDataflow(seq, payload);
         }, 220);
     }
 
-    async _refreshDataflow(key: string, payload: Record<string, unknown>) {
-        const seq = ++this._dataflowSeq;
+    async _refreshDataflow(seq: number, payload: Record<string, unknown>) {
         const dataflow = await this._dataflowInspectOp.run(payload);
-        if (seq !== this._dataflowSeq || key !== this._pendingDataflowKey) return;
-        if (this._dataflowInspectOp.error !== null) {
-            this._pendingDataflowKey = '';
-            throw new Error(`flow editor: dataflow inspect failed: ${this._dataflowInspectOp.error}`);
-        }
-        this._lastDataflowKey = key;
-        this._pendingDataflowKey = '';
-        (this._editor.setDataflow({ dataflow }));
+        if (seq !== this._dataflowSeq || !this.isConnected) return;
+        this._dataflowError = this._dataflowInspectOp.error;
+        this._editor.setDataflow({ dataflow });
     }
 
     _panelHeaderForNode(nodeId: string, state: Record<string, unknown>) {
@@ -694,16 +702,6 @@ export class FlowEditorPage extends PlatformPage {
         `;
     }
 
-    _resolvedInterfaceConfig(state: Record<string, unknown>) {
-        const flow = isPlainObject(state.flowConfig) ? state.flowConfig : null;
-        if (!flow || !isPlainObject(flow.interface)) return null;
-        if (!this.branchId || this.branchId === 'base') return flow.interface;
-        const branches = isPlainObject(flow.branches) ? flow.branches : null;
-        const branchValue = branches === null ? null : branches[this.branchId];
-        const branch = isPlainObject(branchValue) ? branchValue : null;
-        return branch !== null && isPlainObject(branch.interface) ? branch.interface : flow.interface;
-    }
-
     _interfaceDocumentKey() {
         const branch = executionBranchId(this.branchId);
         return interfaceDocumentKey(this._auth.value, this.flowId, branch);
@@ -722,10 +720,8 @@ export class FlowEditorPage extends PlatformPage {
 
     _interfaceDraftDirty() {
         const ui = requireInterfaceUi(this._interfaceUi.value);
-        const history = interfaceHistory(ui);
-        if (history === null || ui.documentKey !== this._interfaceDocumentKey()) return false;
-        const published = this._resolvedInterfaceConfig(editorState(this._editor.state));
-        return stableStringify(history.present) !== stableStringify(published);
+        if (!ui.history) return false;
+        return interfaceDraftDirty(ui, this._interfaceDocumentKey(), resolvedInterfaceConfig(this._editor.state.flowConfig, this.branchId));
     }
 
     _patchInterfaceConfig(config: unknown) {
@@ -745,7 +741,6 @@ export class FlowEditorPage extends PlatformPage {
             const branch = isPlainObject(currentBranch) ? currentBranch : { name: this.branchId };
             (this._editor.patchFlowConfig({ patch: { branches: { ...branches, [this.branchId]: { ...branch, interface: config } } } }));
         }
-        this._scheduleDataflowRefresh(editorState(this._editor.state));
     }
 
     /** Коммит UI-черновика в flowConfig без PUT. */
@@ -850,7 +845,7 @@ export class FlowEditorPage extends PlatformPage {
         this._publishFailure = null;
         const hadInterfaceDraft = this._interfaceDraftDirty();
         if (!this._commitInterfaceDraft()) return false;
-        const submitted = this._resolvedInterfaceConfig(editorState(this._editor.state));
+        const submitted = resolvedInterfaceConfig(this._editor.state.flowConfig, this.branchId);
         const saved = await saveEditorFlow(this._editor, this._flowUpdate, this.flowId);
         if (!saved) {
             if (documentKey === this._interfaceDocumentKey()) this._publishFailure = this._flowUpdate.error;
@@ -895,7 +890,6 @@ export class FlowEditorPage extends PlatformPage {
         const history = interfaceHistory(ui);
         const canUndo = historyCount(history, 'past') > 0;
         const canRedo = historyCount(history, 'future') > 0;
-        const hasSelection = typeof ui.selectedBlockId === 'string' && ui.selectedBlockId !== '';
         const host = () => {
             const editor = this._interfaceHost();
             if (editor === null) {
@@ -912,8 +906,6 @@ export class FlowEditorPage extends PlatformPage {
                 .preview=${ui.preview}
                 .needsSave=${this._editor.state.isDirty === true || this._interfaceDraftDirty()}
                 .saving=${this._flowUpdate.busy}
-                .hasSelection=${hasSelection}
-                .assistBusy=${this._assistOp.busy}
                 @editor-undo=${() => host().undo()}
                 @editor-redo=${() => host().redo()}
                 @editor-viewport=${(event: Event) => host().setViewport(editorDetail(event, 'viewport').viewport)}
@@ -923,10 +915,6 @@ export class FlowEditorPage extends PlatformPage {
                     void this._togglePreview(preview, host());
                 }}
                 @editor-templates=${() => host().openTemplates()}
-                @editor-assist=${(event: Event) => {
-                    const detail = editorDetail(event, 'assist');
-                    void host().assist(detail.instruction, detail.scope);
-                }}
             ></flows-interface-toolbar>
         `;
     }
@@ -939,7 +927,7 @@ export class FlowEditorPage extends PlatformPage {
         if (workspace === 'interface') {
             return html`
                     <div class="interface-host"><flows-interface-editor
-                        .interfaceConfig=${this._resolvedInterfaceConfig(state)}
+                        .interfaceConfig=${resolvedInterfaceConfig(state.flowConfig, this.branchId)}
                         .flowId=${this.flowId}
                         .branchId=${executionBranchId(this.branchId)}
                         @interface-change=${this._onInterfaceChange}
@@ -1002,7 +990,6 @@ export class FlowEditorPage extends PlatformPage {
     }
 
     override render(): TemplateResult {
-        this._scheduleDataflowRefresh(editorState(this._editor.state));
         const dismissSafe = this._flowSettingsOpen ? 'flow-settings-dismiss-safe' : '';
         const state = editorState(this._editor.state);
         return html`
@@ -1035,6 +1022,14 @@ export class FlowEditorPage extends PlatformPage {
                         : this._draftNotice === 'secret' ? this.t('editor_header.draft_secret')
                         : this._draftNotice === 'conflict' ? this.t('editor_header.draft_conflict')
                         : this.t('editor_header.draft_unavailable')}</span>
+                </div>` : nothing}
+            ${this._dataflowError ? html`
+                <div class="publish-error" role="alert">
+                    <platform-icon name="alert-circle" size="16"></platform-icon>
+                    <span>${this.t('editor_header.dataflow_failed')} ${this._dataflowError}</span>
+                    <platform-button variant="secondary" density="compact" @click=${this._retryDataflow}>
+                        ${this.t('flows_sidebar.retry')}
+                    </platform-button>
                 </div>` : nothing}
             ${this._publishFailure ? html`
                 <div class="publish-error" role="alert">

@@ -31,6 +31,7 @@ import {
 import { clientToolsInterruptOf, type ClientToolsInterruptWire } from './client-tools-interrupt.js';
 import type { ClientToolResultItem, LLMSelection } from '../../a2a/contract.gen.js';
 import {
+    A2aRejection,
     A2aTransportError,
     consumeA2AStream,
     flowUIIsAbortError,
@@ -62,7 +63,7 @@ export interface ClientToolsHandler {
     workspaceRevision?: () => string;
     /** Имена client tools, которые клиент исполняет сам; уходят в `metadata.client_tools` хода. */
     clientToolNames?: readonly string[];
-    execute(interrupt: ClientToolsInterruptWire, projectId: string | null, taskId?: string | null, leaseId?: string): Promise<ClientToolResultItem[]>;
+    execute(interrupt: ClientToolsInterruptWire, projectId: string | null, taskId?: string | null, leaseId?: string, signal?: AbortSignal): Promise<ClientToolResultItem[]>;
     cancel?(leaseId: string): Promise<void>;
 }
 
@@ -330,18 +331,29 @@ export class FlowUIClient {
         const { contextId, messageId } = message;
         const pending = this.store.pending;
         if (!contextId || pending?.messageId !== messageId || contextId !== this.contextId) return false;
-        this.store.setPending({ ...pending, checkingDelivery: true });
-        for (let attempt = 0; ; attempt++) {
-            if (attempt && !this.store.offline) await sleep(400 * attempt, signal);
-            await this.store.whenOnline(signal);
-            try {
-                const task = await acceptedTask(message, body => this._request(body, signal));
-                if (!task || signal.aborted || this.disposed || contextId !== this.contextId) return false;
-                this.applyFrame({ result: { task } });
-                return true;
-            } catch (error) {
-                if (!(error instanceof A2aTransportError) || attempt === 2) throw error;
+        const task = await this.checkDelivery(signal, () => acceptedTask(message, body => this._request(body, signal)));
+        if (!task || signal.aborted || this.disposed || contextId !== this.contextId) return false;
+        this.applyFrame({ result: { task } });
+        return true;
+    }
+
+    /** Повторяем только запрос истории. Команды пользователя и оператора не переотправляются. */
+    async checkDelivery<T>(signal: AbortSignal, read: () => Promise<T>): Promise<T> {
+        this.store.checkingDelivery = true;
+        this.store.emitChange();
+        try {
+            for (let attempt = 0; ; attempt++) {
+                if (attempt && !this.store.offline) await sleep(400 * attempt, signal);
+                await this.store.whenOnline(signal);
+                try {
+                    return await read();
+                } catch (error) {
+                    if (!(error instanceof A2aTransportError) || attempt === 2) throw error;
+                }
             }
+        } finally {
+            this.store.checkingDelivery = false;
+            this.store.emitChange();
         }
     }
 
@@ -375,6 +387,7 @@ export class FlowUIClient {
         } catch (error) {
             if (signal.aborted && flowUIIsAbortError(error)) return;
             if (signal.aborted) throw error;
+            if (reference && error instanceof A2aRejection) this._deliveries?.finish(reference);
             if (!(error instanceof A2aTransportError)) throw error;
             if (!accepted && !await this._recoverDelivery(message, signal)) {
                 if (reference && !signal.aborted) this._deliveries?.finish(reference);
@@ -489,11 +502,17 @@ export class FlowUIClient {
         this._tailTaskId = '';
     }
 
+    private _handles(interrupt: ClientToolsInterruptWire, tools: ClientToolsHandler): boolean {
+        if (tools.deviceName || !tools.clientToolNames) return true;
+        return interrupt.calls.every(call => tools.clientToolNames?.includes(call.name));
+    }
+
     get clientToolsWaiting(): ClientToolsInterruptWire | null {
         const interrupt = clientToolsInterruptOf(this.store.task(this.store.activeTaskId));
         const device = this.store.executingDevice;
         if (interrupt && device) return { ...interrupt, phase: 'executing', device, deadlineAt: null };
-        if (this._clientTools && (!this._clientTools.deviceName || interrupt?.phase === 'awaiting_device')) return null;
+        if (interrupt && this._clientTools && this._handles(interrupt, this._clientTools)
+            && (!this._clientTools.deviceName || interrupt.phase === 'awaiting_device')) return null;
         return interrupt;
     }
 
@@ -515,7 +534,7 @@ export class FlowUIClient {
             && taskId === this.store.activeTaskId && this.store.taskCancellable;
         for (let round = 0; ; round += 1) {
             const interrupt = clientToolsInterruptOf(current);
-            if (interrupt === null) return current;
+            if (interrupt === null || !this._handles(interrupt, clientTools)) return current;
             if (!active()) return null;
             if (round >= this._maxClientToolRounds) {
                 throw new Error(`flow-ui: client tool rounds exceeded limit ${this._maxClientToolRounds}`);
@@ -533,7 +552,7 @@ export class FlowUIClient {
                 try {
                     if (lease) this.store.setExecutingDevice(deviceName);
                     if (!active()) return null;
-                    results = await clientTools.execute(interrupt, lease?.projectId ?? null, taskId, lease?.payload.lease_id);
+                    results = await clientTools.execute(interrupt, lease?.projectId ?? null, taskId, lease?.payload.lease_id, turn.signal);
                 } finally {
                     turn.signal.removeEventListener('abort', stopLocal);
                     if (lease && this._streamAbort === turn) this.store.setExecutingDevice(null);

@@ -1,4 +1,6 @@
 import { catalogStatus, visibleFlows } from '../_helpers/flow-catalog.js';
+import { mobileChatFor, mobileResumeHash, forgetMobileChat } from '@platform/lib/utils/mobile-chat.js';
+import { chatSessionRoute } from '../_helpers/chat-route.js';
 import { mobileShell } from '@platform/lib/utils/mobile-shell.js';
 import { routeModule } from '@platform/lib/utils/route-module.js';
 const editorPage = routeModule(() => import('../pages/flow-editor-page.js'));
@@ -25,7 +27,7 @@ import { createRouterEffect } from '@platform/lib/events/effects/router.effect.j
 import { flowsResource, flowUpdateOp, flowReloadFromBundleOp, flowVersionsListOp, flowContractSchemaOp,
          flowCreateAssistantOp, flowStoreBundlesOp, flowValidateOp, branchCreateOp, branchUpdateOp,
          branchRemoveOp, flowVoiceSessionQueryOp, flowPreviewShareOp } from '../events/resources/flows.resource.js';
-import { flowUiSchemaOp, flowUiTemplatesOp, flowUiAssistOp } from '../events/resources/flow-ui.resource.js';
+import { flowUiSchemaOp, flowUiTemplatesOp } from '../events/resources/flow-ui.resource.js';
 import { toolsResource, toolsAllOp } from '../events/resources/tools.resource.js';
 import { toolTagGroupsOp } from '../events/resources/tool-tag-groups.resource.js';
 import { workQueuesResource } from '@platform/lib/events/resources/work-queues.resource.js';
@@ -173,15 +175,17 @@ import {
     evaluationRubricVersionsListOp,
     evaluationRubricVersionCreateOp,
 } from '../events/resources/evaluation.resource.js';
-import { activeNodePanelId, asString } from '../_helpers/flows-resolvers.js';
+import { createInterfaceClientTools } from '../components/interface-editor/interface-editor-client-tools.js';
+import { interfaceDocumentKey, interfaceDraftDirty, resolvedInterfaceConfig } from '../components/interface-editor/interface-editor-drafts.js';
+import { activeNodePanelId, asString, executionBranchId } from '../_helpers/flows-resolvers.js';
 import {
     LARA_FLOWS_BRANCH_ID,
+    type LaraFlowsOptions,
     buildLaraFlowsContext,
     flattenLaraFlowsContext,
 } from '../_helpers/lara-node-helper.js';
 import { applyCompanyHostRedirectIfNeeded, type CompanyListEntry } from '@platform/lib/utils/company-host-guard.js';
 import { COMPANIES_EVENTS } from '@platform/lib/events/reducers/companies.js';
-import '@platform/lib/components/layout/platform-island.js';
 import '../components/flows-catalog-list.js';
 import '../components/flows-sidebar.js';
 import type {CSSResultGroup, PropertyValues, TemplateResult} from 'lit';
@@ -227,11 +231,11 @@ const FLOW_CHAT_ROUTES = [
     'flow_chat_branch_session',
 ];
 
+const FLOW_EDITOR_ROUTES = ['flow_canvas', 'flow_editor', 'flow_editor_branch'];
+
 const FLOWS_BOTTOM_NAV_HIDE_ON_ROUTES = [
     ...FLOW_CHAT_ROUTES,
-    'flow_canvas',
-    'flow_editor',
-    'flow_editor_branch',
+    ...FLOW_EDITOR_ROUTES,
     'flow_evaluation',
     'flow_evaluation_branch',
 ];
@@ -278,7 +282,6 @@ export class FlowsApp extends PlatformApp {
         flowPreviewShareOp,
         flowUiSchemaOp,
         flowUiTemplatesOp,
-        flowUiAssistOp,
         toolsResource,
         toolsAllOp,
         namespaceEnsureOp,
@@ -444,20 +447,6 @@ export class FlowsApp extends PlatformApp {
     static override styles: CSSResultGroup = [
         PlatformApp.styles,
         css`
-            .main {
-                flex: 1;
-                min-width: 0;
-                height: var(--app-vh, 100vh);
-                display: flex;
-                flex-direction: column;
-                padding: var(--space-4);
-                overflow: hidden;
-            }
-            platform-island {
-                flex: 1;
-                min-height: 0;
-                min-width: 0;
-            }
             flow-editor-page,
             flows-evaluation-page {
                 flex: 1;
@@ -474,25 +463,19 @@ export class FlowsApp extends PlatformApp {
                 min-height: 0;
                 height: 100%;
             }
-            @media (max-width: 767px) {
-                .main {
-                    padding: 0;
-                }
-                .sidebar {
-                    position: absolute;
-                    width: 0;
-                    height: 0;
-                    overflow: visible;
-                }
-            }
         `,
     ];
     private _editor: ControllerFor<'flows/editor'>;
+    private readonly _interfaceUi = this.useSlice('flows/interface_editor');
+    private readonly _interfaceSchema = this.useOp('flows/flow_ui_schema');
+    protected override readonly platformAssistantClientTools = createInterfaceClientTools(
+        this._interfaceUi, () => this._interfaceScope(), key => this.t(key, null, 'flows'),
+    );
     private _flows: ControllerFor<'flows/flows'>;
     private _companiesListSel: SelectController<readonly CompanyRecord[]>;
     private _companiesLoadingSel: SelectController<boolean>;
     private _flowsMobile: boolean;
-    protected launchAgent: string | null = mobileShell && !location.search && !location.hash ? 'lara' : null;
+    protected launchAgent: string | null = mobileShell && !location.search && (!location.hash || location.hash === mobileResumeHash) ? 'lara' : null;
 
     constructor() {
         super();
@@ -525,10 +508,29 @@ export class FlowsApp extends PlatformApp {
         if (auth.status === 'authenticated' && auth.activeCompanyId && this._flows.state.lastListQuery === null) {
             this._flows.load();
         }
-        // Only the first route can consume the launch intent. The catalog is already ACL-filtered.
+        const host = applyCompanyHostRedirectIfNeeded(
+            auth,
+            companyListEntries(this._companiesListSel.value),
+            this._companiesLoadingSel.value,
+            { loadCompanies: () => this.dispatch(COMPANIES_EVENTS.LOAD_REQUESTED, null) },
+        );
+        if (mobileShell && host !== 'ok') return;
+        // Only the first route can consume the launch intent.
         const route = this._routerSelect.value.routeKey;
         if (route && route !== 'list') this.launchAgent = null;
+        if (mobileShell && route && !this.launchAgent && location.hash !== mobileResumeHash && !FLOW_CHAT_ROUTES.includes(route)
+            && mobileChatFor(auth.user?.user_id, auth.activeCompanyId)) forgetMobileChat();
         if (route === 'list' && auth.status === 'authenticated' && this.launchAgent) {
+            // As with an explicit session link, the interface and history authorize this
+            // specific conversation. A catalog refresh can finish later or be offline.
+            const chat = mobileShell && location.hash === mobileResumeHash
+                ? mobileChatFor(auth.user?.user_id, auth.activeCompanyId) : null;
+            if (chat) {
+                this.launchAgent = null;
+                const session = chatSessionRoute(chat.flowId, chat.branchId, `${chat.flowId}:${chat.contextId}`);
+                this.navigate(session.route, session.params, { replace: true });
+                return;
+            }
             const flows = visibleFlows(this._flows);
             const status = catalogStatus(this._flows, flows.length);
             if (status !== 'loading' && status !== 'refreshing') {
@@ -541,12 +543,6 @@ export class FlowsApp extends PlatformApp {
                 }
             }
         }
-        applyCompanyHostRedirectIfNeeded(
-            auth,
-            companyListEntries(this._companiesListSel.value),
-            this._companiesLoadingSel.value,
-            { loadCompanies: () => this.dispatch(COMPANIES_EVENTS.LOAD_REQUESTED, null) },
-        );
     }
 
     override getBaseUrl() {
@@ -561,54 +557,29 @@ export class FlowsApp extends PlatformApp {
         return [createRouterEffect({ baseUrl: '/flows', routes: FLOWS_ROUTES })];
     }
 
-    _flowsDesktopSidebarColumn() {
-        if (this._flowsMobile) return html``;
-        return html`<div class="sidebar"><flows-sidebar></flows-sidebar></div>`;
-    }
-
     override renderRoute(routeKey: string, params: Record<string, string>) {
         if (routeKey === 'list' && this.launchAgent) {
             return html`<platform-empty-state class="loading-container" loading></platform-empty-state>`;
         }
+        const sidebar = this._flowsMobile ? null : html`<flows-sidebar></flows-sidebar>`;
         switch (routeKey) {
             case 'agent_picker':
-                return html`
-                    ${this._flowsDesktopSidebarColumn()}
-                    <div class="main">
-                        <platform-island padding="none" content-no-scroll>
-                            <flows-catalog-list mode="picker"></flows-catalog-list>
-                        </platform-island>
-                    </div>
-                `;
+                return this.renderIsland(html`<flows-catalog-list mode="picker"></flows-catalog-list>`, {
+                    sidebar, padding: 'none', contentNoScroll: true,
+                });
             case 'platform_services':
-                return html`
-                    ${this._flowsDesktopSidebarColumn()}
-                    <div class="main">
-                        <platform-island>
-                            <platform-services-page></platform-services-page>
-                        </platform-island>
-                    </div>
-                `;
+                return this.renderIsland(html`<platform-services-page></platform-services-page>`, { sidebar });
             case 'flow_chat':
             case 'flow_chat_branch':
             case 'flow_chat_session':
             case 'flow_chat_branch_session':
-                return html`
-                    ${this._flowsDesktopSidebarColumn()}
-                    <div class="main">
-                        <platform-island
-                            padding="none"
-                            safe-bottom
-                            ?content-no-scroll=${true}
-                        >
-                            <flows-chat-page
-                                .flowId=${params.flowId}
-                                .branchId=${typeof params.branchId === 'string' && params.branchId.length > 0 ? params.branchId : 'base'}
-                                .sessionId=${asString(params.sessionId)}
-                            ></flows-chat-page>
-                        </platform-island>
-                    </div>
-                `;
+                return this.renderIsland(html`
+                    <flows-chat-page
+                        .flowId=${params.flowId}
+                        .branchId=${typeof params.branchId === 'string' && params.branchId.length > 0 ? params.branchId : 'base'}
+                        .sessionId=${asString(params.sessionId)}
+                    ></flows-chat-page>
+                `, { sidebar, padding: 'none', safeBottom: true, contentNoScroll: true });
             case 'flow_canvas':
                 return editorPage(html`<flow-editor-page blank .flowId=${params.draftId} branch-id="base"></flow-editor-page>`);
             case 'flow_editor':
@@ -628,34 +599,21 @@ export class FlowsApp extends PlatformApp {
                     ></flows-evaluation-page>
                 `);
             case 'agent_skills':
-                return html`
-                    ${this._flowsDesktopSidebarColumn()}
-                    <div class="main">
-                        <platform-island content-no-scroll>
-                            <flows-agent-skills-page></flows-agent-skills-page>
-                        </platform-island>
-                    </div>
-                `;
+                return this.renderIsland(html`<flows-agent-skills-page></flows-agent-skills-page>`, {
+                    sidebar, contentNoScroll: true,
+                });
             case 'list':
             default:
-                return html`
-                    ${this._flowsDesktopSidebarColumn()}
-                    <div class="main">
-                        <platform-island
-                            padding="desktop"
-                            safe-bottom
-                        >
-                            <flows-home-page></flows-home-page>
-                        </platform-island>
-                    </div>
-                `;
+                return this.renderIsland(html`<flows-home-page></flows-home-page>`, {
+                    sidebar, padding: 'desktop', safeBottom: true,
+                });
         }
     }
 
     override _platformAssistantConfig() {
         const config = super._platformAssistantConfig();
         const route = this._routerSelect.value.routeKey;
-        if ((route === 'flow_editor' || route === 'flow_editor_branch' || route === 'flow_canvas')
+        if (route && FLOW_EDITOR_ROUTES.includes(route)
             && activeNodePanelId(this._editor.state) !== null) {
             config.showLauncher = false;
         }
@@ -667,10 +625,35 @@ export class FlowsApp extends PlatformApp {
         return !this.launchAgent && routeKey !== 'agent_picker' && (routeKey === null || !FLOW_CHAT_ROUTES.includes(routeKey));
     }
 
+    private _interfaceScope() {
+        const { routeKey, params } = this._routerSelect.value;
+        const editor = this._editor.state;
+        if (!this.isConnected || editor.workspace !== 'interface' || !routeKey || !FLOW_EDITOR_ROUTES.includes(routeKey)) return null;
+        const ui = this._interfaceUi.value;
+        const flowId = routeKey === 'flow_canvas' ? params.draftId : params.flowId;
+        const branchId = routeKey === 'flow_editor_branch' ? params.branchId : 'base';
+        if (!flowId || !branchId || editor.flowId !== flowId || editor.currentBranchId !== branchId) return null;
+        const auth = this._authSelect.value;
+        if (!auth.activeCompanyId || !auth.user?.user_id) return null;
+        const key = interfaceDocumentKey(auth, flowId, executionBranchId(branchId));
+        if (ui.documentKey !== key || !ui.history || !ui.pageId || typeof ui.selectedBlockId !== 'string') return null;
+        return { key, flowId, branchId, history: ui.history, pageId: ui.pageId, blockId: ui.selectedBlockId, schema: this._interfaceSchema.lastResult };
+    }
+
     override async getPlatformAssistantContextVariables() {
-        return flattenLaraFlowsContext(buildLaraFlowsContext(
-            this._editor.state, this._routerSelect.value.params, { request_kind: 'chat' },
-        ));
+        const { routeKey, params } = this._routerSelect.value;
+        const editor = this._editor.state;
+        const options: LaraFlowsOptions = { request_kind: 'chat' };
+        if (editor.workspace === 'interface' && routeKey && FLOW_EDITOR_ROUTES.includes(routeKey)) {
+            const scope = this._interfaceScope();
+            if (!scope) throw new Error('Interface document is not loaded');
+            options.interfaceSelection = {
+                pageId: scope.pageId,
+                blockId: scope.blockId,
+                dirty: interfaceDraftDirty(this._interfaceUi.value, scope.key, resolvedInterfaceConfig(editor.flowConfig, scope.branchId)),
+            };
+        }
+        return flattenLaraFlowsContext(buildLaraFlowsContext(editor, params, options));
     }
 
     override render(): TemplateResult {

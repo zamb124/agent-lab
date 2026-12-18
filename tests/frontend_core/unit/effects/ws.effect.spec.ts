@@ -4,6 +4,7 @@
  * Модуль — singleton. Между тестами: _resetPlatformWsForTests().
  */
 
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
     platformWs,
@@ -129,6 +130,35 @@ async function _connect(dispatched: DispatchedRecord[] = []) {
 }
 
 describe('platformWs.request: contract', () => {
+    it('dev, test и Helm принимают один и тот же размер кадра', () => {
+        for (const path of [
+            'deploy/centrifugo/config.json',
+            'deploy/centrifugo/config.test.json',
+            'deploy/helm/agent-lab/templates/61-centrifugo/configmap.yaml',
+        ]) {
+            const config = readFileSync(path, 'utf8');
+            expect(config, path).toMatch(/"websocket":\s*\{\s*"message_size_limit":\s*4194304\b/);
+        }
+    });
+
+    it('отклоняет слишком большой UTF-8 запрос до RPC, следующий запрос работает без reconnect', async () => {
+        await _connect();
+        const client = MockCentrifuge.latest();
+        const command = {
+            type: 'svc/cmd/requested', timeoutMs: 20_000,
+            expectedSucceeded: 'svc/cmd/succeeded', expectedFailed: 'svc/cmd/failed',
+        };
+        await expect(platformWs.request({ ...command, payload: 'я'.repeat(2 ** 21) }))
+            .rejects.toMatchObject({ code: 'ws_message_too_large' });
+        expect(client.rpcCalls).toHaveLength(0);
+        expect(fetch).not.toHaveBeenCalled();
+        const sent = platformWs.request({ ...command, payload: 'я'.repeat(45_000) });
+        expect(client.rpcCalls).toHaveLength(1);
+        const id = prop(client.rpcCalls[0]?.data, 'event_id');
+        client.emitPublication({ type: command.expectedSucceeded, payload: 1, meta: { causation_id: id } });
+        await expect(sent).resolves.toBe(1);
+    });
+
     it('требует opts', () => {
         expect(() => Reflect.apply(platformWs.request, platformWs, [null])).toThrow(/opts/);
     });

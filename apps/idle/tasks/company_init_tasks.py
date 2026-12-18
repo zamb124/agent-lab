@@ -5,7 +5,7 @@
 --------
 - Новая компания: `apps/frontend/api/companies.py::create_company` создаёт
   `Company` в БД и сразу отвечает владельцу. Дальше — `company_init_new_company`
-  (flows init + дефолтный sync-канал) с `Company.metadata.initialization_status`.
+  с `Company.metadata.initialization_status`.
 - System bootstrap: при старте `idle_worker` ставится `company_init_system` —
   только `POST /flows/api/v1/internal/company/init` для `company_id=system`
   (без sync-канала). Тяжёлый init в HTTP-процессе flows запрещён.
@@ -13,7 +13,7 @@
 Статусы новой компании:
 - `pending`     — задача зашедулена, ещё не отработала.
 - `in_progress` — задача начала работу.
-- `completed`   — оба под-шага успешны.
+- `completed`   — все шаги успешны.
 - `failed`      — после исчерпания retry; `initialization_error` для UI-баннера.
 """
 
@@ -24,7 +24,7 @@ from apps.idle.tasks.task_names import (
     TASK_INIT_NEW_COMPANY,
     TASK_INIT_SYSTEM_COMPANY,
 )
-from core.clients.service_client import ServiceClientError
+from core.clients.service_client import NAMESPACE_HEADER, ServiceClientError
 from core.internal_context_headers import build_internal_context_headers
 from core.logging import get_logger
 from core.models.identity_models import Company
@@ -78,6 +78,7 @@ async def initialize_new_company_task(
     company_name: str,
     subdomain: str,
     owner_user_id: str,
+    language: str,
     *,
     di: Di,
 ) -> JsonObject:
@@ -87,9 +88,10 @@ async def initialize_new_company_task(
     Шаги:
     1. flows: `/flows/api/v1/internal/company/init` — заводит дефолтных агентов / тулы.
     2. crm: `/crm/api/v1/internal/company/init` — системные типы, шаблоны, personal namespace.
-    3. sync: `/sync/api/v1/channels/` — создаёт дефолтный topic-канал.
-    4. stock: `/stock/api/v1/internal/company/init` — виртуальные локации и ЕИ.
-    5. shop: `/shop/api/v1/internal/company/init` — ставит сид demo-витрин в очередь.
+    3. sync: `/sync/api/v1/internal/company/init` — создаёт дефолтный topic-канал.
+    4. wiki: стартовая страница и примеры в общем пространстве.
+    5. stock: `/stock/api/v1/internal/company/init` — виртуальные локации и ЕИ.
+    6. shop: `/shop/api/v1/internal/company/init` — ставит сид demo-витрин в очередь.
 
     Каждая ошибка peer-сервиса пробрасывается → TaskIQ retry. После исчерпания
     retry — задача падает, `Company.metadata.initialization_status` = "failed".
@@ -160,6 +162,17 @@ async def initialize_new_company_task(
             topic_channel_id=channel_payload.get("topic_channel_id"),
             support_channel_id=channel_payload.get("support_channel_id"),
         )
+
+        _ = await service_client.post(
+            "wiki",
+            "/wiki/api/v1/internal/company/init",
+            json={"company_id": company_id, "language": language},
+            headers={
+                **build_internal_context_headers(company_id=company_id, user_id=owner_user_id),
+                NAMESPACE_HEADER: _DEFAULT_NAMESPACE_FOR_NEW_COMPANY,
+            },
+        )
+        logger.info("company_init.wiki_init_done", company_id=company_id)
 
         stock_response = await service_client.post(
             "stock",

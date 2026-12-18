@@ -179,10 +179,6 @@ export class CRMSidebar extends PlatformElement {
             :host { display: block; height: 100%; }
 
             platform-service-sidebar {
-                --sidebar-logo-text-weight: 700;
-                --sidebar-logo-text-gradient: var(--crm-main-gradient);
-                --sidebar-logo-text-clip: text;
-                --sidebar-logo-text-fill: transparent;
                 --platform-namespace-add-background: var(--crm-main-gradient);
                 --platform-namespace-edit-stroke: var(--crm-stroke);
                 --platform-namespace-edit-fg: var(--text-secondary);

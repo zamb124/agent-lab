@@ -288,10 +288,11 @@ describe('crm entities list — agent memory namespace', function () {
 
         // Пользователь открывает панель фильтров кнопкой-adjustment — режимы поиска
         // живут там; клик в скрытую панель был бы нечестным взаимодействием
-        const panelToggle = [...page.shadowRoot!.querySelectorAll('button.btn-icon')]
-            .find((b) => b instanceof HTMLButtonElement
-                && b.querySelector('platform-icon[name="adjustment"]') !== null);
+        const panelToggle = page.shadowRoot?.querySelector(
+            'page-header platform-button:has(platform-icon[name="adjustment"])',
+        )?.shadowRoot?.querySelector('button');
         if (!(panelToggle instanceof HTMLButtonElement)) throw new Error('filters panel toggle required');
+        expect(panelToggle.getBoundingClientRect().height).to.be.greaterThan(0);
         panelToggle.click();
         await waitUntil(() => {
             const panel = page.shadowRoot!.querySelector('.filters-collapsible');

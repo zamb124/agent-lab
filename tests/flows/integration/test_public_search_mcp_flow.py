@@ -5,8 +5,11 @@ from typing import Any
 
 import pytest
 
-from apps.flows.src.models import ToolReference
+from apps.flows.src.models import BranchConfig, ToolReference
 from apps.flows.src.models.mcp import MCPServerConfig
+from apps.flows.src.models.node_config import NodeLLMConfig
+from apps.flows.src.resources.merge import branch_nodes
+from apps.flows.src.runtime.llm_config_params import stream_kwargs_from_llm_config
 from apps.flows.src.services.flows_loader import FlowsLoader
 from apps.flows.src.services.mcp_sync import sync_mcp_server_tools
 from apps.flows.src.state import ExecutionState
@@ -193,7 +196,7 @@ def _collect_ui_events(stream_text: str) -> list[tuple[str, dict[str, Any]]]:
     """
     Собирает staged public_search updates из артефакта ``state``.
 
-    Канон: code-ноды пишут поля state; интерфейс объявляет их в html-блоке ``serp``,
+    Ноды поиска публикуют результаты в state; интерфейс объявляет их в html-блоке ``serp``,
     поэтому клиент получает snapshot (``application/json``) и патчи RFC 6902
     (``application/json-patch+json``) ровно по этим путям.
     """
@@ -458,8 +461,6 @@ async def test_public_search_quick_streams_staged_preview_then_refined(
     ui_events = _collect_ui_events(stream_response.text)
     ui_payloads = {event_type: payload for event_type, payload in ui_events}
 
-    assert ui_payloads["search/serp/results_ready"]["phase"] == "results"
-    assert ui_payloads["search/serp/results_ready"]["results"]
     assert ui_payloads["search/serp/suggestions_ready"]["phase"] == "suggestions"
     assert ui_payloads["search/serp/suggestions_ready"]["followups"]
     assert ui_payloads["search/serp/insights_ready"]["phase"] == "insights"
@@ -474,7 +475,12 @@ async def test_public_search_quick_streams_staged_preview_then_refined(
     # (для quick пул кэшируется всегда, чтобы refine мог его доранжировать).
     assert "search/serp/results_ready" in event_types
     preview = next(payload for et, payload in ui_events if et == "search/serp/results_ready")
+    assert event_types[:2] == ["search/serp/results_ready", "search/serp/results_refined"]
     assert preview["rank_stage"] == "preview"
+    assert preview["query"] == query
+    assert preview["providers"]
+    assert preview["total_count"] >= len(preview["results"])
+    assert preview["offset"] == 0
     assert preview["results"]
     assert isinstance(preview["serp_cache_key"], str) and preview["serp_cache_key"] != ""
 
@@ -482,6 +488,7 @@ async def test_public_search_quick_streams_staged_preview_then_refined(
     assert "search/serp/results_refined" in event_types
     refined = next(payload for et, payload in ui_events if et == "search/serp/results_refined")
     assert refined["rank_stage"] == "refined"
+    assert refined["serp_cache_key"] != preview["serp_cache_key"]
     assert refined["results"]
     completed = next(payload for et, payload in ui_events if et == "search/serp/completed")
     assert completed["results"] == refined["results"]
@@ -489,6 +496,20 @@ async def test_public_search_quick_streams_staged_preview_then_refined(
     for index, item in enumerate(refined["results"], 1):
         url = item["url"].replace(" ", "%20").replace("(", "%28").replace(")", "%29")
         assert f"]({url})" in completed["markdown_sources"].splitlines()[index - 1]
+
+
+def test_quick_disables_reasoning_for_every_llm_step() -> None:
+    bundle = json.loads((_FLOWS_BUNDLES_DIR / "public_search" / "flow.json").read_text())
+    base = bundle["nodes"]
+    quick = branch_nodes(base, BranchConfig.model_validate(bundle["branches"]["quick"]))
+    deep = branch_nodes(base, BranchConfig.model_validate(bundle["branches"]["deep"]))
+    assert "search_answer" in quick
+    for name, node in quick.items():
+        if node["node_type"] == "llm_node":
+            config = NodeLLMConfig.model_validate(node["llm"])
+            assert stream_kwargs_from_llm_config(config)["reasoning_effort"] == "none", name
+            assert node["llm"] == {**base[name]["llm"], "reasoning_effort": "none"}
+            assert deep[name]["llm"] == base[name]["llm"]
 
 
 def test_public_search_bundle_timeouts_cover_public_search_window() -> None:

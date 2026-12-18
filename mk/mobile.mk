@@ -1,9 +1,11 @@
 # Общая точка входа для mobile/scripts. Без параметров — только справка.
-.PHONY: mobile mobile-test mobile-push-check mobile-check mobile-build mobile-internal mobile-rustore-apk
+.PHONY: mobile mobile-test mobile-ios-resume mobile-android-resume mobile-ios-files mobile-android-files mobile-push-check mobile-check mobile-build mobile-internal mobile-rustore-apk
 
 mobile:
 	@echo "Сборки · .cursor/skills/mobile-engineer/SKILL.md"
 	@echo "  make mobile-test    — проверить все варианты без ключей и сети"
+	@echo "  make mobile-{ios,android}-resume — проверить перезапуск после make test-up"
+	@echo "  make mobile-{ios,android}-files — проверить системный выбор файла и восстановление"
 	@echo "  make mobile-push-check [PRODUCT=...] — проверить настройки Web Push, APNs и Firebase без отправки"
 	@echo "  make mobile-check   — проверить инструменты, подпись и номера в Play internal [PLATFORM=ios|android]"
 	@echo "  make mobile-build PRODUCT=agents PLATFORM=ios VERSION=1.0.1 BUILD=3"
@@ -15,6 +17,9 @@ mobile:
 
 mobile-test:
 	@node --test mobile/scripts/prepare.test.ts mobile/scripts/discovery.test.ts
+
+mobile-ios-resume mobile-android-resume mobile-ios-files mobile-android-files:
+	@LINNEX_SIM_FILES=$(if $(filter %-files,$@),1,0) bash mobile/scripts/native-resume.sh $(word 2,$(subst -, ,$@))
 
 mobile-push-check:
 	@uv run python -m mobile.scripts.check_push

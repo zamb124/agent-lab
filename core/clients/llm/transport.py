@@ -75,9 +75,12 @@ async def _apply_catalog_reasoning_effort(client: LLMTransportClient, body: Json
     if not isinstance(effort, str) or effort == "":
         return
     record = await AIModelRecord.by_provider_and_model_id(client.llm_provider, client.model)
-    if record is None:
+    adjusted = compatible_reasoning_effort(record.payload, effort) if record is not None else effort
+    if client.llm_provider == "openrouter" and adjusted == "none" and "reasoning" not in body:
+        # Отключаем генерацию. Флаг exclude скрыл бы только уже потраченные токены.
+        del body["reasoning_effort"]
+        body["reasoning"] = {"enabled": False}
         return
-    adjusted = compatible_reasoning_effort(record.payload, effort)
     if adjusted == effort:
         return
     logger.info(

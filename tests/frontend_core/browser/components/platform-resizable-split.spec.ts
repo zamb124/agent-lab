@@ -13,6 +13,7 @@ const STORAGE_KEY = platformStorageKey('wiki', 'split.tree');
 async function mountSplit(props: any = {}) {
     const el = await fixture<TestEl>(html`
         <platform-resizable-split
+            ?service-sidebar=${props.serviceSidebar}
             storage-key=${props.storageKey ?? ''}
             storage-scope="wiki"
             side=${props.side ?? 'left'}
@@ -68,6 +69,23 @@ describe('platform-resizable-split', () => {
         el.style.width = '960px';
         expect(sideWidth(el)).to.equal(320);
         expect(handleOf(el).getClientRects().length).to.equal(1);
+    });
+
+    it('в режиме сайдбара сервиса разделитель не сдвигает остров, а выбор ширины сохраняется', async () => {
+        await ensureTokensLoaded();
+        const props = { serviceSidebar: true, storageKey: 'tree' };
+        const split = await mountSplit(props);
+        split.style.width = '960px';
+        const offset = () => qs(shadow(split), '.main').getBoundingClientRect().left - split.getBoundingClientRect().left;
+        expect(offset()).to.equal(320);
+        split.collapsed = true;
+        await elementUpdated(split);
+        expect(offset()).to.equal(72);
+        split.collapsed = false;
+        await elementUpdated(split);
+        handleOf(split).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+        const restored = await mountSplit(props);
+        expect(restored.size).to.equal(336);
     });
 
     it('ширина боковой панели соответствует size', async () => {

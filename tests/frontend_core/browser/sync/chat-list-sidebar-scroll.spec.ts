@@ -18,7 +18,10 @@ import {
 import { presenceResource } from '../../../../apps/sync/ui/events/resources/presence.resource.js';
 import syncEn from '../../../../core/i18n/translations/en/sync.json' with { type: 'json' };
 import '../../../../apps/sync/ui/components/sync-chat-list.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import { ensureTokensLoaded, q, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import '@platform/lib/components/layout/platform-island.js';
+import '../../../../apps/sync/ui/components/sync-channel-picker.js';
 
 const FACTORIES = [
     channelsResource,
@@ -80,7 +83,7 @@ function hitStackHasChannelRow(x: any, y: any) {
     return false;
 }
 
-describe('sync-chat-list sidebar scroll clip', () => {
+describe('Sync channel list and sidebar', () => {
     beforeEach(() => {
         resetPlatformState();
         setDefaultI18nNamespace('sync');
@@ -96,6 +99,42 @@ describe('sync-chat-list sidebar scroll clip', () => {
     });
 
     afterEach(() => fixtureCleanup());
+
+    it('показывает список каналов с общей шапкой на поверхности острова в обеих темах', async () => {
+        await ensureTokensLoaded();
+        const viewport = { width: innerWidth, height: innerHeight };
+        const original = document.documentElement.getAttribute('data-theme');
+        try {
+            await setViewport({ width: 1440, height: 1024 });
+            const island = await fixture<TestEl>(html`
+                <platform-island padding="desktop" style="height:680px">
+                    <sync-channel-picker></sync-channel-picker>
+                </platform-island>
+            `);
+            const picker = qs(island, 'sync-channel-picker');
+            seedChannels(6);
+            await elementUpdated(picker);
+            const header = qs(shadow(picker), 'page-header');
+            const title = qs(shadow(header), 'h1');
+            expect(title.textContent).to.equal(syncEn.channel_picker.title);
+            expect(shadow(picker).querySelectorAll('.tile')).to.have.length(6);
+            for (const theme of ['dark', 'light']) {
+                document.documentElement.dataset.theme = theme;
+                const rect = island.getBoundingClientRect();
+                expect(header.getBoundingClientRect().top - rect.top).to.equal(24);
+                expect(title.getBoundingClientRect().left - rect.left).to.equal(24);
+                expect(getComputedStyle(picker).backgroundColor).to.equal('rgba(0, 0, 0, 0)');
+                await executeServerCommand('review-screenshot', {
+                    path: `/tmp/sync-island-${theme}.png`,
+                    x: rect.x, y: rect.y, width: rect.width, height: rect.height,
+                });
+            }
+        } finally {
+            if (original === null) document.documentElement.removeAttribute('data-theme');
+            else document.documentElement.setAttribute('data-theme', original);
+            await setViewport(viewport);
+        }
+    });
 
     it('карточки ленты не наезжают на поиск и заголовок секции', async () => {
         const shell = await fixture<TestEl>(html`

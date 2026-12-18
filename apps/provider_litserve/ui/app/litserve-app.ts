@@ -9,14 +9,13 @@
  *   /litserve            -> models
  */
 
-import { html, css, type TemplateResult } from 'lit';
+import { html, type TemplateResult } from 'lit';
 import { PlatformApp } from '@platform/lib/base/PlatformApp.js';
 import { createRouterEffect } from '@platform/lib/events/effects/router.effect.js';
 
 import { linnexModelsResource, linnexModelRetryOp } from '../events/resources/models.resource.js';
 import { buildLitserveAssistantContext } from '../_helpers/platform-assistant-context.js';
 
-import '@platform/lib/components/layout/platform-island.js';
 import '../components/litserve-sidebar.js';
 import '../pages/litserve-models-page.js';
 
@@ -44,30 +43,6 @@ export class LinnexModelsApp extends PlatformApp {
     static factories = [
         linnexModelsResource,
         linnexModelRetryOp,
-    ];
-
-    static override styles = [
-        PlatformApp.styles,
-        css`
-            .main {
-                flex: 1;
-                min-width: 0;
-                height: var(--app-vh, 100vh);
-                display: flex;
-                flex-direction: column;
-                padding: var(--space-4);
-                overflow: hidden;
-            }
-            platform-island {
-                flex: 1;
-                min-height: 0;
-                min-width: 0;
-            }
-            @media (max-width: 767px) {
-                .main { padding: 0; }
-                .sidebar { position: absolute; width: 0; height: 0; overflow: visible; }
-            }
-        `,
     ];
 
     override getBaseUrl() { return '/litserve'; }
@@ -103,15 +78,11 @@ export class LinnexModelsApp extends PlatformApp {
                 break;
         }
         const useIslandFullBleed = _key === 'models';
-        return html`
-            <div class="sidebar"><litserve-sidebar></litserve-sidebar></div>
-            <div class="main">
-                <platform-island
-                    padding=${useIslandFullBleed ? 'none' : 'md'}
-                    ?safe-bottom=${useIslandFullBleed}
-                >${content}</platform-island>
-            </div>
-        `;
+        return this.renderIsland(content, {
+            sidebar: html`<litserve-sidebar></litserve-sidebar>`,
+            padding: useIslandFullBleed ? 'none' : 'md',
+            safeBottom: useIslandFullBleed,
+        });
     }
 }
 

@@ -127,7 +127,7 @@ class MetaSearchService:
         self._billing_service: BillingService = billing_service
         self._index_provider: IndexSearchProvider = index_provider
         self._serp_cache_service: SerpCacheService = serp_cache_service
-        self._rerank_score_cache = rerank_score_cache
+        self._rerank_score_cache: RerankScoreCache = rerank_score_cache
 
     async def serp_more(self, body: MetaSearchSerpMoreRequest) -> MetaSearchResponse:
         try:

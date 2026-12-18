@@ -42,6 +42,9 @@ export class CRMSettingsHubPage extends PlatformPage {
             .scroll {
                 flex: 1;
                 min-height: 0;
+                /* При подъёме карточки рамка остаётся внутри области прокрутки. */
+                margin-block-start: calc(-1 * var(--space-1));
+                padding-block-start: var(--space-1);
                 overflow-y: auto;
                 overflow-x: hidden;
             }
@@ -79,7 +82,7 @@ export class CRMSettingsHubPage extends PlatformPage {
 
             .card:focus-visible {
                 outline: 2px solid var(--accent);
-                outline-offset: 2px;
+                outline-offset: -2px;
             }
 
             .card-icon {

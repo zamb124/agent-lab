@@ -29,9 +29,7 @@ export const documentsExplorerStyles = css`
     }
     .main-toolbar {
         flex-shrink: 0;
-        padding: var(--island-page-inset) var(--island-page-inset) var(--space-3);
-        background: var(--documents-explorer-toolbar-bg);
-        border-bottom: 1px solid var(--documents-explorer-divider);
+        padding: var(--island-page-inset) var(--island-page-inset) 0;
     }
     .main-content {
         container: explorer / inline-size;

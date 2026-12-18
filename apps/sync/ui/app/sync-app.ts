@@ -17,7 +17,6 @@ import type {CSSResultGroup, PropertyValues} from 'lit';
 import { PlatformApp } from '@platform/lib/base/PlatformApp.js';
 import { CoreEvents } from '@platform/lib/events/index.js';
 import { createRouterEffect } from '@platform/lib/events/effects/router.effect.js';
-import '@platform/lib/components/layout/platform-island.js';
 
 import { namespacesResource, namespaceUpdateOp } from '../events/resources/namespaces.resource.js';
 import { channelsResource, channelMarkReadOp, channelTypingOp, channelUpdateOp, channelAddMemberOp,
@@ -353,31 +352,6 @@ export class SyncApp extends PlatformApp {
     static override styles: CSSResultGroup = [
         PlatformApp.styles,
         css`
-            /* Only the full-screen conversation lacks space reserved by the tab bar. */
-            .route-frame:has(~ platform-bottom-nav[hidden]) .main {
-                box-sizing: border-box;
-                padding-bottom: var(--platform-safe-bottom);
-            }
-            .sidebar {
-                flex-shrink: 0;
-                align-self: stretch;
-                min-height: 0;
-                background: transparent;
-            }
-            .main {
-                flex: 1;
-                min-width: 0;
-                min-height: 0;
-                align-self: stretch;
-                display: flex;
-                flex-direction: column;
-                overflow: hidden;
-            }
-            platform-island {
-                flex: 1;
-                min-height: 0;
-                min-width: 0;
-            }
             .call-join-only {
                 box-sizing: border-box;
                 padding-block: var(--platform-safe-top) var(--platform-safe-bottom);
@@ -389,9 +363,6 @@ export class SyncApp extends PlatformApp {
                 width: 100%;
                 height: 100%;
                 overflow: auto;
-            }
-            @media (max-width: 767px) {
-                .sidebar { position: absolute; width: 0; height: 0; overflow: visible; }
             }
         `,
     ];
@@ -450,17 +421,12 @@ export class SyncApp extends PlatformApp {
                 </div>
             `;
         }
-        return html`
-            <div class="sidebar"><sync-sidebar></sync-sidebar></div>
-            <div class="main">
-                <platform-island
-                    padding=${routeKey === 'platform_services' || routeKey === 'calls_scheduled' ? 'md' : 'none'}
-                    ?content-no-scroll=${routeKey !== 'platform_services'}
-                >
-                    ${this._renderInner(routeKey, params)}
-                </platform-island>
-            </div>
-        `;
+        return this.renderIsland(this._renderInner(routeKey, params), {
+            sidebar: html`<sync-sidebar></sync-sidebar>`,
+            padding: routeKey === 'channel' ? 'none' : routeKey === 'shell' ? 'desktop' : 'md',
+            contentNoScroll: routeKey === 'channel' || routeKey === 'calls_scheduled',
+            safeBottom: routeKey === 'channel',
+        });
     }
 
     _renderInner(routeKey: string | null, params: Record<string, string>) {

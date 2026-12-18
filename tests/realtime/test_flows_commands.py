@@ -666,27 +666,6 @@ async def _setup_flow_ui_templates(_ctx: LiveCtx) -> JsonObject:
     return {"limit": 100, "offset": 0}
 
 
-async def _setup_flow_ui_assist(_ctx: LiveCtx) -> JsonObject:
-    return {
-        "flow_id": "missing-live-flow",
-        "branch_id": "default",
-        "instruction": "Do not change the page.",
-        "document": {
-            "start_page_id": "main",
-            "pages": [
-                {
-                    "page_id": "main",
-                    "title": "Live",
-                    "blocks": [
-                        {"block_id": "title", "type": "heading", "text": "Live", "level": 2},
-                    ],
-                }
-            ],
-        },
-        "page_id": "missing-live-page",
-    }
-
-
 async def _setup_share_list(ctx: LiveCtx) -> JsonObject:
     created = await _create_flow(ctx)
     return {
@@ -1838,15 +1817,6 @@ _CASES: dict[str, OpCase] = {
     "flows/schema/item_requested": _op("GET", f"{_API}/schema", "none", _empty, same=True),
     "flows/flow_ui/templates_requested": _op(
         "GET", f"{_API}/flow-ui/templates", "query", _setup_flow_ui_templates, same=True,
-    ),
-    "flows/flow_ui/assist_requested": _op(
-        "POST",
-        f"{_API}/flow-ui/assist",
-        "body",
-        _setup_flow_ui_assist,
-        same=True,
-        expect="failed",
-        compare="failed_only",
     ),
     "flows/flow_ui_shares/list_requested": _op(
         "GET", f"{_API}/flow-ui/shares", "query", _setup_share_list, same=True, expect="failed",

@@ -13,6 +13,7 @@ from pydantic import Field
 
 from apps.frontend.di import Di
 from apps.idle.tasks.task_names import TASK_INIT_NEW_COMPANY
+from core.context import require_context
 from core.errors.boundary import PlatformAccessDeniedError, PlatformNotFoundError
 from core.identity.company_membership import (
     remove_company_membership,
@@ -131,6 +132,7 @@ async def op_companies_create(
         company_name=name,
         subdomain=slug,
         owner_user_id=user.user_id,
+        language=require_context().language.value,
     )
     logger.info(
         "frontend.company_created",

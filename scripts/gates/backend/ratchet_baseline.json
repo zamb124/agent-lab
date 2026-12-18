@@ -1,7 +1,7 @@
 {
-  "cast_calls": 76,
-  "type_ignore": 16,
-  "object_annotations": 96,
+  "cast_calls": 70,
+  "type_ignore": 14,
+  "object_annotations": 95,
   "os_environ": 0,
   "except_pass": 0,
   "force_global": 0,
@@ -11,7 +11,7 @@
   "logger_fstring": 0,
   "logger_percent": 0,
   "logger_sentence": 0,
-  "tests_monkeypatch_internal": 118,
-  "tests_asyncmock": 7,
-  "tests_skip_markers": 100
+  "tests_monkeypatch_internal": 108,
+  "tests_asyncmock": 6,
+  "tests_skip_markers": 87
 }

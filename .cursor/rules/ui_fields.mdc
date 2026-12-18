@@ -32,7 +32,7 @@ alwaysApply: false
 
 1. Поле формы в `apps/<svc>/ui/**` — только `<platform-field>`. Запрещены `<input type="text">` для строки, числа, даты и enum; `<input type="checkbox">` вместо `platform-field-boolean`; нативный `date`/`datetime-local` вместо `platform-field-date`; свой select или dropdown вместо `platform-field-enum`.
 2. Значение атрибута на экране — `<platform-field mode="view" .type .value>`; интерполяция `${value}` и `JSON.stringify(value)` в шаблоне запрещены. `[без гейта]`
-3. `enum` с техническими id (`flow_id`, provider) — `config.values` из `{ value, label }`; массив строк — только для читаемых значений. `enum` в edit — searchable combobox, не `<select>`. `[без гейта]`
+3. `enum` с техническими id (`flow_id`, provider) — `config.values` из `{ value, label }`; массив строк — только для читаемых значений. `enum` в edit — searchable combobox, не `<select>`. При `config.allowBlank: false` список не добавляет пустой пункт для сброса. `[без гейта]`
 4. Описание поля — `.hint` (hover-tooltip `<platform-help-hint>` рядом с подписью); постоянный `<div class="hint">` под полем запрещён, класс `.hint` — только для описаний вне полей. `[без гейта]`
 5. Недопустимые `inputType`, `pillDensity` и `density` — `throw` в компоненте; подстановка значения по умолчанию запрещена.
 

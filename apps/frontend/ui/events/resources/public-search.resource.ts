@@ -3,7 +3,7 @@
  *
  * Исполнение остаётся в Flows A2A/SSE:
  *   1. frontend выдаёт short-lived embed-session token;
- *   2. code-ноды flow public_search пишут staged-поля state (`serp_results`, `serp_completed`,
+ *   2. узлы public_search передают поэтапные результаты в state (`serp_results`, `serp_completed`,
  *      `research_*`), которые приходят артефактом `state` (snapshot + RFC 6902 патчи),
  *      а текст ответа — артефактом `response`;
  *   3. эта фабрика сводит их в SERP-state для UI.

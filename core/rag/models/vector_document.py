@@ -20,6 +20,7 @@ logger = get_logger(__name__)
 
 _STATUS_KEYS = ("pending", "processing", "completed", "failed")
 
+
 class VectorDocument(PlatformModel):
     """Чанк семантического индекса. Таблица ``vector_documents``.
 
@@ -35,7 +36,6 @@ class VectorDocument(PlatformModel):
         table_name: str = "vector_documents"
         indexes: list[Index] = [
             Index(["namespace_id", "company_id"]),
-            Index(["content_tsv"], method="gin"),
         ]
 
     vector_document_id: str = DbField(db_pk=True, max_length=100)
@@ -337,6 +337,17 @@ class VectorDocument(PlatformModel):
         return len(chunk_ids)
 
     @classmethod
+    async def _configure_vector_scan(cls) -> None:
+        """Настройки действуют только в транзакции поиска и не попадают в пул соединений."""
+        _ = await execute_raw(
+            """
+            SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true) AS scan_mode,
+                   set_config('hnsw.ef_search', '128', true) AS candidate_count
+            """,
+            using="rag",
+        )
+
+    @classmethod
     async def semantic_by_distance_and_lexical_by_ts_rank_desc_chunk_ids(
         cls,
         *,
@@ -355,7 +366,7 @@ class VectorDocument(PlatformModel):
     ) -> tuple[list[str], list[str]]:
         """Два списка vector_document_id: семантический по расстоянию embedding и лексический по ts_rank_cd DESC. Каждый не длиннее per_channel."""
         async with atomic(using="rag"):
-            _ = await execute_raw("SET hnsw.iterative_scan = relaxed_order", using="rag")
+            await cls._configure_vector_scan()
             semantic_rows = await execute_raw(
                 f"""
                 SELECT vector_document_id, (1 - (embedding <=> $1::vector)) AS similarity
@@ -405,7 +416,7 @@ class VectorDocument(PlatformModel):
     ) -> list[tuple[VectorDocument, float]]:
         """Пары (строка, similarity) ближайших чанков, ORDER BY embedding <=> query. filter_sql дописывается к предикату. similarity не число — TypeError."""
         async with atomic(using="rag"):
-            _ = await execute_raw("SET hnsw.iterative_scan = relaxed_order", using="rag")
+            await cls._configure_vector_scan()
             rows = await execute_raw(
                 f"""
                 SELECT {_CHUNK_COLUMNS}, (1 - (embedding <=> $1::vector)) AS similarity

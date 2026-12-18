@@ -29,6 +29,8 @@ spec:
       app: centrifugo
   template:
     metadata:
+      annotations:
+        checksum/centrifugo-config: {{ include (print $.Template.BasePath "/61-centrifugo/configmap.yaml") . | sha256sum }}
       labels:
         app: centrifugo
     spec:

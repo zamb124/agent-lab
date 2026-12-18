@@ -137,6 +137,31 @@ describe('wiki page save — WS транспорт и форма ответа', 
         expect(view._page.page).to.equal(undefined);
     });
 
+    it('читатель видит страницу без доступных только редактору действий', async () => {
+        wsHandlers['wiki/pages/item_requested'] = { page: PAGE, can_edit: false, can_admin: false };
+        const view = await mountPageView();
+        await view.updateComplete;
+        expect(view.shadowRoot?.querySelector('platform-rich-editor')?.hasAttribute('readonly')).to.equal(true);
+        expect(view.shadowRoot?.querySelector('[data-wiki-title]')?.hasAttribute('readonly')).to.equal(true);
+        expect(view.shadowRoot?.querySelector('[data-wiki-icon]')).to.equal(null);
+        expect(view._pageMenuItems().map((item: { id: string }) => item.id)).to.deep.equal(['history', 'export_markdown']);
+    });
+
+    it('ссылка из текста открывает связанную страницу Wiki', async () => {
+        const view = await mountPageView();
+        await view.updateComplete;
+        const editor = view.shadowRoot?.querySelector('platform-rich-editor');
+        if (!editor) throw new Error('editor required');
+        const link = document.createElement('a');
+        link.href = 'wiki:wpg_project';
+        link.textContent = 'Паспорт проекта';
+        editor.append(link);
+        let opened = '';
+        view.navigate = (route: string, params: { pageId: string }) => { opened = route + '/' + params.pageId; };
+        link.click();
+        expect(opened).to.equal('wiki_page/wpg_project');
+    });
+
     it('сохранение шлёт content страницы — правка заголовка не теряет документ', async () => {
         const saved = buildPage('wpg_1', { title: 'Новый заголовок' });
         wsHandlers['wiki/pages/content_update_requested'] = {

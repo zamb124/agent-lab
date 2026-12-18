@@ -31,6 +31,11 @@ export type EmptyPayload = {
 export type JsonValue = unknown;
 
 /**
+ * Поддерживаемые языки
+ */
+export type Language = "ru" | "en";
+
+/**
  * ListResponse[WikiBacklink]
  */
 export interface ListResponse_WikiBacklink_ {
@@ -380,6 +385,15 @@ export interface WikiCommentResolvePayload {
 }
 
 /**
+ * WikiCompanyInitPayload
+ */
+export interface WikiCompanyInitPayload {
+    "company_id": string;
+    "language": Language;
+    [key: string]: unknown;
+}
+
+/**
  * WikiCompanyVisiblePayload
  */
 export interface WikiCompanyVisiblePayload {
@@ -721,6 +735,7 @@ export interface WikiPageSummary {
     "company_visible"?: boolean | undefined;
     "is_published"?: boolean | undefined;
     "is_template"?: boolean | undefined;
+    "is_start_page"?: boolean | undefined;
     "has_children"?: boolean | undefined;
     "updated_at": string;
     "last_edited_by_user_id": string;
@@ -853,6 +868,7 @@ export interface WikiCommandMap {
     "wiki/backlinks/list_requested": { payload: WikiBacklinksPayload; result: ListResponse_WikiBacklink_ },
     "wiki/comments/remove_requested": { payload: WikiCommentIdPayload; result: unknown },
     "wiki/comments/resolve_requested": { payload: WikiCommentResolvePayload; result: WikiComment },
+    "wiki/company/init_requested": { payload: WikiCompanyInitPayload; result: unknown },
     "wiki/namespaces/list_requested": { payload: NamespacesListPayload; result: OffsetPage_Namespace_ },
     "wiki/pages/access_requested": { payload: WikiPageIdPayload; result: WikiPageAccess },
     "wiki/pages/children_list_requested": { payload: WikiChildrenPayload; result: ListResponse_WikiPageSummary_ },
@@ -898,6 +914,9 @@ export interface WikiEventMap {
     "wiki/comments/resolve_failed": PlatformCommandEventPayload,
     "wiki/comments/resolve_requested": PlatformCommandEventPayload,
     "wiki/comments/resolve_succeeded": PlatformCommandEventPayload,
+    "wiki/company/init_failed": PlatformCommandEventPayload,
+    "wiki/company/init_requested": PlatformCommandEventPayload,
+    "wiki/company/init_succeeded": PlatformCommandEventPayload,
     "wiki/namespaces/list_failed": PlatformCommandEventPayload,
     "wiki/namespaces/list_requested": PlatformCommandEventPayload,
     "wiki/namespaces/list_succeeded": PlatformCommandEventPayload,

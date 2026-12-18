@@ -28,7 +28,6 @@ import {
 } from '@platform/lib/utils/work-item-deeplink.js';
 import { buildWorktrackerAssistantContext } from '../_helpers/platform-assistant-context.js';
 
-import '@platform/lib/components/layout/platform-island.js';
 import '../components/worktracker-sidebar.js';
 import '../components/work-item-detail-panel.js';
 import '../pages/inbox-page.js';
@@ -91,10 +90,6 @@ export class WorktrackerApp extends PlatformApp {
     static override styles = [
         PlatformApp.styles,
         css`
-            .sidebar {
-                height: var(--app-vh, 100vh);
-                flex-shrink: 0;
-            }
             .workspace {
                 flex: 1;
                 min-width: 0;
@@ -104,35 +99,6 @@ export class WorktrackerApp extends PlatformApp {
             }
             .workspace.detail-open {
                 grid-template-columns: minmax(0, 1fr) var(--worktracker-panel-width);
-            }
-            .main {
-                min-width: 0;
-                min-height: 0;
-                display: flex;
-                flex-direction: column;
-                padding: var(--space-4);
-                overflow: hidden;
-            }
-            .main.task-detail {
-                padding: 0;
-            }
-            platform-island {
-                flex: 1;
-                min-height: 0;
-                min-width: 0;
-            }
-            platform-island[padding="none"] {
-                padding: 0;
-            }
-            @media (max-width: 767px) {
-                .main { padding: 0; }
-                .main.task-detail { padding: 0; }
-                .sidebar {
-                    position: absolute;
-                    width: 0;
-                    height: 0;
-                    overflow: visible;
-                }
             }
         `,
     ];
@@ -260,11 +226,7 @@ export class WorktrackerApp extends PlatformApp {
         return html`
             <div class="sidebar"><worktracker-sidebar></worktracker-sidebar></div>
             <div class="workspace ${detailOpen ? 'detail-open' : ''}">
-                <div class="main ${isTaskDetail ? 'task-detail' : ''}">
-                    <platform-island padding=${isTaskDetail ? 'none' : 'md'} variant=${isTaskDetail ? 'subtle' : 'default'}>
-                        ${this._renderPage(routeKey, params)}
-                    </platform-island>
-                </div>
+                ${this.renderIsland(this._renderPage(routeKey, params), { padding: isTaskDetail ? 'none' : 'md' })}
                 ${detailOpen ? html`
                     <work-item-detail-panel
                         panel-open

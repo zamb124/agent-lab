@@ -232,6 +232,7 @@ class WorkItemHook(WorktrackerModel):
 
 
 class WorkItemResolution(WorktrackerModel):
+    resolution_id: str | None = Field(default=None, min_length=1, max_length=64)
     text: str = ""
     files: list[FileRef] = Field(default_factory=list)
     resolved_by: WorkActor | None = None

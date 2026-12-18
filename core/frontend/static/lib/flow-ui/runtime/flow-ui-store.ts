@@ -128,7 +128,6 @@ interface PendingMessage {
     text: string;
     files: A2aFileSource[];
     action?: A2aUiActionInput | null;
-    checkingDelivery?: boolean;
 }
 
 export class FlowUIStore {
@@ -147,6 +146,7 @@ export class FlowUIStore {
     revealTaskId: string | null = null;
     pending: PendingMessage | null = null;
     deliveryUnconfirmed = false;
+    checkingDelivery = false;
     streaming = false;
     offline = false;
     executingDevice: string | null = null;
@@ -375,6 +375,7 @@ export class FlowUIStore {
         this.executingDevice = null;
         this.pending = null;
         this.deliveryUnconfirmed = false;
+        this.checkingDelivery = false;
         this.state = {};
         this.edits = {};
         this.fieldErrors = new Set();

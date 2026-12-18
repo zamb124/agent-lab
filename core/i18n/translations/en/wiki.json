@@ -50,6 +50,7 @@
         "change_cover": "Change cover",
         "remove_cover": "Remove cover",
         "full_width": "Full width",
+        "read_only": "View only",
         "saving": "Saving…",
         "saved": "All changes saved",
         "save_failed": "Could not save: {detail}",
@@ -81,6 +82,7 @@
         "import_confirm_body": "The page content will be replaced with {name}. The previous version stays in history."
     },
     "home": {
+        "start": "Start here",
         "title": "Knowledge base",
         "subtitle": "Workspace pages and recent edits",
         "create_page": "New page",

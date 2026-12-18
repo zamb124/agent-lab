@@ -2,9 +2,12 @@
  * Flows chrome density contract — shared control heights on editor/evaluation surfaces.
  */
 
+import { setViewport } from '@web/test-runner-commands';
+import { PLATFORM_LARA_TOGGLE_EVENT } from '@platform/lib/flow-ui/shell/preferences.js';
+import flowsRu from '../../../../core/i18n/translations/ru/flows.json' with { type: 'json' };
 import { fixture, fixtureCleanup, html, expect, elementUpdated, nextFrame } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { collectFactories, getPlatformBus } from '@platform/lib/events/index.js';
+import { CoreEvents, collectFactories, getPlatformBus } from '@platform/lib/events/index.js';
 import { registerFactory } from '@platform/lib/events/factory-registry.js';
 import { editorResource } from '../../../../apps/flows/ui/events/resources/editor.resource.js';
 import {
@@ -106,11 +109,55 @@ describe('flows chrome height canon', () => {
         expect(el.getBoundingClientRect().height).to.be.at.most(64);
         expect(qsa(shadow(el), '.status-badge').length).to.equal(1);
         expect(qsa(shadow(el), '[data-action="publish"]').length).to.equal(1);
-        const toolbar = q(el!, 'flows-interface-toolbar');
-        expect(toolbar).to.not.equal(null);
-        expect(q(toolbar!.renderRoot, '.status')).to.equal(null);
+        const toolbar = qs(el, 'flows-interface-toolbar');
+        expect(q(shadow(toolbar), '.status')).to.equal(null);
         expect(qsa(el!, '[data-action="publish"]').length + qsa(shadow(el), '[data-action="publish"]').length).to.equal(1);
     });
+
+    for (const width of [1440, 390, 320]) {
+        it(`opens only the platform Lara assistant in the interface editor at ${width}px`, async () => {
+            await setViewport({ width, height: 844 });
+            await ensureTokensLoaded();
+            const bus = bootstrapTestBus({ factories: FACTORIES });
+            const locale = bus.getState().i18n.locale;
+            bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale, bundle: { flows: flowsRu } }, { source: 'system' });
+            bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale, default_namespace: 'flows' }, { source: 'system' });
+            bus.dispatch('flows/editor/workspace_set', { workspace: 'interface' });
+
+            const header = await fixture<TestEl>(html`
+                <flows-editor-header flow-id="flow-demo" branch-id="base">
+                    <flows-interface-toolbar slot="workspace-tools" .needsSave=${true}></flows-interface-toolbar>
+                </flows-editor-header>
+            `);
+            await nextFrame();
+            const toolbar = shadow(qs(header, 'flows-interface-toolbar'));
+            expect(qsa(toolbar, 'platform-icon[name="sparkle"], platform-icon[name="ai"], platform-field').length).to.equal(0);
+            const templates = qs(toolbar, `platform-button[aria-label="${header.t('interface_editor.templates', null, 'flows')}"]`);
+            expect(templates.getBoundingClientRect().right).to.be.at.most(width);
+
+            const root = shadow(header);
+            const mobile = width < 768;
+            if (mobile) {
+                qs(root, '.overflow-btn-wrap platform-button').click();
+                await elementUpdated(header);
+            }
+            const lara = mobile
+                ? qsa(root, '.flows-editor-header-menu-portal platform-button').find(button => button.textContent?.trim() === header.t('editor_header.menu_lara'))
+                : qs(root, `platform-button[aria-label="${header.t('editor_header.lara')}"]`);
+            if (!lara) throw new Error('Lara missing from the editor header');
+            const requests: unknown[] = [];
+            const record = (event: Event) => {
+                if (event instanceof CustomEvent) requests.push(event.detail);
+            };
+            window.addEventListener(PLATFORM_LARA_TOGGLE_EVENT, record);
+            try {
+                qs(shadow(lara), 'button').click();
+                expect(requests).to.deep.equal([{ open: true }]);
+            } finally {
+                window.removeEventListener(PLATFORM_LARA_TOGGLE_EVENT, record);
+            }
+        });
+    }
 
     it('evaluation toolbar follows the shared control height', async () => {
         await ensureTokensLoaded();

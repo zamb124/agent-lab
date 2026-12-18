@@ -16,7 +16,7 @@ from playwright.async_api import BrowserContext, Page, Request, expect
 from core.authz import AuthzService
 from core.models.identity_models import User
 from core.types import parse_json_object, require_json_array, require_json_object
-from tests.ui.browser_auth import add_auth_token_cookie
+from tests.ui.browser_auth import AUTH_TOKEN_COOKIE, add_auth_token_cookie
 from tests.ui.desktop.native_chat import FIND, open_native_chat
 from tests.ui.desktop.proxy import StreamCut, TcpProxy
 from tests.ui.e2e.flows_e2e_helpers import (
@@ -658,6 +658,24 @@ async def pending_deliveries(page: Page) -> list[str]:
     ]
 
 
+async def check_rejected_turn(page: Page, flow_id: str, token: str) -> None:
+    """Отказ до принятия команды не должен блокировать следующий ход после входа."""
+    field = page.locator(HITL_COMPOSER_SELECTOR)
+    await field.fill("Session expired")
+    await page.context.clear_cookies(name=AUTH_TOKEN_COOKIE)
+    try:
+        async with page.expect_response(
+            lambda r: r.request.method == "POST" and urlsplit(r.url).path == f"/flows/api/v1/{flow_id}",
+        ) as response:
+            await page.locator(".composer button.send").tap()
+        assert (await response.value).status in (401, 403)
+        await expect(page.locator(".composer .error")).to_have_text("Message not accepted. You can edit it and try again.")
+        await expect(field).to_have_value("Session expired")
+        assert await pending_deliveries(page) == []
+    finally:
+        await add_auth_token_cookie(page.context, token)
+
+
 async def restart_during_review(
     page: Page, proxy: TcpProxy, mobile_ui: AppUI, flow_id: str, cut: StreamCut,
     open_page: OpenReviewPage, tmp_path: Path,
@@ -703,15 +721,27 @@ async def restart_during_review(
             arg=[host, message["taskId"], message["messageId"]],
         )
     assert requests == ["SendStreamingMessage"]
-    await page.context.close()
-    proxy.break_network()
-    proxy.heal_network()
-    restored = await open_page()
-    restored.on("request", observe)
-    await flows_open_chat_page(restored, mobile_ui, flow_id)
+
+    async def restart(current: Page, *, interrupt_read: bool = False) -> Page:
+        await current.context.close()
+        proxy.break_network()
+        proxy.heal_network()
+        if interrupt_read:
+            proxy.hold_next_stream(b'"ListTasks"', at="before-request")
+        fresh = await open_page()
+        fresh.on("request", observe)
+        await flows_open_chat_page(fresh, mobile_ui, flow_id)
+        return fresh
+
+    if cut == "after-first-event":
+        page = await restart(page, interrupt_read=True)
+        _ = await asyncio.wait_for(proxy.intercepted.wait(), timeout=30)
+        assert await pending_deliveries(page) == [stored]
+        assert requests == ["SendStreamingMessage", "ListTasks"]
+    restored = await restart(page)
     await flows_chat_wait_ready(restored)
     assert await flows_chat_session_url(restored) == original
-    assert "ListTasks" in requests
+    assert requests.count("ListTasks") == (2 if cut == "after-first-event" else 1)
     assert "SendMessage" not in requests
     assert requests.count("SendStreamingMessage") == 1
     assert await pending_deliveries(restored) == []
@@ -788,6 +818,8 @@ async def test_english_mobile_review(
             await flows_open_chat_page(page, mobile_ui, flow_id)
             await flows_chat_wait_ready(page)
             await check_mobile_visual_viewport(page, await page.context.new_cdp_session(page))
+            if restart_at == "before-request":
+                await check_rejected_turn(page, flow_id, auth_token_system)
             await check_offline_reply(page, flow_id, tmp_path, proxy, cut_at=cut_at)
             await expect(page.locator("flows-chat-page .agent-switch")).to_have_attribute("title", "Refund support")
             await page.get_by_role("button", name="Choose a task", exact=True).tap()

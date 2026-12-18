@@ -19,7 +19,7 @@
 
 ## Публичный контракт
 
-- Публичные реактивные свойства: `collapsed`, `mobileOpen`, `logoSrc`, `logoText`, `width`, `collapsedWidth`, `mobileBreakpoint`, `logoOpensServices`.
+- Публичные реактивные свойства: `collapsed`, `mobileOpen`, `logoSrc`, `logoText`, `mobileBreakpoint`, `logoOpensServices`.
 - Публичные методы: `toggleMobile`, `closeMobile`.
 - DOM-события из реализации: `collapse-change`, `mobile-change`.
 - Значимые элементы шаблона: `platform-sidebar`.

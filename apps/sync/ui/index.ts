@@ -15,7 +15,6 @@ import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/glass-modal.js';
 import '@platform/lib/components/glass-form-modal.js';
 import '@platform/lib/components/platform-modal-stack.js';
-import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-user-chip.js';

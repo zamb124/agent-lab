@@ -92,13 +92,11 @@ export function truncateWorkItemId(workItemId: unknown): string {
     return `${workItemId.slice(0, 8)}…`;
 }
 
-/** Header/kebab Complete without reply: HITL only when takeover and can_complete. */
+/** Задачу оператора можно завершить отдельно от ответа только в режиме диалога. */
 export function workItemAllowsSilentComplete(item: WorkItemLike | null): boolean {
     if (!item) return true;
     if (item.kind !== 'operator_handoff') return true;
     const policy = item.interaction_policy;
     if (!policy || typeof policy !== 'object') return false;
-    if (policy.mode === 'single_reply') return false;
-    if (policy.mode !== 'takeover') return false;
-    return policy.can_complete === true;
+    return policy.mode === 'takeover' && policy.can_complete === true;
 }

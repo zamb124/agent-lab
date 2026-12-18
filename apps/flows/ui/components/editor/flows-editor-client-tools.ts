@@ -136,39 +136,52 @@ export function createFlowsEditorClientTools(
         return okResult(toolCallId, JSON.stringify({ node_id: nodeId, upstream, downstream }));
     };
 
+    return browserEditorTools(() => FLOWS_EDITOR_CLIENT_TOOL_NAMES, call => {
+        if (call.name === 'flows_editor_get_selection') return getSelection(call.tool_call_id);
+        const nodeId = asString(call.arguments?.node_id);
+        if (!nodeId) throw new Error(`${call.name}: node_id argument is required`);
+        return call.name === 'flows_editor_focus_node'
+            ? focusNode(call.tool_call_id, nodeId)
+            : highlightDataflow(call.tool_call_id, nodeId);
+    });
+}
+
+type EditorCall = ClientToolsInterruptWire['calls'][number];
+
+export function browserEditorTools(
+    names: () => readonly string[],
+    run: (call: EditorCall, taskId: string | null, signal: AbortSignal) => ClientToolResultItem | Promise<ClientToolResultItem>,
+): ClientToolsHandler {
     return {
         deviceName: null,
-        clientToolNames: FLOWS_EDITOR_CLIENT_TOOL_NAMES,
-        async execute(interrupt: ClientToolsInterruptWire): Promise<ClientToolResultItem[]> {
+        get clientToolNames() { return names(); },
+        async execute(interrupt, _projectId, taskId, _leaseId, signal) {
             const results: ClientToolResultItem[] = [];
-            for (const call of interrupt.calls) {
-                try {
-                    if (call.name === 'flows_editor_get_selection') {
-                        results.push(getSelection(call.tool_call_id));
-                    } else if (call.name === 'flows_editor_focus_node' || call.name === 'flows_editor_highlight_dataflow') {
-                        const args = isPlainObject(call.arguments) ? call.arguments : {};
-                        const nodeId = asString(args.node_id);
-                        if (nodeId === '') {
-                            results.push(errorResult(call.tool_call_id, `${call.name}: node_id argument is required`));
-                        } else if (call.name === 'flows_editor_focus_node') {
-                            results.push(focusNode(call.tool_call_id, nodeId));
+            const deadline = interrupt.deadlineAt ? Date.parse(interrupt.deadlineAt) : Infinity;
+            const controller = new AbortController();
+            const stop = () => controller.abort();
+            if (signal?.aborted || deadline <= Date.now() || interrupt.phase === 'closing') stop();
+            signal?.addEventListener('abort', stop, { once: true });
+            const timer = Number.isFinite(deadline) ? setTimeout(stop, deadline - Date.now()) : undefined;
+            try {
+                for (const call of interrupt.calls) {
+                    try {
+                        if (controller.signal.aborted) {
+                            results.push({ tool_call_id: call.tool_call_id, outcome: 'cancelled', output: '' });
+                        } else if (!names().includes(call.name)) {
+                            results.push(errorResult(call.tool_call_id, `${call.name}: not an editor tool — this browser tab cannot execute it`));
                         } else {
-                            results.push(highlightDataflow(call.tool_call_id, nodeId));
+                            results.push(await run(call, taskId ?? null, controller.signal));
                         }
-                    } else {
-                        results.push(errorResult(
-                            call.tool_call_id,
-                            `${call.name}: not an editor tool — this browser tab cannot execute it`,
-                        ));
+                    } catch (error) {
+                        results.push(errorResult(call.tool_call_id, error instanceof Error ? error.message : String(error)));
                     }
-                } catch (error) {
-                    results.push(errorResult(
-                        call.tool_call_id,
-                        error instanceof Error ? error.message : String(error),
-                    ));
                 }
+                return results;
+            } finally {
+                clearTimeout(timer);
+                signal?.removeEventListener('abort', stop);
             }
-            return results;
         },
     };
 }

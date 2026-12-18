@@ -30,7 +30,7 @@ import './worktracker-activity-thread.js';
 import './worktracker-detail-inspector.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/fields/platform-field.js';
-import '@platform/lib/flow-ui/components/platform-flow-ui.js';
+import { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import type { CSSResultGroup, PropertyValues } from 'lit';
@@ -75,8 +75,8 @@ export class WorkItemDetailEditor extends PlatformElement {
     declare _commentFilesDraft: unknown[];
     declare _savingTitle: boolean;
     declare _savingDescription: boolean;
-    declare _propertiesExpanded: boolean;
-    declare _isMobile: boolean;
+    declare hideInspector: boolean;
+    declare _readyToFinish: string | null;
     private _workItems: ResourceController;
     private _boards: ResourceController;
     private _queues: ResourceController;
@@ -90,7 +90,6 @@ export class WorkItemDetailEditor extends PlatformElement {
     private _localeSel: SelectController<unknown>;
     private _teamSel: SelectController<TeamMemberLike[] | undefined>;
     private _teamLoadingSel: SelectController<boolean | undefined>;
-    private _mql: MediaQueryList | null = null;
 
 
     static override properties = {
@@ -107,8 +106,8 @@ export class WorkItemDetailEditor extends PlatformElement {
         _commentFilesDraft: { state: true },
         _savingTitle: { state: true },
         _savingDescription: { state: true },
-        _propertiesExpanded: { state: true },
-        _isMobile: { state: true },
+        _readyToFinish: { state: true },
+        hideInspector: { type: Boolean, attribute: false },
     };
 
     static override styles: CSSResultGroup = [
@@ -123,26 +122,6 @@ export class WorkItemDetailEditor extends PlatformElement {
                 min-height: 0;
                 min-width: 0;
                 flex: 1;
-            }
-            :host([layout="page"]) {
-                display: flex;
-                flex-direction: row;
-                align-items: flex-start;
-                flex-wrap: nowrap;
-                flex: 1 1 auto;
-                align-self: stretch;
-                width: 100%;
-                height: auto;
-                min-width: 0;
-                gap: var(--space-5);
-            }
-            :host([layout="page"]) .wt-page-main {
-                flex: 1 1 0;
-                min-width: 0;
-            }
-            :host([layout="page"]) .wt-inspector-sticky {
-                flex: 0 0 var(--worktracker-inspector-width);
-                width: var(--worktracker-inspector-width);
             }
             :host([layout="panel"]) {
                 display: flex;
@@ -250,8 +229,8 @@ export class WorkItemDetailEditor extends PlatformElement {
         this._commentFilesDraft = [];
         this._savingTitle = false;
         this._savingDescription = false;
-        this._propertiesExpanded = false;
-        this._isMobile = false;
+        this.hideInspector = false;
+        this._readyToFinish = null;
         this._workItems = this.useResource('worktracker/work_items');
         this._boards = this.useResource('worktracker/boards');
         this._queues = this.useResource('worktracker/work_queues');
@@ -293,28 +272,11 @@ export class WorkItemDetailEditor extends PlatformElement {
                 this._load();
             }
         });
-        this._onMqlChange = this._onMqlChange.bind(this);
     }
 
     override connectedCallback() {
         super.connectedCallback();
         this._ensureTeamMembers();
-        if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-            this._mql = window.matchMedia('(max-width: 767px)');
-            this._isMobile = this._mql.matches;
-            this._mql.addEventListener('change', this._onMqlChange);
-        }
-    }
-
-    override disconnectedCallback() {
-        super.disconnectedCallback();
-        if (this._mql) {
-            this._mql.removeEventListener('change', this._onMqlChange);
-        }
-    }
-
-    private _onMqlChange(event: MediaQueryListEvent) {
-        this._isMobile = event.matches;
     }
 
     override updated(changed: PropertyValues<this>) {
@@ -704,7 +666,7 @@ export class WorkItemDetailEditor extends PlatformElement {
                     locale=${this._localeSel.value}
                     ?show-title=${showTitle}
                     ?show-lifecycle-actions=${!isTerminal}
-                    .showComplete=${workItemAllowsSilentComplete(item)}
+                    .showComplete=${!this._isHandoff(item)}
                     ?show-claim=${showClaim}
                     @wt-complete=${() => this._complete()}
                     @wt-cancel=${() => this._cancel()}
@@ -783,6 +745,12 @@ export class WorkItemDetailEditor extends PlatformElement {
         return item !== null && item.kind === 'operator_handoff';
     }
 
+    private _syncChatAvailability(event: Event) {
+        const chat = event.currentTarget;
+        if (!(chat instanceof PlatformFlowUI)) return;
+        this._readyToFinish = chat.store.offline || chat.store.streaming ? null : chat.workItemId;
+    }
+
     private _renderHitlChat(item: WorkItemRecord) {
         const policy = item.interaction_policy && typeof item.interaction_policy === 'object'
             ? item.interaction_policy
@@ -790,23 +758,15 @@ export class WorkItemDetailEditor extends PlatformElement {
         if (!policy || policy.mode === 'none') {
             return nothing;
         }
-        const canSend = policy.can_send === true;
-        const canComplete = policy.can_complete === true;
-        const isTakeover = policy.mode === 'takeover';
-        const modeHint = policy.mode === 'single_reply'
-            ? this.t('hitl_chat.hint_single_reply')
-            : policy.mode === 'takeover'
-                ? this.t('hitl_chat.hint_takeover')
-                : '';
+        const terminal = typeof item.state === 'string' && TERMINAL_STATES.has(item.state);
+        const canSend = !terminal && policy.can_send === true;
+        const canComplete = !terminal && workItemAllowsSilentComplete(item);
+        const hint = !canSend ? this.t('hitl_chat.hint_need_queue_access')
+            : policy.mode === 'single_reply' ? this.t('hitl_chat.hint_single_reply') : this.t('hitl_chat.hint_takeover');
         return html`
             <section class="wt-hitl">
                 <h3 class="wt-hitl-title">${this.t('hitl_chat.title')}</h3>
-                ${modeHint
-                    ? html`<p class="wt-hitl-hint">${modeHint}</p>`
-                    : nothing}
-                ${!canSend && !(typeof item.state === 'string' && TERMINAL_STATES.has(item.state))
-                    ? html`<p class="wt-hitl-hint">${this.t('hitl_chat.hint_need_queue_access')}</p>`
-                    : nothing}
+                ${terminal ? nothing : html`<p class="wt-hitl-hint">${hint}</p>`}
                 <div class="wt-hitl-chat">
                     <platform-flow-ui
                         profile="operator_handoff"
@@ -815,14 +775,17 @@ export class WorkItemDetailEditor extends PlatformElement {
                         base-url="/flows"
                         .readonly=${!canSend}
                         .interactionPolicy=${policy}
+                        @flow-ui-ready=${this._syncChatAvailability}
+                        @flow-ui-state-changed=${this._syncChatAvailability}
                     ></platform-flow-ui>
                 </div>
-                ${isTakeover && canComplete && !(typeof item.state === 'string' && TERMINAL_STATES.has(item.state))
+                ${canComplete
                     ? html`
                         <div class="wt-hitl-complete">
                             <button
                                 type="button"
                                 class="btn btn-primary"
+                                ?disabled=${this._readyToFinish !== this.workItemId || this._completeOp.busy}
                                 @click=${() => void this._complete()}
                             >${this.t('hitl_chat.complete_takeover')}</button>
                         </div>
@@ -862,20 +825,6 @@ export class WorkItemDetailEditor extends PlatformElement {
         `;
     }
 
-    private _renderPropertiesToggle(expanded: boolean) {
-        return html`
-            <button
-                type="button"
-                class="wt-properties-toggle"
-                @click=${() => { this._propertiesExpanded = !this._propertiesExpanded; }}
-                aria-expanded=${String(expanded)}
-            >
-                <span>${this.t('detail_page.section_properties')}</span>
-                <platform-icon name=${expanded ? 'chevron-up' : 'chevron-down'} size="16"></platform-icon>
-            </button>
-        `;
-    }
-
     override render() {
         if (!this.active) {
             return nothing;
@@ -891,7 +840,6 @@ export class WorkItemDetailEditor extends PlatformElement {
         }
 
         const state = item && typeof item.state === 'string' ? item.state : 'open';
-        const expanded = !this._isMobile || this._propertiesExpanded;
 
         const isHandoff = this._isHandoff(item);
 
@@ -910,12 +858,7 @@ export class WorkItemDetailEditor extends PlatformElement {
                         </div>
                     </div>
                 </div>
-                ${item ? html`
-                    ${this._isMobile ? this._renderPropertiesToggle(expanded) : nothing}
-                    <div class="wt-properties-collapsible" data-expanded=${expanded ? 'true' : 'false'}>
-                        ${this._renderInspector(item, true)}
-                    </div>
-                ` : nothing}
+                ${item && !this.hideInspector ? this._renderInspector(item, true) : nothing}
             `;
         }
 

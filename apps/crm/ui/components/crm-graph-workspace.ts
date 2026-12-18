@@ -243,7 +243,6 @@ export class CRMGraphWorkspace extends PlatformElement {
                 flex-direction: column;
                 width: 100%;
                 height: 100%;
-                background: var(--bg-secondary);
                 border: none;
                 border-radius: 0;
                 overflow: hidden;
@@ -255,11 +254,12 @@ export class CRMGraphWorkspace extends PlatformElement {
             }
 
             .canvas-stage {
+                --graph-rail-width: 56px;
+                --graph-rail-inset: calc(var(--space-4) + var(--graph-rail-width));
                 position: relative;
                 flex: 1;
                 width: 100%;
                 min-height: 0;
-                background: var(--bg-secondary);
             }
 
             crm-graph-canvas,
@@ -267,6 +267,11 @@ export class CRMGraphWorkspace extends PlatformElement {
                 position: absolute;
                 inset: 0;
                 z-index: 0;
+            }
+
+            .canvas-stage:not(.mobile) crm-mindmap-canvas {
+                inset-inline: var(--graph-rail-inset);
+                width: auto;
             }
 
             .mindmap-overlay-title {
@@ -370,8 +375,7 @@ export class CRMGraphWorkspace extends PlatformElement {
                 z-index: 12;
                 top: 20px;
                 left: 20px;
-                /* Правая кромка очищает вертикальный рельс crm-graph-toolbar (right:16 + ~44px). */
-                right: 70px;
+                right: var(--graph-rail-inset);
                 display: flex;
                 flex-direction: column;
                 align-items: flex-start;
@@ -388,7 +392,7 @@ export class CRMGraphWorkspace extends PlatformElement {
                 position: absolute;
                 z-index: 12;
                 top: 50%;
-                left: 16px;
+                left: var(--space-4);
                 transform: translateY(-50%);
                 max-height: calc(100% - 32px);
             }
@@ -396,7 +400,7 @@ export class CRMGraphWorkspace extends PlatformElement {
             crm-graph-toolbar {
                 position: absolute;
                 top: 72px;
-                right: 16px;
+                right: var(--space-4);
                 z-index: 14;
                 --graph-toolbar-max-height-slop: 88px;
             }
@@ -552,12 +556,10 @@ export class CRMGraphWorkspace extends PlatformElement {
             }
 
             .panel-deck { display: contents; }
-            :host:has(.canvas-stage.mobile) { background: var(--bg-primary); }
             .canvas-stage.mobile {
                 display: flex;
                 flex-direction: column;
                 overflow: hidden;
-                background: var(--bg-primary);
                 crm-graph-canvas, crm-mindmap-canvas {
                     position: relative;
                     order: 1;

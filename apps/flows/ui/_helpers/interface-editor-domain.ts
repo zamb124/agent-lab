@@ -106,7 +106,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isFlowUiBlock(value: unknown): value is FlowUiBlock {
+export function isFlowUiBlock(value: unknown): value is FlowUiBlock {
     return isRecord(value) && typeof value.type === 'string' && typeof value.block_id === 'string';
 }
 
@@ -131,7 +131,7 @@ function isTabArray(value: unknown): value is FlowUiTab[] {
     return Array.isArray(value) && value.every(isFlowUiTab);
 }
 
-function isFlowUiPage(value: unknown): value is FlowUiPage {
+export function isFlowUiPage(value: unknown): value is FlowUiPage {
     return isRecord(value) && typeof value.page_id === 'string' && isBlockArray(value.blocks);
 }
 
@@ -543,6 +543,14 @@ export function moveBlock(document: FlowUiDocument, pageId: string, blockId: str
     return next;
 }
 
+export function replaceBlock(document: FlowUiDocument, pageId: string, blockId: string, block: FlowUiBlock): FlowUiDocument {
+    const next = structuredClone(document);
+    const page = findPage(next, pageId);
+    const { containerKey, index } = locateBlock(page, blockId);
+    containerBlocks(page, containerKey)[index] = block;
+    return next;
+}
+
 export function removeBlock(document: FlowUiDocument, pageId: string, blockId: string): FlowUiDocument {
     const next = structuredClone(document);
     const page = findPage(next, pageId);
@@ -590,6 +598,7 @@ export function wrapInSection(document: FlowUiDocument, pageId: string, blockId:
 export function insertPage(document: FlowUiDocument, page: FlowUiPage): FlowUiDocument {
     const next = structuredClone(document);
     if (!isPageArray(next.pages)) throw new Error('interface editor: document pages required');
+    if (next.pages.some(item => item.page_id === page.page_id)) throw new Error('interface editor: duplicate page id');
     next.pages = [...next.pages, page];
     return next;
 }
@@ -625,13 +634,6 @@ export function setPageProperty(document: FlowUiDocument, pageId: string, proper
         }
     }
     page[property] = value;
-    return next;
-}
-
-export function replacePageBlocks(document: FlowUiDocument, pageId: string, blocks: FlowUiBlock[]): FlowUiDocument {
-    const next = structuredClone(document);
-    const page = findPage(next, pageId);
-    page.blocks = structuredClone(blocks);
     return next;
 }
 

@@ -1,5 +1,5 @@
 import { isPlainRecord } from '../events/payload.js';
-import { unwrapA2aStreamResult, type A2aUnwrappedFrame } from './a2a-stream.js';
+import { A2aRejection, unwrapA2aStreamResult, type A2aUnwrappedFrame } from './a2a-stream.js';
 import { INTERRUPTED_TASK_STATES, TERMINAL_TASK_STATES } from './constants.js';
 
 export type A2aJsonObject = Record<string, unknown>;
@@ -121,7 +121,7 @@ function ensureTask(accumulator: A2aTaskAccumulator, taskId: string, contextId: 
 }
 
 export function applyA2AFrame(accumulator: A2aTaskAccumulator, frame: A2aJsonObject | null | undefined): A2aFrameResult {
-    if (frame?.error) throw new Error(streamErrorMessage(frame.error));
+    if (frame?.error) throw new A2aRejection(streamErrorMessage(frame.error));
     const wrapped = unwrapA2aStreamResult(frame?.result);
     if (!wrapped) return { accumulator, changedTaskId: null, frameKind: null };
     const { frameKind: kind, event: value } = wrapped;

@@ -1,7 +1,5 @@
 import { EDITOR_VIEWPORTS } from './interface-editor-domain.js';
 
-export const HOST_EDITOR_EVENTS = ['editor-undo', 'editor-redo', 'editor-viewport', 'editor-preview', 'editor-templates', 'editor-assist'];
-
 export interface EditorFrame {
     top: number;
     left: number;

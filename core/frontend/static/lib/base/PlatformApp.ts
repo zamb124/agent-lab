@@ -1,3 +1,4 @@
+import type { ClientToolsHandler } from '../flow-ui/runtime/flow-ui-client.js';
 import { reportRenderedRoute } from '../utils/mobile-shell.js';
 /**
  * PlatformApp — канонический Event Sourcing корень приложения.
@@ -37,6 +38,8 @@ import { reportRenderedRoute } from '../utils/mobile-shell.js';
  */
 
 import { html, css, nothing } from 'lit';
+import '../components/layout/platform-island.js';
+import type { PlatformIsland } from '../components/layout/platform-island.js';
 import type { CSSResultGroup, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import { bootstrapPlatformBus, completeBootstrap, getPlatformBus, hasPlatformBus } from '../events/index.js';
@@ -179,6 +182,13 @@ function toastVars(value: Record<string, unknown> | null): Record<string, string
     return vars;
 }
 
+interface IslandOptions {
+    sidebar?: TemplateResult | null;
+    padding?: PlatformIsland['padding'];
+    contentNoScroll?: boolean;
+    safeBottom?: boolean;
+}
+
 export interface BottomNavItem {
     key: string;
     routeKey?: string;
@@ -244,6 +254,20 @@ export class PlatformApp extends PlatformElement {
                 flex-shrink: 0;
                 background: var(--bg-secondary);
             }
+            .sidebar[slot="side"] {
+                --service-sidebar-width: 100%;
+            }
+            .main {
+                display: flex;
+                flex-direction: column;
+                flex: 1;
+                min-width: 0;
+                min-height: 0;
+                height: 100%;
+                box-sizing: border-box;
+                padding: var(--island-gutter);
+                overflow: hidden;
+            }
             .route-frame, .route-body {
                 display: contents;
             }
@@ -275,6 +299,7 @@ export class PlatformApp extends PlatformElement {
                 /* Safari после фокуса может оставить layout viewport больше visualViewport.
                    Вкладки и закрытый launcher привязаны к размерам одной оболочки. */
                 :host { position: relative; background: var(--bg-primary); }
+                .sidebar { position: absolute; width: 0; height: 0; overflow: visible; }
                 platform-bottom-nav { position: absolute; }
                 .route-frame[data-workspace]:has(~ platform-bottom-nav:not([hidden])) {
                     height: calc(100% - var(--app-content-bottom-padding-mobile));
@@ -335,6 +360,7 @@ export class PlatformApp extends PlatformElement {
     _i18nReadySelect: SelectController<boolean>;
     _authSelect: SelectController<AuthSelection>;
     _routerSelect: SelectController<RouteSelection>;
+    protected readonly platformAssistantClientTools: ClientToolsHandler | null = null;
     _platformAssistantContextProvider: () => Promise<Record<string, unknown>>;
 
     constructor() {
@@ -454,6 +480,20 @@ export class PlatformApp extends PlatformElement {
     /** Подкласс: false — не дергать GET /api/auth/me при connect (публичные страницы). */
     shouldRequestUserLoadOnConnect(): boolean { return true; }
 
+    /** Сервис выбирает содержимое и владельца прокрутки. Геометрия и тема едины для всех маршрутов. */
+    protected renderIsland(content: TemplateResult, options: IslandOptions = {}): TemplateResult {
+        const { sidebar, padding = 'md', contentNoScroll = false, safeBottom = false } = options;
+        return html`
+            ${sidebar ? html`<div class="sidebar">${sidebar}</div>` : nothing}
+            <main class="main">
+                <platform-island
+                    padding=${padding}
+                    ?content-no-scroll=${contentNoScroll}
+                    ?safe-bottom=${safeBottom}
+                >${content}</platform-island>
+            </main>
+        `;
+    }
 
     renderRoute(_routeKey: string | null, _params: Record<string, string>): TemplateResult {
         return html`<slot></slot>`;
@@ -660,6 +700,7 @@ export class PlatformApp extends PlatformElement {
                     voiceEnabled,
                     voiceBaseUrl,
                     getExtraMetadataVariables: this._platformAssistantContextProvider,
+                    clientToolsHandler: this.platformAssistantClientTools,
                     toggleEventName: PLATFORM_LARA_TOGGLE_EVENT,
                 }}
             ></flow-ui-drawer>

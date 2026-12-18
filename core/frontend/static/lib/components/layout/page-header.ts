@@ -190,7 +190,6 @@ export class PageHeader extends PlatformElement {
                 }
             }
             @media (max-width: 767px) {
-                :host([full-bleed]) { --page-header-action-size: var(--platform-bottom-nav-tap-target); }
                 .title { font-size: var(--text-xl); }
                 .title-section:has(+ .toolbar-search-host) {
                     display: none;

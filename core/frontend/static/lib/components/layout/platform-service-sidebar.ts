@@ -24,8 +24,6 @@ export class PlatformServiceSidebar extends PlatformElement {
         mobileOpen: { type: Boolean, reflect: true, attribute: 'mobile-open' },
         logoSrc: { type: String, attribute: 'logo-src' },
         logoText: { type: String, attribute: 'logo-text' },
-        width: { type: String },
-        collapsedWidth: { type: String, attribute: 'collapsed-width' },
         mobileBreakpoint: { type: Number, attribute: 'mobile-breakpoint' },
         logoOpensServices: { type: Boolean, attribute: 'logo-opens-services' },
     };
@@ -34,8 +32,6 @@ export class PlatformServiceSidebar extends PlatformElement {
     declare mobileOpen: boolean;
     declare logoSrc: string;
     declare logoText: string;
-    declare width: string;
-    declare collapsedWidth: string;
     declare mobileBreakpoint: number;
     declare logoOpensServices: boolean;
 
@@ -58,8 +54,6 @@ export class PlatformServiceSidebar extends PlatformElement {
         this.mobileOpen = false;
         this.logoSrc = '';
         this.logoText = '';
-        this.width = '280px';
-        this.collapsedWidth = '72px';
         this.mobileBreakpoint = 768;
         this.logoOpensServices = false;
     }
@@ -117,8 +111,6 @@ export class PlatformServiceSidebar extends PlatformElement {
                 logo-src=${this.logoSrc}
                 logo-text=${this.logoText}
                 ?logo-opens-services=${this.logoOpensServices}
-                width=${this.width}
-                collapsed-width=${this.collapsedWidth}
                 mobile-breakpoint=${this.mobileBreakpoint}
                 ?collapsed=${this.collapsed}
                 ?mobile-open=${this.mobileOpen}

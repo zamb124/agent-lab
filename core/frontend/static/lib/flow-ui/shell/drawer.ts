@@ -602,6 +602,7 @@ export class FlowUIDrawer extends LitElement {
             ?drawer-expanded=${this.expanded === true}
             .getRequestHeaders=${c.getRequestHeaders}
             .getExtraMetadataVariables=${c.getExtraMetadataVariables}
+            .clientToolsHandler=${c.clientToolsHandler ?? null}
             @flow-ui-unavailable=${() => { this._unavailable = true; this.open = false; }}
         ></platform-flow-ui>${this.open === true && gesturesOn === true
             ? html`<button

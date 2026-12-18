@@ -33,11 +33,12 @@ function _pickString(...candidates: unknown[]) {
     return null;
 }
 
-interface LaraFlowsOptions {
+export interface LaraFlowsOptions {
     request_kind: 'chat' | 'node_ai_helper';
     node_id?: string;
     selection_source?: string;
     screen?: string;
+    interfaceSelection?: { pageId: string; blockId: string; dirty: boolean };
 }
 
 /**
@@ -49,13 +50,15 @@ export function buildLaraFlowsContext(editorStateRaw: unknown, routerParamsRaw: 
     const params = isPlainObject(routerParamsRaw) ? routerParamsRaw : {};
     const flowId = _pickString(editorState.flowId, params.flowId);
     const branchId = _pickString(editorState.currentBranchId, params.branchId) ?? 'base';
-    const nodeId = _pickString(options.node_id, editorState.selectedNodeId);
+    const selection = options.interfaceSelection;
+    const nodeId = selection ? null : _pickString(options.node_id, editorState.selectedNodeId);
     const branchData = isPlainObject(editorState.branchData) ? editorState.branchData : { nodes: {} };
     const nodes = isPlainObject(branchData.nodes) ? branchData.nodes : {};
     const edges = Array.isArray(branchData.edges) ? branchData.edges : [];
     const node = nodeId && isPlainObject(nodes[nodeId]) ? nodes[nodeId] : null;
     const nodeType = node && typeof node.node_type === 'string' ? node.node_type : null;
-    const editorDirty = Boolean(editorState.isDirty);
+    const editorDirty = Boolean(editorState.isDirty) || selection?.dirty === true;
+    const graphScreen = nodeId ? 'flow_editor_node' : (flowId ? 'flow_editor' : 'flow_list');
     return {
         app_surface: 'flows',
         service: 'flows',
@@ -71,7 +74,9 @@ export function buildLaraFlowsContext(editorStateRaw: unknown, routerParamsRaw: 
         branch_node_count: Object.keys(nodes).length,
         branch_edge_count: edges.length,
         editor_dirty: editorDirty,
-        screen: options.screen ?? (nodeId ? 'flow_editor_node' : (flowId ? 'flow_editor' : 'flow_list')),
+        interface_page_id: asString(selection?.pageId),
+        interface_block_id: asString(selection?.blockId),
+        screen: selection ? 'flow_editor_interface' : options.screen ?? graphScreen,
     };
 }
 

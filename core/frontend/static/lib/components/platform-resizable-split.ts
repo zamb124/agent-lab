@@ -102,6 +102,10 @@ export class PlatformResizableSplit extends PlatformElement {
                 touch-action: none;
             }
 
+            :host([service-sidebar]) .handle {
+                margin-inline-end: -3px;
+            }
+
             .handle::after {
                 content: '';
                 position: absolute;
@@ -166,6 +170,11 @@ export class PlatformResizableSplit extends PlatformElement {
 
     override connectedCallback(): void {
         super.connectedCallback();
+        if (this.hasAttribute('service-sidebar')) {
+            const tokens = getComputedStyle(this);
+            this.size = Number.parseFloat(tokens.getPropertyValue('--service-sidebar-width'));
+            this.collapsedSize = Number.parseFloat(tokens.getPropertyValue('--service-sidebar-collapsed-width'));
+        }
         this._restoreSize();
     }
 

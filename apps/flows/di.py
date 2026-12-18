@@ -29,7 +29,6 @@ from apps.flows.src.services.datasources.executors import build_datasource_execu
 from apps.flows.src.services.flow_access_service import FlowAccessService
 from apps.flows.src.services.flow_factory import FlowFactory
 from apps.flows.src.services.flow_ingress_service import FlowIngressService
-from apps.flows.src.services.flow_ui_assist_service import FlowUIAssistService
 from apps.flows.src.services.flow_ui_share_service import FlowUIShareService
 from apps.flows.src.services.flow_write_service import FlowWriteService
 from apps.flows.src.services.hitl_conversation_service import HitlConversationService
@@ -249,7 +248,6 @@ class FlowsDi(
     flow_access_service: FlowAccessService
     flow_write_service: FlowWriteService
     agent_memory_provisioner: AgentMemoryNamespaceProvisioner
-    flow_ui_assist_service: FlowUIAssistService
     flow_ui_share_service: FlowUIShareService
     variables_service: VariablesService
     work_item_service: WorkItemService

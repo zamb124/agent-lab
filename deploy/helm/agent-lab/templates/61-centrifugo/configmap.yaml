@@ -21,6 +21,9 @@ data:
       "http_api": {
         "key": "set-via-env"
       },
+      "websocket": {
+        "message_size_limit": 4194304
+      },
       "client": {
         "queue_max_size": 16777216,
         "allowed_origins": ["*"],

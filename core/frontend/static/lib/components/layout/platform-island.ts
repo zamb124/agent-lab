@@ -15,9 +15,7 @@ import '../platform-spinner.js';
 
 export class PlatformIsland extends PlatformElement {
     static override properties: PropertyDeclarations = {
-        variant: { type: String, reflect: true },
         padding: { type: String, reflect: true },
-        headerGlow: { type: Boolean, attribute: 'header-glow' },
         /** На телефоне с padding="none" или "desktop": только нижний safe-area (контент не уходит под home indicator). Sync чат без этого. */
         safeBottom: { type: Boolean, attribute: 'safe-bottom' },
         /** У .island-content overflow:hidden — скролл только у внутренних областей (иначе iOS при фокусе в input прокручивает весь слот вверх). */
@@ -25,9 +23,7 @@ export class PlatformIsland extends PlatformElement {
         loading: { type: Boolean, reflect: true },
     };
 
-    declare variant: string;
-    declare padding: string;
-    declare headerGlow: boolean;
+    declare padding: 'md' | 'none' | 'desktop';
     declare safeBottom: boolean;
     declare contentNoScroll: boolean;
     declare loading: boolean;
@@ -40,9 +36,7 @@ export class PlatformIsland extends PlatformElement {
 
     constructor() {
         super();
-        this.variant = 'default';
         this.padding = 'md';
-        this.headerGlow = true;
         this.safeBottom = false;
         this.contentNoScroll = false;
         this.loading = false;
@@ -52,7 +46,7 @@ export class PlatformIsland extends PlatformElement {
         return html`
             <div class="island">
                 <div class="island-surface" aria-hidden="true">
-                    ${this.headerGlow ? html`<div class="island-header-glow"></div>` : ''}
+                    <div class="island-header-glow"></div>
                 </div>
                 ${this.loading ? html`
                     <div class="island-loading-overlay">

@@ -424,7 +424,6 @@ export class CRMMindmapCanvas extends PlatformElement {
                 width: 100%;
                 height: 100%;
                 min-height: 200px;
-                background: var(--bg-secondary);
                 touch-action: none;
             }
             .viewport {
@@ -483,7 +482,7 @@ export class CRMMindmapCanvas extends PlatformElement {
                 font-weight: 600;
                 fill: var(--text-primary);
                 paint-order: stroke fill;
-                stroke: var(--bg-secondary);
+                stroke: var(--island-bg);
                 stroke-width: 3.5px;
                 stroke-linejoin: round;
                 pointer-events: none;
@@ -1236,7 +1235,7 @@ export class CRMMindmapCanvas extends PlatformElement {
                                 text-anchor=${portrait ? 'start' : 'middle'}
                                 dominant-baseline="middle"
                                 paint-order="stroke"
-                                stroke="var(--bg-secondary)"
+                                stroke="var(--island-bg)"
                                 stroke-width="3"
                             >${lb.text}</text>
                         `,

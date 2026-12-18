@@ -1118,7 +1118,6 @@ export class FrontendSettingsPage extends PlatformPage {
                 </div>
                 <div class="desc">${this.t(`settings_page.ai_providers.cap_${cap.capability}_help`)}</div>
                 <platform-llm-config-editor
-                    mode="company_capability"
                     .capability=${cap.capability}
                     .config=${draft}
                     .providerCatalog=${providerCatalog}

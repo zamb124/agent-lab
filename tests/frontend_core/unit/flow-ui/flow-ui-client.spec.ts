@@ -639,6 +639,21 @@ describe('FlowUIClient client-tools claim choreography', () => {
         return jsonResponse({ granted, claimed_by: granted ? 'dev-1' : 'other', project_id: null });
     }
 
+    it('leaves desktop calls for the device when the browser offers editor tools', async () => {
+        const server = fakeServer();
+        server.handlers.SubscribeToTask = (_params, init) => sseResponse([], init.signal, { hang: true });
+        server.handlers.SendStreamingMessage = (params, init) => toolRequest(submittedMessage(params), init.signal);
+        const client = createClient({ clientTools: {
+            deviceName: null, clientToolNames: ['flows_editor_read_interface'],
+            execute: async () => { throw new Error('editor must not claim desktop calls'); },
+        } });
+        await client.open();
+        await client.send({ text: 'run on computer' });
+        expect(server.rpcCalls('SendStreamingMessage')).toHaveLength(1);
+        expect(client.clientToolsWaiting?.calls[0]?.name).toBe('local_write');
+        client.dispose();
+    });
+
     function localTurn() {
         const server = fakeServer();
         server.handlers.SubscribeToTask = (_params, init) => sseResponse([], init.signal, { hang: true });

@@ -16,6 +16,7 @@ import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-user-chip.js';
 
@@ -114,15 +115,24 @@ export class WikiHistoryPage extends PlatformPage {
         PlatformPage.styles,
         css`
             :host {
-                display: block;
+                display: flex;
+                flex-direction: column;
                 height: 100%;
                 overflow: hidden;
             }
 
             .layout {
                 display: grid;
-                grid-template-columns: 22rem minmax(0, 1fr);
-                height: 100%;
+                grid-template-columns: min(22rem, 36%) minmax(0, 1fr);
+                flex: 1;
+                min-height: 0;
+            }
+
+            @media (max-width: 767px) {
+                .layout {
+                    grid-template-columns: 1fr;
+                    grid-template-rows: 32% minmax(0, 1fr);
+                }
             }
 
             .list {
@@ -131,19 +141,7 @@ export class WikiHistoryPage extends PlatformPage {
                 padding: var(--space-4) var(--space-3);
             }
 
-            .head {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                margin-bottom: var(--space-3);
-            }
-
-            .title {
-                margin: 0;
-                font-size: var(--text-lg);
-                font-weight: var(--font-semibold);
-                color: var(--text-primary);
-            }
+            page-header { margin: var(--island-page-inset) var(--island-page-inset) 0; }
 
             .revision {
                 display: block;
@@ -317,17 +315,13 @@ export class WikiHistoryPage extends PlatformPage {
     override render() {
         const revisions = this._revisionItems();
         return html`
+            <page-header title=${this.t('history.title')}>
+                <platform-button slot="actions" variant="ghost" density="compact" data-wiki-history-back
+                    @click=${() => this.navigate('wiki_page', { pageId: this.pageId })}
+                >${this.t('history.back_to_page')}</platform-button>
+            </page-header>
             <div class="layout">
                 <div class="list">
-                    <div class="head">
-                        <h1 class="title">${this.t('history.title')}</h1>
-                        <platform-button
-                            variant="ghost"
-                            density="compact"
-                            data-wiki-history-back
-                            @click=${() => this.navigate('wiki_page', { pageId: this.pageId })}
-                        >${this.t('history.back_to_page')}</platform-button>
-                    </div>
                     ${revisions.length === 0
                         ? html`<platform-empty-state icon="history" title=${this.t('history.empty')}></platform-empty-state>`
                         : revisions.map((revision) => html`

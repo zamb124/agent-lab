@@ -309,12 +309,11 @@ async def worktracker_inbox_open_task(
 
 
 async def worktracker_claim_task(page: Page, editor: Locator) -> None:
-    claim = editor.locator("worktracker-icon-action[icon='user-plus'] button").first
+    action = "worktracker-icon-action[icon='user-plus'] button:visible"
+    claim = editor.locator(action).or_(page.locator(f"worktracker-work-item-detail-page .header-wrap {action}"))
     await expect(claim).to_be_visible(timeout=15_000)
     await claim.click()
-    await expect(
-        editor.locator("worktracker-icon-action[icon='user-plus']")
-    ).to_have_count(0, timeout=20_000)
+    await expect(claim).to_have_count(0, timeout=20_000)
     await expect(
         editor.get_by_text(re.compile(r"Нужен доступ к очереди|You need queue access"))
     ).to_have_count(0, timeout=20_000)
@@ -426,16 +425,7 @@ async def worktracker_hitl_chat_send(editor: Locator, text: str) -> None:
     await expect(textarea).to_be_editable(timeout=20_000)
     await textarea.click()
     await textarea.fill(text)
-    send_btn = chat.locator(
-        "button.circle-btn.send:not(.composer-stop):not([disabled]), button.hitl-host-send:not([disabled])"
-    ).first
-    if await send_btn.count() == 0:
-        send_btn = chat.get_by_role(
-            "button",
-            name=re.compile(
-                r"Ответить и завершить|Reply and complete|Отправить|Send|Submit"
-            ),
-        ).first
+    send_btn = chat.locator(".composer button.send")
     await expect(send_btn).to_be_enabled(timeout=10_000)
     await worktracker_hitl_click_send_and_assert_http(editor.page, send_btn)
     await worktracker_hitl_chat_wait_text(editor, text.strip(), timeout_s=60.0)

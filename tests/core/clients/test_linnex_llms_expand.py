@@ -5,9 +5,11 @@ from a2a.helpers.proto_helpers import get_message_text
 
 from core.ai.free_pool import (
     PlatformFreeModelRecord,
+    platform_free_record_from_model_record,
     serialize_platform_free_models,
 )
 from core.ai.llm_config import LLMCallConfig
+from core.ai.models import AIModelRecord
 from core.ai.providers import LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER
 from core.clients.llm.platform_pool import _make_linnex_llms_candidate_chain_resolver
 from core.clients.redis_client import RedisClient
@@ -440,6 +442,41 @@ def test_constructor_without_pool_uses_authored_fallback() -> None:
     assert client.model == "gpt-4o-mini"
     assert client.llm_provider == "openai"
     assert client._candidate_resolver is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("disable_reasoning", [True, False])
+async def test_auto_skips_mandatory_reasoning_only_when_disabled(
+    platform_free_cache_key: str,
+    unique_id: str,
+    disable_reasoning: bool,
+) -> None:
+    mandatory = platform_free_record_from_model_record(
+        AIModelRecord(provider="groq", model_id="mandatory", payload={"reasoning": {"mandatory": True}}),
+        free_reason="account_free_tier",
+    )
+    optional = _groq_record(unique_id=unique_id)
+    redis_client = RedisClient(get_settings().database.redis_url)
+    assert await redis_client.set(
+        platform_free_cache_key, serialize_platform_free_models([mandatory, optional]), ttl=120,
+    )
+    config = LLMCallConfig(
+        provider=LINNEX_LLM_PROVIDER,
+        model=LINNEX_LLM_AUTO_MODEL,
+        reasoning_effort="none" if disable_reasoning else None,
+    )
+    resolver = _make_linnex_llms_candidate_chain_resolver(
+        config,
+        None,
+        free_models=make_test_free_models(),
+        settings=_expand_settings(paid=False, groq_key="sk-main"),
+        variables=None,
+        include_paid_fallback=False,
+    )
+    candidates = await resolver()
+    expected = [optional.id] if disable_reasoning else [mandatory.id, optional.id]
+    assert [row.model for row in candidates] == expected
+    assert all(row.reasoning_effort == config.reasoning_effort for row in candidates)
 
 
 @pytest.mark.asyncio

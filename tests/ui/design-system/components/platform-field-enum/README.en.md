@@ -20,6 +20,7 @@ The component provides the shared platform interface for field enum. The impleme
 ## Public contract
 
 - Public reactive properties: `value`, `mode`, `disabled`, `config`, `placeholder`.
+- The list adds a blank option by default. Set `config.allowBlank: false` when a choice is required or the catalog provides its own reset option.
 - Internal render state: `_filterQuery`, `_listOpen`.
 - DOM events emitted by the implementation: `change`.
 - Significant rendered elements: `select`, `platform-icon`, `input`, `button`, `platform-popover`.

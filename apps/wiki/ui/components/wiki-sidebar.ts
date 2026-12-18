@@ -48,6 +48,7 @@ interface WikiSidebarMenuItem {
     danger?: boolean;
 }
 
+import { useWikiPageCreation } from '../_helpers/create-page.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
 import {
     getPlatformNamespaceSidebarSelection,
@@ -87,19 +88,6 @@ function recentCollapsed(stored: string): boolean {
     return collapsed;
 }
 
-function createdPageId(value: unknown): string | null {
-    if (!isPlainRecord(value)) {
-        return null;
-    }
-    const page = value.page;
-    if (!isPlainRecord(page)) {
-        return null;
-    }
-    const pageId = page.wiki_page_id;
-    return typeof pageId === 'string' && pageId !== '' ? pageId : null;
-}
-
-
 const RECENT_LIMIT = 5;
 const RECENT_STORAGE_KEY = platformStorageKey('wiki', 'sidebar.recent');
 
@@ -112,7 +100,7 @@ export class WikiSidebar extends PlatformElement {
     declare _filter: string;
     declare _recentCollapsed: boolean;
     private _pages: ResourceController;
-    private _createPage: OpController;
+    private readonly _creation = useWikiPageCreation(this);
     private _movePage: OpController;
     private _deletePage: OpController;
     private _namespaces: ResourceController;
@@ -320,7 +308,6 @@ export class WikiSidebar extends PlatformElement {
         this._filter = '';
         this._recentCollapsed = this._readRecentCollapsed();
         this._pages = this.useResource('wiki/pages', { autoload: true });
-        this._createPage = this.useOp('wiki/page_create');
         this._movePage = this.useOp('wiki/page_move');
         this._deletePage = this.useOp('wiki/page_delete');
         this._authSelect = this.select((state) => state.auth.user);
@@ -449,22 +436,12 @@ export class WikiSidebar extends PlatformElement {
         setPlatformNamespaceSelection(companyId, name);
     }
 
-    private async _createRootPage(): Promise<void> {
-        const pageId = createdPageId(await this._createPage.run({ title: '' }));
-        if (typeof pageId !== 'string' || pageId === '') {
-            return;
-        }
-        await this._pages.load();
-        this.navigate('wiki_page', { pageId });
+    private _createRootPage() {
+        return this._creation.open();
     }
 
-    private async _createChildPage(parentPageId: string): Promise<void> {
-        const pageId = createdPageId(await this._createPage.run({ title: '', parent_page_id: parentPageId }));
-        if (typeof pageId !== 'string' || pageId === '') {
-            return;
-        }
-        await this._pages.load();
-        this.navigate('wiki_page', { pageId });
+    private _createChildPage(parentPageId: string) {
+        return this._creation.open(parentPageId);
     }
 
     private _treeMenuItems(): WikiSidebarMenuItem[] {
@@ -585,7 +562,6 @@ export class WikiSidebar extends PlatformElement {
             <platform-service-sidebar
                 logo-src="/static/core/assets/service_logos/wiki_logo.svg"
                 logo-text=${this.t('sidebar.title')}
-                width="100%"
                 ?logo-opens-services=${true}
                 ?collapsed=${this.collapsed}
                 ?mobile-open=${this.mobileOpen}
@@ -610,6 +586,8 @@ export class WikiSidebar extends PlatformElement {
                         <button
                             class="create-btn"
                             type="button"
+                            ?disabled=${this._creation.operation.busy}
+                            aria-busy=${this._creation.operation.busy}
                             data-wiki-create-page
                             title=${this.t('sidebar.create_page')}
                             aria-label=${this.t('sidebar.create_page')}

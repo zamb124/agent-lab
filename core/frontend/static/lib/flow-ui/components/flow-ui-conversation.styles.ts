@@ -7,6 +7,7 @@ import { css } from 'lit';
 
 export const conversationStyles = css`
     :host { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+    :host([composer-only]) { height: auto; flex: none; }
     :host([editing]) { height: auto; min-height: 280px; }
     .task-feed {
         flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain;
@@ -228,6 +229,8 @@ export const conversationStyles = css`
     @media (max-width: 520px), (pointer: coarse) {
         .composer textarea { font-size: max(16px, 1em); max-height: min(160px, calc(var(--embed-height, 100dvh) * .28)); }
         .composer .icon-btn { width: 44px; height: 44px; }
+        .composer-file-chip { padding: 0 0 0 12px; gap: 0; }
+        .composer-file-chip button { width: 44px; height: 44px; border-radius: 50%; }
         .composer:focus-within { border-color: var(--flow-ui-accent); }
         .composer { padding: 8px 10px 8px 14px; margin-bottom: 10px; }
         .greeting { padding: 12px 4px 20px; gap: 12px; }
@@ -257,6 +260,11 @@ export const conversationStyles = css`
     .icon-btn:disabled { opacity: var(--opacity-disabled); cursor: default; }
     .icon-btn .fu-glyph { filter: var(--flow-ui-glyph-filter); }
     .icon-btn.send { background: var(--flow-ui-accent); color: var(--flow-ui-on-accent); }
+    .composer .send[data-complete] {
+        width: auto; height: auto; min-height: 44px; min-width: 0; flex-shrink: 1;
+        border-radius: var(--flow-ui-radius-full); padding: 6px 14px;
+        font: inherit; font-size: var(--flow-ui-font-size-sm); font-weight: 600;
+    }
     .icon-btn.send:not(:disabled):hover { background: var(--flow-ui-accent-hover); }
     .icon-btn.send .fu-glyph { filter: var(--flow-ui-glyph-on-accent-filter); }
     .icon-btn.stop { background: var(--flow-ui-text); color: var(--flow-ui-page-background); }

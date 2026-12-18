@@ -66,6 +66,7 @@ class PlatformFreeModelRecord:
     created: int | None = None
     max_tokens: int | None = None
     free_reason: str = "verified_zero_price"
+    reasoning_mandatory: bool = False
 
 
 def _json_str(value: JsonValue | None) -> str | None:
@@ -228,7 +229,9 @@ def platform_free_record_from_model_record(
     *,
     free_reason: str,
 ) -> PlatformFreeModelRecord:
+    reasoning = record.payload.get("reasoning")
     return PlatformFreeModelRecord(
+        reasoning_mandatory=isinstance(reasoning, dict) and reasoning.get("mandatory") is True,
         provider=record.provider,
         id=record.model_id,
         score=0.0,
@@ -358,6 +361,7 @@ def serialize_platform_free_models(records: Sequence[PlatformFreeModelRecord]) -
             "input_modalities": list(record.input_modalities),
             "output_modalities": list(record.output_modalities),
             "created": record.created,
+            "reasoning_mandatory": record.reasoning_mandatory,
             "free_reason": record.free_reason,
         }
         for record in records
@@ -407,6 +411,7 @@ def parse_platform_free_models(raw_cache_payload: str | None) -> list[PlatformFr
                 provider=provider,
                 id=model_id,
                 score=float(score_value),
+                reasoning_mandatory=item.get("reasoning_mandatory") is True,
                 context_length=_json_int(item.get("context_length")),
                 max_tokens=_json_int(item.get("max_tokens")),
                 supported_parameters=tuple(

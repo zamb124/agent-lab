@@ -12,6 +12,7 @@ from collections.abc import Callable
 from typing import Literal
 
 type StreamCut = Literal["before-request", "before-headers", "before-first-event", "after-first-event"]
+type ResponseCut = StreamCut | Literal["before-body"]
 
 
 class TcpProxy:
@@ -26,12 +27,14 @@ class TcpProxy:
         self.port: int = 0
         self._cut_marker: bytes | None = None
         self.intercepted: asyncio.Event = asyncio.Event()
-        self._cut_at: StreamCut = "before-headers"
+        self._cut_at: ResponseCut = "before-headers"
+        self.matched_requests: int = 0
         self.first_event: bytes = b""
 
-    def hold_next_stream(self, request_marker: bytes, *, at: StreamCut) -> None:
-        """Удержать первый настоящий кадр SSE до break_network без подмены ответа."""
+    def hold_next_stream(self, request_marker: bytes, *, at: ResponseCut) -> None:
+        """Удержать запрос, тело ответа HTTP или первый кадр SSE без подмены данных."""
         self._cut_marker = request_marker
+        self.matched_requests = 0
         self.intercepted.clear()
         self._cut_at = at
         self.first_event = b""
@@ -42,6 +45,14 @@ class TcpProxy:
         response = bytearray(chunk)
         while len(response) <= 1_048_576:
             headers, separator, body = response.partition(b"\r\n\r\n")
+            if separator and self._cut_at == "before-body":
+                # Отдаём статус до обрыва. Иначе Chromium может прозрачно повторить
+                # запрос при закрытии ранее использованного keep-alive соединения.
+                writer.write(headers + separator)
+                await writer.drain()
+                self.first_event = bytes(headers.split(b"\r\n", 1)[0])
+                self.intercepted.set()
+                await asyncio.Future[None]()
             event = re.search(rb"data: *([^\r\n]+)\r?\n\r?\n", body)
             if separator and event:
                 self.first_event = event[1]
@@ -117,13 +128,16 @@ class TcpProxy:
                     marker = self._cut_marker
                     if writer is upstream_writer and marker:
                         window = prefix + chunk
-                        if marker in window:
+                        # Считаем и прозрачные повторы браузера на новом соединении.
+                        matches = window.count(marker)
+                        first = matches > 0 and not self.matched_requests
+                        self.matched_requests += matches
+                        if first:
                             cut = True
-                            self._cut_marker = None
                             if self._cut_at == "before-request":
                                 self.intercepted.set()
                                 await asyncio.Future[None]()
-                        prefix = window[-len(marker):]
+                        prefix = window[1 - len(marker):] if len(marker) > 1 else b""
                     if writer is client_writer and cut:
                         await self._hold_response(reader, writer, chunk)
                         break

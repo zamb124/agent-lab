@@ -70,12 +70,13 @@ RULES: tuple[UiCanonRule, ...] = (
     UiCanonRule(
         "page_header_layout",
         r"""<platform-breadcrumbs\b[^>]*></platform-breadcrumbs>\s*(?:</div>\s*)?(?:<div[^>]*>\s*)?<page-header\b"""
+        r"""|<platform-island\b|<platform-service-sidebar\b[^>]*?\s(?:collapsed-)?width\s*="""
         r"""|<page-header\b[^>]*\bactions-overflow\s*="""
-        r"""|(?:--page-header-action-size|--island-page-inset|--page-section-gap|--page-card-gap)\s*:"""
+        r"""|(?:--page-header-action-size|--island-[\w-]+|--(?:service-)?sidebar-(?:collapsed-)?width|--sidebar-logo-text-[\w-]+|--page-section-gap|--page-card-gap)\s*:"""
         r"""|\bslot=["']overflow["']""",
         ("apps",),
         "hard",
-        "Шапкой, крошками, переносом действий в меню и отступами страницы управляет Core UI Kit",
+        "Островом, шапкой, крошками, переносом действий в меню и отступами страницы управляет Core UI Kit",
         multiline=True,
         strip_comments=True,
     ),

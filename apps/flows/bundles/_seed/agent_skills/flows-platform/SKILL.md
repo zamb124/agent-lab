@@ -26,7 +26,7 @@ Separate advice from changes. For a proposed edit, load the appropriate skill an
 
 ## Editing an existing flow
 
-1. Load `flows-editor` for point-fetch/patch/embed tools and confirm-first lifecycle.
+1. Load `flows-editor` for live interface page/block tools, point-fetch/patch/embed tools and confirm-first lifecycle.
 2. Load `flows-code` (then its children) for code / llm_node / typed node helpers.
 3. Standing variables are IDs only (`flow_id`, `node_id`, …). Fetch bodies via `flows_get_node` / `flows_list_nodes`.
 4. Answer in the user's interface language.

@@ -35,7 +35,7 @@ import { openFlowUIBrowserPreview } from '../runtime/browser-preview.js';
 import { uploadSessionFiles } from '../runtime/session-file-upload.js';
 import { FlowUIStore, type FlowUiBlock, type FlowUiDocument, type FlowUiHostLike, type FlowUiPage, type FlowUiRecord, type FlowUiRenderContext } from '../runtime/flow-ui-store.js';
 import type { ConversationDrafts } from './flow-ui-conversation.js';
-import { assertHitlHostConfig, FlowUIHitlTransport, operatorTurnFromAction } from '../runtime/hitl-transport.js';
+import { FlowUIHitlTransport, operatorTurnFromAction } from '../runtime/hitl-transport.js';
 import { operatorHandoffFromTasks } from '../runtime/operator-handoff-from-task.js';
 import { resolvedText } from '../runtime/templating.js';
 import { deriveTurnToasts } from '../runtime/turn-activity.js';
@@ -45,8 +45,8 @@ import { flowUIText, resolveFlowUILocale } from '../utils/text.js';
 import { flowUIVoiceSessionReady, stopFlowUIVoiceSession, toggleFlowUIVoiceSession } from '../voice/coordinator.js';
 import { platformFlowUIStyles } from './platform-flow-ui.styles.js';
 import {
-    EDITING_CAPABILITIES, fileSources, flowRecord, formControlValue, observeFlowNetwork, presentText,
-    requireHitlConversation, resolveAssistantName,
+    EDITING_CAPABILITIES, fileSources, flowRecord, observeFlowNetwork, presentText,
+    resolveAssistantName,
 } from './platform-flow-ui-helpers.js';
 import type { FlowUiInteractionPolicy, FlowUiStatus, HitlMode } from './platform-flow-ui-helpers.js';
 import { pageFillsViewport } from './flow-ui-page.js';
@@ -60,7 +60,6 @@ import './flow-ui-task-controls.js';
 import './flow-ui-share-menu.js';
 import './flow-ui-drawer-controls.js';
 import './flow-ui-run-trace.js';
-import './flow-ui-hitl-composer.js';
 import '../../components/platform-agent-plan.js';
 
 import '../../components/platform-work-item-badge.js';
@@ -287,15 +286,7 @@ export class PlatformFlowUI extends LitElement {
         await this.updateComplete;
         if (!this.isConnected || this.editing || this.client) return;
         const generation = this._generation;
-        const hitl = this.profile === 'operator_handoff';
         try {
-            if (hitl) {
-                assertHitlHostConfig(this.workItemId, this.interactionPolicy);
-                const conversation = requireHitlConversation(this.interactionPolicy);
-                this.flowId = conversation.flow_id;
-                this.contextId = conversation.context_id;
-                if (typeof conversation.branch_id === 'string' && conversation.branch_id.trim() !== '') this.branchId = conversation.branch_id;
-            }
             const connection = {
                 baseUrl: this.baseUrl,
                 credentials: this.credentials === 'omit' ? 'omit' as const : 'include' as const,
@@ -305,6 +296,13 @@ export class PlatformFlowUI extends LitElement {
                     return Object.fromEntries(headers);
                 },
             };
+            if (this.profile === 'operator_handoff') {
+                this._hitl = new FlowUIHitlTransport(this.workItemId, this.interactionPolicy, connection);
+                const { conversation } = this._hitl;
+                this.flowId = conversation.flow_id;
+                this.contextId = conversation.context_id;
+                if (conversation.branch_id?.trim()) this.branchId = conversation.branch_id;
+            }
             const client = new FlowUIClient({
                 ...connection,
                 flowId: this.flowId,
@@ -323,13 +321,7 @@ export class PlatformFlowUI extends LitElement {
             this.client = client;
             this._status = 'loading';
             this._emit('flow-ui-opening');
-            if (hitl) {
-                this._hitl = new FlowUIHitlTransport({
-                    workItemId: this.workItemId,
-                    conversation: requireHitlConversation(this.interactionPolicy),
-                    mode: this.interactionPolicy?.mode,
-                    ...connection,
-                });
+            if (this._hitl) {
                 await this._hitl.attach(client);
             } else {
                 const trimmedContextId = this.contextId.trim();
@@ -364,7 +356,7 @@ export class PlatformFlowUI extends LitElement {
             }
             this._error = error;
             this._status = 'error';
-            this._emit('flow-ui-error', { error });
+            this._emit('flow-ui-error', { error, operation: 'open' });
         }
     }
 
@@ -429,7 +421,7 @@ export class PlatformFlowUI extends LitElement {
 
     get effectiveReadonly() {
         if (this.readonly || this.editing) return true;
-        if (this.profile === 'operator_handoff') return this.interactionPolicy?.can_send !== true;
+        if (this.profile === 'operator_handoff') return this.interactionPolicy?.can_send !== true || this._hitl?.completed === true;
         const viewer = flowRecord(this.interface?.viewer);
         if (viewer?.can_interact === false) return true;
         return this.userHandoff?.mode === 'single_reply';
@@ -457,7 +449,7 @@ export class PlatformFlowUI extends LitElement {
      * У оператора (``operator_handoff``) ход уходит текстом HITL-транспорта: у него нет A2A-хода.
      */
     async submitAction(block: FlowUiBlock, action: FlowUiRecord) {
-        if (this.effectiveReadonly) return;
+        if (this.effectiveReadonly || (this._hitl && this.store.offline)) return;
         const { fields, missing } = this.store.collectFields();
         this.store.setFieldErrors(missing);
         if (missing.size > 0) return;
@@ -469,15 +461,18 @@ export class PlatformFlowUI extends LitElement {
         await this._submit({ action: { action: action.name, source: block.block_id, fields, payload: recordField(action.payload, 'flow-ui action payload') } });
     }
 
-    async sendText(text: string, files: File[] | FlowUiRecord[]) {
+    async sendText(text: string, files: File[] | FlowUiRecord[], onFilesReady?: () => void) {
         if (this.effectiveReadonly) return;
         if (this._hitl) {
-            await this._hitl.send({ text, files });
+            await this._hitl.send({ text, files }, onFilesReady);
             return;
         }
         if (!files.length) return this._submit({ text });
         const refs = await this._uploadFiles(files, '');
-        if (refs) await this._submit({ text, files: fileSources(refs) });
+        if (!refs) return;
+        const sources = fileSources(refs);
+        onFilesReady?.();
+        await this._submit({ text, files: sources });
     }
 
     private async _submit(message: FlowUiSendInput) {
@@ -653,13 +648,9 @@ export class PlatformFlowUI extends LitElement {
     }
 
     /** Композер оператора, когда у интерфейса нет блока conversation. */
-    private _hostComposer(locale: string, page: FlowUiPage | null) {
+    private _hostComposer(page: FlowUiPage | null) {
         if (this.profile !== 'operator_handoff' || this.effectiveReadonly || (page !== null && pageFillsViewport(page))) return nothing;
-        return html`<flow-ui-hitl-composer locale=${locale} .hitlMode=${this.hitlMode}
-            @hitl-composer-send=${(event: CustomEvent) => {
-                const detail = event.detail as { text: string; files: File[] };
-                void this.sendText(detail.text, detail.files);
-            }}></flow-ui-hitl-composer>`;
+        return html`<flow-ui-conversation composer-only .host=${this}></flow-ui-conversation>`;
     }
 
     override render() {
@@ -708,7 +699,7 @@ export class PlatformFlowUI extends LitElement {
             <main class="viewport">
                 ${renderWaitingBanner(locale, this.client?.clientToolsWaiting ?? null, this.userHandoff, this.store)}
                 <flow-ui-page .host=${this} .page=${page} .selectedBlockId=${this.editing ? this.selectedBlockId : ''} ?editing=${this.editing} ?fluid=${fitDocument} ?show-title=${chromeMode !== 'full' && !pageFillsViewport(page)}></flow-ui-page>
-                ${this._hostComposer(locale, page)}
+                ${this._hostComposer(page)}
             </main>
             ${chromeMode === 'full' ? html`<footer class="statusbar"><span class="status" role="status"><span class="dot ${offline ? 'pending' : this.store.error ? 'error' : ''}"></span>${flowUIText(locale, status)}</span></footer>` : nothing}
             ${toasts.length > 0 ? html`<flow-ui-turn-toasts .toasts=${toasts} locale=${locale} @turn-toast-cancel=${() => this.requestTaskCancellation()}></flow-ui-turn-toasts>` : nothing}

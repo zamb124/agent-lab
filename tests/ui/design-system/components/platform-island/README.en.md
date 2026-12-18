@@ -8,8 +8,8 @@ The component provides the shared platform interface for island. The implementat
 
 ## When to use
 
-- Use `platform-island` for the island interface; it is the canonical implementation shared by all SPAs.
-- Import `@platform/lib/components/layout/platform-island.js` and select a variant declared in `manifest.yaml`.
+- Call `PlatformApp.renderIsland()` in applications. The base class imports the component and applies shared layout rules.
+- Use `md` for standard page padding. For a map or chat that manages its own scrolling, pass `padding: 'none'` and `contentNoScroll: true`.
 
 ## When not to use
 
@@ -19,7 +19,7 @@ The component provides the shared platform interface for island. The implementat
 
 ## Public contract
 
-- Public reactive properties: `variant`, `padding`, `headerGlow`, `safeBottom`, `contentNoScroll`, `loading`.
+- Public reactive properties: `padding`, `safeBottom`, `contentNoScroll`, `loading`.
 - The implementation emits no component-specific DOM events.
 - Significant rendered elements: `platform-spinner`.
 
@@ -37,7 +37,7 @@ The implementation declares no `keydown`/`keyup` handler and creates no custom t
 
 ## Mobile
 
-The implementation has no `@media` branch. It uses the same DOM and property contract on narrow and wide screens; its CSS and container determine width and overflow.
+At widths up to 767 px the island fills the screen without a border, shadow or rounded corners. The `md` mode keeps safe-area-aware padding. Both `desktop` and `none` remove it.
 
 ## Short example
 

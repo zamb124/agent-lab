@@ -5,7 +5,7 @@
  * продукты, локации, журнал оценки.
  */
 
-import { html, css } from 'lit';
+import { html } from 'lit';
 import { PlatformApp } from '@platform/lib/base/PlatformApp.js';
 import { createRouterEffect } from '@platform/lib/events/effects/router.effect.js';
 
@@ -89,7 +89,6 @@ import {
     stockLocationUpdateForm,
 } from '../events/resources/stock.resource.js';
 
-import '@platform/lib/components/layout/platform-island.js';
 import '../components/stock-sidebar.js';
 import '../pages/stock-home-page.js';
 import '../pages/stock-transfers-page.js';
@@ -234,41 +233,6 @@ export class StockApp extends PlatformApp {
         stockLocationUpdateForm,
     ];
 
-    static override styles = [
-        PlatformApp.styles,
-        css`
-            .sidebar {
-                height: var(--app-vh, 100vh);
-                flex-shrink: 0;
-            }
-            .main {
-                flex: 1;
-                height: 100%;
-                min-width: 0;
-                display: flex;
-                flex-direction: column;
-                overflow: hidden;
-                padding: var(--space-4);
-                box-sizing: border-box;
-            }
-
-            platform-island {
-                flex: 1;
-                min-height: 0;
-                min-width: 0;
-            }
-            @media (max-width: 767px) {
-                .main { padding: 0; }
-                .sidebar {
-                    position: absolute;
-                    width: 0;
-                    height: 0;
-                    overflow: visible;
-                }
-            }
-        `,
-    ];
-
     override getBaseUrl() { return '/stock'; }
 
     override getRoutes() { return []; }
@@ -285,14 +249,11 @@ export class StockApp extends PlatformApp {
     }
 
     override renderRoute(routeKey: string | null, params: Record<string, string>) {
-        return html`
-            <div class="sidebar"><stock-sidebar></stock-sidebar></div>
-            <div class="main">
-                <platform-island padding="none" ?content-no-scroll=${true}>
-                    ${this._renderPage(routeKey, params)}
-                </platform-island>
-            </div>
-        `;
+        return this.renderIsland(this._renderPage(routeKey, params), {
+            sidebar: html`<stock-sidebar></stock-sidebar>`,
+            padding: 'none',
+            contentNoScroll: true,
+        });
     }
 
     private _renderPage(routeKey: string | null, params: Record<string, string>) {

@@ -23,9 +23,12 @@
  *   - 'change' { config }  // полный объект (мерж с предыдущим)
  */
 
-import type { OpController } from '@platform/lib/base/use-resource.js';
+import { CoreEvents } from '@platform/lib/events/index.js';
+import { inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
+import { catalogKey } from '../../events/llm-catalog.js';
+import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
-import { LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER } from '@platform/lib/components/llm/model-choice.js';
+import { LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER, modelEnumConfig } from '@platform/lib/components/llm/model-choice.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-button.js';
@@ -33,7 +36,8 @@ import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-help-hint.js';
 import '@platform/lib/components/platform-json-editor.js';
 import './flows-http-headers-editor.js';
-import { asString, isPlainObject } from '../../_helpers/flows-resolvers.js';
+import { isPlainObject } from '../../_helpers/flows-resolvers.js';
+import { getPlatformI18nVars } from '@platform/lib/utils/platform-i18n-vars.js';
 import { formatJsonPretty } from '@platform/lib/utils/json-format.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 
@@ -88,6 +92,12 @@ export class FlowsLlmConfigEditor extends PlatformElement {
                 min-width: 0;
                 max-width: 100%;
             }
+            .catalog-alert {
+                ${inlineAlert}
+                flex-wrap: wrap;
+                align-items: center;
+            }
+            .catalog-alert span { flex: 1 1 12rem; }
             .full { grid-column: 1 / -1; }
             .llm-config {
                 display: flex;
@@ -273,10 +283,8 @@ export class FlowsLlmConfigEditor extends PlatformElement {
             }
         `,
     ];
-    private _models: OpController;
-    private _providers: OpController;
-    private _loadedModelsKey: string | null;
-    private _loadedProvidersKey: string | null;
+    private _models: ControllerFor<'flows/models_list'>;
+    private _providers: ControllerFor<'flows/providers_list'>;
     private _compositeNormalizeConsumed: boolean;
 
     constructor() {
@@ -289,53 +297,43 @@ export class FlowsLlmConfigEditor extends PlatformElement {
         this._draggedFallbackIndex = null;
         this._models = this.useOp('flows/models_list');
         this._providers = this.useOp('flows/providers_list');
-        this._loadedModelsKey = null;
-        this._loadedProvidersKey = null;
         this._compositeNormalizeConsumed = false;
+        this.useEvent(CoreEvents.WS_CONNECTED, () => this._retryCatalog());
     }
 
-    override connectedCallback(): void {
-        super.connectedCallback();
-        if (this.readOnly) {
-            return;
-        }
-        this._loadProvidersForCapability();
+    private get _providerCatalog() {
+        return this._providers.state.byQuery[catalogKey(this.capability)];
+    }
+
+    private get _modelCatalog() {
+        return this._models.state.byQuery[catalogKey(this.capability, this._readString('provider'))];
     }
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
-        if (changed.has('config')) {
-            this._compositeNormalizeConsumed = false;
+        if (this.readOnly) return;
+        const reload = changed.has('capability') || changed.has('readOnly');
+        if (reload && !this._providerCatalog?.pending) void this._providers.run({ capability: this.capability });
+        const provider = this._readString('provider');
+        const previous = changed.get('config');
+        const changedProvider = changed.has('config') && (!previous || previous.provider !== provider);
+        if (provider && (reload || changedProvider) && !this._modelCatalog?.pending) {
+            void this._models.run({ capability: this.capability, provider });
         }
+        if (changed.has('config')) this._compositeNormalizeConsumed = false;
     }
 
     override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
-        if (this.readOnly) {
-            return;
-        }
-        this._loadProvidersForCapability();
+        super.updated(changed);
+        if (!this.readOnly) this._maybeNormalizeCompositeModel();
+    }
+
+    private _retryCatalog() {
+        if (this.readOnly) return;
+        const capability = this.capability;
         const provider = this._readString('provider');
-        const capability = this._safeCapability();
-        const modelsKey = `${capability}:${provider.length > 0 ? provider : '__default__'}`;
-        if (modelsKey !== this._loadedModelsKey) {
-            this._loadedModelsKey = modelsKey;
-            void this._models.run(provider.length > 0 ? { provider, capability } : { capability });
-        }
-        this._maybeNormalizeCompositeModel();
-    }
-
-    _safeCapability() {
-        return typeof this.capability === 'string' && this.capability.length > 0
-            ? this.capability
-            : DEFAULT_LLM_CAPABILITY;
-    }
-
-    _loadProvidersForCapability() {
-        const capability = this._safeCapability();
-        if (capability === this._loadedProvidersKey) return;
-        this._loadedProvidersKey = capability;
-        void this._providers.run({ capability });
+        if (this._providerCatalog?.error) void this._providers.run({ capability });
+        if (provider && this._modelCatalog?.error) void this._models.run({ capability, provider });
     }
 
     _maybeNormalizeCompositeModel() {
@@ -346,7 +344,7 @@ export class FlowsLlmConfigEditor extends PlatformElement {
         if (idx <= 0) return;
         const head = model.slice(0, idx);
         const tail = model.slice(idx + 1);
-        if (!tail || !this._knownProviderSlugs().has(head)) return;
+        if (!tail || !this._providerCatalog?.options.some(item => item.value === head)) return;
         this._compositeNormalizeConsumed = true;
         const base = this.config && typeof this.config === 'object' ? this.config : {};
         const next = { ...base, provider: head, model: tail };
@@ -558,36 +556,6 @@ export class FlowsLlmConfigEditor extends PlatformElement {
         return provider.length > 0 ? provider : this.t('llm_config_editor.fallback_inherit_provider');
     }
 
-    _modelsList() {
-        const result = this._models.lastResult;
-        if (result == null) return [];
-        if (!isPlainObject(result) || !Array.isArray(result.items)) {
-            throw new Error('flows/models_list: result.items must be an array');
-        }
-        return result.items;
-    }
-
-    _providersList() {
-        const result = this._providers.lastResult;
-        if (result == null) return [];
-        if (!isPlainObject(result) || !Array.isArray(result.items)) {
-            throw new Error('flows/providers_list: result.items must be an array');
-        }
-        return result.items;
-    }
-
-    _knownProviderSlugs() {
-        const out = new Set();
-        for (const p of this._providersList()) {
-            if (p && typeof p === 'object') {
-                if (typeof p.value === 'string' && p.value.length > 0) out.add(p.value);
-                continue;
-            }
-            if (typeof p === 'string' && p.length > 0) out.add(p);
-        }
-        return out;
-    }
-
     _providerHint(provider: string) {
         if (provider === LINNEX_LLM_PROVIDER) {
             return this.t('llm_config_editor.linnex_llms_provider_tooltip');
@@ -621,78 +589,24 @@ export class FlowsLlmConfigEditor extends PlatformElement {
         const extraJson = cfg.extra_request_body && typeof cfg.extra_request_body === 'object'
             ? formatJsonPretty(cfg.extra_request_body)
             : '{}';
-        const models = this._modelsList();
-        const providers = this._providersList();
+        const providers = this._providerCatalog;
+        const models = this._modelCatalog;
         const autoLabel = this.t('llm_config_editor.auto');
-        const providerEnumValues = [
-            { value: '', label: autoLabel },
-            ...providers.map((providerItem) => {
-                if (isPlainObject(providerItem)) {
-                    const value = typeof providerItem.value === 'string' ? providerItem.value : '';
-                    const label = typeof providerItem.label === 'string' && providerItem.label.length > 0
-                        ? providerItem.label
-                        : value;
-                    return { value, label };
-                }
-                if (typeof providerItem !== 'string') {
-                    throw new Error('flows-llm-config-editor: provider item required');
-                }
-                return { value: providerItem, label: providerItem };
-            }),
-        ];
-        const providerViewValues = provider.length > 0
-            ? [{ value: provider, label: provider }]
-            : [{ value: '', label: autoLabel }];
+        const providerEnumValues = [{ value: '', label: autoLabel }, ...(providers?.options ?? [])];
+        if (linnexLlm && !providers?.options.length) {
+            providerEnumValues.push({ value: provider, label: getPlatformI18nVars().llmsDisplayLabel });
+        }
         const modelEnumValues = [
-            { value: linnexLlm ? LINNEX_LLM_AUTO_MODEL : '', label: !provider || linnexLlm ? autoLabel : '—' },
-            ...models.map((modelItem) => {
-                if (typeof modelItem === 'string') {
-                    return { value: modelItem, label: modelItem };
-                }
-                if (!isPlainObject(modelItem)) {
-                    throw new Error('flows-llm-config-editor: model item required');
-                }
-                const valueField = typeof modelItem.value === 'string' && modelItem.value.length > 0
-                    ? modelItem.value
-                    : modelItem.id;
-                const optValue = asString(valueField);
-                let optLabel = '';
-                if (typeof modelItem.label === 'string' && modelItem.label.length > 0) optLabel = modelItem.label;
-                else if (typeof modelItem.value === 'string' && modelItem.value.length > 0) optLabel = modelItem.value;
-                else optLabel = asString(modelItem.id);
-                return { value: optValue, label: optLabel };
-            }).filter(item => !((linnexLlm || !provider) && item.value === LINNEX_LLM_AUTO_MODEL)),
+            { value: linnexLlm ? LINNEX_LLM_AUTO_MODEL : '', label: !provider || linnexLlm ? autoLabel : this.t('llm_config_editor.field_model_pick') },
+            ...(models?.options ?? []).filter(item => !linnexLlm || item.value !== LINNEX_LLM_AUTO_MODEL),
         ];
+        const error = providers?.error || models?.error;
+        const loading = !providers || providers.pending || (provider && (!models || models.pending));
+        const empty = !providers?.options.length ? this.t('llm_config_editor.no_providers')
+            : provider && !models?.options.length ? this.t('llm_config_editor.no_models') : '';
         const reasoningEnumValues = REASONING_LEVELS.map((lv) => (lv === ''
             ? { value: '', label: '—' }
             : { value: lv, label: lv }));
-        const modelField = this.readOnly || (!provider && !model)
-            ? html`<platform-field
-                type="string"
-                mode="view"
-                .label=${this.t('llm_config_editor.model')}
-                .hint=${this._modelHint(provider, model)}
-                .value=${linnexLlm && model === LINNEX_LLM_AUTO_MODEL ? autoLabel : model || autoLabel}
-            ></platform-field>`
-            : (models.length > 0
-                ? html`<platform-field
-                    type="enum"
-                    mode="edit"
-                    .label=${this.t('llm_config_editor.model')}
-                    .hint=${this._modelHint(provider, model)}
-                    .value=${model}
-                    .config=${{ values: modelEnumValues }}
-                    @change=${(e: CustomEvent) => this._onString('model', typeof e.detail.value === 'string' ? e.detail.value : '')}
-                ></platform-field>`
-                : html`<platform-field
-                    type="string"
-                    mode="edit"
-                    .label=${this.t('llm_config_editor.model')}
-                    .hint=${this._modelHint(provider, model)}
-                    .placeholder=${this.t('llm_config_editor.placeholder_model')}
-                    .value=${model}
-                    @change=${(e: CustomEvent) => this._onString('model', typeof e.detail.value === 'string' ? e.detail.value : '')}
-                ></platform-field>`);
         return html`
             <div class="llm-config">
                 <div class="grid">
@@ -703,17 +617,34 @@ export class FlowsLlmConfigEditor extends PlatformElement {
                             .label=${this.t('llm_config_editor.provider')}
                             .hint=${this._providerHint(provider)}
                             .value=${provider}
-                            .config=${this.readOnly
-                                ? { values: providerViewValues }
-                                : { values: providerEnumValues }}
+                            .config=${{ values: providerEnumValues }}
+                            ?disabled=${!this.readOnly && !providers?.options.length}
                             @change=${this.readOnly
                                 ? nothing
                                 : (e: CustomEvent) => this._onProviderChange(typeof e.detail.value === 'string' ? e.detail.value : '')}
                         ></platform-field>
                     </div>
                     <div class="field">
-                        ${modelField}
+                        <platform-field
+                            type="enum"
+                            mode=${fieldMode}
+                            .label=${this.t('llm_config_editor.model')}
+                            .hint=${this._modelHint(provider, model)}
+                            .value=${model}
+                            .config=${modelEnumConfig(provider, modelEnumValues)}
+                            ?disabled=${!this.readOnly && (!provider || !models?.options.length)}
+                            @change=${this.readOnly ? nothing : (e: CustomEvent) => this._onString('model', e.detail.value)}
+                        ></platform-field>
                     </div>
+                    ${this.readOnly ? nothing : error ? html`
+                        <div class="catalog-alert full" role="alert">
+                            <span>${this.t('llm_config_editor.catalog_failed')} ${error}</span>
+                            <platform-button variant="secondary" density="compact" @click=${this._retryCatalog}>
+                                ${this.t('flows_sidebar.retry')}
+                            </platform-button>
+                        </div>` : loading || empty ? html`
+                        <div class="full" role="status">${loading ? this.t('llm_config_editor.catalog_loading') : empty}</div>
+                    ` : nothing}
                     <div class="field">
                         <platform-field
                             type="number"
@@ -867,7 +798,7 @@ export class FlowsLlmConfigEditor extends PlatformElement {
                                                                         <div class="fallback-body">
                                                                             <flows-llm-config-editor
                                                                                 .config=${item}
-                                                                                .capability=${this._safeCapability()}
+                                                                                .capability=${this.capability}
                                                                                 .readOnly=${this.readOnly}
                                                                                 .allowFallbacks=${false}
                                                                                 @change=${(e: CustomEvent) => {

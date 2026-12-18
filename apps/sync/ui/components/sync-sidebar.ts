@@ -48,19 +48,11 @@ export class SyncSidebar extends PlatformElement {
             :host {
                 display: block;
                 height: 100%;
-                --sidebar-nav-inline: var(--space-1);
             }
 
             sync-chat-list {
                 flex: 1;
                 min-height: 0;
-            }
-
-            platform-service-sidebar {
-                --sidebar-logo-text-weight: 700;
-                --sidebar-logo-text-gradient: var(--accent-gradient);
-                --sidebar-logo-text-clip: text;
-                --sidebar-logo-text-fill: transparent;
             }
 
             .user-section {
@@ -69,7 +61,6 @@ export class SyncSidebar extends PlatformElement {
                 gap: 0;
                 width: 100%;
                 min-width: 0;
-                padding: var(--space-3) var(--sidebar-nav-inline) 0;
                 margin-top: 0;
                 box-sizing: border-box;
             }

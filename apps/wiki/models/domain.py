@@ -71,6 +71,7 @@ class WikiPageSummary(WikiBaseModel):
     company_visible: bool = True
     is_published: bool = True
     is_template: bool = False
+    is_start_page: bool = False
     has_children: bool = False
     updated_at: datetime
     last_edited_by_user_id: str = Field(..., min_length=1)

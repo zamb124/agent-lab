@@ -46,7 +46,6 @@ import {
     paletteInsertTarget,
     removeBlock,
     removePage,
-    replacePageBlocks,
     setBlockProperty,
     setPageProperty,
     statePathCatalog,
@@ -55,16 +54,15 @@ import {
     withColumns,
     wrapInSection,
 } from '../../_helpers/interface-editor-domain.js';
-import { interfaceDocumentKey, readDraft, stableStringify, writeDraft } from './interface-editor-drafts.js';
+import { commitInterfaceDraft, interfaceDocumentKey, interfaceDraftDirty, readDraft, stableStringify, writeDraft } from './interface-editor-drafts.js';
 import { interfaceEditorStyles } from './flows-interface-editor.styles.js';
-import { HOST_EDITOR_EVENTS, editorFrameWidth, inlineTextControl, type InlineEdit } from '../../_helpers/interface-editor-helpers.js';
+import { editorFrameWidth, inlineTextControl, type InlineEdit } from '../../_helpers/interface-editor-helpers.js';
 import './flows-interface-pages-tabs.js';
 import './flows-interface-add-panel.js';
 import './flows-interface-properties-panel.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 
 export class FlowsInterfaceEditor extends PlatformElement {
-    private _onHostEditorEvent: (event: Event) => void;
     private _onKeyDown: (event: Event) => void;
     static i18nNamespace = 'flows';
 
@@ -91,7 +89,6 @@ export class FlowsInterfaceEditor extends PlatformElement {
     private _ui: ControllerFor<'flows/interface_editor'>;
     private _editor: ControllerFor<'flows/editor'>;
     private _schemaOp: OpController;
-    private _assistOp: OpController;
     private _fileUpload: OpController;
     private _catalog: readonly CatalogEntry[];
     private _frozen: Set<string>;
@@ -114,7 +111,6 @@ export class FlowsInterfaceEditor extends PlatformElement {
         this._ui = this.useSlice('flows/interface_editor');
         this._editor = this.useOp('flows/editor');
         this._schemaOp = this.useOp('flows/flow_ui_schema');
-        this._assistOp = this.useOp('flows/flow_ui_assist');
         this._fileUpload = this.useOp('platform/file_create');
         this._frameRaf = 0;
         this._resizeObserver = null;
@@ -124,19 +120,12 @@ export class FlowsInterfaceEditor extends PlatformElement {
             }
             this._handleKeydown(event);
         };
-        this._onHostEditorEvent = (event: Event) => {
-            if (!(event instanceof CustomEvent)) {
-                throw new Error('flows-interface-editor: host editor event must be a CustomEvent');
-            }
-            this._handleHostEditorEvent(event);
-        };
     }
 
     override connectedCallback(): void {
         super.connectedCallback();
         this.tabIndex = 0;
         this.useDomEvent(this, 'keydown', this._onKeyDown);
-        for (const name of HOST_EDITOR_EVENTS) this.useDomEvent(this, name, this._onHostEditorEvent);
         void this._loadSchema();
     }
 
@@ -160,11 +149,15 @@ export class FlowsInterfaceEditor extends PlatformElement {
         if (canvas) this._resizeObserver.observe(canvas);
     }
 
-    override updated(changed: PropertyValues<this>): void {
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (changed.has('interfaceConfig') || changed.has('flowId') || changed.has('branchId')) this._openDocument();
+        this._syncProblems();
+    }
+
+    override updated(): void {
         this._syncCanvasPage();
         this._scheduleFrame();
-        this._syncProblems();
     }
 
     /** Активная вкладка страницы — источник правды для страницы холста. */
@@ -229,13 +222,11 @@ export class FlowsInterfaceEditor extends PlatformElement {
     }
 
     _commit(document: unknown, coalesceKey: string | null = null) {
-        (this._ui.commitDocument({ document, coalesceKey }));
-        writeDraft(this._documentKey, document);
+        commitInterfaceDraft(this._ui, this._documentKey, document, coalesceKey);
     }
 
     get _dirty() {
-        const draft = this._draft;
-        return draft !== null && this.interfaceConfig !== null && stableStringify(draft) !== stableStringify(this.interfaceConfig);
+        return this.interfaceConfig !== null && interfaceDraftDirty(this._ui.value, this._documentKey, this.interfaceConfig);
     }
 
     get _problems() {
@@ -248,21 +239,6 @@ export class FlowsInterfaceEditor extends PlatformElement {
         const current = (this._ui).value.problems;
         if (stableStringify(current) === stableStringify(problems)) return;
         (this._ui.setProblems({ problems }));
-    }
-
-    _handleHostEditorEvent(event: CustomEvent) {
-        const type = event.type;
-        if (type === 'editor-undo') this.undo();
-        else if (type === 'editor-redo') this.redo();
-        else if (type === 'editor-viewport') this.setViewport(event.detail && event.detail.viewport);
-        else if (type === 'editor-preview') void this.setCanvasPreview(Boolean(event.detail && event.detail.preview));
-        else if (type === 'editor-templates') this.openTemplates();
-        else if (type === 'editor-assist') {
-            const instruction = event.detail && event.detail.instruction;
-            const scope = event.detail && event.detail.scope;
-            void this.assist(instruction, scope);
-        }
-        else throw new Error(`interface editor: unknown host event ${type}`);
     }
 
     undo() {
@@ -402,36 +378,6 @@ export class FlowsInterfaceEditor extends PlatformElement {
         }
         this._commit(structuredClone(document));
         this._ui.selectPage({ pageId: document.start_page_id });
-    }
-
-    async assist(instruction: unknown, scope: unknown) {
-        const draft = this._requireDraft();
-        const pageId = this._requirePageId();
-        const blockId = scope === 'block' ? this._ui.value.selectedBlockId : null;
-        if (scope === 'block' && blockId === '') throw new Error('interface editor: assist for block requires selection');
-        const result = await this._assistOp.run({ flow_id: this.flowId, branch_id: this.branchId, instruction, document: draft, page_id: pageId, block_id: blockId });
-        if (!isPlainRecord(result)) return;
-        if (result.scope === 'page') {
-            const page = result.page;
-            if (!isPlainRecord(page) || !Array.isArray(page.blocks)) {
-                throw new Error('flows-interface-editor: assist page blocks required');
-            }
-            this._commit(replacePageBlocks(this._requireDraft(), pageId, page.blocks));
-            return;
-        }
-        if (!Array.isArray(result.blocks) || result.blocks.length === 0) {
-            throw new Error('flows-interface-editor: assist blocks required');
-        }
-        if (typeof blockId !== 'string' || blockId === '') throw new Error('flows-interface-editor: assist blockId required');
-        const { containerKey, index } = locateBlock(findPage(this._requireDraft(), pageId), blockId);
-        let next = removeBlock(this._requireDraft(), pageId, blockId);
-        result.blocks.forEach((block, offset) => { next = insertBlock(next, pageId, containerKey, index + offset, block); });
-        this._commit(next);
-        const first = result.blocks[0];
-        if (!isPlainRecord(first) || typeof first.block_id !== 'string') {
-            throw new Error('flows-interface-editor: assist block_id required');
-        }
-        (this._ui.selectBlock)({ blockId: first.block_id });
     }
 
     /**

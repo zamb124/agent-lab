@@ -10,8 +10,6 @@ variants:
       mobileOpen: true
       logo-text: "Письмо отправлено клиенту"
       logo-opens-services: true
-      width: "demo-1"
-      collapsed-width: "demo-1"
       mobile-breakpoint: 3
     scenarios: [render]
 playwright:

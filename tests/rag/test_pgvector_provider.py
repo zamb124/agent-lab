@@ -719,6 +719,29 @@ async def test_document_overwrite(rag_provider_pgvector, ns_name, rag_company_id
 
 
 @pytest.mark.asyncio
+async def test_lexical_search_indexes_title_and_content(rag_provider_pgvector, ns_name, rag_company_id):
+    """Совпадение по заголовку весит больше, чем по тексту. Векторы здесь не участвуют."""
+    for title, content in [("Халк", "История персонажа"), ("Кино", "История Халка")]:
+        await rag_provider_pgvector.upload_document_from_text(
+            namespace_id=ns_name,
+            text=content,
+            document_name=f"{title}.txt",
+            metadata=_upload_metadata(rag_company_id, {"title": title}),
+        )
+    rows = await execute_raw(
+        """
+        SELECT content FROM vector_documents
+        WHERE namespace_id = $1 AND company_id = $2
+          AND content_tsv @@ websearch_to_tsquery('russian', 'Халк')
+        ORDER BY ts_rank_cd(content_tsv, websearch_to_tsquery('russian', 'Халк')) DESC
+        """,
+        [ns_name, rag_company_id],
+        using="rag",
+    )
+    assert [row["content"] for row in rows] == ["История персонажа", "История Халка"]
+
+
+@pytest.mark.asyncio
 async def test_search_hybrid_rrf_returns_provenance(rag_provider_pgvector, ns_name, rag_company_id):
     """Гибрид semantic+lexical: RRF и provenance channel hybrid_rrf."""
     doc = await rag_provider_pgvector.upload_document_from_text(

@@ -4250,29 +4250,6 @@ export interface FlowUIAlert {
 }
 
 /**
- * FlowUIAssistRequest
- */
-export interface FlowUIAssistRequest {
-    "flow_id": string;
-    "branch_id": string;
-    "instruction": string;
-    "document": FlowUIDocument;
-    "page_id": string;
-    "block_id"?: string | null | undefined;
-    [key: string]: unknown;
-}
-
-/**
- * FlowUIAssistResult
- */
-export interface FlowUIAssistResult {
-    "scope": "page" | "block";
-    "page"?: FlowUIPage | null | undefined;
-    "blocks"?: (FlowUISection | FlowUIColumns | FlowUITabs | FlowUIHeading | FlowUIMarkdownText | FlowUIImage | FlowUIVideo | FlowUIAudio | FlowUICode | FlowUIBadge | FlowUIAlert | FlowUIMetric | FlowUIProgress | FlowUIStatus | FlowUIEmptyState | FlowUIDivider | FlowUITextInput | FlowUINumberInput | FlowUISelect | FlowUICheckbox | FlowUISwitch | FlowUISlider | FlowUIDateInput | FlowUIDateTimeInput | FlowUIFileUpload | FlowUIVoiceInput | FlowUIButton | FlowUILink | FlowUIDataTable | FlowUIChart | FlowUIJsonView | FlowUIFileCard | FlowUIFileList | FlowUIWorkItemCard | FlowUIWorkItemPicker | FlowUIConversation | FlowUISlot | FlowUIAgentIdentity | FlowUIAvatar | FlowUIRunTrace | FlowUIToolActivity | FlowUIBrowserPreview | FlowUISkillActivity | FlowUIActionPreview | FlowUIActionResult | FlowUIReflection | FlowUIActivity | FlowUISuggestedPrompts | FlowUIAgentPlan | FlowUIHtml)[] | undefined;
-    [key: string]: unknown;
-}
-
-/**
  * FlowUIAudio
  */
 export interface FlowUIAudio {
@@ -8903,7 +8880,6 @@ export interface FlowsCommandMap {
     "flows/evaluation/suite_item_requested": { payload: EvaluationSuiteIdPayload; result: EvaluationSuite },
     "flows/evaluation/suite_update_requested": { payload: EvaluationSuiteUpdateRequest; result: EvaluationSuite },
     "flows/evaluation/suites_list_requested": { payload: EvaluationFlowIdPayload; result: ListResponse_EvaluationSuite_ },
-    "flows/flow_ui/assist_requested": { payload: FlowUIAssistRequest; result: FlowUIAssistResult },
     "flows/flow_ui/schema_requested": { payload: EmptyPayload; result: Record<string, JsonValue> },
     "flows/flow_ui/templates_requested": { payload: FlowUITemplatesPayload; result: OffsetPage_FlowUITemplate_ },
     "flows/flow_ui_shares/create_requested": { payload: FlowUIShareCreatePayload; result: FlowUIShareCreateResponse },
@@ -9373,9 +9349,6 @@ export interface FlowsEventMap {
     "flows/evaluation/suites_list_succeeded": PlatformCommandEventPayload,
     "flows/flow/deleted": FlowsFlowDeletedEventPayload,
     "flows/flow/updated": FlowsFlowUpdatedEventPayload,
-    "flows/flow_ui/assist_failed": PlatformCommandEventPayload,
-    "flows/flow_ui/assist_requested": PlatformCommandEventPayload,
-    "flows/flow_ui/assist_succeeded": PlatformCommandEventPayload,
     "flows/flow_ui/schema_failed": PlatformCommandEventPayload,
     "flows/flow_ui/schema_requested": PlatformCommandEventPayload,
     "flows/flow_ui/schema_succeeded": PlatformCommandEventPayload,

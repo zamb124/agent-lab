@@ -25,9 +25,8 @@ function enumText(value: string | null | undefined): string {
  * ноды) и лежит выше панелей с большим z-index. Позиционирование, закрытие по
  * клику мимо и по Escape — тоже на попапе.
  *
- * Если в `values` нет option с `value: ''`, в начало списка добавляется
- * синтетическая строка «пустое значение» (подпись — i18n `enum_blank_fallback`),
- * эквивалент прежнему префикс-`<option value="">`.
+ * Если нет явного `value: ''`, список добавляет пустой пункт для сброса.
+ * `config.allowBlank: false` выключает этот пункт для обязательного выбора.
  */
 
 interface EnumOption {
@@ -260,7 +259,7 @@ export class PlatformFieldEnum extends PlatformElement {
     get _displayOptions(): EnumOption[] {
         const opts = this._enumOptions.slice();
         const hasEmpty = opts.some((o) => o.value === '');
-        if (!hasEmpty) {
+        if (!hasEmpty && this.config?.allowBlank !== false) {
             const blankLabel = this.t('platform_field.enum_blank_fallback')
                 ?? 'platform_field.enum_blank_fallback';
             opts.unshift({ value: '', label: blankLabel });

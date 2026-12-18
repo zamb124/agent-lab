@@ -225,6 +225,8 @@ async def _expand_linnex_llms_config(
     candidates: list[LLMCallConfig] = []
     if model == LINNEX_LLM_AUTO_MODEL:
         for record in records:
+            if config.reasoning_effort == "none" and record.reasoning_mandatory:
+                continue
             api_keys = _api_keys_for_free_pool_provider(settings, record.provider)
             for api_key in api_keys:
                 candidates.append(

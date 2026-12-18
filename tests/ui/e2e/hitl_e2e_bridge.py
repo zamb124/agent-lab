@@ -587,12 +587,6 @@ async def hitl_host_send(host: Locator, text: str) -> None:
     await send_btn.click()
 
 
-async def hitl_host_attach_files(host: Locator, file_path: str) -> None:
-    file_input = host.locator("input[type='file']").first
-    await expect(file_input).to_be_attached(timeout=15_000)
-    await file_input.set_input_files(file_path)
-
-
 async def hitl_api_get_conversation(
     flows_origin: str,
     auth_token: str,
@@ -681,7 +675,7 @@ def _interface_dump(document: FlowUIDocument) -> JsonObject:
 
 
 def hitl_host_composer_interface_config() -> JsonObject:
-    """Interface без conversation: оператор видит host-composer."""
+    """Страница без блока conversation. Оператор получает общее поле ответа без ленты."""
     return _interface_dump(
         FlowUIDocument(
             start_page_id="main",

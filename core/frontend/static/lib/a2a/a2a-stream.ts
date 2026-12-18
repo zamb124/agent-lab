@@ -38,6 +38,7 @@ export interface A2aStreamEnvelope {
 }
 
 export class A2aTransportError extends Error {}
+export class A2aRejection extends Error {}
 
 export interface A2aError extends Error {
     status?: number;
@@ -106,7 +107,8 @@ async function responseError(response: Response): Promise<A2aError> {
     const raw = await response.text();
     const payload: { detail?: unknown; error?: { message?: unknown } } | null = raw.trim().startsWith('{') ? JSON.parse(raw) : null;
     const detail = payload?.detail || payload?.error?.message || `HTTP ${response.status}`;
-    const error: A2aError = new Error(String(detail));
+    const rejected = response.status >= 400 && response.status < 500 && response.status !== 408;
+    const error: A2aError = rejected ? new A2aRejection(String(detail)) : new Error(String(detail));
     error.status = response.status;
     error.payload = payload;
     return error;
@@ -150,7 +152,7 @@ export async function sendA2ARequest(options: A2aRequestOptions): Promise<Record
             throw new Error('A2A request failed');
         }
         const message = rpcError.message;
-        const error: A2aError = new Error(typeof message === 'string' && message.length > 0 ? message : 'A2A request failed');
+        const error: A2aError = new A2aRejection(typeof message === 'string' && message.length > 0 ? message : 'A2A request failed');
         error.code = rpcError.code;
         error.payload = rpcError;
         throw error;

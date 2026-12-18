@@ -14,11 +14,12 @@
 <body>
     <progress aria-label="Открываем приложение"></progress>
     <script>
-        (async () => {
+        function launchDestination(url) {
             const start = new URL("__START_URL__");
-            const launch = await window.Capacitor.Plugins.App.getLaunchUrl();
-            if (launch?.url) {
-                const link = new URL(launch.url);
+            if (!url) {
+                start.hash = 'linnex-resume';
+            } else {
+                const link = new URL(url);
                 const root = '/' + link.pathname.split('/')[1];
                 if (link.protocol === 'https:' && !link.username && !link.password && !link.port
                     && __LINK_ROOTS__.includes(root) && (root !== '/' || link.pathname === '/')
@@ -28,13 +29,15 @@
                         start.host = link.host;
                         start.searchParams.set('redirect_uri', link.href);
                     } else {
-                        location.replace(link.href);
-                        return;
+                        return link.href;
                     }
                 }
             }
-            location.replace(start.href);
-        })();
+            return start.href;
+        }
+    </script>
+    <script>
+        window.Capacitor.Plugins.App.getLaunchUrl().then(launch => location.replace(launchDestination(launch?.url)));
     </script>
 </body>
 </html>

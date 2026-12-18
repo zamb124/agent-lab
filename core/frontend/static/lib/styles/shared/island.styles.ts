@@ -10,20 +10,11 @@ import { css } from 'lit';
 export const islandHostStyles = css`
     :host {
         display: block;
+        flex: 1;
+        min-width: 0;
+        min-height: 0;
         width: 100%;
         height: 100%;
-    }
-
-    :host([variant="subtle"]) {
-        --island-bg: var(--glass-solid-subtle);
-        --island-border: var(--glass-border-subtle);
-        --island-shadow: var(--glass-shadow-subtle);
-    }
-
-    :host([variant="elevated"]) {
-        --island-bg: var(--glass-solid-strong);
-        --island-border: var(--glass-border-strong);
-        --island-shadow: var(--glass-shadow-strong);
     }
 `;
 
@@ -37,7 +28,7 @@ export const islandStyles = css`
         height: 100%;
         display: flex;
         flex-direction: column;
-        border-radius: var(--island-radius, var(--radius-2xl));
+        border-radius: var(--radius-2xl);
         overflow: hidden;
         isolation: isolate;
     }
@@ -47,10 +38,10 @@ export const islandStyles = css`
         inset: 0;
         z-index: 0;
         pointer-events: none;
-        background: var(--island-bg, var(--glass-solid-medium));
-        border: 1px solid var(--island-border, var(--glass-border-medium));
+        background: var(--island-bg);
+        border: 1px solid var(--glass-border-medium);
         border-radius: inherit;
-        box-shadow: var(--island-shadow, var(--glass-shadow-medium)), var(--glass-inner-glow-subtle);
+        box-shadow: var(--glass-shadow-medium), var(--glass-inner-glow-subtle);
         background-clip: padding-box;
         transform: translate3d(0, 0, 0);
         backface-visibility: hidden;
@@ -63,20 +54,15 @@ export const islandStyles = css`
         left: 0;
         right: 0;
         height: 120px;
-        border-radius: var(--island-radius, var(--radius-2xl)) var(--island-radius, var(--radius-2xl)) 0 0;
-        background: linear-gradient(
-            180deg,
-            rgba(255, 255, 255, 0.08) 0%,
-            rgba(255, 255, 255, 0.02) 50%,
-            transparent 100%
-        );
+        border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
+        background: var(--island-header-glow);
         pointer-events: none;
     }
 
     .island-content {
         position: relative;
         z-index: 1;
-        padding: var(--island-padding, var(--island-page-inset));
+        padding: var(--island-page-inset);
         flex: 1;
         min-height: 0;
         box-sizing: border-box;
@@ -91,41 +77,13 @@ export const islandStyles = css`
         padding: 0;
     }
 
-    :host([padding="sm"]) .island-content {
-        padding: var(--space-3);
-    }
-
-    :host([padding="md"]) .island-content {
-        padding: var(--island-page-inset);
-    }
-
-    :host([padding="lg"]) .island-content {
-        padding: var(--space-8);
-    }
-
-    /* Светлая тема */
-    :host-context([data-theme="light"]) .island-surface {
-        background: rgba(255, 255, 255, 0.96);
-        border-color: rgba(15, 23, 42, 0.08);
-    }
-
-    :host-context([data-theme="light"]) .island-header-glow {
-        background: linear-gradient(
-            180deg,
-            rgba(255, 255, 255, 0.8) 0%,
-            transparent 100%
-        );
-    }
-
     /* ========== MOBILE FULLSCREEN ========== */
     @media (max-width: 767px) {
         .island {
             border-radius: 0;
         }
 
-        :host .island > .island-surface {
-            background: var(--island-bg, var(--bg-primary));
-            border-radius: 0;
+        .island-surface {
             border: none;
             box-shadow: none;
         }
@@ -139,7 +97,7 @@ export const islandStyles = css`
             flex-direction: column;
         }
 
-        :host(:not([padding="none"])) .island-content {
+        :host([padding="md"]) .island-content {
             padding: var(--island-page-inset);
             padding-left: var(--platform-mobile-sticky-header-padding-left);
             padding-right: var(--platform-mobile-sticky-header-padding-right);

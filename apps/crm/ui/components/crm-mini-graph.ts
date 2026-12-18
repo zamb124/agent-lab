@@ -878,7 +878,6 @@ export class CRMMiniGraph extends PlatformElement {
         if (!wrap || !container) {
             throw new Error('Mini graph canvas container not found');
         }
-        const canvasBg = cssVar('--bg-secondary', '#1a1a2e');
         const labelColor = cssVar('--text-primary', '#f0f4ff');
         const linkLabelColor = cssVar('--text-secondary', '#d4dae8');
 
@@ -888,7 +887,7 @@ export class CRMMiniGraph extends PlatformElement {
         const linkDirectedColor = cssVar('--success', '#10b981');
 
         this._graphInstance = factory()(container)
-            .backgroundColor(canvasBg)
+            .backgroundColor('rgba(0,0,0,0)')
             .width(container.clientWidth)
             .height(container.clientHeight)
             .showNavInfo(false)

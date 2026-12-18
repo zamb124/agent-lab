@@ -24,12 +24,9 @@ export class SyncShellPage extends PlatformPage {
     declare _isMobile: unknown;
 
     static override styles: CSSResultGroup = css`
-        :host {
-            display: flex;
-            flex-direction: column;
-            flex: 1;
-            min-height: 0;
-            height: 100%;
+        :host { display: block; }
+        @media (max-width: 767px) {
+            :host { display: flex; flex: 1; min-height: 0; }
         }
         .chat-list-host {
             flex: 1;

@@ -1,5 +1,8 @@
 /** User-facing Flow UI host. Chat is only the default document template. */
 
+import { forgetMobileChat, mobileChatFor, rememberMobileChat } from '@platform/lib/utils/mobile-chat.js';
+import { mobileShell } from '@platform/lib/utils/mobile-shell.js';
+import { chatSessionRoute } from '../_helpers/chat-route.js';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import { css, html, nothing } from 'lit';
@@ -248,8 +251,19 @@ export class ChatPage extends PlatformPage {
 
     /** Keep the branch in the session URL so reload and New screen stay on it. */
     _navigateToSession(sessionId: string, flowId = this.flowId, branchId = this._branch(), replace = false) {
-        if (branchId !== 'default') this.navigate('flow_chat_branch_session', { flowId, branchId, sessionId }, { replace });
-        else this.navigate('flow_chat_session', { flowId, sessionId }, { replace });
+        const { route, params } = chatSessionRoute(flowId, branchId, sessionId);
+        this.navigate(route, params, { replace });
+    }
+
+    private _onOpenFailure(event: CustomEvent<{ operation?: string; error: unknown }>) {
+        if (!mobileShell || !this._contextId) return;
+        const { operation, error } = event.detail;
+        if (event.type !== 'flow-ui-unavailable' && !(operation === 'open' && error instanceof Error
+            && 'status' in error && error.status === 403)) return;
+        const saved = mobileChatFor(this._userId.value, this._companyId.value);
+        if (saved?.flowId !== this.flowId || saved.branchId !== this._branch() || saved.contextId !== this._contextId) return;
+        forgetMobileChat();
+        this.navigate('agent_picker', {}, { replace: true });
     }
 
     _syncPageMode() {
@@ -262,6 +276,10 @@ export class ChatPage extends PlatformPage {
         this.requestUpdate();
         const contextId = presentText(event.detail?.contextId);
         if (!contextId) throw new Error('chat-page: flow-ui-ready requires contextId');
+        if (mobileShell) rememberMobileChat({
+            userId: this._userId.value, companyId: this._companyId.value,
+            flowId: this.flowId, branchId: this._branch(), contextId,
+        });
         const sessionId = `${this.flowId}:${contextId}`;
         if (this.sessionId === sessionId) return;
         // Replace the sessionless URL so Back does not create another empty chat.
@@ -343,6 +361,8 @@ export class ChatPage extends PlatformPage {
                     profile="spa"
                     theme="auto"
                     @flow-ui-ready=${this._onReady}
+                    @flow-ui-unavailable=${this._onOpenFailure}
+                    @flow-ui-error=${this._onOpenFailure}
                     @flow-ui-navigation=${this._syncPageMode}
                     @flow-ui-state-changed=${this._syncPageMode}
                     @browser-preview-open=${this._onBrowserPreviewOpen}

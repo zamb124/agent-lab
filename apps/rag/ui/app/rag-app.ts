@@ -13,7 +13,7 @@
  *   /rag/settings                         → settings
  */
 
-import { html, css } from 'lit';
+import { html } from 'lit';
 import type { PropertyValues } from 'lit';
 import { PlatformApp } from '@platform/lib/base/PlatformApp.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -45,7 +45,6 @@ function companyListEntries(list: readonly { company_id?: unknown; subdomain?: u
     });
 }
 
-import '@platform/lib/components/layout/platform-island.js';
 import '../components/rag-sidebar.js';
 import '../pages/namespaces-page.js';
 import '../pages/namespace-page.js';
@@ -103,30 +102,6 @@ export class RagApp extends PlatformApp {
         platformFileCreateOp,
     ];
 
-    static override styles = [
-        PlatformApp.styles,
-        css`
-            .main {
-                flex: 1;
-                min-width: 0;
-                height: var(--app-vh, 100vh);
-                display: flex;
-                flex-direction: column;
-                padding: var(--space-4);
-                overflow: hidden;
-            }
-            platform-island {
-                flex: 1;
-                min-height: 0;
-                min-width: 0;
-            }
-            @media (max-width: 767px) {
-                .main { padding: 0; }
-                .sidebar { position: absolute; width: 0; height: 0; overflow: visible; }
-            }
-        `,
-    ];
-
     override getBaseUrl() { return '/rag'; }
 
     override getRoutes() { return []; }
@@ -178,12 +153,9 @@ export class RagApp extends PlatformApp {
                 content = html`<rag-namespaces-page></rag-namespaces-page>`;
                 break;
         }
-        return html`
-            <div class="sidebar"><rag-sidebar></rag-sidebar></div>
-            <div class="main">
-                <platform-island>${content}</platform-island>
-            </div>
-        `;
+        return this.renderIsland(content, {
+            sidebar: html`<rag-sidebar></rag-sidebar>`,
+        });
     }
 }
 

@@ -94,20 +94,30 @@ export const clearSelection = css`
     align-items: center;
 `;
 
-export const mobileHeaderAction = css`
-    width: var(--control-height);
-    height: var(--control-height);
-    flex-shrink: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--glass-border-medium);
-    background: var(--glass-solid-strong);
-    color: var(--text-primary);
-    cursor: pointer;
-    box-shadow: var(--glass-shadow-subtle);
-    padding: 0;
+export const crmPageHeaderStyles = css`
+    .mobile-header-icon-btn {
+        width: var(--control-height);
+        height: var(--control-height);
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: var(--radius-md);
+        border: 1px solid var(--glass-border-medium);
+        background: var(--glass-solid-strong);
+        color: var(--text-primary);
+        cursor: pointer;
+        box-shadow: var(--glass-shadow-subtle);
+        padding: 0;
+    }
+    .mobile-header-icon-btn:hover { background: var(--glass-solid-medium); }
+    .header-search {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        min-width: 0;
+    }
+    .header-search .search-box { flex: 1; min-width: 0; }
 `;
 
 export const scoreBadge = css`

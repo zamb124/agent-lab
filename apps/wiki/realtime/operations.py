@@ -50,11 +50,18 @@ from apps.wiki.models.domain import (
 from apps.wiki.models.revision import WikiRevision
 from core.authz.errors import AuthzDenied
 from core.authz.models import AuthzObject
+from core.context import require_active_company
 from core.errors.boundary import PlatformAccessDeniedError, PlatformNotFoundError
 from core.models import StrictBaseModel
+from core.models.i18n_models import Language
 from core.models.identity_models import User
 from core.pagination import ListResponse
-from core.request_scope import NamespaceScope, require_company, require_namespace
+from core.request_scope import (
+    NamespaceScope,
+    require_company,
+    require_company_admin,
+    require_namespace,
+)
 from core.websocket import (
     EmptyPayload,
     WsCommandError,
@@ -62,6 +69,11 @@ from core.websocket import (
     raise_invalid,
     raise_not_found,
 )
+
+
+class WikiCompanyInitPayload(StrictBaseModel):
+    company_id: str = Field(min_length=1)
+    language: Language
 
 
 class WikiPageIdPayload(StrictBaseModel):
@@ -166,6 +178,19 @@ def _resolve_content(
         return markdown_to_document(markdown)
     except WikiMarkdownError as exc:
         raise ValueError(f"Markdown is not parsed: {exc}") from exc
+
+
+async def op_wiki_company_init(payload: WikiCompanyInitPayload, *, user: User, di: Di) -> None:
+    _ = user
+    company = await require_company_admin(di.authz_service)
+    if payload.company_id != company.company_id:
+        raise_forbidden(ValueError("Wiki initialization requires the active company"))
+    scope = await _scope(di)
+    if scope.namespace != "default":
+        raise_forbidden(ValueError("Wiki initialization requires the default workspace"))
+    await di.wiki_service.initialize_company(
+        scope.company_id, scope.namespace, scope.user_id, require_active_company().name, payload.language
+    )
 
 
 async def op_pages_list(

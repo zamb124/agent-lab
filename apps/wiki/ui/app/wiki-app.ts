@@ -2,8 +2,7 @@
  * WikiApp — корневой компонент базы знаний (`/wiki`).
  *
  * Раскладка повторяет привычную для документов: слева дерево страниц, справа
- * страница. Ширину дерева пользователь настраивает сам, поэтому она живёт в
- * `platform-resizable-split`, а не в фиксированном токене.
+ * страница. До первого изменения ширины дерева действует общий размер сайдбара.
  */
 
 import { html, css } from 'lit';
@@ -56,7 +55,6 @@ import {
     documentsSearchOp,
 } from '@platform/lib/events/resources/office-documents-browse.resource.js';
 
-import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/platform-command-palette.js';
 import '@platform/lib/components/platform-resizable-split.js';
 import '../components/wiki-sidebar.js';
@@ -170,27 +168,6 @@ export class WikiApp extends PlatformApp {
                 height: var(--app-vh, 100vh);
             }
 
-            .sidebar {
-                height: 100%;
-            }
-
-            .main {
-                height: 100%;
-                min-width: 0;
-                display: flex;
-                flex-direction: column;
-                overflow: hidden;
-                padding: var(--space-4);
-                padding-left: 0;
-                box-sizing: border-box;
-            }
-
-            platform-island {
-                flex: 1;
-                min-height: 0;
-                min-width: 0;
-            }
-
             /* Прокрутку внутри сайта держит колонка чтения, чтобы навигация и
                путь оставались на месте. */
             .public {
@@ -204,9 +181,6 @@ export class WikiApp extends PlatformApp {
                 platform-resizable-split::part(side),
                 platform-resizable-split::part(handle) {
                     display: none;
-                }
-                .main {
-                    padding: 0;
                 }
             }
         `,
@@ -314,6 +288,7 @@ export class WikiApp extends PlatformApp {
         const pageId = typeof params.pageId === 'string' ? params.pageId : '';
         return html`
             <platform-resizable-split
+                service-sidebar
                 storage-key="tree"
                 storage-scope="wiki"
                 min-size="200"
@@ -326,11 +301,7 @@ export class WikiApp extends PlatformApp {
                         @collapse-change=${(event: CustomEvent<{ collapsed?: unknown }>) => this._onSidebarCollapseChange(event)}
                     ></wiki-sidebar>
                 </div>
-                <div class="main">
-                    <platform-island padding="none" ?content-no-scroll=${true}>
-                        ${this._renderPage(routeKey, params)}
-                    </platform-island>
-                </div>
+                ${this.renderIsland(this._renderPage(routeKey, params), { padding: 'none', contentNoScroll: true })}
             </platform-resizable-split>
             <platform-command-palette
                 .provider=${this._paletteProvider}

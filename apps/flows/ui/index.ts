@@ -19,7 +19,6 @@ import '@platform/lib/components/platform-user.js';
 import '@platform/lib/components/company-modal.js';
 import '@platform/lib/components/platform-help-hint.js';
 import '@platform/lib/components/platform-notification-manager.js';
-import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/platform-shell-page.js';
 
 import './app/flows-app.js';

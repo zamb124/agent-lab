@@ -68,6 +68,25 @@ describe('lara node helper context', () => {
         expect(JSON.stringify(flat)).not.toContain('secret');
     });
 
+    it('sends the current interface selection instead of the last graph node', () => {
+        const context = flattenLaraFlowsContext(buildLaraFlowsContext({
+            flowId: 'demo_flow',
+            currentBranchId: 'draft',
+            selectedNodeId: 'calc',
+            branchData: { nodes: { calc: { node_type: 'code' } } },
+            flowConfig: { interface: { title: 'Private draft' } },
+            isDirty: false,
+        }, {}, {
+            request_kind: 'chat',
+            interfaceSelection: { pageId: 'main', blockId: 'email', dirty: true },
+        }));
+        expect(context).toMatchObject({
+            screen: 'flow_editor_interface', assistant_branch_id: 'flows', target_branch_id: 'draft',
+            node_id: '', node_type: '', interface_page_id: 'main', interface_block_id: 'email', editor_dirty: true,
+        });
+        expect(JSON.stringify(context)).not.toContain('Private draft');
+    });
+
     it('uses default API branch for base and stable conversation key', () => {
         const editorState = {
             flowId: 'demo_flow',

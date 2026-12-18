@@ -151,7 +151,7 @@ export class CRMGraphCanvas extends PlatformElement {
         PlatformElement.styles,
         css`
             :host { display: block; width: 100%; height: 100%; position: relative; }
-            .graph-canvas { position: absolute; inset: 0; background: var(--bg-secondary); }
+            .graph-canvas { position: absolute; inset: 0; }
         `,
     ];
 
@@ -238,9 +238,8 @@ export class CRMGraphCanvas extends PlatformElement {
             || changed.has('pathTargetId')
             || changed.has('labelMode')
         );
-        if (selectionOrLabelsChanged && this._graphInstance) {
-            this._graphInstance.nodeThreeObject(this._graphInstance.nodeThreeObject());
-            this._graphInstance.linkThreeObject(this._graphInstance.linkThreeObject());
+        if (selectionOrLabelsChanged) {
+            this.refreshLabels();
         }
         if (changed.has('incidentWeightSubtitleFn') && this._graphInstance) {
             this._graphInstance.nodeThreeObject(this._graphInstance.nodeThreeObject());
@@ -249,9 +248,7 @@ export class CRMGraphCanvas extends PlatformElement {
         const themeName: string | null = themeValue === undefined ? null : themeValue;
         if (this._lastAppliedTheme !== themeName) {
             this._lastAppliedTheme = themeName;
-            if (this._graphInstance) {
-                this._applyThemeToCanvas();
-            }
+            this.refreshLabels();
         }
     }
 
@@ -305,16 +302,6 @@ export class CRMGraphCanvas extends PlatformElement {
         if (!this._graphInstance) {
             return;
         }
-        this._graphInstance.nodeThreeObject(this._graphInstance.nodeThreeObject());
-        this._graphInstance.linkThreeObject(this._graphInstance.linkThreeObject());
-    }
-
-    _applyThemeToCanvas() {
-        if (!this._graphInstance) {
-            return;
-        }
-        const canvasBg = cssVar('--bg-secondary', '#1a1a2e');
-        this._graphInstance.backgroundColor(canvasBg);
         this._graphInstance.nodeThreeObject(this._graphInstance.nodeThreeObject());
         this._graphInstance.linkThreeObject(this._graphInstance.linkThreeObject());
     }
@@ -380,9 +367,8 @@ export class CRMGraphCanvas extends PlatformElement {
             throw new Error('Graph canvas container is not available');
         }
         this._graphContainerEl = container;
-        const canvasBg = cssVar('--bg-secondary', '#1a1a2e');
         const graph = factory()(container)
-            .backgroundColor(canvasBg)
+            .backgroundColor('rgba(0,0,0,0)')
             .cooldownTicks(120)
             .warmupTicks(80)
             .showNavInfo(false)

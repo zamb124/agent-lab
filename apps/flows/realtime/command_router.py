@@ -148,7 +148,6 @@ from apps.flows.realtime.evaluation_operations import (
     op_flows_evaluation_suites_list,
 )
 from apps.flows.realtime.flow_ui_operations import (
-    op_flows_flow_ui_assist,
     op_flows_flow_ui_schema,
     op_flows_flow_ui_templates,
 )
@@ -378,7 +377,6 @@ from apps.flows.src.models.flow_api import (
     FlowValidateRequest,
     FlowVoiceSessionQueryRequest,
 )
-from apps.flows.src.models.flow_ui_assist import FlowUIAssistRequest
 from apps.flows.src.models.hitl_conversation import (
     HitlConversationWorkItemPayload,
     OperatorMessageRequest,
@@ -650,9 +648,6 @@ FLOWS_OPERATIONS: dict[str, RegisteredOperation[FlowsDi]] = {
     ),
     "flows/flow_ui/templates_requested": Operation(
         payload_model=FlowUITemplatesPayload, fn=op_flows_flow_ui_templates
-    ),
-    "flows/flow_ui/assist_requested": Operation(
-        payload_model=FlowUIAssistRequest, fn=op_flows_flow_ui_assist
     ),
     "flows/flow_ui_shares/list_requested": Operation(
         payload_model=FlowUIShareListPayload, fn=op_flows_flow_ui_shares_list

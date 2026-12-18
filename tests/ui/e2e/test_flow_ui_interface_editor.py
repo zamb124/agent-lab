@@ -2,48 +2,49 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 
 import pytest
-from playwright.async_api import Page, expect
+from playwright.async_api import Page, Route, expect
 
+from core.a2a.client_tools import CLIENT_TOOL_RESULTS_MEDIA_TYPE
+from core.types import parse_json_object, require_json_array, require_json_object
 from tests.ui.e2e.flows_e2e_helpers import (
+    FLOW_UI_COMPOSER_SELECTOR,
     INTERFACE_PAGE_TAB_SELECTOR,
     flows_api_create_flow,
     flows_api_delete_flow,
+    flows_chat_send_message,
     flows_doc_flow_id,
     flows_graph_payload,
     flows_interface_canvas_block,
     flows_open_interface_editor_workspace,
+    flows_seed_mock_llm,
     flows_switch_editor_workspace,
 )
 from tests.ui.harness import AppUI
 
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
+_ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 
 
-@pytest.fixture
-def flows_editor_browser_stack_ready(flows_service, taskiq_worker):
-    _ = flows_service, taskiq_worker
-    yield
+pytestmark = pytest.mark.usefixtures("flows_service", "taskiq_worker")
 
 
 @pytest.mark.timeout(300)
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flow_ui_interface_editor_opens_with_canvas_and_problems(
-    flows_editor_browser_stack_ready,
     flows_ui: AppUI,
     ui_page_system: Page,
     auth_token_system: str,
     unique_id: str,
 ) -> None:
-    _ = flows_editor_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     flow_id = flows_doc_flow_id("iface_editor", unique_id)
-    await flows_api_create_flow(
+    _ = await flows_api_create_flow(
         flows_ui.origin,
         auth_token_system,
         flows_graph_payload(flow_id, name=f"Interface Editor {unique_id}"),
@@ -90,5 +91,84 @@ async def test_flow_ui_interface_editor_opens_with_canvas_and_problems(
             page.locator("flows-editor-header .row-center platform-segmented-control")
             .get_by_label("Interface", exact=True)
         ).to_have_attribute("data-active", "true", timeout=10_000)
+        await expect(toolbar.locator("platform-field")).to_have_count(0)
+        await page.locator("flows-editor-header").get_by_role(
+            "button", name=re.compile(r"\bLara\b")
+        ).click()
+        drawer = page.locator("flow-ui-drawer")
+        await expect(drawer).to_have_count(1)
+        await expect(drawer).to_have_attribute("open", "")
+        chat = drawer.locator('platform-flow-ui[flow-id="lara"]')
+        await expect(chat.locator(FLOW_UI_COMPOSER_SELECTOR)).to_be_visible(timeout=30_000)
     finally:
+        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
+
+
+@pytest.mark.timeout(300)
+@pytest.mark.asyncio
+@pytest.mark.e2e
+async def test_lara_reviews_interface_changes_in_the_shared_drawer(
+    flows_ui: AppUI, ui_page_system: Page,
+    auth_token_system: str, unique_id: str,
+) -> None:
+    page = ui_page_system
+    flow_id = flows_doc_flow_id("iface_lara", unique_id)
+    _ = await flows_api_create_flow(flows_ui.origin, auth_token_system, flows_graph_payload(flow_id, name="Draft review"))
+    target = {"flow_id": flow_id, "branch_id": "base"}
+    changes = [{"op": "create_page", "page": {"page_id": "help", "title": "FAQ", "blocks": [
+        {"type": "heading", "block_id": "help_title", "text": "How to order"}
+    ]}}]
+
+    async def seed_next_model_turn(route: Route) -> None:
+        # Teach MockLLM the opaque revision returned by the real tab. Forward every request unchanged.
+        try:
+            if CLIENT_TOOL_RESULTS_MEDIA_TYPE not in (route.request.post_data or ""):
+                return
+            params = require_json_object(require_json_object(route.request.post_data_json)["params"])
+            message = require_json_object(params["message"])
+            part = require_json_object(require_json_array(message["parts"])[0])
+            data = require_json_object(part["data"])
+            item = require_json_object(require_json_array(data["results"])[0])
+            output = parse_json_object(str(item["output"]))
+            if "revision" in output:
+                await flows_seed_mock_llm([
+                    {"type": "tool_call", "tool": "flows_editor_propose_interface", "args": {
+                        **target, "revision": output["revision"], "changes_json": json.dumps(changes),
+                    }},
+                    {"type": "text", "content": "Draft updated."},
+                ])
+        finally:
+            await route.continue_()
+
+    try:
+        await flows_open_interface_editor_workspace(page, flows_ui, flow_id)
+        await expect(page.locator("flows-interface-add-panel")).to_be_visible()
+        await page.locator("flows-editor-header").get_by_role("button", name=re.compile(r"\bLara\b")).click()
+        _ = await page.route("**/api/v1/lara", seed_next_model_turn)
+        await flows_seed_mock_llm([
+            {"type": "tool_call", "tool": "load_agent_skill", "args": {"agent_skill_id": "flows-platform"}},
+            {"type": "tool_call", "tool": "load_agent_skill", "args": {"agent_skill_id": "flows-editor"}},
+            {"type": "tool_call", "tool": "flows_editor_read_interface", "args": {
+                **target, "page_id": None, "block_types": ["heading"],
+            }},
+        ])
+        chat = 'flow-ui-drawer platform-flow-ui[flow-id="lara"]'
+        async with page.expect_request(lambda r: "/api/v1/lara" in r.url and "SendStreamingMessage" in (r.post_data or "")) as sent:
+            await flows_chat_send_message(page, "Add a FAQ page", chat_selector=chat)
+        params = require_json_object(require_json_object((await sent.value).post_data_json)["params"])
+        metadata = require_json_object(params["metadata"])
+        assert set(require_json_array(metadata["client_tools"])) == {"flows_editor_read_interface", "flows_editor_propose_interface"}
+        assert require_json_object(metadata["variables"])["screen"] == "flow_editor_interface"
+        review = page.locator("platform-confirm-modal")
+        await expect(review.locator("summary")).to_contain_text("FAQ", timeout=65_000)
+        tabs = page.locator(INTERFACE_PAGE_TAB_SELECTOR)
+        await expect(tabs).to_have_count(1)
+        await review.locator(".btn-primary").click()
+        await expect(tabs).to_have_count(2)
+        await expect(flows_interface_canvas_block(page, "heading")).to_contain_text("How to order")
+        await expect(page.locator(chat)).to_contain_text("Draft updated.", timeout=30_000)
+        await page.locator("flows-interface-toolbar").get_by_role("button", name=re.compile(r"^(Undo|Отменить)$")).click()
+        await expect(tabs).to_have_count(1)
+    finally:
+        await page.unroute("**/api/v1/lara", seed_next_model_turn)
         await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)

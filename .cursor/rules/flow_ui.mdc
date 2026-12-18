@@ -13,7 +13,7 @@ alwaysApply: false
 
 # Flow UI
 
-Интерфейс flow — одна модель `FlowUIDocument` (`core/ui_document/document.py`) на всех слоях: `FlowConfig.interface`, `GET .../interface`, JSON Schema редактора, structured output помощника, store фронтенда. Спецификация протокола — `docs/api/flows/flow-ui-protocol.md`; её JSON-примеры совпадают с фикстурами `tests/fixtures/flow_ui/*.json`.
+Интерфейс flow — одна модель `FlowUIDocument` (`core/ui_document/document.py`) на всех слоях: `FlowConfig.interface`, `GET .../interface`, JSON Schema редактора, store фронтенда. Спецификация протокола — `docs/api/flows/flow-ui-protocol.md`; её JSON-примеры совпадают с фикстурами `tests/fixtures/flow_ui/*.json`.
 
 ## Модель
 
@@ -53,7 +53,7 @@ runtime ↑    Message ROLE_USER: text Part (+ raw/url файлы) | один da
 3. Ingress `ui-action` — `apps/flows/src/flow_ui/action.py`: `ui_action_from_message` (ровно один `data` Part без текста) → `validate_flow_ui_action` (неизвестное поле, пустое `required`, тип по блоку — `ValueError`) → `apply_flow_ui_action`; канал применяет его до durable commit хода.
 4. Эффект capability — typed `PlatformEffect` через `apply_capability_platform_effects` (`apps/flows/src/flow_ui/effects.py`, проверка manifest и origin); runner не знает renderer.
 5. `GET /flows/api/v1/{flow_id}/interface` и `GET /flows/api/v1/embed/{embed_id}/interface` → `FlowInterfaceResponse` (`document`, `viewer`, `capabilities`, `flow_identity`, `look`); embed переопределяет только `EmbedConfig.conversation`, `start_page_id`, `assistant_title`, `look`.
-6. Редактор: `flow-ui/schema`, `flow-ui/templates` (`OffsetPage[FlowUITemplate]`), `flow-ui/assist` — `op_flows_flow_ui_*`; невалидный `page_id`/`block_id` запроса — 422; противоречивый ответ LLM — `FlowUIAssistOutputError` → `upstream`.
+6. Редактор загружает схему блоков и шаблоны через общие операции REST и WS в `apps/flows/realtime/flow_ui_operations.py`.
 7. Publish gate — `flow_ui_problems`/`assert_flow_ui_publishable` (`apps/flows/src/flow_ui/problems.py`, `FlowUILimits`); JS-зеркало — `documentProblems` в `interface-editor-domain.ts`.
 
 ### Frontend runtime
@@ -65,6 +65,7 @@ runtime ↑    Message ROLE_USER: text Part (+ raw/url файлы) | один da
    - В диалоге Desktop отклонение действия и отмена задачи различаются. Остановку задачи разрешать только для своего активного локального вызова при совпадении агента, сессии и задачи и доступном `capabilities.cancel`. После открытия фокус на отклонении действия.
 3. `FlowUIStore` — один store (документ, state по порядку Parts, локальные значения полей, `ui_slots`, страница, лента); ошибка протокола (patch до snapshot, чужой mediaType, неизвестный `kind`) — `throw`.
    - Сигнал отсутствия сети в автономном Flow UI приходит через `platform-flow-ui` в `store.offline`. Пока браузер сообщает об отсутствии сети, в `conversation` оставляй редактирование доступным, блокируй отправку по кнопке и Enter. Возврат сети не повторяет команду. Ошибка после начала отправки не подтверждает недоставку. `[tests/ui/e2e/test_flows_return_support.py]`
+   - В авторизованном диалоге до отправки пользовательского хода `FlowUIClient` сохраняет через `A2aDeliveries` только идентификаторы диалога, задачи и сообщения с временем начала. Явная ссылка приоритетна. При повторном открытии проверяй историю того же профиля через `confirmsTurn` в `ListTasks`, затем при необходимости через `GetTask`. Не повторяй команду. Прерывание чтения сохраняет запись, выход из аккаунта удаляет её. `[tests/ui/e2e/test_flows_return_support.py]`
 4. Рендер блока — только `renderBlock` через `blockContext()`; `navigate` на неизвестную страницу — `throw`. Submit собирает `fields` страницы источника, `source = block_id`, `payload = action.payload`; локальные значения после отправки очищаются.
 5. Chrome-строки — `utils/text.ts::flowUIText`. Словари `core/i18n/translations/{ru,en}/flow_ui.json` входят в автономную сборку без i18n bus; тема — `--flow-ui-*` как алиасы platform tokens (`shell/tokens.css`). Для автономной поставки `flowTheme` (`scripts/build/flow-theme.ts`) собирает зависимости обеих тем в Shadow DOM. `[без гейта]`
 6. Эффекты хоста фиксированы грамматикой (`blocks/actions.ts`, `blocks/platform.ts`): `link` — переход по `url` в новой вкладке, `browser_preview` — `openBrowserPreview`, `file_list` и `file_card` — `openSessionFile`, `html` — только мост `window.flowUi`; произвольное имя действия из артефакта хост не исполняет — его интерпретирует flow.
@@ -86,14 +87,14 @@ runtime ↑    Message ROLE_USER: text Part (+ raw/url файлы) | один da
 
 1. Холст — тот же `<platform-flow-ui editing>`: production-рендер, скрытые `visible_when` блоки видны, неизвестные пути остаются `{path}`; геометрия выделения — `editor/selection.ts`; отдельного редакторского рендера нет.
 2. Состояние — slice `flows/interface_editor` (`interface-editor.resource.ts`: `history{present, past, future}`, страница, выбор, viewport); доменная логика — `interface-editor-domain.ts`; черновики — `platformStorageKey('flows','interface_drafts')`; snapshot-история внутри Lit-элемента запрещена.
-3. Черновик привязан к компании, автору, flow и ветке. Отмена и повтор обновляют его. Ответ помощника — одна команда истории.
+3. Черновик привязан к компании, автору, flow и ветке. Отмена и повтор обновляют его. В редакторе доступна только общая Lara из шапки → `frontend.mdc` § Lara. На экране `flow_editor_interface` передавай `interface_page_id`, `interface_block_id` и признак несохранённых изменений без содержимого черновика и выбора ноды. Навык `flows-editor` читает одну страницу по запросу через `flows_editor_read_interface`. Пакет `flows_editor_propose_interface` проходит грамматику Flow UI, проверку редактора и подтверждение пользователя через `platformConfirm`. Вкладка проверяет ревизию и выбор до и после диалога, применяет пакет одним шагом общей истории без публикации.
 4. Публикация графа и интерфейса едина. Ошибки `documentProblems` блокируют её. Только подтверждение версии для отправленной ветки снимает признак изменений и удаляет совпавший снимок. Новые изменения сохраняются и блокируют запуск предпросмотра.
 
 ### Embed, share, HITL
 
 1. Один runtime для всех хостов. Embed (`TokenType.EMBED_SESSION`) стартует новую сессию; `EmbedConfig.presentation` `drawer`/`page`; сниппет `GET /frontend/api/embed/configs/{embed_id}/code` и autoload (`embed-flow-ui/flow-ui-embed-autoload.ts`) читают одни `data-*`; после mount — `window.linnexFlowUI` и событие `linnex-flow-ui-mounted`; A2A allowlist embed — `SendMessage`, `SendStreamingMessage`, `GetTask`, `ListTasks` (с `contextId`), `SubscribeToTask`, `CancelTask`. `EmbedConfig.list_unordered_window_for_company(company_id, *, limit, offset) -> list[EmbedConfig]` — окно виджетов компании, порядка нет.
 2. Live share (`TokenType.FLOW_UI_SHARE`) — `FlowUIShareGrant` (`context_id`, `permission` `viewer`/`editor`, `redacted_paths`, `expires_at`, `revoked_at`) на существующий `context_id`. `active_for_grant` читает грант, у которого нет `revoked_at` и `expires_at` ещё впереди: нет строки, отзыв или срок — `None`, пустой `grant_id` — `ValueError`. `FlowUIShareGrant.list_unrevoked_by_grant_id_asc(*, limit) -> list[FlowUIShareGrant]` — неотменённые гранты, `ORDER BY grant_id ASC`. `limit is None` не ограничивает. `limit < 1` — `[]`. `FlowUIShareGrant.list_for_owner_by_created_at_desc(*, company_id, flow_id, context_id, created_by_user_id) -> list[FlowUIShareGrant]` — гранты владельца, `ORDER BY created_at DESC`. Предела нет. Пустой scope — `ValueError` с текстом `share list scope is required`. `FlowUIShareGrant.revoke_by_creator(*, grant_id, company_id, created_by_user_id) -> bool` — нет гранта, чужая компания, другой автор или уже отозванный дают `False`. Иначе пишется `revoked_at` и возвращается `True`. Без новой беседы, snapshot и ветки; Check — OpenFGA `flow_ui_share` на каждом вызове; redaction — `apps/flows/src/a2a/share_task_redaction.py` вырезает пути из артефакта `state`; `ui-action` на скрытое поле — `assert_fields_outside_redacted`; ledger и проекция владельца не меняются.
-3. HITL: оператор отвечает через `runtime/hitl-transport.ts` (REST worktracker), пользователь — обычным A2A-ходом; лента читает артефакт `operator_reply`; режим — из parked Task (`metadata.platform_interrupt`) → `worktracker.mdc`.
+3. В `operator_handoff` оператор использует тот же `flow-ui-conversation`, на странице без ленты — с `composer-only`. Пользователь отправляет через A2A. Оператор отправляет через `runtime/hitl-transport.ts`. После потери ответа `FlowUIClient.checkDelivery` ждёт сети и повторяет только чтение. В `takeover` сверяй задачу и `message_id` реплики оператора в истории Flows. В `single_reply` сверяй завершённую задачу и `resolution_id` в Worktracker. Лента читает `operator_reply`. Режим пользователя задан через `metadata.platform_interrupt` → `worktracker.mdc`. `[tests/ui/e2e/test_hitl_custom_ui.py]`
 
 Личный диалог открывает файл по `platform-document-request` в `WorkspaceDocument` через `FlowUIClient.documents` на origin активной сессии. Узкая панель закрывает чат визуально, оставляя смонтированными и редактор, и диалог. Правила открытия → `office.mdc` § Инварианты. [без гейта]
 
@@ -116,6 +117,7 @@ runtime ↑    Message ROLE_USER: text Part (+ raw/url файлы) | один da
 
 ## Гейты
 
+- `tests/frontend_core/browser/flows/flows-chrome-height.spec.ts` — открытие Lara из шапки и отсутствие отдельной формы помощника в панели интерфейса.
 - `tests/ui/e2e/test_flows_director_workspace.py` — запись XLSX и DOCX, смена клиента, два автора, решение по предложению Lara и доставка по расписанию.
 
 - `scripts/gates/flows/flow_ui_canon.py` (`make lint`) — capability `ui.*` только `ui.render`/`ui.navigate`, маркеры недоделанности в зонах Flow UI, паритет рендереров JS ↔ грамматика, бюджеты строк `MAX_*` гейта, sandbox/CSP ↔ фикстура.

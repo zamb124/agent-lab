@@ -11,7 +11,6 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { readWorkItemFromParam } from '@platform/lib/utils/work-item-deeplink.js';
 import {
     truncateWorkItemId,
-    workItemAllowsSilentComplete,
     workItemFromEventPayload,
 } from '../_helpers/work-item-detail-shared.js';
 import {
@@ -32,7 +31,7 @@ const VALID_FROM_ROUTES = new Set(['inbox', 'my', 'board', 'queues']);
 export class WorktrackerWorkItemDetailPage extends PlatformPage {
     static i18nNamespace = 'worktracker';
     declare workItemId: string;
-    declare _isMobile: unknown;
+    declare _isMobile: boolean;
 
 
     static override properties = {
@@ -243,8 +242,7 @@ export class WorktrackerWorkItemDetailPage extends PlatformPage {
                             .item=${item}
                             show-back
                             show-properties
-                            .showComplete=${workItemAllowsSilentComplete(item)}
-                            ?show-lifecycle-actions=${false}
+                            .showComplete=${item?.kind !== 'operator_handoff'}
                             @wt-back=${() => this._back()}
                             @wt-open-properties=${() => this._openProperties()}
                             @wt-claim=${() => this._claimOp.run({ work_item_id: this.workItemId })}
@@ -256,6 +254,7 @@ export class WorktrackerWorkItemDetailPage extends PlatformPage {
                 <div class="body">
                     <work-item-detail-editor
                         layout="page"
+                        .hideInspector=${this._isMobile}
                         work-item-id=${this.workItemId}
                         active
                     ></work-item-detail-editor>

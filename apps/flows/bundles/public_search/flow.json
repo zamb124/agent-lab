@@ -75,22 +75,14 @@
       "output_mapping": {
         "results": "search_results",
         "providers": "search_providers_status",
-        "total_count": "search_serp_total_count",
-        "has_more": "search_serp_has_more",
         "serp_cache_key": "search_serp_cache_key",
-        "offset": "search_serp_offset",
-        "limit": "search_serp_page_limit"
+        "total_count": "search_serp_total_count"
       },
       "node_timeout_seconds": 300,
-      "node_type": "mcp"
-    },
-    "emit_search_results": {
-      "name": "Emit Search Results SSE Event",
-      "language": "python",
-      "entrypoint": "run",
-      "code": "VALID_SEARCH_MODES = {\"quick\", \"deep\", \"research\"}\n\n\ndef _mode(state):\n    variables = state[\"variables\"]\n    if not isinstance(variables, dict):\n        raise TypeError(\"public_search results event: state.variables must be object\")\n    mode = variables[\"search_mode\"]\n    if mode not in VALID_SEARCH_MODES:\n        raise ValueError(\"public_search results event: variables.search_mode is invalid\")\n    return mode\n\n\ndef _require_int(value, label):\n    if not isinstance(value, int):\n        raise TypeError(f\"public_search results event: {label} must be int\")\n    return value\n\n\ndef _optional_string(value, label):\n    if value is None:\n        return None\n    if not isinstance(value, str):\n        raise TypeError(f\"public_search results event: {label} must be string or null\")\n    text = value.strip()\n    if text == \"\":\n        return None\n    return text\n\n\nasync def run(args, state):\n    payload = {\n        \"kind\": \"public_search_serp_update\",\n        \"version\": 1,\n        \"flow_id\": \"public_search\",\n        \"phase\": \"results\",\n        \"mode\": _mode(state),\n        \"query\": state[\"search_user_query\"],\n        \"results\": state[\"search_results\"],\n        \"providers\": state[\"search_providers_status\"],\n        \"total_count\": _require_int(state[\"search_serp_total_count\"], \"search_serp_total_count\"),\n        \"has_more\": state[\"search_serp_has_more\"] is True,\n        \"serp_cache_key\": _optional_string(state[\"search_serp_cache_key\"], \"search_serp_cache_key\"),\n        \"offset\": _require_int(state[\"search_serp_offset\"], \"search_serp_offset\"),\n        \"limit\": _require_int(state[\"search_serp_page_limit\"], \"search_serp_page_limit\"),\n        \"rank_stage\": \"preview\",\n    }\n    return {\n        \"serp_results\": payload,\n        \"search_serp_has_pool\": payload[\"serp_cache_key\"] is not None,\n    }\n",
-      "node_timeout_seconds": 300,
-      "node_type": "code"
+      "node_type": "mcp",
+      "state_mapping": {
+        "result": "serp_results"
+      }
     },
     "refine_search": {
       "name": "Refine SERP",
@@ -104,19 +96,13 @@
         "mode": "@var:search_mode"
       },
       "output_mapping": {
-        "results": "search_results_refined",
-        "serp_cache_key": "search_serp_cache_key_refined"
+        "results": "search_results"
       },
       "node_timeout_seconds": 300,
-      "node_type": "mcp"
-    },
-    "emit_search_refined": {
-      "name": "Emit Search Refined SSE Event",
-      "language": "python",
-      "entrypoint": "run",
-      "code": "VALID_SEARCH_MODES = {\"quick\", \"deep\", \"research\"}\n\n\ndef _mode(state):\n    variables = state[\"variables\"]\n    if not isinstance(variables, dict):\n        raise TypeError(\"public_search refined event: state.variables must be object\")\n    mode = variables[\"search_mode\"]\n    if mode not in VALID_SEARCH_MODES:\n        raise ValueError(\"public_search refined event: variables.search_mode is invalid\")\n    return mode\n\n\ndef _optional_string(value, label):\n    if value is None:\n        return None\n    if not isinstance(value, str):\n        raise TypeError(f\"public_search refined event: {label} must be string or null\")\n    text = value.strip()\n    if text == \"\":\n        return None\n    return text\n\n\nasync def run(args, state):\n    results = state[\"search_results_refined\"]\n    if not isinstance(results, list):\n        raise TypeError(\"public_search refined event: search_results_refined must be array\")\n    payload = {\n        \"kind\": \"public_search_serp_update\",\n        \"version\": 1,\n        \"flow_id\": \"public_search\",\n        \"phase\": \"results\",\n        \"mode\": _mode(state),\n        \"query\": state[\"search_user_query\"],\n        \"results\": results,\n        \"serp_cache_key\": _optional_string(state[\"search_serp_cache_key_refined\"], \"search_serp_cache_key_refined\"),\n        \"rank_stage\": \"refined\",\n    }\n    return {\"serp_results_refined\": payload, \"search_results\": results}\n",
-      "node_timeout_seconds": 300,
-      "node_type": "code"
+      "node_type": "mcp",
+      "state_mapping": {
+        "result": "serp_results_refined"
+      }
     },
     "search_suggestions": {
       "name": "Search Suggestions",
@@ -258,34 +244,26 @@
     },
     {
       "from_node": "primary_search",
-      "to_node": "emit_search_results"
-    },
-    {
-      "from_node": "emit_search_results",
       "to_node": "search_suggestions",
       "condition": {
         "type": "simple",
-        "variable": "search_serp_has_pool",
+        "variable": "search_serp_total_count",
         "operator": "==",
-        "value": false
+        "value": 0
       }
     },
     {
-      "from_node": "emit_search_results",
+      "from_node": "primary_search",
       "to_node": "refine_search",
       "condition": {
         "type": "simple",
-        "variable": "search_serp_has_pool",
-        "operator": "==",
-        "value": true
+        "variable": "search_serp_total_count",
+        "operator": ">",
+        "value": 0
       }
     },
     {
       "from_node": "refine_search",
-      "to_node": "emit_search_refined"
-    },
-    {
-      "from_node": "emit_search_refined",
       "to_node": "search_suggestions"
     },
     {
@@ -342,6 +320,27 @@
         "search_retrieve_limit": 30,
         "search_suggestion_limit": 5,
         "search_provider_strategy": "first_available"
+      },
+      "nodes_mode": "merge",
+      "nodes": {
+        "resolve_followup": {
+          "node_type": "llm_node",
+          "llm": {
+            "reasoning_effort": "none"
+          }
+        },
+        "summarize_attached_files": {
+          "node_type": "llm_node",
+          "llm": {
+            "reasoning_effort": "none"
+          }
+        },
+        "search_answer": {
+          "node_type": "llm_node",
+          "llm": {
+            "reasoning_effort": "none"
+          }
+        }
       }
     },
     "deep": {

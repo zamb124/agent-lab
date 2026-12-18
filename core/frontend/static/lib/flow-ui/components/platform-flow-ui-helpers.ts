@@ -40,14 +40,6 @@ export function flowRecord(value: unknown): FlowUiRecord | undefined {
     return value;
 }
 
-export function requireHitlConversation(policy: FlowUiInteractionPolicy | null): HitlConversation {
-    const conversation = policy === null ? undefined : policy.conversation;
-    if (conversation === undefined) {
-        throw new Error('platform-flow-ui: interactionPolicy.conversation required');
-    }
-    return conversation;
-}
-
 export function fileSources(refs: readonly Record<string, unknown>[]): A2aFileSource[] {
     return refs.map((ref) => {
         const source: A2aFileSource = {};
@@ -56,14 +48,6 @@ export function fileSources(refs: readonly Record<string, unknown>[]): A2aFileSo
         if ('original_name' in ref) source.original_name = ref.original_name;
         return source;
     });
-}
-
-export function formControlValue(event: Event): string {
-    const target = event.target;
-    if (!(target instanceof HTMLTextAreaElement) && !(target instanceof HTMLInputElement)) {
-        throw new Error('platform-flow-ui: form control required');
-    }
-    return target.value;
 }
 
 /** Имя ассистента одинаково в рабочей области и в автономном виджете. */

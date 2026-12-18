@@ -47,7 +47,7 @@ import '@platform/lib/components/platform-deployment-version.js';
 import '@platform/lib/components/layout/platform-sidebar-namespace-select.js';
 import './office-explorer-nav-rail.js';
 import './office-explorer-tree.js';
-import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
+import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 
 const NAMESPACES_NAME = 'office/namespaces';
 const CATALOGS_NAME = 'office/catalogs';
@@ -60,12 +60,9 @@ export class OfficeSidebar extends PlatformElement {
     static override properties: PropertyDeclarations = {
         collapsed: { type: Boolean, reflect: true },
         mobileOpen: { type: Boolean, reflect: true, attribute: 'mobile-open' },
-        explorerNav: { type: Boolean, reflect: true, attribute: 'explorer-nav' },
-    }
+    };
     declare collapsed: boolean;
     declare mobileOpen: boolean;
-    declare explorerNav: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -75,15 +72,6 @@ export class OfficeSidebar extends PlatformElement {
             :host {
                 display: block;
                 height: 100%;
-            }
-            :host([explorer-nav]) platform-service-sidebar {
-                --sidebar-width: 18.75rem;
-            }
-            platform-service-sidebar {
-                --sidebar-logo-text-weight: 700;
-                --sidebar-logo-text-gradient: var(--documents-title-gradient);
-                --sidebar-logo-text-clip: text;
-                --sidebar-logo-text-fill: transparent;
             }
             .office-sidebar-footer {
                 display: flex;
@@ -139,7 +127,6 @@ export class OfficeSidebar extends PlatformElement {
         super();
         this.collapsed = readShellSidebarCollapsed();
         this.mobileOpen = false;
-        this.explorerNav = false;
         this._namespaces = this.useResource(NAMESPACES_NAME, { autoload: true });
         this._catalogs = this.useResource(CATALOGS_NAME, { autoload: true });
         this._integration = this.useOp(INTEGRATION_OP);
@@ -164,11 +151,6 @@ export class OfficeSidebar extends PlatformElement {
         if (!this._integration.lastResult && !this._integration.busy) {
             this._integration.run(null);
         }
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
-        this.explorerNav = this._showExplorerNav();
     }
 
     private _shell(): PlatformServiceSidebar | null {
@@ -440,12 +422,10 @@ export class OfficeSidebar extends PlatformElement {
         const noNamespaces = items.length === 0;
         const nsValue = this._namespaceFieldValue(sidebarSel, items);
         const nsConfig = this._namespaceEnumConfig(items, noNamespaces);
-        const sidebarWidth = this._showExplorerNav() ? '300px' : '280px';
         return html`
             <platform-service-sidebar
                 logo-src="/static/core/assets/service_logos/documents_logo.svg"
                 logo-text=${this.t('sidebar.title')}
-                width=${sidebarWidth}
                 ?logo-opens-services=${true}
                 ?collapsed=${this.collapsed}
                 ?mobile-open=${this.mobileOpen}

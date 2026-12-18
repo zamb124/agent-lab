@@ -9,6 +9,8 @@
  * вручную с пустым baseUrl.
  */
 
+import { mobileChatFor, mobileResumeHash } from '@platform/lib/utils/mobile-chat.js';
+import { mobileShell } from '@platform/lib/utils/mobile-shell.js';
 import { html, css } from 'lit';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 interface FrontendCookieConsentState {
@@ -202,7 +204,6 @@ import {
 } from '../_helpers/public-analytics.js';
 import { captureLeadAttribution } from '../_helpers/lead-attribution.js';
 
-import '@platform/lib/components/layout/platform-island.js';
 import '../components/frontend-sidebar.js';
 import '../components/landing/cookie-consent-banner.js';
 import { routeModule } from '@platform/lib/utils/route-module.js';
@@ -439,24 +440,6 @@ export class FrontendApp extends PlatformApp {
                 height: var(--app-vh, 100vh);
                 overflow: hidden;
             }
-            .main {
-                flex: 1;
-                min-width: 0;
-                height: var(--app-vh, 100vh);
-                display: flex;
-                flex-direction: column;
-                padding: var(--space-4);
-                overflow: hidden;
-            }
-            platform-island {
-                flex: 1;
-                min-height: 0;
-                min-width: 0;
-            }
-            @media (max-width: 767px) {
-                .sidebar { position: absolute; width: 0; height: 0; overflow: visible; }
-                .main { padding: 0; }
-            }
         `,
     ];
 
@@ -541,9 +524,16 @@ export class FrontendApp extends PlatformApp {
         ) {
             const companies = this._companiesSel ? this._companiesSel.value : [];
             const loading = this._companiesLoadingSel ? this._companiesLoadingSel.value : false;
-            applyCompanyHostRedirectIfNeeded(auth, companyListEntries(companies), loading, {
+            const host = applyCompanyHostRedirectIfNeeded(auth, companyListEntries(companies), loading, {
                 loadCompanies: () => this.dispatch(COMPANIES_EVENTS.LOAD_REQUESTED, null),
             });
+            if (mobileShell && host === 'ok' && routeKey === 'dashboard' && location.hash === mobileResumeHash) {
+                history.replaceState(history.state, '', location.pathname + location.search);
+                if (mobileChatFor(auth.user?.user_id, auth.activeCompanyId)) {
+                    location.replace('/flows/' + mobileResumeHash);
+                    return;
+                }
+            }
         }
 
         if (typeof window !== 'undefined' && routeKey && PUBLIC_ROUTE_KEYS.has(routeKey)) {
@@ -765,10 +755,7 @@ export class FrontendApp extends PlatformApp {
         }
         return html`
             <div class="console">
-                <div class="sidebar"><frontend-sidebar></frontend-sidebar></div>
-                <div class="main">
-                    <platform-island padding="md">${content}</platform-island>
-                </div>
+                ${this.renderIsland(content, { sidebar: html`<frontend-sidebar></frontend-sidebar>` })}
             </div>
         `;
     }

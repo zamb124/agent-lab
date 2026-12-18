@@ -5,7 +5,7 @@
  * `/crm`, `/crm/<route>`, поэтому router-effect собирается с `baseUrl: '/crm'`.
  */
 
-import { html, css } from 'lit';
+import { html } from 'lit';
 import { PlatformApp } from '@platform/lib/base/PlatformApp.js';
 import { createRouterEffect } from '@platform/lib/events/effects/router.effect.js';
 
@@ -186,9 +186,7 @@ import {
 } from '@platform/lib/utils/platform-namespace.js';
 import { COMPANIES_EVENTS } from '@platform/lib/events/reducers/companies.js';
 
-import '@platform/lib/components/layout/platform-island.js';
 import type {
-    CSSResultGroup,
     PropertyValues,
     TemplateResult,
 } from 'lit';
@@ -344,30 +342,6 @@ export class CRMApp extends PlatformApp {
         noteComposeSlice,
     ];
 
-    static override styles: CSSResultGroup = [
-        PlatformApp.styles,
-        css`
-            .main {
-                flex: 1;
-                min-width: 0;
-                height: var(--app-vh, 100vh);
-                display: flex;
-                flex-direction: column;
-                padding: var(--space-4);
-                overflow: hidden;
-            }
-            platform-island {
-                flex: 1;
-                min-height: 0;
-                min-width: 0;
-            }
-            @media (max-width: 767px) {
-                .main { padding: 0; }
-                .sidebar { position: absolute; width: 0; height: 0; overflow: visible; }
-            }
-        `,
-    ];
-
     override getBaseUrl() { return '/crm'; }
 
     override getRoutes() { return []; }
@@ -480,16 +454,12 @@ export class CRMApp extends PlatformApp {
         const mobileFullBleed = routeKey === 'notes' || routeKey === 'note' || routeKey === 'entities' || routeKey === 'entity';
         const islandPadding = graphIslandFullBleed ? 'none' : mobileFullBleed ? 'desktop' : 'md';
         const islandContentNoScroll = graphIslandFullBleed || routeKey === 'entities' || routeKey === 'entity' || routeKey === 'tasks' || routeKey === 'task';
-        return html`
-            <div class="sidebar"><crm-sidebar></crm-sidebar></div>
-            <div class="main">
-                <platform-island
-                    padding=${islandPadding}
-                    safe-bottom
-                    ?content-no-scroll=${islandContentNoScroll}
-                >${content}</platform-island>
-            </div>
-        `;
+        return this.renderIsland(content, {
+            sidebar: html`<crm-sidebar></crm-sidebar>`,
+            padding: islandPadding,
+            safeBottom: true,
+            contentNoScroll: islandContentNoScroll,
+        });
     }
 }
 

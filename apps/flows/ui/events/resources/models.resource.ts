@@ -4,10 +4,13 @@
  */
 
 import { createAsyncOp } from '@platform/lib/events/index.js';
+import { reduceCatalog } from '../llm-catalog.js';
 
 export const modelsListOp = createAsyncOp({
     name: 'flows/models_list',
     silent: true,
+    extraInitial: { byQuery: {} },
+    extraReducer: reduceCatalog,
     transport: 'ws',
     wsTimeoutMs: 15_000,
     commandType: 'flows/registry/models_list_requested',

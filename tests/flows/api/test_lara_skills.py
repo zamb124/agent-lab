@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from apps.flows.di import FlowsDi
 from apps.flows.src.models.agent_skill import AgentSkill
 from apps.flows.src.runtime.agent_skill_runtime import (
     AgentSkillRuntimeHost,
@@ -39,7 +40,7 @@ def _assert_tools_include(payload: JsonObject, expected_tool_ids: set[str]) -> N
 
 
 @pytest.mark.asyncio
-async def test_lara_flow_attaches_full_skill_roots(di, unique_id: str) -> None:
+async def test_lara_flow_attaches_full_skill_roots(di: FlowsDi, unique_id: str) -> None:
     _ = unique_id
     flow = await ensure_lara_flow(di)
     assert_lara_attach(flow)
@@ -54,7 +55,7 @@ async def test_lara_flow_attaches_full_skill_roots(di, unique_id: str) -> None:
 
 @pytest.mark.asyncio
 async def test_lara_every_effective_branch_keeps_full_roots(
-    di,
+    di: FlowsDi,
     unique_id: str,
 ) -> None:
     _ = unique_id
@@ -90,13 +91,13 @@ async def test_lara_every_effective_branch_keeps_full_roots(
 
 @pytest.mark.asyncio
 async def test_lara_cross_domain_skill_loads_from_any_root(
-    di,
+    di: FlowsDi,
     unique_id: str,
 ) -> None:
     """Flows entry can load networkle; CRM entry path can load flows-editor via chain."""
     company_id = f"company_{unique_id}"
     async with company_scope(company_id, unique_id, di=di):
-        await seed_platform_assistant_skills(
+        _ = await seed_platform_assistant_skills(
             di.files_service,
             company_id,
         )
@@ -140,6 +141,8 @@ async def test_lara_cross_domain_skill_loads_from_any_root(
                 {
                     "flows_patch_node",
                     "flows_patch_flow",
+                    "flows_editor_read_interface",
+                    "flows_editor_propose_interface",
                     "flows_read_context",
                     "flows_get_node",
                     "flows_list_nodes",
@@ -165,7 +168,7 @@ async def test_lara_cross_domain_skill_loads_from_any_root(
                 )
             )
             assert workspace["depth"] == 0
-            assert set(workspace["depends_on"]) == {
+            assert set(require_json_array(workspace["depends_on"])) == {
                 "document-workspace",
                 "diagrams-viz",
                 "web-research",
@@ -205,7 +208,7 @@ async def test_lara_cross_domain_skill_loads_from_any_root(
                 await load_agent_skill.run({"agent_skill_id": "sync-platform"}, state)
             )
             assert sync["depth"] == 0
-            assert set(sync["depends_on"]) == {
+            assert set(require_json_array(sync["depends_on"])) == {
                 "sync-messaging",
                 "sync-channels",
                 "sync-threads",
@@ -227,7 +230,7 @@ async def test_lara_cross_domain_skill_loads_from_any_root(
                 )
             )
             assert documents["depth"] == 0
-            assert set(documents["depends_on"]) == {
+            assert set(require_json_array(documents["depends_on"])) == {
                 "document-workspace",
                 "documents-catalog",
                 "diagrams-viz",
@@ -285,7 +288,7 @@ async def test_lara_cross_domain_skill_loads_from_any_root(
                 )
             )
             assert worktracker["depth"] == 0
-            assert set(worktracker["depends_on"]) == {
+            assert set(require_json_array(worktracker["depends_on"])) == {
                 "work-tracking",
                 "work-items",
                 "work-queues",

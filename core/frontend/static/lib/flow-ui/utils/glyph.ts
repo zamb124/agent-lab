@@ -21,6 +21,8 @@ function strokeGlyph(size: number, inner: unknown) {
 }
 
 const STROKE_GLYPHS: Record<string, (size: number) => unknown> = Object.freeze({
+    // Файл можно выбрать уже без сети, когда иконка ещё не попадала в кэш.
+    close: (size: number) => strokeGlyph(size, svg`<path d="M5 5l14 14M19 5 5 19"/>`),
     'panel-left': (size: number) => strokeGlyph(size, svg`<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>`),
     copy: (size: number) => strokeGlyph(size, svg`<rect width="14" height="14" x="8" y="8" rx="2" ry="2" fill="none"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" fill="none"></path>`),
     'git-commit': (size: number) => strokeGlyph(size, svg`<circle cx="12" cy="12" r="5"/><path d="M2 12h5m10 0h5"/>`),

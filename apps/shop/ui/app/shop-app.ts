@@ -5,7 +5,7 @@
  * заказы, настройки и домены. Всё адресуется `:shopId` в маршруте.
  */
 
-import { html, css } from 'lit';
+import { html } from 'lit';
 import { PlatformApp } from '@platform/lib/base/PlatformApp.js';
 import { createRouterEffect } from '@platform/lib/events/effects/router.effect.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
@@ -92,7 +92,6 @@ import {
     shopLoyaltyProgramSetOp,
 } from '../events/resources/shop.resource.js';
 
-import '@platform/lib/components/layout/platform-island.js';
 import '../components/shop-sidebar.js';
 import '../pages/shop-home-page.js';
 import '../pages/shop-menu-page.js';
@@ -213,40 +212,6 @@ export class ShopApp extends PlatformApp {
         platformFileCreateOp,
     ];
 
-    static override styles = [
-        PlatformApp.styles,
-        css`
-            .sidebar {
-                height: var(--app-vh, 100vh);
-                flex-shrink: 0;
-            }
-            .main {
-                flex: 1;
-                height: 100%;
-                min-width: 0;
-                display: flex;
-                flex-direction: column;
-                overflow: hidden;
-                padding: var(--space-3);
-                box-sizing: border-box;
-            }
-            platform-island {
-                flex: 1;
-                min-height: 0;
-                min-width: 0;
-            }
-            @media (max-width: 767px) {
-                .main { padding: 0; }
-                .sidebar {
-                    position: absolute;
-                    width: 0;
-                    height: 0;
-                    overflow: visible;
-                }
-            }
-        `,
-    ];
-
     override getBaseUrl() { return '/shop'; }
 
     override getRoutes() { return []; }
@@ -263,14 +228,11 @@ export class ShopApp extends PlatformApp {
     }
 
     override renderRoute(routeKey: string | null, params: Record<string, string>) {
-        return html`
-            <div class="sidebar"><shop-sidebar></shop-sidebar></div>
-            <div class="main">
-                <platform-island padding="none" ?content-no-scroll=${true}>
-                    ${this._renderPage(routeKey, params)}
-                </platform-island>
-            </div>
-        `;
+        return this.renderIsland(this._renderPage(routeKey, params), {
+            sidebar: html`<shop-sidebar></shop-sidebar>`,
+            padding: 'none',
+            contentNoScroll: true,
+        });
     }
 
     private _renderPage(routeKey: string | null, params: Record<string, string>) {

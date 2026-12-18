@@ -8,8 +8,8 @@
  * вторичная — <platform-bottom-sheet>. `mobile-open`/`UI_SIDEBAR_*` живут только
  * для совместимости (no-op на мобиле); код будет упразднён при следующем рефакторинге.
  */
-import { html, css } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import { html } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import { CoreEvents } from '../../events/contract.js';
 import { sidebarHostStyles, sidebarStyles } from '../../styles/shared/sidebar.styles.js';
@@ -24,8 +24,6 @@ export class PlatformSidebar extends PlatformElement {
         logoText: { type: String, attribute: 'logo-text' },
         /** Клик по блоку лого (иконка + название) открывает витрину `platform.services`. */
         logoOpensServices: { type: Boolean, attribute: 'logo-opens-services' },
-        width: { type: String },
-        collapsedWidth: { type: String, attribute: 'collapsed-width' },
         mobileBreakpoint: { type: Number, attribute: 'mobile-breakpoint' },
         _isMobile: { type: Boolean, state: true },
     };
@@ -34,8 +32,6 @@ export class PlatformSidebar extends PlatformElement {
     declare logoSrc: string;
     declare logoText: string;
     declare logoOpensServices: boolean;
-    declare width: string;
-    declare collapsedWidth: string;
     declare mobileBreakpoint: number;
     declare _isMobile: boolean;
 
@@ -46,12 +42,6 @@ export class PlatformSidebar extends PlatformElement {
         PlatformElement.styles,
         sidebarHostStyles,
         sidebarStyles,
-        css`
-            :host {
-                --sidebar-width: var(--_sidebar-width, 280px);
-                --sidebar-collapsed-width: var(--_sidebar-collapsed-width, 72px);
-            }
-        `
     ];
 
     constructor() {
@@ -61,8 +51,6 @@ export class PlatformSidebar extends PlatformElement {
         this.logoSrc = '';
         this.logoText = '';
         this.logoOpensServices = false;
-        this.width = '280px';
-        this.collapsedWidth = '72px';
         this.mobileBreakpoint = 768;
         this._isMobile = false;
         this._boundKeyHandler = this._handleKeyDown.bind(this);
@@ -93,17 +81,6 @@ export class PlatformSidebar extends PlatformElement {
     override disconnectedCallback(): void {
         super.disconnectedCallback();
         this._resizeObserver?.disconnect();
-    }
-
-    override updated(changedProps: PropertyValues<this>): void {
-        super.updated(changedProps);
-        
-        if (changedProps.has('width')) {
-            this.style.setProperty('--_sidebar-width', this.width);
-        }
-        if (changedProps.has('collapsedWidth')) {
-            this.style.setProperty('--_sidebar-collapsed-width', this.collapsedWidth);
-        }
     }
 
     _setupResizeObserver() {

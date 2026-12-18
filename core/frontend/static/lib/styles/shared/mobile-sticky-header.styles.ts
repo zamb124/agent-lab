@@ -10,7 +10,7 @@ export const mobileStickyHeaderPageHeaderShellStyles = css`
             position: sticky;
             top: 0;
             z-index: var(--platform-mobile-sticky-header-z-index);
-            background: var(--glass-solid-strong);
+            background: var(--island-bg);
         }
 
         :host([full-bleed]) .header-wrap {

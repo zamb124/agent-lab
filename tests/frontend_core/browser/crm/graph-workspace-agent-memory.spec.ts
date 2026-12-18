@@ -34,6 +34,7 @@ import {
 import { graphUiSlice } from '../../../../apps/crm/ui/events/resources/graph-ui.resource.js';
 import { graphViewSlice } from '../../../../apps/crm/ui/events/resources/graph-view.resource.js';
 import '../../../../apps/crm/ui/components/crm-graph-workspace.js';
+import '@platform/lib/components/layout/platform-island.js';
 import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/crm-graph-workspace-agent-memory.png';
@@ -222,9 +223,10 @@ describe('crm graph workspace — agent memory space', function () {
 
     it('полный экран графа памяти рендерит узлы типов памяти с хромом workspace', async () => {
         const stage = await fixture<TestEl>(html`
-            <crm-graph-workspace style="height:920px;"></crm-graph-workspace>
+            <platform-island padding="none" content-no-scroll style="height:920px">
+                <crm-graph-workspace></crm-graph-workspace>
+            </platform-island>
         `);
-        void stage;
         seedCrm();
 
         await waitUntil(() => {
@@ -238,6 +240,21 @@ describe('crm graph workspace — agent memory space', function () {
 
         const ws = document.querySelector('crm-graph-workspace');
         if (!(ws instanceof HTMLElement) || !ws.shadowRoot) throw new Error('workspace required');
+        const canvas = qs(ws.shadowRoot, 'crm-mindmap-canvas');
+        for (const layer of [ws, qs(ws.shadowRoot, '.canvas-stage'), canvas]) {
+            expect(getComputedStyle(layer).backgroundColor).to.equal('rgba(0, 0, 0, 0)');
+        }
+        const timeline = qs(ws.shadowRoot, 'crm-graph-timeline').getBoundingClientRect();
+        const toolbar = qs(ws.shadowRoot, 'crm-graph-toolbar').getBoundingClientRect();
+        const nodes = shadow(canvas).querySelectorAll('.node-hit');
+        expect(nodes.length).to.be.greaterThan(0);
+        for (const node of nodes) {
+            const rect = node.getBoundingClientRect();
+            expect(rect.left).to.be.greaterThan(timeline.right);
+            expect(rect.right).to.be.lessThan(toolbar.left);
+        }
+        const header = qs(ws.shadowRoot, 'page-header');
+        expect(header.getBoundingClientRect().left - stage.getBoundingClientRect().left).to.equal(24);
         const box = ws.getBoundingClientRect();
         expect(box.height).to.be.greaterThan(400);
         await executeServerCommand('review-screenshot', {

@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { propertyKind, replacePageBlocks } from '../../../../apps/flows/ui/_helpers/interface-editor-domain.js';
+import { propertyKind, setPageProperty } from '../../../../apps/flows/ui/_helpers/interface-editor-domain.js';
 import type { A2aFileSource } from '@platform/lib/a2a/a2a-codec.js';
 import { prop } from '../../helpers/prop.js';
 import { buildA2aFileParts, createProtocolId, randomUuid } from '@platform/lib/a2a/a2a-codec.js';
@@ -149,13 +149,13 @@ describe('interface editor domain rare schemas', () => {
         expect(() => propertyKind('weird', { anyOf: [{ type: 'string' }, { type: 'boolean' }] })).toThrow(/unsupported property schema for weird/);
     });
 
-    it('replaces page blocks on a copy of the document', () => {
+    it('updates page properties on a copy of the document', () => {
         const document = { start_page_id: 'main', pages: [{ page_id: 'main', title: 'Main', blocks: [{ block_id: 'a', type: 'text', text: 'A' }] }] };
-        const blocks = [{ block_id: 'b', type: 'text', text: 'B' }];
-        const next = replacePageBlocks(document, 'main', blocks);
-        expect(next.pages[0]?.blocks).toEqual(blocks);
-        expect(next.pages[0]?.blocks).not.toBe(blocks);
-        expect(document.pages[0]?.blocks.map((block) => block.block_id)).toEqual(['a']);
-        expect(() => replacePageBlocks(document, 'missing', [])).toThrow();
+        const next = setPageProperty(document, 'main', 'title', 'Updated');
+        expect(next.pages[0]?.title).toBe('Updated');
+        expect(next.pages[0]?.blocks).toEqual(document.pages[0]?.blocks);
+        expect(next.pages[0]?.blocks).not.toBe(document.pages[0]?.blocks);
+        expect(document.pages[0]?.title).toBe('Main');
+        expect(() => setPageProperty(document, 'missing', 'title', 'Updated')).toThrow();
     });
 });

@@ -44,7 +44,7 @@ export class CRMGraphTimeline extends PlatformElement {
                 display: flex;
                 flex-direction: column;
                 align-items: center;
-                width: 56px;
+                width: var(--graph-rail-width);
                 padding: var(--space-2) var(--space-1);
                 gap: var(--space-2);
                 background: var(--glass-solid-subtle);

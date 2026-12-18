@@ -702,12 +702,16 @@ def flows_chat_composer(page: Page, chat_selector: str = "flows-chat-page platfo
     return page.locator(chat_selector).first.locator(FLOW_UI_COMPOSER_SELECTOR).first
 
 
-async def flows_upload_policy(page: Page, path: Path, days: int) -> None:
+def write_policy_document(path: Path, days: int) -> None:
     doc = Document()
     _ = doc.add_heading("Регламент магазина", level=1)
     _ = doc.add_paragraph(f"Пункт 3. Срок возврата товара — {days} дней со дня покупки.")
     _ = doc.add_paragraph("Пункт 4. Обмен возможен при наличии чека.")
     doc.save(str(path))
+
+
+async def flows_upload_policy(page: Page, path: Path, days: int) -> None:
+    write_policy_document(path, days)
     await page.locator("flow-ui-conversation input[type=file]").set_input_files(path)
     await flows_chat_send_message(page, "срок ВОЗВРАТА")
 

@@ -342,6 +342,7 @@ async def op_work_items_complete(
     di: Di,
 ) -> WorkItem:
     resolution = WorkItemResolution(
+        resolution_id=payload.resolution_id,
         text=payload.resolution_text,
         files=payload.resolution_files,
         resolved_by=_actor(user),

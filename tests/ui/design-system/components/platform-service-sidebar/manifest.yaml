@@ -9,8 +9,6 @@ variants:
     props:
       mobileOpen: true
       logo-text: "Письмо отправлено клиенту"
-      width: "demo-1"
-      collapsed-width: "demo-1"
       mobile-breakpoint: 3
       logo-opens-services: true
     scenarios: [render]

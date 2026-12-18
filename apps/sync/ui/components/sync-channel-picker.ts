@@ -16,13 +16,13 @@
  * --border-*, --text-*, --radius-*); никаких хардкод-цветов.
  */
 
-import type { ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
+import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/glass-card.js';
 import '@platform/lib/components/platform-empty-state.js';
-import './sync-chat-header.js';
+import '@platform/lib/components/layout/page-header.js';
 import { resolveAvatarImageSrc } from '@platform/lib/utils/placeholder-avatar.js';
 import { channelDisplayTitle } from './_helpers/sync-channel-display.js';
 import { syncChannelPlaceholderCollection } from '../_helpers/sync-channel-placeholder-collection.js';
@@ -40,23 +40,12 @@ export class SyncChannelPicker extends PlatformElement {
         :host {
             display: flex;
             flex-direction: column;
-            flex: 1;
-            min-height: 0;
-            height: 100%;
-            box-sizing: border-box;
-            overflow: hidden;
-        }
-        .body {
-            flex: 1;
-            min-height: 0;
-            overflow-y: auto;
-            padding: var(--space-6);
-            box-sizing: border-box;
+            min-width: 0;
         }
         .grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-            gap: var(--space-4);
+            grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+            gap: var(--page-card-gap);
         }
         .tile {
             cursor: pointer;
@@ -114,12 +103,6 @@ export class SyncChannelPicker extends PlatformElement {
             overflow: hidden;
             min-height: 40px;
         }
-        .empty {
-            color: var(--text-tertiary);
-            font-size: var(--text-base);
-            padding: var(--space-6);
-            text-align: center;
-        }
     `;
     private _channels: ControllerFor<'sync/channels'>;
 
@@ -169,28 +152,25 @@ export class SyncChannelPicker extends PlatformElement {
     override render(): TemplateResult {
         const channels = this._groupChannels();
         return html`
-            <sync-chat-header
-                header-mode="list"
-                .listTitle=${this.t('channel_picker.title')}
-                .listSubtitle=${this.t('channel_picker.subtitle_all_chats')}
-            ></sync-chat-header>
-            <div class="body">
-                ${channels.length === 0 ? html`
-                    <platform-empty-state icon="chat" title=${this.t('channel_picker.empty')}></platform-empty-state>
-                ` : html`
-                    <div class="grid">
-                        ${channels.map((c) => html`
-                            <glass-card class="tile" @click=${() => this.navigate('channel', { channelId: typeof c.channel_id === 'string' ? c.channel_id : '' })}>
-                                <div class="tile-head">
-                                    ${this._renderTileAvatar(c)}
-                                    <h3 class="tile-title">${channelDisplayTitle(c)}</h3>
-                                </div>
-                                <p class="tile-preview">${typeof c.last_message_preview === 'string' ? c.last_message_preview : ''}</p>
-                            </glass-card>
-                        `)}
-                    </div>
-                `}
-            </div>
+            <page-header
+                title=${this.t('channel_picker.title')}
+                subtitle=${this.t('channel_picker.subtitle_all_chats')}
+            ></page-header>
+            ${channels.length === 0 ? html`
+                <platform-empty-state icon="chat" title=${this.t('channel_picker.empty')}></platform-empty-state>
+            ` : html`
+                <div class="grid">
+                    ${channels.map((c) => html`
+                        <glass-card class="tile" @click=${() => this.navigate('channel', { channelId: typeof c.channel_id === 'string' ? c.channel_id : '' })}>
+                            <div class="tile-head">
+                                ${this._renderTileAvatar(c)}
+                                <h3 class="tile-title">${channelDisplayTitle(c)}</h3>
+                            </div>
+                            <p class="tile-preview">${typeof c.last_message_preview === 'string' ? c.last_message_preview : ''}</p>
+                        </glass-card>
+                    `)}
+                </div>
+            `}
         `;
     }
 }

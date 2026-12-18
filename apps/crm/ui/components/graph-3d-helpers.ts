@@ -133,11 +133,10 @@ export function createGraphTextSprite(text: unknown, color: string, fontSize = 1
     context.font = `700 ${fontSize}px Inter, sans-serif`;
     context.fillStyle = color;
     context.textBaseline = 'middle';
-    const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
-    context.shadowColor = cssVar('--bg-secondary', '#1a1a2e');
+    context.shadowColor = cssVar('--island-bg', 'transparent');
     context.shadowBlur = 6;
     context.lineWidth = 4;
-    context.strokeStyle = cssVar('--bg-secondary', '#1a1a2e');
+    context.strokeStyle = context.shadowColor;
     context.strokeText(labelText, 8, canvas.height / 2);
     context.fillText(labelText, 8, canvas.height / 2);
     const texture = new window.THREE.CanvasTexture(canvas);
@@ -179,11 +178,10 @@ export function createGraphLinkLabelPlane(text: unknown, color: string, fontSize
     context.font = `600 ${fontSize}px Inter, sans-serif`;
     context.fillStyle = color;
     context.textBaseline = 'middle';
-    const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
-    context.shadowColor = cssVar('--bg-secondary', '#1a1a2e');
+    context.shadowColor = cssVar('--island-bg', 'transparent');
     context.shadowBlur = 5;
     context.lineWidth = 3;
-    context.strokeStyle = cssVar('--bg-secondary', '#1a1a2e');
+    context.strokeStyle = context.shadowColor;
     context.strokeText(labelText, 7, canvas.height / 2);
     context.fillText(labelText, 7, canvas.height / 2);
     const texture = new THREE.CanvasTexture(canvas);
@@ -292,12 +290,10 @@ export function createGraphNodeLabelSprite(options: GraphNodeSpriteOptions): any
     canvas.width = innerW + padX * 2;
     canvas.height = padY + titleFontSize + gap + subtitleFontSize + padY;
 
-    const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
-    const strokeCol = cssVar('--bg-secondary', '#1a1a2e');
-    const shadowCol = cssVar('--bg-secondary', '#1a1a2e');
+    const strokeCol = cssVar('--island-bg', 'transparent');
 
     context.textBaseline = 'top';
-    context.shadowColor = shadowCol;
+    context.shadowColor = strokeCol;
     context.shadowBlur = 6;
 
     context.font = `700 ${titleFontSize}px Inter, sans-serif`;

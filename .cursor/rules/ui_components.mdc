@@ -86,6 +86,7 @@ alwaysApply: false
 
 - Межкомпонентные команды слева и сверху идут через bus; `window.dispatchEvent`/`window.addEventListener` для `platform-sidebar-open`, `platform-sidebar-mobile-change`, `office-documents-list-reload` и `new CustomEvent('navigate')` запрещены.
 - Оболочка сайдбара — одна `<platform-service-sidebar>` (`core/frontend/static/lib/components/layout/platform-service-sidebar.ts`), иерархия пунктов — опционально `<platform-sidebar-nav-tree>`; состояние — `state.ui.sidebar`, его пишет `platform-sidebar`. Длинный список в default-слоте — flex-элемент со скроллом внутренней ленты; прозрачный sticky-хром поверх ленты запрещён. Колокольчик — `<platform-notification-manager slot="user-toolbar">` внутри `<platform-user>`.
+- Рабочую область сервиса создаёт `PlatformApp.renderIsland` (`core/frontend/static/lib/base/PlatformApp.ts`). Сервис передаёт содержимое, сайдбар, режим внутренних полей, прокрутку и нижнюю безопасную зону. Внешний отступ, ширина сайдбара, фон и подсветка принадлежат `core/frontend/static/assets/css/tokens.css`. Полноразмерное содержимое оставляет поверхность острова видимой. В Wiki `platform-resizable-split[service-sidebar]` применяет сохранённую ширину дерева поверх начальной ширины сайдбара.
 - Шапка страницы во всех сервисах принадлежит Core UI Kit — `page-header` (`core/frontend/static/lib/components/layout/page-header.ts`). Сервис передаёт заголовок и исходные действия по приоритету. Отдельная мобильная шапка, локальный расчёт ширин и копии действий запрещены.
 - На телефоне сверху одна строка `platform-breadcrumbs` (`core/frontend/static/lib/components/platform-breadcrumbs.ts`) высотой 20 px без внешних полей, в том числе на корневых страницах и в Sync. Ниже в одном ряду заголовок и действия. Вторая цепочка рядом с шапкой запрещена.
 - В узком контейнере действия вместе с промежутками и кнопкой ⋮ занимают не более половины строки. `PageHeaderActions` (`core/frontend/static/lib/components/layout/page-header-actions.ts`) размещает остаток в `platform-popover`. Перенос на другую строку и горизонтальная прокрутка действий запрещены.
@@ -159,7 +160,7 @@ alwaysApply: false
 
 ## Гейты
 
-- `scripts/gates/frontend/ui_canon_rules.py` (`page_header_layout`, `make lint-ts`) запрещает соседние крошки, локальные значения метрик и управление служебным слотом. `tests/frontend_core/browser/components/layout-page-header.spec.ts` проверяет меню, смену ширины и обработчики. `tests/ui/e2e/test_ui_audit_screenshots.py` проверяет геометрию на мобильных маршрутах.
+- `scripts/gates/frontend/ui_canon_rules.py` (`page_header_layout`, `make lint-ts`) запрещает локальную разметку острова, переопределения ширины сайдбара и стиля логотипа, соседние крошки, локальные значения метрик и управление служебным слотом. `tests/frontend_core/browser/base/service-island.spec.ts` проверяет внешние поля и обе темы. `tests/frontend_core/browser/components/layout-page-header.spec.ts` проверяет меню, смену ширины и обработчики. `tests/ui/e2e/test_ui_audit_screenshots.py` проверяет геометрию на мобильных маршрутах.
 
 - `test_screen_selectors` в `tests/ui/e2e/test_ui_audit_screenshots.py` сверяет регистрации страниц, окон и нижних панелей с селекторами браузерных тестов. Наличие селектора — предварительная проверка. Для приёмки нужен видимый экран с содержимым и работающими действиями.
 

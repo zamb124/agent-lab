@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { interfaceProposal } from '../../../../apps/flows/ui/components/interface-editor/interface-editor-proposal.js';
 import { INPUT_BLOCK_TYPES } from '../../../../core/frontend/static/lib/a2a/constants.js';
 import {
     CONTAINER_TYPES,
@@ -361,5 +362,42 @@ describe('interface editor state path catalog', () => {
                 document: documentWith([]),
             })).toThrow(/state path descriptor required/);
         }
+    });
+});
+
+describe('Lara interface proposals', () => {
+    const source: FlowUiDocument = {
+        start_page_id: 'main',
+        pages: [
+            { page_id: 'main', blocks: [
+                { type: 'button', block_id: 'go', label: 'Go', page_id: 'help' },
+                { type: 'section', block_id: 'links', blocks: [] },
+            ] },
+            { page_id: 'help', blocks: [{ type: 'text', block_id: 'hint', markdown: 'Hint' }] },
+        ],
+    };
+    const propose = (changes: unknown[]) => interfaceProposal(source, changes, catalog, schema, key => key);
+
+    it('renames linked pages and moves a block without modifying the reviewed source', () => {
+        const proposal = propose([
+            { op: 'move_block', page_id: 'main', block_id: 'go', container: 'links', index: 0 },
+            { op: 'edit_page', page_id: 'help', page: { page_id: 'faq', show_in_navigation: false } },
+            { op: 'set_start_page', page_id: 'faq' },
+        ]);
+        expect(proposal.document.start_page_id).toBe('faq');
+        expect(proposal.document.pages[1]?.blocks).toEqual(source.pages[1]?.blocks);
+        expect(proposal.document.pages[0]?.blocks[0]?.blocks).toMatchObject([{ block_id: 'go', page_id: 'faq' }]);
+        expect(source.pages[0]?.blocks[0]?.page_id).toBe('help');
+        expect(proposal.review).toHaveLength(3);
+    });
+
+    it('allows a linked page removal only when the proposal also resolves the reference', () => {
+        const remove = { op: 'remove_page', page_id: 'help' };
+        expect(() => propose([remove])).toThrow(/link_page_missing/);
+        expect(() => propose([{ op: 'create_page', page: source.pages[0] }])).toThrow(/duplicate page/);
+        const proposal = propose([remove, { op: 'remove_block', page_id: 'main', block_id: 'go' }]);
+        expect(proposal.document.pages).toHaveLength(1);
+        expect(proposal.document.pages[0]?.blocks).toMatchObject([{ block_id: 'links' }]);
+        expect(source.pages).toHaveLength(2);
     });
 });

@@ -20,6 +20,7 @@
 ## Публичный контракт
 
 - Публичные реактивные свойства: `value`, `mode`, `disabled`, `config`, `placeholder`.
+- По умолчанию список добавляет пункт сброса. Задайте `config.allowBlank: false`, если выбор обязателен или каталог уже содержит вариант для сброса.
 - Внутренние состояния рендера: `_filterQuery`, `_listOpen`.
 - DOM-события из реализации: `change`.
 - Значимые элементы шаблона: `select`, `platform-icon`, `input`, `button`, `platform-popover`.

@@ -107,6 +107,50 @@ export class PlatformConfirmModal extends PlatformModal {
                 line-height: 1.5;
             }
 
+            .platform-confirm-panel.with-review {
+                --confirm-width: min(560px, calc(100vw - 2 * var(--space-4)));
+            }
+            .with-review .confirm-actions {
+                flex-wrap: wrap;
+                min-width: 0;
+            }
+            .with-review .confirm-actions .btn {
+                white-space: normal;
+                height: auto;
+                min-height: var(--control-height);
+            }
+            .review {
+                margin-block-start: var(--space-4);
+                overflow-wrap: anywhere;
+                font-size: var(--text-sm);
+            }
+            .review details {
+                padding-block: var(--space-3);
+                border-top: 1px solid var(--border-default);
+            }
+            .review summary {
+                cursor: pointer;
+                font-weight: var(--font-semibold);
+            }
+            .review .description {
+                display: block;
+                margin-block-start: var(--space-1);
+                color: var(--text-secondary);
+                font-weight: normal;
+                white-space: pre-line;
+                line-height: 1.5;
+            }
+            .review pre {
+                margin: var(--space-2) 0 0;
+                padding: var(--space-2) var(--space-3);
+                background: var(--bg-secondary);
+                border-radius: var(--radius-md);
+                border-inline-start: 3px solid var(--success);
+                white-space: pre-wrap;
+                font: var(--text-sm)/1.5 var(--font-mono);
+            }
+            .review .before { border-color: var(--error); }
+
             .modal-actions,
             .modal.fullscreen .modal-actions {
                 flex-direction: row;
@@ -141,6 +185,7 @@ export class PlatformConfirmModal extends PlatformModal {
         title: { type: String },
         subtitle: { type: String },
         message: { type: String },
+        changes: { attribute: false },
         variant: { type: String },
         confirmText: { type: String },
         cancelText: { type: String },
@@ -156,6 +201,7 @@ export class PlatformConfirmModal extends PlatformModal {
 
     declare subtitle: string;
     declare message: string;
+    declare changes: readonly ConfirmChange[];
     declare variant: string;
     declare confirmText: string;
     declare cancelText: string;
@@ -187,6 +233,7 @@ export class PlatformConfirmModal extends PlatformModal {
         this.title = '';
         this.subtitle = '';
         this.message = '';
+        this.changes = [];
         this.variant = 'warning';
         this.confirmText = '';
         this.cancelText = '';
@@ -234,18 +281,27 @@ export class PlatformConfirmModal extends PlatformModal {
     async confirm(options: ConfirmModalOptions = {}): Promise<boolean | string | undefined> {
         // Полный сброс синглтона к дефолтам — options без текста, варианта
         // или inputLabel не наследуют ничего от предыдущего вызова.
+        const { signal, ...presentation } = options;
+        if (signal?.aborted || (this._resolvePromise && options.changes?.length)) return undefined;
+        this._settle(undefined);
         this._resetDefaults();
-        Object.assign(this, options);
+        Object.assign(this, presentation);
         this.closing = false;
         this.open = true;
         return new Promise((resolve) => {
-            this._resolvePromise = resolve;
+            const cancel = () => this.close();
+            signal?.addEventListener('abort', cancel, { once: true });
+            this._resolvePromise = value => {
+                signal?.removeEventListener('abort', cancel);
+                resolve(value);
+            };
         });
     }
 
     /** Модалка без стека (`getOrCreatePlatformConfirmModal`): только `open`, без `UI_MODAL_CLOSE`. */
     _closeDetached(): void {
         void this.requestPlatformClose().then(() => {
+            if (!this.open) this.changes = [];
             this.closing = false;
             this.requestUpdate();
         });
@@ -357,6 +413,7 @@ export class PlatformConfirmModal extends PlatformModal {
             'modal',
             'platform-confirm-panel',
             this.inputLabel ? 'with-input' : '',
+            this.changes.length ? 'with-review' : '',
             this.size,
             this._isFullscreen ? 'fullscreen' : '',
             this._isDragging ? 'dragging' : '',
@@ -414,6 +471,19 @@ export class PlatformConfirmModal extends PlatformModal {
 
                     <div class="modal-content">
                         <div class="modal-message">${this._effectiveMessage()}</div>
+                        ${this.changes.length ? html`
+                            <div class="review">
+                                ${this.changes.map(change => html`
+                                    <details ?open=${this.changes.length === 1 && !change.description}>
+                                        <summary>
+                                            ${change.label}
+                                            ${change.description ? html`<span class="description">${change.description}</span>` : ''}
+                                        </summary>
+                                        ${change.before !== undefined ? html`<pre class="before" dir="ltr">− ${change.before}</pre>` : ''}
+                                        ${change.after !== undefined ? html`<pre dir="ltr">+ ${change.after}</pre>` : ''}
+                                    </details>
+                                `)}
+                            </div>` : ''}
                         ${this.inputLabel
                             ? html`
                                   <platform-field
@@ -473,7 +543,16 @@ export class PlatformConfirmModal extends PlatformModal {
 
 customElements.define('platform-confirm-modal', PlatformConfirmModal);
 
+export interface ConfirmChange {
+    label: string;
+    description?: string;
+    before?: string;
+    after?: string;
+}
+
 export interface ConfirmModalOptions {
+    changes?: readonly ConfirmChange[];
+    signal?: AbortSignal;
     title?: string;
     subtitle?: string;
     variant?: string;

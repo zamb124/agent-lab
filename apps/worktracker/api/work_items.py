@@ -166,6 +166,7 @@ async def complete_work_item(
     return await op_work_items_complete(
         WorkItemCompletePayload(
             work_item_id=work_item_id,
+            resolution_id=body.resolution_id,
             resolution_text=body.resolution_text,
             resolution_files=body.resolution_files,
             terminal_state=body.terminal_state,

@@ -21,6 +21,8 @@ import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
+import { buildServiceEntryUrl } from '@platform/lib/utils/build-service-entry-url.js';
+import { PLATFORM_SERVICES } from '@platform/lib/utils/platform-services-catalog.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
 import { storageGet, storageSetJson } from '@platform/lib/utils/platform-storage.js';
@@ -139,6 +141,7 @@ export class WikiPageView extends PlatformPage {
     declare _menuAnchor: PopoverAnchor;
     declare _panelOpen: boolean;
     declare _panelTab: string;
+    private _canEdit = false;
     private _saveTimer: number | null;
     private _pendingContent: ProseMirrorNode | null;
     private _pendingTitle: string | null;
@@ -504,6 +507,7 @@ export class WikiPageView extends PlatformPage {
         if (this.pageId !== pageId) {
             return;
         }
+        this._canEdit = response?.can_edit === true;
         this._page = response === null ? null : response.page;
         await this.updateComplete;
         await this._refreshOutlineWhenEditorReady();
@@ -800,13 +804,16 @@ export class WikiPageView extends PlatformPage {
 
     private _pageMenuItems() {
         const hasCover = this._page !== null && this._displayCover() !== '';
+        const history = { id: 'history', label: this.t('page.history_link'), icon: 'history' };
+        const download = { id: 'export_markdown', label: this.t('page.export_markdown'), icon: 'download' };
+        if (!this._canEdit) return [history, download];
         return [
-            { id: 'history', label: this.t('page.history_link'), icon: 'history' },
+            history,
             { id: 'access', label: this.t('tree_menu.access'), icon: 'lock' },
             { id: 'move', label: this.t('tree_menu.move'), icon: 'swap-horiz' },
             { id: 'sep_md', kind: 'separator' },
             { id: 'import_markdown', label: this.t('page.import_markdown'), icon: 'import' },
-            { id: 'export_markdown', label: this.t('page.export_markdown'), icon: 'download' },
+            download,
             { id: 'sep', kind: 'separator' },
             {
                 id: hasCover ? 'remove_cover' : 'add_cover',
@@ -961,6 +968,24 @@ export class WikiPageView extends PlatformPage {
         });
     }
 
+    /** В contenteditable браузер ставит каретку даже при клике по ссылке. */
+    private _openEditorLink(event: MouseEvent) {
+        const anchor = event.composedPath().find((node) => node instanceof HTMLAnchorElement);
+        if (!anchor || event.defaultPrevented || event.altKey) return;
+        const href = anchor.getAttribute('href');
+        if (!href) return;
+        if (/^wiki:[a-zA-Z0-9_-]+$/.test(href)) {
+            event.preventDefault();
+            this.navigate('wiki_page', { pageId: href.slice('wiki:'.length) });
+            return;
+        }
+        const service = PLATFORM_SERVICES.find((entry) => href === `/${entry.id}`);
+        if (service) {
+            event.preventDefault();
+            window.open(buildServiceEntryUrl(service.id), '_blank', 'noopener');
+        }
+    }
+
     // --- упоминания ---
 
     /** Источники упоминаний: страницы базы знаний и участники компании. */
@@ -1109,7 +1134,7 @@ export class WikiPageView extends PlatformPage {
                     ${this._renderTopbar()}
                     ${this._displayCover() !== ''
                         ? html`<div class="cover" style=${`background-image:url(${this._displayCover()})`}>
-                            <div class="cover-actions">
+                            ${this._canEdit ? html`<div class="cover-actions">
                                 <platform-button
                                     variant="secondary"
                                     density="compact"
@@ -1130,7 +1155,7 @@ export class WikiPageView extends PlatformPage {
                                 >
                                     <platform-icon name="trash" size="16"></platform-icon>
                                 </platform-button>
-                            </div>
+                            </div>` : nothing}
                         </div>`
                         : nothing}
                     <div class="paper" ?data-full-width=${this._page.is_full_width}>
@@ -1140,6 +1165,7 @@ export class WikiPageView extends PlatformPage {
                                 class="title-input"
                                 type="text"
                                 data-canon="inline-edit"
+                                ?readonly=${!this._canEdit}
                                 data-wiki-title
                                 aria-label=${this.t('page.title_placeholder')}
                                 placeholder=${this.t('page.title_placeholder')}
@@ -1159,7 +1185,9 @@ export class WikiPageView extends PlatformPage {
                                 ? html`<div class="delete-state" data-state="failed" role="alert"><platform-icon name="alert-circle" size="16"></platform-icon><span>${this._deleteFailure()}</span></div>`
                                 : nothing}
                         <platform-rich-editor
+                            .readonly=${!this._canEdit}
                             .value=${this._page.content}
+                            @click=${this._openEditorLink}
                             .mentionProvider=${this._mentionProvider}
                             .markdownParser=${this._parseMarkdown}
                             placeholder=${this.t('editor.placeholder', null, 'platform')}
@@ -1192,6 +1220,7 @@ export class WikiPageView extends PlatformPage {
     }
 
     private _saveLabel() {
+        if (!this._canEdit) return this.t('page.read_only');
         if (this._saveState === SAVE_PENDING) return this.t('page.saving');
         if (this._saveState === SAVE_DONE) return this.t('page.saved');
         if (this._saveState === SAVE_FAILED) {
@@ -1227,7 +1256,7 @@ export class WikiPageView extends PlatformPage {
                     size="sm"
                     data-wiki-full-width
                     ?checked=${this._fullWidthChecked()}
-                    ?disabled=${this._propertyBusy('is_full_width')}
+                    ?disabled=${!this._canEdit || this._propertyBusy('is_full_width')}
                     label=${this.t('page.full_width')}
                     @change=${(event: CustomEvent<{ value?: unknown }>) => this._onFullWidthChange(event)}
                 ></platform-switch>
@@ -1322,6 +1351,7 @@ export class WikiPageView extends PlatformPage {
     }
 
     private _renderIcon() {
+        if (!this._canEdit) return this._displayIcon();
         return html`
             <button
                 class="icon-btn"

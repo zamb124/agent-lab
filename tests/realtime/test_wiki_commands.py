@@ -132,6 +132,11 @@ async def _create_page(ctx: LiveCtx, title: str, extra: JsonObject | None = None
     return require_json_object(wrapper.get("page"), "create_page.page")
 
 
+async def _setup_company_init(ctx: LiveCtx) -> JsonObject:
+    _ = ctx
+    return {"company_id": "system", "language": "ru"}
+
+
 async def _setup_tree(ctx: LiveCtx) -> JsonObject:
     title = f"Wiki tree {ctx.unique_id}-{ctx.suffix}"
     _ = await _create_page(ctx, title)
@@ -398,6 +403,12 @@ async def _setup_backlinks(ctx: LiveCtx) -> JsonObject:
 
 
 _CASES: dict[str, OpCase] = {
+    "wiki/company/init_requested": OpCase(
+        RestMirror("POST", f"{_API}/internal/company/init", "body_minus_path"),
+        _setup_company_init,
+        True,
+        "normalized",
+    ),
     "wiki/pages/list_requested": OpCase(
         RestMirror("GET", f"{_API}/pages", "none"), _setup_tree, True, "named_title"
     ),

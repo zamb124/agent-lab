@@ -18,7 +18,7 @@ import pytest
 from httpx2 import AsyncClient, Response
 
 from apps.worktracker.realtime.command_router import WORKTRACKER_OPERATIONS
-from core.types import JsonObject, JsonValue, require_json_object
+from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
 from core.utils.tokens import get_token_service
 from tests.realtime.centrifugo_ws import connect_centrifugo, rpc_platform_event
 
@@ -72,7 +72,7 @@ class LiveCtx:
 
 
 def _json(response: Response, label: str) -> JsonObject:
-    return require_json_object(response.json(), label)
+    return parse_json_object(response.content, label)
 
 
 def _str_field(payload: JsonObject, key: str) -> str:
@@ -155,13 +155,13 @@ async def _create_item(ctx: LiveCtx, extra: JsonObject | None = None) -> JsonObj
 
 async def _setup_items_list(ctx: LiveCtx) -> JsonObject:
     namespace = f"ns-list-{ctx.unique_id}"
-    await _create_item(ctx, {"namespace": namespace})
+    _ = await _create_item(ctx, {"namespace": namespace})
     ctx.marker = namespace
     return {"namespace": namespace, "created_by_me": True, "limit": 200, "offset": 0}
 
 
 async def _setup_mine_summary(ctx: LiveCtx) -> JsonObject:
-    await _create_item(ctx)
+    _ = await _create_item(ctx)
     return {}
 
 
@@ -225,7 +225,7 @@ async def _setup_item_comments_list(ctx: LiveCtx) -> JsonObject:
         headers=ctx.headers,
         json={"text": f"listed {ctx.unique_id}"},
     )
-    await _expect_json(added, ok=(201,), label="add_comment")
+    _ = await _expect_json(added, ok=(201,), label="add_comment")
     return {"work_item_id": work_item_id}
 
 
@@ -233,6 +233,7 @@ async def _setup_item_complete(ctx: LiveCtx) -> JsonObject:
     item = await _create_item(ctx)
     return {
         "work_item_id": _str_field(item, "work_item_id"),
+        "resolution_id": f"resolution-{ctx.unique_id}",
         "resolution_text": f"done {ctx.unique_id}",
     }
 
@@ -274,7 +275,7 @@ async def _setup_board_update(ctx: LiveCtx) -> JsonObject:
 
 
 async def _setup_queues_list(ctx: LiveCtx) -> JsonObject:
-    await _create_queue(ctx)
+    _ = await _create_queue(ctx)
     return {"limit": 200, "offset": 0}
 
 
@@ -320,7 +321,7 @@ async def _setup_member_remove(ctx: LiveCtx) -> JsonObject:
         headers=ctx.headers,
         json={"member": {"actor_kind": "user", "user_id": ctx.system_user2_id}, "role": "member"},
     )
-    await _expect_json(added, ok=(201,), label="add_member")
+    _ = await _expect_json(added, ok=(201,), label="add_member")
     return {
         "work_queue_id": work_queue_id,
         "member": {"actor_kind": "user", "user_id": ctx.system_user2_id},
@@ -510,10 +511,10 @@ async def _ws_command(
         raise AssertionError(f"WS reply для {canonical_type!r} event_id={event_id} не получен")
     stored = await realtime_session_client.get(f"/realtime/api/v1/events/{event_id}")
     assert stored.status_code == 200, stored.text
-    assert stored.json()["type"] == canonical_type
+    assert _json(stored, "stored")["type"] == canonical_type
     terminal_http = await realtime_session_client.get(f"/realtime/api/v1/events/{event_id}/terminal")
     assert terminal_http.status_code == 200, terminal_http.text
-    terminal = require_json_object(terminal_http.json(), "terminal")
+    terminal = _json(terminal_http, "terminal")
     assert terminal["type"] == terminal_ws["type"]
     assert require_json_object(terminal["meta"])["causation_id"] == event_id
     return terminal_ws
@@ -527,7 +528,8 @@ async def _rest_command(
     payload: JsonObject,
 ) -> JsonObject:
     path_params: dict[str, str] = {}
-    for key in _PATH_PLACEHOLDER.findall(rest.url):
+    for match in _PATH_PLACEHOLDER.finditer(rest.url):
+        key = match.group(1)
         path_params[key] = _str_field(payload, key)
     url = rest.url.format(**path_params)
     json_body: JsonObject | None = None
@@ -598,7 +600,6 @@ def _assert_compare(
             f"WS != REST queue row для {canonical_type}\nWS: {ws_row}\nREST: {rest_row}"
         )
         return
-    raise AssertionError(f"unknown compare mode {mode!r}")
 
 
 def _row_by_slug(items: list[JsonValue], slug: str) -> JsonObject:
@@ -676,6 +677,17 @@ async def test_worktracker_op_ws_rest_identical(
         rest=case.rest,
         payload=rest_payload,
     )
+    if canonical_type == "worktracker/work_items/complete_requested":
+        for result in (ws_result, rest_result):
+            assert require_json_object(result["resolution"])["resolution_id"] == ws_payload["resolution_id"]
+        # Новая команда с тем же текстом не подменяет подтверждение первого хода.
+        repeated = await _rest_command(
+            client=worktracker_client_http,
+            headers=auth_headers_system,
+            rest=case.rest,
+            payload={**rest_payload, "resolution_id": str(uuid.uuid4())},
+        )
+        assert repeated["resolution"] == rest_result["resolution"]
     _assert_compare(
         mode=case.compare,
         ws_result=ws_result,

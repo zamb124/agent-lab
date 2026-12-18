@@ -11,7 +11,7 @@
  *   /geo/route-lab      → route_lab (маршрутная лаборатория)
  */
 
-import { html, css } from 'lit';
+import { html } from 'lit';
 import type { PropertyValues } from 'lit';
 import { PlatformApp } from '@platform/lib/base/PlatformApp.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -69,7 +69,6 @@ function companyListEntries(list: readonly { company_id?: unknown; subdomain?: u
     });
 }
 
-import '@platform/lib/components/layout/platform-island.js';
 import '../components/geo-sidebar.js';
 import '../pages/geo-overview-page.js';
 import '../pages/geo-sources-page.js';
@@ -140,30 +139,6 @@ export class GeoApp extends PlatformApp {
         geoEdgeOpenOp,
     ];
 
-    static override styles = [
-        PlatformApp.styles,
-        css`
-            .main {
-                flex: 1;
-                min-width: 0;
-                height: var(--app-vh, 100vh);
-                display: flex;
-                flex-direction: column;
-                padding: var(--space-4);
-                overflow: hidden;
-            }
-            platform-island {
-                flex: 1;
-                min-height: 0;
-                min-width: 0;
-            }
-            @media (max-width: 767px) {
-                .main { padding: 0; }
-                .sidebar { position: absolute; width: 0; height: 0; overflow: visible; }
-            }
-        `,
-    ];
-
     override getBaseUrl() { return '/geo'; }
 
     override getRoutes() { return []; }
@@ -212,12 +187,9 @@ export class GeoApp extends PlatformApp {
                 content = html`<geo-overview-page></geo-overview-page>`;
                 break;
         }
-        return html`
-            <div class="sidebar"><geo-sidebar></geo-sidebar></div>
-            <div class="main">
-                <platform-island>${content}</platform-island>
-            </div>
-        `;
+        return this.renderIsland(content, {
+            sidebar: html`<geo-sidebar></geo-sidebar>`,
+        });
     }
 }
 

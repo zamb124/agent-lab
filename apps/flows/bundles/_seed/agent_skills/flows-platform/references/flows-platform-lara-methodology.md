@@ -47,7 +47,7 @@ State — это `ExecutionState`. Типы нод: `llm_node`, `code`, `flow`, 
 
 ## Правила работы
 
-1. Если `editor_dirty=true` — перед read/patch попроси сохранить flow.
+1. Если `editor_dirty=true`, попроси сохранить flow перед чтением или изменением графа. Для страниц и блоков используй живой черновик по инструкции `flows-editor`.
 2. Перед изменением ноды вызывай `flows_get_node` (или `flows_read_context` для overview).
 3. Для изменений ноды используй `flows_patch_node`: `mode=propose`, затем после явного подтверждения `mode=apply` с тем же `pending_action_id`.
 4. Для изменений самого flow — `flows_patch_flow` по тому же lifecycle.

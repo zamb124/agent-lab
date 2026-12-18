@@ -1,20 +1,12 @@
 /**
  * <platform-llm-config-editor> — единый core-компонент конфигурации LLM-провайдера.
  *
- * Используется на странице Settings (карточка capability) и в перспективе будет
- * единственной формой LLM-конфига для редактора flows-llm-node / llm-resource.
- *
- * Режимы (mode):
- *   - 'company_capability' — карточка capability на /settings (selector провайдеров с
- *      платформенными + custom; BYOK поля при не-custom; платформенная модель только для чтения;
- *      бейдж cost_origin; кнопка очистки override; никаких advanced полей).
- *   - 'flow_node' / 'flow_resource' — TODO: миграция flows-llm-config-editor сюда.
+ * Настройки компании по capability. Провайдеры и модели поступают из каталога компании.
  *
  * API свойств:
  *   .config           = { provider, api_key, base_url, folder_id, extra_request_headers, model, ... }
  *                       — текущее значение, эмитится через 'change' { config }.
- *   .mode             = 'company_capability' | 'flow_node' | 'flow_resource' (см. выше).
- *   .capability       = строка (для mode=company_capability).
+ *   .capability       = строка.
  *   .providerCatalog  = [{ value, label, kind, custom_id?, models?, tooltip_key? }].
  *   .platformModel    = string | null   — платформенная модель только для чтения.
  *   .costOrigin       = 'platform' | 'company' | null.
@@ -28,13 +20,13 @@
  */
 
 import { html, css } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/glass-button.js';
 import '@platform/lib/components/platform-icon.js';
 
-import { LINNEX_LLM_PROVIDER } from './model-choice.js';
+import { catalogOption, LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER, modelEnumConfig } from './model-choice.js';
 
 const _CUSTOM_REF_PREFIX = 'custom:';
 
@@ -86,18 +78,11 @@ function unknownItems(value: unknown): unknown[] {
     return items;
 }
 
-function catalogText(item: ProviderCatalogItem): { value: string; label: string } {
-    const value = textOrEmpty(item.value);
-    const label = textOrEmpty(item.label);
-    return { value, label: label.length > 0 ? label : value };
-}
-
 export class PlatformLlmConfigEditor extends PlatformElement {
     static i18nNamespace = 'frontend';
 
     static override properties: PropertyDeclarations = {
         config: { type: Object },
-        mode: { type: String },
         capability: { type: String },
         providerCatalog: { type: Array },
         platformModel: { type: String },
@@ -107,7 +92,6 @@ export class PlatformLlmConfigEditor extends PlatformElement {
         readOnly: { type: Boolean },
     };
     declare config: Record<string, unknown>;
-    declare mode: string;
     declare capability: string;
     declare providerCatalog: ProviderCatalogItem[];
     declare platformModel: string | null;
@@ -199,7 +183,6 @@ export class PlatformLlmConfigEditor extends PlatformElement {
     constructor() {
         super();
         this.config = {};
-        this.mode = 'company_capability';
         this.capability = '';
         this.providerCatalog = [];
         this.platformModel = '';
@@ -221,31 +204,10 @@ export class PlatformLlmConfigEditor extends PlatformElement {
         return this.capability === 'embedding';
     }
 
-    _supportsModelOverride(): boolean {
-        return (
-            typeof this.capability === 'string'
-            && (
-                (
-                    (
-                        this.capability.startsWith('llm_')
-                        || this._isEmbeddingCapability()
-                        || this.capability === 'image_gen'
-                        || this.capability === 'image_edit'
-                        || this.capability === 'rerank'
-                        || this.capability === 'voice_stt'
-                        || this.capability === 'voice_tts'
-                        || this.capability === 'voice_vad'
-                    )
-                )
-            )
-        );
-    }
-
     _supportsFallbackPolicy(): boolean {
         const provider = typeof this.config?.provider === 'string' ? this.config.provider : '';
         return (
-            this.mode === 'company_capability'
-            && (
+            (
                 this.capability.startsWith('llm_')
                 || this.capability === 'image_gen'
                 || this.capability === 'image_edit'
@@ -280,7 +242,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
             patch.base_url = null;
             patch.folder_id = null;
             patch.extra_request_headers = null;
-            patch.model = 'auto';
+            patch.model = LINNEX_LLM_AUTO_MODEL;
         }
         if (!this._isLinnexLlmProvider(value) && value !== currentProvider) {
             patch.model = null;
@@ -347,7 +309,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
     }
 
     _providerEnumConfig(): { values: Array<{ value: string; label: string }> } {
-        const items = this._catalog().map((p) => catalogText(p));
+        const items = this._catalog().map(catalogOption);
         return { values: items };
     }
 
@@ -368,32 +330,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
     }
 
     _modelOptionsForProvider(provider: string): Array<{ value: string; label: string }> {
-        return this._providerModelsFor(provider)
-            .map((item) => {
-                if (typeof item === 'string') {
-                    return { value: item, label: item };
-                }
-                if (!isProviderModelOption(item)) {
-                    return null;
-                }
-                const value = typeof item.value === 'string' && item.value.length > 0
-                    ? item.value
-                    : (typeof item.id === 'string' ? item.id : '');
-                if (!value) {
-                    return null;
-                }
-                const label = typeof item.label === 'string' && item.label.length > 0
-                    ? item.label
-                    : value;
-                return { value, label };
-            })
-            .filter((opt): opt is { value: string; label: string } => opt !== null);
-    }
-
-    _modelEnumConfig(): { values: Array<{ value: string; label: string }> } {
-        const provider = typeof this.config?.provider === 'string' ? this.config.provider : '';
-        const values = this._modelOptionsForProvider(provider);
-        return { values };
+        return this._providerModelsFor(provider).map(catalogOption);
     }
 
     _fallbackModels(): FallbackModel[] {
@@ -433,7 +370,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
 
     _fallbackProviderEnumConfig(): { values: Array<{ value: string; label: string }> } {
         return {
-            values: this._fallbackProviderCatalog().map((p) => catalogText(p)),
+            values: this._fallbackProviderCatalog().map(catalogOption),
         };
     }
 
@@ -452,14 +389,10 @@ export class PlatformLlmConfigEditor extends PlatformElement {
 
     _fallbackDefaultModel(provider: string): string {
         if (this._isLinnexLlmProvider(provider)) {
-            return 'auto';
+            return LINNEX_LLM_AUTO_MODEL;
         }
         const first = this._modelOptionsForProvider(provider)[0];
         return first ? first.value : '';
-    }
-
-    _fallbackModelEnumConfig(provider: string): { values: Array<{ value: string; label: string }> } {
-        return { values: this._modelOptionsForProvider(provider) };
     }
 
     _addFallbackModel(): void {
@@ -535,7 +468,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
     }
 
     _modelHint(provider: string, model: unknown): string {
-        if (this._isLinnexLlmProvider(provider) && (!model || model === 'auto')) {
+        if (this._isLinnexLlmProvider(provider) && (!model || model === LINNEX_LLM_AUTO_MODEL)) {
             return this.t('settings_page.ai_providers.linnex_llms_auto_tooltip');
         }
         if (this.capability === 'voice_stt' || this.capability === 'voice_tts' || this.capability === 'voice_vad') {
@@ -563,13 +496,12 @@ export class PlatformLlmConfigEditor extends PlatformElement {
         const isLinnexLlm = this._isLinnexLlmProvider(provider);
         const selectedProvider = this._selectedProviderCatalogItem();
         const byokAllowed = selectedProvider ? selectedProvider.byok_allowed !== false : true;
-        const showByok = byokAllowed && !isCustom && !isLinnexLlm && this.mode === 'company_capability';
-        const showModelOverride = this._supportsModelOverride();
+        const showByok = byokAllowed && !isCustom && !isLinnexLlm;
         const showFallbackPolicy = this._supportsFallbackPolicy();
         const rawModelValue = typeof this.config?.model === 'string' ? this.config.model : '';
-        const modelValue = isLinnexLlm && !rawModelValue ? 'auto' : rawModelValue;
-        const providerModels = this._selectedProviderModels();
-        const modelFieldType = providerModels.length > 0 ? 'enum' : 'string';
+        const modelValue = isLinnexLlm && !rawModelValue ? LINNEX_LLM_AUTO_MODEL : rawModelValue;
+        const modelOptions = this._modelOptionsForProvider(provider);
+        const hasModels = modelOptions.length > 0;
         const fallbackModels = this._fallbackModels();
         const fallbackProviderOptions = this._fallbackProviderEnumConfig().values;
         const embeddingModelOption = this._selectedEmbeddingModelOption(modelValue);
@@ -627,39 +559,35 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                           <small class="help">${this.t('settings_page.ai_providers.platform_model_help')}</small>
                       `
                     : ''}
-                ${showModelOverride
-                    ? html`
-                          <platform-field
-                              type=${modelFieldType}
-                              mode="edit"
-                              label=${this.t('settings_page.ai_providers.model_override_label')}
-                              .hint=${this._modelHint(provider, modelValue)}
-                              .value=${modelValue}
-                              .config=${this._modelEnumConfig()}
-                              ?disabled=${this.readOnly}
-                              @change=${this._onModelChange}
-                          ></platform-field>
-                          ${modelFieldType === 'string'
-                              ? html`<small class="help">${this._modelHint(provider, modelValue)}</small>`
-                              : ''}
-                      `
-                    : ''}
+                <platform-field
+                    type="enum"
+                    mode="edit"
+                    label=${this.t('settings_page.ai_providers.model_override_label')}
+                    .hint=${this._modelHint(provider, modelValue)}
+                    .value=${modelValue}
+                    .config=${modelEnumConfig(provider, modelOptions)}
+                    ?disabled=${this.readOnly || !hasModels}
+                    @change=${this._onModelChange}
+                ></platform-field>
+                ${provider && !hasModels ? html`
+                    <small class="help" role="status">${this.t('settings_page.ai_providers.no_models')}</small>
+                ` : ''}
                 ${this._isEmbeddingCapability()
                     ? html`
                           <platform-field
                               type="number"
-                              mode=${modelFieldType === 'enum' ? 'view' : 'edit'}
+                              mode=${hasModels ? 'view' : 'edit'}
                               label=${this.t('settings_page.ai_providers.embedding_dimension_label')}
                               .value=${embeddingDimension}
-                              ?disabled=${this.readOnly || modelFieldType === 'enum'}
+                              ?disabled=${this.readOnly || hasModels}
                               @change=${this._onDimensionChange}
                           ></platform-field>
                           <platform-field
                               type="number"
-                              mode=${modelFieldType === 'enum' ? 'view' : 'edit'}
+                              mode=${hasModels ? 'view' : 'edit'}
                               label=${this.t('settings_page.ai_providers.embedding_mrl_dimension_label')}
                               .value=${embeddingMrlDimension}
-                              ?disabled=${this.readOnly || modelFieldType === 'enum'}
+                              ?disabled=${this.readOnly || hasModels}
                               @change=${this._onMrlOutputDimensionChange}
                           ></platform-field>
                           <small class="help">${this.t('settings_page.ai_providers.embedding_dimension_help')}</small>
@@ -689,18 +617,6 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                           ></platform-field>
                       `
                     : ''}
-                ${!showModelOverride && !this.platformModel
-                    ? html`
-                          <platform-field
-                              type="string"
-                              mode="edit"
-                              label=${this.t('settings_page.ai_providers.model_optional_label')}
-                              .value=${textOrEmpty(this.config?.model)}
-                              ?disabled=${this.readOnly}
-                              @change=${this._onModelChange}
-                          ></platform-field>
-                      `
-                    : ''}
                 ${showFallbackPolicy
                     ? html`
                           <div class="fallback-policy">
@@ -727,8 +643,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                                   : html`
                                         <div class="fallback-list">
                                             ${fallbackModels.map((item, index) => {
-                                                const modelOptions = this._fallbackModelEnumConfig(item.provider).values;
-                                                const fallbackModelFieldType = modelOptions.length > 0 ? 'enum' : 'string';
+                                                const fallbackOptions = this._modelOptionsForProvider(item.provider);
                                                 return html`
                                                     <div class="fallback-item">
                                                         <div class="fallback-grid">
@@ -742,12 +657,13 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                                                                 @change=${(e: CustomEvent<FieldChangeDetail>) => this._onFallbackProviderChange(index, e)}
                                                             ></platform-field>
                                                             <platform-field
-                                                                type=${fallbackModelFieldType}
+                                                                type="enum"
                                                                 mode="edit"
                                                                 label=${this.t('settings_page.ai_providers.fallback_model_label')}
                                                                 .value=${item.model}
-                                                                .config=${this._fallbackModelEnumConfig(item.provider)}
-                                                                ?disabled=${this.readOnly}
+                                                                .config=${modelEnumConfig(item.provider, fallbackOptions)}
+                                                                ?disabled=${this.readOnly || !fallbackOptions.length}
+                                                                .hint=${fallbackOptions.length ? '' : this.t('settings_page.ai_providers.no_models')}
                                                                 @change=${(e: CustomEvent<FieldChangeDetail>) => this._onFallbackModelChange(index, e)}
                                                             ></platform-field>
                                                         </div>

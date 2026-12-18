@@ -23,5 +23,6 @@
 | Test Run HITL | `test_hitl_user_surfaces.py` R1/R2 |
 | HITL SPA takeover write | `test_hitl_user_takeover_append` |
 | HITL operator page/panel/CRM | `test_hitl_operator_matrix.py` |
-| HITL host-composer / form Submit | `test_hitl_custom_ui.py` |
+| Operator reply on a custom page, offline draft, attachment, lost HTTP acknowledgement in both modes | `test_hitl_operator_offline` |
+| Custom form submit as operator | `test_hitl_custom_form_submit_is_operator_ask` |
 

@@ -12,6 +12,7 @@ import { activityChips } from '../blocks/platform.js';
 import { presentText } from './platform-flow-ui-helpers.js';
 import { frameRecord } from '../runtime/frame-readers.js';
 import type { A2aFileSource } from '../../a2a/a2a-codec.js';
+import { A2aRejection } from '../../a2a/a2a-stream.js';
 import type { LLMSelection } from '../../a2a/contract.gen.js';
 import type { FlowUiModelOption } from '../runtime/model-registry.js';
 import type { FlowUiRecord, FlowUiRenderContext } from '../runtime/flow-ui-store.js';
@@ -87,7 +88,7 @@ export interface FlowUiConversationHost {
     llmSelection: LLMSelection | null;
     selectLlm(selection: LLMSelection | null): void;
     requestTaskCancellation(): void;
-    sendText(text: string, files: File[] | FlowUiRecord[]): Promise<void>;
+    sendText(text: string, files: File[] | FlowUiRecord[], onFilesReady?: () => void): Promise<void>;
     blockContext(): FlowUiRenderContext;
     dispatchEvent(event: Event): boolean;
 }
@@ -177,7 +178,10 @@ export class FlowUIConversation extends LitElement {
             if (context && drafts && (changed.has('_text') || changed.has('_files') || changed.has('_missingFiles'))) {
                 if (this._text || this._files.length || this._missingFiles) {
                     drafts.set(context, { text: this._text, files: this._files, missingFiles: this._missingFiles });
-                } else drafts.delete(context);
+                } else if (!this._sending || !changed.has('_sending')) {
+                    // Clearing the visible composer for a send is not a user deletion.
+                    drafts.delete(context);
+                }
             }
             return;
         }
@@ -283,14 +287,19 @@ export class FlowUIConversation extends LitElement {
         const contextId = host.contextId;
         const key = this._draftContext;
         const drafts = this._drafts;
-        if (key) drafts?.delete(key);
+        // Files upload before the command exists. A killed process must still find
+        // this draft until the upload succeeds, but never delete a newer selection.
+        const onFilesReady = key && drafts && files.length ? () => {
+            if (drafts.get(key)?.files === files) drafts.delete(key);
+        } : undefined;
+        if (key && !files.length) drafts?.delete(key);
         this._sending = true;
         this._sendFailed = false;
         this._text = '';
         this._files = [];
         this._stickToBottom = true;
         try {
-            await host.sendText(text, files);
+            await host.sendText(text, files, onFilesReady);
         } catch (error) {
             if (!this.isConnected || this.host !== host || host.contextId !== contextId || this._drafts !== drafts) {
                 if (key && drafts && !drafts.get(key)) drafts.set(key, { text: draft, files, missingFiles: 0 });
@@ -316,6 +325,8 @@ export class FlowUIConversation extends LitElement {
 
     private _growComposer(event: Event) {
         const target = composerField(event);
+        if (this._sendFailed && this.host?.store.error instanceof A2aRejection) this.host.store.setError(null);
+        this._sendFailed = false;
         this._text = target.value;
         target.style.height = 'auto';
         target.style.height = `${Math.min(target.scrollHeight, COMPOSER_MAX_PX)}px`;
@@ -570,7 +581,7 @@ export class FlowUIConversation extends LitElement {
         const voiceAllowed = this.settings.allow_voice !== false
             && (editing || (host.capabilities.voice === true && host.hitlMode === null && host.voiceSessionReady()));
         const hasDraft = this._text.trim() !== '' || this._files.length > 0;
-        const delivery = host.store.pending?.checkingDelivery === true;
+        const delivery = host.store.checkingDelivery;
         const remind = this._missingFiles > 0 && !waitingOperator && !editing;
         const voiceLabel = flowUIText(locale, host.voiceSessionActive ? 'voice_stop' : 'voice_start');
         return html`<div class="composer" data-editing=${editing ? 'true' : nothing}
@@ -585,9 +596,10 @@ export class FlowUIConversation extends LitElement {
             ${this._files.length > 0 ? html`<div class="files">${this._files.map((file: File, index: number) => html`<span class="composer-file-chip">
                 ${file.name} · ${formatFileSize(file.size)}
                 <button type="button" aria-label=${flowUIText(locale, 'remove_file', { name: file.name })}
-                    @click=${() => { this._files = this._files.filter((_: File, i: number) => i !== index); }}>${flowUIGlyph('close', 12, host.platformUiOrigin)}</button>
+                    @click=${() => { this._files = this._files.filter((_: File, i: number) => i !== index); }}>${flowUIGlyph('close', 16, host.platformUiOrigin)}</button>
             </span>`)}</div>` : ''}
-            ${this._sendFailed ? html`<div class="bubble error" role="alert">${flowUIText(locale, 'composer_failed')}</div>` : nothing}
+            ${this._sendFailed ? html`<div class="bubble error" role="alert">${flowUIText(locale,
+                host.store.error instanceof A2aRejection ? 'composer_rejected' : 'composer_failed')}</div>` : nothing}
             ${remind ? html`<div class="attachment-note">
                 <span id="missing-files" role="status">${flowUIText(locale, filesAllowed ? 'composer_reattach' : 'composer_no_upload',
                     { count: String(this._missingFiles) })}</span>
@@ -599,7 +611,7 @@ export class FlowUIConversation extends LitElement {
             ${delivery || (host.store.offline && hasDraft && !remind && !this._sending && !this._sendFailed && !waitingOperator && !editing)
                 ? html`<div class="offline-note" role="status">${flowUIText(locale, delivery
                     ? host.store.offline ? 'composer_delivery_offline' : 'composer_check_delivery'
-                    : 'composer_offline')}</div>` : nothing}
+                    : host.hitlMode === 'single_reply' ? 'composer_offline_complete' : 'composer_offline')}</div>` : nothing}
             <textarea data-canon="composer" rows="1" .value=${this._text} placeholder=${placeholder} ?readonly=${waitingOperator}
                 aria-describedby=${remind ? 'missing-files' : nothing}
                 aria-label=${waitingOperator ? placeholder : flowUIText(locale, 'conversation_feed')}
@@ -627,13 +639,15 @@ export class FlowUIConversation extends LitElement {
                     ? html`<button type="button" class="icon-btn stop" ?disabled=${host.store.cancelling} aria-label=${flowUIText(locale, 'composer_stop')} title=${flowUIText(locale, 'composer_stop')}
                         @click=${() => host.requestTaskCancellation()}>${flowUIGlyph('square', 12, host.platformUiOrigin)}</button>`
                     : html`<button type="button" class="icon-btn send" ?disabled=${!this._canSend} aria-label=${sendLabel} title=${sendLabel}
-                        @click=${() => this._send()}>${flowUIGlyph('send', 16, host.platformUiOrigin)}</button>`}
+                        ?data-complete=${host.hitlMode === 'single_reply'} @click=${() => this._send()}>
+                        ${host.hitlMode === 'single_reply' ? sendLabel : flowUIGlyph('send', 16, host.platformUiOrigin)}</button>`}
             </div>`}
         </div>`;
     }
 
     override render() {
         if (!this.host) return nothing;
+        if (this.hasAttribute('composer-only')) return this._composer();
         const turns = conversationTurns(this.host.store, this.settings, this._locale);
         const empty = turns.length === 0 && this.host.store.pending === null;
         this.toggleAttribute('data-empty', empty);

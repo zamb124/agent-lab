@@ -5,7 +5,8 @@
 
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { WsTransportError } from '@platform/lib/events/factories/_transport.js';
-import { acknowledgeDraft, readDraft, writeDraft } from '../../../../apps/flows/ui/components/interface-editor/interface-editor-drafts.js';
+import { createInterfaceClientTools } from '../../../../apps/flows/ui/components/interface-editor/interface-editor-client-tools.js';
+import { acknowledgeDraft, interfaceDraftDirty, readDraft, resolvedInterfaceConfig, writeDraft } from '../../../../apps/flows/ui/components/interface-editor/interface-editor-drafts.js';
 import { elementUpdated, expect, fixture, fixtureCleanup, html, oneEvent, waitUntil } from '../helpers/render.js';
 import { bootstrapTestBus, resetPlatformState } from '../helpers/reset.js';
 import { installFetchMock } from '../helpers/fake-fetch.js';
@@ -19,7 +20,7 @@ import type { InterfaceEditorUiSlice } from '../../../../apps/flows/ui/events/ed
 import { interfaceEditorSlice } from '../../../../apps/flows/ui/events/resources/interface-editor.resource.js';
 import { editorResource } from '../../../../apps/flows/ui/events/resources/editor.resource.js';
 import { secretsVariablesResource } from '@platform/lib/events/resources/secrets-variables.resource.js';
-import { flowUiAssistOp, flowUiSchemaOp } from '../../../../apps/flows/ui/events/resources/flow-ui.resource.js';
+import { flowUiSchemaOp } from '../../../../apps/flows/ui/events/resources/flow-ui.resource.js';
 import '../../../../apps/flows/ui/components/interface-editor/flows-interface-editor.js';
 import '../../../../apps/flows/ui/components/interface-editor/flows-interface-toolbar.js';
 import { ensureTokensLoaded, q, qs, qsa, type TestEl } from '../helpers/dom.js';
@@ -110,7 +111,7 @@ describe('flows-interface-editor', () => {
     beforeEach(() => {
         resetPlatformState();
         globalThis.localStorage.clear();
-        const bus = bootstrapTestBus({ factories: [interfaceEditorSlice, editorResource, flowUiSchemaOp, flowUiAssistOp, secretsVariablesResource, platformFileCreateOp] });
+        const bus = bootstrapTestBus({ factories: [interfaceEditorSlice, editorResource, flowUiSchemaOp, secretsVariablesResource, platformFileCreateOp] });
         bus.dispatch(CoreEvents.AUTH_USER_LOADED, { user: { company_id: 'orchard', user_id: 'author' } });
         seedTranslations(bus);
         originalWsRequest = platformWs.request;
@@ -142,9 +143,141 @@ describe('flows-interface-editor', () => {
     });
 
     afterEach(() => {
+        document.querySelector('platform-confirm-modal')?.remove();
         platformWs.request = originalWsRequest;
         fetchMock.uninstall();
         fixtureCleanup();
+    });
+
+    async function laraDraft() {
+        const editor = await mountEditor();
+        const ui = editor.useSlice('flows/interface_editor');
+        const grammar = editor.useOp('flows/flow_ui_schema');
+        const handler = createInterfaceClientTools(ui, () => {
+            const state = editorState();
+            return editor.isConnected ? {
+                key: state.documentKey, flowId: 'flow-1', branchId: 'base', pageId: state.pageId!,
+                blockId: state.selectedBlockId!, history: state.history, schema: grammar.lastResult,
+            } : null;
+        }, key => editor.t(key));
+        const call = async (name: string, args: Record<string, unknown>, signal?: AbortSignal) => {
+            const [result] = await handler.execute({
+                kind: 'client_tools', phase: 'awaiting_device', deadlineAt: null, device: null, question: '',
+                calls: [{ name, tool_call_id: 'edit', node_id: 'main',
+                    arguments: { flow_id: 'flow-1', branch_id: 'base', ...args } }],
+            }, null, 'task', undefined, signal);
+            return result!;
+        };
+        const read = async () => {
+            const result = await call('flows_editor_read_interface', { page_id: null, block_types: ['heading'] });
+            expect(result.outcome, result.output).to.equal('ok');
+            return JSON.parse(result.output!);
+        };
+        const propose = (revision: string, changes: unknown[], signal?: AbortSignal) =>
+            call('flows_editor_propose_interface', { revision, changes }, signal);
+        return { handler, editor, read, propose, call };
+    }
+
+    async function reviewDialog() {
+        await waitUntil(() => q(document, 'platform-confirm-modal')?.open === true, 'expected draft review');
+        const modal = qs(document, 'platform-confirm-modal');
+        await elementUpdated(modal);
+        return modal.renderRoot;
+    }
+
+    const rename = { op: 'edit_page', page_id: 'main', page: { page_id: 'main', title: 'Orders' } };
+
+    it('reviews a Lara page and nested block batch, then persists a single undoable draft step', async () => {
+        const { editor, read, propose } = await laraDraft();
+        const key = editorState().documentKey;
+        const snapshot = await read();
+        expect(snapshot.page).to.deep.equal(INTERFACE.pages[0]);
+        expect(snapshot.properties[0].properties.some((item: { name: string }) => item.name === 'text')).to.equal(true);
+        const result = propose(snapshot.revision, [
+            rename,
+            { op: 'create_page', page: { page_id: 'help', title: 'Help', blocks: [{ type: 'section', block_id: 'faq', blocks: [] }] } },
+            { op: 'set_start_page', page_id: 'help' },
+            { op: 'insert_block', page_id: 'help', container: 'faq', index: null, block: { type: 'heading', block_id: 'intro', text: 'Questions' } },
+            { op: 'replace_block', page_id: 'help', block_id: 'intro', block: { type: 'heading', block_id: 'intro', text: 'Answers' } },
+        ]);
+        const modal = await reviewDialog();
+        expect(qs(modal, '.review').textContent).to.include('Answers');
+        expect(qs(modal, '.review').textContent).to.include('Orders');
+        expect(editorState().history.present).to.deep.equal(INTERFACE);
+        expect(readDraft(key)).to.equal(null);
+        qs(modal, '.btn-primary').click();
+        const applied = await result;
+        expect(applied.outcome, applied.output).to.equal('ok');
+        expect(editorState().history.past).to.have.length(1);
+        expect(editorState().pageId).to.equal('help');
+        expect(editorState().selectedBlockId).to.equal('intro');
+        const updated = editorState().history.present;
+        expect(updated.pages[0]!.blocks).to.deep.equal(INTERFACE.pages[0]!.blocks);
+        expect(updated.pages[1]!.blocks[0]!.blocks).to.deep.equal([{ type: 'heading', block_id: 'intro', text: 'Answers' }]);
+        expect(readDraft(key)).to.deep.equal(updated);
+        editor.undo();
+        expect(readDraft(key)).to.deep.equal(INTERFACE);
+        expect((await propose(snapshot.revision, [rename])).outcome).to.equal('error');
+        editor.redo();
+        expect(readDraft(key)).to.deep.equal(updated);
+    });
+
+    it('preserves a manual edit on rejection, cancellation and stale confirmation', async () => {
+        const { editor, read, propose } = await laraDraft();
+        const key = editorState().documentKey;
+        const snapshot = await read();
+        const rejected = propose(snapshot.revision, [rename]);
+        const modal = await reviewDialog();
+        qs(modal, '.btn-secondary').click();
+        expect((await rejected).outcome).to.equal('rejected');
+        expect(readDraft(key)).to.equal(null);
+        expect((await propose(snapshot.revision, [rename])).outcome).to.equal('error');
+        const abort = new AbortController();
+        const cancelled = propose((await read()).revision, [rename], abort.signal);
+        await reviewDialog();
+        abort.abort();
+        expect((await cancelled).outcome).to.equal('cancelled');
+        expect(editorState().history.past).to.have.length(0);
+        const stale = propose((await read()).revision, [rename]);
+        const pending = await reviewDialog();
+        paletteItem(editor, 'heading')!.click();
+        const manual = editorState().history.present;
+        qs(pending, '.btn-primary').click();
+        expect((await stale).outcome).to.equal('error');
+        expect(readDraft(key)).to.deep.equal(manual);
+        expect((await read()).page).to.deep.equal(manual.pages[0]);
+    });
+
+    it('refuses other branches, invalid batches, changing selection and preview mode', async () => {
+        const { handler, read, propose, call } = await laraDraft();
+        expect((await call('flows_editor_read_interface', { branch_id: 'other', block_types: [] })).outcome).to.equal('error');
+        const snapshot = await read();
+        const broken = await propose(snapshot.revision, [rename, {
+            op: 'insert_block', page_id: 'main', container: 'page', index: null,
+            block: { type: 'link', block_id: 'more', page_id: 'missing', label: 'Link', url: '' },
+        }]);
+        expect(broken.output).to.include('link_page_missing');
+        expect(editorState().history.past).to.have.length(0);
+        getPlatformBus().dispatch('flows/interface_editor/block_selected', { blockId: 'title' });
+        expect((await propose(snapshot.revision, [rename])).outcome).to.equal('error');
+        getPlatformBus().dispatch('flows/interface_editor/preview_set', { preview: true });
+        expect(handler.clientToolNames).to.deep.equal([]);
+    });
+
+    it('keeps a concurrent draft from another tab and rejects expired calls', async () => {
+        const { handler, read, propose } = await laraDraft();
+        const snapshot = await read();
+        const key = editorState().documentKey;
+        const elsewhere = { ...INTERFACE, pages: [{ ...INTERFACE.pages[0], title: 'Other tab' }] };
+        writeDraft(key, elsewhere);
+        expect((await propose(snapshot.revision, [rename])).outcome).to.equal('error');
+        expect(readDraft(key)).to.deep.equal(elsewhere);
+        expect(editorState().history.past).to.have.length(0);
+        const [expired] = await handler.execute({
+            kind: 'client_tools', phase: 'awaiting_device', deadlineAt: new Date(0).toISOString(), device: null, question: '',
+            calls: [{ name: 'flows_editor_read_interface', tool_call_id: 'late', node_id: 'main', arguments: {} }],
+        }, null, 'task');
+        expect(expired!.outcome).to.equal('cancelled');
     });
 
     it('moves focus between editable pages and leaves the menu keyboard controls alone', async () => {
@@ -209,6 +342,20 @@ describe('flows-interface-editor', () => {
         expect(state!.history.present.pages[0]!.blocks[1]).to.include({ type: 'text_input', field: 'text_input' });
         await waitUntil(() => q(element.renderRoot, 'flows-interface-properties-panel') !== null, 'properties panel did not open');
         await waitUntil(() => q(element.renderRoot, '.selection') !== null, 'selection chrome did not render');
+    });
+
+    it('compares the active interface draft with its own branch for Lara and publishing', async () => {
+        const editor = await mountEditor();
+        const flow = { interface: FORM, branches: { review: { interface: INTERFACE } } };
+        const published = resolvedInterfaceConfig(flow, 'review');
+        const key = editorState().documentKey;
+        expect(resolvedInterfaceConfig(flow, 'base')).to.equal(FORM);
+        expect(published).to.equal(INTERFACE);
+        expect(interfaceDraftDirty(editorState(), key, published)).to.equal(false);
+        paletteItem(editor, 'button')!.click();
+        await elementUpdated(editor);
+        expect(interfaceDraftDirty(editorState(), key, published)).to.equal(true);
+        expect(interfaceDraftDirty(editorState(), 'another-document', published)).to.equal(false);
     });
 
     it('undoes and redoes the draft history and keeps it in local storage', async () => {

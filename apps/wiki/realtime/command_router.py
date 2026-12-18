@@ -15,6 +15,7 @@ from apps.wiki.realtime.operations import (
     WikiCommentCreatePayload,
     WikiCommentIdPayload,
     WikiCommentResolvePayload,
+    WikiCompanyInitPayload,
     WikiCompanyVisiblePayload,
     WikiMarkdownImportPagePayload,
     WikiMemberRemovePayload,
@@ -57,11 +58,13 @@ from apps.wiki.realtime.operations import (
     op_revisions_get,
     op_revisions_restore,
     op_search_run,
+    op_wiki_company_init,
 )
 from core.namespace.operations import NamespacesListPayload, op_namespaces_list
 from core.websocket import EmptyPayload, Operation, RegisteredOperation
 
 WIKI_OPERATIONS: dict[str, RegisteredOperation[WikiDi]] = {
+    "wiki/company/init_requested": Operation(payload_model=WikiCompanyInitPayload, fn=op_wiki_company_init),
     "wiki/pages/list_requested": Operation(payload_model=EmptyPayload, fn=op_pages_list),
     "wiki/pages/deleted_list_requested": Operation(
         payload_model=EmptyPayload, fn=op_pages_deleted_list

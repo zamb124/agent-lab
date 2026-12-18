@@ -36,6 +36,8 @@ export const platformFlowUIStyles = css`
             display: grid;
             grid-template-rows: auto minmax(0, 1fr) auto;
         }
+        /* Anchor the absolute response overlay to the content row, above the connection status. */
+        .shell[data-chrome="full"] > flow-ui-turn-toasts { grid-row: 2 / 3; }
         /* Overlay controls leave the viewport in the first grid row. */
         :host(:is([data-chrome="minimal"], [data-chrome="none"])) {
             .shell { grid-template-rows: minmax(0, 1fr); }
@@ -183,7 +185,7 @@ export const platformFlowUIStyles = css`
             flex: none;
             overflow: visible;
         }
-        @media (prefers-reduced-motion: reduce) { .shimmer { animation: none; } nav button, .hitl-host-composer, .hitl-host-send { transition: none; } }
+        @media (prefers-reduced-motion: reduce) { .shimmer { animation: none; } nav button { transition: none; } }
         @media (max-width: 680px) {
             .topbar:has(> .brand) { flex-wrap: wrap; padding-block: 6px; }
             .brand + nav { order: 3; width: 100%; }

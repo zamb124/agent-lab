@@ -62,7 +62,7 @@ _EMBEDDING_API_KEY_PLACEHOLDERS: frozenset[str] = frozenset(
 )
 
 # Конфигурация текстового поиска lexical-канала. Должна совпадать с конфигом
-# generated column ``vector_documents.content_tsv`` (миграция rag_0006):
+# generated column ``vector_documents.content_tsv`` (миграция 0005_weighted_lexical_search):
 # ``russian`` стеммит и русские (Snowball), и ascii-слова (english_stem).
 LEXICAL_TS_CONFIG = "russian"
 TS_HEADLINE_OPTIONS = (

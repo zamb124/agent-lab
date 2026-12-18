@@ -25,6 +25,8 @@ import { formatPlatformError } from '../../utils/platform-error-message.js';
 import { Centrifuge, UnauthorizedError } from 'centrifuge';
 import type { PlatformEvent, EffectCtx } from '../contract.js';
 
+// Centrifugo limits the entire UTF-8 frame. Leave room for the RPC envelope and command id.
+const MAX_EVENT_BYTES = 4 * 1024 * 1024 - 1024;
 const BASE_DELAY_MS = 600;
 // В бюджет до отправки входят две попытки подключения и пауза между ними.
 const CONNECT_TIMEOUT_MS = 5_000;
@@ -423,6 +425,11 @@ function _sendRpcNow(queued: QueuedCommand): void {
         return;
     }
     const event = _buildCommandEvent(queued);
+    const encoded = JSON.stringify(event);
+    if (encoded.length > MAX_EVENT_BYTES || new TextEncoder().encode(encoded).byteLength > MAX_EVENT_BYTES) {
+        queued.reject(new WsTransportError(formatPlatformError('ws_message_too_large'), 'ws_message_too_large'));
+        return;
+    }
     const eventId = event.event_id;
     const timeoutHandle = setTimeout(() => {
         _scheduleTerminalLookup(eventId);

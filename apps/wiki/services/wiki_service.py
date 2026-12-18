@@ -37,6 +37,7 @@ from apps.wiki.content.public_media import (
     public_media_id,
 )
 from apps.wiki.content.schema import normalize_document_in_serialization_order
+from apps.wiki.content.starter import StarterPage, starter_page_id, starter_pages
 from apps.wiki.events import (
     WIKI_COMMENT_CREATED,
     WIKI_COMMENT_RESOLVED,
@@ -79,11 +80,14 @@ from core.authz.errors import AuthzDenied
 from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation
+from core.config.models import DatabaseConfig
+from core.db.advisory_lock import session_advisory_lock
 from core.errors.boundary import PlatformAccessDeniedError, PlatformNotFoundError
 from core.files.models import FileRecord
 from core.files.object_store.policy import can_publish_file
 from core.files.object_store.principals import SessionPrincipal
 from core.logging import get_logger
+from core.models.i18n_models import Language
 from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
@@ -98,7 +102,9 @@ class WikiService:
         rag_index: WikiRagIndexService,
         access: WikiAccessService,
         authz: AuthzService,
+        database: DatabaseConfig,
     ) -> None:
+        self._wiki_url: str | None = database.wiki_url
         self._rag: WikiRagIndexService = rag_index
         self._access: WikiAccessService = access
         self._authz: AuthzService = authz
@@ -162,7 +168,7 @@ class WikiService:
         per-page `can_view` — его после удаления не осталось ни у кого, включая владельца.
         """
         pages = await WikiPage.list_deleted_by_deleted_at_desc(company_id, namespace)
-        return [self._to_summary(page, False) for page in pages]
+        return [WikiPage.summary(page, False) for page in pages]
 
     async def get_public_site_tree(self, raw_token: str) -> list[WikiPageSummary]:
         """Навигация публичного сайта.
@@ -225,6 +231,44 @@ class WikiService:
 
     # --- запись ---
 
+    @staticmethod
+    async def pending_starter_pages(
+        company_id: str, namespace: str, company_name: str, language: Language
+    ) -> tuple[StarterPage, ...]:
+        """Пустая Wiki или прерванная инициализация без пользовательских страниц."""
+        pages = starter_pages(company_id, company_name, language)
+        ids = [item.wiki_page_id for item in pages]
+        if await WikiPage.exists_for_company_outside_ids(company_id, ids):
+            return ()
+        existing = {
+            page.wiki_page_id: page
+            for page in await WikiPage.list_unordered_by_ids_including_deleted(company_id, ids)
+        }
+        if not existing:
+            return pages
+        root = existing.get(pages[0].wiki_page_id)
+        if root is None or root.deleted_at is not None or root.namespace != namespace or root.parent_page_id is not None:
+            return ()
+        return tuple(item for item in pages if item.wiki_page_id not in existing)
+
+    async def initialize_company(
+        self, company_id: str, namespace: str, user_id: str, company_name: str, language: Language
+    ) -> None:
+        """Повтор задачи достраивает прерванное дерево, сохраняя правки и корзину."""
+        async with session_advisory_lock(self._wiki_url, "wiki.company_init", company_id, wait_timeout=120):
+            pages = await self.pending_starter_pages(company_id, namespace, company_name, language)
+            root_id = starter_page_id(company_id, "home")
+            for item in pages:
+                parsed = parse_markdown(item.markdown)
+                if parsed.notices:
+                    raise ValueError(f"Invalid starter page {item.title}: {parsed.notices}")
+                _ = await self.create_page(
+                    company_id, namespace, user_id, item.title,
+                    parent_page_id=None if item.wiki_page_id == root_id else root_id,
+                    content=parsed.document,
+                    wiki_page_id=item.wiki_page_id,
+                )
+
     async def create_page(
         self,
         company_id: str,
@@ -234,6 +278,8 @@ class WikiService:
         parent_page_id: str | None,
         content: ProseMirrorNode | None,
         icon: str = "",
+        *,
+        wiki_page_id: str | None = None,
     ) -> WikiPage:
         parent: WikiPage | None = None
         if parent_page_id is not None:
@@ -243,7 +289,8 @@ class WikiService:
 
         document = normalize_document_in_serialization_order(content) if content is not None else empty_document()
         now = utcnow()
-        wiki_page_id = generate_id("wpg")
+        if wiki_page_id is None:
+            wiki_page_id = generate_id("wpg")
         position = await WikiPage.next_position(company_id, namespace, parent_page_id)
 
         page = WikiPage(
@@ -271,17 +318,20 @@ class WikiService:
             await self._access.sync_page_created(
                 stored, owner_user_id=user_id, company_visible=stored.company_visible
             )
+            await self._index_content(stored)
         except Exception:
-            _ = await WikiPage.delete_in_namespace(
-                company_id,
-                namespace,
-                stored.wiki_page_id,
-            )
+            # Не оставляем незавершённую страницу, которую повтор сочтёт готовой.
+            # Если автор уже успел её изменить, его версию трогать нельзя.
+            if await WikiPage.delete_in_namespace(
+                company_id, namespace, stored.wiki_page_id, unchanged_since=stored.updated_at
+            ):
+                await WikiPageLink.replace_outgoing(
+                    company_id=company_id, namespace=namespace, source_page_id=stored.wiki_page_id, links=[]
+                )
+                await self._access.sync_page_deleted(stored.wiki_page_id)
             raise
-        await self._sync_links(stored)
-        await self._rag.index_page(stored)
         await publish_wiki_page_event(
-            WIKI_PAGE_CREATED, self._to_summary(stored, False), company_id
+            WIKI_PAGE_CREATED, WikiPage.summary(stored, False), company_id
         )
         return stored
 
@@ -314,10 +364,9 @@ class WikiService:
             page.title = title
 
         stored = await WikiPage.update_in_namespace(page)
-        await self._sync_links(stored)
-        await self._rag.index_page(stored)
+        await self._index_content(stored)
         await publish_wiki_page_event(
-            WIKI_PAGE_UPDATED, self._to_summary(stored, False), company_id
+            WIKI_PAGE_UPDATED, WikiPage.summary(stored, False), company_id
         )
         return stored
 
@@ -355,7 +404,7 @@ class WikiService:
         stored = await WikiPage.update_in_namespace(page)
         await self._rag.index_page(stored)
         await publish_wiki_page_event(
-            WIKI_PAGE_UPDATED, self._to_summary(stored, False), company_id
+            WIKI_PAGE_UPDATED, WikiPage.summary(stored, False), company_id
         )
         return stored
 
@@ -488,7 +537,7 @@ class WikiService:
 
         stored = await self.require_page(company_id, namespace, wiki_page_id)
         await publish_wiki_page_moved(
-            self._to_summary(stored, bool(subtree_ids - {wiki_page_id})),
+            WikiPage.summary(stored, bool(subtree_ids - {wiki_page_id})),
             company_id,
             previous_namespace=namespace,
             previous_parent_page_id=previous_parent,
@@ -552,7 +601,7 @@ class WikiService:
 
         stored = await self.require_page(company_id, target_namespace, wiki_page_id)
         await publish_wiki_page_moved(
-            self._to_summary(stored, len(moved_subtree) > 1),
+            WikiPage.summary(stored, len(moved_subtree) > 1),
             company_id,
             previous_namespace=namespace,
             previous_parent_page_id=page.parent_page_id,
@@ -633,7 +682,7 @@ class WikiService:
             raise
         await self._rag.index_page(stored)
         await publish_wiki_page_event(
-            WIKI_PAGE_RESTORED, self._to_summary(stored, False), company_id
+            WIKI_PAGE_RESTORED, WikiPage.summary(stored, False), company_id
         )
         return stored
 
@@ -927,7 +976,7 @@ class WikiService:
 
     # --- ссылки ---
 
-    async def _sync_links(self, page: WikiPage) -> None:
+    async def _index_content(self, page: WikiPage) -> None:
         extracted = extract_links(page.content)
         now = utcnow()
         links = [
@@ -949,6 +998,7 @@ class WikiService:
             source_page_id=page.wiki_page_id,
             links=links,
         )
+        await self._rag.index_page(page)
 
     async def list_backlinks(
         self,
@@ -1177,24 +1227,6 @@ class WikiService:
             )
         hits.sort(key=lambda item: item.updated_at, reverse=True)
         return hits[:limit]
-
-    def _to_summary(self, page: WikiPage, has_children: bool) -> WikiPageSummary:
-        return WikiPageSummary(
-            wiki_page_id=page.wiki_page_id,
-            namespace=page.namespace,
-            parent_page_id=page.parent_page_id,
-            root_page_id=page.root_page_id,
-            depth=page.depth,
-            position=page.position,
-            title=page.title,
-            icon=page.icon,
-            company_visible=page.company_visible,
-            is_published=page.is_published,
-            is_template=page.is_template,
-            has_children=has_children,
-            updated_at=page.updated_at,
-            last_edited_by_user_id=page.last_edited_by_user_id,
-        )
 
     async def list_members(self, wiki_page_id: str) -> list[WikiPageMember]:
         return await self._access.list_member_items(wiki_page_id)

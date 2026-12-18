@@ -20,7 +20,7 @@ export function buildFlowUiBlockContext(host: PlatformFlowUI): FlowUiRenderConte
         selectedBlockId: host.editing && host.selectedBlockId !== '' ? host.selectedBlockId : null,
         platformUiOrigin: host.platformUiOrigin,
         flowIdentity: isPlainRecord(host.interface?.flow_identity) ? host.interface.flow_identity : null,
-        pending: store.turnActive || store.streaming,
+        pending: store.turnActive || store.streaming || (host.hitlMode !== null && store.offline),
         fieldErrors: store.fieldErrors,
         uploading: store.uploading,
         // Страница и лента перерисовываются по подписке на store, а не по requestUpdate хоста

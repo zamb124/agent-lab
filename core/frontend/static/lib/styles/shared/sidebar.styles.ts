@@ -13,8 +13,8 @@ export const sidebarHostStyles = css`
     :host {
         display: flex;
         flex-direction: column;
-        width: var(--sidebar-width, 280px);
-        min-width: var(--sidebar-width, 280px);
+        width: var(--service-sidebar-width);
+        min-width: var(--service-sidebar-width);
         height: 100%;
         background: transparent;
         transition: width var(--motion-duration-layout) ease,
@@ -26,8 +26,8 @@ export const sidebarHostStyles = css`
     /* ========== COLLAPSED MODE ========== */
 
     :host([collapsed]) {
-        width: var(--sidebar-collapsed-width, 72px);
-        min-width: var(--sidebar-collapsed-width, 72px);
+        width: var(--service-sidebar-collapsed-width);
+        min-width: var(--service-sidebar-collapsed-width);
     }
 
     :host([collapsed]) .sidebar-content {
@@ -231,12 +231,8 @@ export const sidebarStyles = css`
 
     .sidebar-logo-text {
         font-size: var(--text-xl);
-        font-weight: var(--sidebar-logo-text-weight, var(--font-bold));
-        color: var(--sidebar-logo-text-color, var(--text-primary));
-        background: var(--sidebar-logo-text-gradient, none);
-        -webkit-background-clip: var(--sidebar-logo-text-clip, border-box);
-        background-clip: var(--sidebar-logo-text-clip, border-box);
-        -webkit-text-fill-color: var(--sidebar-logo-text-fill, currentColor);
+        font-weight: var(--font-bold);
+        color: var(--text-primary);
         letter-spacing: var(--tracking-tight);
         white-space: nowrap;
         overflow: hidden;
