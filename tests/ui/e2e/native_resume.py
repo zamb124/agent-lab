@@ -11,7 +11,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
-from aiohttp import ClientConnectionError, ClientSession, DummyCookieJar, WSServerHandshakeError, web
+from aiohttp import (
+    ClientConnectionError,
+    ClientSession,
+    DummyCookieJar,
+    WSServerHandshakeError,
+    web,
+)
 from playwright.async_api import Page
 
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
@@ -82,21 +88,22 @@ async def gateway(
             await runner.cleanup()
 
 
-async def open_view(device: Device, pid: str, ready: str) -> PageView:
+async def open_view(device: Device, pid: str, ready: str, view: PageView | None = None) -> PageView:
     """A navigation can replace the initial capacitor:// inspector target."""
     condition = ("(()=>{" + FIND + "return location.origin===" + json.dumps(ORIGIN)
                  + " && window.Capacitor?.isPluginAvailable?.('LinnexShell') && (" + ready + ")})()")
     async with asyncio.timeout(75):
         while True:
-            view = None
             try:
-                view = await device.attach(pid)
+                if view is None:
+                    view = await device.attach(pid)
                 while not await view.evaluate(condition):
                     await asyncio.sleep(.25)
                 return view
             except (asyncio.IncompleteReadError, ConnectionError, ClientConnectionError, WSServerHandshakeError, TimeoutError):
                 if view:
                     await view.close()
+                    view = None
                 await asyncio.sleep(.3)
             except BaseException:
                 if view:
@@ -208,10 +215,11 @@ async def restart(
             "(()=>{if(location.origin!==" + json.dumps(ORIGIN) + ")return false;document.cookie=" + cookie
             + ";setTimeout(()=>location.replace(" + json.dumps("/flows/" + flow_id) + "),0);return true})()"
         )
-    finally:
+    except BaseException:
         await login.close()
+        raise
     session = await open_view(device, pid, "location.pathname.startsWith(" + json.dumps("/flows/" + flow_id + "/session/")
-                              + ") && !!find(document,'textarea[data-canon=composer]')")
+                              + ") && !!find(document,'textarea[data-canon=composer]')", login)
     try:
         address = await session.evaluate("location.href")
         assert isinstance(address, str)
@@ -321,6 +329,8 @@ async def test_resume(
                 original = await ui_page_system.request.get(f"{flows_ui.origin}/flows/api/v1/files/download/{file_id}")
                 assert original.ok and await original.body() == document.read_bytes()
         finally:
+            if isinstance(device, AndroidDevice) and device.port:
+                await device.terminate()
             await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
 
         # A stale bookmark must not trap the user on a blank screen on every launch.

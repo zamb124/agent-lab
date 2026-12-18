@@ -36,9 +36,11 @@ shell.origin = origin.origin;
 fs.writeFileSync('capacitor.config.json', JSON.stringify(config));
 JS
         if [[ $platform == ios ]]; then
-            for key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
-                plutil -replace "$key" -bool YES ios/App/App/Info.plist
-            done
+            if [[ ${LINNEX_SIM_FILES:-0} == 1 ]]; then
+                for key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
+                    plutil -replace "$key" -bool YES ios/App/App/Info.plist
+                done
+            fi
             npm run cap:ios:sync
             xcodebuild -quiet -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -jobs 4 \
                 -sdk iphonesimulator -destination "id=$device" -derivedDataPath "$work/build" CODE_SIGNING_ALLOWED=NO build

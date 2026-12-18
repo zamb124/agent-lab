@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
-from aiohttp import ClientSession, ClientWebSocketResponse
+from aiohttp import ClientSession, ClientWebSocketResponse, WSMessageTypeError
 
 from core.types import parse_json_array, parse_json_object, require_json_object
 from tests.ui.e2e.native_device import execute
@@ -30,7 +30,12 @@ class AndroidView:
                                          "params": {"expression": expression, "returnByValue": True, "userGesture": True}})
         async with asyncio.timeout(15):
             while True:
-                message = parse_json_object(await self.connection.receive_str())
+                try:
+                    message = parse_json_object(await self.connection.receive_str())
+                except WSMessageTypeError as exc:
+                    if self.connection.closed:
+                        raise ConnectionError("WebView target closed") from exc
+                    raise
                 if message.get("id") != self.sequence:
                     continue
                 result = require_json_object(message["result"])
@@ -65,6 +70,8 @@ class AndroidDevice:
             self.port = ""
 
     async def attach(self, pid: str) -> AndroidView:
+        if await self.adb("shell", "pidof", "-s", self.bundle) != pid:
+            raise RuntimeError("Android process was replaced")
         client = ClientSession()
         host = "127.0.0.1:" + self.port
         try:
@@ -74,6 +81,8 @@ class AndroidDevice:
             if not pages:
                 raise ConnectionError("WebView not ready for " + pid)
             (page,) = pages
+            if urlsplit(str(page["url"])).hostname != "ui-gw0.lvh.me":
+                raise ConnectionError("Still loading the local launcher")
             path = urlsplit(str(page["webSocketDebuggerUrl"])).path
             assert path.startswith("/devtools/page/")
             return AndroidView(await client.ws_connect("ws://" + host + path), client)

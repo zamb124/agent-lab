@@ -169,7 +169,7 @@ class IOSDevice:
             root = "/session/" + session
 
             async def tap(*labels: str, browse: bool = False) -> None:
-                visited: set[str] = set()
+                waiting = 0
                 async with asyncio.timeout(65):
                     while True:
                         async with client.get(root + "/source?format=json") as response:
@@ -178,14 +178,18 @@ class IOSDevice:
                         target = next((c for c in elements if c.label in labels or c.rawIdentifier in labels), None)
                         control = target
                         if browse and not target:
-                            for item in (tree.label, "На iPhone", "On My iPhone", "Обзор", "Browse", "BackButton"):
-                                if not item or item in visited:
-                                    continue
-                                control = next((c for c in elements if c.rawIdentifier == item or
-                                                (c.rawIdentifier != "BackButton" and c.label and c.label.replace("\xa0", " ") == item)), None)
-                                if control:
-                                    visited.add(item)
-                                    break
+                            # Files remembers the last folder. Let its listing settle before
+                            # navigating, and never treat a title or the Back button as a row.
+                            waiting += 1
+                            if waiting >= 3:
+                                cells = [c for c in elements if c.type == "Cell" and c.label]
+                                control = next((c for c in cells if (c.label or "").split(",")[0].replace("\xa0", " ")
+                                                in (tree.label, "На iPhone", "On My iPhone")), None)
+                                if not control:
+                                    control = next((c for c in elements if c.rawIdentifier == "BackButton"), None)
+                                if not control:
+                                    control = next((c for c in elements if c.type == "Button" and c.label in ("Обзор", "Browse")), None)
+                                waiting = 0
                         if control:
                             rect = control.rect
                             coords = {a: round(rect[a] + rect[b] / 2) for a, b in (("x", "width"), ("y", "height"))}

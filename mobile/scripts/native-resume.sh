@@ -42,8 +42,10 @@ elif [[ $platform == android ]]; then
     if [[ -z ${LINNEX_EMULATOR_SDK:-} && ! -f "$sdk/system-images/android-36/default/arm64-v8a/system.img" ]]; then
         sdk="$HOME/Library/Caches/Linnex/android-sdk-36"
     fi
-    test -x "$sdk/emulator/emulator"
-    test -f "$sdk/system-images/android-36/default/arm64-v8a/system.img"
+    if [[ ! -x "$sdk/emulator/emulator" || ! -f "$sdk/system-images/android-36/default/arm64-v8a/system.img" ]]; then
+        echo "Set LINNEX_EMULATOR_SDK to the SDK with emulator and system-images;android-36;default;arm64-v8a" >&2
+        exit 1
+    fi
     device=emulator-5586
     if adb devices | grep -q "^$device"; then echo "$device is busy" >&2; exit 1; fi
     mkdir -p "$ANDROID_AVD_HOME/LinnexQA.avd"
@@ -81,6 +83,12 @@ if [[ $platform == android ]]; then
 elif [[ -n $runner ]]; then
     until curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:18106/status >/dev/null 2>&1; do
         kill -0 "$runner" && (( SECONDS < deadline )) || exit 1
+        # Xcode may leave its runner suspended while waiting for the simulator's
+        # Instruments service. Only resume this simulator's stopped XCTest process.
+        pid=$(xcrun simctl spawn "$device" launchctl list | awk '/UIKitApplication:com.facebook.WebDriverAgentRunner.xctrunner/ {print $1}')
+        if [[ $pid =~ ^[0-9]+$ && $(ps -p "$pid" -o stat=) == T* ]]; then
+            kill -CONT "$pid"
+        fi
         sleep 1
     done
 fi
