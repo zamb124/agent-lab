@@ -71,6 +71,38 @@ pub struct Binding {
     pub revision: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alternate: Option<PathBuf>,
+    // Older selections have no identity and cannot authorize a new action.
+    #[serde(default)]
+    pub(crate) identity: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    alternate_identity: Option<String>,
+}
+
+impl Binding {
+    pub(crate) fn new(jail: &WorkspaceJail, revision: String, previous: Option<&Binding>) -> Self {
+        Self {
+            folder: jail.root().to_owned(),
+            identity: jail.identity.clone(),
+            revision,
+            alternate: previous.map(|b| b.folder.clone()),
+            alternate_identity: previous.map(|b| b.identity.clone()),
+        }
+    }
+
+    pub(crate) fn current(&self) -> bool {
+        crate::workspace_jail::matches_directory(&self.folder, &self.identity)
+    }
+
+    pub(crate) fn linked_folder(&self) -> CoreResult<&PathBuf> {
+        self.alternate
+            .as_ref()
+            .filter(|path| {
+                self.alternate_identity
+                    .as_ref()
+                    .is_some_and(|id| crate::workspace_jail::matches_directory(path, id))
+            })
+            .ok_or_else(|| std::io::Error::other("linked workspace changed or missing").into())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -90,15 +122,25 @@ impl WorkspaceScope {
         project_id: Option<&str>,
     ) -> Self {
         let account = &credentials.account;
+        Self::for_identity(
+            &credentials.host,
+            &account.company_id,
+            &account.user_id,
+            project_id,
+        )
+    }
+
+    pub(crate) fn for_identity(
+        host: &str,
+        company_id: &str,
+        user_id: &str,
+        project_id: Option<&str>,
+    ) -> Self {
         Self {
             profile: sha256_hex(
-                serde_json::json!([
-                    credentials.host.trim_end_matches('/'),
-                    account.company_id,
-                    account.user_id
-                ])
-                .to_string()
-                .as_bytes(),
+                serde_json::json!([host.trim_end_matches('/'), company_id, user_id])
+                    .to_string()
+                    .as_bytes(),
             ),
             project_id: project_id.map(str::to_owned),
         }
@@ -114,7 +156,7 @@ impl WorkspaceScope {
 
     pub fn binding(&self) -> CoreResult<Option<Binding>> {
         match std::fs::read(self.path()?) {
-            Ok(raw) => Ok(Some(serde_json::from_slice(&raw)?)),
+            Ok(raw) => Ok(Some(serde_json::from_slice::<Binding>(&raw)?).filter(Binding::current)),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(err) => Err(err.into()),
         }
@@ -123,7 +165,6 @@ impl WorkspaceScope {
     pub fn info(&self) -> CoreResult<Option<WorkspaceInfo>> {
         Ok(self
             .binding()?
-            .filter(|item| item.folder.is_dir())
             .map(|item| workspace_info(&item.folder, item.revision)))
     }
 
@@ -135,17 +176,7 @@ impl WorkspaceScope {
     // другой процесс не могут поменять ревизию между проверкой и удалением.
     fn lock_binding(&self) -> CoreResult<std::fs::File> {
         let path = self.path()?;
-        std::fs::create_dir_all(
-            path.parent()
-                .ok_or_else(|| std::io::Error::other("missing workspace config directory"))?,
-        )?;
-        let lock = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(path.with_extension("lock"))?;
-        lock.lock()?;
+        let lock = paths::lock_file(&path.with_extension("lock"))?;
         if Self::current(self.project_id.as_deref())? != *self {
             return Err(CoreError::NotSignedIn);
         }
@@ -177,11 +208,14 @@ impl WorkspaceScope {
             }
         }
         let jail = WorkspaceJail::new(folder)?;
-        let binding = Binding {
-            folder: jail.root().to_path_buf(),
-            revision: uuid::Uuid::new_v4().to_string(),
-            alternate: previous.map(|b| b.folder.clone()),
-        };
+        if let Some(original) = previous.filter(|b| b.alternate.is_some()) {
+            if original.linked_folder()? != jail.root()
+                || original.alternate_identity.as_ref() != Some(&jail.identity)
+            {
+                return Err(std::io::Error::other("linked workspace changed").into());
+            }
+        }
+        let binding = Binding::new(&jail, uuid::Uuid::new_v4().to_string(), previous);
         paths::write_atomic(&self.path()?, &serde_json::to_vec(&binding)?)?;
         Ok(workspace_info(&binding.folder, binding.revision))
     }
@@ -281,6 +315,31 @@ mod tests {
             unrelated.revision
         );
         assert_eq!(std::fs::read_to_string(file).unwrap(), "keep");
+    }
+
+    #[test]
+    fn unverified_binding_and_replaced_linked_folder_require_new_selection() {
+        let _env = crate::test_env::guard();
+        crate::test_env::login();
+        let scope = WorkspaceScope::current(None).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let first = temp.path().join("project");
+        let second = temp.path().join("linked");
+        std::fs::create_dir(&first).unwrap();
+        std::fs::create_dir(&second).unwrap();
+        scope.select(&first).unwrap();
+        let old = scope.binding().unwrap().unwrap();
+        std::fs::write(first.join("edit"), "normal changes do not revoke access").unwrap();
+        scope.bind(&second, Some(&old)).unwrap();
+        let linked = scope.binding().unwrap().unwrap();
+        assert!(linked.linked_folder().is_ok());
+        std::fs::rename(&first, temp.path().join("old")).unwrap();
+        std::fs::create_dir(&first).unwrap();
+        assert!(linked.linked_folder().is_err());
+        assert!(scope.bind(&first, Some(&linked)).is_err());
+        let raw = serde_json::json!({"folder":first,"revision":"unknown"});
+        std::fs::write(scope.path().unwrap(), serde_json::to_vec(&raw).unwrap()).unwrap();
+        assert!(scope.binding().unwrap().is_none());
     }
 
     #[test]

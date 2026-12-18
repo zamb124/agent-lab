@@ -1,7 +1,7 @@
 /**
  * <cosmic-scope> — корневой контейнер космических публичных страниц:
  * монтирует фиксированную `<cosmic-scene>` и `<cosmic-rail>`, владеет
- * CosmicScrollController (Lenis + главы + пины), даёт тёмный scope-палитру
+ * CosmicScrollController (Lenis + главы + пины), применяет палитру
  * `.cosmic-scope` поверх slotted-контента.
  *
  * Разметка глав — на дочерних `<section>`: `data-cosmic-chapter`
@@ -24,7 +24,6 @@ export class CosmicScope extends PlatformElement {
                 position: relative;
                 background: var(--marketing-cosmic-bg);
                 color: var(--marketing-cosmic-text);
-                color-scheme: dark;
             }
             /* CSS-неbula под WebGL-сценой: видна до инициализации WebGL
                и остаётся единственным фоном, когда сцена скрыта. */
@@ -68,7 +67,6 @@ export class CosmicScope extends PlatformElement {
                 --marketing-page-bg: transparent;
                 --marketing-hero-bg: transparent;
                 --marketing-header-bg: color-mix(in srgb, var(--marketing-cosmic-bg) 55%, transparent);
-                --marketing-logo-filter: none;
                 --marketing-benefits-band-bg: transparent;
                 --marketing-benefits-band-border: var(--marketing-cosmic-line);
                 --marketing-hero-title-gradient: linear-gradient(

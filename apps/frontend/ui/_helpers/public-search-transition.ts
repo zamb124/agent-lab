@@ -1,3 +1,4 @@
+import { isPublicSearchMode } from './public-search-route.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 const PUBLIC_SEARCH_TRANSITION_STORAGE_KEY = 'platform:public_search_landing_transition';
@@ -12,7 +13,7 @@ function _requireNonEmptyString(value: unknown, label: string) {
 
 function _requireSearchMode(value: unknown, label: string) {
     const mode = _requireNonEmptyString(value, label);
-    if (mode !== 'quick' && mode !== 'deep' && mode !== 'research') {
+    if (!isPublicSearchMode(mode)) {
         throw new Error(`${label} is invalid`);
     }
     return mode;

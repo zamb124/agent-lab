@@ -1,4 +1,4 @@
-//! Волна `local_*` в IDE: хост ACP для `wave::execute_wave` ядра и подхват волны своей сессии.
+//! Волна `local_*` в IDE: хост ACP для общего исполнителя ядра.
 //!
 //! Что подтверждать, как исполнять и что вернуть платформе, решает ядро. Здесь — только как
 //! спросить пользователя IDE, как показать ход вызова и какие вызовы исполнит сама IDE.
@@ -7,13 +7,10 @@ use std::cell::Cell;
 
 use agent_client_protocol as acp;
 use linnex_core::contract::{
-    ClientToolCallSpec, ClientToolOutcome, ClientToolPendingRecord, ClientToolResultItem,
-    LocalToolArgs,
+    ClientToolCallSpec, ClientToolOutcome, ClientToolResultItem, LocalToolArgs,
 };
 use linnex_core::dispatch::Preview;
 use linnex_core::permission::PermissionMode;
-use linnex_core::platform_client::PlatformApi;
-use linnex_core::routing::ClaimedWave;
 use linnex_core::wave::{Approval, ApprovalDecision, ApprovalRequest, WaveHost};
 use linnex_core::WorkspaceJail;
 
@@ -231,33 +228,6 @@ fn card_output(output: &str) -> String {
     } else {
         shown
     }
-}
-
-/// Волна разговора сессии, которую платформа отдала этому устройству (метка `device_name`
-/// хода). Claim атомарен: волну исполняет ровно один клиент.
-pub async fn claim_own_wave(
-    api: &PlatformApi,
-    context_id: &str,
-    device_name: &str,
-) -> Result<Option<(ClientToolPendingRecord, ClaimedWave)>, String> {
-    let pending = api
-        .client_tools_pending(device_name)
-        .await
-        .map_err(|err| err.to_string())?;
-    let Some(record) = pending
-        .items
-        .into_iter()
-        .map(|item| item.record)
-        .find(|record| {
-            record.context_id == context_id && record.device_name.as_deref() == Some(device_name)
-        })
-    else {
-        return Ok(None);
-    };
-    ClaimedWave::acquire(api, &record.task_id, device_name)
-        .await
-        .map(|claim| claim.map(|lease| (record, lease)))
-        .map_err(|err| err.to_string())
 }
 
 #[cfg(test)]

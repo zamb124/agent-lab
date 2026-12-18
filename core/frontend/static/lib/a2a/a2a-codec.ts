@@ -317,8 +317,9 @@ export function buildListTasksBody({ contextId, pageSize = 50, pageToken = '', i
     return rpc('ListTasks', { contextId, pageSize, pageToken, includeArtifacts: Boolean(includeArtifacts) });
 }
 
-export function buildGetTaskBody(taskId: string, historyLength: number): A2aRpcBody {
+export function buildGetTaskBody(taskId: string, historyLength?: number): A2aRpcBody {
     if (!taskId.trim()) throw new Error('flow-ui: GetTask id is required');
+    if (historyLength === undefined) return rpc('GetTask', { id: taskId });
     if (!Number.isInteger(historyLength) || historyLength < 0) throw new Error('flow-ui: invalid historyLength');
     return rpc('GetTask', { id: taskId, historyLength });
 }

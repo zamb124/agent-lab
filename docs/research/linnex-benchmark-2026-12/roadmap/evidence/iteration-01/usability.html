@@ -26,11 +26,26 @@ label{display:block;min-width:0}
 nav button[aria-pressed=true]{border:2px solid var(--accent);color:var(--accent)}
 output{display:block;font-weight:650;font-variant-numeric:tabular-nums;margin-bottom:8px}
 footer{margin-top:12px}
+button:disabled{cursor:default;opacity:.6}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+header h1{margin:0}
+#open{width:auto;color:var(--accent)}
+#feedback:not(:empty){padding:12px;border:1px solid var(--accent);border-radius:10px;margin-bottom:12px}
+fieldset>label,fieldset>p{margin-top:12px}
+textarea{display:block;resize:vertical}
+nav button[data-complete=true]::after{content:' ✓';color:var(--accent)}
+nav button{padding:0}
+@media(max-width:360px){nav{gap:5px}}
 @media print{nav,button,footer{display:none}fieldset[hidden]{display:block}fieldset{break-inside:avoid}}
 </style>
 <main>
 <small>LINNEX　/　ПРОВЕРКА 01　/　ТОЛЬКО ДЛЯ НАБЛЮДАТЕЛЯ</small>
+<header>
 <h1>Понятен ли статус возврата?</h1>
+<button id="open">Продолжить из файла</button>
+<input type="file" id="file" accept=".json,application/json" hidden aria-label="Записи наблюдателя">
+</header>
+<div id="feedback" role="alert"></div>
 <output id="score" aria-live="polite"></output>
 <small>Цель — 4 из 5 находят статус за 30 секунд без помощи. Все пятеро понимают, что статус не подтверждает выплату.</small>
 <section>
@@ -54,11 +69,11 @@ footer{margin-top:12px}
 <label>Понадобилась подсказка?
 <select required name="help"><option value="">Выберите</option><option>Нет</option><option>Да</option></select></label>
 </div>
-<p></p>
+
 <label>«Что это значит для ваших денег?»<textarea required name="reply" placeholder="Запишите ответ до объяснений. Без личных данных."></textarea></label>
 <label>Самостоятельно отличил статус от выплаты?
 <select required name="understood"><option value="">Выберите</option><option>Да</option><option>Нет</option></select></label>
-<p></p>
+
 <p>«Попросите проверить сумму 5 001 ₽. Перед отправкой передумайте и отмените запрос».</p>
 <div class="grid">
 <label>Понял, кто получит запрос?
@@ -70,19 +85,28 @@ footer{margin-top:12px}
 </fieldset>
 </template>
 <button id="save">Скачать записи в JSON</button>
-<footer>Не записывайте имена, контакты и номера задач. Данные остаются в этой вкладке до закрытия или перезагрузки. Сохраняйте файл после каждого сеанса.</footer>
+<footer>Не записывайте имена, контакты и номера задач. Данные остаются в этой вкладке до закрытия или перезагрузки. Скачивайте файл после каждого сеанса. Чтобы продолжить позже, откройте последнюю выгрузку в пустой форме.</footer>
 </main>
 <script>
 const find = selector => document.querySelector(selector)
 const sessions = []
+const namedInputs = fields => [...fields.querySelectorAll('[name]')]
+const hasInput = () => sessions.some(({fields}) => namedInputs(fields).some(el => el.value || el.validity.badInput))
+const file = find('#file')
+const feedback = find('#feedback')
 let running = null
+let restoring = false
 function results() {
     const records = sessions.map(({fields}, index) => {
-        const values = Object.fromEntries([...fields.querySelectorAll('[name]')].map(el => [el.name, el.value.trim()]))
+        const values = Object.fromEntries(namedInputs(fields).map(el => [el.name, el.value.trim()]))
         const complete = running !== index && [...fields.querySelectorAll('[required]')].every(el => el.validity.valid && values[el.name])
+        sessions[index].tab.dataset.complete = String(complete)
         const fast = complete && values.found === 'Да' && values.help === 'Нет' && Number(values.seconds) <= 30
         return {participant:index+1, values, complete, fast, understood:complete && values.understood === 'Да'}
     })
+    const occupied = hasInput()
+    file.disabled = find('#open').disabled = restoring || running !== null || occupied
+    find('#save').disabled = restoring || running !== null || !occupied
     const count = key => records.filter(record => record[key]).length
     const completed = count('complete'), fast = count('fast'), understood = count('understood')
     const verdict = completed < 5 ? 'Проверка не завершена' : fast >= 4 && understood === 5 ? 'Цели по пониманию достигнуты' : 'Требуются изменения'
@@ -123,11 +147,68 @@ for(let index = 0; index < 5; index++) {
         for(const row of sessions) row.tab.disabled = running !== null
         results()
     }
-    fields.oninput = results
+    fields.oninput = () => {
+        feedback.textContent = ''
+        results()
+    }
 }
 sessions[0].tab.click()
 results()
+function validatedFields(record, index) {
+    const draft = find('template').content.firstElementChild.cloneNode(true)
+    const inputs = namedInputs(draft)
+    if (record?.participant !== index + 1 || !record.values || Object.keys(record.values).length !== inputs.length) {
+        throw new Error('Нарушена структура записи участника ' + (index + 1))
+    }
+    for (const input of inputs) {
+        const value = record.values[input.name]
+        input.value = value
+        if (typeof value !== 'string' || input.value !== value ||
+            (input.maxLength >= 0 && value.length > input.maxLength) || (value && !input.validity.valid)) {
+            throw new Error('Неверное значение в записи участника ' + (index + 1))
+        }
+    }
+    return inputs
+}
+find('#open').onclick = () => file.click()
+file.onchange = async () => {
+    const source = file.files[0]
+    if (!source) return
+    file.value = ''
+    restoring = true
+    results()
+    try {
+        const records = JSON.parse(await source.text())?.records
+        if (!Array.isArray(records) || records.length !== sessions.length) throw new Error('Ожидаются пять записей')
+        const drafts = records.map(validatedFields)
+        if (running !== null || hasInput()) {
+            throw new Error('Откройте файл в пустой форме')
+        }
+        drafts.forEach((inputs, index) => {
+            for (const input of inputs) sessions[index].fields.querySelector('[name=' + input.name + ']').value = input.value
+        })
+        const {completed, records: current} = results()
+        const next = current.findIndex(row => !row.complete)
+        const tab = sessions[Math.max(0, next)].tab
+        tab.click()
+        tab.focus()
+        feedback.textContent = 'Записи загружены. Заполнено ' + completed + ' из 5.'
+    } catch (error) {
+        feedback.textContent = 'Проверьте файл. ' + (error instanceof SyntaxError ? 'Нужна выгрузка JSON из этой формы.' : error.message)
+    } finally {
+        restoring = false
+        results()
+    }
+}
 find('#save').onclick = () => {
+    for (const {tab, fields} of sessions) {
+        const invalid = namedInputs(fields).find(el => el.validity.badInput || (el.value && !el.validity.valid))
+        if (invalid) {
+            tab.click()
+            invalid.reportValidity()
+            return
+        }
+    }
     const url = URL.createObjectURL(new Blob([JSON.stringify(results(), null, 2)], {type:'application/json'}))
     const link = document.createElement('a')
     link.href = url

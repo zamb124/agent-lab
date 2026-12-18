@@ -127,6 +127,7 @@ export class CosmicScene extends PlatformElement {
             }
             :host([hidden]) { display: none; }
             canvas {
+                filter: var(--marketing-cosmic-scene-filter);
                 display: block;
                 width: 100%;
                 height: 100%;

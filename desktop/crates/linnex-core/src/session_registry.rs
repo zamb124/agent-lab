@@ -65,6 +65,7 @@ pub fn bind_session(
     updated_at: &str,
 ) -> Result<(), RegistryError> {
     let path = registry_path()?;
+    let _lock = paths::lock_file(&path.with_extension("lock"))?;
     let mut file = load_file(&path)?;
     match file
         .bindings
@@ -88,6 +89,7 @@ pub fn bind_session(
 /// Заголовок пишется один раз — память о том, с чего разговор начался.
 pub fn set_title_once(platform_session_id: &str, title: &str) -> Result<(), RegistryError> {
     let path = registry_path()?;
+    let _lock = paths::lock_file(&path.with_extension("lock"))?;
     let mut file = load_file(&path)?;
     let Some(binding) = file
         .bindings
@@ -103,18 +105,14 @@ pub fn set_title_once(platform_session_id: &str, title: &str) -> Result<(), Regi
     Ok(())
 }
 
-pub fn binding_for(platform_session_id: &str) -> Result<Option<SessionBinding>, RegistryError> {
+pub fn bindings(
+    cwd: Option<&Path>,
+) -> Result<std::collections::HashMap<String, SessionBinding>, RegistryError> {
     Ok(load_file(&registry_path()?)?
         .bindings
         .into_iter()
-        .find(|binding| binding.platform_session_id == platform_session_id))
-}
-
-pub fn bindings_for_cwd(cwd: &Path) -> Result<Vec<SessionBinding>, RegistryError> {
-    Ok(load_file(&registry_path()?)?
-        .bindings
-        .into_iter()
-        .filter(|binding| binding.cwd == cwd)
+        .filter(|binding| cwd.is_none_or(|path| binding.cwd == path))
+        .map(|binding| (binding.platform_session_id.clone(), binding))
         .collect())
 }
 
@@ -131,11 +129,12 @@ mod tests {
             "2026-01-01T00:00:00Z",
         )
         .unwrap();
-        let binding = binding_for("flow-a:ctx-1")
+        let binding = bindings(None)
             .unwrap()
+            .remove("flow-a:ctx-1")
             .expect("binding persists");
         assert_eq!(binding.cwd, PathBuf::from("/work/project"));
-        assert_eq!(binding_for("flow-a:ctx-absent").unwrap(), None);
+        assert_eq!(bindings(None).unwrap().get("flow-a:ctx-absent"), None);
     }
 
     #[test]
@@ -143,10 +142,10 @@ mod tests {
         let _env = crate::test_env::guard();
         bind_session("flow-a:ctx-1", Path::new("/work/a"), "2026-01-01T00:00:00Z").unwrap();
         bind_session("flow-a:ctx-1", Path::new("/work/b"), "2026-01-02T00:00:00Z").unwrap();
-        let all = bindings_for_cwd(Path::new("/work/b")).unwrap();
+        let all = bindings(Some(Path::new("/work/b"))).unwrap();
         assert_eq!(all.len(), 1);
-        assert_eq!(all[0].updated_at, "2026-01-02T00:00:00Z");
-        assert!(bindings_for_cwd(Path::new("/work/a")).unwrap().is_empty());
+        assert_eq!(all["flow-a:ctx-1"].updated_at, "2026-01-02T00:00:00Z");
+        assert!(bindings(Some(Path::new("/work/a"))).unwrap().is_empty());
     }
 
     #[test]
@@ -155,7 +154,7 @@ mod tests {
         bind_session("flow-a:ctx-1", Path::new("/work/a"), "2026-01-01T00:00:00Z").unwrap();
         set_title_once("flow-a:ctx-1", "first").unwrap();
         set_title_once("flow-a:ctx-1", "second").unwrap();
-        let binding = binding_for("flow-a:ctx-1").unwrap().unwrap();
+        let binding = bindings(None).unwrap().remove("flow-a:ctx-1").unwrap();
         assert_eq!(binding.title.as_deref(), Some("first"));
     }
 
@@ -165,9 +164,6 @@ mod tests {
         let path = registry_path().unwrap();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, "{not json").unwrap();
-        assert!(matches!(
-            binding_for("flow-a:ctx-1"),
-            Err(RegistryError::Json(_))
-        ));
+        assert!(matches!(bindings(None), Err(RegistryError::Json(_))));
     }
 }

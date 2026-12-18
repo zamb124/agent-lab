@@ -1,6 +1,6 @@
 import { isPlainRecord } from '../../events/payload.js';
 import type { A2aFileSource } from '../../a2a/a2a-codec.js';
-import type { FlowUiRecord } from '../runtime/flow-ui-store.js';
+import type { FlowUiRecord, FlowUIStore } from '../runtime/flow-ui-store.js';
 import type { HitlConversation } from '../runtime/hitl-transport.js';
 
 export const EDITING_CAPABILITIES = Object.freeze({ cancel: false, files: false, voice: false });
@@ -12,6 +12,17 @@ export interface FlowUiInteractionPolicy {
     mode?: string;
     conversation?: HitlConversation;
     can_send?: boolean;
+}
+
+/** The same host can replace its store when the conversation changes. */
+export function observeFlowNetwork(host: { store: FlowUIStore }): () => void {
+    const controller = new AbortController();
+    const sync = () => host.store.setOffline(navigator.onLine === false);
+    for (const event of ['offline', 'online', 'pageshow']) {
+        window.addEventListener(event, sync, { signal: controller.signal });
+    }
+    sync();
+    return () => controller.abort();
 }
 
 export function presentText(value: unknown): string {

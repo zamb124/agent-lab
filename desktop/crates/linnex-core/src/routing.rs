@@ -9,10 +9,10 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use crate::cancellation::{CancelFlag, LeaseClock, RESUME_GAP};
-use crate::contract::{ClientToolLeasePayload, ClientToolPendingItem};
+use crate::contract::{ClientToolLeasePayload, ClientToolPendingItem, ClientToolPendingRecord};
 use crate::error::{CoreError, CoreResult};
 use crate::execution::Execution;
-use crate::platform_client::PlatformApi;
+use crate::platform_client::{PlatformApi, TurnMetadata};
 use crate::wave::WaveHost;
 
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(crate::contract::CLAIM_TTL_SECONDS / 10);
@@ -32,16 +32,19 @@ fn transient_heartbeat_failure(err: &CoreError) -> bool {
 /// Отсчёт ведём от отправки запроса, включая задержку сети и подготовку проекта.
 pub struct ClaimedWave {
     payload: ClientToolLeasePayload,
-    project_id: Option<String>,
+    pub(crate) project_id: Option<String>,
     requested: LeaseClock,
 }
 
+pub struct IdeWave {
+    pub record: ClientToolPendingRecord,
+    pub lease: ClaimedWave,
+    // Held across delivery, including the HTTP response. A process crash releases it.
+    _lock: std::fs::File,
+}
+
 impl ClaimedWave {
-    pub async fn acquire(
-        api: &PlatformApi,
-        task_id: &str,
-        device: &str,
-    ) -> CoreResult<Option<Self>> {
+    async fn acquire(api: &PlatformApi, task_id: &str, device: &str) -> CoreResult<Option<Self>> {
         let payload = ClientToolLeasePayload::new(task_id, device);
         let requested = LeaseClock::start();
         let claim = api.client_tools_claim(&payload).await?;
@@ -53,6 +56,97 @@ impl ClaimedWave {
             payload,
             project_id: claim.project_id,
             requested,
+        }))
+    }
+
+    pub async fn acquire_ide(
+        api: &PlatformApi,
+        target: (&str, &str, &str),
+        device: &str,
+        jail: &crate::WorkspaceJail,
+        cancel: &CancelFlag,
+        recovering: bool,
+    ) -> CoreResult<Option<IdeWave>> {
+        let (flow, context, task) = target;
+        let pending = api.client_tools_pending(Some(device)).await?;
+        let Some(item) = pending
+            .items
+            .into_iter()
+            .find(|item| matches_ide_turn(item, flow, context, task, device, recovering))
+        else {
+            return Ok(None);
+        };
+        let record = item.record;
+        let profile = crate::prefs::WorkspaceScope::for_identity(
+            &api.connection().host,
+            &record.company_id,
+            &record.user_id,
+            None,
+        )
+        .profile;
+        let (task_dir, _) = crate::execution::task_directory(&profile, &record.session_id, task)?;
+        // A new prompt can supersede a still closing wave of the same Task.
+        let ids: Vec<_> = record.calls.iter().map(|call| &call.tool_call_id).collect();
+        let dir = task_dir
+            .join("ide")
+            .join(crate::sha256_hex(&serde_json::to_vec(&ids)?));
+        if recovering && !dir.join("ide-lease").try_exists()? {
+            return Ok(None);
+        }
+        let lock = crate::paths::open_lock(&dir.join("ide.lock"))?;
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
+            Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
+        }
+        if cancel.is_cancelled() {
+            return Ok(None);
+        }
+        let mut identity = serde_json::to_value((
+            "ide-lease",
+            &profile,
+            flow,
+            context,
+            task,
+            &record.session_id,
+            device,
+            &jail.identity,
+            &record.calls,
+        ))?;
+        identity.sort_all_objects();
+        let journal = crate::recovery::Journal::open(
+            dir,
+            crate::sha256_hex(&serde_json::to_vec(&identity)?),
+        )?;
+        let saved = recovering
+            .then(|| journal.lease().read_lease())
+            .transpose()?;
+        let lease =
+            if let Some((lease_id, project_id)) = saved.filter(|_| item.claimed_by.is_some()) {
+                // A matching device name alone is never proof of ownership.
+                let payload = ClientToolLeasePayload {
+                    task_id: task.into(),
+                    device_name: device.into(),
+                    lease_id,
+                };
+                Self::resume(api, payload, project_id, cancel).await?
+            } else {
+                let Some(lease) = Self::acquire(api, task, device).await? else {
+                    return Ok(None);
+                };
+                if let Err(err) = journal
+                    .lease()
+                    .save_lease(&lease.payload.lease_id, lease.project_id.as_deref())
+                {
+                    lease.release(api).await?;
+                    return Err(err);
+                }
+                lease
+            };
+        Ok(Some(IdeWave {
+            record,
+            lease,
+            _lock: lock,
         }))
     }
 
@@ -100,7 +194,7 @@ impl ClaimedWave {
     }
 
     /// При потере аренды ждём закрытия карточки или процесса и отбрасываем ответ.
-    pub async fn run<T>(
+    pub(crate) async fn run<T>(
         &self,
         api: &PlatformApi,
         cancel: &CancelFlag,
@@ -214,12 +308,67 @@ impl PumpTracker {
     }
 }
 
+// На одном устройстве могут одновременно работать окно, pump и несколько IDE.
+// Только ACP получает от Flows вызовы без серверной ревизии каталога.
+fn matches_ide_turn(
+    item: &ClientToolPendingItem,
+    flow: &str,
+    context: &str,
+    task: &str,
+    device: &str,
+    recovering: bool,
+) -> bool {
+    let record = &item.record;
+    (item.claimed_by.is_none() || (recovering && item.claimed_by.as_deref() == Some(device)))
+        && record.flow_id == flow
+        && record.context_id == context
+        && record.task_id == task
+        && is_ide_record(record, device)
+}
+
+/// Чтение каталога не объявляет присутствие и не захватывает аренду.
+pub async fn pending_ide_sessions(
+    api: &PlatformApi,
+    device: &str,
+) -> CoreResult<Vec<(String, Option<String>)>> {
+    Ok(api
+        .client_tools_pending(None)
+        .await?
+        .items
+        .into_iter()
+        .map(|item| item.record)
+        .filter(|record| is_ide_record(record, device))
+        .map(|record| {
+            (
+                format!("{}:{}", record.flow_id, record.context_id),
+                Some(record.created_at),
+            )
+        })
+        .collect())
+}
+
+fn is_ide_record(record: &ClientToolPendingRecord, device: &str) -> bool {
+    record.device_name.as_deref() == Some(device)
+        && !record.calls.is_empty()
+        && record
+            .calls
+            .iter()
+            .all(|call| call.workspace_revision.is_none())
+}
+
 fn is_claimable(item: &ClientToolPendingItem, device_name: &str) -> bool {
     let binding_ok = match item.record.device_name.as_deref() {
         None => true,
         Some(bound) => bound == device_name,
     };
-    binding_ok && item.claimed_by.is_none()
+    binding_ok
+        && item.claimed_by.is_none()
+        && !item.record.calls.is_empty()
+        && item
+            .record
+            .calls
+            .iter()
+            .all(|call| call.workspace_revision.is_some())
 }
 
 /// Один проход: claim → исполнение → коммит. Возвращает число исполненных волн.
@@ -230,7 +379,7 @@ pub async fn dispatch_pending<H: WaveHost>(
     device_name: &str,
     tracker: &mut PumpTracker,
 ) -> CoreResult<usize> {
-    let pending = api.client_tools_pending(device_name).await?;
+    let pending = api.client_tools_pending(Some(device_name)).await?;
     tracker.retain(&pending.items);
     let mut executed = 0;
     for item in pending.items {
@@ -261,15 +410,19 @@ pub async fn dispatch_pending<H: WaveHost>(
                 return Err(err);
             }
         };
-        let Some(results) = claim
-            .run(api, &execution.cancel, execution.run(host, &record.calls))
-            .await
-        else {
+        let Some(results) = execution.run_with_lease(&claim, host, &record.calls).await else {
             continue;
         };
         let committed = api
             .a2a(record.flow_id.clone())
-            .send_tool_results(&record.context_id, claim.payload(), &results, |_| {}, None)
+            .send_tool_results(
+                &record.context_id,
+                claim.payload(),
+                &results,
+                &TurnMetadata::default(),
+                |_| {},
+                None,
+            )
             .await;
         if let Err(err) = committed {
             claim.release(api).await?;
@@ -284,7 +437,7 @@ pub async fn dispatch_pending<H: WaveHost>(
 mod tests {
     use super::*;
     use crate::cancellation::CLAIM_TTL;
-    use crate::contract::{ClientToolCallSpec, ClientToolPendingRecord};
+    use crate::contract::ClientToolCallSpec;
 
     #[test]
     fn each_claim_has_a_distinct_lease_even_for_the_same_task_and_device() {
@@ -527,13 +680,41 @@ mod tests {
                     name: "local_read".into(),
                     arguments: serde_json::Map::new(),
                     node_id: "n".into(),
-                    workspace_revision: None,
+                    workspace_revision: Some("on_device".into()),
                 }],
                 device_name: device_name.map(str::to_string),
                 created_at: "2026-01-01T00:00:00Z".into(),
             },
             claimed_by: claimed_by.map(str::to_string),
         }
+    }
+
+    #[test]
+    fn ide_and_desktop_cannot_claim_each_others_calls() {
+        let mut wave = item(Some("me"), None);
+        let ours =
+            |item: &ClientToolPendingItem| matches_ide_turn(item, "f", "c", "t", "me", false);
+        assert!(!ours(&wave));
+        let desktop_call = wave.record.calls[0].clone();
+        wave.record.calls[0].workspace_revision = None;
+        assert!(ours(&wave));
+        assert!(!is_claimable(&wave, "me"));
+        assert!(!matches_ide_turn(&wave, "other", "c", "t", "me", false));
+        assert!(!matches_ide_turn(&wave, "f", "other", "t", "me", false));
+        assert!(!matches_ide_turn(&wave, "f", "c", "other", "me", false));
+        assert!(!matches_ide_turn(&wave, "f", "c", "t", "other", false));
+        wave.claimed_by = Some("me".into());
+        assert!(!ours(&wave));
+        assert!(matches_ide_turn(&wave, "f", "c", "t", "me", true));
+        wave.claimed_by = Some("other".into());
+        assert!(!matches_ide_turn(&wave, "f", "c", "t", "me", true));
+        wave.claimed_by = None;
+        wave.record.calls.push(desktop_call);
+        assert!(!ours(&wave));
+        assert!(!is_claimable(&wave, "me"));
+        wave.record.calls.clear();
+        assert!(!ours(&wave));
+        assert!(!is_claimable(&wave, "me"));
     }
 
     #[test]

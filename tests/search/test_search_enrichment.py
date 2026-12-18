@@ -60,8 +60,10 @@ def test_search_suggestion_service_adds_research_and_source_hints() -> None:
         "deep_dive",
         "source_check",
     }
-    assert any(item.text == "проверить источник docs.example.com" for item in response.suggestions)
-    assert response.followups[-1].kind == "compare"
+    assert response.followups[0].kind == "compare"
+    assert "example.com и docs.example.com" in response.followups[0].text
+    assert "Linnex Search Platform" in response.followups[1].text
+    assert all("2026" not in item.text for item in response.suggestions)
 
     limited = SearchSuggestionService().suggest(
         SearchSuggestRequest(
@@ -146,3 +148,31 @@ def test_unique_suggestions_orders_and_deduplicates() -> None:
 
     assert [item.text for item in suggestions] == ["two", "one"]
     assert suggestions[1].kind == "source_check"
+
+
+def test_long_search_can_be_refined_in_english_without_overflow() -> None:
+    response = SearchSuggestionService().suggest(
+        SearchSuggestRequest(query="a" * 500, language="en", results=[_result(title="B" * 400)])
+    )
+    assert response.suggestions[0].text.endswith("official sources")
+    assert response.followups[0].text.startswith("What are the main points")
+    assert all(len(item.text) <= 300 for item in response.suggestions + response.followups)
+
+
+def test_followups_surface_questions_from_ranked_titles_without_repeating_query() -> None:
+    response = SearchSuggestionService().suggest(
+        SearchSuggestRequest(
+            query="Куда сходить в Казани?",
+            language="ru",
+            results=[
+                _result(title="Куда сходить в Казани? — Путеводитель"),
+                _result(title="Что посмотреть в дождь? | Казань"),
+                _result(title="Сколько стоит поездка на двоих?", url="https://travel.example"),
+            ],
+        )
+    )
+    assert [item.text for item in response.followups[:2]] == [
+        "Что посмотреть в дождь?",
+        "Сколько стоит поездка на двоих?",
+    ]
+    assert response.followups[2].kind == "compare"

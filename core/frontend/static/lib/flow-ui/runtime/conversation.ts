@@ -69,6 +69,12 @@ export interface ConversationLogEntry {
     text: string;
 }
 
+export interface ConversationDraft {
+    text: string;
+    files: File[];
+    missingFiles: number;
+}
+
 export interface ConversationTurnUser {
     text: string;
     files: Record<string, unknown>[];

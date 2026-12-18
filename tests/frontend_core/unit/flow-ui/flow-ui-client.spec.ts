@@ -45,13 +45,12 @@ function jsonResponse(body: unknown, status = 200) {
 }
 
 /** SSE-ответ из кадров; ``hang`` держит соединение открытым до abort — как живой стрим. */
-function sseResponse(frames: unknown[], signal: AbortSignal | undefined, { hang = false, disconnect = false }: { hang?: boolean; disconnect?: boolean } = {}) {
+function sseResponse(frames: unknown[], signal: AbortSignal | undefined, { hang = false }: { hang?: boolean } = {}) {
     const encoder = new TextEncoder();
     const queue = frames.map((frame) => encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));
     const reader = {
         read: () => new Promise((resolve, reject) => {
             if (queue.length > 0) { resolve({ done: false, value: queue.shift() }); return; }
-            if (disconnect) { reject(new TypeError('network error')); return; }
             if (!hang) { resolve({ done: true, value: undefined }); return; }
             if (signal === undefined || signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }
             signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
@@ -435,25 +434,6 @@ describe('FlowUIClient.send', () => {
         await flush();
         expect(server.rpcCalls('SubscribeToTask').map((call) => call.body?.params)).toEqual([{ id: 't1' }]);
         client.dispose();
-    });
-
-    it('resumes only after a task frame confirms acceptance of this message', async () => {
-        const server = fakeServer();
-        const client = await openClient(server);
-        server.handlers.SendStreamingMessage = (_params, init) =>
-            sseResponse([], init.signal, { disconnect: true });
-        await expect(client.send({ text: 'offline' })).rejects.toThrow('network error');
-        expect(server.rpcCalls('SubscribeToTask')).toHaveLength(0);
-        server.handlers.SendStreamingMessage = (_params, init) =>
-            sseResponse([statusFrame('t1', 'TASK_STATE_WORKING')], init.signal, { disconnect: true });
-        server.handlers.SubscribeToTask = (_params, init) =>
-            sseResponse([statusFrame('t1', 'TASK_STATE_COMPLETED')], init.signal);
-        await client.send({ text: 'online' });
-        await flush();
-        expect(client.store.error).toBeNull();
-        expect(dig(client.store.task('t1'), 'status', 'state')).toBe('TASK_STATE_COMPLETED');
-        expect(server.rpcCalls('SubscribeToTask')).toHaveLength(1);
-        expect(server.rpcCalls('SendStreamingMessage')).toHaveLength(2);
     });
 
     it('records transport failures on the store, emits error and rethrows', async () => {

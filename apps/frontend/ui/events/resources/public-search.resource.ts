@@ -26,8 +26,9 @@ import {
     uploadPublicSearchFilesForA2a,
 } from '../../_helpers/public-search-files.js';
 
-const SEARCH_RUN_MODES = Object.freeze(new Set(['quick', 'deep', 'research']));
-const PUBLIC_SEARCH_SESSION_MODES = Object.freeze(new Set(['quick', 'deep', 'research', 'source']));
+import type { AsyncOpSlice } from '@platform/lib/events/factories/async-op.js';
+import { isPublicSearchMode, type PublicSearchMode } from '../../_helpers/public-search-route.js';
+
 const PUBLIC_SEARCH_ERROR_KINDS = Object.freeze(new Set([
     'search_timeout',
     'search_service_unavailable',
@@ -103,7 +104,7 @@ interface PublicSearchStream {
     version: 1;
     run_id: string;
     query: string;
-    mode: string;
+    mode: PublicSearchMode;
     phase: string;
     activity: string;
     task_id: string;
@@ -115,10 +116,11 @@ interface PublicSearchStream {
     followups: SearchSuggestion[];
     result_insights: ResultInsight[];
     answer: string;
+    effective_query: string;
     markdown_sources: string;
     completed: boolean;
     serp_cache_key: string;
-    rank_stage: string;
+    rank_stage: 'preview' | 'refined';
     total_count: number;
     has_more: boolean;
     results_offset: number;
@@ -160,9 +162,13 @@ interface PublicSearchSession {
 }
 
 interface SearchRunRequest {
+    parents: string[];
+    history: { question: string; answer: string }[];
+    language: string;
+    cacheKey: string;
     run_id: string;
     query: string;
-    mode: string;
+    mode: PublicSearchMode;
 }
 
 interface SourceDescribeRequest {
@@ -173,7 +179,7 @@ interface SourceDescribeRequest {
 }
 
 interface StagedSearchEvent {
-    type?: unknown;
+    type: string;
     payload: unknown;
 }
 
@@ -209,6 +215,7 @@ function _emptyStream(): PublicSearchStream {
         followups: [],
         result_insights: [],
         answer: '',
+        effective_query: '',
         markdown_sources: '',
         completed: false,
         serp_cache_key: '',
@@ -298,9 +305,6 @@ function _requireNullableString(value: unknown, label: string) {
 }
 
 function _requireRankStage(value: unknown, label: string) {
-    if (value === undefined) {
-        return 'preview';
-    }
     const stage = _requireNonEmptyString(value, label);
     if (stage !== 'preview' && stage !== 'refined') {
         throw new Error(`${label} is invalid`);
@@ -310,7 +314,7 @@ function _requireRankStage(value: unknown, label: string) {
 
 function _requireSearchRunMode(value: unknown, label: string) {
     const mode = _requireNonEmptyString(value, label);
-    if (!SEARCH_RUN_MODES.has(mode)) {
+    if (!isPublicSearchMode(mode)) {
         throw new Error(`${label} is invalid`);
     }
     return mode;
@@ -318,7 +322,7 @@ function _requireSearchRunMode(value: unknown, label: string) {
 
 function _requirePublicSearchSessionMode(value: unknown, label: string) {
     const mode = _requireNonEmptyString(value, label);
-    if (!PUBLIC_SEARCH_SESSION_MODES.has(mode)) {
+    if (mode !== 'source' && !isPublicSearchMode(mode)) {
         throw new Error(`${label} is invalid`);
     }
     return mode;
@@ -345,7 +349,15 @@ function _normalizeRunPayload(payload: unknown): SearchRunRequest {
             'frontend/public_search_run: files payload removed; use pending browser Files + chunked upload',
         );
     }
-    return { run_id: runId, query, mode };
+    const history = _requireArray(body.history, 'history').map((entry) => {
+        const item = _requireObject(entry, 'history item');
+        return { question: _requireNonEmptyString(item.question, 'question'), answer: _requireString(item.answer, 'answer') };
+    });
+    const language = _requireNonEmptyString(body.language, 'language');
+    const cacheKey = _requireString(body.cacheKey, 'cacheKey');
+    const parents = _normalizeStringArray(body.parents, 'parents');
+    if (parents.length !== history.length) throw new Error('Search history must match the parent routes');
+    return { run_id: runId, query, mode, history, language, cacheKey, parents };
 }
 
 function _normalizeResult(value: unknown, index: number) {
@@ -508,7 +520,7 @@ function _sourceStreamFromPayload(payload: SourceDescribeRequest): SourceDescrib
     };
 }
 
-function _normalizeStreamPayload(value: unknown) {
+function _normalizeStreamPayload(value: unknown): PublicSearchStream {
     const stream = _requireObject(value, 'stream');
     return {
         kind: 'public_search_stream',
@@ -527,6 +539,7 @@ function _normalizeStreamPayload(value: unknown) {
         followups: _normalizeSuggestions(stream.followups, 'followups'),
         result_insights: _normalizeInsights(stream.result_insights),
         answer: _requireString(stream.answer, 'stream.answer'),
+        effective_query: _requireString(stream.effective_query, 'stream.effective_query'),
         markdown_sources: _requireString(stream.markdown_sources, 'stream.markdown_sources'),
         completed: _requireBoolean(stream.completed, 'stream.completed'),
         serp_cache_key: _requireString(stream.serp_cache_key, 'stream.serp_cache_key'),
@@ -544,7 +557,7 @@ function _normalizeStreamPayload(value: unknown) {
     };
 }
 
-function _normalizeSourceDescribeStream(value: unknown) {
+function _normalizeSourceDescribeStream(value: unknown): SourceDescribeStream {
     const stream = _requireObject(value, 'source_stream');
     return {
         kind: 'public_search_source_stream',
@@ -707,8 +720,6 @@ function _applySearchUiEvent(stream: PublicSearchStream, event: StagedSearchEven
         return;
     }
     if (eventType === 'search/serp/results_refined') {
-        // Refined-порядок доранжирования: обновляем результаты и cache key,
-        // но НЕ меняем phase — LLM-ответ уже мог стартовать по preview.
         stream.rank_stage = 'refined';
         stream.results = _normalizeResults(payload.results);
         stream.results_offset = stream.results.length;
@@ -797,6 +808,8 @@ function _applySearchUiEvent(stream: PublicSearchStream, event: StagedSearchEven
         stream.mode = _requireSearchRunMode(payload.mode, 'completed.mode');
         stream.query = _requireNonEmptyString(payload.query, 'completed.query');
         stream.answer = _requireNonEmptyString(payload.answer, 'completed.answer');
+        stream.effective_query = payload.file_context === ''
+            ? _requireNonEmptyString(payload.effective_query, 'completed.effective_query') : '';
         stream.markdown_sources = _requireNonEmptyString(payload.markdown_sources, 'completed.markdown_sources');
         stream.results = _normalizeResults(payload.results);
         stream.results_offset = stream.results.length;
@@ -862,7 +875,7 @@ function _stagedSearchEvents(fold: SearchStateFold) {
     const sourcesRead = fold.state.research_sources_read;
     if (Array.isArray(sourcesRead)) {
         for (const source of sourcesRead.slice(fold.sourcesRead)) {
-            events.push({ payload: _requireObject(source, 'research_sources_read[]') });
+            events.push({ type: 'search/research/source_read', payload: _requireObject(source, 'research_sources_read[]') });
         }
         fold.sourcesRead = sourcesRead.length;
     }
@@ -948,9 +961,9 @@ function _applySearchFrame(stream: PublicSearchStream, fold: SearchStateFold, re
             if (stream.phase === 'synthesizing') {
                 stream.report = `${stream.report}${chunk}`;
             }
-        } else {
-            stream.answer = `${stream.answer}${chunk}`;
-            stream.phase = stream.phase === 'insights' ? 'answering' : stream.phase;
+        } else if (stream.phase === 'insights' || stream.phase === 'answering') {
+            stream.answer += chunk;
+            stream.phase = 'answering';
         }
         return false;
     }
@@ -1020,9 +1033,6 @@ function _publicSearchErrorKind(detail: string, transportStatus: number, errorBo
             return 'search_quota_exhausted';
         }
     }
-    if (transportStatus === 429 && message === 'search_quota_exhausted') {
-        return 'search_quota_exhausted';
-    }
     if (message.startsWith("Нода '") && message.includes('превышен лимит времени выполнения')) {
         return 'search_timeout';
     }
@@ -1046,10 +1056,7 @@ function _publicSearchErrorStatus(kind: string, transportStatus: number) {
     if (errorKind === 'search_timeout') {
         return 504;
     }
-    if (errorKind === 'search_service_unavailable') {
-        return 503;
-    }
-    if (errorKind === 'search_runtime_unavailable') {
+    if (errorKind === 'search_service_unavailable' || errorKind === 'search_runtime_unavailable') {
         return 503;
     }
     if (errorKind === 'search_quota_exhausted') {
@@ -1100,30 +1107,22 @@ async function _issuePublicSearchSession(mode: string, { force = false, consumeS
     return session;
 }
 
-async function _runPublicSearch({ payload, ctx, event }: { payload: unknown; ctx: EffectCtx; event: PlatformEvent }) {
+async function _runPublicSearch({ payload: request, ctx, event }: { payload: SearchRunRequest; ctx: EffectCtx; event: PlatformEvent }) {
     if (!ctx || typeof ctx.dispatch !== 'function') {
         throw new Error('frontend/public_search_run: ctx.dispatch required');
     }
     if (!event || typeof event.id !== 'string' || event.id === '') {
         throw new Error('frontend/public_search_run: event.id required');
     }
-    const request = _normalizeRunPayload(payload);
-    const session = await _issuePublicSearchSession(request.mode, { force: true, consumeSearchQuota: true });
-    const pendingFiles = takePendingPublicSearchRunFiles();
-    const a2aFiles = pendingFiles.length > 0
-        ? await uploadPublicSearchFilesForA2a(pendingFiles, {
-            tokenType: session.token_type,
-            token: session.token,
-        })
-        : [];
+    const pendingFiles = takePendingPublicSearchRunFiles(request.run_id);
+    const controller = new AbortController();
+    _replaceActiveSearchRun(request.run_id, controller);
     const stream = _streamFromRunPayload(request);
     const publisher = _createStreamPublisher(ctx, event.id, _publishStream);
     publisher.publish(stream, true);
 
     let streamError: Error | null = null;
-    const controller = new AbortController();
     const fold = _createStateFold();
-    _replaceActiveSearchRun(request.run_id, controller);
     const onEvent = (frame: unknown) => {
         if (streamError !== null) {
             return;
@@ -1147,11 +1146,20 @@ async function _runPublicSearch({ payload, ctx, event }: { payload: unknown; ctx
     };
 
     try {
+        const session = await _issuePublicSearchSession(request.mode, { force: true, consumeSearchQuota: true });
+        controller.signal.throwIfAborted();
+        const a2aFiles = pendingFiles.length > 0
+            ? await uploadPublicSearchFilesForA2a(pendingFiles, { tokenType: session.token_type, token: session.token })
+            : [];
+        controller.signal.throwIfAborted();
         await consumeA2aStream({
             url: a2aEndpointUrl({ baseUrl: _flowsBaseUrl(), embedId: session.embed_id }),
             body: buildSendMessageBody(
                 buildUserMessage({ contextId: stream.context_id, text: request.query, files: a2aFiles }),
-                { branchId: session.branch_id },
+                {
+                    branchId: session.branch_id,
+                    variables: { search_history: request.history, search_language: request.language },
+                },
             ),
             headers: { Authorization: `${session.token_type} ${session.token}` },
             credentials: 'omit',
@@ -1261,38 +1269,53 @@ async function _runPublicSearchSourceDescribe({ payload, ctx, event }: { payload
 
 // A2A публикует только первую страницу, в том числе в последнем кадре.
 // Страницы из /serp/more принадлежат конкретному запуску и порядку выдачи.
-function _mergeSearchFrame(current: unknown, frame: ReturnType<typeof _normalizeStreamPayload>) {
-    const previous = _requireObject(current, 'stream state');
+function _mergeSearchFrame(previous: PublicSearchStream, frame: PublicSearchStream): PublicSearchStream {
     if (previous.run_id !== frame.run_id || previous.serp_cache_key !== frame.serp_cache_key
-        || previous.rank_stage !== frame.rank_stage || frame.serp_cache_key === '') {
-        return frame;
-    }
-    const offset = _requireNumber(previous.results_offset, 'stream.results_offset');
-    if (offset <= frame.results.length) {
-        return frame;
-    }
-    const results = _requireArray(previous.results, 'stream.results');
+        || previous.rank_stage !== frame.rank_stage || frame.serp_cache_key === ''
+        || previous.results_offset <= frame.results.length) return frame;
     return {
         ...frame,
-        results: [...frame.results, ...results.slice(frame.results.length)],
-        results_offset: offset,
-        total_count: _requireNumber(previous.total_count, 'stream.total_count'),
-        has_more: _requireBoolean(previous.has_more, 'stream.has_more'),
+        results: [...frame.results, ...previous.results.slice(frame.results.length)],
+        results_offset: previous.results_offset,
+        total_count: previous.total_count,
+        has_more: previous.has_more,
     };
 }
 
-export const publicSearchRunOp = createAsyncOp({
+interface SearchState extends AsyncOpSlice<PublicSearchStream> {
+    stream: PublicSearchStream;
+    active_run_id: string;
+    error_kind: string;
+    error_detail: string;
+    cacheKey: string;
+    parents: string[];
+    recent: { key: string; parents: string[]; stream: PublicSearchStream }[];
+}
+
+export const publicSearchRunOp = createAsyncOp<PublicSearchStream, SearchState, { reset: string; restore: string }>({
     name: 'frontend/public_search_run',
     silent: true,
     restMirror: { method: 'POST', path: '/frontend/api/public/search/session' },
-    extraInitial: { stream: _emptyStream(), active_run_id: '', error_kind: '', error_detail: '' },
+    extraInitial: { parents: [], recent: [], cacheKey: '', stream: _emptyStream(), active_run_id: '', error_kind: '', error_detail: '' },
     extraEvents: { STREAM_EVENT: 'stream_event', SERP_APPEND: 'serp_append' },
-    actions: { reset: 'reset' },
+    actions: { reset: 'reset', restore: 'restore' },
+    extraEffect: (event, _ctx, events) => {
+        if (event.type === events.RESET || event.type === events.RESTORE) activeSearchRun?.controller.abort();
+    },
     extraReducer: (state, event, events) => {
-        if (event.type === events.RESET) {
+        if (event.type === events.RESTORE || event.type === events.RESET) {
+            const key = event.type === events.RESTORE ? _requireNonEmptyString(_requireObject(event.payload, 'restore').key, 'restore key') : '';
+            const saved = state.recent.find((item) => item.key === key);
+            if (key && !saved) throw new Error('Search was not saved');
             return {
                 ...state,
-                stream: _emptyStream(),
+                busy: false,
+                cacheKey: key,
+                parents: saved ? saved.parents : [],
+                recent: saved ? state.recent : [],
+                lastRequest: null,
+                lastRequestId: null,
+                stream: saved ? saved.stream : _emptyStream(),
                 active_run_id: '',
                 error_kind: '',
                 error_detail: '',
@@ -1302,7 +1325,7 @@ export const publicSearchRunOp = createAsyncOp({
         }
         if (event.type === events.SERP_APPEND) {
             const payload = _requireObject(event.payload, 'serp_append payload');
-            const stream = _requireObject(state.stream, 'stream state');
+            const stream = state.stream;
             if (payload.run_id !== stream.run_id || payload.serp_cache_key !== stream.serp_cache_key
                 || payload.offset !== stream.results_offset || stream.has_more !== true) {
                 return state;
@@ -1310,22 +1333,27 @@ export const publicSearchRunOp = createAsyncOp({
             const appended = _normalizeResults(payload.results);
             const hasMore = _requireBoolean(payload.has_more, 'serp_append.has_more');
             const totalCount = _requireNumber(payload.total_count, 'serp_append.total_count');
-            const mergedResults = [..._normalizeResults(stream.results), ...appended];
+            const mergedResults = [...stream.results, ...appended];
+            const updated = {
+                ...stream,
+                results: mergedResults,
+                has_more: hasMore,
+                total_count: totalCount,
+                results_offset: mergedResults.length,
+            };
             return {
                 ...state,
-                stream: {
-                    ...stream,
-                    results: mergedResults,
-                    has_more: hasMore,
-                    total_count: totalCount,
-                    results_offset: mergedResults.length,
-                },
+                stream: updated,
+                recent: state.recent.map((entry) => entry.stream.run_id === updated.run_id
+                    ? { ...entry, stream: updated } : entry),
             };
         }
         if (event.type === events.REQUESTED) {
             const request = _normalizeRunPayload(event.payload);
             return {
                 ...state,
+                parents: request.parents,
+                cacheKey: request.cacheKey,
                 active_run_id: request.run_id,
                 stream: _streamFromRunPayload(request),
                 error_kind: '',
@@ -1347,10 +1375,14 @@ export const publicSearchRunOp = createAsyncOp({
                 return {
                     ...state,
                     busy: state.active_run_id !== '',
-                    error: null,
+                    error: state.error_kind === '' ? null : state.error_kind,
+                    lastResult: state.stream.completed ? state.stream : null,
                 };
             }
-            return { ...state, active_run_id: '', stream: _mergeSearchFrame(state.stream, stream), error_kind: '', error_detail: '' };
+            const completed = _mergeSearchFrame(state.stream, stream);
+            const recent = state.recent.filter((entry) => entry.key !== state.cacheKey);
+            if (state.cacheKey && completed.completed) recent.unshift({ key: state.cacheKey, parents: state.parents, stream: completed });
+            return { ...state, active_run_id: '', stream: completed, recent: recent.slice(0, 8), error_kind: '', error_detail: '' };
         }
         if (event.type === events.FAILED) {
             const failed = _normalizeFailedRunPayload(event);
@@ -1358,7 +1390,8 @@ export const publicSearchRunOp = createAsyncOp({
                 return {
                     ...state,
                     busy: state.active_run_id !== '',
-                    error: null,
+                    error: state.error_kind === '' ? null : state.error_kind,
+                    lastResult: state.stream.completed ? state.stream : null,
                 };
             }
             return {
@@ -1468,62 +1501,43 @@ export const publicSearchSerpClickOp = createAsyncOp({
     },
 });
 
-export const publicSearchSourceDescribeOp = createAsyncOp({
+interface SourceDescribeState extends AsyncOpSlice<SourceDescribeStream> {
+    descriptions: Record<string, SourceDescribeStream>;
+    active_url: string;
+}
+
+export const publicSearchSourceDescribeOp = createAsyncOp<SourceDescribeStream, SourceDescribeState, { reset: string }>({
     name: 'frontend/public_search_source_describe',
     silent: true,
     restMirror: { method: 'POST', path: '/frontend/api/public/search/session' },
-    extraInitial: {
-        source_stream: _emptySourceDescribeStream(),
-        descriptions: {},
-        active_url: '',
-    },
+    extraInitial: { descriptions: {}, active_url: '' },
     extraEvents: { STREAM_EVENT: 'stream_event' },
     actions: { reset: 'reset' },
     extraReducer: (state, event, events) => {
         if (event.type === events.RESET) {
             return {
-                ...state,
-                source_stream: _emptySourceDescribeStream(),
-                descriptions: {},
-                active_url: '',
-                lastResult: null,
-                error: null,
+                ...state, descriptions: {}, active_url: '', lastRequest: null, lastRequestId: null,
+                lastResult: null, error: null, busy: false,
             };
         }
-        if (event.type === events.REQUESTED) {
-            const request = _normalizeSourceDescribePayload(event.payload);
-            const sourceStream = _sourceStreamFromPayload(request);
-            const descriptions = _requireObject(state.descriptions, 'source descriptions state');
-            return {
-                ...state,
-                source_stream: sourceStream,
-                descriptions: { ...descriptions, [sourceStream.url]: sourceStream },
-                active_url: sourceStream.url,
-            };
+        if (event.type === events.FAILED || event.type === events.SUCCEEDED || event.type === events.STREAM_EVENT) {
+            if (event.meta.causation_id !== state.lastRequestId) {
+                const active = state.descriptions[state.active_url];
+                return { ...state, busy: Boolean(active && !active.completed), error: null, lastResult: null };
+            }
         }
-        if (event.type === events.STREAM_EVENT) {
-            const payload = _requireObject(event.payload, 'source stream event payload');
-            const sourceStream = _normalizeSourceDescribeStream(payload.source_stream);
-            const descriptions = _requireObject(state.descriptions, 'source descriptions state');
-            return {
-                ...state,
-                source_stream: sourceStream,
-                descriptions: { ...descriptions, [sourceStream.url]: sourceStream },
-                active_url: sourceStream.url,
-            };
+        if (event.type !== events.REQUESTED && event.type !== events.STREAM_EVENT && event.type !== events.SUCCEEDED) {
+            return state;
         }
-        if (event.type === events.SUCCEEDED) {
-            const payload = _requireObject(event.payload, 'source succeeded payload');
-            const sourceStream = _normalizeSourceDescribeStream(payload.result);
-            const descriptions = _requireObject(state.descriptions, 'source descriptions state');
-            return {
-                ...state,
-                source_stream: sourceStream,
-                descriptions: { ...descriptions, [sourceStream.url]: sourceStream },
-                active_url: sourceStream.url,
-            };
-        }
-        return state;
+        const payload = _requireObject(event.payload, 'source event');
+        const stream = event.type === events.REQUESTED
+            ? _sourceStreamFromPayload(_normalizeSourceDescribePayload(payload))
+            : _normalizeSourceDescribeStream(event.type === events.STREAM_EVENT ? payload.source_stream : payload.result);
+        return {
+            ...state,
+            descriptions: { ...state.descriptions, [stream.url]: stream },
+            active_url: stream.url,
+        };
     },
     request: async (args) => {
         try {

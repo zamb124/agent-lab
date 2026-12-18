@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from scripts.tools.eval_search_quality import GoldenQuery, GoldenRelevantUrl, _run_query
 from tests.search.conftest import make_search_index_slug
 from tests.search.integration.snippet_support import strip_snippet_highlight
 
@@ -91,10 +92,11 @@ async def test_index_search_finds_rag_content_with_source_url(
     rag_client,
     rag_worker,
     provider_litserve_service,
+    enable_serp_rerank,
     auth_headers_system,
     unique_id,
 ):
-    _ = rag_worker, provider_litserve_service
+    _ = rag_worker, provider_litserve_service, enable_serp_rerank
     search_index_id = make_search_index_slug(unique_id)
     rag_namespace_id = f"{search_index_id}:ns"
     source_url = f"https://integration.test/{unique_id}/page"
@@ -152,6 +154,16 @@ async def test_index_search_finds_rag_content_with_source_url(
     assert top["url"] == source_url
     assert marker in strip_snippet_highlight(top.get("snippet", ""))
 
+    # Тот же изолированный индекс должен находить эталон через публичные стадии поиска.
+    target = GoldenRelevantUrl(url_substring=source_url.removeprefix("https://"), grade=3)
+    measured = await _run_query(
+        search_client, "", GoldenQuery(query=doc_text, relevant=[target]),
+        search_index_id=search_index_id, retrieve_limit=50,
+    )
+    assert measured.error is None
+    assert measured.matched_urls == [source_url]
+    assert measured.ndcg_at_10 == measured.mrr_at_10 == measured.recall_at_50 == 1.0
+
 
 @pytest.mark.asyncio
 async def test_search_providers_snapshot_includes_runet_seed(search_client):
@@ -181,13 +193,6 @@ async def test_meta_search_runet_alias_resolves_to_index_provider(
     _ = rag_worker, provider_litserve_service
     marker = f"runet_alias_marker_{unique_id}"
     doc_text = f"Runet alias test document with marker {marker} for index provider resolution."
-
-    namespace_response = await rag_client.post(
-        "/rag/api/v1/namespaces",
-        json={"name": "runet:platform", "description": "runet platform index"},
-        headers=auth_headers_system,
-    )
-    assert namespace_response.status_code in {201, 400}
 
     ingest = await rag_client.post(
         "/rag/api/v1/namespaces/runet:platform/ingest-text",
@@ -233,20 +238,11 @@ async def test_meta_search_runet_alias_resolves_to_index_provider(
 @pytest.mark.asyncio
 async def test_runet_only_does_not_fallback_to_serp(
     search_client,
-    rag_client,
     rag_worker,
     provider_litserve_service,
-    auth_headers_system,
     unique_id,
 ):
     _ = rag_worker, provider_litserve_service
-    namespace_response = await rag_client.post(
-        "/rag/api/v1/namespaces",
-        json={"name": "runet:platform", "description": "runet platform index"},
-        headers=auth_headers_system,
-    )
-    assert namespace_response.status_code in {201, 400}
-
     response = await search_client.post(
         "/search/api/v1/search",
         json={

@@ -45,7 +45,7 @@ import { flowUIText, resolveFlowUILocale } from '../utils/text.js';
 import { flowUIVoiceSessionReady, stopFlowUIVoiceSession, toggleFlowUIVoiceSession } from '../voice/coordinator.js';
 import { platformFlowUIStyles } from './platform-flow-ui.styles.js';
 import {
-    EDITING_CAPABILITIES, fileSources, flowRecord, formControlValue, presentText,
+    EDITING_CAPABILITIES, fileSources, flowRecord, formControlValue, observeFlowNetwork, presentText,
     requireHitlConversation, resolveAssistantName,
 } from './platform-flow-ui-helpers.js';
 import type { FlowUiInteractionPolicy, FlowUiStatus, HitlMode } from './platform-flow-ui-helpers.js';
@@ -111,6 +111,7 @@ export class PlatformFlowUI extends LitElement {
     _voiceMedia: VoiceMediaSession | null = null;
     _voiceBridge: VoiceAgentBridge | null = null;
     private _unsubscribeStore: () => boolean;
+    private _unsubscribeNetwork?: () => void;
     private _themeObserver: MutationObserver | null = null;
     private _onDrawerPointerDown: (event: PointerEvent) => void;
 
@@ -195,6 +196,7 @@ export class PlatformFlowUI extends LitElement {
     override connectedCallback() {
         super.connectedCallback();
         this.addEventListener('pointerdown', this._onDrawerPointerDown);
+        this._unsubscribeNetwork = observeFlowNetwork(this);
         if (typeof MutationObserver !== 'undefined' && globalThis.document?.documentElement) {
             this._themeObserver = new MutationObserver(() => this.requestUpdate());
             this._themeObserver.observe(globalThis.document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -204,6 +206,7 @@ export class PlatformFlowUI extends LitElement {
 
     override disconnectedCallback() {
         this.removeEventListener('pointerdown', this._onDrawerPointerDown);
+        this._unsubscribeNetwork?.();
         this._themeObserver?.disconnect();
         this._themeObserver = null;
         this._generation += 1;
@@ -266,7 +269,9 @@ export class PlatformFlowUI extends LitElement {
         this._dispose();
         if (generation !== this._generation || !this.isConnected) return;
         // Поздние кадры и завершение загрузок предыдущего диалога остаются в его store.
+        const offline = this.store.offline;
         this.store = new FlowUIStore();
+        this.store.setOffline(offline);
         this._unsubscribeStore = this.store.subscribe(() => this._onStoreChange());
         await this._start();
     }
@@ -686,9 +691,11 @@ export class PlatformFlowUI extends LitElement {
         const showTopbar = chromeMode === 'full' || topActions !== nothing;
         const settings = this.store.conversationSettings();
         const toasts = this.editing || pageFillsViewport(page) ? [] : deriveTurnToasts(this.store, settings, locale, { allowCancel: this.capabilities.cancel === true && !this.effectiveReadonly });
-        const statusLabel = this.initialDocument !== null
-            ? flowUIText(locale, 'status_preview')
-            : (this.effectiveReadonly ? flowUIText(locale, 'status_read_only') : (this.store.error ? flowUIText(locale, 'status_error') : flowUIText(locale, 'status_live')));
+        const offline = this.initialDocument === null && this.store.offline;
+        const status = this.initialDocument !== null ? 'status_preview'
+            : offline ? 'status_offline'
+            : this.effectiveReadonly ? 'status_read_only'
+            : this.store.error ? 'status_error' : 'status_live';
         return html`<div class="shell" data-chrome=${chromeMode}>
             ${showTopbar ? html`<header class="topbar" part=${chromeMode === 'minimal' && !this.store.taskCancellable ? 'tools' : nothing}>
                 ${chromeMode === 'full' && !this.sessionNavigation ? html`<div class="brand">
@@ -705,7 +712,7 @@ export class PlatformFlowUI extends LitElement {
                 <flow-ui-page .host=${this} .page=${page} .selectedBlockId=${this.editing ? this.selectedBlockId : ''} ?editing=${this.editing} ?fluid=${fitDocument} ?show-title=${chromeMode !== 'full' && !pageFillsViewport(page)}></flow-ui-page>
                 ${this._hostComposer(locale, page)}
             </main>
-            ${chromeMode === 'full' ? html`<footer class="statusbar"><span class="status"><span class="dot ${this.store.error ? 'error' : ''}"></span>${statusLabel}</span></footer>` : nothing}
+            ${chromeMode === 'full' ? html`<footer class="statusbar"><span class="status" role="status"><span class="dot ${offline ? 'pending' : this.store.error ? 'error' : ''}"></span>${flowUIText(locale, status)}</span></footer>` : nothing}
             ${toasts.length > 0 ? html`<flow-ui-turn-toasts .toasts=${toasts} locale=${locale} @turn-toast-cancel=${() => this.requestTaskCancellation()}></flow-ui-turn-toasts>` : nothing}
         </div>`;
     }

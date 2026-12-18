@@ -66,6 +66,8 @@ class _RedisPipeline(Protocol):
 
     def get(self, key: str) -> None: ...
 
+    def set(self, key: str, value: str, *, ex: int) -> None: ...
+
     def execute(self) -> Awaitable[list[int | str | None]]: ...
 
 
@@ -374,7 +376,7 @@ class RedisClient:
 
     async def get(self, key: str) -> str | None:
         """Значение ключа. Нет ключа — None. Redis недоступен — RedisOperationError."""
-        return await self._read_command(f"get({key})", lambda client: client.get(key))
+        return await self._retry_command(f"get({key})", lambda client: client.get(key))
 
     async def getdel(self, key: str) -> str | None:
         """
@@ -457,7 +459,7 @@ class RedisClient:
         """Устанавливает значение с TTL. Redis недоступен — RedisOperationError."""
         if seconds <= 0:
             raise ValueError("seconds must be positive")
-        _ = await self._read_command(
+        _ = await self._retry_command(
             f"setex({key})",
             lambda client: client.set(key, value, ex=seconds),
         )
@@ -505,7 +507,7 @@ class RedisClient:
 
     async def smembers(self, key: str) -> set[str]:
         """Читает members Redis SET. Пустой set только если ключа нет."""
-        return await self._read_command(
+        return await self._retry_command(
             f"smembers({key})",
             lambda client: client.smembers(key),
         )
@@ -529,19 +531,19 @@ class RedisClient:
         """EXISTS. Пустой список ключей — 0. Redis недоступен — RedisOperationError."""
         if not keys:
             return 0
-        return await self._read_command(
+        return await self._retry_command(
             f"exists({keys})",
             lambda client: client.exists(*keys),
         )
 
     async def scan_keys(self, match: str, *, count: int = 500) -> list[str]:
         """SCAN по шаблону; возвращает все совпавшие ключи."""
-        return await self._read_command(
+        return await self._retry_command(
             f"scan_keys({match})",
             lambda client: client.scan_keys(match, count=count),
         )
 
-    async def _read_command[T](
+    async def _retry_command[T](
         self,
         operation_name: str,
         command: Callable[[_RedisSdkConnection], Awaitable[T]],
@@ -564,44 +566,31 @@ class RedisClient:
 
     async def scan_all_keys(self, *, count: int = 500) -> list[str]:
         """SCAN всех ключей текущей БД."""
-        return await self._read_command(
+        return await self._retry_command(
             "scan_all_keys",
             lambda client: client.scan_all_keys(count=count),
         )
 
     async def dbsize(self) -> int:
         """Количество ключей в текущей БД (DBSIZE)."""
-        return await self._read_command("dbsize", lambda client: client.dbsize())
+        return await self._retry_command("dbsize", lambda client: client.dbsize())
 
     async def ttl(self, key: str) -> int:
         """TTL ключа в секундах (-2 отсутствует, -1 без expiry)."""
-        return await self._read_command("ttl", lambda client: client.ttl(key))
+        return await self._retry_command("ttl", lambda client: client.ttl(key))
 
     async def ttl_batch(self, keys: list[str]) -> list[int]:
         """TTL для списка ключей одним pipeline."""
         if not keys:
             return []
-        if not await self._ensure_connected():
-            raise RedisOperationError("ttl_batch: Redis is unavailable after retry")
-        try:
-            client = self._require_client()
+
+        async def execute(client: _RedisSdkConnection) -> list[int | str | None]:
             pipeline = client.pipeline()
             for key in keys:
                 _ = pipeline.ttl(key)
-            ttl_results = await pipeline.execute()
-        except (RedisError, OSError, asyncio.TimeoutError) as primary_error:
-            if not await self._ensure_connected():
-                raise RedisOperationError(
-                    "ttl_batch: Redis is unavailable after retry"
-                ) from primary_error
-            try:
-                client = self._require_client()
-                pipeline = client.pipeline()
-                for key in keys:
-                    _ = pipeline.ttl(key)
-                ttl_results = await pipeline.execute()
-            except (RedisError, OSError, asyncio.TimeoutError) as retry_error:
-                raise RedisOperationError(f"ttl_batch: {retry_error}") from retry_error
+            return await pipeline.execute()
+
+        ttl_results = await self._retry_command("ttl_batch", execute)
         parsed: list[int] = []
         for ttl_value in ttl_results:
             if not isinstance(ttl_value, int):
@@ -609,31 +598,35 @@ class RedisClient:
             parsed.append(ttl_value)
         return parsed
 
+    async def set_batch(self, values: dict[str, str], *, ttl: int) -> None:
+        """Пакет независимых SET с одинаковым сроком жизни, один обмен с Redis."""
+        if ttl <= 0:
+            raise ValueError("ttl must be a positive number of seconds")
+        if not values:
+            return
+
+        async def execute(client: _RedisSdkConnection) -> None:
+            pipeline = client.pipeline()
+            for key, value in values.items():
+                _ = pipeline.set(key, value, ex=ttl)
+            results = await pipeline.execute()
+            if len(results) != len(values) or not all(results):
+                raise RedisOperationError("set_batch: incomplete write")
+
+        await self._retry_command("set_batch", execute)
+
     async def get_batch(self, keys: list[str]) -> list[str | None]:
         """GET для списка ключей одним pipeline. Redis недоступен — RedisOperationError."""
         if not keys:
             return []
-        if not await self._ensure_connected():
-            raise RedisOperationError("get_batch: Redis is unavailable after retry")
-        try:
-            client = self._require_client()
+
+        async def execute(client: _RedisSdkConnection) -> list[int | str | None]:
             pipeline = client.pipeline()
             for key in keys:
                 _ = pipeline.get(key)
-            get_results = await pipeline.execute()
-        except (RedisError, OSError, asyncio.TimeoutError) as primary_error:
-            if not await self._ensure_connected():
-                raise RedisOperationError(
-                    "get_batch: Redis is unavailable after retry"
-                ) from primary_error
-            try:
-                client = self._require_client()
-                pipeline = client.pipeline()
-                for key in keys:
-                    _ = pipeline.get(key)
-                get_results = await pipeline.execute()
-            except (RedisError, OSError, asyncio.TimeoutError) as retry_error:
-                raise RedisOperationError(f"get_batch: {retry_error}") from retry_error
+            return await pipeline.execute()
+
+        get_results = await self._retry_command("get_batch", execute)
         parsed: list[str | None] = []
         for value in get_results:
             if value is None:
@@ -648,18 +641,18 @@ class RedisClient:
 
     async def xlen(self, stream: str) -> int:
         """Длина Redis Stream (XLEN)."""
-        return await self._read_command("xlen", lambda client: client.xlen(stream))
+        return await self._retry_command("xlen", lambda client: client.xlen(stream))
 
     async def memory_usage(self, key: str) -> int | None:
         """Память ключа в байтах (MEMORY USAGE); None если ключ отсутствует."""
-        return await self._read_command(
+        return await self._retry_command(
             "memory_usage",
             lambda client: client.memory_usage(key),
         )
 
     async def info_memory(self) -> RedisMemoryInfo:
         """INFO memory: used_memory, used_memory_rss, maxmemory."""
-        return await self._read_command(
+        return await self._retry_command(
             "info_memory",
             lambda client: client.info_memory(),
         )
@@ -704,7 +697,7 @@ class RedisClient:
 
     async def lrange(self, key: str, start: int, end: int) -> list[str]:
         """Срез списка (LRANGE). Пустой список — ключа нет. Redis недоступен — RedisOperationError."""
-        return await self._read_command(
+        return await self._retry_command(
             f"lrange({key})",
             lambda client: client.lrange(key, start, end),
         )

@@ -8,9 +8,10 @@ use serde::{Deserialize, Serialize};
 use crate::auth_store::Credentials;
 use crate::cancellation::CancelFlag;
 use crate::contract::{
-    ClientToolClaimResponse, ClientToolLeasePayload, ClientToolPendingItemList,
-    ClientToolRefreshResponse, ClientToolReleaseResponse, ClientToolResultItem,
-    ClientToolResultsMessage, LLMSelection, CLIENT_TOOL_RESULTS_MEDIA_TYPE,
+    ClientToolClaimResponse, ClientToolHeartbeatPayload, ClientToolHeartbeatResponse,
+    ClientToolLeasePayload, ClientToolPendingItemList, ClientToolRefreshResponse,
+    ClientToolReleaseResponse, ClientToolResultItem, ClientToolResultsMessage, LLMSelection,
+    CLIENT_TOOL_RESULTS_MEDIA_TYPE,
 };
 use crate::error::{CoreError, CoreResult};
 use crate::http;
@@ -194,6 +195,13 @@ pub fn build_send_text_body(
         "parts": [{ "text": text }],
     });
     bind_message(&mut message, context_id, task_id);
+    streaming_message(message, metadata)
+}
+
+fn streaming_message(
+    message: serde_json::Value,
+    metadata: &TurnMetadata,
+) -> CoreResult<serde_json::Value> {
     let mut params = serde_json::json!({ "message": message });
     let mut turn = serde_json::Map::new();
     if let Some(selection) = &metadata.llm_selection {
@@ -216,6 +224,7 @@ pub fn build_client_tool_results_body(
     context_id: &str,
     lease: &ClientToolLeasePayload,
     results: &[ClientToolResultItem],
+    metadata: &TurnMetadata,
 ) -> CoreResult<serde_json::Value> {
     let data = serde_json::to_value(ClientToolResultsMessage {
         lease: Some(lease.clone()),
@@ -227,10 +236,7 @@ pub fn build_client_tool_results_body(
         "parts": [{ "data": data, "mediaType": CLIENT_TOOL_RESULTS_MEDIA_TYPE }],
     });
     bind_message(&mut message, Some(context_id), Some(&lease.task_id));
-    Ok(rpc_body(
-        "SendStreamingMessage",
-        serde_json::json!({ "message": message }),
-    ))
+    streaming_message(message, metadata)
 }
 
 // ---------- Разбор кадров ----------
@@ -263,7 +269,12 @@ fn status_state(value: &serde_json::Value) -> Option<String> {
         .get("status")
         .and_then(|status| status.get("state"))
         .and_then(serde_json::Value::as_str)
-        .map(str::to_string)
+        .map(|wire| {
+            wire.strip_prefix("TASK_STATE_")
+                .unwrap_or(wire)
+                .to_ascii_lowercase()
+                .replace('_', "-")
+        })
 }
 
 /// `result` JSON-RPC кадра → `A2aFrame`; неизвестная форма — `None`, кадр без обязательного id — ошибка.
@@ -632,15 +643,31 @@ impl PlatformApi {
         items_of(&page, "providers")
     }
 
-    pub async fn client_tools_pending(
+    pub async fn heartbeat(&self, device: &str) -> CoreResult<()> {
+        let reply: ClientToolHeartbeatResponse = self
+            .rest_post(
+                &format!("{FLOWS_API}/client-tools/heartbeat"),
+                &ClientToolHeartbeatPayload {
+                    device_name: device.into(),
+                },
+            )
+            .await?;
+        if !reply.ok {
+            return Err(std::io::Error::other("device is offline").into());
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn client_tools_pending(
         &self,
-        device_name: &str,
+        device: Option<&str>,
     ) -> CoreResult<ClientToolPendingItemList> {
-        self.rest_get(&format!(
-            "{FLOWS_API}/client-tools/pending?device_name={}",
-            urlencoding::encode(device_name)
-        ))
-        .await
+        let mut path = format!("{FLOWS_API}/client-tools/pending");
+        if let Some(name) = device {
+            path.push_str("?device_name=");
+            path.push_str(&urlencoding::encode(name));
+        }
+        self.rest_get(&path).await
     }
 
     pub async fn client_tools_claim(
@@ -716,6 +743,12 @@ fn items_of(page: &serde_json::Value, what: &str) -> CoreResult<Vec<serde_json::
 }
 
 // ---------- A2A ----------
+
+pub struct ContextHistory {
+    pub task_id: Option<String>,
+    pub input_required: bool,
+    pub messages: Vec<(String, String)>,
+}
 
 /// A2A-протокол одного агента платформы.
 #[derive(Debug, Clone)]
@@ -843,10 +876,11 @@ impl A2aClient {
         context_id: &str,
         lease: &ClientToolLeasePayload,
         results: &[ClientToolResultItem],
+        metadata: &TurnMetadata,
         mut on_event: impl FnMut(PromptEvent),
         cancel: Option<CancelFlag>,
     ) -> CoreResult<()> {
-        let body = build_client_tool_results_body(context_id, lease, results)?;
+        let body = build_client_tool_results_body(context_id, lease, results, metadata)?;
         self.post_streaming(&body, |frame| frame_events(frame, &mut on_event), cancel)
             .await
     }
@@ -887,14 +921,12 @@ impl A2aClient {
     }
 
     /// Сообщения всех ходов контекста в хронологическом порядке и ID последней задачи.
-    pub async fn context_history(
-        &self,
-        context_id: &str,
-    ) -> CoreResult<(Option<String>, Vec<(String, String)>)> {
+    pub async fn context_history(&self, context_id: &str) -> CoreResult<ContextHistory> {
         const HISTORY_PER_TASK: u32 = 200;
         const PAGE_SIZE: u32 = 100;
         let mut stitched: Vec<(String, String)> = Vec::new();
         let mut last_task_id: Option<String> = None;
+        let mut input_required = false;
         let mut seen_tokens = std::collections::HashSet::new();
         let mut page_token: Option<String> = None;
         loop {
@@ -916,6 +948,7 @@ impl A2aClient {
                 })?;
             for task in tasks {
                 last_task_id = Some(required_str(task, "id", "ListTasks task")?);
+                input_required = status_state(task).as_deref() == Some("input-required");
                 if required_str(task, "contextId", "ListTasks task")? != context_id {
                     return Err(CoreError::MalformedResponse {
                         operation: "ListTasks".into(),
@@ -946,7 +979,11 @@ impl A2aClient {
             }
             page_token = Some(next.to_string());
         }
-        Ok((last_task_id, stitched))
+        Ok(ContextHistory {
+            task_id: last_task_id,
+            input_required,
+            messages: stitched,
+        })
     }
 }
 
@@ -1105,7 +1142,11 @@ mod tests {
             files: vec![],
         }];
         let lease = ClientToolLeasePayload::new("t-1", "laptop");
-        let body = build_client_tool_results_body("ctx-1", &lease, &results).unwrap();
+        let body =
+            build_client_tool_results_body("ctx-1", &lease, &results, &TurnMetadata::default())
+                .unwrap();
+        // Подхват Web не превращает следующую волну в задачу IDE.
+        assert!(body["params"].get("metadata").is_none());
         assert_eq!(
             body["params"]["message"]["parts"][0]["data"]["lease"],
             serde_json::to_value(&lease).unwrap()

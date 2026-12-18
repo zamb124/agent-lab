@@ -520,11 +520,6 @@ export class FrontendApp extends PlatformApp {
         this.toggleAttribute('landing', landingPublic);
         if (typeof document !== 'undefined' && document.documentElement) {
             document.body.classList.toggle('platform-shell', !!routeKey && !PUBLIC_ROUTE_KEYS.has(routeKey));
-            if (landingPublic) {
-                document.documentElement.setAttribute('data-platform-theme-lock', 'dark');
-            } else {
-                document.documentElement.removeAttribute('data-platform-theme-lock');
-            }
         }
 
         if (
@@ -574,7 +569,6 @@ export class FrontendApp extends PlatformApp {
         super.disconnectedCallback();
         if (typeof document !== 'undefined' && document.documentElement) {
             document.body?.classList.remove('platform-shell');
-            document.documentElement.removeAttribute('data-platform-theme-lock');
         }
     }
 

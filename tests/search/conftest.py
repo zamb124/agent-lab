@@ -122,6 +122,7 @@ def build_meta_search_service(
         search_di.billing_service,
         meta._index_provider,
         meta._serp_cache_service,
+        meta._rerank_score_cache,
     )
 
 

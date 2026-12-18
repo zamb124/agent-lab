@@ -1,3 +1,4 @@
+import { publicSearchUrl, type PublicSearchMode } from '../../_helpers/public-search-route.js';
 import { publicSearchStyles, renderPublicSearchForm } from '../public-search-form.js';
 /**
  * Hero лендинга — главная секция лендинга
@@ -25,7 +26,7 @@ export class LandingHero extends PlatformElement {
         _selectedFiles: { state: true },
     }
     declare _searchQuery: string;
-    declare _searchMode: string;
+    declare _searchMode: PublicSearchMode;
     declare _selectedFiles: File[];
 
     static override styles: CSSResultGroup = [
@@ -523,7 +524,7 @@ export class LandingHero extends PlatformElement {
         }
         markPublicSearchLandingTransition(query, mode);
         this.navigate('search', {}, {
-            search: `?q=${encodeURIComponent(query)}&mode=${encodeURIComponent(mode)}`,
+            search: publicSearchUrl({ query, mode }),
         });
     }
 

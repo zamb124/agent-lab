@@ -1,27 +1,61 @@
-"""Контролируемый TCP-прокси — разрыв/восстановление сети драйвера для chaos-тестов.
+"""TCP-прокси для реальных соединений Desktop и мобильного браузера.
 
-Браузер ходит в платформу напрямую, драйвер — через прокси: разрыв прокси эмулирует
-машину пользователя, потерявшую сеть, пока платформа и браузерная сессия живут.
-Разорванный прокси принимает соединение и тут же закрывает — клиент получает
-connection reset, ровно транспортную ошибку выдернутого кабеля без бесконечного
-timeout'а.
+Передаёт байты без подмены. Можно остановить запрос или ответ на границе
+первого события SSE, затем разорвать текущие соединения и вернуть сеть.
 """
 
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Callable
+from typing import Literal
+
+type StreamCut = Literal["before-request", "before-headers", "before-first-event", "after-first-event"]
 
 
 class TcpProxy:
     """Простой байтовый форвардер с рубильником: break/heal на живых соединениях."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, test_scope: str | None = None) -> None:
+        self._test_scope: str | None = test_scope
         self._server: asyncio.Server | None = None
         self._target: tuple[str, int] | None = None
         self._broken: bool = False
         self._pipes: set[asyncio.Task[None]] = set()
         self.port: int = 0
+        self._cut_marker: bytes | None = None
+        self.intercepted: asyncio.Event = asyncio.Event()
+        self._cut_at: StreamCut = "before-headers"
+        self.first_event: bytes = b""
+
+    def hold_next_stream(self, request_marker: bytes, *, at: StreamCut) -> None:
+        """Удержать первый настоящий кадр SSE до break_network без подмены ответа."""
+        self._cut_marker = request_marker
+        self.intercepted.clear()
+        self._cut_at = at
+        self.first_event = b""
+
+    async def _hold_response(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, chunk: bytes,
+    ) -> None:
+        response = bytearray(chunk)
+        while len(response) <= 1_048_576:
+            headers, separator, body = response.partition(b"\r\n\r\n")
+            event = re.search(rb"data: *([^\r\n]+)\r?\n\r?\n", body)
+            if separator and event:
+                self.first_event = event[1]
+                if self._cut_at == "before-first-event":
+                    writer.write(headers + separator)
+                elif self._cut_at == "after-first-event":
+                    writer.write(headers + separator + body[:event.end()])
+                await writer.drain()
+                self.intercepted.set()
+                await asyncio.Future[None]()
+            part = await reader.read(65536)
+            if not part:
+                return
+            response.extend(part)
 
     async def start(self, target_host: str, target_port: int) -> str:
         self._target = (target_host, target_port)
@@ -33,18 +67,17 @@ class TcpProxy:
         return f"http://127.0.0.1:{self.port}"
 
     async def close(self) -> None:
-        self._broken = True
+        self.break_network()
         if self._server is not None:
             self._server.close()
             await self._server.wait_closed()
-        for pipe in list(self._pipes):
-            pipe.cancel()
+        _ = await asyncio.gather(*self._pipes, return_exceptions=True)
 
     def break_network(self) -> None:
         """Рубильник выключен: живые пары умирают reset'ом, новые — accept+close."""
         self._broken = True
         for pipe in list(self._pipes):
-            pipe.cancel()
+            _ = pipe.cancel()
 
     def heal_network(self) -> None:
         self._broken = False
@@ -57,25 +90,46 @@ class TcpProxy:
         self._pipes.add(task)
         task.add_done_callback(self._pipes.discard)
 
-    async def _pipe(self, client_reader: asyncio.StreamReader, client_writer: asyncio.StreamWriter) -> None:
+    async def _pipe(
+        self, client_reader: asyncio.StreamReader, client_writer: asyncio.StreamWriter
+    ) -> None:
         target_host, target_port = self._target if self._target is not None else ("", 0)
         try:
-            upstream_reader, upstream_writer = await asyncio.open_connection(target_host, target_port)
+            upstream_reader, upstream_writer = await asyncio.open_connection(
+                target_host, target_port
+            )
         except OSError:
             client_writer.close()
             return
 
+        cut = False
+        prefix = b""
+
         async def forward(
             reader: asyncio.StreamReader, writer: asyncio.StreamWriter, close: Callable[[], None]
         ) -> None:
+            nonlocal cut, prefix
             try:
                 while not self._broken:
                     chunk = await reader.read(65536)
                     if not chunk:
                         break
+                    marker = self._cut_marker
+                    if writer is upstream_writer and marker:
+                        window = prefix + chunk
+                        if marker in window:
+                            cut = True
+                            self._cut_marker = None
+                            if self._cut_at == "before-request":
+                                self.intercepted.set()
+                                await asyncio.Future[None]()
+                        prefix = window[-len(marker):]
+                    if writer is client_writer and cut:
+                        await self._hold_response(reader, writer, chunk)
+                        break
                     writer.write(chunk)
                     await writer.drain()
-            except (OSError, asyncio.CancelledError):
+            except OSError, asyncio.CancelledError:
                 pass
             finally:
                 close()
@@ -89,7 +143,18 @@ class TcpProxy:
                 except OSError:
                     pass
 
-        await asyncio.gather(
+        if self._test_scope:
+            # The ACP binary has no test-only headers. Scope every request to this worker.
+            try:
+                first = await client_reader.readuntil(b"\r\n")
+                upstream_writer.write(
+                    first
+                    + f"X-Test-Scope: {self._test_scope}\r\nConnection: close\r\n".encode("ascii")
+                )
+            except OSError, asyncio.IncompleteReadError:
+                close_pair()
+                return
+        _ = await asyncio.gather(
             forward(client_reader, upstream_writer, close_pair),
             forward(upstream_reader, client_writer, close_pair),
         )

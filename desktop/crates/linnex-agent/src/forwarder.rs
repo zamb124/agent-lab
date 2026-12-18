@@ -98,6 +98,14 @@ impl Forwarder {
         self.context_id.as_deref()
     }
 
+    pub fn wave_target(&self) -> Option<(&str, &str, &str)> {
+        Some((
+            &self.target.flow_id,
+            self.context_id.as_deref()?,
+            self.task_id.as_deref()?,
+        ))
+    }
+
     /// Платформа припарковала ход (`input-required`): его может ждать волна `local_*`.
     pub fn interrupted(&self) -> bool {
         self.last_state.as_deref().is_some_and(is_interrupted_state)

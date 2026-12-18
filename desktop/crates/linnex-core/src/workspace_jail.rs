@@ -10,6 +10,8 @@ use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum JailError {
+    #[error("workspace directory changed or its identity cannot be verified")]
+    Changed,
     #[error("path escapes workspace root: {0}")]
     EscapesWorkspace(String),
     #[error("path is not valid unicode or malformed: {0}")]
@@ -62,6 +64,80 @@ const WINDOWS_DEVICE_NAMES: &[&str] = &[
 #[derive(Debug, Clone)]
 pub struct WorkspaceJail {
     root: PathBuf,
+    pub(crate) identity: String,
+}
+
+// Include birth time to distinguish reuse of an inode/file ID after deletion.
+// Directory mtime and ctime change with normal edits and cannot identify a grant.
+#[cfg(unix)]
+fn directory_id(path: &Path) -> std::io::Result<String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.is_dir() {
+        return Err(std::io::Error::other("expected a directory"));
+    }
+    fingerprint(path, meta.dev(), &meta.ino().to_le_bytes(), meta.created()?)
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn directory_id(path: &Path) -> std::io::Result<String> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileIdInfo, GetFileInformationByHandleEx, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO, FILE_READ_ATTRIBUTES,
+    };
+    let file = std::fs::OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_dir() {
+        return Err(std::io::Error::other("expected a directory"));
+    }
+    let mut id = std::mem::MaybeUninit::<FILE_ID_INFO>::uninit();
+    // SAFETY: live directory handle, matching information class and output buffer.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileIdInfo,
+            id.as_mut_ptr().cast(),
+            std::mem::size_of::<FILE_ID_INFO>() as u32,
+        )
+    };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: a successful query initializes the whole FILE_ID_INFO.
+    let id = unsafe { id.assume_init() };
+    fingerprint(
+        path,
+        id.VolumeSerialNumber,
+        &id.FileId.Identifier,
+        meta.created()?,
+    )
+}
+
+fn fingerprint(
+    path: &Path,
+    volume: u64,
+    id: &[u8],
+    created: std::time::SystemTime,
+) -> std::io::Result<String> {
+    let birth = created
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(std::io::Error::other)?;
+    let mut data = volume.to_le_bytes().to_vec();
+    data.extend(id);
+    data.extend(birth.as_nanos().to_le_bytes());
+    data.extend(path.as_os_str().as_encoded_bytes());
+    Ok(crate::sha256_hex(&data))
+}
+
+pub(crate) fn matches_directory(path: &Path, identity: &str) -> bool {
+    !identity.is_empty()
+        && dunce::canonicalize(path).is_ok_and(|current| current == path)
+        && directory_id(path).is_ok_and(|current| current == identity)
 }
 
 impl WorkspaceJail {
@@ -73,8 +149,9 @@ impl WorkspaceJail {
                 root.display()
             )));
         }
-        let canonical = canonicalize_lossy(root);
-        Ok(Self { root: canonical })
+        let root = dunce::canonicalize(root).map_err(|_| JailError::Changed)?;
+        let identity = directory_id(&root).map_err(|_| JailError::Changed)?;
+        Ok(Self { root, identity })
     }
 
     pub fn root(&self) -> &Path {
@@ -86,6 +163,9 @@ impl WorkspaceJail {
     /// `require_exists=false` разрешает несуществующий лист (для write/move target):
     /// канонизируется ближайший существующий предок, лист проверяется синтаксически.
     pub fn resolve(&self, user_path: &str, require_exists: bool) -> Result<PathBuf, JailError> {
+        if !matches_directory(&self.root, &self.identity) {
+            return Err(JailError::Changed);
+        }
         let trimmed = user_path.trim();
         if trimmed.is_empty() {
             return Err(JailError::Malformed("empty path".to_string()));

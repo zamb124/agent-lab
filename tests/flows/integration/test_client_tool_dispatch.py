@@ -138,10 +138,13 @@ async def test_same_device_executes_successive_waves_without_event_collision(uni
             )
 
 
-async def test_recovery_of_local_results_stays_on_the_executing_device(unique_id: str) -> None:
+@pytest.mark.parametrize(("device", "revision"), [(None, "on_device"), ("A", None)], ids=["desktop", "ide"])
+async def test_recovery_of_local_results_stays_on_the_executing_device(
+    unique_id: str, device: str | None, revision: str | None
+) -> None:
     task = f"recovery-{unique_id}"
     now = utcnow()
-    _ = await _park(task, company_id=f"company-{unique_id}", user_id=unique_id, revision="on_device")
+    _ = await _park(task, company_id=f"company-{unique_id}", user_id=unique_id, device_name=device, revision=revision)
     try:
         first = await ClientToolWave.claim(task_id=task, lease_id="lease", device_name="A", now=now)
         assert first and first.device_name == "A"

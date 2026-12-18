@@ -31,6 +31,7 @@
  *   this.navigate(routeKey, params?, navigationOptions?) — ROUTER_NAVIGATE_REQUESTED (options.search: ?query)
  *   this.copyToClipboard(text, {success_i18n_key, error_i18n_key}) — UI_CLIPBOARD_COPY_REQUESTED
  *   this.setLocale(locale)                              — I18N_LOCALE_REQUESTED
+ *   this.toggleTheme()                                 — THEME_TOGGLE_REQUESTED
  *   this.setTheme(name)                                 — THEME_SET_REQUESTED
  *   this.switchCompany(company_id)                      — AUTH_COMPANY_SWITCH_REQUESTED
  *   this.startOAuth(provider, { returnPath? })   — auth/oauth/start_requested
@@ -514,6 +515,10 @@ export class PlatformElement extends LitElement {
             throw new Error('PlatformElement.setLocale: locale required (non-empty string)');
         }
         this.dispatch(CoreEvents.I18N_LOCALE_REQUESTED, { locale });
+    }
+
+    toggleTheme(): void {
+        this.dispatch(CoreEvents.THEME_TOGGLE_REQUESTED, null);
     }
 
     setTheme(mode: string): void {

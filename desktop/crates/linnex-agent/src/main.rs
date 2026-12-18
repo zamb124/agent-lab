@@ -22,6 +22,8 @@ const SANDBOX_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
+    #[cfg(target_os = "macos")]
+    linnex_core::os_sandbox::run_session_helper();
     if let Err(err) = init_tracing() {
         eprintln!("error: {err}");
         return ExitCode::FAILURE;

@@ -37,7 +37,7 @@ export interface A2aStreamEnvelope {
     raw: string;
 }
 
-export class A2aStreamReadError extends Error {}
+export class A2aTransportError extends Error {}
 
 export interface A2aError extends Error {
     status?: number;
@@ -112,32 +112,34 @@ async function responseError(response: Response): Promise<A2aError> {
     return error;
 }
 
-/**
- * @param {AbortSignal | null | undefined} signal
- * @param {unknown} error
- */
-function rethrowUnlessAbort(signal: AbortSignal | null | undefined, error: unknown): never {
-    if (flowUIIsAbortError(error) || signal?.aborted === true) {
-        if (flowUIIsAbortError(error)) throw error;
-        throw new DOMException('Aborted', 'AbortError');
-    }
+function rethrowTransportError(signal: AbortSignal | null | undefined, error: unknown): never {
+    if (flowUIIsAbortError(error)) throw error;
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (error instanceof TypeError) throw new A2aTransportError(error.message, { cause: error });
     throw error;
 }
 
-export async function sendA2ARequest({ url, body, headers = {}, credentials = 'include', signal }: A2aRequestOptions): Promise<Record<string, unknown>> {
-    const response = await fetch(url, {
+async function postA2A({ url, body, headers = {}, credentials = 'include', signal }: A2aRequestOptions, stream: boolean) {
+    const options = {
         method: 'POST',
-        headers: a2aRequestHeaders(headers),
+        headers: a2aRequestHeaders(headers, { stream }),
         credentials,
         body: JSON.stringify(body),
         signal: signal ?? null,
-    });
+    };
+    const response = await fetch(url, options).catch((error: unknown) => rethrowTransportError(signal, error));
     if (!response.ok) throw await responseError(response);
+    return response;
+}
+
+export async function sendA2ARequest(options: A2aRequestOptions): Promise<Record<string, unknown>> {
+    const { signal } = options;
+    const response = await postA2A(options, false);
     let parsed: unknown;
     try {
         parsed = await response.json();
     } catch (error) {
-        rethrowUnlessAbort(signal, error);
+        rethrowTransportError(signal, error);
     }
     if (!isPlainRecord(parsed)) {
         throw new Error('flow-ui: A2A response must be an object');
@@ -157,18 +159,12 @@ export async function sendA2ARequest({ url, body, headers = {}, credentials = 'i
 }
 
 export async function consumeA2AStream(
-    { url, body, headers = {}, credentials = 'include', signal, captureRaw = false }: A2aRequestOptions,
+    options: A2aRequestOptions,
     onFrame: (frame: unknown) => void,
 ): Promise<A2aStreamEnvelope | undefined> {
     if (typeof onFrame !== 'function') throw new Error('flow-ui: onFrame is required');
-    const response = await fetch(url, {
-        method: 'POST',
-        headers: a2aRequestHeaders(headers, { stream: true }),
-        credentials,
-        body: JSON.stringify(body),
-        signal: signal ?? null,
-    });
-    if (!response.ok) throw await responseError(response);
+    const { signal, captureRaw } = options;
+    const response = await postA2A(options, true);
     const contentType = response.headers.get('content-type');
     if (contentType === null || !contentType.toLowerCase().includes('text/event-stream')) {
         throw new Error('flow-ui: expected A2A text/event-stream response');
@@ -188,8 +184,8 @@ export async function consumeA2AStream(
                 chunk = await reader.read();
             } catch (error) {
                 readerFailed = true;
-                if (signal?.aborted || flowUIIsAbortError(error)) rethrowUnlessAbort(signal, error);
-                throw new A2aStreamReadError(error instanceof Error ? error.message : String(error), { cause: error });
+                if (signal?.aborted || flowUIIsAbortError(error)) rethrowTransportError(signal, error);
+                throw new A2aTransportError(error instanceof Error ? error.message : String(error), { cause: error });
             }
             const { done, value } = chunk;
             const decoded = decoder.decode(value || new Uint8Array(), { stream: !done });

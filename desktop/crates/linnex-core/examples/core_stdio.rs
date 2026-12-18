@@ -267,6 +267,8 @@ async fn handle(
 }
 
 fn main() -> CoreResult<()> {
+    #[cfg(target_os = "macos")]
+    linnex_core::os_sandbox::run_session_helper();
     // Playwright maps the test tenant to loopback. Keep the same Host and port
     // in the Rust driver without depending on the system or public wildcard DNS.
     if let Some(host) = std::env::args().nth(1) {

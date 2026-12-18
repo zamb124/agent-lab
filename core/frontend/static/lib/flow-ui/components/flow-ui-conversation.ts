@@ -6,13 +6,17 @@
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { LitElement, html, nothing, type PropertyValues } from 'lit';
 import { formatFileSize } from '../../utils/format-file-size.js';
+import { renderFileInput } from '../../components/file-input.js';
 import { blockStyles, renderBlocks } from '../blocks/registry.js';
 import { activityChips } from '../blocks/platform.js';
+import { presentText } from './platform-flow-ui-helpers.js';
+import { frameRecord } from '../runtime/frame-readers.js';
+import type { A2aFileSource } from '../../a2a/a2a-codec.js';
 import type { LLMSelection } from '../../a2a/contract.gen.js';
 import type { FlowUiModelOption } from '../runtime/model-registry.js';
 import type { FlowUiRecord, FlowUiRenderContext } from '../runtime/flow-ui-store.js';
 import type { FlowUIStore } from '../runtime/flow-ui-store.js';
-import type { ConversationTurn, ConversationTurnDialogueItem, FlowUiSettings } from '../runtime/conversation.js';
+import type { ConversationDraft, ConversationTurn, ConversationTurnDialogueItem, FlowUiSettings } from '../runtime/conversation.js';
 import { conversationTurns } from '../runtime/conversation.js';
 import { resolveAgentIdentityImageSrc } from '../runtime/agent-identity-image.js';
 import { isPlainRecord } from '../../events/payload.js';
@@ -24,34 +28,6 @@ import { conversationStyles } from './flow-ui-conversation.styles.js';
 import './flow-ui-model-picker.js';
 
 const COMPOSER_MAX_PX = 200;
-
-function presentText(value: unknown): string {
-    if (value === undefined || value === null) return '';
-    return String(value);
-}
-
-function recordField(value: unknown, label: string): FlowUiRecord | undefined {
-    if (value === undefined || value === null) return undefined;
-    if (!isPlainRecord(value)) {
-        throw new Error(`flow-ui conversation: ${label} must be an object`);
-    }
-    return value;
-}
-
-function fileRecords(value: unknown): FlowUiRecord[] {
-    if (value === undefined || value === null) return [];
-    if (!Array.isArray(value)) {
-        throw new Error('flow-ui conversation: files must be an array');
-    }
-    const files: FlowUiRecord[] = [];
-    for (const file of value) {
-        if (!isPlainRecord(file)) {
-            throw new Error('flow-ui conversation: file must be an object');
-        }
-        files.push(file);
-    }
-    return files;
-}
 
 function feedElement(event: Event): HTMLElement {
     const feed = event.target;
@@ -81,16 +57,11 @@ function modelPickerSelection(event: Event): LLMSelection | null {
     return { provider: selection.provider, model: selection.model };
 }
 
-function fileInput(event: Event): HTMLInputElement {
-    const input = event.target;
-    if (!(input instanceof HTMLInputElement)) {
-        throw new Error('flow-ui conversation: file input required');
-    }
-    return input;
+export interface ConversationDrafts {
+    get(context: string): ConversationDraft | undefined;
+    set(context: string, draft: ConversationDraft): void;
+    delete(context: string): void;
 }
-
-/** Поверхность ``<platform-flow-ui>``, нужная ленте и композеру. */
-export type ConversationDrafts = Map<string, { text: string; files: File[] }>;
 
 export interface FlowUiConversationHost {
     conversationDrafts?: ConversationDrafts | undefined;
@@ -135,6 +106,7 @@ export class FlowUIConversation extends LitElement {
     declare _sending: boolean;
     declare _sendFailed: boolean;
     declare _files: File[];
+    declare _missingFiles: number;
     declare _copiedTaskId: string;
     declare _dropActive: boolean;
     private _unsubscribe: (() => void) | null = null;
@@ -159,6 +131,7 @@ export class FlowUIConversation extends LitElement {
         _sending: { state: true },
         _sendFailed: { state: true },
         _files: { state: true },
+        _missingFiles: { state: true },
         _copiedTaskId: { state: true },
         _dropActive: { state: true },
     };
@@ -175,6 +148,7 @@ export class FlowUIConversation extends LitElement {
         this._sending = false;
         this._sendFailed = false;
         this._files = [];
+        this._missingFiles = 0;
         this._copiedTaskId = '';
         this._dropActive = false;
     }
@@ -195,16 +169,24 @@ export class FlowUIConversation extends LitElement {
         this._dropActive = false;
     }
 
-    protected override willUpdate() {
+    protected override willUpdate(changed: PropertyValues<this>) {
         const contextId = this.host?.store.contextId;
         const context = contextId ? JSON.stringify([contextId, this.blockId]) : null;
         const drafts = this.host?.conversationDrafts;
-        if (this._draftContext === context && this._drafts === drafts) return;
+        if (this._draftContext === context && this._drafts === drafts) {
+            if (context && drafts && (changed.has('_text') || changed.has('_files') || changed.has('_missingFiles'))) {
+                if (this._text || this._files.length || this._missingFiles) {
+                    drafts.set(context, { text: this._text, files: this._files, missingFiles: this._missingFiles });
+                } else drafts.delete(context);
+            }
+            return;
+        }
         this._draftContext = context;
         this._drafts = drafts;
         const saved = context ? drafts?.get(context) : undefined;
         this._text = saved?.text ?? '';
         this._files = saved?.files ?? [];
+        this._missingFiles = saved?.missingFiles ?? 0;
         this._sendFailed = false;
         this._stickToBottom = true;
         const field = this.renderRoot.querySelector('textarea');
@@ -213,14 +195,6 @@ export class FlowUIConversation extends LitElement {
 
     override updated(changed: PropertyValues<this>) {
         if (changed.has('host')) this._subscribe();
-        const key = this._draftContext;
-        if (key && this._drafts && (changed.has('_text') || changed.has('_files'))) {
-            if (this._text || this._files.length) {
-                this._drafts.set(key, { text: this._text, files: this._files });
-            } else {
-                this._drafts.delete(key);
-            }
-        }
         if (changed.has('_text') && !this._text) {
             this.renderRoot.querySelector('textarea')?.style.removeProperty('height');
         }
@@ -286,20 +260,26 @@ export class FlowUIConversation extends LitElement {
         const override = typeof host.assistantTitle === 'string' ? host.assistantTitle.trim() : '';
         if (override !== '') return override;
         const face = host.interface;
-        const look = face === null ? undefined : recordField(face.look, 'look');
+        const look = face === null ? undefined : frameRecord(face.look, 'look');
         if (look && typeof look.assistant_title === 'string' && look.assistant_title.trim() !== '') return look.assistant_title.trim();
-        const identity = face === null ? undefined : recordField(face.flow_identity, 'flow_identity');
+        const identity = face === null ? undefined : frameRecord(face.flow_identity, 'flow_identity');
         if (identity && typeof identity.title === 'string' && identity.title.trim() !== '') return identity.title.trim();
         return '';
     }
 
+    private get _canSend() {
+        const host = this.host;
+        return host && !host.editing && !host.effectiveReadonly && !host.store.offline && !this._sending
+            && !host.store.turnActive && !host.store.streaming && !this._missingFiles
+            && (this._text.trim() !== '' || this._files.length > 0);
+    }
+
     private async _send() {
         const host = this.host;
-        if (!host || host.editing || host.effectiveReadonly || this._sending || host.store.turnActive || host.store.streaming) return;
+        if (!host || !this._canSend) return;
         const draft = this._text;
         const text = draft.trim();
         const files = this._files;
-        if (text === '' && files.length === 0) return;
         const contextId = host.contextId;
         const key = this._draftContext;
         const drafts = this._drafts;
@@ -313,7 +293,7 @@ export class FlowUIConversation extends LitElement {
             await host.sendText(text, files);
         } catch (error) {
             if (!this.isConnected || this.host !== host || host.contextId !== contextId || this._drafts !== drafts) {
-                if (key && drafts && !drafts.has(key)) drafts.set(key, { text: draft, files });
+                if (key && drafts && !drafts.get(key)) drafts.set(key, { text: draft, files, missingFiles: 0 });
                 return;
             }
             // A newer draft belongs to the user, even if the earlier request failed.
@@ -343,6 +323,7 @@ export class FlowUIConversation extends LitElement {
 
     private _appendComposerFiles(files: File[]) {
         if (files.length === 0) return;
+        this._missingFiles = Math.max(0, this._missingFiles - files.length);
         this._files = [...this._files, ...files];
     }
 
@@ -406,7 +387,7 @@ export class FlowUIConversation extends LitElement {
         setTimeout(() => { this._copiedTaskId = ''; }, 1500);
     }
 
-    private _userFiles(files: FlowUiRecord[], extraClass: string) {
+    private _userFiles(files: A2aFileSource[], extraClass: string) {
         if (files.length === 0) return nothing;
         return html`<div class="files ${extraClass}">${files.map((file) => html`<span class="composer-file-chip">
             ${flowUIGlyph('file-text', 12, this.host === null ? '' : this.host.platformUiOrigin)}${presentText(file.original_name)}
@@ -511,7 +492,7 @@ export class FlowUIConversation extends LitElement {
         if (pending === null) return nothing;
         return html`<article class="task" data-pending="true">
             ${pending.text !== '' ? html`<div class="bubble user">${pending.text}</div>` : ''}
-            ${this._userFiles(fileRecords(pending.files), 'user')}
+            ${this._userFiles(pending.files, 'user')}
             <div class="typing"><i></i><i></i><i></i></div>
         </article>`;
     }
@@ -540,14 +521,15 @@ export class FlowUIConversation extends LitElement {
         const start = !this.editing && !this.host?.effectiveReadonly && greeting === '' && prompts.length === 0
             && this.host?.sessionNavigation === true;
         const attached = this._files.length > 0;
+        const heading = this._missingFiles ? 'chat_draft_restored' : attached ? 'chat_files_start' : 'chat_start';
         const ideas: [string, string][] = attached
             ? [['summary', 'file-text'], ['dates', 'calendar'], this._files.length > 1 ? ['compare', 'layers'] : ['questions', 'search']]
             : [['letter', 'mail'], ['plan', 'list'], ['explain', 'search']];
-        const canSuggest = !this._text && !this._sending && !this.host?.store.turnActive && !this.host?.store.streaming
+        const canSuggest = !this._text && !this._missingFiles && !this._sending && !this.host?.store.turnActive && !this.host?.store.streaming
             && !this.host?.userHandoff && !this.host?.hitlMode;
         return html`<div class="greeting" ?data-start=${start} ?data-personal=${this.host?.sessionNavigation}>
             <img class="greeting-mark" src=${this._identitySrc()} alt="">
-            ${start || title !== '' ? html`<h2 class="greeting-title">${start ? flowUIText(this._locale, attached ? 'chat_files_start' : 'chat_start') : title}</h2>` : nothing}
+            ${start || title !== '' ? html`<h2 class="greeting-title">${start ? flowUIText(this._locale, heading) : title}</h2>` : nothing}
             ${greeting !== '' ? html`<p>${greeting}</p>` : nothing}
             ${canSuggest && (prompts.length || start) ? html`<div class="fu-prompts" role="group"
                 aria-label=${flowUIText(this._locale, 'chat_ideas')}>
@@ -587,7 +569,9 @@ export class FlowUIConversation extends LitElement {
         const filesAllowed = editing || (!waitingOperator && host.capabilities.files === true);
         const voiceAllowed = this.settings.allow_voice !== false
             && (editing || (host.capabilities.voice === true && host.hitlMode === null && host.voiceSessionReady()));
-        const canSend = !this._sending && !editing && (this._text.trim() !== '' || this._files.length > 0) && !turnActive && !streaming;
+        const hasDraft = this._text.trim() !== '' || this._files.length > 0;
+        const delivery = host.store.pending?.checkingDelivery === true;
+        const remind = this._missingFiles > 0 && !waitingOperator && !editing;
         const voiceLabel = flowUIText(locale, host.voiceSessionActive ? 'voice_stop' : 'voice_start');
         return html`<div class="composer" data-editing=${editing ? 'true' : nothing}
             ?data-drop-active=${filesAllowed && this._dropActive}
@@ -604,7 +588,20 @@ export class FlowUIConversation extends LitElement {
                     @click=${() => { this._files = this._files.filter((_: File, i: number) => i !== index); }}>${flowUIGlyph('close', 12, host.platformUiOrigin)}</button>
             </span>`)}</div>` : ''}
             ${this._sendFailed ? html`<div class="bubble error" role="alert">${flowUIText(locale, 'composer_failed')}</div>` : nothing}
+            ${remind ? html`<div class="attachment-note">
+                <span id="missing-files" role="status">${flowUIText(locale, filesAllowed ? 'composer_reattach' : 'composer_no_upload',
+                    { count: String(this._missingFiles) })}</span>
+                <button type="button" @click=${() => {
+                    this._missingFiles = 0;
+                    this.renderRoot.querySelector('textarea')?.focus({ preventScroll: true });
+                }}>${flowUIText(locale, 'composer_skip_missing')}</button>
+            </div>` : nothing}
+            ${delivery || (host.store.offline && hasDraft && !remind && !this._sending && !this._sendFailed && !waitingOperator && !editing)
+                ? html`<div class="offline-note" role="status">${flowUIText(locale, delivery
+                    ? host.store.offline ? 'composer_delivery_offline' : 'composer_check_delivery'
+                    : 'composer_offline')}</div>` : nothing}
             <textarea data-canon="composer" rows="1" .value=${this._text} placeholder=${placeholder} ?readonly=${waitingOperator}
+                aria-describedby=${remind ? 'missing-files' : nothing}
                 aria-label=${waitingOperator ? placeholder : flowUIText(locale, 'conversation_feed')}
                 @input=${(event: Event) => this._growComposer(event)}
                 @keydown=${(event: KeyboardEvent) => this._onKeydown(event)}
@@ -614,12 +611,12 @@ export class FlowUIConversation extends LitElement {
                     aria-label=${flowUIText(locale, 'attach_files')}
                     @click=${() => this.renderRoot.querySelector<HTMLInputElement>('input[type=file]')?.click()}>
                     ${flowUIGlyph('paperclip', 16, host.platformUiOrigin)}</button>
-                    <input type="file" multiple hidden @change=${(event: Event) => {
-                        const input = fileInput(event);
-                        const picked = input.files;
-                        this._appendComposerFiles(picked === null ? [] : Array.from(picked));
+                    ${renderFileInput({ multiple: true, onChange: (event) => {
+                        const input = event.currentTarget;
+                        if (!(input instanceof HTMLInputElement) || !input.files) throw new Error('File selection required');
+                        this._appendComposerFiles(Array.from(input.files));
                         input.value = '';
-                    }}>
+                    } })}
                 ` : nothing}
                 ${voiceAllowed ? html`<button type="button" class="icon-btn composer-voice-session" aria-pressed=${host.voiceSessionActive ? 'true' : 'false'}
                     aria-label=${voiceLabel} title=${voiceLabel}
@@ -629,7 +626,7 @@ export class FlowUIConversation extends LitElement {
                 ${canStop
                     ? html`<button type="button" class="icon-btn stop" ?disabled=${host.store.cancelling} aria-label=${flowUIText(locale, 'composer_stop')} title=${flowUIText(locale, 'composer_stop')}
                         @click=${() => host.requestTaskCancellation()}>${flowUIGlyph('square', 12, host.platformUiOrigin)}</button>`
-                    : html`<button type="button" class="icon-btn send" ?disabled=${!canSend} aria-label=${sendLabel} title=${sendLabel}
+                    : html`<button type="button" class="icon-btn send" ?disabled=${!this._canSend} aria-label=${sendLabel} title=${sendLabel}
                         @click=${() => this._send()}>${flowUIGlyph('send', 16, host.platformUiOrigin)}</button>`}
             </div>`}
         </div>`;

@@ -6,8 +6,9 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
+import json
+import math
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -22,7 +23,7 @@ from core.ai.resolver import (
     resolve_ai_model,
 )
 from core.ai.runtime import rerank_scores
-from core.cache.ttl_model_cache import RedisTextCache
+from core.clients.redis_client import RedisClient
 from core.config.base import BaseSettings
 from core.rag.models import RAGSearchResult
 from core.rag_indexing_schema import IndexProfileSearchDefaults
@@ -31,7 +32,7 @@ from core.tracing.operation_span import traced_operation
 
 class RerankScoreCache:
     """
-    Redis-кэш rerank-скорингов по ``(model, query_hash, chunk_id)``.
+    Redis-кэш rerank-скорингов по ``(endpoint, provider, model, query, passage)``.
 
     Кросс-энкодер детерминирован для пары (query, passage), поэтому скор
     можно переиспользовать между повторными запросами (пагинация SERP,
@@ -40,58 +41,43 @@ class RerankScoreCache:
 
     def __init__(
         self,
-        redis_text_cache: RedisTextCache,
+        redis_client: RedisClient,
         *,
         ttl_seconds: int = 1800,
         key_prefix: str = "rag:rerank_score",
     ) -> None:
         if ttl_seconds <= 0:
             raise ValueError("RerankScoreCache: ttl_seconds must be positive")
-        self._redis: RedisTextCache = redis_text_cache
+        self._redis: RedisClient = redis_client
         self._ttl_seconds: int = ttl_seconds
         self._key_prefix: str = key_prefix
 
-    def _key(self, *, model: str, query: str, chunk_id: str) -> str:
-        query_hash = hashlib.sha256(f"{model}\n{query}".encode("utf-8")).hexdigest()[:32]
-        return f"{self._key_prefix}:{query_hash}:{chunk_id}"
+    def passage_keys(
+        self, *, model: str, provider: str | None, url: str, query: str, passages: list[str],
+    ) -> dict[str, str]:
+        """Идентичность оценки задают входы модели. Сырые данные не попадают в ключи."""
+        scope = json.dumps([provider, url, model, query], ensure_ascii=False)
+        prefix = f"{self._key_prefix}:{hashlib.sha256(scope.encode()).hexdigest()}"
+        return {text: f"{prefix}:{hashlib.sha256(text.encode()).hexdigest()}" for text in passages}
 
-    async def get_scores(
-        self,
-        *,
-        model: str,
-        query: str,
-        chunk_ids: list[str],
-    ) -> dict[str, float]:
-        raw_values = await asyncio.gather(
-            *(self._redis.get(self._key(model=model, query=query, chunk_id=chunk_id)) for chunk_id in chunk_ids)
-        )
+    async def get_scores(self, keys: dict[str, str]) -> dict[str, float]:
+        raw_values = await self._redis.get_batch(list(keys.values()))
         cached: dict[str, float] = {}
-        for chunk_id, raw_value in zip(chunk_ids, raw_values):
+        for text, raw_value in zip(keys, raw_values, strict=True):
             if raw_value is None:
                 continue
-            # Кэш — внешняя граница: испорченное значение просто пере-скорится.
             try:
-                cached[chunk_id] = float(raw_value)
+                score = float(raw_value)
             except ValueError:
                 continue
+            if math.isfinite(score):
+                cached[text] = score
         return cached
 
-    async def set_scores(
-        self,
-        *,
-        model: str,
-        query: str,
-        scores_by_chunk_id: dict[str, float],
-    ) -> None:
-        _ = await asyncio.gather(
-            *(
-                self._redis.set(
-                    self._key(model=model, query=query, chunk_id=chunk_id),
-                    repr(score),
-                    ttl=self._ttl_seconds,
-                )
-                for chunk_id, score in scores_by_chunk_id.items()
-            )
+    async def set_scores(self, keys: dict[str, str], scores: dict[str, float]) -> None:
+        await self._redis.set_batch(
+            {keys[text]: repr(score) for text, score in scores.items()},
+            ttl=self._ttl_seconds,
         )
 
 
@@ -229,8 +215,10 @@ async def apply_rerank_after_retrieve_by_score_desc(
             "platform.rag.rerank_pool_size": len(pool),
         },
     ):
-        scores = await _rerank_pool_scores(
-            pool=pool,
+        scores = await score_rerank_passages(
+            passages=[item.content for item in pool],
+            timeout_seconds=settings.rag.reranker.timeout_seconds,
+            cost_origin=_runtime_cost_origin(resolution.cost_origin),
             query=query,
             url=url,
             resolution=resolution,
@@ -261,71 +249,52 @@ async def apply_rerank_after_retrieve_by_score_desc(
         return out
 
 
-async def _rerank_pool_scores(
+async def score_rerank_passages(
     *,
-    pool: list[RAGSearchResult],
+    passages: list[str],
     query: str,
     url: str,
     resolution: RerankResolution,
     settings: BaseSettings,
     score_cache: RerankScoreCache | None,
+    timeout_seconds: float,
+    cost_origin: AICostOrigin,
 ) -> list[float]:
-    """
-    Скор для каждого элемента pool: сперва Redis-кэш по chunk_id,
-    затем один batch-вызов реранкера только для непокрытых чанков.
-    """
-    rr = settings.rag.reranker
-    cache_model = resolution.model or resolution.billing_resource_id or rr.billing_model_id
-    # Кэшируются только чанки со стабильным chunk_id; элементы без него
-    # (не-pgvector источники) всегда скорятся заново.
-    chunk_ids: list[str | None] = [item.chunk_id for item in pool]
-    cacheable_chunk_ids = [chunk_id for chunk_id in chunk_ids if chunk_id is not None]
-    cached_scores: dict[str, float] = {}
-    if score_cache is not None and cacheable_chunk_ids:
-        cached_scores = await score_cache.get_scores(
-            model=cache_model, query=query, chunk_ids=cacheable_chunk_ids
+    """Восстанавливает порядок кандидатов после пакетного чтения и оценки промахов."""
+    if not passages:
+        return []
+    unique = list(dict.fromkeys(passages))
+    keys: dict[str, str] = {}
+    cached: dict[str, float] = {}
+    if score_cache is not None:
+        keys = score_cache.passage_keys(
+            model=resolution.model or resolution.billing_resource_id or settings.rag.reranker.billing_model_id,
+            provider=resolution.provider, url=url, query=query, passages=unique,
         )
-    missing_indexes = [
-        index
-        for index, chunk_id in enumerate(chunk_ids)
-        if chunk_id is None or chunk_id not in cached_scores
-    ]
-    fresh_scores_by_index: dict[int, float] = {}
-    if missing_indexes:
-        passages = [pool[index].content for index in missing_indexes]
-        fresh_scores = await rerank_scores(
-            endpoint_url=url,
-            query=query,
-            passages=passages,
-            timeout_seconds=rr.timeout_seconds,
-            billing_resource_id=resolution.billing_resource_id or resolution.model or rr.billing_model_id,
-            cost_origin=_runtime_cost_origin(resolution.cost_origin),
-            model=resolution.model,
-            api_key=resolution.api_key,
-            extra_request_headers=resolution.extra_request_headers,
-        )
-        fresh_scores_by_index = dict(zip(missing_indexes, fresh_scores))
-        if score_cache is not None:
-            fresh_scores_by_chunk_id: dict[str, float] = {}
-            for index, score in fresh_scores_by_index.items():
-                fresh_chunk_id = chunk_ids[index]
-                if fresh_chunk_id is not None:
-                    fresh_scores_by_chunk_id[fresh_chunk_id] = score
-            if fresh_scores_by_chunk_id:
-                await score_cache.set_scores(
-                    model=cache_model,
-                    query=query,
-                    scores_by_chunk_id=fresh_scores_by_chunk_id,
-                )
-    ordered_scores: list[float] = []
-    for index, chunk_id in enumerate(chunk_ids):
-        if index in fresh_scores_by_index:
-            ordered_scores.append(fresh_scores_by_index[index])
-        else:
-            if chunk_id is None:
-                raise RuntimeError('rerank pool scoring: item without chunk_id is not covered by batch scoring')
-            ordered_scores.append(cached_scores[chunk_id])
-    return ordered_scores
+        cached = await score_cache.get_scores(keys)
+
+    missing = [text for text in unique if text not in cached]
+    if not missing:
+        return [cached[text] for text in passages]
+
+    scores = await rerank_scores(
+        endpoint_url=url,
+        query=query,
+        passages=missing,
+        timeout_seconds=timeout_seconds,
+        billing_resource_id=resolution.billing_resource_id or resolution.model or settings.rag.reranker.billing_model_id,
+        cost_origin=cost_origin,
+        model=resolution.model,
+        api_key=resolution.api_key,
+        extra_request_headers=resolution.extra_request_headers,
+    )
+    fresh = dict(zip(missing, scores, strict=True))
+    if not all(math.isfinite(score) for score in fresh.values()):
+        raise AIRerankerClientError(status_code=502, detail="rerank: non-finite score")
+    if score_cache is not None:
+        await score_cache.set_scores(keys, fresh)
+    cached.update(fresh)
+    return [cached[text] for text in passages]
 
 
 async def apply_rerank_after_retrieve_grouped_by_score_desc(
@@ -367,4 +336,5 @@ __all__ = [
     "apply_rerank_after_retrieve_by_score_desc",
     "apply_rerank_after_retrieve_grouped_by_score_desc",
     "rerank_options",
+    "score_rerank_passages",
 ]

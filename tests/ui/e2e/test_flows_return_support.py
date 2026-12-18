@@ -2,18 +2,23 @@
 
 import asyncio
 import re
+from contextlib import AsyncExitStack
+from dataclasses import replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import perf_counter
+from typing import Protocol
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from playwright.async_api import Page, Request, expect
+from playwright.async_api import BrowserContext, Page, Request, expect
 
 from core.authz import AuthzService
 from core.models.identity_models import User
 from core.types import parse_json_object, require_json_array, require_json_object
 from tests.ui.browser_auth import add_auth_token_cookie
 from tests.ui.desktop.native_chat import FIND, open_native_chat
+from tests.ui.desktop.proxy import StreamCut, TcpProxy
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_delete_flow,
     flows_chat_session_url,
@@ -57,6 +62,15 @@ async def ensure_queue(page: Page, api: str, slug: str, member: str) -> str:
     })
     assert result.ok or result.status == 409, result.status
     return qid
+
+
+async def check_one_handoff(page: Page, api: str, queue: str, case: str, handoff: str) -> None:
+    pending = await page.request.get(
+        api + "/work-items", params={"kind": "operator_handoff", "work_queue_id": queue},
+    )
+    assert pending.ok
+    handoffs = require_json_array(parse_json_object(await pending.body())["items"])
+    assert [h["work_item_id"] for h in handoffs if isinstance(h, dict) and case in str(h["title"])] == [handoff]
 
 
 async def create_case(page: Page, api: str, title: str) -> str:
@@ -255,12 +269,7 @@ async def test_return_support(
             assert my_case in str(item["title"]) and str(amount) in str(item["title"])
             assert item["kind"] == "operator_handoff" and item["blocking"]
             assert secret not in str(item) and unselected not in str(item)
-            pending = await member.request.get(
-                api + "/work-items", params={"kind": "operator_handoff", "work_queue_id": queues[i]},
-            )
-            assert pending.ok
-            handoffs = require_json_array(parse_json_object(await pending.body())["items"])
-            assert [h["work_item_id"] for h in handoffs if isinstance(h, dict) and my_case in str(h["title"])] == [wid]
+            await check_one_handoff(member, api, queues[i], my_case, wid)
             await expect(page.locator(".task-feed")).not_to_contain_text(unselected)
             feed = page.locator(".task-feed")
             await expect(feed.get_by_text(title, exact=True).last).to_be_visible()
@@ -518,8 +527,192 @@ async def test_catalog_update_keeps_owner_edits(
         assert removed.status == 200, await removed.text()
 
 
+async def check_offline_reply(page: Page, flow_id: str, tmp_path: Path, proxy: TcpProxy, *, cut_at: StreamCut) -> None:
+    """Без связи ввод остаётся доступным, очередь автоматической отправки не создаётся."""
+    field = page.locator(HITL_COMPOSER_SELECTOR)
+    send = page.locator(".composer button.send")
+    status = page.locator("platform-flow-ui .statusbar")
+    hint = page.locator(".composer .offline-note")
+    draft = "When can I expect a reply?"
+    requests: list[str] = []
+    sent_ids: list[tuple[str, str, str]] = []
+
+    def observe(request: Request) -> None:
+        if request.method == "POST" and urlsplit(request.url).path == f"/flows/api/v1/{flow_id}":
+            body = parse_json_object(request.post_data or "")
+            method = body["method"]
+            assert isinstance(method, str)
+            requests.append(method)
+            if method == "SendStreamingMessage":
+                params = require_json_object(body["params"])
+                message = require_json_object(params["message"])
+                sent_ids.append((str(message["taskId"]), str(message["contextId"]), str(message["messageId"])))
+
+    page.on("request", observe)
+    try:
+        await field.fill(draft)
+        await expect(send).to_be_enabled()
+        other = await page.context.new_page()
+        try:
+            await other.bring_to_front()
+            await page.context.set_offline(True)
+            await page.bring_to_front()
+        finally:
+            await other.close()
+        await expect(status).to_have_text("Offline")
+        await expect(send).to_be_disabled()
+        await expect(field).to_be_editable()
+        await expect(field).to_have_value(draft)
+        await field.press("Enter")
+        await expect(hint).to_have_text("When you’re back online, tap Send.")
+        await expect(hint).to_be_in_viewport(ratio=1)
+        await expect(field).to_have_value(draft)
+        await field.fill(draft + " …")
+        _ = await page.screenshot(path=tmp_path / "offline-reply.png")
+        await page.context.set_offline(False)
+        await expect(status).to_have_text("Live")
+        await expect(hint).to_have_count(0)
+        await expect(send).to_be_enabled()
+        await expect(field).to_have_value(draft + " …")
+        assert requests == []
+        proxy.hold_next_stream(b'"SendStreamingMessage"', at=cut_at)
+        await send.tap()
+        _ = await asyncio.wait_for(proxy.intercepted.wait(), timeout=30)
+        (task_id, context_id, message_id), = sent_ids
+        if cut_at != "before-request":
+            task = require_json_object(require_json_object(parse_json_object(proxy.first_event)["result"])["task"])
+            assert (task["id"], task["contextId"]) == (task_id, context_id)
+            assert [require_json_object(item)["messageId"] for item in require_json_array(task["history"])] == [message_id]
+        confirmed = cut_at == "after-first-event"
+        if confirmed:
+            await expect(page.locator(".composer .stop")).to_be_visible()
+        await page.context.set_offline(True)
+        proxy.break_network()
+        if not confirmed:
+            await expect(hint).to_have_text("We’ll check delivery when you’re back online.")
+            await expect(send).to_be_disabled()
+            await expect(hint).to_be_in_viewport(ratio=1)
+            _ = await page.screenshot(path=tmp_path / "delivery-offline.png")
+        await field.press("Enter")
+        await expect(page.locator(".composer .error")).to_have_count(0)
+        assert requests == ["SendStreamingMessage"]
+        proxy.heal_network()
+        lookup = "SubscribeToTask" if confirmed else "GetTask"
+        async with page.expect_response(
+            lambda res: urlsplit(res.url).path == f"/flows/api/v1/{flow_id}"
+            and parse_json_object(res.request.post_data or "")["method"] == lookup,
+        ) as recovery:
+            await page.context.set_offline(False)
+        response = await recovery.value
+        assert require_json_object(parse_json_object(response.request.post_data or "")["params"])["id"] == task_id
+        assert requests[:2] == ["SendStreamingMessage", lookup], requests
+        if cut_at == "before-request":
+            assert "error" in parse_json_object(await response.body())
+            await expect(page.locator(".composer .error")).to_be_visible()
+            await expect(field).to_have_value(draft + " …")
+            await expect(send).to_be_enabled()
+            assert requests == ["SendStreamingMessage", "GetTask"]
+            await send.tap()
+        elif not confirmed:
+            result = require_json_object(parse_json_object(await response.body())["result"])
+            assert (result["id"], result["contextId"]) == (task_id, context_id)
+            history = [require_json_object(item) for item in require_json_array(result["history"])]
+            assert [item["messageId"] for item in history if item["role"] == "ROLE_USER"] == [message_id]
+        await expect(page.locator("platform-work-item-picker")).to_be_visible(timeout=50_000)
+        await expect(hint).to_have_count(0)
+        assert requests.count("SendStreamingMessage") == (2 if cut_at == "before-request" else 1), requests
+    finally:
+        page.remove_listener("request", observe)
+        proxy.heal_network()
+        await page.context.set_offline(False)
+
+
+class ViewportSession(Protocol):
+    """Playwright оставляет типы словарей CDP открытыми. Здесь нужна только численная шкала."""
+
+    async def send(self, method: str, params: dict[str, float], /) -> object: ...
+    async def detach(self) -> None: ...
+
+
+async def check_mobile_visual_viewport(page: Page, session: ViewportSession) -> None:
+    """Уменьшаем видимую область, сохраняя высоту окна. Обычный resize не ловит 100vh поверх :host."""
+    try:
+        for scale, height in ((1, 660), (1.5, 440), (1, 660)):
+            _ = await session.send("Emulation.setPageScaleFactor", {"pageScaleFactor": scale})
+            await expect(page.locator("flows-app")).to_have_css("height", f"{height}px")
+            assert await page.evaluate("() => [innerHeight, Math.round(visualViewport.height)]") == [660, height]
+    finally:
+        await session.detach()
+
+
+class OpenReviewPage(Protocol):
+    async def __call__(self) -> Page: ...
+
+
+async def restart_during_review(
+    page: Page, proxy: TcpProxy, mobile_ui: AppUI, flow_id: str, cut: StreamCut,
+    open_page: OpenReviewPage,
+) -> Page:
+    """Завершить процесс с удержанным TCP-ответом. В новом процессе открыть агента без session_id."""
+    original = await flows_chat_session_url(page)
+    path = f"/flows/api/v1/{flow_id}"
+    requests: list[str] = []
+
+    def observe(request: Request) -> None:
+        if request.method == "POST" and urlsplit(request.url).path == path:
+            method = parse_json_object(request.post_data or "")["method"]
+            assert isinstance(method, str)
+            requests.append(method)
+
+    page.on("request", observe)
+    proxy.hold_next_stream(b'"SendStreamingMessage"', at=cut)
+    async with page.expect_request(
+        lambda req: req.method == "POST" and urlsplit(req.url).path == path
+        and parse_json_object(req.post_data or "")["method"] == "SendStreamingMessage",
+    ) as sending:
+        await page.get_by_role("button", name="Send for review").tap()
+    _ = await asyncio.wait_for(proxy.intercepted.wait(), timeout=30)
+    body = parse_json_object((await sending.value).post_data or "")
+    message = require_json_object(require_json_object(body["params"])["message"])
+    if cut == "before-headers":
+        task = require_json_object(require_json_object(parse_json_object(proxy.first_event)["result"])["task"])
+        assert (task["id"], task["contextId"]) == (message["taskId"], message["contextId"])
+        assert any(
+            isinstance(item, dict) and item["role"] == "ROLE_USER" and item["messageId"] == message["messageId"]
+            for item in require_json_array(task["history"])
+        )
+    assert requests == ["SendStreamingMessage"]
+    await page.context.close()
+    proxy.break_network()
+    proxy.heal_network()
+    restored = await open_page()
+    restored.on("request", observe)
+    await flows_open_chat_page(restored, mobile_ui, flow_id)
+    await flows_chat_wait_ready(restored)
+    assert await flows_chat_session_url(restored) == original
+    assert "ListTasks" in requests
+    assert requests.count("SendStreamingMessage") == 1
+    if cut == "before-request":
+        assert "GetTask" in requests
+        await expect(restored.locator(".composer .error")).to_be_visible()
+        await restored.get_by_role("button", name="Send for review").tap()
+    await expect(restored.locator(".input-required-banner platform-work-item-badge")).to_have_count(1, timeout=60_000)
+    assert requests.count("SendStreamingMessage") == (2 if cut == "before-request" else 1)
+    restored.remove_listener("request", observe)
+    return restored
+
+
 @pytest.mark.usefixtures("sandbox_services", "taskiq_worker")
+@pytest.mark.parametrize(("cut_at", "restart_at"), [
+    pytest.param("before-request", None, id="before-request"),
+    pytest.param("before-headers", None, id="before-headers"),
+    pytest.param("before-first-event", None, id="before-first-event"),
+    pytest.param("after-first-event", None, id="after-first-event"),
+    pytest.param("before-headers", "before-headers", id="restart-accepted"),
+    pytest.param("before-headers", "before-request", id="restart-not-sent"),
+])
 async def test_english_mobile_review(
+    cut_at: StreamCut, restart_at: StreamCut | None,
     flows_ui: AppUI, worktracker_ui: AppUI, ui_page_system: Page, unique_id: str,
     auth_token_system: str, tmp_path: Path, ui_user_system_member: UiTestUser,
 ) -> None:
@@ -537,21 +730,34 @@ async def test_english_mobile_review(
         data={"bundle_id": "return_support", "name": "Поддержка по возвратам"},
     )
     assert installed.ok, installed.status
+    proxy = TcpProxy()
     try:
-        async with await browser.new_context(
-            viewport={"width": 402, "height": 660}, locale="en", color_scheme="dark",
-            has_touch=True, is_mobile=True, extra_http_headers=ui_e2e_scope_headers(),
-        ) as context:
-            await add_auth_token_cookie(context, auth_token_system)
-            await context.add_cookies([{"name": "language", "value": "en", "url": flows_ui.origin}])
-            _ = await context.add_init_script("""
-                localStorage.setItem('platform:core:locale', 'en');
-                localStorage.setItem('platform:core:theme', 'dark');
-                localStorage.setItem('platform:core:pwa_banner_dismissed', 'true');
-            """)
-            page = await context.new_page()
-            await flows_open_chat_page(page, flows_ui, flow_id)
+        _ = await proxy.start("127.0.0.1", flows_ui.spec.port)
+        mobile_ui = AppUI(replace(flows_ui.spec, port=proxy.port))
+        async with AsyncExitStack() as stack:
+            profile = stack.enter_context(TemporaryDirectory(dir=tmp_path))
+
+            async def open_page() -> Page:
+                context: BrowserContext = await browser.browser_type.launch_persistent_context(
+                    profile, channel="chromium", headless=True, viewport={"width": 402, "height": 660},
+                    locale="en", color_scheme="dark", has_touch=True, is_mobile=True,
+                    extra_http_headers=ui_e2e_scope_headers(),
+                )
+                _ = stack.push_async_callback(context.close)
+                await add_auth_token_cookie(context, auth_token_system)
+                await context.add_cookies([{"name": "language", "value": "en", "url": flows_ui.origin}])
+                _ = await context.add_init_script("""
+                    localStorage.setItem('platform:core:locale', 'en');
+                    localStorage.setItem('platform:core:theme', 'dark');
+                    localStorage.setItem('platform:core:pwa_banner_dismissed', 'true');
+                """)
+                return await context.new_page()
+
+            page = await open_page()
+            await flows_open_chat_page(page, mobile_ui, flow_id)
             await flows_chat_wait_ready(page)
+            await check_mobile_visual_viewport(page, await page.context.new_cdp_session(page))
+            await check_offline_reply(page, flow_id, tmp_path, proxy, cut_at=cut_at)
             await expect(page.locator("flows-chat-page .agent-switch")).to_have_attribute("title", "Refund support")
             await page.get_by_role("button", name="Choose a task", exact=True).tap()
             picker = page.locator("platform-work-item-picker")
@@ -576,9 +782,13 @@ async def test_english_mobile_review(
             await expect(page.get_by_role("button", name="Send for review")).to_be_enabled(timeout=50_000)
             await expect(page.get_by_text("₽5,001 · Senior specialist")).to_be_visible()
             _ = await page.screenshot(path=tmp_path / "review.png")
-            await page.get_by_role("button", name="Send for review").tap()
+            if restart_at:
+                page = await restart_during_review(page, proxy, mobile_ui, flow_id, restart_at, open_page)
+            else:
+                await page.get_by_role("button", name="Send for review").tap()
             feed = page.locator(".task-feed")
             await expect(feed).to_contain_text("Your request has been sent to a specialist.", timeout=60_000)
+            await expect(feed.get_by_text("When can I expect a reply? …", exact=True)).to_have_count(1)
             badge = page.locator(".input-required-banner platform-work-item-badge[work-item-id]")
             handoff = await badge.get_attribute("work-item-id", timeout=15_000)
             assert handoff and handoff != case
@@ -587,9 +797,14 @@ async def test_english_mobile_review(
             item = parse_json_object(await response.body())
             assert item["title"] == f"Refund · ₽5001 · {case}"
             assert require_json_object(item["assignment"])["work_queue_id"] == senior
+            await check_one_handoff(page, api, senior, case, handoff)
             answer = "We’re checking the duplicate payment with your bank."
             await hitl_operator_claim_and_complete(worktracker_ui.origin, token, handoff, answer)
-            await expect(feed.get_by_text(answer, exact=True)).to_have_count(1, timeout=60_000)
-            await expect(badge).to_have_count(0)
+            # A2A публикует ответ до завершения задачи. Проверяем весь результат в одном окне.
+            async with asyncio.timeout(60):
+                await expect(page.locator(".input-required-banner")).to_have_count(0, timeout=60_000)
+                await expect(page.locator(HITL_COMPOSER_SELECTOR)).to_be_editable()
+                await expect(feed.get_by_text(answer, exact=True)).to_have_count(1, timeout=60_000)
     finally:
+        await proxy.close()
         await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)

@@ -5,10 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 import pytest
-from oxyde import execute_raw
 
 from core.files.file_ref import FileRef
-from core.types import require_json_object
 from core.variables.models import normalize_variables_map
 from core.worktracker.models import (
     CrmEntityLink,
@@ -19,6 +17,7 @@ from core.worktracker.models import (
     WorkItemKind,
     WorkItemState,
 )
+from tests.worktracker.helpers.author_index import author_index_definition
 
 pytestmark = pytest.mark.asyncio
 
@@ -114,14 +113,5 @@ async def test_ids_by_crm_entity_id(unique_id: str) -> None:
 
 
 async def test_authored_tasks_index_is_installed() -> None:
-    rows = await execute_raw(
-        """
-        SELECT indexdef FROM pg_indexes
-        WHERE schemaname = 'public' AND tablename = 'work_items'
-          AND indexdef LIKE '%created_by%'
-        """, [], using="worktracker",
-    )
-    assert len(rows) == 1
-    definition = require_json_object(rows[0], "work_items.created_by")["indexdef"]
-    assert isinstance(definition, str)
+    definition = await author_index_definition()
     assert definition.endswith("USING btree (company_id, created_by, created_at, work_item_id)")

@@ -78,30 +78,60 @@ class SearchSuggestionService:
         )
 
     def _suggestions(self, request: SearchSuggestRequest) -> list[SearchSuggestion]:
-        query = request.query
+        query = request.query[:220].rstrip()
+        en = request.language.startswith("en")
         raw: list[tuple[str, SearchSuggestionKind, float]] = [
-            (f"{query} официальные источники", "source_check", 0.94),
-            (f"{query} сравнение вариантов", "compare", 0.89),
-            (f"{query} Россия 2026", "refine", 0.84),
+            (f"{query} official sources" if en else f"{query} официальные источники", "source_check", 0.94),
+            (f"{query} comparison" if en else f"{query} сравнение вариантов", "compare", 0.89),
+            (f"{query} examples" if en else f"{query} примеры", "refine", 0.84),
         ]
         if request.mode in ("deep", "research"):
-            raw.append((f"{query} первоисточники и документы", "deep_dive", 0.92))
+            text = "primary sources and documents" if en else "первоисточники и документы"
+            raw.append((f"{query} {text}", "deep_dive", 0.92))
         if request.mode == "research":
-            raw.append((f"{query} структурированный исследовательский отчет", "research_plan", 0.9))
-        for host in self._top_hosts(request.results, remaining=request.limit):
-            raw.append((f"проверить источник {host}", "source_check", 0.78))
+            text = "research report" if en else "исследовательский отчёт"
+            raw.append((f"{query} {text}", "research_plan", 0.9))
         return _unique_suggestions(raw)
 
     def _followups(self, request: SearchSuggestRequest) -> list[SearchSuggestion]:
-        query = request.query
-        raw: list[tuple[str, SearchSuggestionKind, float]] = [
-            (f"Какие выводы подтверждаются несколькими источниками по запросу «{query}»?", "follow_up", 0.91),
-            (f"Какие есть противоречия в источниках по запросу «{query}»?", "follow_up", 0.86),
-        ]
+        en = request.language.startswith("en")
+        raw: list[tuple[str, SearchSuggestionKind, float]] = []
+        # Surface actual questions from the ranked pages before generic actions.
+        query = request.query.strip().rstrip("?").casefold()
+        for result in request.results:
+            title = " ".join(result.title.split())
+            question, mark, _ = title.partition("?")
+            if not mark or not 12 <= len(question) <= 110 or question.casefold() == query:
+                continue
+            alphabet = "[A-Za-z]" if en else "[А-Яа-яЁё]"
+            if not re.search(alphabet, question):
+                continue
+            raw.append((question + "?", "follow_up", 0.98))
+            if len(raw) == 2:
+                break
+        hosts = self._top_hosts(request.results, remaining=2)
+        if len(hosts) == 2:
+            first, second = hosts
+            comparison = (
+                f"Where do {first} and {second} agree or differ?"
+                if en else f"В чём сходятся и расходятся {first} и {second}?"
+            )
+            if len(comparison) <= 300:
+                raw.append((comparison, "compare", 0.96))
         if request.results:
-            raw.append((f"Сравни топ-{min(3, len(request.results))} источника по надежности", "compare", 0.83))
+            title = " ".join(request.results[0].title.split())[:100]
+            text = f'What are the main points of “{title}”?' if en else f"Что важно в материале «{title}»?"
+            if not raw or all(kind != "follow_up" for _, kind, _ in raw):
+                raw.append((text, "follow_up", 0.91))
+        else:
+            text = "What other terms can I search for?" if en else "Какими ещё словами можно описать эту тему?"
+            raw.append((text, "follow_up", 0.91))
+        if len(raw) < 3:
+            examples = "Can you give a practical example?" if en else "Как это выглядит на конкретном примере?"
+            raw.append((examples, "follow_up", 0.86))
         if request.mode != "quick":
-            raw.append((f"Собери план глубокого исследования по запросу «{query}»", "research_plan", 0.88))
+            text = "What still needs to be verified?" if en else "Какие вопросы требуют дополнительной проверки?"
+            raw.append((text, "research_plan", 0.82))
         return _unique_suggestions(raw)
 
     def _top_hosts(self, results: list[WebSearchResult], *, remaining: int) -> list[str]:

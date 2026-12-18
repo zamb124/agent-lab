@@ -3,7 +3,6 @@
 from typing import Annotated
 
 from core.billing.service import BillingService
-from core.clients.redis_client import RedisClient
 from core.config import BaseSettings
 from core.di import http_di, recipe, task_di
 from core.di.platform import PlatformDi
@@ -18,13 +17,7 @@ def rag_provider(settings: BaseSettings, billing_service: BillingService) -> Bas
     return get_rag_provider(settings=settings, billing_service=billing_service)
 
 
-@recipe
-def rerank_score_cache(redis_client: RedisClient) -> RerankScoreCache:
-    """Redis-кэш rerank-скорингов. ``RedisTextCache`` — Protocol, конкретный клиент — ``RedisClient``."""
-    return RerankScoreCache(redis_client)
-
-
-class RagDi(PlatformDi, recipes=(rag_provider, rerank_score_cache)):
+class RagDi(PlatformDi, recipes=(rag_provider,)):
     rag_provider: BaseRAGProvider
     rerank_score_cache: RerankScoreCache
 

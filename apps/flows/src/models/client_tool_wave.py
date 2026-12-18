@@ -107,7 +107,11 @@ class ClientToolWave(PlatformModel):
 
     def _renew_delivery(self, now: datetime, lease: datetime | None) -> None:
         """Локальный результат принадлежит устройству, где уже мог произойти эффект."""
-        local = any(call.workspace_revision is not None for call in self.call_specs())
+        # IDE получает папку от ACP и указывает устройство без ревизии Desktop.
+        local = any(
+            call.workspace_revision is not None or (self.device_name is not None and call.requires_device)
+            for call in self.call_specs()
+        )
         if local and self.claimed_by is not None:
             self.device_name = self.claimed_by
         self.claim_until = lease

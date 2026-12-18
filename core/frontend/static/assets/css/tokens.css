@@ -310,10 +310,11 @@
 
     /* ========== COSMIC MARKETING (публичные страницы, форс-дарк) ========== */
 
+    --marketing-cosmic-scene-filter: none;
     --marketing-cosmic-bg: #030508;
     --marketing-cosmic-text: #e9f1fb;
     --marketing-cosmic-muted: #8b9cb4;
-    --marketing-cosmic-label: #6e7f96;
+    --marketing-cosmic-label: #91a3bb;
     --marketing-cosmic-ink: #e9f1fb;
     --marketing-cosmic-cyan: #3ddcff;
     --marketing-cosmic-blue: #3a4be2;
@@ -1113,6 +1114,25 @@
     --marketing-header-bg: var(--glass-bg-strong);
     --marketing-footer-bg: linear-gradient(180deg, #f7f8fc 0%, #eceff8 100%);
     --marketing-logo-filter: invert(1) hue-rotate(180deg);
+    --marketing-cosmic-scene-filter: invert(1) hue-rotate(180deg) opacity(0.55);
+    --marketing-cosmic-bg: #f6f9ff;
+    --marketing-cosmic-elevated: #ffffff;
+    --marketing-cosmic-text: #10213c;
+    --marketing-cosmic-muted: #374b67;
+    --marketing-cosmic-label: #465975;
+    --marketing-cosmic-ink: #112747;
+    --marketing-cosmic-cyan: #005c87;
+    --marketing-cosmic-line-color: #334f77;
+    --marketing-cosmic-line: rgb(51 79 119 / 16%);
+    --marketing-cosmic-line-strong: rgb(51 79 119 / 36%);
+    --marketing-cosmic-nebula-a: rgb(72 193 255 / 12%);
+    --marketing-cosmic-nebula-b: rgb(115 129 255 / 10%);
+    --marketing-cosmic-panel-bg: rgb(255 255 255 / 86%);
+    --marketing-cosmic-panel-border: rgb(51 79 119 / 21%);
+    --marketing-cosmic-panel-border-strong: rgb(51 79 119 / 44%);
+    --marketing-cosmic-panel-shadow: 0 1.5rem 5rem rgb(30 53 106 / 12%);
+    --marketing-cosmic-glass: rgb(46 84 144 / 5%);
+    --marketing-cosmic-glass-strong: rgb(46 84 144 / 10%);
     --marketing-benefits-band-bg: var(--accent-subtle);
     
     /* Семантические токены Sync (светлая тема) */

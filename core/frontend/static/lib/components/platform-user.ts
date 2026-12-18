@@ -207,11 +207,6 @@ export class PlatformUser extends PlatformElement {
         this.setLocale(locale);
     }
 
-    _toggleTheme(): void {
-        const next = this._themeSelect.value === 'dark' ? 'light' : 'dark';
-        this.setTheme(next);
-    }
-
     _openUserInfo(): void {
         this._menuOpen = false;
         const auth = this._authSelect.value;
@@ -518,7 +513,7 @@ export class PlatformUser extends PlatformElement {
                         </span>
                     </div>
 
-                    <button class="menu-item" data-menu-action="theme" @click=${this._toggleTheme}>
+                    <button class="menu-item" data-menu-action="theme" @click=${this.toggleTheme}>
                         <platform-icon class="menu-icon" name=${themeMode === 'dark' ? 'sun' : 'moon'} size="18"></platform-icon>
                         <span class="menu-item-label">
                             ${themeMode === 'dark' ? this.t('menu.theme_light') : this.t('menu.theme_dark')}

@@ -25,7 +25,6 @@ from apps.crm.services.user_person_service import UserPersonService
 from core.authz.service import AuthzService
 from core.billing.service import BillingService
 from core.clients.a2a_client import A2AClient
-from core.clients.redis_client import RedisClient
 from core.di import http_di, recipe, task_di
 from core.di.platform import PlatformDi
 from core.identity.integration_external_author import IntegrationExternalAuthorService
@@ -34,7 +33,6 @@ from core.namespace import NamespaceService
 from core.rag.base_provider import BaseRAGProvider
 from core.rag.constants import RAG_IN_PROCESS_PROVIDER_ID
 from core.rag.factory import get_rag_provider
-from core.rag.post_retrieval_rerank import RerankScoreCache
 from core.text_transforms import TextTransformService
 from core.worktracker.access_service import WorkQueueAccessService
 from core.worktracker.queue_access import WorkQueueAccessPort
@@ -43,11 +41,6 @@ from core.worktracker.queue_access import WorkQueueAccessPort
 @recipe
 def crm_rag_provider(billing_service: BillingService) -> BaseRAGProvider:
     return get_rag_provider(RAG_IN_PROCESS_PROVIDER_ID, billing_service=billing_service)
-
-
-@recipe
-def rerank_score_cache(redis_client: RedisClient) -> RerankScoreCache:
-    return RerankScoreCache(redis_client)
 
 
 @recipe
@@ -89,7 +82,6 @@ def integration_registry(
 
 CRM_RECIPES = (
     crm_rag_provider,
-    rerank_score_cache,
     crm_a2a_client,
     work_queue_access,
     integration_registry,

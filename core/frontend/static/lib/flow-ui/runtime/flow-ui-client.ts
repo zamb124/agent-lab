@@ -17,7 +17,8 @@ import {
     type A2aFileSource, type A2aUiActionInput, type A2aUserMessage, buildClientToolResultsMessage,
     a2aEndpointUrl,
     buildCancelTaskBody,
-    buildListTasksBody,
+    type A2aRpcBody,
+    randomUuid,
     buildSendMessageBody,
     buildSubscribeTaskBody,
     buildUserMessage,
@@ -30,7 +31,7 @@ import {
 import { clientToolsInterruptOf, type ClientToolsInterruptWire } from './client-tools-interrupt.js';
 import type { ClientToolResultItem, LLMSelection } from '../../a2a/contract.gen.js';
 import {
-    A2aStreamReadError,
+    A2aTransportError,
     consumeA2AStream,
     flowUIIsAbortError,
     isSettledTaskState,
@@ -40,8 +41,9 @@ import {
 } from '../../a2a/a2a-stream.js';
 import { STATE_ARTIFACT_ID } from '../../a2a/constants.js';
 import type { A2aAccumulatedTask } from '../../a2a/a2a-task-accumulator.js';
+import { contextTasks, acceptedTask } from '../../a2a/a2a-task-queries.js';
 import { FlowUIStore, type ApplyFrameResult, type FlowUiDocument, type FlowUiInterfaceResponse, type FlowUiRecord } from './flow-ui-store.js';
-import { frameArtifactId, frameRecord, requireFrame, statusState } from './frame-readers.js';
+import { frameArtifactId, requireFrame, statusState } from './frame-readers.js';
 import { taskInterrupt } from './operator-handoff-from-task.js';
 
 const EVENT_TYPES = new Set(['frame', 'task', 'ui', 'state', 'error']);
@@ -228,68 +230,25 @@ export class FlowUIClient {
         return this.store;
     }
 
-    /**
-     * ListTasks по контексту; незавершённый последний Task продолжает стримить через SubscribeToTask.
-     *
-     * Контракт I1: сервер возвращает Tasks контекста в порядке создания
-     * (created_at ASC, task_id ASC) — лента собирается в порядке ответа,
-     * `orderedTasks().at(-1)` после hydrate — последний хронологический ход.
-     * Клиент не пересортировывает: дубль task_id между страницами — ошибка протокола.
-     */
+    /** Последняя по порядку создания задача контекста может требовать подписки. */
     async hydrate() {
         const contextId = this.store.contextId;
         if (contextId === null) throw new Error('flow-ui: hydrate requires contextId');
-        const seenTaskIds = new Set<string>();
-        let pageToken = '';
-        do {
-            const frame = await sendA2ARequest({
-                url: this.endpoint,
-                body: buildListTasksBody({ contextId, pageToken }),
-                headers: await this._headers(),
-                credentials: this.credentials,
-            });
-            if (this.disposed || contextId !== this.contextId) return;
-            const result = frameRecord(frame.result, 'ListTasks result');
-            if (result === undefined || !Array.isArray(result.tasks)) {
-                throw new Error('flow-ui: ListTasks result.tasks must be an array');
-            }
-            for (const task of result.tasks) {
-                if (!isPlainRecord(task)) {
-                    throw new Error('flow-ui: ListTasks task must be an object');
-                }
-                const taskId = typeof task.id === 'string' ? task.id : '';
-                if (taskId === '' || seenTaskIds.has(taskId)) {
-                    throw new Error('flow-ui: ListTasks returned duplicate task');
-                }
-                seenTaskIds.add(taskId);
-                this.applyFrame({ result: { task } });
-            }
-            const nextPageToken = result.nextPageToken;
-            if (nextPageToken === undefined || nextPageToken === null || nextPageToken === '') {
-                pageToken = '';
-            } else if (typeof nextPageToken !== 'string') {
-                throw new Error('flow-ui: ListTasks nextPageToken must be a string');
-            } else {
-                pageToken = nextPageToken;
-            }
-        } while (pageToken !== '');
+        for await (const task of contextTasks(contextId, body => this._request(body))) {
+            if (this.disposed || this.contextId !== contextId) return;
+            this.applyFrame({ result: { task } });
+        }
+        if (this.disposed || this.contextId !== contextId) return;
         const last = this.store.orderedTasks().at(-1);
         if (last) {
             this.store.activeTaskId = last.id;
-            this._tailIfOpen(last);
+            this.tail(last.id);
         }
         this.store.emitChange();
     }
 
-    /** Незавершённый Task или Task, ждущий оператора/OAuth/handoff, дочитывается после закрытия стрима. */
-    private _tailIfOpen(task: A2aAccumulatedTask) {
-        const state = statusState(task.status);
-        const interrupt = taskInterrupt(task);
-        if (interrupt !== null && interrupt.continues) {
-            if (!isTerminalTaskState(state)) this.tail(task.id, { untilTerminal: true });
-            return;
-        }
-        if (!isSettledTaskState(state)) this.tail(task.id);
+    private async _request(body: A2aRpcBody, signal: AbortSignal | null = null) {
+        return sendA2ARequest({ url: this.endpoint, body, headers: await this._headers(), credentials: this.credentials, signal });
     }
 
     /** Кадр A2A из любого источника (stream, tail, voice bridge). */
@@ -312,7 +271,10 @@ export class FlowUIClient {
     async send({ text = '', files = [], action = null, taskId = null }: FlowUiSendInput = {}): Promise<A2aAccumulatedTask | null> {
         if (this._streamAbort !== null || this.store.cancelling) throw new Error('flow-ui: a turn is already streaming');
         const contextId = this.contextId;
-        const message = buildUserMessage({ contextId, taskId, text, files, action });
+        // Повтор HTTP-запроса на транспорте должен сохранить ту же пару taskId + messageId.
+        const active = this.store.task(this.store.activeTaskId);
+        const id = taskId ?? (active && taskInterrupt(active) ? active.id : randomUuid());
+        const message = buildUserMessage({ contextId, taskId: id, text, files, action });
         const abort = new ClientToolTurn();
         this._streamAbort = abort;
         this.store.setStreaming(true);
@@ -329,7 +291,7 @@ export class FlowUIClient {
                 if (this._clientTools.deviceName) deviceTask = task.id;
                 task = await this._drainClientToolRounds(task, this._clientTools, abort);
             }
-            if (task && (!abort.signal.aborted || this.store.taskRunning)) this._tailIfOpen(task);
+            if (task && (!abort.signal.aborted || this.store.taskRunning)) this.tail(task.id);
             return task;
         } catch (error) {
             if (this.disposed || this.contextId !== contextId || abort.signal.aborted) return null;
@@ -342,7 +304,7 @@ export class FlowUIClient {
             if (this._streamAbort === abort) {
                 if (deviceTask && !abort.leaving && deviceTask === this.store.activeTaskId && !this.store.cancelling && !this.disposed) {
                     const parked = this.store.task(deviceTask);
-                    if (parked && clientToolsInterruptOf(parked)) this._tailIfOpen(parked);
+                    if (parked && clientToolsInterruptOf(parked)) this.tail(parked.id);
                 }
                 this._streamAbort = null;
                 this.store.setStreaming(false);
@@ -350,7 +312,27 @@ export class FlowUIClient {
         }
     }
 
-    /** Один ход и один сигнал остановки для сообщения, всех локальных действий и их результатов. */
+    /** Потерян первый кадр. Ищем только этот ход, не переигрывая старые действия и не повторяя команду. */
+    private async _recoverDelivery(message: A2aUserMessage, signal: AbortSignal): Promise<boolean> {
+        const { contextId, messageId } = message;
+        const pending = this.store.pending;
+        if (!contextId || pending?.messageId !== messageId || contextId !== this.contextId) return false;
+        this.store.setPending({ ...pending, checkingDelivery: true });
+        for (let attempt = 0; attempt < 3; attempt++) {
+            if (attempt && !this.store.offline) await sleep(400 * attempt, signal);
+            await this.store.whenOnline(signal);
+            try {
+                const task = await acceptedTask(message, body => this._request(body, signal));
+                if (!task || signal.aborted || this.disposed || contextId !== this.contextId) return false;
+                this.applyFrame({ result: { task } });
+                return true;
+            } catch (error) {
+                if (!(error instanceof A2aTransportError)) throw error;
+            }
+        }
+        return false;
+    }
+
     private async _streamMessage(message: A2aUserMessage, signal: AbortSignal, fields: string[] = []) {
         let editsCleared = fields.length === 0;
         let accepted = false;
@@ -373,10 +355,13 @@ export class FlowUIClient {
                     }
                 },
             );
+            if (!accepted && !signal.aborted && this.store.pending?.messageId === message.messageId) {
+                throw new A2aTransportError('flow-ui: stream ended before task acknowledgement');
+            }
         } catch (error) {
-            // Сервер уже создал задачу. Продолжение придёт по SubscribeToTask без второго SendMessage.
-            if (accepted && error instanceof A2aStreamReadError) return;
-            if (!signal.aborted || !flowUIIsAbortError(error)) throw error;
+            if (signal.aborted && flowUIIsAbortError(error)) return;
+            if (!(error instanceof A2aTransportError) || signal.aborted) throw error;
+            if (!accepted && !await this._recoverDelivery(message, signal)) throw error;
         } finally {
             if (this.store.pending?.messageId === message.messageId) this.store.setPending(null);
         }
@@ -430,6 +415,8 @@ export class FlowUIClient {
      */
     tail(taskId: string, { untilTerminal = false }: { untilTerminal?: boolean } = {}) {
         if (this._tailTaskId === taskId && this._tailAbort !== null) return;
+        const task = this.store.task(taskId);
+        if (task && isTerminalTaskState(statusState(task.status))) return;
         this.stopTail();
         const abort = new AbortController();
         this._tailAbort = abort;
@@ -439,12 +426,13 @@ export class FlowUIClient {
 
     private async _runTail(taskId: string, abort: AbortController, untilTerminal: boolean) {
         const settled = (): boolean => {
-            const status = this.store.task(taskId)?.status;
-            const state = statusState(status);
-            return untilTerminal ? isTerminalTaskState(state) : isSettledTaskState(state);
+            const task = this.store.task(taskId);
+            const state = statusState(task?.status);
+            return untilTerminal || taskInterrupt(task)?.continues ? isTerminalTaskState(state) : isSettledTaskState(state);
         };
         while (!abort.signal.aborted && !settled()) {
             try {
+                await this.store.whenOnline(abort.signal);
                 await consumeA2AStream(
                     {
                         url: this.endpoint,
@@ -555,12 +543,7 @@ export class FlowUIClient {
         const settled = clientToolsInterruptOf(this.store.task(taskId)) ? this._streamAbort?.stopForCancellation() : undefined;
         const current = () => !this.disposed && this.contextId === contextId && this.store.activeTaskId === taskId;
         try {
-            const frame = await sendA2ARequest({
-                url: this.endpoint,
-                body: buildCancelTaskBody(taskId),
-                headers: await this._headers(),
-                credentials: this.credentials,
-            });
+            const frame = await this._request(buildCancelTaskBody(taskId));
             if (!current()) return;
             if (!isPlainRecord(frame.result) || frame.result.id !== taskId || frame.result.contextId !== contextId
                 || !isPlainRecord(frame.result.status) || frame.result.status.state !== 'TASK_STATE_CANCELED') {

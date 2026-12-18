@@ -2,7 +2,7 @@
  * Повторное открытие по ссылке (Mail / Safari): Capacitor App → тот же WebView.
  */
 import { ownsMobileLink } from './mobile-product.js';
-import { hrefForDeepLinkNavigation } from './platform-deeplink-paths.js';
+import { hrefForDeepLinkNavigation, navigateIfChanged } from './platform-deeplink-paths.js';
 import {
     isInternalProductNavigationUrl,
     isStandaloneOrNativeAppShell,
@@ -26,8 +26,7 @@ function _handleDeepLink(urlString: string | null | undefined): void {
     if (!isInternalProductNavigationUrl(parsed)) {
         return;
     }
-    const target = hrefForDeepLinkNavigation(parsed, window.location.origin);
-    if (new URL(target, window.location.origin).href !== window.location.href) window.location.assign(target);
+    navigateIfChanged(hrefForDeepLinkNavigation(parsed, window.location.origin));
 }
 
 function installCapacitorAppUrlOpenListener(): void {

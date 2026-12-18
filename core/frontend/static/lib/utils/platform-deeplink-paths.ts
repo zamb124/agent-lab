@@ -7,3 +7,8 @@ export function hrefForDeepLinkNavigation(openedUrl: URL, currentOrigin: string)
     }
     return openedUrl.href;
 }
+
+/** Повторное открытие текущего адреса не должно перезапускать WebView с черновиком. */
+export function navigateIfChanged(target: string): void {
+    if (new URL(target, window.location.origin).href !== window.location.href) window.location.assign(target);
+}

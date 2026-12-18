@@ -85,13 +85,6 @@ async def _ingest_runet_marker(
         f"Public search runet integration document with marker {marker}. "
         "Длинный текст для стабильного RAG chunk и platform index search."
     )
-    namespace_response = await rag_client.post(
-        "/rag/api/v1/namespaces",
-        json={"name": "runet:platform", "description": "runet platform index"},
-        headers=auth_headers_system,
-    )
-    assert namespace_response.status_code in {201, 400}
-
     ingest = await rag_client.post(
         "/rag/api/v1/namespaces/runet:platform/ingest-text",
         json={
@@ -365,52 +358,56 @@ async def test_public_search_flow_calls_search_mcp_without_monkeypatches(
     assert '"ok": true' in prompt_text
     assert '"selected": true' in prompt_text
     assert '"tavily"' not in prompt_text
-    assert "Подсказки для уточнения" in prompt_text
-    assert "Follow-up вопросы" in prompt_text
-    assert "Инсайты по результатам" in prompt_text
+    assert '"source": 1' in prompt_text
+    assert '"snippet"' in prompt_text
+    assert marker in prompt_text
     assert "Markdown-источники для финального ответа" in prompt_text
-    assert "URL допустим только внутри Markdown-ссылки" in prompt_text
+    assert "Не повторяй их" in prompt_text
     assert markdown_sources in prompt_text
-    assert '"actions"' in prompt_text
+    assert '"actions"' not in prompt_text
+    assert '"favicon_url"' not in prompt_text
+    assert search_artifact["result_insights"][0]["actions"]
 
-    await mock_llm_redis(
-        [
-            {
-                "type": "text",
-                "content": "SEARCH_FLOW_STREAM_OK",
-            }
-        ]
-    )
-    stream_response = await client.post(
-        "/flows/api/v1/public_search",
-        json={
-            "jsonrpc": "2.0",
-            "id": f"public-search-stream-{unique_id}",
-            "method": "SendStreamingMessage",
-            "params": {
-                "message": {
-                    "messageId": f"public-search-stream-message-{unique_id}",
-                    "role": "ROLE_USER",
-                    "parts": [{"text": query}],
-                },
-                "metadata": {"branch": "quick"},
-            },
-        },
-    )
-    assert stream_response.status_code == 200, stream_response.text
-    assert "text/event-stream" in stream_response.headers.get("content-type", "")
-    ui_events = _collect_ui_events(stream_response.text)
-    ui_payloads = {event_type: payload for event_type, payload in ui_events}
 
-    assert ui_payloads["search/serp/results_ready"]["phase"] == "results"
-    assert ui_payloads["search/serp/results_ready"]["results"]
-    assert ui_payloads["search/serp/suggestions_ready"]["phase"] == "suggestions"
-    assert ui_payloads["search/serp/suggestions_ready"]["followups"]
-    assert ui_payloads["search/serp/insights_ready"]["phase"] == "insights"
-    assert ui_payloads["search/serp/insights_ready"]["result_insights"]
-    assert ui_payloads["search/serp/completed"]["kind"] == "public_search_serp"
-    assert ui_payloads["search/serp/completed"]["answer"] == "SEARCH_FLOW_STREAM_OK"
-    assert ui_payloads["search/serp/completed"]["markdown_sources"].startswith("1. [")
+@pytest.mark.asyncio
+@pytest.mark.real_taskiq
+@pytest.mark.timeout(180, func_only=True)
+async def test_public_search_resolves_followup_for_retrieval(
+    search_service,
+    rag_service,
+    rag_client,
+    rag_worker,
+    provider_litserve_service,
+    enable_serp_rerank,
+    auth_headers_system,
+    client,
+    mock_llm_redis,
+    mock_llm_capture,
+    unique_id,
+) -> None:
+    _ = search_service, rag_service, rag_worker, provider_litserve_service, enable_serp_rerank
+    marker = f"public_search_followup_{unique_id}"
+    query = await _ingest_runet_marker(rag_client, auth_headers_system, unique_id, marker)
+    clarification = "Где опубликован этот документ?"
+    await mock_llm_redis([
+        {"type": "text", "content": query},
+        {"type": "text", "content": "FOLLOWUP_OK [1]"},
+    ])
+    followup = await a2a_send(
+        client,
+        flow_id="public_search",
+        message=text_message(context_id=f"followup-{unique_id}", text=clarification),
+        metadata={"variables": {"search_history": [{"question": query, "answer": "SEARCH_FLOW_STREAM_OK"}]}},
+    )
+    assert followup["status"]["state"] == "TASK_STATE_COMPLETED", followup
+    artifact = json.loads(_task_response_text(followup))
+    assert artifact["query"] == clarification
+    assert artifact["effective_query"] == query
+    assert artifact["answer"] == "FOLLOWUP_OK [1]"
+    assert artifact["suggestions"][0]["text"].startswith(query)
+    assert marker in strip_snippet_highlight(artifact["results"][0]["snippet"])
+    calls = await mock_llm_capture()
+    assert any(clarification in _captured_text(call) and "SEARCH_FLOW_STREAM_OK" in _captured_text(call) for call in calls)
 
 
 @pytest.mark.asyncio
@@ -457,7 +454,20 @@ async def test_public_search_quick_streams_staged_preview_then_refined(
         },
     )
     assert stream_response.status_code == 200, stream_response.text
+    assert "text/event-stream" in stream_response.headers.get("content-type", "")
     ui_events = _collect_ui_events(stream_response.text)
+    ui_payloads = {event_type: payload for event_type, payload in ui_events}
+
+    assert ui_payloads["search/serp/results_ready"]["phase"] == "results"
+    assert ui_payloads["search/serp/results_ready"]["results"]
+    assert ui_payloads["search/serp/suggestions_ready"]["phase"] == "suggestions"
+    assert ui_payloads["search/serp/suggestions_ready"]["followups"]
+    assert ui_payloads["search/serp/insights_ready"]["phase"] == "insights"
+    assert ui_payloads["search/serp/insights_ready"]["result_insights"]
+    assert ui_payloads["search/serp/completed"]["kind"] == "public_search_serp"
+    assert ui_payloads["search/serp/completed"]["answer"] == "STAGED_OK"
+    assert ui_payloads["search/serp/completed"]["markdown_sources"].startswith("1. [")
+
     event_types = [event_type for event_type, _payload in ui_events]
 
     # Preview-стадия: ранний SERP без реранка, помеченный rank_stage=preview и с serp_cache_key
@@ -473,6 +483,12 @@ async def test_public_search_quick_streams_staged_preview_then_refined(
     refined = next(payload for et, payload in ui_events if et == "search/serp/results_refined")
     assert refined["rank_stage"] == "refined"
     assert refined["results"]
+    completed = next(payload for et, payload in ui_events if et == "search/serp/completed")
+    assert completed["results"] == refined["results"]
+    assert event_types.index("search/serp/results_refined") < event_types.index("search/serp/suggestions_ready")
+    for index, item in enumerate(refined["results"], 1):
+        url = item["url"].replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+        assert f"]({url})" in completed["markdown_sources"].splitlines()[index - 1]
 
 
 def test_public_search_bundle_timeouts_cover_public_search_window() -> None:
@@ -901,7 +917,7 @@ async def test_public_search_research_branch_streams_ui_events(
     event_types = [event_type for event_type, _payload in ui_events]
 
     assert "search/research/plan_ready" in event_types
-    assert event_types.count("search/research/search_ready") >= 1
+    assert event_types.count("search/research/search_ready") == 1
     assert "search/research/reflection_ready" in event_types
     assert "search/serp/completed" in event_types
 
@@ -1001,7 +1017,7 @@ async def test_public_search_research_branch_runs_second_search_wave(
     )
     ui_events = _collect_ui_events(stream_text)
     search_payloads = [payload for et, payload in ui_events if et == "search/research/search_ready"]
-    assert len(search_payloads) >= 2
+    assert len(search_payloads) == 2
     assert search_payloads[0]["iteration"] == 0
     assert search_payloads[0]["queries"][0]["error"] == ""
     assert search_payloads[0]["queries"][0]["count"] >= 1, search_payloads[0]["queries"]

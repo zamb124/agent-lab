@@ -107,7 +107,7 @@ pub trait WaveHost {
 }
 
 /// Результат на каждый вызов волны в её порядке; без рабочей папки вызовы получают ошибку.
-pub async fn execute_wave<H: WaveHost>(
+pub(crate) async fn execute_wave<H: WaveHost>(
     host: &H,
     workspace: Option<&WorkspaceJail>,
     transfer: Option<&FileTransferClient>,
@@ -150,7 +150,7 @@ async fn execute_call<H: WaveHost>(
     let receipt = match execution.map(|task| task.receipt(call)).transpose() {
         Ok(receipt) => receipt,
         Err(err) => {
-            cancel.cancel();
+            cancel.recovery_failed();
             return error(call, err.to_string());
         }
     };
@@ -160,7 +160,7 @@ async fn execute_call<H: WaveHost>(
             Ok(None) => {}
             Err(err) => {
                 // Не продолжаем зависимые действия после неподтверждённого результата.
-                cancel.cancel();
+                cancel.recovery_failed();
                 return error(call, err.to_string());
             }
         }
@@ -228,7 +228,7 @@ async fn execute_call<H: WaveHost>(
                 };
                 if let Some(ticket) = receipt {
                     if let Err(err) = ticket.record_decision(&result) {
-                        cancel.cancel();
+                        cancel.recovery_failed();
                         tracing::warn!(
                             kind = err.kind(),
                             "local approval outcome was not recorded"
@@ -262,7 +262,7 @@ async fn execute_call<H: WaveHost>(
     }
     if let Some(ticket) = &receipt {
         if let Err(err) = ticket.reserve() {
-            cancel.cancel();
+            cancel.recovery_failed();
             return error(call, err.to_string());
         }
     }
@@ -307,7 +307,7 @@ async fn execute_call<H: WaveHost>(
     };
     if let Some(ticket) = receipt {
         if let Err(err) = ticket.finish(&result) {
-            cancel.cancel();
+            cancel.recovery_failed();
             tracing::warn!(kind = err.kind(), "local action outcome was not recorded");
         }
     }
@@ -717,6 +717,15 @@ mod tests {
 
     #[test]
     fn switching_workspace_while_card_is_open_stops_the_effect() {
+        check_folder_change(false);
+    }
+
+    #[test]
+    fn replacing_directory_at_same_path_invalidates_approval_and_saved_binding() {
+        check_folder_change(true);
+    }
+
+    fn check_folder_change(replace_in_place: bool) {
         let _env = crate::test_env::guard();
         let credentials = crate::test_env::login();
         let connection = crate::platform_client::PlatformConnection::from_credentials(&credentials);
@@ -729,8 +738,14 @@ mod tests {
             vec![Ok(Approval::Decided(ApprovalDecision::ApproveAlways))],
         );
         let changed = b.path().to_path_buf();
+        let original = a.path().to_path_buf();
         host.before_decision = Some(Box::new(move || {
-            scope.select(&changed).unwrap();
+            if replace_in_place {
+                std::fs::rename(&original, changed.join("previous")).unwrap();
+                std::fs::create_dir(&original).unwrap();
+            } else {
+                scope.select(&changed).unwrap();
+            }
         }));
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -756,6 +771,13 @@ mod tests {
         assert_eq!(result[0].outcome, ClientToolOutcome::Error);
         assert_eq!(host.mode.get(), PermissionMode::Ask);
         assert!(!a.path().join("created").exists() && !b.path().join("created").exists());
+        if replace_in_place {
+            assert!(!b.path().join("previous/created").exists());
+            let reopened = crate::prefs::WorkspaceScope::current(Some("a")).unwrap();
+            assert!(reopened.info().unwrap().is_none());
+            reopened.select(a.path()).unwrap();
+            assert!(reopened.info().unwrap().is_some());
+        }
     }
 
     #[tokio::test]

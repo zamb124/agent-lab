@@ -1,9 +1,79 @@
-//! Ограничения для Unix-оболочки на Linux. Применяются только к потоку запуска и его потомкам.
-use super::SandboxError;
+//! Отдельная группа на каждую команду и независимый наблюдатель за владельцем.
+use super::{SandboxError, SpawnedProcess};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 
-pub(super) fn spawn(mut command: Command, writable: Vec<PathBuf>) -> Result<Child, SandboxError> {
+pub(super) const SANDBOX_LABEL: &str = "landlock";
+
+/// Независимый лидер группы. Только Desktop держит входную трубу открытой.
+/// При аварийном завершении владельца ядро закрывает её даже без Drop.
+/// Команда никогда не получает ни эту трубу, ни окружение наблюдателя.
+pub(super) struct Guard(Child);
+
+impl Guard {
+    fn start(command: &mut Command) -> Result<Self, SandboxError> {
+        use std::os::unix::process::CommandExt as _;
+        // Статический сценарий, без подстановки пользовательских аргументов.
+        // Нулевая группа в kill — собственная группа наблюдателя.
+        let guard = Command::new("/bin/sh")
+            .env_clear()
+            .current_dir("/")
+            .args(["-c", "trap '' HUP INT TERM; read -r unused; kill -KILL 0"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()?;
+        let group = Self(guard);
+        command.process_group(
+            i32::try_from(group.0.id())
+                .map_err(|_| SandboxError::Message("group pid out of range".into()))?,
+        );
+        Ok(group)
+    }
+
+    #[allow(unsafe_code)]
+    pub(super) fn kill(&self) -> Result<(), SandboxError> {
+        let group = i32::try_from(self.0.id())
+            .map_err(|_| SandboxError::Message("group pid out of range".into()))?;
+        // SAFETY: отрицательный PID адресует только созданную нами группу.
+        // Лидер не собран до Drop, поэтому его PID не может быть переиспользован.
+        if unsafe { libc::kill(-group, libc::SIGKILL) } != 0 {
+            let err = std::io::Error::last_os_error();
+            if err.raw_os_error() != Some(libc::ESRCH) {
+                return Err(err.into());
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        // В том числе при ошибке spawn и выходе shell с фоновыми потомками.
+        if let Err(err) = self.kill() {
+            tracing::warn!(%err, "could not terminate shell group");
+        }
+        if let Err(err) = self.0.wait() {
+            tracing::warn!(%err, "could not reap shell guard");
+        }
+    }
+}
+
+pub(super) fn spawn_isolated(
+    script: &str,
+    writable: Vec<PathBuf>,
+    configure: impl FnOnce(&mut Command),
+) -> Result<SpawnedProcess, SandboxError> {
+    let mut command = Command::new("/bin/sh");
+    command.arg("-c").arg(script);
+    configure(&mut command);
+    let guard = Guard::start(&mut command)?;
+    let child = spawn(command, writable)?;
+    Ok(SpawnedProcess { child, guard })
+}
+
+fn spawn(mut command: Command, writable: Vec<PathBuf>) -> Result<Child, SandboxError> {
     std::thread::spawn(move || {
         restrict_current_thread(&writable)?;
         lock_process_group(&mut command)?;

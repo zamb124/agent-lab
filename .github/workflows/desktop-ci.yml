@@ -175,9 +175,10 @@ jobs:
 
       - name: cargo test
         working-directory: desktop
-        run: |
-          cargo test --workspace --locked --all-targets
-          git diff --exit-code -- ../core/frontend/static/lib/utils/desktop-ipc/
+        run: cargo test --workspace --locked --all-targets
+
+      - name: Контракт IPC совпадает с генерацией
+        run: git diff --exit-code -- core/frontend/static/lib/utils/desktop-ipc/
 
       - uses: ./.github/actions/desktop-window
 

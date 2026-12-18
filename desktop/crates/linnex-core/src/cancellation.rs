@@ -45,34 +45,52 @@ impl LeaseClock {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LocalStop {
+    Cancelled,
+    Interrupted,
+    WorkspaceRevoked,
+    RecoveryFailed,
+}
+
 #[derive(Default, Debug)]
 struct State {
-    cancelled: bool,
-    revoked: bool,
+    stop: Option<LocalStop>,
     lease: Option<LeaseClock>,
     observed: Option<LeaseClock>,
-    interrupted: bool,
 }
 
 /// Только снимок выданного доступа. Проверки не открывают связку ключей и не меняют журнал.
 #[derive(Debug)]
 pub(crate) struct WorkspaceGrant {
     pub scope: WorkspaceScope,
-    pub binding: Option<Binding>,
+    pub source: WorkspaceSource,
     pub session: u64,
 }
 
+#[derive(Debug)]
+pub(crate) enum WorkspaceSource {
+    Desktop(Option<Binding>),
+    Ide(Binding),
+}
+
 impl WorkspaceGrant {
+    pub fn binding(&self) -> Option<&Binding> {
+        match &self.source {
+            WorkspaceSource::Desktop(binding) => binding.as_ref(),
+            WorkspaceSource::Ide(binding) => Some(binding),
+        }
+    }
+
     fn current(&self) -> bool {
-        self.session == auth_store::session_generation()
-            && self
+        let authorized = match &self.source {
+            WorkspaceSource::Desktop(binding) => self
                 .scope
                 .binding()
-                .is_ok_and(|current| current == self.binding)
-            && self.binding.as_ref().is_none_or(|b| {
-                b.folder.is_dir()
-                    && crate::workspace_jail::canonicalize_lossy(&b.folder) == b.folder
-            })
+                .is_ok_and(|current| current == *binding),
+            WorkspaceSource::Ide(binding) => binding.current(),
+        };
+        self.session == auth_store::session_generation() && authorized
     }
 }
 
@@ -83,21 +101,21 @@ pub struct CancelFlag {
 }
 
 impl CancelFlag {
-    pub(crate) fn for_workspace(grant: Arc<WorkspaceGrant>) -> Self {
+    pub(crate) fn with_workspace(&self, grant: Arc<WorkspaceGrant>) -> Self {
         Self {
             workspace: Some(grant),
-            ..Self::default()
+            state: self.state.clone(),
         }
     }
 
     pub(crate) fn revoked(&self) -> bool {
-        self.state().revoked
+        self.stop_reason() == Some(LocalStop::WorkspaceRevoked)
     }
 
     /// До проверки аренды у Flows учитываем только прямую отмену. При потере
     /// папки нужно вернуть результат вызова по живой аренде и закрыть ход.
     pub(crate) async fn wait_for_stop_request(&self) {
-        while !self.state().cancelled {
+        while self.stop_reason().is_none() {
             tokio::time::sleep(Duration::from_millis(30)).await;
         }
     }
@@ -105,13 +123,25 @@ impl CancelFlag {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|err| {
             let mut state = err.into_inner();
-            state.cancelled = true;
+            state.stop.get_or_insert(LocalStop::Cancelled);
             state
         })
     }
 
+    pub(crate) fn interrupt(&self) {
+        self.state().stop = Some(LocalStop::Interrupted);
+    }
+
+    pub(crate) fn recovery_failed(&self) {
+        self.state().stop.get_or_insert(LocalStop::RecoveryFailed);
+    }
+
+    pub fn stop_reason(&self) -> Option<LocalStop> {
+        self.state().stop
+    }
+
     pub fn cancel(&self) {
-        self.state().cancelled = true;
+        self.state().stop.get_or_insert(LocalStop::Cancelled);
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -131,9 +161,8 @@ impl CancelFlag {
             .as_ref()
             .is_some_and(|grant| !grant.current());
         let mut state = self.state();
-        if revoked {
-            state.cancelled = true;
-            state.revoked = true;
+        if revoked && state.stop != Some(LocalStop::Interrupted) {
+            state.stop = Some(LocalStop::WorkspaceRevoked);
         }
         // Блокирующий исполнитель может проснуться раньше монитора аренды.
         if last_check
@@ -141,13 +170,12 @@ impl CancelFlag {
             .chain(state.observed)
             .any(|clock| clock.elapsed() >= RESUME_GAP)
         {
-            state.interrupted = true;
-            state.cancelled = true;
+            state.stop = Some(LocalStop::Interrupted);
         }
         if state.lease.is_some_and(|clock| clock.remaining().is_zero()) {
-            state.cancelled = true;
+            state.stop.get_or_insert(LocalStop::Cancelled);
         }
-        state.cancelled
+        state.stop.is_some()
     }
 
     /// Проверяем паузу до каждого poll операции, в том числе если таймер
@@ -172,18 +200,21 @@ impl CancelFlag {
     /// Отмена пользователем при живой аренде всё ещё разрешает вернуть cancelled.
     pub(crate) fn set_lease(&self, next: Option<LeaseClock>) -> bool {
         let mut state = self.state();
-        if state.interrupted
-            || (next.is_none()
-                && state
-                    .observed
-                    .is_some_and(|clock| clock.elapsed() >= RESUME_GAP))
+        if next.is_none()
+            && state
+                .observed
+                .is_some_and(|clock| clock.elapsed() >= RESUME_GAP)
+        {
+            state.stop = Some(LocalStop::Interrupted);
+        }
+        if state.stop == Some(LocalStop::Interrupted)
             || state
                 .lease
                 .into_iter()
                 .chain(next)
                 .any(|clock| clock.remaining().is_zero())
         {
-            state.cancelled = true;
+            state.stop.get_or_insert(LocalStop::Cancelled);
             return false;
         }
         state.observed = None;
@@ -305,6 +336,8 @@ mod tests {
         assert!(ready.set_lease(Some(LeaseClock::start())));
         ready.simulate_pause();
         assert!(!ready.set_lease(None));
+        ready.cancel();
+        assert_eq!(ready.stop_reason(), Some(LocalStop::Interrupted));
     }
 
     #[test]
@@ -326,6 +359,7 @@ mod tests {
         assert!(!flag.is_cancelled());
         assert!(flag.set_lease(Some(LeaseClock::start())));
         flag.cancel();
+        assert_eq!(flag.stop_reason(), Some(LocalStop::Cancelled));
         assert!(flag.set_lease(None));
         assert!(flag.is_cancelled());
     }

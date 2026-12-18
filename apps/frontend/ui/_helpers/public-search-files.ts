@@ -10,7 +10,7 @@ import { buildPlatformAuxiliaryFileCreateSpecJson } from '@platform/lib/utils/fi
 export const PUBLIC_SEARCH_MAX_FILE_SIZE = 10 * 1024 * 1024;
 
 let pendingPublicSearchFiles: File[] = [];
-let pendingPublicSearchRunFiles: File[] = [];
+const pendingPublicSearchRunFiles = new Map<string, File[]>();
 
 function _isFile(value: unknown): value is File {
     return typeof File !== 'undefined' && value instanceof File;
@@ -57,20 +57,15 @@ export function takePendingPublicSearchFiles() {
     return files;
 }
 
-/**
- * Browser File[] для текущего run: забираются в resource после issue session.
- * @param {File[]} files
- */
-export function setPendingPublicSearchRunFiles(files: unknown) {
-    if (!Array.isArray(files)) {
-        throw new Error('setPendingPublicSearchRunFiles: files must be array');
-    }
-    pendingPublicSearchRunFiles = files.map((file) => validatePublicSearchFile(file));
+// EventBus effects start after dispatch. A second run must never take another run's attachments.
+export function setPendingPublicSearchRunFiles(runId: string, files: File[]) {
+    if (files.length) pendingPublicSearchRunFiles.set(runId, files.map(validatePublicSearchFile));
 }
 
-export function takePendingPublicSearchRunFiles() {
-    const files = pendingPublicSearchRunFiles;
-    pendingPublicSearchRunFiles = [];
+export function takePendingPublicSearchRunFiles(runId: string): File[] {
+    const files = pendingPublicSearchRunFiles.get(runId);
+    if (!files) return [];
+    pendingPublicSearchRunFiles.delete(runId);
     return files;
 }
 

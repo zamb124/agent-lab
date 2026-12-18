@@ -22,12 +22,11 @@ from apps.search.services.company_config import (
 from apps.search.services.index_resolver import preprocess_meta_search_request
 from apps.search.services.provider_availability import ProviderAvailabilityStore
 from apps.search.services.serp_cache import SerpCacheMissError, SerpCacheService
-from core.ai.runtime import rerank_scores
 from core.billing.service import BALANCE_BLOCK_OPERATION_SEARCH, BillingService
 from core.config import get_settings
 from core.models.billing_models import UsageType
 from core.models.identity_models import Company
-from core.rag.post_retrieval_rerank import rerank_options
+from core.rag.post_retrieval_rerank import RerankScoreCache, rerank_options, score_rerank_passages
 from core.search import (
     PUBLIC_SEARCH_WALL_TIME_SECONDS,
     MetaSearchProviderStatus,
@@ -121,12 +120,14 @@ class MetaSearchService:
         billing_service: BillingService,
         index_provider: IndexSearchProvider,
         serp_cache_service: SerpCacheService,
+        rerank_score_cache: RerankScoreCache,
     ) -> None:
         self._config: SearchIntegrationConfig = search_config
         self._availability_store: ProviderAvailabilityStore = availability_store
         self._billing_service: BillingService = billing_service
         self._index_provider: IndexSearchProvider = index_provider
         self._serp_cache_service: SerpCacheService = serp_cache_service
+        self._rerank_score_cache = rerank_score_cache
 
     async def serp_more(self, body: MetaSearchSerpMoreRequest) -> MetaSearchResponse:
         try:
@@ -162,11 +163,8 @@ class MetaSearchService:
             ranked=reranked_pool,
         )
         total_count = len(reranked_pool)
-        page_items = reranked_pool[body.offset : body.offset + body.limit]
-        ranked_page: list[WebSearchResult] = []
-        for rank, item in enumerate(page_items, start=body.offset + 1):
-            ranked_page.append(item.model_copy(update={"rank": rank}))
-        has_more = body.offset + len(page_items) < total_count
+        ranked_page = reranked_pool[body.offset : body.offset + body.limit]
+        has_more = body.offset + len(ranked_page) < total_count
         return MetaSearchResponse(
             query=entry.query,
             results=ranked_page,
@@ -191,7 +189,6 @@ class MetaSearchService:
         resolution = rerank_options(None, None, settings)
         if not resolution.enabled or resolution.url is None:
             raise ValueError("serp refine: reranker is not configured")
-        rr = settings.rag.reranker
         passages = [f"{item.title}\n{item.snippet}".strip() for item in pool]
         async with traced_operation(
             "search.serp.refine",
@@ -201,16 +198,15 @@ class MetaSearchService:
                 "platform.search.refine_pool_size": len(pool),
             },
         ) as span:
-            scores = await rerank_scores(
-                endpoint_url=resolution.url,
+            scores = await score_rerank_passages(
+                url=resolution.url,
+                resolution=resolution,
+                settings=settings,
+                score_cache=self._rerank_score_cache,
                 query=query,
                 passages=passages,
                 timeout_seconds=PUBLIC_SEARCH_WALL_TIME_SECONDS,
-                billing_resource_id=resolution.billing_resource_id or resolution.model or rr.billing_model_id,
                 cost_origin="platform",
-                model=resolution.model,
-                api_key=resolution.api_key,
-                extra_request_headers=resolution.extra_request_headers,
             )
             span.set_attribute("platform.search.refine_scored", len(scores))
         ordered = sorted(
@@ -414,10 +410,11 @@ class MetaSearchService:
     ) -> MetaSearchResponse:
         total_count = len(ranked_pool)
         serp_cache_key: str | None = None
-        # quick staged поиск всегда кэширует пул, чтобы refine мог доранжировать
-        # его реранкером даже когда total_count <= limit.
+        # При отложенном реранке даже короткой выдаче нужен ключ для refine.
+        overrides = request.retrieval_overrides
+        staged = overrides is not None and overrides.rerank is False
         should_cache_pool = total_count > 0 and (
-            total_count > request.limit or request.mode == "quick"
+            total_count > request.limit or request.mode == "quick" or staged
         )
         if should_cache_pool:
             serp_cache_key = await self._serp_cache_service.store_pool(

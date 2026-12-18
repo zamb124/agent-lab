@@ -361,10 +361,7 @@ impl WorkspaceScope {
                 let destination = if restore {
                     root
                 } else {
-                    let other = binding
-                        .alternate
-                        .as_ref()
-                        .ok_or_else(|| Error::other("no linked workspace"))?;
+                    let other = binding.linked_folder()?;
                     if head(other).await? != commit
                         || git(
                             other,
@@ -388,13 +385,13 @@ impl WorkspaceScope {
                     .find(|f| f.editable && f.id == *id)
                     .ok_or_else(|| Error::other("diff changed"))?;
                 ensure_current()?;
+                if !restore {
+                    binding.linked_folder()?;
+                }
                 apply(destination, &file.patch(hunk)?, restore).await?;
                 root.clone()
             }
-            RepositoryAction::Switch => binding
-                .alternate
-                .clone()
-                .ok_or_else(|| Error::other("no linked workspace"))?,
+            RepositoryAction::Switch => binding.linked_folder()?.clone(),
             RepositoryAction::Isolate { base } => {
                 if binding.alternate.is_some() || head(root).await? != base {
                     return Err(Error::other(

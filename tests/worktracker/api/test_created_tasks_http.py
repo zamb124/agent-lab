@@ -24,6 +24,7 @@ from core.worktracker.models import UserActor, WorkItem
 from scripts.testing.load_metrics import elapsed, timings
 from tests.worktracker.conftest import API_PREFIX
 from tests.worktracker.helpers.applicant import applicant_headers, create_applicant
+from tests.worktracker.helpers.author_index import author_index_definition
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(120)]
 WORK_ITEMS = f"{API_PREFIX}/work-items"
@@ -179,6 +180,7 @@ async def test_concurrent_personal_catalog(
     worktracker_client_http: AsyncClient, readers: list[Reader], pytestconfig: pytest.Config, tmp_path: Path,
 ) -> None:
     client = worktracker_client_http
+    definition = await author_index_definition()
     for index, reader in enumerate(readers):
         foreign = readers[index - 1].keys[4]
         _ = await fetch(client, reader, [], 0, cursor=foreign)
@@ -186,12 +188,13 @@ async def test_concurrent_personal_catalog(
     full = pytestconfig.getoption("--worktracker-http-load")
     cycles = 20 if full else 1
     orders = [(1, 4, 8), (4, 8, 1), (8, 1, 4)] if full else [(8,)]
-    report = tmp_path / "author-http.jsonl"
+    series: list[str] = []
     async with asyncio.TaskGroup() as warmup:
         for reader in readers:
             _ = warmup.create_task(browse(client, reader, 2 if full else 1))
     for trial, order in enumerate(orders):
         for concurrency in order:
+            started_at = datetime.now(UTC).isoformat()
             start = time.monotonic()
             async with asyncio.TaskGroup() as group:
                 runs = [group.create_task(browse(client, readers[(trial + i) % len(readers)], cycles))
@@ -201,10 +204,12 @@ async def test_concurrent_personal_catalog(
             assert len(samples) == concurrency * cycles
             labels = ("first", "next", "selected")
             record = {
+                "author_index": definition, "analyzed_after_load": full, "started_at": started_at,
                 "trial": trial + 1, "users": concurrency, "cycles_per_user": cycles, "wall_ms": wall_ms,
                 "requests": len(samples) * 3, "requests_per_second": round(3000 * len(samples) / wall_ms, 2),
                 "ms": {key: timings([row[idx] for row in samples]) for idx, key in enumerate(labels)},
                 "samples_ms": samples,
             }
-            with report.open("a", encoding="utf-8") as output:
-                _ = output.write(json.dumps(record) + "\n")
+            series.append(json.dumps(record))
+    assert await author_index_definition() == definition, "Индекс автора изменился во время замера"
+    _ = (tmp_path / "author-http.jsonl").write_text("\n".join(series) + "\n", encoding="utf-8")

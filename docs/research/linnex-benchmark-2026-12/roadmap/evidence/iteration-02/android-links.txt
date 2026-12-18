@@ -1,0 +1,7 @@
+Installed io.linnex.app
+Installed io.linnex.agents.app
+Verified 43 URLs against 2 installed packages
+Verified cold https://linnex.io/ io.linnex.app
+Verified warm https://linnex.io/ io.linnex.app
+Verified cold https://linnex.io/flows/ io.linnex.agents.app
+Verified warm https://linnex.io/flows/ io.linnex.agents.app

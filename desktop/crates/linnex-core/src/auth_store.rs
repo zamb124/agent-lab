@@ -45,10 +45,15 @@ fn keyring_entry() -> Result<keyring::Entry, AuthStoreError> {
 pub(crate) fn recovery_key() -> Result<Vec<u8>, AuthStoreError> {
     use ring::rand::{SecureRandom, SystemRandom};
     use std::io::{Error, Write};
-    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Окно и редакторы могут впервые открыть журнал одновременно в разных процессах.
+    let file = credentials_file();
+    let lock = match &file {
+        Some(path) => path.with_extension("recovery-key.lock"),
+        None => crate::paths::config_dir()
+            .map_err(Error::other)?
+            .join("recovery-key.lock"),
+    };
+    let _guard = crate::paths::lock_file(&lock)?;
     let generate = || {
         let mut bytes = vec![0; 32];
         SystemRandom::new()
@@ -56,7 +61,7 @@ pub(crate) fn recovery_key() -> Result<Vec<u8>, AuthStoreError> {
             .map_err(|_| Error::other("random source unavailable"))?;
         Ok::<_, Error>(bytes)
     };
-    if let Some(path) = credentials_file() {
+    if let Some(path) = file {
         let path = path.with_extension("recovery-key");
         if path.exists() {
             return Ok(std::fs::read(path)?);

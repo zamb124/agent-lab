@@ -4,7 +4,7 @@
  * Применяет тему к DOM (data-theme на <html>, meta theme-color), persists выбор
  * пользователя в localStorage, слушает изменения системной темы и эмитит события.
  * Если на <html> задан data-platform-theme-lock="dark"|"light", в DOM всегда эта тема
- * (публичные страницы frontend), при этом state/localStorage сохраняют выбор для консоли.
+ * (например, терминал склада). Выбор пользователя в state/localStorage сохраняется.
  */
 
 import { CoreEvents } from '../contract.js';
@@ -53,17 +53,11 @@ export function createThemeEffect(): (event: PlatformEvent, ctx: EffectCtx<{ the
                 return;
             }
 
-            case CoreEvents.THEME_TOGGLE_REQUESTED: {
-                const cur = ctx.getState().theme.mode;
-                const next = cur === 'dark' ? 'light' : 'dark';
-                syncPlatformThemeDom(next);
-                storageSet(THEME_STORAGE_KEY, next);
-                ctx.dispatch(CoreEvents.THEME_CHANGED, { mode: next, source: 'user' }, { causation_id: event.id });
-                return;
-            }
-
+            case CoreEvents.THEME_TOGGLE_REQUESTED:
             case CoreEvents.THEME_SET_REQUESTED: {
-                const mode = payloadFields(event).mode;
+                const mode = event.type === CoreEvents.THEME_TOGGLE_REQUESTED
+                    ? (ctx.getState().theme.mode === 'dark' ? 'light' : 'dark')
+                    : payloadFields(event).mode;
                 if (mode !== 'dark' && mode !== 'light') return;
                 syncPlatformThemeDom(mode);
                 storageSet(THEME_STORAGE_KEY, mode);

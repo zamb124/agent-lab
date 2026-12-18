@@ -1,6 +1,10 @@
+import { initialPlatformTheme } from '@platform/lib/utils/platform-theme-dom.js';
 import { expect, fixture, fixtureCleanup, html, nextFrame, waitUntil } from '../helpers/render.js';
 import { setViewport } from '@web/test-runner-commands';
-import { ensureTokensLoaded } from '../helpers/dom.js';
+import { PLATFORM_LOCALE_STORAGE_KEY } from '@platform/lib/utils/i18n-initial-locale.js';
+import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { extendSearchTrail, fitSearchTrail, parentSearchRoutes, parseSearchRoute, publicSearchUrl, type SearchTurn } from '../../../../apps/frontend/ui/_helpers/public-search-route.js';
+import { ensureTokensLoaded, qs, shadow } from '../helpers/dom.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { collectFactories, CoreEvents, getPlatformBus, registerFactory } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
@@ -21,11 +25,11 @@ function source(rank: number) {
     };
 }
 
-const request = { run_id: 'run1', query: 'hjkl', mode: 'quick' };
+const request = { parents: [], language: 'ru', cacheKey: 'ru?q=hjkl&mode=quick', history: [], run_id: 'run1', query: 'hjkl', mode: 'quick' };
 const stream = {
     ...request, phase: 'results', activity: '', task_id: '', context_id: 'ctx', task_primed: true,
     results: Array.from({ length: 12 }, (_, index) => source(index + 1)),
-    providers: {}, suggestions: [], followups: [], result_insights: [], answer: 'Vim [1]', markdown_sources: '',
+    providers: {}, suggestions: [], followups: [], result_insights: [], answer: 'Vim [1]', markdown_sources: '', effective_query: 'hjkl',
     completed: false, serp_cache_key: 'cache', rank_stage: 'refined', total_count: 13, has_more: true,
     results_offset: 12, page_limit: 12, research_brief: '', research_sub_questions: [], research_outline: [],
     research_steps: [], research_sources: [], report: '',
@@ -40,7 +44,9 @@ function dispatch(type: string, payload: Record<string, unknown>) {
 }
 
 describe('Публичный поиск', () => {
+    const initialLocale = localStorage.getItem(PLATFORM_LOCALE_STORAGE_KEY);
     beforeEach(async () => {
+        localStorage.setItem(PLATFORM_LOCALE_STORAGE_KEY, 'ru');
         resetPlatformState();
         setDefaultI18nNamespace('landing');
         const factories = [search, more, publicSearchSerpClickOp, publicSearchSourceDescribeOp, publicSiteBundleOp, cookieConsentSlice];
@@ -54,7 +60,11 @@ describe('Публичный поиск', () => {
         dispatch('frontend/public_search_run/stream_event', { stream });
     });
 
-    afterEach(() => fixtureCleanup());
+    afterEach(() => {
+        fixtureCleanup();
+        if (initialLocale === null) localStorage.removeItem(PLATFORM_LOCALE_STORAGE_KEY);
+        else localStorage.setItem(PLATFORM_LOCALE_STORAGE_KEY, initialLocale);
+    });
 
     it('сохраняет координаты карточек при включении и снятии индикатора догрузки', async () => {
         const page = await fixture(html`<public-search-page></public-search-page>`);
@@ -133,6 +143,30 @@ describe('Публичный поиск', () => {
         expect(thumb.parentElement?.clientHeight).to.be.at.least(64);
     });
 
+    it('переключает тему из шапки, сохраняет выбор и оставляет черновик', async () => {
+        const original = initialPlatformTheme().mode;
+        const root = shadow(await fixture(html`<public-search-page></public-search-page>`));
+        const header = shadow(qs(root, 'landing-header'));
+        const toggle = qs<HTMLButtonElement>(header, '.theme-toggle');
+        const box = qs<HTMLInputElement>(root, '[data-role="public-search-input"]');
+        box.value = 'Что посмотреть ещё?';
+        box.dispatchEvent(new Event('input'));
+        const start = getPlatformBus().getState().theme.mode;
+        const target = start === 'dark' ? 'light' : 'dark';
+        try {
+            toggle.click();
+            await waitUntil(() => document.documentElement.dataset.theme === target);
+            expect(initialPlatformTheme().mode).to.equal(target);
+            expect(box.value).to.equal('Что посмотреть ещё?');
+            expect(qs(header, '.theme-toggle platform-icon').getAttribute('name')).to.equal(target === 'dark' ? 'sun' : 'moon');
+            toggle.click();
+            await waitUntil(() => document.documentElement.dataset.theme === start);
+            expect(initialPlatformTheme().mode).to.equal(start);
+        } finally {
+            dispatch(CoreEvents.THEME_SET_REQUESTED, { mode: original });
+        }
+    });
+
     it('на телефоне не обрезает режимы и раскрывает длинный обзор', async () => {
         await setViewport({ width: 320, height: 844 });
         const answer = 'Перемещение по строкам текста в Vim. '.repeat(30);
@@ -155,5 +189,284 @@ describe('Публичный поиск', () => {
         toggle.click();
         await nextFrame();
         expect(toggle.getAttribute('aria-expanded')).to.equal('false');
+    });
+
+    it('уточняет в выбранном режиме, восстанавливает ответ без нового запуска и очищает контекст', async () => {
+        dispatch(search.events.SUCCEEDED, { result: { ...stream, completed: true } });
+        const bus = getPlatformBus();
+        const starts: unknown[] = [];
+        const urls: string[] = [];
+        bus.subscribeAny((event) => {
+            if (event.type === search.events.REQUESTED) starts.push(event.payload);
+            if (event.type === CoreEvents.ROUTER_NAVIGATE_REQUESTED && isPlainRecord(event.payload)) {
+                urls.push(String(event.payload.search));
+            }
+        });
+        const visit = async (search: string) => {
+            dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, { routeKey: 'search', search, pathname: '/search' });
+            await nextFrame();
+            await nextFrame();
+        };
+        await visit('?q=hjkl&mode=quick');
+        const root = shadow(await fixture(html`<public-search-page></public-search-page>`));
+        const box = qs<HTMLInputElement>(root, '[data-role="public-search-input"]');
+        expect(box.value).to.equal('');
+        expect(qs(root, 'h1').textContent).to.equal('hjkl');
+        qs<HTMLButtonElement>(root, '.mode-chip:nth-child(2)').click();
+        box.value = 'А в Vim?';
+        box.dispatchEvent(new Event('input'));
+        await nextFrame();
+        qs<HTMLFormElement>(root, 'form').requestSubmit();
+        const url = urls.pop();
+        if (!url) throw new Error('missing follow-up url');
+        expect(new URLSearchParams(url).getAll('prev')).to.deep.equal(['quick:hjkl']);
+        expect(decodeURIComponent(url)).not.to.contain('[1]');
+        await visit(url);
+        expect(starts).to.have.length(1);
+        expect(starts[0]).to.deep.include({
+            query: 'А в Vim?', mode: 'deep', language: 'ru', history: [{ question: 'hjkl', answer: 'Vim [1]' }],
+        });
+        const current = search.selectors.slice(bus.getState()).stream;
+        dispatch(search.events.SUCCEEDED, { result: {
+            ...stream, ...current, answer: 'Движение курсора', effective_query: 'hjkl в Vim', completed: true, phase: 'completed',
+        } });
+        await nextFrame();
+        expect(qs(root, '.resolved-query').textContent).to.contain('hjkl в Vim');
+        const history = qs<HTMLDetailsElement>(root, '.conversation');
+        qs<HTMLElement>(history, 'summary').click();
+        expect(history.open).to.equal(true);
+        expect(qs(history, '.turn-question').textContent).to.equal('hjkl');
+        qs<HTMLButtonElement>(history, 'button').click();
+        expect(urls.pop()).to.equal('?q=hjkl&mode=quick');
+        await visit('?q=hjkl&mode=quick');
+        expect(qs(root, '.answer-text').textContent).to.contain('Vim');
+        expect(starts).to.have.length(1);
+        box.value = 'Черновик';
+        box.dispatchEvent(new Event('input'));
+        await nextFrame();
+        qs<HTMLButtonElement>(root, '.question-title button').click();
+        await nextFrame();
+        expect(box.value).to.equal('hjkl');
+        expect(root.activeElement).to.equal(box);
+        box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        await nextFrame();
+        expect(box.value).to.equal('Черновик');
+        qs<HTMLButtonElement>(root, '.start-over').click();
+        await visit('');
+        expect(search.selectors.slice(bus.getState()).recent).to.deep.equal([]);
+        expect(root.querySelector('.results-wrap')).to.equal(null);
+        expect(box.value).to.equal('');
+    });
+
+    it('отделяет уточнения от самостоятельных запросов и привязывает цитаты к выдаче', async () => {
+        const suggestion = (text: string) => ({ text, kind: 'follow_up', score: 1 });
+        dispatch(search.events.SUCCEEDED, { result: {
+            ...stream, completed: true, answer: 'Vim [1] [14]',
+            followups: ['hjkl', 'А в редакторе?', 'а в редакторе?'].map(suggestion),
+            suggestions: ['А в редакторе?', 'vim commands'].map(suggestion),
+        } });
+        const root = shadow(await fixture(html`<public-search-page></public-search-page>`));
+        const urls: unknown[] = [];
+        getPlatformBus().subscribeAny((event) => {
+            if (event.type === CoreEvents.ROUTER_NAVIGATE_REQUESTED) urls.push(event.payload);
+        });
+        expect(root.querySelectorAll('.suggest-chip')).to.have.length(2);
+        qs<HTMLButtonElement>(root, '.suggest-chip').click();
+        expect(urls.pop()).to.deep.include({ search: publicSearchUrl({ query: 'А в редакторе?', mode: 'quick' }, [{ query: 'hjkl', mode: 'quick' }]) });
+        qs<HTMLButtonElement>(root, '.related .suggest-chip').click();
+        expect(urls.pop()).to.deep.include({ search: '?q=vim+commands&mode=quick' });
+        expect(root.querySelectorAll('.answer-citation')).to.have.length(1);
+        const citation = qs<HTMLAnchorElement>(root, '.answer-citation');
+        expect(citation.href).to.equal(source(1).url);
+        citation.focus();
+        await nextFrame();
+        expect(qs(root, '.is-cited').getAttribute('data-url')).to.equal(source(1).url);
+    });
+
+    it('на телефоне показывает уточнения перед выдачей и переводит фокус на источники', async () => {
+        await setViewport({ width: 320, height: 844 });
+        dispatch(search.events.SUCCEEDED, { result: {
+            ...stream, completed: true, phase: 'completed',
+            followups: [{ text: 'Какие команды доступны?', kind: 'follow_up', score: 1 }],
+        } });
+        const root = shadow(await fixture(html`<public-search-page></public-search-page>`));
+        const sources = qs(root, '.sources-panel');
+        const actions = qs(root, '.answer-actions');
+        expect(actions.scrollWidth).to.be.at.most(actions.clientWidth + 1);
+        expect(qs(root, '.suggest-chip').getBoundingClientRect().bottom).to.be.at.most(sources.getBoundingClientRect().top);
+        qs<HTMLButtonElement>(actions, 'button:nth-child(2)').click();
+        expect(root.activeElement).to.equal(sources);
+    });
+
+    it('повторяет вопрос после ошибки и игнорирует кадры прекратившегося запуска', async () => {
+        const bus = getPlatformBus();
+        const root = shadow(await fixture(html`<public-search-page></public-search-page>`));
+        const state = () => search.selectors.slice(bus.getState());
+        const requestId = state().lastRequestId;
+        if (!requestId) throw new Error('missing request id');
+        bus.dispatch(search.events.FAILED, {
+            message: 'search_timeout',
+            body: { run_id: request.run_id, error_kind: 'search_timeout', detail: 'deadline exceeded' },
+        }, { source: 'http', causation_id: requestId });
+        await nextFrame();
+        qs<HTMLButtonElement>(root, '.answer-error-action').click();
+        await nextFrame();
+        expect(state().lastRequest?.payload).to.deep.include({ query: 'hjkl', mode: 'quick', history: [] });
+        expect(state().active_run_id).not.to.equal(request.run_id);
+        dispatch('frontend/public_search_run/stream_event', { stream });
+        expect(state().stream.answer).to.equal('');
+        expect(root.querySelector('.answer-error-action')).to.equal(null);
+    });
+
+    it('показывает пересказ у нужного источника и отбрасывает запоздалый ответ после сброса', async () => {
+        const bus = getPlatformBus();
+        const root = shadow(await fixture(html`<public-search-page></public-search-page>`));
+        qs<HTMLButtonElement>(root, '.source-ai-button').click();
+        const state = () => publicSearchSourceDescribeOp.selectors.slice(bus.getState());
+        const requestId = state().lastRequestId;
+        if (!requestId) throw new Error('missing summary request');
+        const result = { ...state().descriptions[source(1).url], answer: 'Команды навигации' };
+        bus.dispatch('frontend/public_search_source_describe/stream_event', { source_stream: result },
+            { source: 'http', causation_id: requestId });
+        await nextFrame();
+        expect(qs(root, '[data-rank="1"] .source-ai-markdown').textContent).to.contain(result.answer);
+        expect(root.querySelectorAll('.source-ai-panel')).to.have.length(1);
+        dispatch('frontend/public_search_source_describe/reset', {});
+        bus.dispatch(publicSearchSourceDescribeOp.events.SUCCEEDED, { result: { ...result, completed: true } },
+            { source: 'http', causation_id: requestId });
+        await nextFrame();
+        expect(state().descriptions).to.deep.equal({});
+        expect(root.querySelector('.source-ai-panel')).to.equal(null);
+    });
+
+    it('сохраняет ответ родителя и правильные переходы после семи уточнений', async () => {
+        const bus = getPlatformBus();
+        const state = () => search.selectors.slice(bus.getState());
+        const visit = async (url: string) => {
+            dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, { routeKey: 'search', search: url, pathname: '/search' });
+            await nextFrame();
+            await nextFrame();
+        };
+        const urls = ['?q=hjkl&mode=quick'];
+        const starts: unknown[] = [];
+        bus.subscribeAny((event) => {
+            if (event.type === search.events.REQUESTED) starts.push(event.payload);
+            if (event.type === CoreEvents.ROUTER_NAVIGATE_REQUESTED && isPlainRecord(event.payload)) {
+                urls.push(String(event.payload.search));
+            }
+        });
+        dispatch(search.events.SUCCEEDED, { result: { ...stream, completed: true, answer: 'Ответ 0' } });
+        await visit(urls.join(''));
+        const root = shadow(await fixture(html`<public-search-page></public-search-page>`));
+        const box = qs<HTMLInputElement>(root, '[data-role="public-search-input"]');
+        for (let n = 1; n <= 7; n++) {
+            box.value = 'Вопрос ' + n;
+            box.dispatchEvent(new Event('input'));
+            await nextFrame();
+            qs<HTMLFormElement>(root, 'form').requestSubmit();
+            const url = urls.at(-1);
+            if (!url) throw new Error('missing turn url');
+            await visit(url);
+            const { trail } = parseSearchRoute(url);
+            expect(trail.length).to.be.at.most(4);
+            expect(trail[0]?.query).to.equal('hjkl');
+            expect(state().lastRequest?.payload).to.deep.include({
+                history: trail.map(({ query }, index) => ({
+                    question: query, answer: index === trail.length - 1 ? 'Ответ ' + (n - 1) : '',
+                })),
+            });
+            dispatch(search.events.SUCCEEDED, { result: {
+                ...state().stream, completed: true, phase: 'completed', answer: 'Ответ ' + n,
+            } });
+            await nextFrame();
+        }
+        const history = qs<HTMLDetailsElement>(root, '.conversation');
+        expect(history.open).to.equal(false);
+        qs<HTMLElement>(history, 'summary').click();
+        expect(history.querySelectorAll('li')).to.have.length(4);
+        const previous = qs<HTMLButtonElement>(history, 'li:last-child button');
+        previous.click();
+        const back = urls.at(-1);
+        if (!back) throw new Error('missing previous turn');
+        expect(back).to.equal(urls[6]);
+        await visit(back);
+        expect(qs(root, '.answer-text').textContent).to.contain('Ответ 6');
+        expect(starts).to.have.length(7);
+        expect(state().recent).to.have.length(8);
+    });
+
+    it('фильтрует упомянутые источники по позиции, сохраняя номера и игнорируя код', async () => {
+        dispatch(search.events.SUCCEEDED, { result: {
+            ...stream, answer: 'Vim [3][1] [3]. \`[5]\` [99]', completed: true, phase: 'completed',
+            has_more: false, results: stream.results.map((result) => ({ ...result, rank: 41 })),
+        } });
+        const root = shadow(await fixture(html`<public-search-page></public-search-page>`));
+        const filter = qs<HTMLButtonElement>(root, '.citation-filter');
+        filter.click();
+        await nextFrame();
+        expect([...root.querySelectorAll('.source-card')].map((el) => el.getAttribute('data-rank'))).to.deep.equal(['1', '3']);
+        const citation = qs<HTMLAnchorElement>(root, '.answer-citation');
+        citation.focus();
+        await nextFrame();
+        expect(qs(root, '.citation-ending').textContent).to.equal('3.');
+        expect(citation.getAttribute('aria-label')).to.contain('Vim — 3');
+        expect(getComputedStyle(citation).color).not.to.equal(getComputedStyle(citation).backgroundColor);
+        expect(qs(root, '.citation-preview').textContent).to.contain('Vim — 3');
+        expect(qs(root, '.is-cited').getAttribute('data-rank')).to.equal('3');
+        filter.focus();
+        filter.click();
+        await nextFrame();
+        expect(root.querySelector('.citation-preview')).to.equal(null);
+        expect(root.querySelectorAll('.source-card')).to.have.length(12);
+    });
+
+    it('исследование связывает цитату с явным индексом источника', async () => {
+        dispatch(search.events.SUCCEEDED, { result: {
+            ...stream, mode: 'research', report: 'Наблюдение [7]', completed: true, phase: 'completed',
+            results: [], has_more: false, research_sources: [2, 7].map((index) => ({ ...source(index), index })),
+        } });
+        const root = shadow(await fixture(html`<public-search-page></public-search-page>`));
+        qs<HTMLButtonElement>(root, '.citation-filter').click();
+        await nextFrame();
+        expect(root.querySelectorAll('.source-card')).to.have.length(1);
+        const citation = qs<HTMLAnchorElement>(root, '.answer-citation');
+        citation.focus();
+        await nextFrame();
+        expect(qs(root, '.citation-preview').textContent).to.contain('Vim — 7');
+        expect(qs(root, '.is-cited').getAttribute('data-rank')).to.equal('7');
+    });
+
+    it('при длинной правке удерживает URL в бюджете и сохраняет адрес ближайшего ответа', () => {
+        const a: SearchTurn = { mode: 'quick', query: 'а'.repeat(500) };
+        const b: SearchTurn = { mode: 'deep', query: 'б'.repeat(500) };
+        const current: SearchTurn = { mode: 'quick', query: 'А ещё?' };
+        const edit: SearchTurn = { mode: 'deep', query: 'в'.repeat(500) };
+        const previous = publicSearchUrl(current, [a, b]);
+        const parents = [publicSearchUrl(a), publicSearchUrl(b, [a])];
+        const trail = fitSearchTrail([a, b], edit);
+        expect(publicSearchUrl(edit, trail).length).to.be.at.most(7000);
+        expect(trail).to.deep.equal([b]);
+        expect(parentSearchRoutes(edit, trail, previous, parents)).to.deep.equal([publicSearchUrl(b, [a])]);
+    });
+
+    it('сохраняет точные адреса родителей при правке после сокращения цепочки', () => {
+        const turns: SearchTurn[] = ['тема', '1', '2', '3', '4', '5'].map(query => ({ query, mode: 'quick' }));
+        const current = turns.at(-1);
+        if (!current) throw new Error('missing last question');
+        const trail = turns.filter(({ query }) => query !== '1' && query !== '5');
+        const parents = turns.slice(0, -1).map((turn, i) => publicSearchUrl(turn, turns.slice(0, i)));
+        parents.splice(1, 1);
+        const edit: SearchTurn = { query: 'другая формулировка', mode: 'deep' };
+        expect(parentSearchRoutes(edit, trail, publicSearchUrl(current, trail), parents)).to.deep.equal(parents);
+    });
+
+    it('сохраняет тему и последние вопросы при ограничении длины цепочки', () => {
+        let trail: SearchTurn[] = [];
+        for (const query of ['a:b & c', '2', '3', '4', '5']) {
+            trail = extendSearchTrail(trail, { query, mode: 'deep' }, { query: 'Кто?', mode: 'research' });
+        }
+        expect(trail.map((item) => item.query)).to.deep.equal(['a:b & c', '3', '4', '5']);
+        const turn: SearchTurn = { query: 'Кто?', mode: 'research' };
+        expect(parseSearchRoute(publicSearchUrl(turn, trail))).to.deep.equal({ turn, trail });
     });
 });

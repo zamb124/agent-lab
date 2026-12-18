@@ -1,10 +1,12 @@
-//! Один контекст локальной задачи для окна, фонового цикла и тестового драйвера.
+//! Один контекст локальной задачи для окна, фонового цикла и IDE.
 //! Результаты для повторной доставки хранит зашифрованный журнал устройства.
-use crate::cancellation::{CancelFlag, WorkspaceGrant, CLAIM_TTL};
-use crate::contract::{ClientToolCallSpec, ClientToolLeasePayload, ClientToolResultItem};
+use crate::cancellation::{CancelFlag, WorkspaceGrant, WorkspaceSource, CLAIM_TTL};
+use crate::contract::{
+    ClientToolCallSpec, ClientToolLeasePayload, ClientToolPendingRecord, ClientToolResultItem,
+};
 use crate::file_transfer::FileTransferClient;
 use crate::platform_client::PlatformConnection;
-use crate::prefs::WorkspaceScope;
+use crate::prefs::{Binding, WorkspaceScope};
 use crate::recovery::{Journal, Receipt};
 use crate::routing::ClaimedWave;
 use crate::sha256_hex;
@@ -85,6 +87,19 @@ impl Drop for ActiveWave<'_> {
     }
 }
 
+pub(crate) fn task_directory(
+    profile: &str,
+    session: &str,
+    task: &str,
+) -> CoreResult<(std::path::PathBuf, String)> {
+    let key = sha256_hex(&serde_json::to_vec(&(session, task))?);
+    let path = paths::config_dir()?
+        .join("local-tasks")
+        .join(profile)
+        .join(&key);
+    Ok((path, key))
+}
+
 pub struct Execution {
     grant: Arc<WorkspaceGrant>,
     journal: Journal,
@@ -108,17 +123,74 @@ impl Execution {
         }
         let scope = WorkspaceScope::for_account(&credentials, project_id);
         let binding = scope.binding()?;
-        let task_key = sha256_hex(&serde_json::to_vec(&(session_id, task_id))?);
-        let journal = paths::config_dir()?
-            .join("local-tasks")
-            .join(&scope.profile)
-            .join(&task_key);
+        Self::from_grant(
+            connection,
+            flow_id,
+            session_id,
+            task_id,
+            WorkspaceGrant {
+                scope,
+                source: WorkspaceSource::Desktop(binding),
+                session,
+            },
+            &CancelFlag::default(),
+        )
+    }
+
+    /// У ACP свой каталог и возможен вход по ключу API. Владельца и проект
+    /// берём из ответа платформы, не из настроек открытого окна Desktop.
+    pub fn open_ide(
+        connection: &PlatformConnection,
+        record: &ClientToolPendingRecord,
+        lease: &ClaimedWave,
+        jail: &WorkspaceJail,
+        cancel: &CancelFlag,
+    ) -> CoreResult<Self> {
+        if record.task_id != lease.payload().task_id
+            || record.device_name.as_deref() != Some(lease.payload().device_name.as_str())
+            || record.company_id.trim().is_empty()
+            || record.user_id.trim().is_empty()
+        {
+            return Err(stale());
+        }
+        let scope = WorkspaceScope::for_identity(
+            &connection.host,
+            &record.company_id,
+            &record.user_id,
+            lease.project_id.as_deref(),
+        );
+        let binding = Binding::new(jail, format!("ide:{}", jail.identity), None);
+        Self::from_grant(
+            connection,
+            &record.flow_id,
+            &record.session_id,
+            &record.task_id,
+            WorkspaceGrant {
+                scope,
+                source: WorkspaceSource::Ide(binding),
+                session: auth_store::session_generation(),
+            },
+            cancel,
+        )
+    }
+
+    fn from_grant(
+        connection: &PlatformConnection,
+        flow_id: &str,
+        session_id: &str,
+        task_id: &str,
+        grant: WorkspaceGrant,
+        cancel: &CancelFlag,
+    ) -> CoreResult<Self> {
+        let scope = &grant.scope;
+        let binding = grant.binding();
+        let (journal, task_key) = task_directory(&scope.profile, session_id, task_id)?;
         let identity = sha256_hex(&serde_json::to_vec(&(
             &scope.profile,
-            project_id,
+            &scope.project_id,
             flow_id,
             task_key,
-            binding.as_ref().map(|item| &item.revision),
+            binding.map(|item| &item.revision),
         ))?);
         let journal = Journal::open(journal, identity)?;
         let origin = ApprovalOrigin {
@@ -128,18 +200,13 @@ impl Execution {
             session_id: session_id.into(),
             task_id: task_id.into(),
             folder: binding
-                .as_ref()
                 .map(|b| b.folder.to_string_lossy().into_owned())
                 .unwrap_or_default(),
         };
         let transfer = FileTransferClient::new(connection.clone(), flow_id, session_id)?;
-        let grant = Arc::new(WorkspaceGrant {
-            scope,
-            binding,
-            session,
-        });
+        let grant = Arc::new(grant);
         Ok(Self {
-            cancel: CancelFlag::for_workspace(grant.clone()),
+            cancel: cancel.with_workspace(grant.clone()),
             grant,
             journal,
             origin,
@@ -152,15 +219,17 @@ impl Execution {
     }
 
     pub(crate) fn revision(&self) -> Option<&str> {
-        self.grant.binding.as_ref().map(|b| b.revision.as_str())
+        self.grant.binding().map(|b| b.revision.as_str())
     }
 
     pub(crate) fn verify_call(&self, call: &ClientToolCallSpec) -> CoreResult<()> {
-        match call.workspace_revision.as_deref() {
-            Some("on_device") => {} // A web task explicitly delegates folder choice to this device.
-            Some(value) if value == self.revision().unwrap_or("unbound") => {}
-            Some(_) => return Err(stale()),
-            None => {
+        match (&self.grant.source, call.workspace_revision.as_deref()) {
+            (WorkspaceSource::Ide(_), None) => {}
+            (WorkspaceSource::Desktop(_), Some("on_device")) => {}
+            (WorkspaceSource::Desktop(_), Some(value))
+                if value == self.revision().unwrap_or("unbound") => {}
+            (_, Some(_)) => return Err(stale()),
+            (WorkspaceSource::Desktop(_), None) => {
                 return Err(std::io::Error::other(
                     "missing workspace binding; update the task worker and start a new task",
                 )
@@ -176,7 +245,9 @@ impl Execution {
                 std::io::Error::other("local task is no longer assigned to this device").into(),
             );
         }
-        if self.grant.scope != WorkspaceScope::current(self.grant.scope.project_id.as_deref())? {
+        if matches!(self.grant.source, WorkspaceSource::Desktop(_))
+            && self.grant.scope != WorkspaceScope::current(self.grant.scope.project_id.as_deref())?
+        {
             return Err(stale());
         }
         fs::create_dir_all(&self.journal.dir)?;
@@ -219,10 +290,68 @@ impl Execution {
         };
         let claim =
             ClaimedWave::resume(api, payload, self.origin.project_id.clone(), &self.cancel).await?;
-        claim
-            .run(api, &self.cancel, self.run(host, calls))
+        self.run_with_lease(&claim, host, calls)
             .await
             .ok_or_else(|| std::io::Error::other("local task lease lost").into())
+    }
+
+    /// Окно, фоновый процесс и IDE продлевают аренду тем же подключением,
+    /// которое обслуживает файлы, и останавливают работу одним сигналом.
+    pub async fn run_with_lease<H: WaveHost>(
+        &self,
+        claim: &ClaimedWave,
+        host: &H,
+        calls: &[ClientToolCallSpec],
+    ) -> Option<Vec<ClientToolResultItem>> {
+        if claim.payload().task_id != self.origin.task_id
+            || claim.project_id != self.origin.project_id
+        {
+            return None;
+        }
+        claim
+            .run(
+                self.transfer.platform_api(),
+                &self.cancel,
+                self.run(host, calls),
+            )
+            .await
+    }
+
+    /// Opening history can only deliver an authenticated complete batch. Never
+    /// reserve a new call, ask for approval or dispatch an action from here.
+    pub async fn recover_ide(
+        &self,
+        claim: &ClaimedWave,
+        calls: &[ClientToolCallSpec],
+    ) -> CoreResult<Vec<ClientToolResultItem>> {
+        if !matches!(self.grant.source, WorkspaceSource::Ide(_))
+            || calls.is_empty()
+            || claim.payload().task_id != self.origin.task_id
+            || claim.project_id != self.origin.project_id
+        {
+            return Err(stale());
+        }
+        let recover = async {
+            if fs::read(self.journal.dir.join("binding"))?
+                != self.revision().unwrap_or_default().as_bytes()
+            {
+                return Err(stale());
+            }
+            let mut results = Vec::with_capacity(calls.len());
+            for call in calls {
+                let result = self
+                    .receipt(call)?
+                    .recover()?
+                    .ok_or_else(|| std::io::Error::other("incomplete local wave"))?;
+                results.push(result);
+            }
+            self.verify()?;
+            Ok(results)
+        };
+        claim
+            .run(self.transfer.platform_api(), &self.cancel, recover)
+            .await
+            .ok_or_else(stale)?
     }
 
     pub async fn run<H: WaveHost>(
@@ -232,8 +361,7 @@ impl Execution {
     ) -> Vec<ClientToolResultItem> {
         let jail = self
             .grant
-            .binding
-            .as_ref()
+            .binding()
             .and_then(|b| WorkspaceJail::new(&b.folder).ok());
         wave::execute_wave(
             host,

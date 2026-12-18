@@ -54,7 +54,6 @@ export class PlatformPopover extends PlatformElement {
         dismissOnOutside: { type: Boolean, attribute: 'dismiss-on-outside' },
         constrainHeight: { type: Boolean, attribute: 'constrain-height' },
         viewportPadding: { type: Number, attribute: 'viewport-padding' },
-        _placement: { state: true },
     };
 
     declare anchor: PopoverAnchor;
@@ -70,7 +69,6 @@ export class PlatformPopover extends PlatformElement {
     declare dismissOnOutside: boolean;
     declare constrainHeight: boolean;
     declare viewportPadding: number;
-    declare _placement: FloatingPlacement;
 
     _resizeObserver: ResizeObserver | null;
     _hoverTimer: number | null;
@@ -170,7 +168,6 @@ export class PlatformPopover extends PlatformElement {
         this.dismissOnOutside = true;
         this.constrainHeight = true;
         this.viewportPadding = DEFAULT_VIEWPORT_PADDING;
-        this._placement = this.placement;
 
         this._resizeObserver = null;
         this._hoverTimer = null;
@@ -281,7 +278,6 @@ export class PlatformPopover extends PlatformElement {
 
         this.style.left = `${Math.round(position.x - origin.left)}px`;
         this.style.top = `${Math.round(position.y - origin.top)}px`;
-        this._placement = position.placement;
         this.setAttribute('data-placement', position.placement);
         if (position.width !== null) {
             surface.style.width = `${position.width}px`;

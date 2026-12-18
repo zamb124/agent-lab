@@ -66,6 +66,25 @@ pub fn config_dir() -> Result<PathBuf, PathsError> {
     }
 }
 
+/// Блокируем отдельный файл, чтобы замена данных через rename не снимала блокировку.
+pub(crate) fn lock_file(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let lock = open_lock(path)?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+pub(crate) fn open_lock(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)
+}
+
 /// Атомарная запись: временный файл рядом и rename — частые записи не портят файл при обрыве.
 pub fn write_atomic(path: &std::path::Path, contents: &[u8]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {

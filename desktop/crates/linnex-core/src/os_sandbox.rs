@@ -20,12 +20,17 @@ use crate::local_tools::MAX_SHELL_OUTPUT_BYTES;
 
 #[cfg(target_os = "linux")]
 mod linux;
-#[cfg(unix)]
-mod unix;
+#[cfg(target_os = "macos")]
+mod macos;
+mod power;
+#[cfg(target_os = "macos")]
+pub use macos::run_session_helper;
 #[cfg(windows)]
 mod windows;
-#[cfg(unix)]
-use unix as platform;
+#[cfg(target_os = "linux")]
+use linux as platform;
+#[cfg(target_os = "macos")]
+use macos as platform;
 #[cfg(windows)]
 use windows as platform;
 #[cfg(test)]
@@ -104,12 +109,10 @@ pub(crate) fn check_shell_mode(read_only: bool) -> Result<(), SandboxError> {
 
 pub fn run_shell(request: &ShellRequest<'_>) -> Result<ShellOutcome, SandboxError> {
     check_shell_mode(request.read_only)?;
+    let cancel = request.cancel.cloned().unwrap_or_default();
+    let _active = power::register(cancel.clone())?;
     let mut last_check = LeaseClock::start();
-    let mut cancelled = || {
-        request
-            .cancel
-            .is_some_and(|flag| flag.shell_stopped(&mut last_check))
-    };
+    let mut cancelled = || cancel.shell_stopped(&mut last_check);
     let started = Instant::now();
     let scratch = tempfile::tempdir()?;
     let temporary = scratch.path().canonicalize()?;
@@ -176,6 +179,8 @@ pub fn run_shell(request: &ShellRequest<'_>) -> Result<ShellOutcome, SandboxErro
         // Порождённый процесс может держать stdout после выхода оболочки.
         // Пока открыта хотя бы одна труба, сохраняем группу и её таймаут.
         if stdout_reader.is_finished() && stderr_reader.is_finished() {
+            #[cfg(target_os = "macos")]
+            spawned.guard.output_drained()?;
             if let Some(status) = spawned.child.try_wait()? {
                 break status;
             }

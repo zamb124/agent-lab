@@ -182,6 +182,9 @@ features:
   offline:
     title: "Потеря сети — UI и ядро деградируют явно"
     corners:
+      - name: "Открытие истории IDE после сбоя сети доставляет результат в Flows без повтора команды"
+        l3:
+          - tests/ui/desktop/test_ide_recovery.py::test_ide_history_recovers_offline_result
       - name: "сеть пропала/вернулась посреди сессии — ход не висит, диалог живёт"
         l3:
           - tests/ui/desktop/test_companion_offline.py::test_desktop_turn_during_network_loss_does_not_hang

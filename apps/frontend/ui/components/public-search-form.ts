@@ -6,13 +6,7 @@ import { resolveFileIconKey } from '@platform/lib/utils/file-icons.js';
 import { fileListToPublicSearchFiles } from '../_helpers/public-search-files.js';
 import '@platform/lib/components/platform-icon.js';
 
-const SEARCH_MODES = [
-    { key: 'quick', icon: 'search', label: 'landing.search_page.mode_quick' },
-    { key: 'deep', icon: 'layers', label: 'landing.search_page.mode_deep' },
-    { key: 'research', icon: 'sparkle', label: 'landing.search_page.mode_research' },
-] as const;
-
-export type PublicSearchMode = typeof SEARCH_MODES[number]['key'];
+import { SEARCH_MODES, SEARCH_QUERY_LIMIT, type PublicSearchMode } from '../_helpers/public-search-route.js';
 
 export const publicSearchStyles = css`
     .search-shell:focus-within {
@@ -66,10 +60,11 @@ export const publicSearchStyles = css`
 
 interface SearchForm {
     query: string;
-    mode: string;
+    mode: PublicSearchMode;
+    followup?: boolean;
+    onEscape?: () => boolean;
     placeholder: string;
     files: File[];
-    preparing?: boolean;
     inlineFiles?: boolean;
     t: (key: string) => string;
     onInput: (query: string) => void;
@@ -80,7 +75,7 @@ interface SearchForm {
 }
 
 export function renderPublicSearchForm(props: SearchForm) {
-    const { t, preparing = false } = props;
+    const { t } = props;
     const inputRef = createRef<HTMLInputElement>();
     function pickFiles(event: Event) {
         if (!(event.target instanceof HTMLInputElement)) return;
@@ -96,7 +91,7 @@ export function renderPublicSearchForm(props: SearchForm) {
     const fileTool = html`
         <div class="side-tools" aria-label=${t('landing.search_page.tools_group')}>
             ${renderFileInput({
-                dataRole: 'public-search-files', inputRef, disabled: preparing,
+                dataRole: 'public-search-files', inputRef,
                 multiple: true,
                 onChange: pickFiles,
             })}
@@ -105,7 +100,6 @@ export function renderPublicSearchForm(props: SearchForm) {
                 type="button"
                 title=${t('landing.search_page.files_tool')}
                 aria-label=${t('landing.search_page.files_tool')}
-                ?disabled=${preparing}
                 @click=${() => inputRef.value?.click()}
             >
                 <platform-icon name="paperclip" size="17"></platform-icon>
@@ -115,19 +109,24 @@ export function renderPublicSearchForm(props: SearchForm) {
     return html`
         <form class="search-shell" @submit=${props.onSubmit}>
             <div class="search-line">
-                <span class="search-icon"><platform-icon name="search" size="22"></platform-icon></span>
+                <span class="search-icon"><platform-icon name=${props.followup ? 'reply' : 'search'} size="22"></platform-icon></span>
                 <input
                     type="search"
                     data-role="public-search-input"
                     autocomplete="off"
+                    maxlength=${SEARCH_QUERY_LIMIT}
+                    enterkeyhint="search"
                     spellcheck="true"
                     .value=${props.query}
                     placeholder=${props.placeholder}
-                    aria-label=${t('landing.search_page.input_aria')}
+                    aria-label=${props.followup ? t('landing.search_page.followup') : t('landing.search_page.input_aria')}
+                    @keydown=${(event: KeyboardEvent) => {
+                        if (event.key === 'Escape' && !event.isComposing && props.onEscape?.()) event.preventDefault();
+                    }}
                     @input=${(event: Event) => { if (event.target instanceof HTMLInputElement) props.onInput(event.target.value); }}
                 />
                 ${props.inlineFiles ? fileTool : nothing}
-                <button class="send-button" type="submit" ?disabled=${preparing} aria-label=${t('landing.search_page.submit')}>
+                <button class="send-button" type="submit" aria-label=${props.followup ? t('landing.search_page.ask') : t('landing.search_page.submit')}>
                     <platform-icon name="send" size="18"></platform-icon>
                 </button>
             </div>
@@ -157,7 +156,7 @@ export function renderPublicSearchForm(props: SearchForm) {
                                 <span class="file-size">${formatFileSize(file.size)}</span>
                             </span>
                             <button
-                                class="file-remove" ?disabled=${preparing}
+                                class="file-remove"
                                 type="button"
                                 title=${t('landing.search_page.remove_file')}
                                 aria-label=${t('landing.search_page.remove_file') + ' ' + file.name}

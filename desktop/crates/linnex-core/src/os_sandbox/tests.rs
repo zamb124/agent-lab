@@ -72,7 +72,20 @@ echo late > late"#;
 fn owner_crash_stops_shell_and_grandchild() {
     const PROBE: &str = "LINNEX_TEST_SHELL_OWNER";
     if let Some(dir) = std::env::var_os(PROBE) {
-        #[cfg(unix)]
+        #[cfg(target_os = "macos")]
+        let script = r#"echo ready > owner
+/usr/bin/python3 - <<'PYTHON'
+import os
+child = os.posix_spawn('/bin/sh', ['sh', '-c', 'echo ready > nested; sleep 2; echo orphan > leak'], os.environ, setpgroup=0)
+assert os.getpgid(child) != os.getpgrp() and os.getsid(child) == os.getsid(0)
+session = os.posix_spawn('/bin/sh', ['sh', '-c', 'echo ready > session; sleep 2; echo orphan > session-leak'], os.environ, setsid=True)
+assert os.getsid(session) == session
+open('new-group', 'w').close()
+os.waitpid(child, 0)
+os.waitpid(session, 0)
+PYTHON
+echo orphan > parent-leak"#;
+        #[cfg(target_os = "linux")]
         let script = "echo ready > owner; /bin/sh -c 'echo ready > nested; sleep 2; echo orphan > leak' & wait; echo orphan > parent-leak";
         #[cfg(windows)]
         let script = r#"echo ready > owner; powershell.exe -NoProfile -NonInteractive -Command "echo ready > nested; Start-Sleep -Seconds 2; echo orphan > leak"; echo orphan > parent-leak"#;
@@ -100,7 +113,11 @@ fn owner_crash_stops_shell_and_grandchild() {
         .spawn()
         .unwrap();
     let start = Instant::now();
-    while !dir.path().join("nested").is_file() || !dir.path().join("sibling").is_file() {
+    while !dir.path().join("nested").is_file()
+        || !dir.path().join("sibling").is_file()
+        || (cfg!(target_os = "macos")
+            && (!dir.path().join("new-group").is_file() || !dir.path().join("session").is_file()))
+    {
         assert!(owner.try_wait().unwrap().is_none(), "probe exited early");
         if start.elapsed() > Duration::from_secs(15) {
             owner.kill().unwrap();
@@ -119,6 +136,10 @@ fn owner_crash_stops_shell_and_grandchild() {
     assert_eq!(control.stdout.trim(), "survived");
     assert!(!dir.path().join("leak").exists(), "grandchild survived");
     assert!(!dir.path().join("parent-leak").exists(), "shell survived");
+    assert!(
+        !dir.path().join("session-leak").exists(),
+        "new session survived"
+    );
 }
 
 #[cfg(unix)]

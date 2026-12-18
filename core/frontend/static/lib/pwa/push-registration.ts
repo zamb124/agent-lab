@@ -1,6 +1,7 @@
 import { platformStorageKey } from '../utils/storage-keys.js';
 import { isPlainRecord } from '../events/payload.js';
 import { httpRequest } from '../events/http.js';
+import { navigateIfChanged } from '../utils/platform-deeplink-paths.js';
 import { notificationUrl } from './notification-url.js';
 
 const KEY = platformStorageKey('core', 'push_subscription_id');
@@ -55,12 +56,15 @@ export function nativePushAvailable(platform: string): boolean {
     return platform === 'ios' || (platform === 'android' && navigator.userAgent.includes('LinnexFCM/1'));
 }
 
+export function openNotification(data: unknown): void {
+    const url = isPlainRecord(data) ? data.url : null;
+    navigateIfChanged(notificationUrl(url, window.location.origin));
+}
+
 export async function listenForPushActions() {
     const { PushNotifications } = await import('@capacitor/push-notifications');
     await PushNotifications.addListener('pushNotificationActionPerformed', ({ notification }) => {
-        const data: unknown = notification.data;
-        const url = isPlainRecord(data) ? data.url : null;
-        window.location.assign(notificationUrl(url, window.location.origin));
+        openNotification(notification.data);
     });
 }
 

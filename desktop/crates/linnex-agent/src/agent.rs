@@ -1,23 +1,22 @@
 //! `acp::Agent`: запросы IDE → вызовы ядра и платформы.
 
 use std::cell::{Cell, OnceCell};
-use std::collections::HashSet;
 use std::env::VarError;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
 use agent_client_protocol as acp;
-use linnex_core::cancellation::CancelFlag;
+use linnex_core::cancellation::{CancelFlag, LocalStop};
 use linnex_core::contract::LLMSelection;
-use linnex_core::file_transfer::FileTransferClient;
+use linnex_core::execution::Execution;
 use linnex_core::permission::PermissionMode;
 use linnex_core::platform_client::{PlatformApi, PlatformConnection, TurnMetadata};
 use linnex_core::routing::ClaimedWave;
-use linnex_core::{auth_store, brand, device, login, prefs, session_registry, wave, WorkspaceJail};
+use linnex_core::{auth_store, brand, device, login, prefs, session_registry, WorkspaceJail};
 use serde::Deserialize;
 
-use crate::client_tools::{self, AcpWaveHost};
+use crate::client_tools::AcpWaveHost;
 use crate::forwarder::{ForwardTarget, Forwarder};
 use crate::model_option::{self, ModelChoice, MODEL_OPTION_ID};
 use crate::notifier::Notifier;
@@ -289,67 +288,102 @@ impl LinnexAcpAgent {
         api: &PlatformApi,
         session_id: &acp::SessionId,
         flow_id: &str,
-        text: &str,
+        text: Option<&str>,
         turn: &Turn,
     ) -> Result<Vec<String>, acp::Error> {
-        let device_name = device::device_name();
+        let device = device::device_name();
+        let heartbeat = || async {
+            if !matches!(
+                tokio::time::timeout(Duration::from_secs(3), api.heartbeat(&device)).await,
+                Ok(Ok(()))
+            ) {
+                tracing::warn!("IDE presence could not be confirmed");
+            }
+        };
+        heartbeat().await;
+        if turn.cancel.is_cancelled() {
+            return Ok(Vec::new());
+        }
+        let presence = async {
+            loop {
+                tokio::time::sleep(Duration::from_secs(10)).await;
+                heartbeat().await;
+            }
+        };
         let metadata = TurnMetadata {
             llm_selection: turn.llm_selection.clone(),
-            device_name: Some(device_name.clone()),
+            device_name: Some(device.clone()),
         };
-        let mut forwarder = Forwarder::new(
-            self.notifier.clone(),
-            self.state.clone(),
-            ForwardTarget {
-                session_id: session_id.clone(),
-                host: api.connection().host.clone(),
-                flow_id: flow_id.to_string(),
-                cwd: turn.cwd.clone(),
-                turn: turn.number,
-            },
-            turn.context_id.clone(),
-            turn.task_id.clone(),
-        );
-        let mut problems = Vec::new();
-        let sent = api
-            .a2a(flow_id)
-            .send_text(
-                text,
-                turn.context_id.as_deref(),
-                turn.task_id.as_deref(),
-                &metadata,
-                |event| forwarder.forward(event),
-                Some(turn.cancel.clone()),
-            )
-            .await;
-        if let Err(err) = sent {
-            problems.push(format!("Ошибка связи с платформой: {err}"));
-            problems.extend(forwarder.take_errors());
-            return Ok(problems);
-        }
-        if let Some(context_id) = forwarder.context_id().filter(|_| !text.is_empty()) {
-            let title: String = text.chars().take(TITLE_CHARS).collect();
-            if let Err(err) =
-                session_registry::set_title_once(&format!("{flow_id}:{context_id}"), &title)
-            {
-                problems.push(format!("Заголовок разговора не сохранён: {err}"));
+        let work = async {
+            let mut forwarder = Forwarder::new(
+                self.notifier.clone(),
+                self.state.clone(),
+                ForwardTarget {
+                    session_id: session_id.clone(),
+                    host: api.connection().host.clone(),
+                    flow_id: flow_id.to_string(),
+                    cwd: turn.cwd.clone(),
+                    turn: turn.number,
+                },
+                turn.context_id.clone(),
+                turn.task_id.clone(),
+            );
+            let mut problems = Vec::new();
+            if let Some(text) = text {
+                let sent = api
+                    .a2a(flow_id)
+                    .send_text(
+                        text,
+                        turn.context_id.as_deref(),
+                        turn.task_id.as_deref(),
+                        &metadata,
+                        |event| forwarder.forward(event),
+                        Some(turn.cancel.clone()),
+                    )
+                    .await;
+                if let Err(err) = sent {
+                    problems.push(format!("Ошибка связи с платформой: {err}"));
+                    problems.extend(forwarder.take_errors());
+                    return Ok(problems);
+                }
+                if let Some(context_id) = forwarder.context_id().filter(|_| !text.is_empty()) {
+                    let title: String = text.chars().take(TITLE_CHARS).collect();
+                    if let Err(err) =
+                        session_registry::set_title_once(&format!("{flow_id}:{context_id}"), &title)
+                    {
+                        problems.push(format!("Заголовок разговора не сохранён: {err}"));
+                    }
+                }
             }
+            let ide = self.ide()?;
+            let caps = self.state.borrow().client_caps;
+            let host = AcpWaveHost {
+                client: &*ide,
+                notifier: &self.notifier,
+                session_id,
+                mode: &turn.mode,
+                caps,
+            };
+            let initial_mode = turn.mode.get();
+            self.run_waves(
+                api,
+                text.map(|_| &host),
+                &metadata,
+                turn,
+                &mut forwarder,
+                &mut problems,
+            )
+            .await?;
+            if turn.mode.get() != initial_mode {
+                self.announce_mode(session_id).await?;
+            }
+            problems.extend(forwarder.take_errors());
+            Ok(problems)
+        };
+        tokio::select! {
+            result = work => result,
+            () = presence => unreachable!(),
         }
-        let initial_mode = turn.mode.get();
-        self.run_waves(
-            api,
-            session_id,
-            &device_name,
-            turn,
-            &mut forwarder,
-            &mut problems,
-        )
-        .await?;
-        if turn.mode.get() != initial_mode {
-            self.announce_mode(session_id).await?;
-        }
-        problems.extend(forwarder.take_errors());
-        Ok(problems)
     }
 
     /// Волны хода: claim → исполнение ядром с подтверждениями IDE → коммит результатов
@@ -358,61 +392,83 @@ impl LinnexAcpAgent {
     async fn run_waves(
         &self,
         api: &PlatformApi,
-        session_id: &acp::SessionId,
-        device_name: &str,
+        host: Option<&AcpWaveHost<'_>>,
+        metadata: &TurnMetadata,
         turn: &Turn,
         forwarder: &mut Forwarder,
         problems: &mut Vec<String>,
     ) -> Result<(), acp::Error> {
-        let ide = self.ide()?;
-        let caps = self.state.borrow().client_caps;
-        let host = AcpWaveHost {
-            client: &*ide,
-            notifier: &self.notifier,
-            session_id,
-            mode: &turn.mode,
-            caps,
+        let Some(device_name) = metadata.device_name.as_deref() else {
+            return Ok(());
         };
-        for _ in 0..MAX_WAVE_ROUNDS {
-            if !forwarder.interrupted() || turn.cancel.is_cancelled() {
+        for round in 0..MAX_WAVE_ROUNDS {
+            if turn.cancel.is_cancelled()
+                || ((host.is_some() || round > 0) && !forwarder.interrupted())
+            {
                 return Ok(());
             }
-            let Some(context_id) = forwarder.context_id().map(str::to_string) else {
+            let Some(target) = forwarder.wave_target() else {
                 return Ok(());
             };
-            let (record, lease) =
-                match client_tools::claim_own_wave(api, &context_id, device_name).await {
-                    Ok(Some(record)) => record,
-                    Ok(None) => return Ok(()),
-                    Err(err) => {
-                        problems.push(format!("Волна инструментов не получена: {err}"));
-                        return Ok(());
-                    }
-                };
-            let transfer = match FileTransferClient::new(
-                api.connection().clone(),
-                record.flow_id.clone(),
-                record.session_id.clone(),
+            let wave = match ClaimedWave::acquire_ide(
+                api,
+                target,
+                device_name,
+                &turn.jail,
+                &turn.cancel,
+                host.is_none(),
+            )
+            .await
+            {
+                Ok(Some(record)) => record,
+                Ok(None) => return Ok(()),
+                Err(err) if host.is_none() => {
+                    tracing::warn!(kind = err.kind(), "could not verify IDE recovery");
+                    problems.push(
+                        "Не удалось восстановить результат. Проверьте подключение и откройте историю в исходной папке проекта. Команды не запускались.".into(),
+                    );
+                    return Ok(());
+                }
+                Err(err) => {
+                    problems.push(format!("Волна инструментов не получена: {err}"));
+                    return Ok(());
+                }
+            };
+            let (record, lease) = (wave.record, wave.lease);
+            let execution = match Execution::open_ide(
+                api.connection(),
+                &record,
+                &lease,
+                &turn.jail,
+                &turn.cancel,
             ) {
-                Ok(transfer) => transfer,
+                Ok(execution) => execution,
                 Err(err) => {
                     problems.push(release_claim(api, lease, err.to_string()).await);
                     return Ok(());
                 }
             };
-            let work = wave::execute_wave(
-                &host,
-                Some(&turn.jail),
-                Some(&transfer),
-                &record.calls,
-                None,
-                &turn.cancel,
-            );
-            let Some(results) = lease.run(api, &turn.cancel, work).await else {
-                problems.push(
-                    release_claim(api, lease, "локальное выполнение остановлено".into()).await,
-                );
-                return Ok(());
+            let results = if let Some(host) = host {
+                let Some(results) = execution.run_with_lease(&lease, host, &record.calls).await
+                else {
+                    problems.push(
+                        release_claim(api, lease, "локальное выполнение остановлено".into()).await,
+                    );
+                    return Ok(());
+                };
+                results
+            } else {
+                match execution.recover_ide(&lease, &record.calls).await {
+                    Ok(results) => results,
+                    Err(err) => {
+                        tracing::warn!(kind = err.kind(), "IDE recovery unavailable");
+                        if let Err(err) = lease.release(api).await {
+                            tracing::warn!(kind = err.kind(), "IDE recovery release failed");
+                        }
+                        problems.push("Нет подтверждённого результата для этой папки. Команды не запускались. Проверьте изменения перед продолжением.".into());
+                        return Ok(());
+                    }
+                }
             };
             forwarder.begin_continuation();
             let committed = api
@@ -421,6 +477,7 @@ impl LinnexAcpAgent {
                     &record.context_id,
                     lease.payload(),
                     &results,
+                    metadata,
                     |event| forwarder.forward(event),
                     Some(turn.cancel.clone()),
                 )
@@ -702,9 +759,19 @@ impl acp::Agent for LinnexAcpAgent {
         };
         let turn = self.begin_turn(&session_key, &flow_id, &connection)?;
         let problems = self
-            .run_turn(&api, &args.session_id, &flow_id, &text, &turn)
+            .run_turn(&api, &args.session_id, &flow_id, Some(&text), &turn)
             .await?;
         if turn.cancel.is_cancelled() {
+            let notice = match turn.cancel.stop_reason() {
+                Some(LocalStop::Interrupted) => Some("Выполнение прервано из-за сна компьютера или длительной паузы. Перед повторным запуском проверьте изменения в папке проекта."),
+                Some(LocalStop::RecoveryFailed) => Some("Не удалось подтвердить результат локального действия в этой папке. Проверьте изменения перед новой попыткой."),
+                Some(LocalStop::WorkspaceRevoked) => Some("Доступ к папке проекта изменился. Откройте нужную папку и начните новую задачу."),
+                Some(LocalStop::Cancelled) | None => None,
+            };
+            if let Some(text) = notice {
+                self.notifier
+                    .queue(&args.session_id, text_update(text.into()))?;
+            }
             for problem in &problems {
                 tracing::warn!(session = %session_key, problem, "cancelled turn did not finish cleanly");
             }
@@ -721,7 +788,8 @@ impl acp::Agent for LinnexAcpAgent {
     }
 
     /// Разговор живёт на платформе, поэтому IDE подхватывает его целиком, где бы он ни вёлся.
-    /// История приходит из GetTask как есть и проходит ту же очередь, что живой поток.
+    /// История ListTasks и продолжение после доставки сохранённых результатов
+    /// проходят через одну очередь. Загрузка не даёт права запускать команды.
     async fn load_session(
         &self,
         args: acp::LoadSessionRequest,
@@ -736,6 +804,15 @@ impl acp::Agent for LinnexAcpAgent {
         let jail = WorkspaceJail::new(&args.cwd)
             .map_err(|err| invalid_params(format!("cwd {}: {err}", args.cwd.display())))?;
         let (choices, selection) = self.model_catalog().await?;
+        if self
+            .state
+            .borrow()
+            .sessions
+            .get(&session_key)
+            .is_some_and(|s| s.active_turn.get().is_some())
+        {
+            return Err(invalid_params("session already has an active turn"));
+        }
         let mut session = SessionState::new(args.cwd.clone(), jail, choices, selection);
         session.flow_id = Some(flow_id.to_string());
         session.context_id = Some(context_id.to_string());
@@ -747,21 +824,43 @@ impl acp::Agent for LinnexAcpAgent {
             .sessions
             .insert(session_key.clone(), session);
 
-        let history = platform_api(connection)?
+        let api = platform_api(connection.clone())?;
+        let turn = self.begin_turn(&session_key, flow_id, &connection)?;
+        let history = api
             .a2a(flow_id)
             .context_history(context_id)
             .await
             .map_err(|err| err.to_string())
-            .and_then(|(task_id, messages)| {
-                replay_updates(messages).map(|updates| (task_id, updates))
+            .and_then(|history| {
+                replay_updates(history.messages)
+                    .map(|updates| (history.task_id, history.input_required, updates))
             });
+        if turn.cancel.is_cancelled() {
+            return Ok(response);
+        }
         match history {
-            Ok((task_id, updates)) => {
+            Ok((task_id, input_required, updates)) => {
+                let mut turn = turn;
+                turn.task_id = task_id;
                 if let Some(session) = self.state.borrow_mut().sessions.get_mut(&session_key) {
-                    session.task_id = task_id;
+                    session.task_id = turn.task_id.clone();
                 }
                 for update in updates {
                     self.notifier.queue(&args.session_id, update)?;
+                }
+                if input_required && turn.task_id.is_some() {
+                    self.notifier.flush().await?;
+                    let recovery = self.run_turn(&api, &args.session_id, flow_id, None, &turn);
+                    let timeout =
+                        "Платформа не подтвердила восстановление. Откройте историю ещё раз.";
+                    let notices =
+                        match tokio::time::timeout(Duration::from_secs(30), recovery).await {
+                            Ok(result) => result?,
+                            Err(_) => vec![timeout.into()],
+                        };
+                    for notice in notices {
+                        self.notifier.queue(&args.session_id, text_update(notice))?;
+                    }
                 }
             }
             Err(err) => {
@@ -779,35 +878,40 @@ impl acp::Agent for LinnexAcpAgent {
         Ok(response)
     }
 
-    /// Разговоры пользователя у агента по умолчанию (ListTasks A2A), которые велись на этом
-    /// устройстве: рабочая папка — состояние клиента, у чужих разговоров честного cwd нет.
+    /// Сначала незавершённые задачи IDE у всех агентов, затем история основного.
+    /// Показываем только разговоры платформы с локальной привязкой к папке.
     async fn list_sessions(
         &self,
         args: acp::ListSessionsRequest,
     ) -> Result<acp::ListSessionsResponse, acp::Error> {
         let api = platform_api(self.connection()?)?;
         let flow_id = self.default_flow(&api).await.map_err(internal)?;
-        let tasks = api
-            .a2a(flow_id.clone())
-            .list_tasks(LISTED_SESSIONS, None)
-            .await
-            .map_err(internal)?;
-        let mut sessions = Vec::new();
-        let mut listed = HashSet::new();
-        for (_task_id, context_id, _state, timestamp) in tasks {
-            let platform_session_id = format!("{flow_id}:{context_id}");
-            // У разговора бывает несколько задач — в списке он один.
-            if !listed.insert(platform_session_id.clone()) {
-                continue;
+        let mut bindings = session_registry::bindings(args.cwd.as_deref()).map_err(internal)?;
+        let client = api.a2a(flow_id.clone());
+        let device = device::device_name();
+        let (tasks, pending) = tokio::join!(
+            client.list_tasks(LISTED_SESSIONS, None),
+            tokio::time::timeout(
+                Duration::from_secs(3),
+                linnex_core::routing::pending_ide_sessions(&api, &device)
+            )
+        );
+        let pending = match pending {
+            Ok(Ok(items)) => items,
+            _ => {
+                tracing::warn!("pending IDE sessions unavailable");
+                Vec::new()
             }
-            let Some(binding) =
-                session_registry::binding_for(&platform_session_id).map_err(internal)?
-            else {
+        };
+        let history = tasks
+            .map_err(internal)?
+            .into_iter()
+            .map(|(_, context, _, at)| (format!("{flow_id}:{context}"), at));
+        let mut sessions = Vec::new();
+        for (platform_session_id, timestamp) in pending.into_iter().chain(history) {
+            let Some(binding) = bindings.remove(&platform_session_id) else {
                 continue;
             };
-            if args.cwd.as_ref().is_some_and(|cwd| *cwd != binding.cwd) {
-                continue;
-            }
             let mut info = acp::SessionInfo::new(platform_session_id, binding.cwd);
             if let Some(title) = binding.title {
                 info = info.title(title);

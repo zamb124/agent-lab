@@ -564,58 +564,278 @@ fn golden_hybrid_write_delegates_to_ide_when_capable() {
 }
 
 /// Даже при terminal=true редактор не должен исполнять команду вне профиля ядра.
-/// Проверяем результат, который агент действительно отправил платформе.
-fn shell_wave(command: &str, read_only: bool, timeout_seconds: u64, cancel: bool) -> String {
+fn shell_frame(h: &mut CancelHarness) -> serde_json::Value {
     use std::io::BufRead;
-    use std::time::{Duration, Instant};
+    let mut line = String::new();
+    assert_ne!(h.stdout.read_line(&mut line).unwrap(), 0);
+    let frame: serde_json::Value = serde_json::from_str(&line).unwrap();
+    let method = frame["method"].as_str().unwrap_or("");
+    assert!(
+        !method.starts_with("terminal/"),
+        "unexpected IDE execution: {method}"
+    );
+    frame
+}
 
-    let workspace = tempfile::tempdir().unwrap();
-    let calls = serde_json::json!([{ "tool_call_id": "tc-sh", "name": "local_shell", "arguments": {
-        "command": command, "timeout_seconds": timeout_seconds, "read_only": read_only
-    } }]);
-    let (port, commits, _) = spawn_wave_mock_recording(workspace.path(), calls);
-    let mut h = start_cancel_harness(port, workspace.path(), true);
-    let mut approved = false;
-    let mut cancelled_at = None;
+fn approve_shell(h: &mut CancelHarness) {
     for _ in 0..140 {
-        let mut line = String::new();
-        assert_ne!(h.stdout.read_line(&mut line).unwrap(), 0);
-        let frame: serde_json::Value = serde_json::from_str(&line).unwrap();
-        let method = frame["method"].as_str().unwrap_or("");
-        assert!(
-            !method.starts_with("terminal/"),
-            "unexpected IDE execution: {method}"
-        );
-        if method == "session/request_permission" {
-            assert!(!approved);
-            approved = true;
+        let frame = shell_frame(h);
+        if frame["method"] == "session/request_permission" {
             h.send(&serde_json::json!({
                 "jsonrpc": "2.0", "id": frame["id"],
                 "result": { "outcome": { "outcome": "selected", "optionId": "allow_once" } }
             }));
-            if cancel {
-                let deadline = Instant::now() + Duration::from_secs(8);
-                while !workspace.path().join("started.txt").exists() {
-                    assert!(Instant::now() < deadline, "command did not start");
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                cancelled_at = Some(Instant::now());
-                h.send_cancel();
-            }
+            return;
         }
-        if method.is_empty() && frame["id"] == 3 {
-            assert!(approved);
-            assert!(!workspace.path().join("blocked.txt").exists());
-            if let Some(started) = cancelled_at {
-                assert_eq!(frame["result"]["stopReason"], "cancelled");
-                assert!(started.elapsed() < Duration::from_secs(5));
-            }
-            let bodies = commits.lock().unwrap();
-            assert_eq!(bodies.len(), 1);
-            return bodies[0].split_once("\r\n\r\n").unwrap().1.to_owned();
+        assert!(!frame["method"].is_null(), "missing approval: {frame}");
+    }
+    panic!("no approval")
+}
+
+fn finish_shell(h: &mut CancelHarness, reason: &str) -> String {
+    let mut notifications = String::new();
+    for _ in 0..140 {
+        let frame = shell_frame(h);
+        assert_ne!(
+            frame["method"], "session/request_permission",
+            "repeat approval"
+        );
+        if frame["method"].is_null() && frame["id"] == 3 {
+            assert_eq!(frame["result"]["stopReason"], reason, "{frame}");
+            return notifications;
         }
+        notifications.push_str(&frame.to_string());
     }
     panic!("shell prompt did not complete")
+}
+
+fn wait_for_start(workspace: &std::path::Path) {
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !workspace
+        .join("started.txt")
+        .metadata()
+        .is_ok_and(|f| f.len() > 0)
+    {
+        assert!(Instant::now() < deadline, "command did not start");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn shell_wave(command: &str, read_only: bool, timeout_seconds: u64, cancel: bool) -> String {
+    let workspace = tempfile::tempdir().unwrap();
+    let calls = serde_json::json!([{ "tool_call_id": "tc-sh", "name": "local_shell", "arguments": {
+        "command": command, "timeout_seconds": timeout_seconds, "read_only": read_only
+    } }]);
+    let (port, commits, _) = spawn_wave_mock_recording([calls]);
+    let mut h = start_cancel_harness(port, workspace.path(), true);
+    approve_shell(&mut h);
+    if cancel {
+        wait_for_start(workspace.path());
+        let started = std::time::Instant::now();
+        h.send_cancel();
+        let notices = finish_shell(&mut h, "cancelled");
+        assert!(!notices.contains("из-за сна"));
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    } else {
+        finish_shell(&mut h, "end_turn");
+    }
+    assert!(!workspace.path().join("blocked.txt").exists());
+    let bodies = commits.lock().unwrap();
+    assert_eq!(bodies.len(), 1);
+    bodies[0].split_once("\r\n\r\n").unwrap().1.to_owned()
+}
+
+#[test]
+fn golden_ide_redelivery_after_restart_preserves_result_and_folder() {
+    let state = tempfile::tempdir().unwrap();
+    let original = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let calls = serde_json::json!([{ "tool_call_id":"write-once", "name":"local_shell",
+        "arguments":{"command":"echo effect >> marker.txt; echo receipt-ok", "timeout_seconds":10, "read_only":false}
+    }]);
+    let (port, commits, _) = spawn_wave_mock_recording([calls]);
+    let deliver =
+        |cwd: &std::path::Path| start_prompt(spawn_agent_in(port, state.path()), cwd, true);
+    let mut first = deliver(original.path());
+    approve_shell(&mut first);
+    finish_shell(&mut first, "end_turn");
+    drop(first);
+    let marker = original.path().join("marker.txt");
+    let once = std::fs::read(&marker).unwrap();
+    assert!(!once.is_empty());
+    finish_shell(&mut deliver(original.path()), "end_turn");
+    assert_eq!(std::fs::read(marker).unwrap(), once);
+    std::fs::rename(original.path(), other.path().join("old")).unwrap();
+    std::fs::create_dir(original.path()).unwrap();
+    let replaced = finish_shell(&mut deliver(original.path()), "cancelled");
+    assert!(replaced.contains("Не удалось подтвердить результат"));
+    assert!(!original.path().join("marker.txt").exists());
+    let notice = finish_shell(&mut deliver(other.path()), "cancelled");
+    assert!(notice.contains("Не удалось подтвердить результат"));
+    assert!(!other.path().join("marker.txt").exists());
+    let requests = commits.lock().unwrap();
+    assert_eq!(requests.len(), 4);
+    let params = |request: &str| {
+        let body: serde_json::Value =
+            serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(
+            body["params"]["metadata"]["device_name"],
+            linnex_core::device::device_name()
+        );
+        assert!(body["params"]["metadata"]
+            .get("workspace_revision")
+            .is_none());
+        body["params"]["message"]["parts"][0]["data"].clone()
+    };
+    let initial = params(&requests[0]);
+    let replay = params(&requests[1]);
+    assert_ne!(initial["lease"]["lease_id"], replay["lease"]["lease_id"]);
+    assert!(initial["results"][0]["output"]
+        .as_str()
+        .unwrap()
+        .contains("receipt-ok"));
+    assert_eq!(initial["results"], replay["results"]);
+    for request in &requests[2..] {
+        assert!(!request.contains("receipt-ok"));
+        assert!(request.contains("workspace changed"));
+    }
+}
+
+fn load_ide_history(port: u16, state: &std::path::Path, root: &std::path::Path) -> String {
+    let _guard = lock_creds_env();
+    let mut updates = String::new();
+    let mut h = booted_agent(port, state);
+    h.send(&serde_json::json!({
+        "jsonrpc":"2.0", "id":6, "method":"session/load",
+        "params":{"sessionId":"lara-flow:ctx-1","cwd":root,"mcpServers":[]}
+    }));
+    for _ in 0..80 {
+        let frame = shell_frame(&mut h);
+        assert_ne!(frame["method"], "session/request_permission");
+        if frame["method"].is_null() && frame["id"] == 6 {
+            assert!(frame["result"].is_object(), "{frame}");
+            return updates;
+        }
+        updates.push_str(&frame.to_string());
+    }
+    panic!("history did not load");
+}
+
+#[test]
+fn golden_ide_load_only_delivers_complete_results_to_the_original_directory() {
+    let state = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path().join("project");
+    let backup = project.path().join("backup");
+    std::fs::create_dir(&root).unwrap();
+    let calls = serde_json::json!([{ "tool_call_id":"once", "name":"local_shell",
+        "arguments":{"command":"echo effect >> marker.txt; echo result-ok", "timeout_seconds":10, "read_only":false}
+    }]);
+    let (port, commits, _) = spawn_wave_mock_recording([calls]);
+    let load = || load_ide_history(port, state.path(), &root);
+    load();
+    assert!(commits.lock().unwrap().is_empty());
+    assert!(!root.join("marker.txt").exists());
+    let mut h = start_prompt(spawn_agent_in(port, state.path()), &root, true);
+    approve_shell(&mut h);
+    finish_shell(&mut h, "end_turn");
+    drop(h);
+    let once = std::fs::read(root.join("marker.txt")).unwrap();
+    assert_eq!(commits.lock().unwrap().len(), 1);
+    std::fs::rename(&root, &backup).unwrap();
+    std::fs::create_dir(&root).unwrap();
+    assert!(load().contains("исходной папке проекта"));
+    assert_eq!(commits.lock().unwrap().len(), 1);
+    assert!(!root.join("marker.txt").exists());
+    std::fs::remove_dir(&root).unwrap();
+    std::fs::rename(&backup, &root).unwrap();
+    load();
+    assert_eq!(std::fs::read(root.join("marker.txt")).unwrap(), once);
+    let requests = commits.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(requests[1].contains("result-ok"));
+}
+
+#[test]
+fn golden_ide_crash_during_shell_blocks_replay_and_follow_up() {
+    let state = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let cwd = workspace.path();
+    #[cfg(unix)]
+    let command = "echo start >> started.txt; sleep 2; echo late >> started.txt";
+    #[cfg(windows)]
+    let command = "echo start >> started.txt; Start-Sleep -Seconds 2; echo late >> started.txt";
+    let calls = serde_json::json!([
+        {"tool_call_id":"first","name":"local_shell","arguments":{"command":command,"timeout_seconds":10,"read_only":false}},
+        {"tool_call_id":"next","name":"local_shell","arguments":{"command":"echo wrong > blocked.txt","timeout_seconds":10,"read_only":false}}
+    ]);
+    let (port, commits, _) = spawn_wave_mock_recording([calls]);
+    let deliver = || start_prompt(spawn_agent_in(port, state.path()), cwd, true);
+    let mut first = deliver();
+    approve_shell(&mut first);
+    wait_for_start(cwd);
+    first.child.kill().unwrap();
+    first.child.wait().unwrap();
+    let marker = cwd.join("started.txt");
+    let once = std::fs::read(&marker).unwrap();
+    let warning = load_ide_history(port, state.path(), cwd);
+    assert!(
+        warning.contains("Нет подтверждённого результата"),
+        "{warning}"
+    );
+    assert!(commits.lock().unwrap().is_empty());
+    let notice = finish_shell(&mut deliver(), "cancelled");
+    assert!(notice.contains("Не удалось подтвердить результат"));
+    std::thread::sleep(std::time::Duration::from_millis(2300));
+    assert_eq!(std::fs::read(marker).unwrap(), once);
+    assert!(!cwd.join("blocked.txt").exists());
+    let requests = commits.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].contains("local action already started"));
+    assert!(requests[0].contains("cancelled"));
+}
+
+/// Останавливаем только процесс агента. Внешняя команда и системные часы идут дальше.
+#[cfg(unix)]
+#[test]
+fn golden_ide_resume_after_observation_gap_explains_stop() {
+    let workspace = tempfile::tempdir().unwrap();
+    let calls = serde_json::json!([{ "tool_call_id":"paused", "name":"local_shell",
+        "arguments":{"command":"echo start > started.txt; sleep 8; echo late > blocked.txt",
+            "timeout_seconds":15,"read_only":false}
+    }]);
+    let (port, commits, _) = spawn_wave_mock_recording([calls]);
+    let state = tempfile::tempdir().unwrap();
+    let deliver = || start_prompt(spawn_agent_in(port, state.path()), workspace.path(), true);
+    let mut h = deliver();
+    approve_shell(&mut h);
+    wait_for_start(workspace.path());
+    let pid = h.child.id().to_string();
+    let signal = |name: &str| {
+        assert!(Command::new("sh")
+            .args(["-c", r#"kill "$1" "$2""#, "signal", name, &pid])
+            .status()
+            .unwrap()
+            .success());
+    };
+    signal("-STOP");
+    std::thread::sleep(std::time::Duration::from_millis(5500));
+    signal("-CONT");
+    let notice = finish_shell(&mut h, "cancelled");
+    assert!(
+        notice.contains("из-за сна компьютера или длительной паузы"),
+        "{notice}"
+    );
+    assert!(commits.lock().unwrap().is_empty());
+    drop(h);
+    finish_shell(&mut deliver(), "end_turn");
+    let requests = commits.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].contains("cancelled"));
+    drop(requests);
+    std::thread::sleep(std::time::Duration::from_millis(2800));
+    assert!(!workspace.path().join("blocked.txt").exists());
 }
 
 #[test]
@@ -1277,7 +1497,21 @@ fn spawn_session_catalog_mock() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<Str
                     let request = serde_json::from_str::<serde_json::Value>(&body_raw).unwrap_or_default();
                     let method = request["method"].as_str().unwrap_or_default();
 
-                    let (status, content_type, body) = if let Some(body) = mock_registry_body(&first_line) {
+                    let (status, content_type, body) = if first_line.contains("/client-tools/pending ") {
+                        let mut pending = pending_wave(serde_json::json!([{
+                            "tool_call_id":"tc", "name":"local_read", "arguments":{"path":"a.txt"}
+                        }]));
+                        let item = &mut pending["items"][0];
+                        item["record"]["flow_id"] = "workspace".into();
+                        item["record"]["context_id"] = "active".into();
+                        let mut other = item.clone();
+                        other["record"]["device_name"] = "other-device".into();
+                        other["record"]["context_id"] = "remote".into();
+                        let items = pending["items"].as_array_mut().unwrap();
+                        items.push(items[0].clone());
+                        items.push(other);
+                        ("200 OK", "application/json", pending.to_string())
+                    } else if let Some(body) = mock_registry_body(&first_line) {
                         ("200 OK", "application/json", body)
                     } else if first_line.contains("/flows/api/v1/flows") {
                         ("200 OK", "application/json",
@@ -1355,9 +1589,7 @@ fn spawn_session_catalog_mock() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<Str
 }
 
 #[test]
-fn golden_session_list_strict_a2a_returns_device_bound_sessions() {
-    // session/list: серверная правда ТОЛЬКО через ListTasks протокола; честная
-    // фильтрация — ctx-2 без локального биндинга НЕ попадает в список устройства.
+fn golden_session_list_prioritizes_pending_ide_sessions_on_this_device() {
     let workspace = tempfile::tempdir().unwrap();
     let state_dir = tempfile::tempdir().unwrap();
     let (port, _sends) = spawn_session_catalog_mock();
@@ -1373,6 +1605,9 @@ fn golden_session_list_strict_a2a_returns_device_bound_sessions() {
     linnex_core::session_registry::bind_session("lara-flow:ctx-1", workspace.path(), "1735732800")
         .unwrap();
     linnex_core::session_registry::set_title_once("lara-flow:ctx-1", "собери проект").unwrap();
+    for id in ["workspace:active", "workspace:remote"] {
+        linnex_core::session_registry::bind_session(id, workspace.path(), "1735732800").unwrap();
+    }
 
     let mut h = booted_agent(port, state_dir.path());
     h.send(&serde_json::json!({
@@ -1399,12 +1634,13 @@ fn golden_session_list_strict_a2a_returns_device_bound_sessions() {
                 .expect("sessions array");
             assert_eq!(
                 sessions.len(),
-                1,
+                2,
                 "only device-bound sessions listed, got: {sessions:?}"
             );
-            assert_eq!(sessions[0]["sessionId"], "lara-flow:ctx-1");
-            assert_eq!(sessions[0]["title"], "собери проект");
-            assert_eq!(sessions[0]["updatedAt"], "2026-01-02T10:00:00Z");
+            assert_eq!(sessions[0]["sessionId"], "workspace:active");
+            assert_eq!(sessions[1]["sessionId"], "lara-flow:ctx-1");
+            assert_eq!(sessions[1]["title"], "собери проект");
+            assert_eq!(sessions[1]["updatedAt"], "2026-01-02T10:00:00Z");
             assert_eq!(
                 sessions[0]["cwd"].as_str().unwrap(),
                 workspace.path().to_string_lossy().as_ref(),
@@ -1547,10 +1783,17 @@ type RecordedBodies = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 
 /// Wave-мок с записью тел коммитов — единственный способ end-to-end проверить
 /// инвариант доставки cancelled-результатов, а не только внешние эффекты.
-fn spawn_wave_mock_recording(
-    wave_path: &std::path::Path,
-    calls: serde_json::Value,
+fn spawn_wave_mock_recording<const N: usize>(
+    rounds: [serde_json::Value; N],
 ) -> (u16, RecordedBodies, RecordedBodies) {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    // Каждое новое сообщение берёт следующую волну. Повторяем последнюю
+    // для проверки повторной доставки при перезапуске процесса.
+    let rounds = Arc::new(rounds);
+    let turns = Arc::new(AtomicUsize::new(0));
     let commits: std::sync::Arc<std::sync::Mutex<Vec<String>>> =
         std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let cancels: std::sync::Arc<std::sync::Mutex<Vec<String>>> =
@@ -1565,17 +1808,16 @@ fn spawn_wave_mock_recording(
         .enable_all()
         .build()
         .unwrap();
-    let target = wave_path.join("wave-created.txt");
     std::thread::spawn(move || {
         rt.block_on(async move {
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
             loop {
                 let Ok((mut socket, _)) = listener.accept().await else { break };
                 let claimed = claimed.clone();
-                let calls = calls.clone();
+                let rounds = rounds.clone();
+                let turns = turns.clone();
                 let commits_writer = commits_writer.clone();
                 let cancels_writer = cancels_writer.clone();
-                let _ = &target;
                 tokio::spawn(async move {
                     use tokio::io::{AsyncReadExt, AsyncWriteExt};
                     let mut buf = vec![0u8; 65536];
@@ -1583,15 +1825,22 @@ fn spawn_wave_mock_recording(
                     if n == 0 { return; }
                     let head = String::from_utf8_lossy(&buf[..n]).to_string();
                     let first_line = head.lines().next().unwrap_or("").to_string();
-                    let (status, body) = if first_line.contains("/client-tools/pending") && claimed.load(std::sync::atomic::Ordering::SeqCst) {
+                    let (status, body) = if first_line.contains("/client-tools/pending") && claimed.load(Ordering::SeqCst) {
                         ("200 OK", serde_json::json!({"items": []}).to_string())
                     } else if first_line.contains("/client-tools/pending") {
-                        ("200 OK", pending_wave(calls.clone()).to_string())
+                        let index = turns.load(Ordering::SeqCst).saturating_sub(1).min(N - 1);
+                        ("200 OK", pending_wave(rounds[index].clone()).to_string())
                     } else if first_line.contains("/client-tools/claim") {
-                        claimed.store(true, std::sync::atomic::Ordering::SeqCst);
+                        claimed.store(true, Ordering::SeqCst);
                         ("200 OK", serde_json::json!({"granted": true, "project_id": null}).to_string())
                     } else if first_line.contains("/flows/api/v1/flows") {
                         ("200 OK", lara_flow_page())
+                    } else if first_line.contains("/flows/api/v1/lara-flow") && head.contains("ListTasks") {
+                        // History reopened after expiration of the first lease.
+                        claimed.store(false, Ordering::SeqCst);
+                        ("200 OK", serde_json::json!({"jsonrpc":"2.0","id":"r","result":{"tasks":[
+                            {"id":"task-1","contextId":"ctx-1","status":{"state":"TASK_STATE_INPUT_REQUIRED"}}
+                        ]}}).to_string())
                     } else if first_line.contains("/flows/api/v1/lara-flow") {
                         if head.contains("\"method\":\"CancelTask\"") || head.contains("\"method\": \"CancelTask\"") {
                             // Единая серверная точка отмены — верифицируется end-to-end:
@@ -1609,7 +1858,8 @@ fn spawn_wave_mock_recording(
                         if !head.contains("client-tool-results") {
                             // Новое сообщение пользователя = новый прогон flow на платформе:
                             // волна тулов перевыставляется — семантика перебивания сервера.
-                            claimed.store(false, std::sync::atomic::Ordering::SeqCst);
+                            turns.fetch_add(1, Ordering::SeqCst);
+                            claimed.store(false, Ordering::SeqCst);
                         }
                         let frames = if head.contains("client-tool-results") {
                             // Инвариант верифицируется здесь: тело коммита записывается.
@@ -1644,15 +1894,18 @@ fn spawn_wave_mock_recording(
 }
 
 fn spawn_agent(port: u16) -> std::process::Child {
+    spawn_agent_in(port, &leaked_state_dir())
+}
+
+fn spawn_agent_in(port: u16, state: &std::path::Path) -> std::process::Child {
     let bin = env!("CARGO_BIN_EXE_linnex-agent");
     // Изоляция состояния клиента per-spawn: реестр сессий и креды живут в state-dir
     // из LINNEX_CREDENTIALS_FILE, а все моки сьюта используют одни и те же ctx-id —
     // без изоляции write-through чужого теста перебивает биндинг в общем файле
     // (пойманная гонка: session/list пустел под параллельной нагрузкой сьюта).
     // Каждый агент — как отдельная машина пользователя: своё состояние, ноль пересечений.
-    let state = leaked_state_dir();
     let mut cmd = Command::new(bin);
-    isolate_client_state(&mut cmd, &state);
+    isolate_client_state(&mut cmd, state);
     cmd.env("LINNEX_HOST", format!("http://127.0.0.1:{port}"))
         .env("LINNEX_API_KEY", "test-key")
         .env("NO_PROXY", "127.0.0.1,localhost")
@@ -1772,7 +2025,14 @@ impl Drop for CancelHarness {
 }
 
 fn start_cancel_harness(port: u16, cwd: &std::path::Path, fs_capable: bool) -> CancelHarness {
-    let mut child = spawn_agent(port);
+    start_prompt(spawn_agent(port), cwd, fs_capable)
+}
+
+fn start_prompt(
+    mut child: std::process::Child,
+    cwd: &std::path::Path,
+    fs_capable: bool,
+) -> CancelHarness {
     let stdin = child.stdin.take().unwrap();
     let stdout = std::io::BufReader::new(child.stdout.take().unwrap());
     let mut h = CancelHarness {
@@ -2422,7 +2682,7 @@ fn golden_cancel_during_permission_commits_cancelled_results() {
     let calls = serde_json::json!([
         { "tool_call_id": "tc-1", "name": "local_write", "arguments": { "path": "wave-created.txt", "content": "x" } }
     ]);
-    let (port, commits, cancels) = spawn_wave_mock_recording(workspace.path(), calls);
+    let (port, commits, cancels) = spawn_wave_mock_recording([calls]);
     let mut h = start_cancel_harness(port, workspace.path(), false);
 
     use std::io::BufRead;
@@ -2505,7 +2765,10 @@ fn golden_interruption_by_new_prompt_cancels_old_turn_and_starts_immediately() {
     let calls = serde_json::json!([
         { "tool_call_id": "tc-1", "name": "local_write", "arguments": { "path": "wave-created.txt", "content": "x" } }
     ]);
-    let (port, _commits, cancels) = spawn_wave_mock_recording(workspace.path(), calls);
+    // Новый запрос — новый вызов. Повтор tc-1 обязан вернуть сохранённую отмену.
+    let mut next = calls.clone();
+    next[0]["tool_call_id"] = "tc-2".into();
+    let (port, _commits, cancels) = spawn_wave_mock_recording([calls, next]);
     let mut h = start_cancel_harness(port, workspace.path(), false);
 
     use std::io::BufRead;
@@ -2669,7 +2932,7 @@ fn golden_double_cancel_is_benign() {
     let calls = serde_json::json!([
         { "tool_call_id": "tc-1", "name": "local_write", "arguments": { "path": "wave-created.txt", "content": "x" } }
     ]);
-    let (port, _commits, _cancels) = spawn_wave_mock_recording(workspace.path(), calls);
+    let (port, _commits, _cancels) = spawn_wave_mock_recording([calls]);
     let mut h = start_cancel_harness(port, workspace.path(), false);
 
     use std::io::BufRead;

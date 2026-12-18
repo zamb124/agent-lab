@@ -206,6 +206,20 @@ export const conversationStyles = css`
         background: color-mix(in srgb, var(--flow-ui-accent-muted) 85%, transparent);
         color: var(--flow-ui-accent); font-size: var(--flow-ui-font-size-sm, 13px); font-weight: 550;
     }
+    .offline-note { color: var(--flow-ui-muted); font-size: var(--flow-ui-font-size-sm); line-height: 1.4; }
+    .attachment-note {
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+        column-gap: 8px; padding: 4px 10px; border-radius: var(--flow-ui-radius-lg);
+        background: var(--flow-ui-accent-muted); color: var(--flow-ui-text);
+        font-size: var(--flow-ui-font-size-sm); line-height: 1.4;
+    }
+    .attachment-note span { flex: 1 1 180px; padding-top: 4px; }
+    .attachment-note button {
+        min-height: 44px; padding: 0; border: 0; background: transparent;
+        color: var(--flow-ui-accent); font: inherit; font-weight: 600; cursor: pointer;
+    }
+    .attachment-note button:hover { text-decoration: underline; }
+    .attachment-note button:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
     .composer textarea {
         width: 100%; min-height: 24px; max-height: 200px; resize: none; border: 0;
         background: transparent; color: var(--flow-ui-text); font: inherit;
@@ -226,7 +240,8 @@ export const conversationStyles = css`
         }
         .composer textarea { flex: 1; min-width: 80px; max-height: 38px; padding: 0; }
         .composer .actions { flex: none; }
-        .composer .files, .composer .error { order: 1; }
+        .composer .files, .composer .error, .composer .offline-note { order: 1; }
+        .composer .offline-note { flex-basis: 100%; }
     }
     .composer textarea::placeholder { color: var(--flow-ui-muted); }
     .composer .actions { display: flex; align-items: center; gap: 2px; }

@@ -36,6 +36,14 @@ impl Journal {
         })
     }
 
+    pub fn lease(&self) -> Receipt<'_> {
+        Receipt {
+            path: self.dir.join("ide-lease"),
+            key: &self.key,
+            aad: self.scope.as_bytes().to_vec(),
+        }
+    }
+
     pub fn receipt(&self, call: &ClientToolCallSpec) -> CoreResult<Receipt<'_>> {
         // Transport and JSONB may return the same argument object in a different order.
         let mut identity = serde_json::to_value((&self.scope, call))?;
@@ -86,7 +94,11 @@ impl Receipt<'_> {
         }
     }
 
-    fn decode(&self, bytes: &mut [u8]) -> CoreResult<ClientToolResultItem> {
+    pub fn read_lease(&self) -> CoreResult<(String, Option<String>)> {
+        self.decode(&mut fs::read(&self.path)?)
+    }
+
+    fn decode<T: serde::de::DeserializeOwned>(&self, bytes: &mut [u8]) -> CoreResult<T> {
         if bytes.len() < aead::NONCE_LEN {
             return Err(uncertain());
         }
@@ -120,7 +132,16 @@ impl Receipt<'_> {
         self.finish(result)
     }
 
-    pub fn finish(self, result: &ClientToolResultItem) -> CoreResult<()> {
+    pub fn save_lease(self, id: &str, project: Option<&str>) -> CoreResult<()> {
+        crate::paths::write_atomic(&self.path, &self.seal(&(id, project))?)?;
+        OpenOptions::new()
+            .write(true)
+            .open(&self.path)?
+            .sync_all()?;
+        sync_parent(&self.path)
+    }
+
+    fn seal(&self, result: &impl serde::Serialize) -> CoreResult<Vec<u8>> {
         let mut nonce = [0; aead::NONCE_LEN];
         SystemRandom::new()
             .fill(&mut nonce)
@@ -129,10 +150,15 @@ impl Receipt<'_> {
         self.key
             .seal_in_place_append_tag(
                 Nonce::assume_unique_for_key(nonce),
-                Aad::from(self.aad),
+                Aad::from(&self.aad),
                 &mut payload,
             )
             .map_err(|_| Error::other("could not encrypt local result"))?;
+        Ok([nonce.as_slice(), &payload].concat())
+    }
+
+    pub fn finish(self, result: &ClientToolResultItem) -> CoreResult<()> {
+        let sealed = self.seal(result)?;
         let pending = self.path.with_extension("pending");
         let mut options = OpenOptions::new();
         options.create_new(true).write(true);
@@ -143,8 +169,7 @@ impl Receipt<'_> {
         }
         let mut file = options.open(&pending)?;
         file.lock()?;
-        file.write_all(&nonce)?;
-        file.write_all(&payload)?;
+        file.write_all(&sealed)?;
         file.sync_all()?;
         fs::rename(pending, &self.path)?;
         sync_parent(&self.path)

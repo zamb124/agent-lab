@@ -13,6 +13,8 @@
 import type { TaskWorkspace } from '../../utils/created-task-catalog.js';
 import { isPlainRecord, recordField } from '../../events/payload.js';
 import { isSettledTaskState, isTerminalTaskState } from '../../a2a/a2a-stream.js';
+import type { A2aFileSource, A2aUiActionInput } from '../../a2a/a2a-codec.js';
+import { historyHasUserMessage } from '../../a2a/a2a-task-queries.js';
 import { applyA2AFrame, createA2ATaskAccumulator } from '../../a2a/a2a-task-accumulator.js';
 import { CONVERSATION_SLOT_ID, INPUT_BLOCK_TYPES, STATE_ARTIFACT_ID, UI_ARTIFACT_ID } from '../../a2a/constants.js';
 import { applyJsonPatch, decodePart } from '../../a2a/parts.js';
@@ -121,11 +123,12 @@ function isEmptyFieldValue(value: unknown): boolean {
     return value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
 }
 
-type PendingMessage = FlowUiRecord & { messageId: string };
-
-function historyHasPending(history: unknown, pending: PendingMessage): boolean {
-    return Array.isArray(history) && history.some(item =>
-        isPlainRecord(item) && item.role === 'ROLE_USER' && item.messageId === pending.messageId);
+interface PendingMessage {
+    messageId: string;
+    text: string;
+    files: A2aFileSource[];
+    action?: A2aUiActionInput | null;
+    checkingDelivery?: boolean;
 }
 
 export class FlowUIStore {
@@ -144,6 +147,7 @@ export class FlowUIStore {
     revealTaskId: string | null = null;
     pending: PendingMessage | null = null;
     streaming = false;
+    offline = false;
     executingDevice: string | null = null;
     cancelling = false;
     private _cancelFailedFor: string | null = null;
@@ -327,6 +331,27 @@ export class FlowUIStore {
         this.emitChange();
     }
 
+    async whenOnline(signal: AbortSignal): Promise<void> {
+        signal.throwIfAborted();
+        if (!this.offline) return;
+        await new Promise<void>((resolve, reject) => {
+            const unsubscribe = this.subscribe(store => {
+                if (store.offline) return;
+                unsubscribe();
+                signal.removeEventListener('abort', cancel);
+                resolve();
+            });
+            function cancel() { unsubscribe(); reject(signal.reason); }
+            signal.addEventListener('abort', cancel, { once: true });
+        });
+    }
+
+    setOffline(offline: boolean): void {
+        if (this.offline === offline) return;
+        this.offline = offline;
+        this.emitChange();
+    }
+
     setError(error: unknown): void {
         this.error = error;
         this.emitChange();
@@ -437,7 +462,7 @@ export class FlowUIStore {
             if (task && this.contextId === null) this.contextId = task.contextId;
             // Локальный ход живёт, пока сервер не отдал Task-снимок с history: status/artifact
             // кадры не несут сообщение пользователя, и лента потеряла бы его до конца стрима.
-            if (this.pending !== null && applied.frameKind === 'task' && task !== undefined && historyHasPending(task.history, this.pending)) {
+            if (this.pending !== null && applied.frameKind === 'task' && task !== undefined && historyHasUserMessage(task.history, this.pending.messageId)) {
                 this.pending = null;
             }
         }

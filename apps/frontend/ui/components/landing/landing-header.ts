@@ -2,6 +2,7 @@
  * Шапка лендинга — шапка лендинга с навигацией
  */
 import { html, css } from 'lit';
+import '@platform/lib/components/platform-icon.js';
 import { classMap } from 'lit/directives/class-map.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 
@@ -344,6 +345,26 @@ export class LandingHeader extends PlatformElement {
                 min-width: 0;
             }
             
+            .theme-toggle {
+                display: grid;
+                place-items: center;
+                width: var(--control-height);
+                height: var(--control-height);
+                padding: 0;
+                background: transparent;
+                color: var(--text-primary);
+                border: 0;
+                border-radius: var(--radius-full);
+                cursor: pointer;
+            }
+            .theme-toggle:hover {
+                background: var(--accent-subtle);
+                color: var(--accent);
+            }
+            .theme-toggle:focus-visible {
+                outline: 2px solid var(--accent);
+                outline-offset: 1px;
+            }
             .lang-switcher {
                 display: flex;
                 align-items: center;
@@ -366,7 +387,8 @@ export class LandingHeader extends PlatformElement {
             }
             
             .lang-option.active {
-                color: var(--text-secondary);
+                color: var(--text-primary);
+                font-weight: 600;
             }
             
             .lang-option:hover {
@@ -703,6 +725,11 @@ export class LandingHeader extends PlatformElement {
                 }
             }
 
+            @media (max-width: 400px) {
+                .lang-separator, .lang-option.active { display: none; }
+                .lang-option { min-height: var(--control-height); }
+                .logo-wordmark { height: var(--space-8); }
+            }
             @media (max-width: 390px) {
                 .mobile-menu-panel {
                     gap: var(--space-4);
@@ -812,50 +839,10 @@ export class LandingHeader extends PlatformElement {
                 }
             }
             
-            /*
-             * The expanded navigation needs more than a 1440px viewport in RU.
-             * Enabling it earlier makes the non-wrapping links push actions off-screen.
-             */
             @media (min-width: 1800px) {
-                .header-container {
-                    max-width: 1680px;
-                    padding: 30px 56px;
-                }
-                
-                .logo-icon {
-                    width: 40px;
-                    height: 40px;
-                }
-                
-                .logo-text {
-                    font-size: 22px;
-                }
-                
-                .lang-switcher {
-                    font-size: 16px;
-                }
-                
-                .login-btn {
-                    padding: 10px 24px;
-                    font-size: 16px;
-                }
-                
-                .nav {
-                    gap: 26px;
-                }
-                
-                .nav a.nav-link:any-link,
-                button.nav-dropdown-trigger {
-                    font-size: 20px;
-                }
-                
-                .login-btn,
-                .dashboard-btn {
-                    padding: 12px 24px;
-                    font-size: 18px;
-                }
+                .header-container { max-width: 1680px; }
+                .nav { gap: var(--space-6); }
             }
-            
         `
     ];
 
@@ -866,7 +853,7 @@ export class LandingHeader extends PlatformElement {
     declare mobileMenuOpen: boolean;
     declare productsDropdownOpen: boolean;
     private _headerResizeObserver: ResizeObserver | null = null;
-;
+    private readonly _theme = this.select((state) => state.theme.mode);
 
     constructor() {
         super();
@@ -1175,6 +1162,8 @@ export class LandingHeader extends PlatformElement {
         if (!brand) {
             throw new Error('landing-header: platform brand bootstrap required');
         }
+        const dark = this._theme.value === 'dark';
+        const themeLabel = h(dark ? 'theme_light' : 'theme_dark');
         return html`
             <header class="header-container" @click=${this._onHeaderBarClick}>
                 <a href=${prefix || '/'} class="logo" @click=${this._closeMobileMenu}>
@@ -1208,6 +1197,10 @@ export class LandingHeader extends PlatformElement {
                 </nav>
                 
                 <div class="header-actions">
+                    <button class="theme-toggle" type="button" title=${themeLabel}
+                        aria-label=${themeLabel} @click=${this.toggleTheme}>
+                        <platform-icon name=${dark ? 'sun' : 'moon'} size="20"></platform-icon>
+                    </button>
                     <div class="lang-switcher">
                         <button
                             type="button"
