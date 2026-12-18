@@ -649,9 +649,17 @@ class OpenReviewPage(Protocol):
     async def __call__(self) -> Page: ...
 
 
+async def pending_deliveries(page: Page) -> list[str]:
+    state = await page.context.storage_state()
+    return [
+        entry["value"] for origin in state["origins"] for entry in origin["localStorage"]
+        if entry["name"].startswith("platform:core:flow_ui.delivery:")
+    ]
+
+
 async def restart_during_review(
     page: Page, proxy: TcpProxy, mobile_ui: AppUI, flow_id: str, cut: StreamCut,
-    open_page: OpenReviewPage,
+    open_page: OpenReviewPage, tmp_path: Path,
 ) -> Page:
     """Завершить процесс с удержанным TCP-ответом. В новом процессе открыть агента без session_id."""
     original = await flows_chat_session_url(page)
@@ -674,12 +682,24 @@ async def restart_during_review(
     _ = await asyncio.wait_for(proxy.intercepted.wait(), timeout=30)
     body = parse_json_object((await sending.value).post_data or "")
     message = require_json_object(require_json_object(body["params"])["message"])
-    if cut == "before-headers":
+    (stored,) = await pending_deliveries(page)
+    reference = parse_json_object(stored)
+    assert set(reference) == {"taskId", "contextId", "messageId", "started"}
+    assert all(reference[key] == message[key] for key in ("taskId", "contextId", "messageId"))
+    if cut != "before-request":
         task = require_json_object(require_json_object(parse_json_object(proxy.first_event)["result"])["task"])
         assert (task["id"], task["contextId"]) == (message["taskId"], message["contextId"])
         assert any(
             isinstance(item, dict) and item["role"] == "ROLE_USER" and item["messageId"] == message["messageId"]
             for item in require_json_array(task["history"])
+        )
+    if cut == "after-first-event":
+        host = await page.locator("flows-chat-page platform-flow-ui").element_handle()
+        assert host
+        _ = await page.wait_for_function(
+            """([el, task, id]) => el.store.task(task)?.history.some(
+                item => item.role === 'ROLE_USER' && item.messageId === id)""",
+            arg=[host, message["taskId"], message["messageId"]],
         )
     assert requests == ["SendStreamingMessage"]
     await page.context.close()
@@ -691,12 +711,21 @@ async def restart_during_review(
     await flows_chat_wait_ready(restored)
     assert await flows_chat_session_url(restored) == original
     assert "ListTasks" in requests
+    assert "SendMessage" not in requests
     assert requests.count("SendStreamingMessage") == 1
+    assert await pending_deliveries(restored) == []
+    warning = restored.locator('platform-flow-ui .input-required-banner[role="alert"]')
     if cut == "before-request":
-        assert "GetTask" in requests
-        await expect(restored.locator(".composer .error")).to_be_visible()
+        assert requests.count("GetTask") == 1
+        await expect(warning).to_have_text("We couldn’t confirm your last action. Check the details before trying again.")
+        await expect(warning).to_be_in_viewport(ratio=1)
+        await expect(restored.locator(".input-required-banner platform-work-item-badge")).to_have_count(0)
+        _ = await restored.screenshot(path=tmp_path / "restart-unconfirmed.png")
         await restored.get_by_role("button", name="Send for review").tap()
+    else:
+        assert "GetTask" not in requests
     await expect(restored.locator(".input-required-banner platform-work-item-badge")).to_have_count(1, timeout=60_000)
+    await expect(warning).to_have_count(0)
     assert requests.count("SendStreamingMessage") == (2 if cut == "before-request" else 1)
     restored.remove_listener("request", observe)
     return restored
@@ -709,6 +738,7 @@ async def restart_during_review(
     pytest.param("before-first-event", None, id="before-first-event"),
     pytest.param("after-first-event", None, id="after-first-event"),
     pytest.param("before-headers", "before-headers", id="restart-accepted"),
+    pytest.param("before-headers", "after-first-event", id="restart-first-event"),
     pytest.param("before-headers", "before-request", id="restart-not-sent"),
 ])
 async def test_english_mobile_review(
@@ -783,7 +813,7 @@ async def test_english_mobile_review(
             await expect(page.get_by_text("₽5,001 · Senior specialist")).to_be_visible()
             _ = await page.screenshot(path=tmp_path / "review.png")
             if restart_at:
-                page = await restart_during_review(page, proxy, mobile_ui, flow_id, restart_at, open_page)
+                page = await restart_during_review(page, proxy, mobile_ui, flow_id, restart_at, open_page, tmp_path)
             else:
                 await page.get_by_role("button", name="Send for review").tap()
             feed = page.locator(".task-feed")

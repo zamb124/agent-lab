@@ -186,6 +186,7 @@
   "composer_offline": "When you’re back online, tap Send.",
   "composer_delivery_offline": "We’ll check delivery when you’re back online.",
   "composer_check_delivery": "Checking delivery…",
+  "delivery_unconfirmed": "We couldn’t confirm your last action. Check the details before trying again.",
   "composer_failed": "Could not confirm delivery. Check the conversation before sending again.",
   "composer_stop": "Stop",
   "composer_placeholder": "Ask anything…",

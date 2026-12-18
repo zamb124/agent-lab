@@ -587,7 +587,7 @@ export class FlowUIConversation extends LitElement {
                 <button type="button" aria-label=${flowUIText(locale, 'remove_file', { name: file.name })}
                     @click=${() => { this._files = this._files.filter((_: File, i: number) => i !== index); }}>${flowUIGlyph('close', 12, host.platformUiOrigin)}</button>
             </span>`)}</div>` : ''}
-            ${this._sendFailed || host.store.deliveryUnconfirmed ? html`<div class="bubble error" role="alert">${flowUIText(locale, 'composer_failed')}</div>` : nothing}
+            ${this._sendFailed ? html`<div class="bubble error" role="alert">${flowUIText(locale, 'composer_failed')}</div>` : nothing}
             ${remind ? html`<div class="attachment-note">
                 <span id="missing-files" role="status">${flowUIText(locale, filesAllowed ? 'composer_reattach' : 'composer_no_upload',
                     { count: String(this._missingFiles) })}</span>

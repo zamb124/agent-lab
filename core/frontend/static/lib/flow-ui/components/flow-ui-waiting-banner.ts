@@ -68,7 +68,8 @@ export function renderWaitingBanner(locale: string, clientTools: ClientToolsInte
             <span>${text} — ${toolNames}${deviceSuffix}${countdown}</span>
         </div>`;
     }
-    if (!handoff) return nothing;
+    if (!handoff) return store.deliveryUnconfirmed
+        ? html`<div class="input-required-banner" role="alert">${flowUIText(locale, 'delivery_unconfirmed')}</div>` : nothing;
     return html`<div class="input-required-banner" role="status">
         ${handoff.workItemId && hasPlatformBus() ? html`<platform-work-item-badge work-item-id=${handoff.workItemId} size="sm">
             <span slot="label">${flowUIText(locale, 'hitl_operator_task')}</span>
