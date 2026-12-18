@@ -651,6 +651,7 @@ class OpenReviewPage(Protocol):
 
 async def pending_deliveries(page: Page) -> list[str]:
     state = await page.context.storage_state()
+    assert "origins" in state
     return [
         entry["value"] for origin in state["origins"] for entry in origin["localStorage"]
         if entry["name"].startswith("platform:core:flow_ui.delivery:")
