@@ -86,11 +86,10 @@ def test_memory_tools_server_dimensions_absent_from_llm_schema() -> None:
     Серверные измерения исполнения берутся из ExecutionState (scopes.mdc): их присутствие
     в parameters_model одновременно крашит binding и врёт LLM о контролируемости.
     """
-    from apps.flows.tools.crm.crm_memory_tools import (
-        CrmMemoryRecallToolArgs,
-        CrmMemoryReflectToolArgs,
-    )
+    from apps.flows.tools.crm.crm_memory_tools import crm_memory_recall, crm_memory_reflect
+    from core.clients.crm_models import CrmMemoryRecallArgs, CrmMemoryReflectArgs
 
-    for model in (CrmMemoryRecallToolArgs, CrmMemoryReflectToolArgs):
+    for tool, model in ((crm_memory_recall, CrmMemoryRecallArgs), (crm_memory_reflect, CrmMemoryReflectArgs)):
+        assert tool.parameters_model is model
         assert "subject_user_id" not in model.model_fields
         assert "session_id" not in model.model_fields

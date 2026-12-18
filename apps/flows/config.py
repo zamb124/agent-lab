@@ -9,6 +9,7 @@ from typing import Self
 from pydantic import BaseModel, Field, model_validator
 
 from apps.flows.src.flow_ui.limits import FlowUILimits
+from core.capabilities.models import FLOW_EXECUTION_MAX_SECONDS
 from core.config import BaseSettings
 from core.config import get_settings as core_get_settings
 from core.config import set_settings as core_set_settings
@@ -16,9 +17,6 @@ from core.config.loader import load_merged_config
 from core.config.models import LLMConfig, PushConfig, S3Config
 
 FLOWS_PUBLIC_API_PREFIX = "/flows/api/v1"
-
-# Потолок wall-clock (сек) для настроек: выше нельзя ни в conf.json, ни в ENV.
-_FLOWS_WALL_TIME_HARD_MAX_SECONDS: int = 3600
 
 
 class ExternalFlowConfig(BaseModel):
@@ -94,7 +92,7 @@ class FlowSettings(BaseSettings):
     flow_execution_wall_time_cap_seconds: int = Field(
         default=3600,
         ge=1,
-        le=_FLOWS_WALL_TIME_HARD_MAX_SECONDS,
+        le=FLOW_EXECUTION_MAX_SECONDS,
         description=(
             "Верхняя граница таймаута run flow (и clamp для state): FlowConfig.timeout и дедлайн run не больше этого"
         ),
@@ -102,19 +100,19 @@ class FlowSettings(BaseSettings):
     node_execution_wall_time_cap_seconds: int = Field(
         default=3600,
         ge=1,
-        le=_FLOWS_WALL_TIME_HARD_MAX_SECONDS,
+        le=FLOW_EXECUTION_MAX_SECONDS,
         description="Верхняя граница node_timeout_seconds у нод",
     )
     capability_execution_token_ttl_seconds: int = Field(
         default=3600,
         ge=1,
-        le=_FLOWS_WALL_TIME_HARD_MAX_SECONDS,
+        le=FLOW_EXECUTION_MAX_SECONDS,
         description="TTL подписанного execution token для вызовов sandbox -> capabilities",
     )
     default_flow_timeout_seconds: int = Field(
         default=600,
         ge=1,
-        le=_FLOWS_WALL_TIME_HARD_MAX_SECONDS,
+        le=FLOW_EXECUTION_MAX_SECONDS,
         description=(
             "Wall-clock лимит выполнения одного run flow (сек), если в FlowConfig.timeout не задано; "
             + "не больше flow_execution_wall_time_cap_seconds"

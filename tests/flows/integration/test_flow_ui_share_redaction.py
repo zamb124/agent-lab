@@ -8,22 +8,19 @@ import pytest
 from httpx2 import AsyncClient
 
 from core.types import JsonObject
-from core.ui_document.document import (
-    FlowUIButton,
-    FlowUIConversation,
-    FlowUIDocument,
-    FlowUIPage,
-    FlowUITextInput,
-)
+from core.ui_document.document import FlowUIDocument
 from tests.flows._flow_ui_session import (
     a2a_get_task,
     a2a_send,
     a2a_send_error,
+    completed_task_id,
     ensure_flow,
     state_from_task,
     text_message,
     ui_action_message,
 )
+
+pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch]
 
 _SHARE_HOST_HEADERS = {"Host": "linnex.io"}
 _SHARE_EXCHANGE_HEADERS = {"Host": "linnex.io", "Origin": "http://linnex.io"}
@@ -38,16 +35,16 @@ def _secret_interface() -> FlowUIDocument:
         {
             "start_page_id": "main",
             "pages": [
-                FlowUIPage(
-                    page_id="main",
-                    title="Main",
-                    blocks=[
-                        FlowUITextInput(block_id="secret_input", field="secret", label="Secret"),
-                        FlowUITextInput(block_id="note_input", field="note", label="Note"),
-                        FlowUIButton(block_id="save", label="Save", action={"name": "save"}),
-                        FlowUIConversation(block_id="conversation"),
+                {
+                    "page_id": "main",
+                    "title": "Main",
+                    "blocks": [
+                        {"type": "text_input", "block_id": "secret_input", "field": "secret", "label": "Secret"},
+                        {"type": "text_input", "block_id": "note_input", "field": "note", "label": "Note"},
+                        {"type": "button", "block_id": "save", "label": "Save", "action": {"name": "save"}},
+                        {"type": "conversation", "block_id": "conversation"},
                     ],
-                )
+                }
             ],
         }
     )
@@ -111,8 +108,7 @@ async def test_share_viewer_reads_task_without_redacted_state_paths(
             fields={"secret": secret, "note": "visible"},
         ),
     )
-    assert owner_task["status"]["state"] == "TASK_STATE_COMPLETED", owner_task
-    task_id = owner_task["id"]
+    task_id = completed_task_id(owner_task)
     assert state_from_task(owner_task) == {"secret": secret, "note": "visible"}
 
     token = await _share_token(
@@ -162,7 +158,7 @@ async def test_share_editor_cannot_write_redacted_paths(
             fields={"secret": "owner-secret", "note": "first"},
         ),
     )
-    assert owner_task["status"]["state"] == "TASK_STATE_COMPLETED", owner_task
+    _ = completed_task_id(owner_task)
 
     token = await _share_token(
         client,
@@ -196,8 +192,8 @@ async def test_share_editor_cannot_write_redacted_paths(
         ),
         auth_headers=_share_headers(token),
     )
-    assert allowed["status"]["state"] == "TASK_STATE_COMPLETED", allowed
+    task_id = completed_task_id(allowed)
     assert state_from_task(allowed) == {"note": "second"}
 
-    owner_view = await a2a_get_task(client, flow_id=flow_id, task_id=allowed["id"])
+    owner_view = await a2a_get_task(client, flow_id=flow_id, task_id=task_id)
     assert state_from_task(owner_view) == {"secret": "owner-secret", "note": "second"}

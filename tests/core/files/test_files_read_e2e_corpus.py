@@ -18,6 +18,7 @@ from core.files.reader.models import ReadFileArgs
 from core.types import JsonObject, require_json_object
 from tests.core.files.corpus.e2e_helpers import (
     assert_files_read_envelope_body,
+    bind_persisted_user,
     capability_files_read_request,
     execution_state_for_files,
     read_file_kwargs_for_entry,
@@ -55,7 +56,6 @@ async def test_capability_files_read_corpus_file(
     if entry.uses_vision_llm:
         await mock_llm_redis([{"type": "text", "content": _MOCK_VISION_TEXT}] * 8)
 
-    _ = require_corpus_bytes(entry)
     file_ref = await store_corpus_in_files_service(
         frontend_di,
         entry,
@@ -85,23 +85,24 @@ async def test_capability_files_read_corpus_file(
 @pytest.mark.usefixtures("file_reader_billing_service")
 async def test_read_file_tool_corpus_file(
     frontend_di,
+    system_user_id: str,
     unique_id: str,
     mock_llm_redis,
     entry: CorpusFile,
 ) -> None:
     """read_file tool на каждом файле корпуса через ExecutionState.files."""
+    bind_persisted_user(system_user_id)
     require_s3_configured()
     require_heic_entry_supported(entry.relative_path)
     if entry.uses_vision_llm:
         await mock_llm_redis([{"type": "text", "content": _MOCK_VISION_TEXT}] * 8)
 
-    _ = require_corpus_bytes(entry)
     file_ref = await store_corpus_in_files_service(
         frontend_di,
         entry,
         unique_id=unique_id,
     )
-    state = execution_state_for_files(files=[file_ref], user_id="test_user")
+    state = execution_state_for_files(files=[file_ref], user_id=system_user_id)
     read_kwargs = read_file_kwargs_for_entry(entry)
     tool_payload: JsonObject = {
         "names": [file_ref.original_name],
@@ -115,28 +116,8 @@ async def test_read_file_tool_corpus_file(
         "read_file.result",
     )
 
-    assert payload["success"] is True
     assert payload["files_processed"] == 1
-    files = payload["files"]
-    assert isinstance(files, list)
-    assert len(files) == 1
-    file_result = require_json_object(files[0], "read_file.files[0]")
-    assert file_result["success"] is True
-    assert file_result["file_id"] == file_ref.file_id
-    assert file_result["kind"] == entry.expected_kind.value
-    page_results_raw = file_result["results"]
-    assert isinstance(page_results_raw, list)
-    assert page_results_raw
-    joined = "\n".join(
-        str(require_json_object(page_result, "read_file.results[]")["result"])
-        for page_result in page_results_raw
-    )
-    if not entry.allows_empty_text:
-        assert len(joined.strip()) > 0
-    if entry.expected_text_substring:
-        assert entry.expected_text_substring in joined
-    if entry.uses_vision_llm:
-        assert _MOCK_VISION_TEXT in joined
+    _ = assert_files_read_envelope_body(payload, entry=entry, file_ref=file_ref)
 
 
 @pytest.mark.asyncio

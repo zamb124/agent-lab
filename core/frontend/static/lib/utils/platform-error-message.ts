@@ -12,7 +12,7 @@ export function formatPlatformError(errorCode: string, errorParams?: Record<stri
     if (typeof errorCode !== 'string' || errorCode.length === 0) {
         throw new Error('formatPlatformError: errorCode required');
     }
-    const params = {
+    const params: Record<string, string | number | boolean> = {
         ...(errorParams && typeof errorParams === 'object' && !Array.isArray(errorParams)
             ? errorParams
             : {}),
@@ -22,6 +22,12 @@ export function formatPlatformError(errorCode: string, errorParams?: Record<stri
         return errorCode;
     }
     const i18nState = getPlatformBus().getState().i18n;
+    // Список разделов приходит от сервиса без привязки к языку его процесса.
+    if (typeof params.change_groups === 'string') {
+        params.changes = params.change_groups.split(',').map(group =>
+            translate(i18nState, `error_sections.${errorCode}.${group}`, null, 'platform'),
+        ).join(', ');
+    }
     const named = translate(i18nState, `errors.${errorCode}`, params, 'platform');
     if (named !== `errors.${errorCode}`) {
         return named;

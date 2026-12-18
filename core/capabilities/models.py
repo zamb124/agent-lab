@@ -147,12 +147,24 @@ SANDBOX_CAPABILITY_CALL_PATH = f"{SANDBOX_CAPABILITIES_PREFIX}/call"
 SANDBOX_GUEST_PREFIX = "/sandbox/api/v1/guest"
 SANDBOX_LSP_PREFIX = "/sandbox/api/v1/lsp"
 
+FLOW_EXECUTION_MAX_SECONDS = 3600
 CODE_SANDBOX_CPU_TIME_LIMIT_SECONDS = 15
 CODE_SANDBOX_DEFAULT_WALL_TIME_LIMIT_SECONDS = 120
 CODE_SANDBOX_MEMORY_LIMIT_MB = 512
 CODE_SANDBOX_FILESYSTEM_LIMIT_MB = 64
 CODE_SANDBOX_STDOUT_STDERR_LIMIT_BYTES = 1_048_576
 CODE_EXEC_HTTP_TIMEOUT_SLACK_SECONDS = 60.0
+
+
+def function_sandbox_policy(wall_time_limit_seconds: int) -> CodeSandboxPolicy:
+    """Ресурсы функции SDK одинаковы для публикации из редактора и codegen."""
+    return locked_down_code_sandbox_policy(
+        wall_time_limit_seconds=wall_time_limit_seconds,
+        cpu_time_limit_seconds=min(CODE_SANDBOX_CPU_TIME_LIMIT_SECONDS, wall_time_limit_seconds),
+        memory_limit_mb=CODE_SANDBOX_MEMORY_LIMIT_MB,
+        filesystem_limit_mb=CODE_SANDBOX_FILESYSTEM_LIMIT_MB,
+        stdout_stderr_limit_bytes=CODE_SANDBOX_STDOUT_STDERR_LIMIT_BYTES,
+    )
 
 
 def filter_capabilities_by_allowed(

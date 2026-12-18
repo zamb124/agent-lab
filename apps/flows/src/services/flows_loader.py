@@ -29,6 +29,7 @@ from apps.flows.src.models.bundle_registry import FlowBundleRegistry
 from apps.flows.src.models.flow_config import BranchConfig
 from apps.flows.src.models.node_config import NodeLLMConfig
 from apps.flows.src.services.agent_memory_provisioner import AgentMemoryNamespaceProvisioner
+from apps.flows.src.services.bundle_upgrade import require_safe_bundle_update
 from apps.flows.src.services.flow_access_service import FlowAccessService
 from apps.flows.src.tools.decorator import FunctionTool
 from apps.flows.src.tools.json_schema_parameters import pydantic_model_to_parameters_schema
@@ -387,6 +388,10 @@ class FlowsLoader:
         if overrides:
             flow_config = flow_config.model_copy(update=overrides)
 
+        previous = await FlowConfig.current_for_flow(flow_config.flow_id)
+        if previous is not None:
+            require_safe_bundle_update(bundle_id, previous, flow_config)
+
         if self.agent_memory_provisioner is not None:
             # Provisioning банков памяти — та же гарантия, что API write-path:
             # bundle copy при init компании обязан материализовать namespace,
@@ -397,7 +402,6 @@ class FlowsLoader:
                 nodes=flow_config.nodes,
             )
 
-        previous = await FlowConfig.current_for_flow(flow_config.flow_id)
         # A personal copy runs scheduled tasks as its installer. Reloading it
         # must retain the existing owner, even when a different editor updates it.
         owner_user_id: str | None = "system"
@@ -1372,7 +1376,6 @@ class FlowsLoader:
             )
         for companion_id in self._read_bundle_depends_on_flow_ids(bundle_dir):
             _ = await self._reload_bundle_chain(companion_id, seen=seen)
-        await self.preload_nodes_to_cache(bundle_id)
         loaded_flow_id = await self._load_flow_bundle(
             bundle_id,
             target_flow_id=target_flow_id,

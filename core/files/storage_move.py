@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import hashlib
 from datetime import datetime, timezone
 
 from core.errors.boundary import PlatformNotFoundError, PlatformUnavailableError
-from core.files.image_variants.variants import IMAGE_VARIANT_CONTENT_TYPE, variant_family_keys
+from core.files.image_variants.variants import variant_family_keys
 from core.files.models import FileRecord
 from core.files.object_storage import PLATFORM_STORAGE_ID, ObjectStorage, ObjectStorageState
 from core.files.object_store.pool import client_for
@@ -15,6 +14,7 @@ from core.files.object_store.resolved import (
     resolve_company_storage,
     resolve_platform_storage,
 )
+from core.files.object_store.s3_client import S3Client
 from core.files.storage_migration import StorageMigration, StorageMigrationState
 from core.files.storage_route import StorageRoute
 
@@ -33,6 +33,43 @@ async def _migration_storage(company_id: str, storage_id: str, *, target: bool) 
     return resolve_company_storage(row)
 
 
+async def _copy_verified(
+    source: S3Client, target: S3Client, key: str, expected: str | None,
+) -> int:
+    info = await source.get_object_metadata(key)
+    if info.content_length == 0:
+        size, digest = await source.measure_object(key)
+        if size or (expected and digest != expected):
+            raise ValueError("empty object changed during migration")
+        _ = await target.upload_bytes(
+            data=b"", key=key, content_type=info.content_type, metadata=info.metadata,
+        )
+    else:
+        upload_id = await target.create_multipart_upload(
+            key, content_type=info.content_type, metadata=info.metadata,
+        )
+        parts: list[tuple[int, str]] = []
+
+        async def write_part(data: bytes) -> None:
+            number = len(parts) + 1
+            etag = await target.upload_part(key, upload_id=upload_id, part_number=number, data=data)
+            parts.append((number, etag))
+
+        committed = False
+        try:
+            size, digest = await source.measure_object(key, write_part=write_part)
+            if size != info.content_length or (expected and digest != expected):
+                raise ValueError("source size or checksum mismatch during migration")
+            await target.complete_multipart_upload(key, upload_id=upload_id, parts=parts)
+            committed = True
+        finally:
+            if not committed:
+                await target.abort_multipart_upload(key, upload_id=upload_id)
+    if await target.measure_object(key) != (size, digest):
+        raise ValueError("destination size or checksum mismatch during migration")
+    return size
+
+
 async def _move_file(record: FileRecord, migration: StorageMigration) -> int:
     origin = await _migration_storage(migration.company_id, migration.source_storage_id, target=False)
     destination = await _migration_storage(migration.company_id, migration.target_storage_id, target=True)
@@ -43,19 +80,9 @@ async def _move_file(record: FileRecord, migration: StorageMigration) -> int:
     family_keys = [record.s3_key, *variant_family_keys(record)]
     total_bytes = 0
     for key in family_keys:
-        data = await source.download_bytes(key)
-        digest = hashlib.sha256(data).hexdigest()
-        if key == record.s3_key and record.checksum and digest != record.checksum:
-            raise ValueError(f"source checksum mismatch while moving {record.file_id}")
-        _ = await target.upload_bytes(
-            data=data,
-            key=key,
-            content_type=record.content_type if key == record.s3_key else IMAGE_VARIANT_CONTENT_TYPE,
+        total_bytes += await _copy_verified(
+            source, target, key, record.checksum if key == record.s3_key else None,
         )
-        copied = await target.download_bytes(key)
-        if hashlib.sha256(copied).hexdigest() != digest or len(copied) != len(data):
-            raise ValueError(f"checksum mismatch while moving {record.file_id}")
-        total_bytes += len(data)
     claimed = await FileRecord.claim_storage_move(
         record.file_id,
         company_id=migration.company_id,
@@ -80,6 +107,7 @@ async def run_storage_migration_batch(storage_migration_id: str) -> StorageMigra
     rows = await FileRecord.list_alive_for_storage_by_file_id_asc(
         migration.source_storage_id,
         company_id=migration.company_id,
+        created_before=migration.created_at,
         limit=_BATCH,
     )
     moved_bytes = 0
@@ -93,7 +121,7 @@ async def run_storage_migration_batch(storage_migration_id: str) -> StorageMigra
         _ = await StorageMigration.set(migration)
         raise
     remaining = await FileRecord.count_for_storage(
-        migration.source_storage_id, company_id=migration.company_id
+        migration.source_storage_id, company_id=migration.company_id, created_before=migration.created_at
     )
     migration.files_moved = migration.files_total - remaining
     migration.bytes_moved += moved_bytes

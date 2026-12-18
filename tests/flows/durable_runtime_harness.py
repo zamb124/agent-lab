@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from a2a.helpers.proto_helpers import get_message_text
+
 from apps.flows.di import FlowsDi
 from apps.flows.src.contracts import RuntimeFlowProtocol
 from apps.flows.src.durable_execution import (
@@ -8,6 +10,18 @@ from apps.flows.src.durable_execution import (
 )
 from apps.flows.src.runtime.nodes import BaseNode
 from apps.flows.src.state import ExecutionState
+from core.a2a.codec import mapping_from_struct
+
+
+def tool_result_contents(state: ExecutionState) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for msg in state.messages:
+        metadata = mapping_from_struct(msg.metadata) if msg.HasField("metadata") else {}
+        tool_call_id = metadata.get("tool_call_id")
+        if isinstance(tool_call_id, str):
+            assert tool_call_id not in out, f"Повтор результата {tool_call_id}"
+            out[tool_call_id] = get_message_text(msg)
+    return out
 
 
 def workflow_state(

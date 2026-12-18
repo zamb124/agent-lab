@@ -8,6 +8,9 @@ import re
 from bisect import bisect_right
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
+from itertools import accumulate, groupby
+from operator import is_none
+from pathlib import Path
 from time import monotonic
 from typing import ClassVar, Literal, Protocol, Self, final
 
@@ -18,20 +21,26 @@ from core.files.checksum import compute_content_checksum_sha256
 from core.files.file_ref import FileRef
 from core.files.markdown import visible_text
 from core.files.reader import FileReader
-from core.files.reader.archive import ArchiveBudget, read_archive
-from core.files.reader.engine import file_ref_from_source, resolve_selection
+from core.files.reader.archive import ArchiveBudget, read_archive, replace_zip_entry
+from core.files.reader.engine import file_ref_from_source, read_resolved, resolve_selection
 from core.files.reader.exceptions import FileReadError
-from core.files.reader.markdown import bind_nested_locations, page_separator, render_markdown_page
+from core.files.reader.markdown import (
+    bind_nested_locations,
+    image_reference,
+    page_separator,
+    render_markdown_page,
+)
 from core.files.reader.models import (
     ContentMode,
     FileReadKind,
-    FileSelection,
     ReadFileArgs,
     RecognitionOptions,
 )
+from core.files.selection import FileSelection
 from core.files.writer.models import ContentMode as WriteMode
 from core.files.writer.models import DocumentLayout
 from core.imports import module_sdk
+from core.types import JsonObject
 
 
 @dataclass(frozen=True)
@@ -45,6 +54,12 @@ class MarkdownSource:
     source_checksum: str | None = None
     image_checksums: tuple[str, ...] = ()
     text_available: bool = True
+
+    def editable_text(self) -> str:
+        """Omit the source thumbnail only for assembly. Evidence offsets refer to the full Markdown."""
+        if self.ref.ocr_id:
+            return self.text.removeprefix(image_reference(self.ref) + "\n\n")
+        return self.text
 
     def page(self, offset: int) -> int:
         return self.pages[max(0, bisect_right(self.starts, offset) - 1)]
@@ -60,7 +75,7 @@ async def read_selection(
 ) -> MarkdownSource:
     reader = FileReader()
     limits = ArchiveBudget()
-    ref, raw = await resolve_selection(reader, root, selection, limits)
+    ref, raw = await resolve_selection(reader, root, selection, limits, for_read=True)
     if archive_depth and reader.recognize_file_type(file_name=ref.original_name).detected_kind == FileReadKind.ARCHIVE:
         return await _archive_source(
             reader, ref, raw, selection.model_copy(update={"checksum": root.checksum}), limits,
@@ -97,11 +112,7 @@ async def _markdown_source(
         vision_prompt=options.vision_prompt,
         compression=options.compression,
     )
-    extract = (
-        await reader.read(ref, args)
-        if raw is None
-        else await reader.read(raw, args, file_name=ref.original_name)
-    )
+    extract = await read_resolved(reader, ref, raw, args, selection)
     pinned = selection.model_copy(
         update={"checksum": selection.checksum if selection.path else extract.source_checksum}
     )
@@ -135,7 +146,7 @@ async def _markdown_source(
                 for item in page.nested
                 if item.checksum and item.content_type.startswith("image/")
             )
-        if not embed_images and extract.kind == FileReadKind.IMAGE:
+        if not embed_images and extract.kind == FileReadKind.IMAGE and not selection.ocr_id:
             text = f"[image sha256={extract.source_checksum}]"
             if recognized:
                 text += "\n\n" + page.text
@@ -221,6 +232,10 @@ class GrepFilesArgs(ArchiveOptions):
     ignore_case: bool = False
     whole_word: bool = False
     whole_line: bool = False
+    join_lines: bool = Field(
+        default=False,
+        description="При буквальном поиске пробел во фразе может совпасть с переносом строки или границей абзацев внутри файла.",
+    )
     invert: bool = False
     before: int = Field(default=0, ge=0, le=10)
     after: int = Field(default=0, ge=0, le=10)
@@ -233,6 +248,8 @@ class GrepFilesArgs(ArchiveOptions):
             raise ValueError("Choose refs, catalog_id or company")
         if not (self.refs or self.catalog_id or self.company or self.name.strip() or self.glob):
             raise ValueError("Select refs, name, glob or company=true")
+        if self.join_lines and (self.mode != "literal" or self.target == "name" or self.invert or self.whole_line):
+            raise ValueError("join_lines requires literal content search without invert or whole_line")
         if self.target == "name" and self.recognition:
             raise ValueError("Name search does not use image recognition")
         if self.recognition and self.recognition.image_mode != "refs" and not self.refs:
@@ -262,6 +279,9 @@ class GrepMatch(BaseModel):
     page: int
     line: int
     column: int
+    end_page: int | None = None
+    end_line: int | None = None
+    end_column: int | None = None
     text: str
     before: list[str]
     after: list[str]
@@ -297,7 +317,7 @@ class GrepResult(BaseModel):
             return
         yield ["Файл", "Страница", "Строка", "Столбец", "До", "Текст", "После", "Источник (refs)"]
         for hit in self.matches:
-            address = hit.ref.model_copy(update={"page_start": hit.page, "page_end": hit.page})
+            address = hit.ref.model_copy(update={"page_start": hit.page, "page_end": hit.end_page if hit.end_page is not None else hit.page})
             yield [
                 hit.original_name, str(hit.page + 1), str(hit.line), str(hit.column),
                 "\n".join(hit.before), hit.text, "\n".join(hit.after), address.model_dump_json(),
@@ -306,6 +326,7 @@ class GrepResult(BaseModel):
 
 class _Match(Protocol):
     def start(self) -> int: ...
+    def end(self) -> int: ...
 
 
 class _Pattern(Protocol):
@@ -439,7 +460,11 @@ class MarkdownSearch:
         self.count = 0
         patterns = [args.pattern] if isinstance(args.pattern, str) else args.pattern
         if args.mode == "literal":
-            patterns = [re.escape(p) for p in patterns]
+            if args.join_lines:
+                separator = r"(?: |\r?\n[\r\n]*+)"
+                patterns = [separator.join(re.escape(part) for part in p.split(" ")) for p in patterns]
+            else:
+                patterns = [re.escape(p) for p in patterns]
         elif any("(?" in p or "{" in p or re.search(r"\\[1-9]", p) for p in patterns):
             raise ValueError("Unsupported regex construct")
         expr = "(?:" + "|".join(patterns) + ")"
@@ -463,7 +488,7 @@ class MarkdownSearch:
         try:
             reader = FileReader()
             limits = ArchiveBudget()
-            item, raw = await resolve_selection(reader, root, ref, limits)
+            item, raw = await resolve_selection(reader, root, ref, limits, for_read=True)
             if self.export:
                 self.sources.append(ref.model_copy(update={"checksum": root.checksum}))
             async for _, source in _walk_sources(
@@ -502,22 +527,32 @@ class MarkdownSearch:
             self.result.files.append(item)
         return True
 
+    def _matching_lines(
+        self, text: str, lines: list[str], starts: list[int]
+    ) -> Iterator[tuple[int, int, Iterator[_Match]]]:
+        if self.args.join_lines:
+            matches = self.pattern.finditer(text, timeout=5)
+            for index, group in groupby(matches, key=lambda hit: bisect_right(starts, hit.start()) - 1):
+                yield index, starts[index], group
+            return
+        position = 0
+        for index, raw in enumerate(lines):
+            yield index, position, self.pattern.finditer(raw.rstrip("\r\n"), timeout=0.05)
+            position += len(raw)
+
     def add(self, source: MarkdownSource) -> None:
         args = self.args
         deadline = monotonic() + 5
         lines = source.text.splitlines(keepends=True)
-        position = hits = matching_lines = occurrences = 0
+        starts = list(accumulate(map(len, lines), initial=0)) if args.join_lines else []
+        hits = matching_lines = occurrences = 0
         first = len(self.result.matches)
         if source.warnings:
             self.result.warnings[source.ref.file_id] = source.warnings
             self.result.complete = False
-        for index, raw in enumerate(lines):
+        for index, start, found in self._matching_lines(source.text, lines, starts):
             if monotonic() > deadline:
                 raise TimeoutError("File search time limit exceeded")
-            line = raw.rstrip("\r\n")
-            start = position
-            position += len(raw)
-            found = self.pattern.finditer(line, timeout=0.05)
             match = next(found, None)
             if (match is None) != args.invert:
                 continue
@@ -538,6 +573,13 @@ class MarkdownSearch:
                     return
                 hits += 1
                 column = match.start() if match else 0
+                last = index
+                end_column = None
+                if starts and match is not None:
+                    column -= start
+                    last = bisect_right(starts, match.end() - 1) - 1
+                    end_column = match.end() - starts[last]
+                line = "".join(lines[index : last + 1]).rstrip("\r\n")
                 item = GrepMatch(
                     file_id=source.ref.file_id,
                     original_name=source.name,
@@ -545,6 +587,9 @@ class MarkdownSearch:
                     page=source.page(start + column),
                     line=index + 1,
                     column=column + 1,
+                    end_page=source.page(match.end() - 1) if starts and match else None,
+                    end_line=last + 1 if starts else None,
+                    end_column=end_column,
                     text=line,
                     before=[],
                     after=[],
@@ -588,10 +633,45 @@ class MarkdownSearch:
                 line.rstrip("\r\n")
                 for line in lines[max(consumed, index - self.args.before) : index]
             ]
-            consumed = min(following, hit.line + self.args.after)
-            hit.after = [line.rstrip("\r\n") for line in lines[hit.line : consumed]]
+            last = hit.end_line or hit.line
+            consumed = min(following, last + self.args.after)
+            hit.after = [line.rstrip("\r\n") for line in lines[last:consumed]]
             if self.export:
                 self._consume_report_bytes(len(hit.model_dump_json().encode()) - original)
+
+
+class TemplateValues(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    variables: JsonObject = Field(
+        ...,
+        description=(
+            "Данные для Jinja2 в шаблоне: строки, числа, bool, null, вложенные объекты и массивы; "
+            "даты — ISO-строки."
+        ),
+    )
+    output_original_name: str = Field(
+        ...,
+        min_length=1,
+        description=(
+            "Имя итогового файла с расширением .docx. "
+            "Имя ключа аргумента должно быть строго output_original_name "
+            "(snake_case, без пробелов)."
+        ),
+    )
+    strict: bool = Field(
+        False,
+        description="Если true — в variables ровно набор переменных шаблона верхнего уровня, без лишних ключей.",
+    )
+    row_key: str | None = Field(
+        default=None, min_length=1, max_length=256, pattern=r"\S",
+        description="Устойчивый ключ строки в серии. Разным строкам задайте разные ключи даже при совпадении данных.",
+    )
+
+
+class FillTemplateRequest(TemplateValues):
+    file_id: str = Field(min_length=1, description="Документ Word с полями для подстановки.")
+    expected_checksum: str | None = Field(default=None, min_length=1, description="Проверенная версия шаблона.")
 
 
 class EditFileArgs(BaseModel):
@@ -648,8 +728,15 @@ class CatalogPart(BaseModel):
     )
 
 
+class DocumentPart(FileSelection):
+    section: str | None = Field(
+        default=None, min_length=1, max_length=512, exclude_if=is_none,
+        description="Заголовок или #якорь раздела Markdown внутри выбранных страниц, включая подразделы.",
+    )
+
+
 MAX_FILE_PARTS = 256
-FilePart = str | FileSelection | CatalogPart
+FilePart = str | DocumentPart | CatalogPart
 
 
 class ReplaceFileArgs(DocumentLayout):
@@ -670,6 +757,17 @@ class ReplaceFileArgs(DocumentLayout):
 
 
 class CreateFileArgs(SourceOptions, DocumentLayout):
+    delivery_id: str | None = Field(
+        default=None, min_length=1, max_length=256, pattern=r"\S",
+        description="Ключ одного результата в этой сессии. При повторе с теми же входами вернётся сохранённый файл. "
+        + "Для независимой копии задайте другой ключ.",
+    )
+    source: FileSelection | None = Field(
+        None, description="Для PDF с исходным макетом Word передай file_id и checksum всего DOCX. Для извлечения вложения добавь path. Для редактируемого текста используй parts.",
+    )
+    replace_with: FileSelection | None = Field(
+        None, description="Заменить вложение source этим файлом в новой копии ZIP. Нужны file_id и checksum.",
+    )
     search: GrepFilesArgs | None = Field(
         None,
         description="Сохранить все результаты поиска в JSON или XLSX без передачи найденного текста модели.",
@@ -696,6 +794,21 @@ class CreateFileArgs(SourceOptions, DocumentLayout):
 
     @model_validator(mode="after")
     def check_input(self) -> Self:
+        if self.source is not None or self.replace_with is not None:
+            if self.source is None:
+                raise ValueError("A source is required")
+            if not self.source.path and (self.replace_with or not self.original_name.lower().endswith(".pdf")):
+                raise ValueError("A whole source requires PDF output and cannot replace a member")
+            if any(item is not None for item in (self.search, self.parts, self.content, self.recognition)):
+                raise ValueError("Nested file operations require source only")
+            if self.content_mode not in ("auto", "raw"):
+                raise ValueError("A nested file is copied as raw bytes")
+            for item in (self.source, self.replace_with):
+                if item is not None and (not item.checksum or item.ocr_id or item.page_start or item.page_end != -1):
+                    raise ValueError("Use a pinned file without a page range")
+            if self.replace_with is not None and not self.original_name.lower().endswith(".zip"):
+                raise ValueError("The updated archive must be saved as ZIP")
+            return self
         if self.search is not None:
             if self.content is not None or self.parts is not None or self.recognition is not None:
                 raise ValueError("Pass only search for a search report")
@@ -714,3 +827,37 @@ class CreateFileArgs(SourceOptions, DocumentLayout):
         if self.recognition is not None and not self.parts:
             raise ValueError("Recognition requires source parts")
         return self
+
+
+async def materialize_member(
+    root: FileRef, selection: FileSelection, output_name: str,
+    replacement: tuple[FileRef, FileSelection] | None = None,
+) -> bytes:
+    """Use reader identities and one expansion budget for both inputs."""
+    reader = FileReader()
+    limits = ArchiveBudget()
+    if root.file_size > limits.remaining_bytes:
+        raise FileReadError("Attachment container exceeds input limit")
+    if replacement is None:
+        ref, content = await resolve_selection(reader, root, selection, limits)
+        if content is None or Path(ref.original_name).suffix.lower() != Path(output_name).suffix.lower():
+            raise FileReadError("Output extension must match the nested file")
+        return content
+    if not root.original_name.lower().endswith(".zip") or selection.file_id != root.file_id:
+        raise FileReadError("Only ZIP archives support member replacement")
+    if root.checksum != selection.checksum:
+        raise FileReadError("File version changed")
+    if replacement[0].file_size > limits.remaining_bytes:
+        raise FileReadError("Replacement exceeds input limit")
+    ref, data = await resolve_selection(reader, *replacement, limits)
+    if data is None:
+        limits.reserve(size=ref.file_size)
+        _, data, _ = await file_ref_from_source(reader, ref)
+        if compute_content_checksum_sha256(data) != replacement[1].checksum:
+            raise FileReadError("File version changed")
+    _, raw, name = await file_ref_from_source(reader, root)
+    if selection.checksum != compute_content_checksum_sha256(raw):
+        raise FileReadError("File version changed")
+    return await asyncio.to_thread(
+        replace_zip_entry, raw, name, selection.path, data, ref.original_name, limits,
+    )

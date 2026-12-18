@@ -18,9 +18,10 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use agent_client_protocol as acp;
+use linnex_core::cancellation::CancelFlag;
 use linnex_core::contract::LLMSelection;
 use linnex_core::permission::PermissionMode;
-use linnex_core::platform_client::{CancelFlag, PlatformConnection};
+use linnex_core::platform_client::PlatformConnection;
 use linnex_core::WorkspaceJail;
 
 use crate::model_option::ModelChoice;
@@ -72,12 +73,11 @@ impl SessionState {
     }
 }
 
-/// Возможности IDE из initialize: с fs и terminal чтение, запись и shell исполняет сама IDE.
+/// Возможности IDE из initialize: доступ к буферам чтения и записи редактора.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ClientCaps {
     pub fs_read: bool,
     pub fs_write: bool,
-    pub terminal: bool,
 }
 
 pub struct AgentState {

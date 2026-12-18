@@ -1,28 +1,19 @@
-"""Sweeper дедлайна волн client tools: незахваченная волна закрывается синтетическим резюмом.
+"""Срок ожидания устройства завершает вызовы через один надёжно сохранённый ход.
 
-Первый захват ожидается 120 с. После захвата локальной волны с привязкой папки
-модель ClientToolWave даёт устройству сутки на возврат с момента окончания аренды. Просроченная волна переводится в ``closing`` атомарно (``begin_closing``)
-и резюмируется синтетическим client_tool_results с cancelled-исходом каждого вызова:
-модель в том же ходу читает отмену и отвечает пользователю, terminal-проекция закрывает
-строку волны. Гонка с поздним коммитом Desktop решается дедлайном — строка уже closing.
+До первого захвата ждём 120 секунд. После захвата локальной волны у устройства
+есть сутки на возврат с момента окончания аренды. Закрытие ожидания и запись
+FlowDispatch фиксируются вместе. Доставку после сбоя повторяет общий relay.
 """
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 from a2a.types import Message, Part, Role
 
 from apps.flows.di import Di
-from apps.flows.src.models.a2a_projection import A2ATaskProjection
-from apps.flows.src.models.client_tool_wave import (
-    ClientToolWave,
-    ClientToolWaveCloseReason,
-    ClientToolWaveStatus,
-)
-from apps.flows.src.models.flow_dispatch import FlowRun
-from apps.flows.src.services.client_tool_wave_events import build_wave_phase_event
-from apps.flows.src.tasks.dispatch import enqueue_continuation
+from apps.flows.src.models.client_tool_wave import ClientToolWave
+from apps.flows.src.models.flow_dispatch import FlowDispatch, FlowRun
+from apps.flows.src.services.client_tool_wave_events import publish_wave_phase
+from apps.flows.src.tasks.dispatch import deliver_turn
 from apps.flows.src.tasks.task_names import TASK_CLIENT_TOOLS_DEADLINE_TICK
 from core.a2a.client_tools import CLIENT_TOOL_RESULTS_MEDIA_TYPE, ClientToolOutcome
 from core.a2a.codec import value_from_json
@@ -30,6 +21,7 @@ from core.logging import get_logger
 from core.models.context_models import Context
 from core.tasks import platform_task
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -46,7 +38,7 @@ def _synthetic_cancelled_results_message(wave: ClientToolWave) -> Message:
         for spec in wave.call_specs()
     ]
     return Message(
-        message_id=f"deadline:{wave.task_id}",
+        message_id=f"deadline:{wave.parked_at.isoformat()}",
         role=Role.ROLE_USER,
         task_id=wave.task_id,
         context_id=wave.context_id,
@@ -54,15 +46,10 @@ def _synthetic_cancelled_results_message(wave: ClientToolWave) -> Message:
     )
 
 
-async def _resume_wave_after_deadline(wave: ClientToolWave) -> bool:
-    """Поставить резюм волны синтетическими cancelled-результатами. Успех постановки — True."""
+async def stage_wave_deadline(wave: ClientToolWave) -> FlowDispatch | None:
     if not wave.context_data:
-        logger.error(
-            "flows.client_tools.deadline.no_context",
-            task_id=wave.task_id,
-        )
-        return False
-    _ = await enqueue_continuation(FlowRun(
+        raise ValueError("client tool deadline requires the parked context")
+    run = FlowRun(
         flow_id=wave.flow_id,
         session_id=wave.session_id,
         content="",
@@ -74,34 +61,9 @@ async def _resume_wave_after_deadline(wave: ClientToolWave) -> bool:
         is_resume=True,
         context=Context.from_dict(wave.context_data),
         background_kind="flow_task",
-    ))
-    return True
+    )
+    return await FlowDispatch.stage_client_tool_deadline(run, parked_at=wave.parked_at)
 
-
-
-async def _publish_wave_closing(di: Di, wave: ClientToolWave) -> None:
-    """Durable outbox-событие фазы closing: браузер перерисовывает баннер «закрывается»."""
-    try:
-        task, sequence = await A2ATaskProjection.require_any_task_with_sequence(
-            company_id=wave.company_id,
-            task_id=wave.task_id,
-        )
-        _ = await di.a2a_task_projection_service.publish(
-            company_id=wave.company_id,
-            event=build_wave_phase_event(
-                task,
-                phase="closing",
-                source_sequence=sequence,
-            ),
-        )
-    except Exception as exc:
-        # Публикация статуса не блокирует дедлайн: событие observability-grade,
-        # терминальные события резюма всё равно покажут исход.
-        logger.warning(
-            "flows.client_tools.deadline.closing_event_failed",
-            task_id=wave.task_id,
-            error=str(exc),
-        )
 
 @platform_task(TASK_CLIENT_TOOLS_DEADLINE_TICK)
 async def flows_client_tools_deadline_tick(
@@ -112,31 +74,17 @@ async def flows_client_tools_deadline_tick(
 ) -> JsonObject:
     """Тик дедлайна: просроченные незахваченные волны резюмируются синтетической отменой."""
     _ = schedule_task_id, company_id
-    now = datetime.now(timezone.utc)
     fired = skipped = failed = 0
-    for wave in await ClientToolWave.list_due_by_deadline_asc(now=now, limit=100):
-        if wave.status == ClientToolWaveStatus.pending:
-            closing = await ClientToolWave.begin_closing(
-                task_id=wave.task_id,
-                reason=ClientToolWaveCloseReason.deadline,
-            )
-            if not closing:
+    for wave in await ClientToolWave.list_due_by_deadline_asc(now=utcnow(), limit=100):
+        try:
+            dispatch = await stage_wave_deadline(wave)
+            if dispatch is None:
                 skipped += 1
                 continue
-        if wave.status == ClientToolWaveStatus.pending:
-            await _publish_wave_closing(di, wave)
-        try:
-            enqueued = await _resume_wave_after_deadline(wave)
+            await publish_wave_phase(di.a2a_task_projection_service, company_id=wave.company_id, task_id=wave.task_id)
+            await deliver_turn(dispatch)
         except Exception as exc:
-            # Строка остаётся closing — следующий тик повторит (резюм идемпотентен).
-            logger.error(
-                "flows.client_tools.deadline.enqueue_failed",
-                task_id=wave.task_id,
-                error=str(exc),
-            )
-            failed += 1
-            continue
-        if not enqueued:
+            logger.error("flows.client_tools.deadline.enqueue_failed", task_id=wave.task_id, error=str(exc))
             failed += 1
             continue
         fired += 1

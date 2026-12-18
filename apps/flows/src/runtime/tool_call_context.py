@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from apps.flows.src.state import ExecutionState
     from apps.flows.src.streaming import BaseEmitter
+    from apps.flows.src.tools.base import BaseTool
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,7 @@ class ActiveToolCallContext:
     node_id: str
     state: "ExecutionState"
     emitter: "BaseEmitter | None" = None
+    available_tools: tuple[BaseTool, ...] = ()
 
 
 _ACTIVE_TOOL_CALL_CONTEXT: ContextVar[ActiveToolCallContext | None] = ContextVar(
@@ -42,6 +44,7 @@ def active_tool_call_context(
     node_id: str,
     state: "ExecutionState",
     emitter: "BaseEmitter | None" = None,
+    available_tools: tuple[BaseTool, ...] = (),
 ) -> Generator[ActiveToolCallContext, None, None]:
     ctx = ActiveToolCallContext(
         tool_name=tool_name,
@@ -49,6 +52,7 @@ def active_tool_call_context(
         node_id=node_id,
         state=state,
         emitter=emitter,
+        available_tools=available_tools,
     )
     token = _ACTIVE_TOOL_CALL_CONTEXT.set(ctx)
     try:

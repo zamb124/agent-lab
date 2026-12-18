@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -226,6 +227,43 @@ async def test_desktop_workspace_folder_deleted_closes_turn(desktop: DesktopBrid
     await composer.press("Enter")
 
     await assert_turn_completes(desktop.page, chat, final_answer, timeout_seconds=60)
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(180)
+async def test_stop_running_desktop_shell(desktop: DesktopBridge, unique_id: str) -> None:
+    """Реальная команда в дочернем процессе, остановка из чата, следующий ход в той же сессии."""
+    pause = "Start-Sleep -Seconds 8" if sys.platform == "win32" else "sleep 8"
+    command = f"echo running > started.txt; {pause}; echo late > forbidden.txt"
+    await queue_responses([
+        WORKSPACE_SKILL,
+        {"type": "tool_call", "tool": "local_shell", "args": {"command": command, "timeout_seconds": 30}},
+        {"type": "text", "content": "late-output-must-not-arrive"},
+    ])
+    shell, chat, composer = await open_signed_in_chat(desktop)
+    desktop.permission_mode = "allow_all"
+    await composer.fill("Запусти команду на этом компьютере")
+    await composer.press("Enter")
+    if sys.platform == "win32":
+        await shell.locator(".approval .card button.allow").click(timeout=45_000)
+    await expect(chat.locator(".client-tools-waiting")).to_contain_text(desktop.device_name, timeout=45_000)
+    for _ in range(100):
+        if (desktop.workspace / "started.txt").exists():
+            break
+        await desktop.page.wait_for_timeout(50)
+    assert (desktop.workspace / "started.txt").exists()
+    await chat.locator("flow-ui-task-controls button.task-run-control").click()
+    await expect(chat.locator(".client-tools-waiting")).not_to_be_visible(timeout=5_000)
+    await expect(chat.locator("flow-ui-task-controls button.task-run-control")).not_to_be_visible(timeout=10_000)
+    answer = f"next-turn-{unique_id}"
+    await queue_responses([{"type": "text", "content": answer}])
+    await composer.fill("Продолжим")
+    await composer.press("Enter")
+    await assert_turn_completes(desktop.page, chat, answer, timeout_seconds=60)
+    await desktop.page.wait_for_timeout(8_100)
+    assert not (desktop.workspace / "forbidden.txt").exists()
+    await expect(chat).not_to_contain_text("late-output-must-not-arrive")
 
 
 @pytest.mark.asyncio

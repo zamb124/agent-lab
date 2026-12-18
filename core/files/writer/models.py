@@ -57,4 +57,5 @@ class FileWriteResult(BaseModel):
     conversion_applied: bool = Field(
         description="True если применялся markdown-пайплайн (не raw/base64 passthrough)"
     )
+    warnings: list[str] = Field(default_factory=list)
     checksum_sha256_hex: str = Field(description="SHA-256 hex содержимого data")

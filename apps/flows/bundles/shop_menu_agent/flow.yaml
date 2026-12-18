@@ -417,7 +417,6 @@ nodes:
                   summarization_schema=PAGE_SCHEMA,
                   nested_mode="refs",
                   compression="before_llm",
-                  recursive=False,
               )
               if not isinstance(envelope, dict) or envelope.get("success") is not True:
                   raise RuntimeError(f"shop_menu_agent: read_file failed for {original_name!r}")

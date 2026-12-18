@@ -141,7 +141,7 @@ class LocalShellArgs(BaseModel):
     command: str = Field(
         ...,
         min_length=1,
-        description="Команда для системного shell пользователя (PowerShell на Windows, bash/zsh на macOS/Linux).",
+        description="Команда для системного shell пользователя (PowerShell на Windows, /bin/sh на macOS и Linux).",
     )
     workdir: str = Field(
         default=".",
@@ -156,7 +156,7 @@ class LocalShellArgs(BaseModel):
     )
     read_only: bool = Field(
         default=False,
-        description="true — команда только читает (усиленная изоляция ОС); false — может писать в рабочую папку.",
+        description="true запрещает запись в проект на macOS и Linux. Windows отклоняет этот режим.",
     )
 
 
@@ -382,8 +382,9 @@ async def local_grep(
     name="local_shell",
     description=(
         "Выполняет команду системного shell на компьютере пользователя в рабочей папке. "
-        "Требует явного подтверждения пользователя и исполняется в OS-песочнице клиента "
-        "с жёстким таймаутом. Пишите команду под ОС пользователя: PowerShell на Windows, bash/zsh на macOS/Linux."
+        "На macOS и Linux используется /bin/sh с отдельной временной папкой. "
+        "На Windows PowerShell требует разового согласия и не изолирует файлы. "
+        "Чтение и сеть могут выходить за пределы проекта. Вывод команды передаётся на платформу."
     ),
     tags=[WORKSPACE_TAG],
     parameters_model=LocalShellArgs,

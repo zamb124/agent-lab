@@ -1,4 +1,4 @@
-"""Параметризованные тесты FileReader на корпусе unstructured/example-docs.
+"""Параметризованные тесты FileReader на общем корпусе и зеркале Unstructured.
 
 Полный путь reader.read() — никаких patchy внутренних функций.
 Единственные внешние замены:
@@ -21,18 +21,6 @@ from tests.core.files.corpus.manifest import CORPUS, CorpusFile
 _MOCK_VISION_TEXT = "MOCK_VISION"
 
 
-def _is_vision(entry: CorpusFile) -> bool:
-    return entry.uses_vision_llm
-
-
-def _is_audio(entry: CorpusFile) -> bool:
-    return entry.uses_mock_stt_tier
-
-
-# ---------------------------------------------------------------------------
-# Позитивные тесты
-# ---------------------------------------------------------------------------
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "entry",
@@ -51,11 +39,8 @@ async def test_corpus_file_reads_correctly(
         pytest.skip(entry.skip_reason)
     require_heic_entry_supported(entry.relative_path)
 
-    if not entry.path.exists():
-        pytest.skip(f"Файл отсутствует в корпусе: {entry.relative_path}")
-
     # Vision: настраиваем очередь MockLLM так, чтобы вернуть MOCK_VISION
-    if _is_vision(entry):
+    if entry.uses_vision_llm:
         mock_llm_with_queue([_MOCK_VISION_TEXT])
 
     raw = entry.path.read_bytes()
@@ -72,9 +57,9 @@ async def test_corpus_file_reads_correctly(
     # 2) полное чтение
     transcription_company_id: str | None = None
     vision_prompt: str | None = None
-    if _is_audio(entry):
+    if entry.uses_mock_stt_tier:
         transcription_company_id = corpus_stt_company_id(unique_id)
-    if _is_vision(entry):
+    if entry.uses_vision_llm:
         vision_prompt = "Опиши содержимое изображения."
 
     read_args = ReadFileArgs(
@@ -110,6 +95,9 @@ async def test_corpus_file_reads_correctly(
         assert len(joined_text.strip()) > 0, (
             f"{entry.relative_path}: extracted text is empty (pages={pages_total})"
         )
+
+    if entry.relative_path == "empty.xlsx":
+        assert [(page.index, page.label, page.text) for page in extract.pages] == [(0, "Sheet1", "")]
 
     # 6) конкретная подстрока
     if entry.expected_text_substring:

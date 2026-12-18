@@ -1,106 +1,103 @@
-#!/usr/bin/env python3
-"""CI gate: manifest example-docs покрывает все reader-файлы Unstructured GitHub tree."""
+"""Validate the upstream mirror and the full platform registry. Use --offline for local runs."""
 
 from __future__ import annotations
 
-import subprocess
+import argparse
+import asyncio
 import sys
 from pathlib import Path
-from typing import TypedDict, cast
 
-import httpx2
-
-from scripts.gates.kit import REPO_ROOT as ROOT
-
-sys.path.insert(0, str(ROOT))
-
-# Импорт после правки sys.path: корпус тестов лежит вне пакета scripts.
-from tests.core.files.corpus.manifest import ALL_PATHS, CORPUS, CORPUS_DIR  # noqa: E402
-from tests.core.files.corpus.models import READER_CORPUS_PREFIX_EXCLUDE  # noqa: E402
-
-REPO = "Unstructured-IO/unstructured"
-BRANCH = "main"
-EXAMPLE_DOCS_PREFIX = "example-docs/"
-IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif", ".heic", ".webp", ".gif"})
-VISION_EXTENSIONS = IMAGE_EXTENSIONS | frozenset({".pdf"})
+from core.files.types import FILE_TYPE_REGISTRY, FileCategory, extensions_for
+from scripts.generate.corpus_manifest import GENERATED_PATH, generate
+from tests.core.files.corpus.decoders import check_decoder
+from tests.core.files.corpus.manifest import (
+    CORPUS,
+    LOCAL_CORPUS,
+    READER_REMOTE_PATHS,
+    UPSTREAM_CORPUS,
+    UPSTREAM_PATHS,
+    local_examples,
+    missing_positive_extensions,
+)
 
 
-class GitHubTreeBlob(TypedDict):
-    path: str
-    type: str
+async def check(*, offline: bool, read: bool, report: Path | None) -> list[str]:
+    errors: list[str] = []
+    if UPSTREAM_PATHS != READER_REMOTE_PATHS or len(UPSTREAM_PATHS) != len(UPSTREAM_CORPUS):
+        errors.append("Upstream manifest paths are out of sync")
+    if missing := missing_positive_extensions():
+        errors.append(f"Missing non-empty positive examples: {missing}")
+    vision = extensions_for(FileCategory.IMAGE, FileCategory.PDF)
+    for entry in CORPUS:
+        if not entry.path.is_file():
+            errors.append(f"Missing {entry.path}")
+        elif entry.uses_vision_llm and entry.path.suffix.lower() not in vision:
+            errors.append(f"Invalid Vision sample: {entry.relative_path}")
+    if errors:
+        return errors
+
+    # The generator checks the live GitHub tree by default. Offline uses its pinned copy.
+    if generate(sorted(READER_REMOTE_PATHS) if offline else None) != GENERATED_PATH.read_text(
+        encoding="utf-8"
+    ):
+        errors.append("manifest_generated.py is stale. Run make sync-example-docs and regenerate.")
+    if read or report is not None:
+        examples = local_examples()
+        rows: list[str] = []
+        for item in sorted(FILE_TYPE_REGISTRY, key=lambda item: (item.category, item.extension)):
+            sample = examples[item.extension]
+            status = "OK"
+            try:
+                await check_decoder(item, sample)
+            except Exception as exc:
+                status = "Ошибка"
+                errors.append(f"{sample.path.name}: {type(exc).__name__} {exc}")
+            path = sample.path.relative_to(Path(__file__).resolve().parents[3])
+            rows.append(f"| `{item.extension}` | {item.category} | `{path}` | {status} |")
+        if report is not None:
+            report.parent.mkdir(parents=True, exist_ok=True)
+            _ = report.write_text(
+                "\n".join(
+                    [
+                        "# Локальная проверка форматов A01",
+                        "",
+                        f"В реестре {len(FILE_TYPE_REGISTRY)} расширений. Размер набора — {len(CORPUS)} "
+                        + f"({len(UPSTREAM_CORPUS)} из Unstructured и {len(LOCAL_CORPUS)} собственных).",
+                        "",
+                        "Для каждого расширения выбран один непустой положительный пример. "
+                        + "Проверяются текст, изображения, извлечение вложений, декодирование аудио и видеодорожек. "
+                        + "Проверка проходит без запросов к моделям и без проверки подлинности подписей.",
+                        "",
+                        "| Формат | Категория | Файл от корня проекта | Результат |",
+                        "|---|---|---|---|",
+                        *rows,
+                        "",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+    return errors
 
 
-class GitHubTreeResponse(TypedDict):
-    tree: list[GitHubTreeBlob]
-
-
-def _fetch_reader_paths() -> frozenset[str]:
-    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-    with httpx2.Client(headers=headers, timeout=60.0) as client:
-        response = client.get(
-            f"https://api.github.com/repos/{REPO}/git/trees/{BRANCH}?recursive=1"
-        )
-        _ = response.raise_for_status()
-        tree = cast(GitHubTreeResponse, response.json())["tree"]
-    paths: set[str] = set()
-    for item in tree:
-        if item["type"] != "blob":
-            continue
-        path_in_repo = item["path"]
-        if not path_in_repo.startswith(EXAMPLE_DOCS_PREFIX):
-            continue
-        rel = path_in_repo[len(EXAMPLE_DOCS_PREFIX) :]
-        if rel.startswith(READER_CORPUS_PREFIX_EXCLUDE):
-            continue
-        paths.add(rel)
-    return frozenset(paths)
+class _Options(argparse.Namespace):
+    offline: bool = False
+    read: bool = False
+    report: Path | None = None
 
 
 def main() -> int:
-    violations: list[str] = []
-
-    remote_paths = _fetch_reader_paths()
-    if ALL_PATHS != remote_paths:
-        missing = sorted(remote_paths - ALL_PATHS)
-        extra = sorted(ALL_PATHS - remote_paths)
-        if missing:
-            violations.append(f"manifest missing {len(missing)} reader paths (first: {missing[:5]})")
-        if extra:
-            violations.append(f"manifest has {len(extra)} stale paths (first: {extra[:5]})")
-
-    missing_on_disk = [entry.relative_path for entry in CORPUS if not entry.path.is_file()]
-    if missing_on_disk:
-        violations.append(
-            f"{len(missing_on_disk)} manifest files missing on disk; run make sync-example-docs"
-        )
-
-    for entry in CORPUS:
-        if not entry.uses_vision_llm:
-            continue
-        ext = Path(entry.relative_path).suffix.lower()
-        if ext not in VISION_EXTENSIONS:
-            violations.append(
-                f"uses_vision_llm without image extension: {entry.relative_path} ({ext})"
-            )
-
-    generated_check = subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "generate" / "corpus_manifest.py"), "--check"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
+    parser = argparse.ArgumentParser(description=__doc__)
+    _ = parser.add_argument("--offline", action="store_true")
+    _ = parser.add_argument(
+        "--read", action="store_true", help="Decode one example per registered extension"
     )
-    if generated_check.returncode != 0:
-        detail = generated_check.stderr.strip() or generated_check.stdout.strip()
-        violations.append(detail or "manifest_generated.py stale")
-
-    if violations:
-        print("Corpus manifest violations:", file=sys.stderr)
-        for item in violations:
-            print(f"  - {item}", file=sys.stderr)
+    _ = parser.add_argument("--report", type=Path, help="Write the decoder results in Markdown")
+    args = parser.parse_args(namespace=_Options())
+    errors = asyncio.run(check(offline=args.offline, read=args.read, report=args.report))
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
         return 1
-
-    print(f"Corpus manifest: OK ({len(CORPUS)} reader entries, corpus dir {CORPUS_DIR})")
+    print(f"Corpus OK ({len(CORPUS)} files, {len(FILE_TYPE_REGISTRY)} formats)")
     return 0
 
 

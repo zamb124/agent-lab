@@ -151,33 +151,26 @@ async def _outage(desktop: DesktopBridge, unique_id: str, *, deny: bool) -> None
         page = desktop.page
         # Папку выбирают в профиле настоящего сервера. Адрес прокси нужен
         # только драйверу на время разрыва, у него отдельный профиль.
-        shell, _, composer = await open_signed_in_chat(desktop)
+        shell, chat, composer = await open_signed_in_chat(desktop)
+        _ = await desktop.dispatch_pending()
         desktop.permission_mode = "ask" if deny else "allow_all"
         desktop.rewrite_credentials_host(proxy_url)
 
         proxy.break_network()
-        desktop.set_execution_offline(True)
-        desktop.allow_console_error(r"chaos: машина offline")
         await composer.fill("запиши файл")
         await composer.press("Enter")
-        _ = await asyncio.wait_for(desktop.execution_interrupted.wait(), timeout=45)
+        await expect(chat.locator(".client-tools-waiting")).to_be_visible(timeout=45_000)
         destination = desktop.workspace / file_name
         assert not destination.exists(), "волна исполнилась сквозь разрыв"
 
         # Восстанавливаем исходный профиль до возобновления фонового исполнения.
         desktop.rewrite_credentials_host(desktop.host)
         proxy.heal_network()
-        desktop.set_execution_offline(False)
         if deny:
             approval = shell.locator(".approval")
             await expect(approval).to_contain_text(file_name, timeout=45_000)
             assert not destination.exists()
             await approval.locator(".deny").click()
-        _ = await page.reload(wait_until="domcontentloaded")
-        shell = page.locator("companion-shell").first
-        await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
-        chat = shell.locator("platform-flow-ui").first
-        await expect(chat).to_be_visible(timeout=45_000)
 
         # Финальный ответ — точка синхронизации: он возможен только после результата тула.
         await assert_turn_completes(page, chat, final_answer, timeout_seconds=90)
@@ -202,7 +195,8 @@ async def test_desktop_self_bound_wave_recovers_after_executor_death(
     await _queue_write(file_name, "recovered", final_answer)
 
     page = desktop.page
-    _, _, composer = await open_signed_in_chat(desktop)
+    _, chat, composer = await open_signed_in_chat(desktop)
+    _ = await desktop.dispatch_pending()
     desktop.permission_mode = "allow_all"
 
     desktop.set_execution_offline(True)
@@ -234,6 +228,9 @@ async def test_desktop_self_bound_wave_recovers_after_executor_death(
         assert ClientToolReleaseResponse.model_validate_json(await release.body()).released
     assert not (desktop.workspace / file_name).exists(), "волна исполнилась без живого исполнителя"
 
+    recovery = chat.locator('.client-tools-waiting')
+    await expect(recovery).to_contain_text(desktop.device_name, timeout=15_000)
+    await expect(composer).to_have_value("")
     # Crash recovery: pump наблюдает нетронутую self-bound волну дольше grace-окна
     # и исполняет её сам — та же машина, тот же workspace. Без перезапуска приложения.
     desktop.set_execution_offline(False)
@@ -247,13 +244,7 @@ async def test_desktop_self_bound_wave_recovers_after_executor_death(
     )
     assert (desktop.workspace / file_name).read_text(encoding="utf-8") == "recovered"
 
-    # Ход доезжает до финального ответа: reload читает durable-историю — окно как после
-    # перезапуска, пользователь видит завершённый ход, а не вечный interrupt.
-    _ = await page.reload(wait_until="domcontentloaded")
-    shell = page.locator("companion-shell").first
-    await expect(shell.locator(".bar")).to_be_visible(timeout=60_000)
-    chat = shell.locator("platform-flow-ui").first
-    await expect(chat).to_be_visible(timeout=45_000)
+    # Итог должен прийти по подписке в уже открытый диалог.
     await assert_turn_completes(page, chat, final_answer, timeout_seconds=60)
 
     errors = [e for e in desktop.unexpected_console_errors() if "chaos" not in e and "flow-ui" not in e]

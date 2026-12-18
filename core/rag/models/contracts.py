@@ -1,42 +1,17 @@
 """Pydantic модели и публичные контракты RAG системы."""
 
-from typing import Literal, NotRequired, TypeAlias, TypedDict
+from typing import Annotated, NotRequired, TypeAlias, TypedDict
 
 from pydantic import Field as PydanticField
 
 from core.files.file_ref import FileRef
+from core.files.selection import FileSelection
 from core.models import StrictBaseModel
 from core.rag_indexing_schema import IndexProfileSplitConfig, SearchChannelsDefaults
 from core.types import JsonObject
 
 RAGMetadata: TypeAlias = JsonObject
 RAGMetadataFilter: TypeAlias = JsonObject
-
-
-class RAGCleanupNamespaceTaskResult(TypedDict):
-    """Результат фоновой очистки namespace."""
-
-    namespace: str
-    status: Literal["cleaned", "empty"]
-
-
-class RAGListedDocumentTaskItem(TypedDict):
-    """Документ из фонового списка RAG worker."""
-
-    document_id: str
-    document_name: str
-    namespace: str
-    metadata: RAGMetadata
-
-
-class RAGReindexDocumentTaskResult(TypedDict):
-    """Результат фоновой переиндексации документа."""
-
-    previous_document_id: str
-    document_id: str
-    document_name: str
-    namespace: str
-    status: Literal["reindexed"]
 
 
 class RAGCleanupExpiredDocumentsTickResult(TypedDict):
@@ -94,12 +69,16 @@ class RAGSearchOptions(StrictBaseModel):
     )
 
 
+RAGFileSelections: TypeAlias = Annotated[list[FileSelection], PydanticField(min_length=1, max_length=1000)]
+
+
 class RAGNamespaceSearchRequest(RAGSearchOptions):
     """Тело поиска внутри одного RAG namespace."""
 
     query: str
     limit: int = PydanticField(default=5, ge=1)
     filters: RAGMetadataFilter | None = None
+    refs: RAGFileSelections | None = None
 
 
 class RAGGlobalSearchRequest(RAGNamespaceSearchRequest):
@@ -166,6 +145,7 @@ class RAGSearchResult(RAGChunk):
 
     score: float
     chunk_id: str
+    ref: FileSelection | None = None
     provenance: JsonObject = PydanticField(default_factory=dict)
 
 

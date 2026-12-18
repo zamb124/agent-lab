@@ -5,8 +5,10 @@ Pydantic модели для API endpoints.
 from datetime import date, datetime
 from typing import ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from apps.crm.models.crm_entity import client_attributes
+from core.clients.crm_models import CrmMemoryRecallArgs, MemoryPassage
 from core.models.identity_models import NamespaceCRMSettings, NamespaceKind
 from core.types import JsonObject, JsonValue
 from core.worktracker.models import WorkItem, WorkItemPriority
@@ -64,6 +66,11 @@ class EntityUpdate(BaseModel):
 
 class EntityResponse(BaseModel):
     """Response с entity"""
+
+    @field_validator("attributes")
+    @classmethod
+    def project_attributes(cls, attributes: JsonObject) -> JsonObject:
+        return client_attributes(attributes)
 
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
@@ -932,6 +939,26 @@ class PeriodSummaryRequest(BaseModel):
     force_rebuild: bool = Field(default=False)
 
 
+class MemoryFileEvidence(MemoryPassage):
+    note_id: str
+    replaces: str | None = None
+
+
+class MemoryImportItem(BaseModel):
+    subject: str
+    excerpt: str
+    fact_id: str
+    evidence: MemoryFileEvidence
+    relationship_id: str | None = None
+
+
+class MemoryImportResponse(BaseModel):
+    namespace: str
+    preview_digest: str
+    committed: bool
+    items: list[MemoryImportItem]
+
+
 class MemoryRetainRequest(BaseModel):
     """Retain: запись закрытого фрагмента в пространство памяти. namespace обязателен."""
 
@@ -965,30 +992,11 @@ class MemoryRetainResponse(BaseModel):
     created: bool
 
 
-MemoryRecallBudget = Literal["narrow", "standard", "wide"]
+class MemoryRecallRequest(CrmMemoryRecallArgs):
+    """Server-side request adds a time window. Identity and session come from the signed context."""
 
-
-class MemoryRecallRequest(BaseModel):
-    """Recall агента: четыре руки по названному и читаемым пространствам компании.
-
-    Триумвират скоупов (core/scopes): ``subject_user_id`` включает personal namespace
-    собеседника в веер чтения (user-scope слой), ``session_id`` открывает видимость
-    session-фактов этой сессии; без обоих — поведение чисто agent-scope, как прежде.
-    """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    namespace: str = Field(..., min_length=1)
-    query: str = Field(..., min_length=1)
-    read_scope: Literal["bank", "company", "bank_and_personal"] = "company"
-    budget: MemoryRecallBudget = Field(default="standard")
-    max_tokens: int = Field(default=2048, ge=128)
     occurred_start: datetime | None = None
     occurred_end: datetime | None = None
-    include_source: bool = Field(default=False)
-    # Измерения исполнения (initiator/session) отсутствуют в wire по построению:
-    # они derive'ятся server-side из platform context — подписанный envelope для
-    # service-to-service, auth-сессия для человека (zero-trust, scopes.mdc).
 
     @model_validator(mode="after")
     def validate_occurred_window(self) -> "MemoryRecallRequest":
@@ -1015,6 +1023,8 @@ class MemoryRecallItem(BaseModel):
     score: float
     match_types: list[str] = Field(default_factory=list)
     evidence_entity_ids: list[str] = Field(default_factory=list)
+    file_evidence: list[MemoryFileEvidence] = Field(default_factory=list)
+    alternative_fact_ids: list[str] = Field(default_factory=list)
     source_note_id: str | None = None
     source_excerpt: str | None = None
     source_url: str | None = None
@@ -1030,27 +1040,6 @@ class MemoryRecallResponse(BaseModel):
     items: list[MemoryRecallItem] = Field(default_factory=list)
 
 
-NamespacesReflectBudget = Literal["narrow", "standard", "wide"]
-
-
-class NamespacesReflectRequest(BaseModel):
-    """Reflect: рассуждение над графом пространства с цитатами на сущности.
-
-    Универсальная операция любого namespace (досье по запросу); банк памяти
-    добавляет слои mental_model/observation/fact, миссию и disposition.
-    """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    namespace: str = Field(..., min_length=1)
-    query: str = Field(..., min_length=1)
-    read_scope: Literal["bank", "company", "bank_and_personal"] = "company"
-    budget: NamespacesReflectBudget = Field(default="standard")
-    max_tokens: int = Field(default=4096, ge=256)
-    # Измерения исполнения — server-side из platform context, wire их не выражает
-    # (та же zero-trust граница что recall, scopes.mdc).
-
-
 class NamespacesReflectCitation(BaseModel):
     """Одна цитата reflect: живая сущность графа, подтверждающая часть ответа."""
 
@@ -1058,6 +1047,7 @@ class NamespacesReflectCitation(BaseModel):
     entity_name: str
     entity_type: str
     quote: str
+    file_evidence: list[MemoryFileEvidence] = Field(default_factory=list)
 
 
 class NamespacesReflectResponse(BaseModel):

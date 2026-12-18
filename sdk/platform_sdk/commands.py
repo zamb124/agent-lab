@@ -23,11 +23,13 @@ from platform_sdk.context_store import (
     use_context,
 )
 from platform_sdk.errors import (
+    EXIT_CONFLICT,
     EXIT_EVAL_FAILED,
     EXIT_INPUT_REQUIRED,
     EXIT_INVALID,
     EXIT_OK,
     EXIT_RUN_FAILED,
+    EXIT_UNAVAILABLE,
     PlatformCliError,
     a2a_error,
     parse,
@@ -825,8 +827,7 @@ async def cmd_rag_index(
         "index",
     )
     if wait:
-        document_id = parse(IndexAccepted, indexed, "index").document_id
-        indexed = await _poll_document(client, document_id, timeout)
+        indexed = await _poll_document(client, namespace, parse(IndexAccepted, indexed, "index"), timeout)
     emit(indexed)
     return EXIT_OK
 
@@ -1167,18 +1168,32 @@ def _run_state(run: JsonObject) -> str:
     return parse(RunEnvelope, run, "run").resolved_state()
 
 
-async def _poll_document(client: PlatformClient, document_id: str, timeout: float) -> JsonObject:
+async def _poll_document(
+    client: PlatformClient, namespace: str, index: IndexAccepted, timeout: float,
+) -> JsonObject:
     deadline = time.monotonic() + timeout
-    last: JsonObject = {}
     while time.monotonic() < deadline:
-        status = require_object(
-            await client.request("GET", f"/rag/api/v1/documents/{document_id}/status", retry=True),
-            "status",
-        )
-        last = status
-        state = parse(DocumentStatus, status, "status").status
-        emit_line(f"rag {document_id} {state}")
-        if state in {"completed", "failed", "skipped"}:
+        path = f"/rag/api/v1/namespaces/{namespace}/documents/{index.document_id}/status"
+        status = require_object(await client.request("GET", path, retry=True), "status")
+        current = parse(DocumentStatus, status, "status")
+        if (
+            current.namespace_id != namespace or current.document_id != index.document_id
+            or current.task_id != index.task_id
+        ):
+            raise PlatformCliError(
+                error_code="index_superseded", error_detail=f"Index task {index.task_id} was replaced",
+                exit_code=EXIT_CONFLICT,
+            )
+        emit_line(f"rag {index.document_id} {current.status}")
+        if current.status == "completed":
             return status
-        await asyncio.sleep(1)
-    return last
+        if current.status in {"failed", "skipped"}:
+            raise PlatformCliError(
+                error_code="index_failed", error_detail=f"Index task {index.task_id} {current.status}",
+                exit_code=EXIT_RUN_FAILED,
+            )
+        await asyncio.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
+    raise PlatformCliError(
+        error_code="index_timeout", error_detail=f"Timed out waiting for index task {index.task_id}",
+        exit_code=EXIT_UNAVAILABLE,
+    )

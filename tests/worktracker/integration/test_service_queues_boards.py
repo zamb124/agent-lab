@@ -6,6 +6,7 @@ import pytest
 
 from core.identity.flow_employee import flow_employee_user_id
 from core.worktracker.models import BoardColumn, UserActor, WorkItemState
+from core.worktracker.service import WorkQueueNotFound
 
 pytestmark = pytest.mark.asyncio
 
@@ -19,6 +20,8 @@ async def test_create_queue_duplicate_slug_raises(worktracker_service, unique_id
 
 async def test_get_queue_by_slug(worktracker_service, unique_id: str) -> None:
     slug = f"slug-{unique_id}"
+    with pytest.raises(WorkQueueNotFound):
+        await worktracker_service.get_queue_by_slug("system", slug)
     created = await worktracker_service.create_queue(
         company_id="system",
         name="Queue",

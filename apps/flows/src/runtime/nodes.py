@@ -138,6 +138,7 @@ from apps.flows.src.state import (
 )
 from apps.flows.src.state.comparison import same_state_value
 from apps.flows.src.state.execution_state import ExecutionStateValue
+from apps.flows.src.state.flow_deadline import node_deadline
 from apps.flows.src.state.interrupt import HandoffMode, OperatorTaskInterrupt
 from apps.flows.src.state.interrupt_manager import InterruptManager
 from apps.flows.src.state.mutation_policy import (
@@ -739,10 +740,8 @@ class BaseNode(ABC):
                 if isinstance(node_timeout, bool) or not isinstance(node_timeout, int):
                     raise ValueError("node_timeout_seconds: expected integer")
                 nto = node_timeout
-                result = await asyncio.wait_for(
-                    self._run_impl(state, inputs),
-                    timeout=float(nto),
-                )
+                with node_deadline(nto):
+                    result = await asyncio.wait_for(self._run_impl(state, inputs), timeout=float(nto))
             else:
                 result = await self._run_impl(state, inputs)
         except asyncio.TimeoutError as e:

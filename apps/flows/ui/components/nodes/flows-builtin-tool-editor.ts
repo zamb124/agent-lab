@@ -141,13 +141,21 @@ export class FlowsBuiltinToolEditor extends PlatformElement {
         return this.t('builtin_tool_editor.confirmation_none');
     }
 
-    _changeSetting(key: string, event: CustomEvent) {
+    _changeSetting(key: string, event: CustomEvent, group?: string) {
         event.stopPropagation();
         const current = this.nodeConfig?.params;
         const params: Record<string, unknown> = isPlainObject(current) ? { ...current } : {};
         const value = asString(event.detail?.value).trim();
-        if (value) params[key] = value;
-        else delete params[key];
+        const original = group ? params[group] : params;
+        const values: Record<string, unknown> = isPlainObject(original) ? { ...original } : {};
+        if (value) values[key] = value;
+        else delete values[key];
+        if (!group) {
+            this.emit('change', { patch: { params: values } });
+            return;
+        }
+        if (Object.keys(values).length) params[group] = values;
+        else delete params[group];
         this.emit('change', { patch: { params } });
     }
 
@@ -155,12 +163,10 @@ export class FlowsBuiltinToolEditor extends PlatformElement {
         if (!this.embedded || !isPlainObject(schema.properties)) return nothing;
         const current = this.nodeConfig?.params;
         const params = isPlainObject(current) ? current : {};
-        const controls = Object.entries(schema.properties).flatMap(([key, field]) => {
-            if (!isPlainObject(field)) return [];
-            const setting = asString(field['x-tool-setting']);
-            if (!setting) return [];
+        const renderField = (key: string, setting: string, group?: string) => {
+            const profile = group ? params[group] : params;
             const prompt = setting.endsWith('_prompt');
-            return [html`
+            return html`
                 <platform-field
                     type=${prompt ? 'text' : 'string'}
                     mode="edit"
@@ -168,10 +174,19 @@ export class FlowsBuiltinToolEditor extends PlatformElement {
                     .placeholder=${prompt
                         ? this.t('builtin_tool_editor.prompt_placeholder')
                         : this.t('builtin_tool_editor.model_placeholder')}
-                    .value=${asString(params[key])}
-                    @change=${(event: CustomEvent) => this._changeSetting(key, event)}
+                    .value=${isPlainObject(profile) ? asString(profile[key]) : ''}
+                    @change=${(event: CustomEvent) => this._changeSetting(key, event, group)}
                 ></platform-field>
-            `];
+            `;
+        };
+        const controls = Object.entries(schema.properties).flatMap(([key, field]) => {
+            if (!isPlainObject(field)) return [];
+            const setting = field['x-tool-setting'];
+            if (typeof setting === 'string' && setting) return [renderField(key, setting)];
+            if (!isPlainObject(setting) || !isPlainObject(setting.fields)) return [];
+            return Object.entries(setting.fields).flatMap(([name, label]) =>
+                typeof label === 'string' && label ? [renderField(name, label, key)] : []
+            );
         });
         if (!controls.length) return nothing;
         return html`

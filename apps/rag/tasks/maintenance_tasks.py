@@ -5,161 +5,25 @@ Tasks для обслуживания и очистки vector_documents.
 from datetime import datetime, timezone
 
 from apps.rag.di import Di
+from apps.rag.file_scope import owned_by_namespace
 from apps.rag.tasks.task_names import (
     RAG_CLEANUP_EXPIRED_DOCUMENTS_TICK,
-    RAG_CLEANUP_NAMESPACE,
     RAG_CLEANUP_ORPHAN_COMPANY_CHUNKS_TICK,
-    RAG_LIST_DOCUMENTS,
     RAG_REEMBED_STALE_DOCUMENTS_TICK,
-    RAG_REINDEX_DOCUMENT,
 )
 from core.config import get_settings
-from core.context import clear_context, set_context
 from core.files.models import FileRecord
 from core.logging import get_logger
-from core.models.context_models import Context
 from core.rag.models import (
     DocumentProcessingStatus,
     RAGCleanupExpiredDocumentsTickResult,
-    RAGCleanupNamespaceTaskResult,
     RAGCleanupOrphanCompanyChunksTickResult,
-    RAGListedDocumentTaskItem,
-    RAGMetadata,
     RAGReembedTickResult,
-    RAGReindexDocumentTaskResult,
 )
 from core.rag.reembed_stale_documents import execute_reembed_tick
-from core.rag.ttl import ensure_ttl_seconds_in_metadata
-from core.rag.upload_profile_binding import UploadProfileBinding
 from core.tasks import platform_task
-from core.types import JsonObject
 
 logger = get_logger(__name__)
-
-
-@platform_task(RAG_CLEANUP_NAMESPACE)
-async def cleanup_namespace_task(namespace_id: str, *, di: Di) -> RAGCleanupNamespaceTaskResult:
-    """
-    Очистка namespace -- удаление всех документов.
-
-    Аргументы:
-        namespace_id: ID namespace для очистки
-
-    Возвращает:
-        Результат очистки
-    """
-    logger.info("rag.worker.namespace_clear_started", namespace_id=namespace_id)
-
-    provider = di.rag_provider
-
-    success = await provider.delete_namespace(namespace_id)
-
-    logger.info("rag.worker.namespace_cleared", namespace_id=namespace_id)
-
-    return {
-        "namespace": namespace_id,
-        "status": "cleaned" if success else "empty",
-    }
-
-
-@platform_task(RAG_LIST_DOCUMENTS)
-async def list_documents_task(namespace_id: str, *, di: Di) -> list[RAGListedDocumentTaskItem]:
-    """
-    Получить список всех документов в namespace.
-
-    Аргументы:
-        namespace_id: ID namespace
-
-    Возвращает:
-        Список документов с метаданными
-    """
-    logger.info("rag.worker.documents_list", namespace_id=namespace_id)
-
-    provider = di.rag_provider
-    documents = await provider.list_documents(namespace_id)
-
-    return [
-        {
-            "document_id": doc.document_id,
-            "document_name": doc.name,
-            "namespace": doc.namespace,
-            "metadata": doc.metadata,
-        }
-        for doc in documents
-    ]
-
-
-@platform_task(RAG_REINDEX_DOCUMENT)
-async def reindex_document_task(
-    context_data: JsonObject,
-    namespace_id: str,
-    document_id: str,
-    s3_key: str,
-    document_name: str,
-    metadata: RAGMetadata,
-    *,
-    di: Di,
-) -> RAGReindexDocumentTaskResult:
-    """
-    Переиндексация документа (удаление + загрузка заново).
-
-    Аргументы:
-        context_data: Сериализованный Context (``get_context().to_dict()`` на стороне постановки задачи)
-        namespace_id: ID namespace
-        document_id: ID документа для удаления
-        s3_key: Ключ файла в S3
-        document_name: Имя файла
-        metadata: Метаданные
-
-    Возвращает:
-        Результат переиндексации
-    """
-    context = Context.from_dict(context_data)
-    if not context.active_company:
-        raise ValueError("context_data: active_company is required")
-    _ = set_context(context)
-    try:
-        company_id = context.active_company.company_id
-
-        logger.info(
-            "rag.worker.namespace.company_id",
-            document_id=document_id,
-            namespace_id=namespace_id,
-            company_id=company_id,
-        )
-
-        provider = di.rag_provider
-
-        _ = await provider.delete_document(namespace_id, document_id)
-
-        settings = get_settings()
-        binding = UploadProfileBinding(config=settings.rag.document_indexing)
-        base_meta = ensure_ttl_seconds_in_metadata(
-            metadata,
-            default_ttl_seconds=settings.rag.ttl.default_ttl_seconds,
-        )
-        last_document = await provider.upload_document_from_s3(
-            namespace_id=namespace_id,
-            s3_key=s3_key,
-            document_name=document_name,
-            metadata=base_meta,
-            upload_profile=binding,
-        )
-        logger.info(
-            "rag.document.reindexed",
-            document_name=document_name,
-            document_id=last_document.document_id,
-        )
-
-        return {
-            "previous_document_id": document_id,
-            "document_id": last_document.document_id,
-            "document_name": last_document.name,
-            "namespace": namespace_id,
-            "status": "reindexed",
-        }
-    finally:
-        clear_context()
 
 
 @platform_task(RAG_CLEANUP_EXPIRED_DOCUMENTS_TICK)
@@ -170,7 +34,7 @@ async def rag_cleanup_expired_documents_tick(
     di: Di,
 ) -> RAGCleanupExpiredDocumentsTickResult:
     """
-    Удаляет просроченные по ``rag.ttl`` документы: shared FileRecord (если есть),
+    Удаляет просроченный индекс и только принадлежащий этому namespace оригинал,
     строка ``document_processing_status``, вектора/внешний индекс через провайдер.
 
     ``company_id`` зарезервирован для будущей изоляции по тенанту; сейчас не применяется.
@@ -200,11 +64,16 @@ async def rag_cleanup_expired_documents_tick(
     failed = 0
     for namespace_id, document_id in expired_pairs:
         try:
-            file_record = await FileRecord.get(document_id)
-            if file_record is not None:
-                _ = await files_service.delete(document_id)
-            _ = await DocumentProcessingStatus.delete_by_id(document_id)
-            _ = await provider.delete_document(namespace_id, document_id)
+            async with DocumentProcessingStatus.index_transaction(namespace_id, document_id):
+                if not await DocumentProcessingStatus.list_expired_namespace_document_pairs_by_completed_at_then_anchor_at_asc(
+                    utc_now=now, limit=1, target=(namespace_id, document_id),
+                ):
+                    continue
+                file_record = await FileRecord.get(document_id)
+                _ = await provider.delete_document(namespace_id, document_id)
+                _ = await DocumentProcessingStatus.remove_for_namespace(namespace_id, document_id)
+                if file_record is not None and owned_by_namespace(file_record, namespace_id):
+                    _ = await files_service.delete(document_id)
             deleted += 1
         except Exception:
             logger.exception(

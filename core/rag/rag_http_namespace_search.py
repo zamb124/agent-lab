@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from urllib.parse import quote, urlencode
 
-from core.rag.models import RAGMetadataFilter, RAGSearchOptions
+from core.rag.models import RAGFileSelections, RAGMetadataFilter, RAGSearchOptions
 from core.types import JsonObject
 
 RAG_API_V1_PREFIX = "/rag/api/v1"
@@ -97,9 +97,14 @@ def build_namespace_search_json_body(
     query: str,
     limit: int,
     filters: RAGMetadataFilter | None = None,
+    refs: RAGFileSelections | None = None,
     merged_search_options: RAGSearchOptions | None = None,
 ) -> JsonObject:
     body: JsonObject = {"query": query, "limit": limit}
+    if refs is not None:
+        if not refs:
+            raise ValueError("Select at least one file for search")
+        body["refs"] = [ref.model_dump(mode="json", exclude_defaults=True) for ref in refs]
     if filters is not None:
         body["filters"] = filters
     if merged_search_options is not None:

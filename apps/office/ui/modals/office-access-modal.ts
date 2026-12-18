@@ -113,6 +113,12 @@ export class OfficeAccessModal extends PlatformFormModal {
                 align-items: center;
                 margin-top: var(--space-2);
             }
+            .download-notice {
+                margin-bottom: var(--space-2);
+                color: var(--text-secondary);
+                font-size: var(--text-sm);
+                line-height: 1.5;
+            }
             .link-url {
                 flex: 1 1 100%;
                 min-width: 0;
@@ -477,6 +483,7 @@ export class OfficeAccessModal extends PlatformFormModal {
                 ` : ''}
                 <div>
                     <div class="section-title">${this.t('access.publicLinkSection')}</div>
+                    <div class="download-notice" data-download-notice>${this.t('file_sharing.download_notice', null, 'platform')}</div>
                     <div class="switch-row">
                         <span class="switch-label">${this.t('access.linkEnabled')}</span>
                         <platform-switch aria-label=${this.t('access.linkEnabled')}

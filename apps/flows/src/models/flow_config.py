@@ -648,6 +648,36 @@ class FlowConfig(CompanyScopedModel):
         return cls.model_validate(payload)
 
     @classmethod
+    async def session_interfaces(
+        cls, *, company_id: str, flow_id: str, branch_id: str, pinned_version: str | None,
+    ) -> list[FlowUIDocument]:
+        """Интерфейсы текущей и закреплённой версий для проверки ссылки до входа в компанию."""
+        rows = await execute_raw(
+            """
+            SELECT is_current, version,
+                   COALESCE(NULLIF(branches -> $3::text -> 'interface', 'null'::jsonb), interface)::text AS document
+              FROM flows
+             WHERE company_id = $1 AND flow_id = $2
+               AND ($3::text = 'default' OR branches ? $3::text)
+               AND (is_current OR version = $4)
+            """,
+            [company_id, flow_id, branch_id, pinned_version],
+            using="flows",
+        )
+        versions = [require_json_object(row, "session interface") for row in rows]
+        if sum(row["is_current"] is True for row in versions) != 1:
+            return []
+        if pinned_version is not None and not any(row["version"] == pinned_version for row in versions):
+            return []
+        documents: list[FlowUIDocument] = []
+        for row in versions:
+            document = row["document"]
+            if not isinstance(document, str):
+                return []
+            documents.append(FlowUIDocument.model_validate_json(document))
+        return documents
+
+    @classmethod
     async def list_distinct_current_company_ids_by_company_id_asc(
         cls,
         *,

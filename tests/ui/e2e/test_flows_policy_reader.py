@@ -19,6 +19,7 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_chat_wait_ready,
     flows_doc_flow_id,
     flows_open_chat_page,
+    flows_upload_policy,
 )
 from tests.ui.harness import AppUI
 from tests.ui.personas import UiTestUser
@@ -31,17 +32,6 @@ pytestmark = [
     pytest.mark.real_taskiq,
     pytest.mark.timeout(180),
 ]
-
-
-async def upload_rule(page: Page, directory: Path, days: int) -> None:
-    path = directory / f"Правила-{days}.docx"
-    doc = Document()
-    _ = doc.add_heading("Регламент магазина", level=1)
-    _ = doc.add_paragraph(f"Пункт 3. Срок возврата товара — {days} дней со дня покупки.")
-    _ = doc.add_paragraph("Пункт 4. Обмен возможен при наличии чека.")
-    doc.save(str(path))
-    await page.locator("flow-ui-conversation input[type=file]").set_input_files(path)
-    await flows_chat_send_message(page, "срок ВОЗВРАТА")
 
 
 async def open_original(
@@ -100,13 +90,13 @@ async def test_policy_reader(
         await flows_open_chat_page(page, flows_ui, flow_id)
         await flows_chat_wait_ready(page)
         matches = page.locator(".task-feed .fu-alert")
-        await upload_rule(page, tmp_path, 14)
+        await flows_upload_policy(page, tmp_path / "Правила-14.docx", 14)
         await expect(matches).to_have_count(1, timeout=30_000)
         await expect(matches).to_contain_text("14 дней со дня покупки")
         await flows_chat_send_message(page, "Гарантийный срок")
         await expect(page.get_by_text("Точной фразы в тексте нет", exact=False)).to_be_visible(timeout=30_000)
         await expect(matches).to_have_count(1)
-        await upload_rule(page, tmp_path, 30)
+        await flows_upload_policy(page, tmp_path / "Правила-30.docx", 30)
         await expect(page.get_by_text("Источник изменился", exact=False)).to_be_visible(timeout=30_000)
         await expect(matches).to_have_count(2)
         await expect(matches.last).to_contain_text("30 дней со дня покупки")

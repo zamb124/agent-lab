@@ -1,0 +1,13 @@
+component: platform-work-item-picker
+doc_slug: platform-work-item-picker
+tier: T0
+title_ru: Выбор своей задачи
+title_en: Choose your task
+import: "@platform/lib/components/platform-work-item-picker.js"
+variants:
+  - id: default
+    props: {}
+    scenarios: [render]
+playwright:
+  min_steps: 2
+  min_screenshots: 1

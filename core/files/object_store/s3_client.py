@@ -8,6 +8,8 @@ S3 клиент для работы с объектным хранилищем.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -504,6 +506,33 @@ class S3Client:
         else:
             response = await client.get_object(Bucket=target_bucket, Key=key, Range=byte_range)
         return response["Body"]
+
+    async def measure_object(
+        self,
+        key: str,
+        *,
+        write_part: Callable[[bytes], Awaitable[None]] | None = None,
+    ) -> tuple[int, str]:
+        """Read once, filling each non-final S3 part even on short network reads."""
+        part_size = get_settings().files.chunk_size_bytes
+        digest = hashlib.sha256()
+        size = 0
+        pending = bytearray()
+        body = await self.open_object_body(key)
+        try:
+            while chunk := await body.read(part_size - len(pending)):
+                size += len(chunk)
+                digest.update(chunk)
+                if write_part is not None:
+                    pending.extend(chunk)
+                    if len(pending) == part_size:
+                        await write_part(bytes(pending))
+                        pending.clear()
+            if pending and write_part is not None:
+                await write_part(bytes(pending))
+        finally:
+            body.close()
+        return size, digest.hexdigest()
 
     async def delete_file(
         self,

@@ -242,9 +242,14 @@ export function blockCatalog(schema: unknown): CatalogEntry[] {
         const properties: CatalogProperty[] = [];
         for (const [name, propertySchema] of Object.entries(propertiesSchema)) {
             if (name === 'type') continue;
-            const kind = propertyKind(name, propertySchema);
-            const variant = nonNullVariants(propertySchema)[0];
-            if (variant === undefined) throw new Error(`interface editor: unsupported property schema for ${name}`);
+            const variants = nonNullVariants(propertySchema);
+            const original = variants[0];
+            if (original === undefined) throw new Error(`interface editor: unsupported property schema for ${name}`);
+            const ref = variants.length === 1 ? refName(original) : null;
+            const definition = ref ? defs[ref] : null;
+            // Справочник значений берём из той же схемы, что и серверная валидация.
+            const variant = isRecord(definition) && Array.isArray(definition.enum) ? definition : original;
+            const kind = propertyKind(name, variant === original ? propertySchema : variant);
             const schemaDefault = kind === 'conversation_settings'
                 ? schemaDefaults(defs.FlowUIConversationSettings)
                 : isRecord(propertySchema) && 'default' in propertySchema ? propertySchema.default : undefined;
@@ -478,7 +483,12 @@ function requiredDefault(type: string, property: CatalogProperty, blockId: strin
             return [labels.text(type, property.name)];
         case 'string_list':
             return ['value'];
+        case 'enum':
+            if (!property.enum?.length) throw new Error(`interface editor: empty enum for ${type}.${property.name}`);
+            return property.enum[0];
         case 'string':
+            if (property.name === 'created_at') return new Date().toISOString();
+            if (property.name === 'work_item_id') return blockId;
             if (property.name === 'x') return 'label';
             if (property.name === 'agent_skill_id') return 'skill';
             return labels.text(type, property.name);

@@ -44,7 +44,7 @@ CLIENT_CONTRACT_MODELS: tuple[tuple[str, str], ...] = (
     ("core.a2a.client_tools", "ClientToolResultsMessage"),
     ("core.ai.requirements", "LLMSelection"),
     ("apps.flows.src.models.client_tool_dispatch", "ClientToolPendingItem"),
-    ("apps.flows.src.models.client_tool_dispatch", "ClientToolLeasePayload"),
+    ("core.a2a.client_tools", "ClientToolLeasePayload"),
     ("apps.flows.src.models.client_tool_dispatch", "ClientToolClaimResponse"),
     ("apps.flows.src.models.client_tool_dispatch", "ClientToolReleaseResponse"),
     ("apps.flows.src.models.client_tool_dispatch", "ClientToolRefreshResponse"),
@@ -63,6 +63,7 @@ CLIENT_CONTRACT_TS_NAMES: frozenset[str] = frozenset(
         "ClientToolCallSpec",
         "ClientToolOutcome",
         "ClientToolResultItem",
+        "ClientToolLeasePayload",
         "ClientToolResultsMessage",
         "DesktopAuthExchanged",
         "FileCapabilities",
@@ -74,9 +75,10 @@ CLIENT_CONTRACT_TS_NAMES: frozenset[str] = frozenset(
 )
 LOCAL_TOOLS_MODULE = "apps.flows.tools.workspace.local_tools"
 CONFIRMATION_FLOOR_MODULE = "apps.flows.src.models.tool_contracts"
-# Строковые константы провода: (модуль, имя).
+# Константы клиентского контракта: (модуль, имя).
 CLIENT_CONTRACT_CONSTANTS: tuple[tuple[str, str], ...] = (
     ("core.a2a.client_tools", "CLIENT_TOOL_RESULTS_MEDIA_TYPE"),
+    ("apps.flows.src.models.client_tool_wave", "CLAIM_TTL_SECONDS"),
     ("core.files.types", "UNKNOWN_MIME_TYPE"),
 )
 # Реестр типов файлов: основной MIME по расширению для загрузки клиентом.
@@ -605,11 +607,13 @@ def _client_contract_json() -> dict[str, Any]:
             raise RuntimeError(
                 f"{tool['name']}: неизвестный confirmation_floor {tool['confirmation_floor']!r}"
             )
-    constants: dict[str, str] = {}
+    constants: dict[str, str | int] = {}
     for module_path, name in CLIENT_CONTRACT_CONSTANTS:
         value = getattr(importlib.import_module(module_path), name)
-        if not isinstance(value, str):
-            raise RuntimeError(f"{module_path}.{name}: константа контракта должна быть строкой")
+        if not isinstance(value, str) and not (
+            isinstance(value, int) and not isinstance(value, bool) and 0 < value <= 2**53 - 1
+        ):
+            raise RuntimeError(f"{module_path}.{name}: ожидается строка или положительное целое для JS и Rust")
         constants[name] = value
     file_types_module = importlib.import_module(FILE_TYPES_MODULE)
     extensions = sorted({entry.extension for entry in file_types_module.FILE_TYPE_REGISTRY})
@@ -755,7 +759,10 @@ def emit_rust_contract(dump: dict[str, Any]) -> str:
     contract = _RustContract(schemas, strict)
     chunks = [_CLIENT_HEADER_RUST]
     for name, value in sorted(dump["constants"].items()):
-        chunks.append(f"pub const {name}: &str = {_rust_string(value)};\n")
+        if isinstance(value, int):
+            chunks.append(f"pub const {name}: u64 = {value};\n")
+        else:
+            chunks.append(f"pub const {name}: &str = {_rust_string(value)};\n")
     for name in sorted(schemas, key=_contract_ident):
         schema = schemas[name]
         if schema == {}:

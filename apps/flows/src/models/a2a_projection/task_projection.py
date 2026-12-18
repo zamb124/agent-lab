@@ -328,6 +328,7 @@ class A2ATaskProjection(PlatformModel):
         company_id: str,
         event: TaskProjectionEvent,
         event_identity: str,
+        expected_sequence: int | None = None,
     ) -> A2AEventAppendResult:
         """Append event and update Task/Artifact projection in one transaction."""
         if event_identity.strip() == "":
@@ -360,6 +361,8 @@ class A2ATaskProjection(PlatformModel):
                     was_created=False,
                 )
 
+            if expected_sequence is not None and task_row.latest_sequence != expected_sequence:
+                raise A2ATaskRepositoryError("A2A event based on an outdated task snapshot")
             if task_row.task_state == TaskState.Name(TaskState.TASK_STATE_CANCELED):
                 raise FlowCancelled(event.task_id)
             sequence = task_row.latest_sequence + 1

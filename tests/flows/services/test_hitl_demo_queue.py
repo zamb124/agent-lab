@@ -12,7 +12,7 @@ from apps.flows.src.services.hitl_demo_queue import (
 )
 from core.worktracker.models import UserActor
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch]
 
 
 async def test_ensure_example_hitl_queue_is_idempotent_when_called_twice(

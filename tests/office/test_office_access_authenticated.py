@@ -1037,3 +1037,16 @@ async def test_private_catalog_protects_text_search_and_versioned_metadata(
     )
     assert result.status_code == 403, result.text
     assert "confidential clause" not in result.text
+    for location in ("search", "deleted"):
+        if location == "deleted":
+            removed = await office_client.delete(f"/documents/api/v1/documents/{file_id}", headers=auth_headers_system)
+            assert removed.status_code == 204, removed.text
+        for actor, visible in ((auth_headers_system_user2, False), (auth_headers_system, True)):
+            matches = await office_client.get(
+                f"/documents/api/v1/documents/{location}", params={"q": unique_id} if location == "search" else {},
+                headers=actor,
+            )
+            assert matches.status_code == 200, matches.text
+            assert (file_id in {item["file_id"] for item in matches.json()["items"]}) is visible
+            if not visible:
+                assert unique_id not in matches.text

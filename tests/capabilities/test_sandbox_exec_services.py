@@ -13,6 +13,7 @@ import pytest
 from httpx2 import AsyncClient
 
 from apps.flows.tools.builtin_specs import BUILTIN_TOOL_SPECS
+from apps.sandbox.services.sdk import sdk_member_name
 from core.capabilities import (
     CAPABILITY_LANGUAGES,
     CapabilityExecutionContext,
@@ -71,25 +72,6 @@ def _decorated_tool_specs() -> set[tuple[str, str]]:
 
 def test_builtin_tool_specs_include_every_decorated_tool() -> None:
     assert set(BUILTIN_TOOL_SPECS) == _decorated_tool_specs()
-
-
-def _go_exported_name(raw: str) -> str:
-    parts: list[str] = []
-    current: list[str] = []
-    for ch in raw:
-        if ch.isalnum():
-            current.append(ch)
-        elif current:
-            parts.append("".join(current))
-            current = []
-    if current:
-        parts.append("".join(current))
-    if not parts:
-        return "Call"
-    name = "".join(part[:1].upper() + part[1:] for part in parts)
-    if name[:1].isdigit():
-        name = f"Call{name}"
-    return name
 
 
 def _stable_capability_names() -> set[str]:
@@ -161,7 +143,7 @@ def _sdk_presence_code(language: str, pairs: list[tuple[str, str]]) -> str:
             "    checks := 0",
         ]
         for namespace, method in pairs:
-            lines.append(f"    _ = {namespace}.{_go_exported_name(method)}")
+            lines.append(f"    _ = {namespace}.{sdk_member_name(method)}")
             lines.append("    checks++")
         lines.append('    return map[string]any{"sdk_method_count": checks}, nil')
         lines.append("}")
@@ -180,7 +162,7 @@ def _sdk_presence_code(language: str, pairs: list[tuple[str, str]]) -> str:
         for index, (namespace, method) in enumerate(pairs):
             lines.append(
                 "    Func<Dictionary<string, object?>, Task<object?>> "
-                f"methodRef{index} = {namespace}.{_go_exported_name(method)};"
+                f"methodRef{index} = {namespace}.{sdk_member_name(method)};"
             )
             lines.append(f"    _ = methodRef{index};")
             lines.append("    checks++;")

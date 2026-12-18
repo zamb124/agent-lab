@@ -3,12 +3,14 @@
 
 import pytest
 
+from core.files.audio_probe import probe_audio_duration_ms_from_bytes, probe_media
 from core.files.audio_transcode import (
     audio_needs_ios_compatible_transcode,
     resolve_ios_transcode_source,
     sniff_ios_incompatible_audio_magic,
     transcode_audio_bytes_to_m4a_aac,
 )
+from tests.core.files.corpus.models import FORMATS_DIR
 
 
 @pytest.mark.parametrize(
@@ -86,6 +88,17 @@ async def test_transcode_produces_m4a_when_ffmpeg_and_webm() -> None:
         webm_bytes = webm_path.read_bytes()
         assert len(webm_bytes) > 0
 
+    assert (await probe_media(webm_bytes, ".webm")).single_audio_track
+    assert await probe_audio_duration_ms_from_bytes(webm_bytes, ".webm") > 0
     m4a = await transcode_audio_bytes_to_m4a_aac(webm_bytes, ".webm")
     assert len(m4a) > 100
     assert m4a[4:8] == b"ftyp" or m4a[0:4] == b"\x00\x00\x00\x20"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("suffix", [".webm", ".mkv"])
+async def test_video_with_audio_is_never_a_voice_recording(suffix: str) -> None:
+    raw = (FORMATS_DIR / ("receipt" + suffix)).read_bytes()
+    probe = await probe_media(raw, suffix)
+    assert not probe.single_audio_track
+    assert {item.codec_type for item in probe.streams} == {"video", "audio"}

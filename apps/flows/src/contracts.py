@@ -85,6 +85,8 @@ class FlowFactoryProtocol(Protocol):
         self,
         flow_id: str,
         config_version: str | None = None,
+        *,
+        allow_bundle_upgrade: bool = False,
     ) -> FlowConfig | None: ...
 
     async def get_flow(
@@ -94,6 +96,7 @@ class FlowFactoryProtocol(Protocol):
         config_version: str | None = None,
         *,
         tool_registry: ToolRegistryProtocol,
+        allow_bundle_upgrade: bool = False,
     ) -> RuntimeFlowProtocol | None: ...
 
     async def get_resource_maps(

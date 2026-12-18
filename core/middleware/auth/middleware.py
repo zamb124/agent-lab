@@ -80,9 +80,6 @@ class AuthMiddleware(BaseHTTPMiddleware):
     def __init__(self, app: ASGIApp) -> None:
         super().__init__(app)
         self.route_matcher: RouteMatcher = RouteMatcher()
-        # Resolver intentionally process-lifetime: its positive-only caches are
-        # meaningful across requests. Revocation correctness is enforced live
-        # through the Redis revocation registry; negative results are not cached.
         self.company_resolver: CompanyResolver = CompanyResolver()
 
     def _resolve_error_page_platform_name(self, request: Request) -> str:
@@ -272,7 +269,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if rule.auth_required and not user and not is_scoped_runtime:
             raise HTTPException(status_code=401, detail="User not found")
 
-        company = await company_resolver.resolve(request, token_data, rule.context_type)
+        company = await company_resolver.resolve(request, token_data, rule.context_type, user=user)
 
         logger.info(
             "auth.context_resolved",

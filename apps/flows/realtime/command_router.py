@@ -300,7 +300,6 @@ from apps.flows.src.models.chat_workspace import (
 )
 from apps.flows.src.models.client_tool_dispatch import (
     ClientToolHeartbeatPayload,
-    ClientToolLeasePayload,
     ClientToolPendingPayload,
 )
 from apps.flows.src.models.code_api import (
@@ -432,6 +431,7 @@ from apps.flows.src.models.trigger_config import (
     TriggerVerifyPayload,
 )
 from apps.flows.src.services.tool_preview import ToolPreviewRequest
+from core.a2a.client_tools import ClientToolLeasePayload
 from core.capabilities.debug import DebugCommand
 from core.data_tables.models import DataTableCreateRequest
 from core.datasources.models import (

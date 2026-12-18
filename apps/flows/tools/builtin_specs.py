@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import importlib
+from collections.abc import Mapping
 from functools import lru_cache
+from types import MappingProxyType
 from typing import Protocol
 
 from core.imports import imported_attr
@@ -119,6 +121,7 @@ BUILTIN_TOOL_SPECS: tuple[tuple[str, str], ...] = (
     ("apps.flows.tools.crm.crm_ops_tools", "crm_dismiss_suggest"),
     ("apps.flows.tools.crm.crm_ops_tools", "crm_knowledge_import_status"),
     ("apps.flows.tools.crm.crm_ops_tools", "crm_list_suggests"),
+    ("apps.flows.tools.crm.crm_memory_tools", "crm_memory_import"),
     ("apps.flows.tools.crm.crm_memory_tools", "crm_memory_retain"),
     ("apps.flows.tools.crm.crm_memory_tools", "crm_memory_recall"),
     ("apps.flows.tools.crm.crm_memory_tools", "crm_memory_reflect"),
@@ -285,21 +288,22 @@ BUILTIN_TOOL_SPECS: tuple[tuple[str, str], ...] = (
 
 
 @lru_cache(maxsize=1)
-def builtin_tool_ids() -> frozenset[str]:
-    """Возвращает канонические id, зарезервированные для доверенных platform tools."""
-    ids: list[str] = []
+def builtin_tools() -> Mapping[str, _NamedTool]:
+    """Unbound platform tools shared by registry bootstrap and delegation checks."""
+    tools: dict[str, _NamedTool] = {}
     for module_name, attr_name in BUILTIN_TOOL_SPECS:
         module = importlib.import_module(module_name)
-        named = imported_attr(module, attr_name, _NamedTool)
-        if named is None:
-            raise TypeError(f"Builtin tool {module_name}.{attr_name} is missing")
-        tool_name = named.name
-        if not tool_name.strip():
-            raise TypeError(
-                f"Builtin tool {module_name}.{attr_name} must expose non-empty str name"
-            )
-        ids.append(tool_name)
-    return frozenset(ids)
+        tool = imported_attr(module, attr_name, _NamedTool)
+        if tool is None or not tool.name.strip() or tool.name in tools:
+            raise TypeError(f"Invalid or duplicate builtin tool {module_name}.{attr_name}")
+        tools[tool.name] = tool
+    return MappingProxyType(tools)
+
+
+@lru_cache(maxsize=1)
+def builtin_tool_ids() -> frozenset[str]:
+    """Возвращает канонические id, зарезервированные для доверенных platform tools."""
+    return frozenset(builtin_tools())
 
 
 def require_not_builtin_tool_id(tool_id: str, *, source: str) -> None:
@@ -308,4 +312,4 @@ def require_not_builtin_tool_id(tool_id: str, *, source: str) -> None:
         raise ValueError(f"{source} must not use platform builtin tool_id {tool_id!r}")
 
 
-__all__ = ["BUILTIN_TOOL_SPECS", "builtin_tool_ids", "require_not_builtin_tool_id"]
+__all__ = ["BUILTIN_TOOL_SPECS", "builtin_tool_ids", "builtin_tools", "require_not_builtin_tool_id"]

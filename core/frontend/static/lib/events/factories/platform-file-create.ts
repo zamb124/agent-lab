@@ -2,6 +2,7 @@
  * Единая upload factory платформы → chunked `/{segment}/api/v1/files/uploads`.
  */
 
+import { HttpError } from '../http.js';
 import { isPlainRecord } from '../payload.js';
 import { createAsyncOp } from './async-op.js';
 import { uploadPlatformFile } from '../../utils/platform-file-upload.js';
@@ -37,11 +38,21 @@ export function createPlatformFileCreateOp(config: { name?: string } = {}) {
             if (typeof spec !== 'string' || spec.length === 0) {
                 throw new Error(`${name}: payload.spec (JSON FileCreateSpec) required`);
             }
-            return uploadPlatformFile({
-                file: payload.file,
-                spec,
-                onProgress: uploadProgress(payload.onProgress, name),
-            });
+            const signal = payload.signal;
+            if (signal !== undefined && !(signal instanceof AbortSignal)) {
+                throw new Error('platform/file_create: expected AbortSignal');
+            }
+            const onProgress = uploadProgress(payload.onProgress, name);
+            try {
+                return await uploadPlatformFile({ signal, file: payload.file, spec, onProgress });
+            } catch (error) {
+                if (error instanceof HttpError) throw error;
+                if (signal?.aborted && error === signal.reason) {
+                    throw new HttpError('Upload cancelled', 0, { error_code: 'upload_cancelled' });
+                }
+                if (!(error instanceof Error)) throw error;
+                throw new HttpError(error.message, 0, null);
+            }
         },
     });
 }

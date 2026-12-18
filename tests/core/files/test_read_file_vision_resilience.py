@@ -15,7 +15,6 @@ from core.clients.service_client import ServiceClient
 from core.files.reader.exceptions import FileReadError
 from core.files.reader.models import CompressionMode, ReadFileEnvelope, ReadLane
 from core.files.reader.vision import (
-    SVG_TRANSCODE_AVAILABLE,
     compress_image,
     needs_transcode,
     prepare_visual_payload,
@@ -58,13 +57,54 @@ def test_transcode_avif_to_jpeg() -> None:
 
 
 def test_transcode_svg_behavior() -> None:
-    if not SVG_TRANSCODE_AVAILABLE:
-        with pytest.raises(FileReadError, match="SVG transcode is unavailable"):
-            _ = transcode_to_jpeg(_MINIMAL_SVG, file_name="icon.svg", mime="image/svg+xml")
-        return
     payload, mime = transcode_to_jpeg(_MINIMAL_SVG, file_name="icon.svg", mime="image/svg+xml")
     assert mime == "image/jpeg"
     assert payload.startswith(b"\xff\xd8")
+
+
+@pytest.mark.parametrize(
+    "destination", ["https://example.invalid/pixel.png", "file:///not-an-image"], ids=["https", "file"]
+)
+def test_svg_refuses_external_images(destination: str) -> None:
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg"><image href="{destination}"/></svg>'.encode()
+    with pytest.raises(FileReadError, match="SVG references"):
+        _ = transcode_to_jpeg(svg, file_name="external.svg", mime="image/svg+xml")
+
+
+def test_sparse_text_focus_is_ocr_only_and_keeps_all_ink() -> None:
+    original = Image.new("RGB", (1100, 500), "white")
+    original.putpixel((10, 150), (230, 130, 130))
+    original.putpixel((88, 160), (0, 0, 255))
+    buffer = BytesIO()
+    original.save(buffer, format="PNG")
+    source = buffer.getvalue()
+    raw, mime = prepare_visual_payload(
+        source, file_name="stamp.png", mime="image/png", compression=CompressionMode.NEVER,
+    )
+    assert raw == source and mime == "image/png"
+    focused, mime = prepare_visual_payload(
+        source, file_name="stamp.png", mime="image/png", compression=CompressionMode.NEVER, ocr=True,
+    )
+    with Image.open(BytesIO(focused)) as result:
+        assert mime == "image/png" and result.width < original.width
+        assert result.getpixel((0, 0)) == (255, 255, 255)
+        left, right = result.crop((0, 0, result.width // 2, result.height)), result.crop(
+            (result.width // 2, 0, result.width, result.height),
+        )
+        assert left.getchannel("G").getextrema()[0] < 175
+        assert right.getchannel("R").getextrema()[0] < 80
+
+
+def test_ocr_does_not_trim_a_mark_in_the_corner() -> None:
+    image = Image.new("RGB", (600, 420), "white")
+    image.putpixel((0, 0), (255, 254, 255))
+    image.putpixel((599, 419), (0, 0, 0))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    raw = buffer.getvalue()
+    assert prepare_visual_payload(
+        raw, file_name="page.png", mime="image/png", compression=CompressionMode.NEVER, ocr=True,
+    ) == (raw, "image/png")
 
 
 def test_compress_image_returns_jpeg() -> None:

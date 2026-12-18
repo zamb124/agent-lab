@@ -8,7 +8,7 @@ RunTerminal); сервис из DI процесса читает её напря
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 
 import pytest
@@ -16,7 +16,7 @@ from a2a.types import Message, Task, TaskState, TaskStatus
 from httpx2 import AsyncClient
 
 from apps.flows.di import FlowsDi
-from apps.flows.src.models.a2a_projection import A2ATaskProjection
+from apps.flows.src.models.a2a_projection import A2ATaskProjection, A2ATaskRepositoryError
 from apps.flows.src.models.client_tool_dispatch import (
     ClientToolClaimResponse,
     ClientToolReleaseResponse,
@@ -25,16 +25,20 @@ from apps.flows.src.models.client_tool_wave import (
     CLAIM_TTL_SECONDS,
     ClientToolWave,
     ClientToolWaveCloseReason,
+    ClientToolWaveStatus,
 )
 from apps.flows.src.services.client_tool_wave_events import build_wave_phase_event
+from apps.flows.src.tasks.client_tool_deadline_tasks import stage_wave_deadline
+from apps.flows.src.tasks.dispatch import deliver
 from core.a2a import mapping_from_struct
-from core.a2a.client_tools import ClientToolCallSpec
-from core.a2a.methods import CANCEL_TASK
+from core.a2a.client_tools import CLIENT_TOOL_RESULTS_MEDIA_TYPE, ClientToolCallSpec
+from core.a2a.methods import CANCEL_TASK, SEND_MESSAGE
 from core.clients.llm import MockLLM
 from core.clients.llm.mock import MockLLMQueuedResponse
 from core.errors.boundary import PlatformNotFoundError
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from core.utils.time import utcnow
+from tests.fixtures.taskiq_timeouts import TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS
 from tests.flows._a2a_v1 import A2A_HEADERS
 from tests.flows.a2a_conformance.helpers.flows import delete_flow
 from tests.flows.a2a_conformance.helpers.rpc import post_rpc, send_message
@@ -127,6 +131,11 @@ async def test_same_device_executes_successive_waves_without_event_collision(uni
             result = await A2ATaskProjection.append_event(company_id=company, event=event, event_identity=identity)
             assert result.was_created is expected
             assert result.sequence == sequence + 1
+        delayed = build_wave_phase_event(current, phase="recovering", device_name="laptop", source_sequence=sequence)
+        with pytest.raises(A2ATaskRepositoryError, match="outdated task snapshot"):
+            _ = await A2ATaskProjection.append_event(
+                company_id=company, event=delayed, event_identity=f"delayed:{sequence}", expected_sequence=sequence,
+            )
 
 
 async def test_recovery_of_local_results_stays_on_the_executing_device(unique_id: str) -> None:
@@ -372,13 +381,14 @@ async def test_expired_deadline_wave_is_due_for_sweep(unique_id: str) -> None:
     _ = await _park(claimed_id, company_id=f"co-{unique_id}", user_id=f"user-{unique_id}")
     now = utcnow()
     try:
+        assert await ClientToolWave.claim(task_id=claimed_id, lease_id="lease", device_name="macbook-a", now=now) is not None
         # Переносим deadline в прошлое у обеих; захваченная держится живым lease.
         for task_id in (free_id, claimed_id):
             wave = await ClientToolWave.by_task_id(task_id)
             assert wave is not None
             wave.deadline_at = now - timedelta(seconds=1)
             _ = await wave.save()
-        assert await ClientToolWave.claim(task_id=claimed_id, lease_id="lease", device_name="macbook-a", now=now) is not None
+        assert not await ClientToolWave.claim(task_id=free_id, lease_id="late", device_name="macbook-a", now=now)
 
         due_ids = [wave.task_id for wave in await ClientToolWave.list_due_by_deadline_asc(now=now)]
 
@@ -510,5 +520,84 @@ async def test_parked_wave_carries_device_name_of_session_client(
             assert late.json() == expected
         after_cancel = await client.get(_PENDING_URL)
         assert _pending_for_context(parse_json_object(after_cancel.content, "pending"), context_id) == []
+    finally:
+        await delete_flow(client, flow_id)
+
+
+@pytest.mark.real_taskiq
+@pytest.mark.parametrize("finish", ["device", "deadline"])
+async def test_only_current_delivery_can_resume_local_tools(
+    client: AsyncClient,
+    mock_llm_redis: Callable[[list[MockLLMQueuedResponse]], Awaitable[None]],
+    unique_id: str,
+    finish: str,
+) -> None:
+    """Потерянный ответ не завершает новую аренду. Два тика дают один ход в очереди."""
+    flow_id, device = f"delivery_{unique_id}", f"mac-{unique_id}"
+    await _create_local_read_flow(client, flow_id)
+    try:
+        await mock_llm_redis([
+            {"type": "tool_call", "tool": "local_read", "args": {"path": "notes.txt"}},
+            {"type": "text", "content": "finished exactly once"},
+        ])
+        poll = await client.get(_PENDING_URL, params={"device_name": device})
+        assert poll.status_code == 200, poll.text
+        task = await send_message(
+            client, flow_id, "read notes.txt", context_id=unique_id,
+            metadata={"device_name": device, "workspace_revision": "9cd86638-0639-4bfa-8bfc-9665e6e77a60"},
+        )
+        task_id = task["id"]
+        assert isinstance(task_id, str)
+        assert require_json_object(task["status"])["state"] == "TASK_STATE_INPUT_REQUIRED", task
+        wave = await ClientToolWave.by_task_id(task_id)
+        assert wave is not None
+        [spec] = wave.call_specs()
+        released_lease = {"task_id": task_id, "device_name": device, "lease_id": "old"}
+        current = {**released_lease, "lease_id": "current"}
+
+        async def submit(lease: dict[str, str] | None, name: str) -> JsonObject:
+            data: JsonObject = {"results": [{"tool_call_id": spec.tool_call_id, "outcome": "ok", "output": name}]}
+            if lease is not None:
+                data["lease"] = {**lease}
+            return await post_rpc(client, flow_id, SEND_MESSAGE, {"message": {
+                "messageId": f"result-{name}-{unique_id}", "role": "ROLE_USER",
+                "contextId": unique_id, "taskId": task_id,
+                "parts": [{"mediaType": CLIENT_TOOL_RESULTS_MEDIA_TYPE, "data": data}],
+            }})
+
+        assert "error" in await submit(None, "unclaimed")
+        assert (await client.post(_CLAIM_URL, json=released_lease)).json()["granted"]
+        assert not await stage_wave_deadline(wave)
+        assert (await client.post(_RELEASE_URL, json=released_lease)).json()["released"]
+        assert (await client.post(_CLAIM_URL, json=current)).json()["granted"]
+        assert "error" in await submit(released_lease, "stale")
+        assert "error" in await submit({**current, "device_name": "other"}, "other")
+        assert "error" in await submit({**current, "task_id": "other"}, "wrong-task")
+        held = await ClientToolWave.by_task_id(task_id)
+        assert held and held.lease_id == current["lease_id"]
+        if finish == "device":
+            response = await submit(current, "accepted")
+            assert "error" not in response, response
+            reason = ClientToolWaveCloseReason.results
+        else:
+            held.claim_until = utcnow() - timedelta(seconds=1)
+            _ = await held.save()
+            assert "error" in await submit(current, "expired")
+            held.deadline_at = utcnow() - timedelta(seconds=1)
+            _ = await held.save()
+            attempts = await asyncio.gather(stage_wave_deadline(held), stage_wave_deadline(held))
+            [dispatch] = [entry for entry in attempts if entry is not None]
+            assert "error" in await submit(current, "after-deadline")
+            job = await deliver(dispatch)
+            result = await job.wait_result(timeout=TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS)
+            assert not result.is_err, result.error
+            reason = ClientToolWaveCloseReason.deadline
+        closed = await ClientToolWave.by_task_id(task_id)
+        assert closed and closed.status == ClientToolWaveStatus.closed
+        assert closed.close_reason == reason
+        snapshot, _ = await A2ATaskProjection.require_any_task_with_sequence(company_id=wave.company_id, task_id=task_id)
+        assert snapshot.status.state == TaskState.TASK_STATE_COMPLETED
+        assert not await stage_wave_deadline(wave)
+        assert not (await client.post(_CLAIM_URL, json=current)).json()["granted"]
     finally:
         await delete_flow(client, flow_id)

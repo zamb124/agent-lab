@@ -125,6 +125,10 @@ class FileHandle:
                 break
             yield chunk
 
+    async def signed_read_url(self, *, expiration: int) -> str:
+        """Short-lived read access for an external processor of this authorized object."""
+        return await self._client.generate_presigned_url(key=self._object_key, expiration=expiration)
+
     async def head(self) -> tuple[int, str]:
         meta = await self._client.get_object_metadata(self._object_key)
         return meta.content_length, meta.content_type

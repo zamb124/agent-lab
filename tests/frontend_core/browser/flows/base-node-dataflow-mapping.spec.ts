@@ -109,6 +109,34 @@ describe('flows-base-node-editor dataflow mapping shortcuts', () => {
         ]);
     });
 
+    it('updates one comparison setting and resets only the empty profile', async () => {
+        const node = {
+            node_id: 'compare_files', tool_id: 'compare_files', node_type: 'builtin',
+            name: 'Сравнение', description: 'Сравнение редакций',
+            params: { analysis: { prompt: 'Сравни суммы' }, recognition: { vision_model: 'test:scan' } },
+            parameters_schema: { properties: {
+                analysis: { 'x-tool-setting': { fields: { model: 'comparison_model', prompt: 'comparison_prompt' } } },
+                recognition: { 'x-tool-setting': { fields: { vision_model: 'vision_model' } } },
+            } },
+        };
+        const changes: unknown[] = [];
+        const editor = await fixture<TestEl>(html`
+            <flows-builtin-tool-editor embedded .nodeId=${node.node_id} .flowId=${'demo'} .branchId=${'base'}
+                .nodeConfig=${node} @change=${(event: CustomEvent) => changes.push(event.detail.patch)}
+            ></flows-builtin-tool-editor>
+        `);
+        const fields = shadow(editor).querySelectorAll('.builtin-defaults platform-field');
+        expect(fields.length).to.equal(3);
+        expect(Reflect.get(fields.item(1), 'value')).to.equal('Сравни суммы');
+        fields.item(0).dispatchEvent(new CustomEvent('change', { detail: { value: 'test:diff' } }));
+        fields.item(1).dispatchEvent(new CustomEvent('change', { detail: { value: '' } }));
+        expect(changes).to.deep.equal([
+            { params: { analysis: { prompt: 'Сравни суммы', model: 'test:diff' }, recognition: { vision_model: 'test:scan' } } },
+            { params: { recognition: { vision_model: 'test:scan' } } },
+        ]);
+        expect(node.params.analysis).to.deep.equal({ prompt: 'Сравни суммы' });
+    });
+
     it('clicks read/write dataflow chips into matching mapping tabs', async () => {
         const node = { node_id: 'n1', node_type: 'llm_node', name: 'N1', input_mapping: {}, output_mapping: {} };
         const dataflowNode = {

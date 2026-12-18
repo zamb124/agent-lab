@@ -9,6 +9,8 @@ from core.files.reader.models import FileReadKind
 
 CORPUS_DIR = Path(__file__).parent.parent / "example-docs"
 
+FORMATS_DIR = CORPUS_DIR.parent / "fixtures" / "formats"
+
 READER_CORPUS_PREFIX_EXCLUDE = ("test_evaluate_files/",)
 
 
@@ -24,6 +26,8 @@ class CorpusFile:
     allows_empty_text: bool = False
     skip_reason: str | None = None
 
+    directory: Path = CORPUS_DIR
+
     @property
     def path(self) -> Path:
-        return CORPUS_DIR / self.relative_path
+        return self.directory / self.relative_path

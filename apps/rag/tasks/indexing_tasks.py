@@ -6,11 +6,12 @@ import core.tracing.attributes as trace_attributes
 from apps.rag.di import Di
 from apps.rag.events import publish_rag_document_status_updated
 from apps.rag.tasks.task_names import (
-    RAG_DELETE_DOCUMENT,
-    RAG_INDEX_DOCUMENT_S3,
+    RAG_INDEX_FILE,
 )
 from core.config import get_settings
 from core.context import clear_context, set_context
+from core.files.object_store.gate import FileGate
+from core.files.object_store.principals import SessionPrincipal
 from core.logging import get_logger
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
@@ -62,12 +63,11 @@ async def _embedding_context_for_rag_worker(
     )
 
 
-@platform_task(RAG_INDEX_DOCUMENT_S3)
-async def index_rag_document_s3_task(
+@platform_task(RAG_INDEX_FILE)
+async def index_rag_file_task(
     company_id: str,
     workspace_namespace: str,
     namespace_id: str,
-    s3_key: str,
     document_name: str,
     metadata: RAGMetadata,
     provider: str | None = None,
@@ -75,12 +75,18 @@ async def index_rag_document_s3_task(
     di: Di,
 ) -> JsonObject:
     """
-    Одна TaskIQ-задача: индексация S3-файла с конфигом ``rag.document_indexing`` (settings).
+    Одна TaskIQ-задача: индексация файла Documents с конфигом ``rag.document_indexing`` (settings).
     """
     document_id_value = metadata.get("document_id")
     if not isinstance(document_id_value, str) or not document_id_value.strip():
         raise ValueError("metadata.document_id is required")
     document_id = document_id_value.strip()
+    task_id = metadata.get("index_task_id")
+    if not isinstance(task_id, str) or not task_id:
+        raise ValueError("metadata.index_task_id is required")
+    superseded: JsonObject = {
+        "document_id": document_id, "namespace": namespace_id, "status": "skipped", "reason": "superseded",
+    }
 
     meta_company = metadata.get("company_id")
     if not meta_company or str(meta_company).strip() != str(company_id).strip():
@@ -89,9 +95,9 @@ async def index_rag_document_s3_task(
     trace_company_id = metadata.get("company_id")
     trace_user_id = metadata.get("uploaded_by_user_id")
     if not trace_company_id or str(trace_company_id).strip() == "":
-        raise ValueError("metadata.company_id is required for rag.worker.index.upload_s3.")
+        raise ValueError("metadata.company_id is required for rag.worker.index.file.")
     if not trace_user_id or str(trace_user_id).strip() == "":
-        raise ValueError("metadata.uploaded_by_user_id is required for rag.worker.index.upload_s3.")
+        raise ValueError("metadata.uploaded_by_user_id is required for rag.worker.index.file.")
 
     _ = set_context(
         await _embedding_context_for_rag_worker(
@@ -102,7 +108,7 @@ async def index_rag_document_s3_task(
     )
     try:
         async with traced_operation(
-            "rag.worker.index.upload_s3",
+            "rag.worker.index.file",
             event_type="rag.ingest",
             operation_category="rag_ingest",
             resource_type="rag.namespace",
@@ -110,22 +116,16 @@ async def index_rag_document_s3_task(
             extra_attributes={
                 trace_attributes.ATTR_TENANT_COMPANY_ID: str(trace_company_id).strip(),
                 trace_attributes.ATTR_USER_ID: str(trace_user_id).strip(),
-                trace_attributes.ATTR_RAG_STAGE: "upload_from_s3",
+                trace_attributes.ATTR_RAG_STAGE: "index_file",
                 "platform.rag.document_name": document_name,
-                "platform.rag.s3_key": s3_key,
             },
         ):
             settings = get_settings()
             binding = UploadProfileBinding(config=settings.rag.document_indexing)
 
-            await DocumentProcessingStatus.mark_processing(document_id)
-            await publish_rag_document_status_updated(
-                company_id=str(trace_company_id).strip(),
-                document_id=document_id,
-                namespace_id=namespace_id,
-                status="processing",
-                document_name=document_name,
-            )
+            if not await DocumentProcessingStatus.mark_processing(document_id, task_id):
+                return superseded
+            await publish_rag_document_status_updated(task_id, di.authz_service)
 
             meta_file_category = metadata.get("file_category")
             if isinstance(meta_file_category, str) and meta_file_category.strip() != "":
@@ -143,15 +143,9 @@ async def index_rag_document_s3_task(
                     document_name=document_name,
                     file_category=resolved_category,
                 )
-                _ = await DocumentProcessingStatus.mark_indexing_completed(document_id, 0)
-                await publish_rag_document_status_updated(
-                    company_id=str(trace_company_id).strip(),
-                    document_id=document_id,
-                    namespace_id=namespace_id,
-                    status="completed",
-                    document_name=document_name,
-                    chunks_count=0,
-                )
+                if await DocumentProcessingStatus.mark_indexing_completed(document_id, 0, task_id=task_id) is None:
+                    return superseded
+                await publish_rag_document_status_updated(task_id, di.authz_service)
                 return {
                     "document_id": document_id,
                     "document_name": document_name,
@@ -173,23 +167,22 @@ async def index_rag_document_s3_task(
             )
 
             try:
-                document = await rag_provider.upload_document_from_s3(
+                source = await FileGate(di.authz_service).open(
+                    document_id, SessionPrincipal(user_id=str(trace_user_id).strip(), company_id=company_id),
+                )
+                if source.record.company_id != company_id or source.record.checksum != meta.get("source_checksum"):
+                    raise ValueError("File version changed before indexing")
+                document = await rag_provider.index_file(
                     namespace_id=namespace_id,
-                    s3_key=s3_key,
+                    source=source,
                     document_name=document_name,
                     metadata=meta,
                     upload_profile=binding,
                 )
             except Exception as e:
-                await DocumentProcessingStatus.mark_indexing_failed(document_id, str(e))
-                await publish_rag_document_status_updated(
-                    company_id=str(trace_company_id).strip(),
-                    document_id=document_id,
-                    namespace_id=namespace_id,
-                    status="failed",
-                    document_name=document_name,
-                    error_message=str(e),
-                )
+                if not await DocumentProcessingStatus.mark_indexing_failed(document_id, str(e), task_id=task_id):
+                    return superseded
+                await publish_rag_document_status_updated(task_id, di.authz_service)
                 raise
 
             raw_chunks = document.metadata.get("total_chunks")
@@ -197,23 +190,19 @@ async def index_rag_document_s3_task(
                 raise ValueError("RAG document metadata.total_chunks must be an integer")
             chunks = raw_chunks
             runtime = document.metadata.get("indexing_runtime")
-            _ = await DocumentProcessingStatus.mark_indexing_completed(
+            completed = await DocumentProcessingStatus.mark_indexing_completed(
                 document_id,
                 chunks,
+                task_id=task_id,
                 indexing_runtime=(
                     require_json_object(runtime, "RAG document metadata.indexing_runtime")
                     if runtime is not None
                     else None
                 ),
             )
-            await publish_rag_document_status_updated(
-                company_id=str(trace_company_id).strip(),
-                document_id=document_id,
-                namespace_id=namespace_id,
-                status="completed",
-                document_name=document_name,
-                chunks_count=chunks,
-            )
+            if completed is None:
+                return superseded
+            await publish_rag_document_status_updated(task_id, di.authz_service)
 
             logger.info("rag.worker.document_id", document_name=document_name, document_id=document.document_id)
 
@@ -225,54 +214,3 @@ async def index_rag_document_s3_task(
             }
     finally:
         clear_context()
-
-
-@platform_task(RAG_DELETE_DOCUMENT)
-async def delete_document_task(
-    namespace_id: str,
-    document_id: str,
-    company_id: str,
-    user_id: str,
-    *,
-    di: Di,
-) -> JsonObject:
-    """
-    Удаление документа из vector_documents.
-
-    Аргументы:
-        namespace_id: ID namespace
-        document_id: ID документа для удаления
-
-    Возвращает:
-        Результат удаления
-    """
-    logger.info("rag.worker.document_delete_started", document_id=document_id, namespace_id=namespace_id)
-
-    if company_id.strip() == "" or user_id.strip() == "":
-        raise ValueError("company_id and user_id are required for rag.worker.index.delete.")
-
-    async with traced_operation(
-        "rag.worker.index.delete",
-        event_type="rag.delete",
-        operation_category="rag_ingest",
-        resource_type="rag.document",
-        resource_id=document_id,
-        extra_attributes={
-            trace_attributes.ATTR_TENANT_COMPANY_ID: company_id.strip(),
-            trace_attributes.ATTR_USER_ID: user_id.strip(),
-            "platform.rag.namespace_id": namespace_id,
-        },
-    ):
-        provider = di.rag_provider
-        success = await provider.delete_document(namespace_id, document_id)
-
-        if success:
-            logger.info("rag.worker.document_deleted", document_id=document_id)
-        else:
-            logger.warning("rag.worker.document_delete_failed", document_id=document_id)
-
-        return {
-            "document_id": document_id,
-            "namespace": namespace_id,
-            "deleted": success,
-        }

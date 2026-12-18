@@ -2,19 +2,26 @@
 
 from __future__ import annotations
 
-import os
-from base64 import b64decode
+import asyncio
+from base64 import b64decode, b64encode
 
 import pytest
 
 from apps.sandbox.di import SandboxDi
 from core.files.file_ref import FileRef
+from core.files.operations import GrepFilesArgs, GrepResult, MarkdownSearch
 from core.files.reader.engine import read_files_to_envelope
 from core.files.reader.markdown import extract_markdown
-from core.files.reader.models import FileReadKind, ReadFileArgs, ReadLane
+from core.files.reader.models import (
+    FileReadKind,
+    ReadFileArgs,
+    ReadFileEnvelope,
+    ReadLane,
+    RecognitionOptions,
+)
+from core.files.selection import FileSelection
 from core.types import JsonObject
 from tests.core.clients.live_llm_provider_helpers import (
-    configured_smoke_model,
     disable_testing_mode,
 )
 from tests.core.files.corpus.e2e_helpers import capability_files_read_request, file_caller
@@ -25,6 +32,7 @@ from tests.core.files.golden.store import (
     read_stored_extract,
     store_golden_file,
 )
+from tests.core.files.live.model import live_file_model
 
 pytestmark = [
     pytest.mark.asyncio,
@@ -32,14 +40,6 @@ pytestmark = [
     pytest.mark.timeout(120),
     pytest.mark.usefixtures("file_reader_billing_service"),
 ]
-
-
-def _live_model() -> str:
-    provider = os.environ.get("FILES_LIVE_PROVIDER", "google")
-    model = os.environ.get("FILES_LIVE_MODEL") or configured_smoke_model(provider)
-    if not model or model.startswith("mock-"):
-        pytest.fail("Configure a real model for the live file tests")
-    return f"{provider}:{model}"
 
 
 @pytest.mark.parametrize("marker", [None, "1cefba49"], ids=["random", "small-print"])
@@ -57,7 +57,7 @@ async def test_live_vision_png_prints_marker(
         original_name=f"live_ocr_{unique_id}.png",
     )
     with disable_testing_mode():
-        extract = await read_stored_extract(file_ref, vision_model=_live_model())
+        extract = await read_stored_extract(file_ref, vision_model=live_file_model())
     assert extract.kind == FileReadKind.IMAGE
     assert extract.read_lane == ReadLane.VISION
     assert token in extract_markdown(extract)
@@ -76,7 +76,7 @@ async def test_live_vision_scanned_pdf_prints_marker(
         original_name=f"live_ocr_{unique_id}.pdf",
     )
     with disable_testing_mode():
-        extract = await read_stored_extract(file_ref, vision_model=_live_model())
+        extract = await read_stored_extract(file_ref, vision_model=live_file_model())
     assert extract.kind == FileReadKind.PDF
     assert extract.read_lane == ReadLane.HYBRID
     assert token in extract_markdown(extract)
@@ -102,7 +102,7 @@ async def test_live_mixed_photo_print_scan_and_native_pdf(frontend_di, unique_id
     ]
     args = ReadFileArgs(
         image_mode="describe",
-        vision_model=_live_model(),
+        vision_model=live_file_model(),
         vision_prompt=(
             "Transcribe all visible words and digits exactly. If there is no text in the image, "
             + "describe the main subject in English and clearly state that no text is visible."
@@ -134,7 +134,7 @@ async def test_live_page_summary_respects_instruction(frontend_di, unique_id: st
     )
     args = ReadFileArgs(
         page_summarizations=True,
-        summarization_model=_live_model(),
+        summarization_model=live_file_model(),
         summarization_prompt="Return only the exact invoice number. Omit the amount and payment terms.",
     )
     with disable_testing_mode():
@@ -172,7 +172,7 @@ async def test_live_definition_change_references_dependent_clause(
                 "mode": "semantic",
                 "original_name": f"{unique_id}-analysis.txt",
                 "analysis": {
-                    "model": _live_model(),
+                    "model": live_file_model(),
                     "prompt": "Give the number of the affected clause, both time limits as digits, and the impact on the penalty. Write in English.",
                 },
             },
@@ -183,3 +183,77 @@ async def test_live_definition_change_references_dependent_clause(
     assert isinstance(data, str)
     text = b64decode(data).decode().lower()
     assert "4.7" in text and "17" in text and "23" in text and "penalt" in text
+
+
+async def test_live_search_across_scanned_lines(frontend_di, unique_id: str) -> None:
+    configure_file_reader_persist(frontend_di.files_service)
+    root = await store_golden_file(
+        frontend_di.files_service,
+        raw=pdf_printed_page("DELIVERY\nCOSTS", width=1200, height=400),
+        original_name=f"terms_{unique_id}.pdf",
+    )
+    ref = FileSelection(file_id=root.file_id, checksum=root.checksum)
+    search = MarkdownSearch(GrepFilesArgs(
+        refs=[ref], pattern="DELIVERY COSTS", join_lines=True, output="occurrences",
+        recognition=RecognitionOptions(
+            image_mode="ocr", vision_model=live_file_model(),
+            vision_prompt="Transcribe the two printed lines exactly. Preserve the line break. No commentary.",
+        ),
+    ))
+    with disable_testing_mode():
+        await search.scan(root, ref)
+    assert search.result.complete, search.result
+    hit, = search.result.matches
+    assert hit.ref == ref and hit.page == hit.end_page == 0
+    assert hit.end_line is not None and hit.end_line > hit.line
+    assert hit.column == 1 and hit.end_column == 5
+
+
+@pytest.mark.timeout(240)
+async def test_live_replaced_scan_invalidates_cursor_and_search(
+    frontend_di, sandbox_di: SandboxDi, system_user_id: str, unique_id: str,
+) -> None:
+    call = file_caller(sandbox_di, capability_files_read_request(
+        user_id=system_user_id, file_ids=["template"], context_id=unique_id,
+    ))
+    initial = png_with_text("INVOICE ALPHA PAYMENT 314", width=1200, height=400)
+    updated = png_with_text("INVOICE BRAVO PAYMENT 827", width=1200, height=400)
+    scan = FileRef.model_validate(await call("create", {
+        "original_name": f"{unique_id}.png", "content_mode": "base64",
+        "content": b64encode(initial).decode(),
+    }))
+    assert scan.file_id and scan.checksum
+    ref: JsonObject = {"file_id": scan.file_id, "checksum": scan.checksum}
+    recognition: JsonObject = {
+        "image_mode": "ocr", "vision_model": live_file_model(),
+        "vision_prompt": "Transcribe the printed line verbatim, without commentary or formatting.",
+    }
+
+    async def recognize(operation: str, arguments: JsonObject) -> JsonObject:
+        async with asyncio.timeout(90):
+            with disable_testing_mode():
+                return await call(operation, {"refs": [ref], **arguments})
+
+    async def find(pattern: str) -> GrepResult:
+        result = GrepResult.model_validate(await recognize("grep", {"pattern": pattern, "recognition": recognition}))
+        assert result.complete and result.searched == 1 and not result.skipped, result
+        return result
+
+    assert (await find("ALPHA")).matches
+    first = ReadFileEnvelope.model_validate(await recognize("read", {**recognition, "budget": 8}))
+    cursor = first.files[0].continuation.cursor
+    assert cursor, first
+    files = frontend_di.files_service
+    replacement = await files.replace_content(
+        await files.get(scan.file_id), updated, content_type="image/png", expected_checksum=scan.checksum,
+    )
+    assert replacement.file_id == scan.file_id and replacement.checksum != scan.checksum
+    with pytest.raises(ValueError, match="changed"):
+        _ = await call("read", {"cursors": [cursor]})
+    ref["checksum"] = replacement.checksum
+    assert not (await find("ALPHA")).matches
+    hit, = (await find("BRAVO")).matches
+    assert hit.ref.checksum == replacement.checksum
+    current = ReadFileEnvelope.model_validate(await recognize("read", recognition))
+    text = current.files[0].results[0].result
+    assert "BRAVO" in text and "827" in text and "ALPHA" not in text and "314" not in text

@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import re
+from base64 import b64encode
+
 import pytest
 from playwright.async_api import Page, expect
 
 from apps.frontend.di import FrontendDi
+from tests.core.files.golden.bytes import png_with_text
+from tests.office.helpers import upload_office_file_bytes
+from tests.ui.e2e.office_e2e_helpers import office_e2e_namespace_headers
 from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_activate_namespace_for_next_load,
 )
@@ -576,23 +582,26 @@ async def test_wiki_public_link(
     frontend_di: FrontendDi,
 ) -> None:
     page = ui_page_system
+    title = "Встреча партнёров"
+    introduction = "Ждём вас в четверг к 10 утра в зале «Маяк»."
+    instructions = "У стойки регистрации назовите свою фамилию и получите пропуск."
     namespace = await wiki_e2e_open_with_namespace(wiki_ui, page, unique_id, suffix="public", di=frontend_di)
 
     page_id = await wiki_api_create_page(
         wiki_ui.origin,
         auth_token_system,
         namespace=namespace,
-        title=f"Публичная {unique_id}",
-        markdown="Этот текст открыт по ссылке.",
+        title=title,
+        markdown=introduction + "\n\n## Программа\n\n- 10:00 — знакомство и кофе\n- 10:30 — обсуждение проекта\n- 11:30 — вопросы",
     )
-    child_title = f"Глава {unique_id}"
+    child_title = "Как пройти в зал"
     _ = await wiki_api_create_page(
         wiki_ui.origin,
         auth_token_system,
         namespace=namespace,
         title=child_title,
         parent_page_id=page_id,
-        markdown="Текст подстраницы раздела.",
+        markdown=instructions + "\n\nПоднимитесь на второй этаж. Зал «Маяк» будет справа от лестницы.",
     )
     await wiki_e2e_open_page(page, wiki_ui.origin, page_id)
 
@@ -600,6 +609,7 @@ async def test_wiki_public_link(
     await page.locator('platform-menu [data-menu-item="access"]').click()
     access_modal = page.locator("wiki-page-access-modal")
     await expect(access_modal).to_be_visible(timeout=15_000)
+    await expect(access_modal.locator("[data-download-notice]")).to_be_visible()
     await scenario.step(
         "Открыто окно доступа",
         page,
@@ -607,13 +617,13 @@ async def test_wiki_public_link(
         screenshot_name="access-modal-opened",
         details=(
             "Откройте меню страницы и выберите «Доступ». В этом окне "
-            "настраивается ссылка для внешних читателей."
+            "настраивается ссылка для внешних читателей. Отключение ссылки не удалит уже скачанные копии."
         ),
         details_en=(
             "Open the page menu and choose Access. This dialog configures the "
-            "link for external readers."
+            "link for external readers. Turning it off will not delete downloaded copies."
         ),
-        focus=access_modal,
+        focus=access_modal.locator("[data-wiki-public-link]"),
     )
 
     await access_modal.locator("[data-wiki-public-link]").click()
@@ -638,7 +648,7 @@ async def test_wiki_public_link(
     await wiki_e2e_set_locale_ru(ui_page_anonymous)
     _ = await ui_page_anonymous.goto(link_url.strip(), wait_until="domcontentloaded")
     site = ui_page_anonymous.locator("wiki-public-preview-page")
-    await expect(site).to_contain_text("Этот текст открыт по ссылке.", timeout=30_000)
+    await expect(site).to_contain_text(introduction, timeout=30_000)
     await scenario.step(
         "Раздел открыт без входа в систему",
         ui_page_anonymous,
@@ -656,9 +666,9 @@ async def test_wiki_public_link(
     )
 
     await site.locator("platform-tree").get_by_text(child_title).click()
-    await expect(site).to_contain_text("Текст подстраницы раздела.", timeout=30_000)
+    await expect(site).to_contain_text(instructions, timeout=30_000)
     await expect(site.locator("platform-breadcrumbs")).to_contain_text(
-        f"Публичная {unique_id}", timeout=15_000
+        title, timeout=15_000
     )
     await scenario.step(
         "Подстраница открыта по той же ссылке",
@@ -666,16 +676,16 @@ async def test_wiki_public_link(
         label_en="Subpage opened via the same link",
         screenshot_name="public-subpage-opened",
         details=(
-            "**Демонстрация результата.** Выберите подстраницу в публичном "
-            "дереве: её текст и путь раздела видны без входа.\n\n"
-            "**Итог.** Теперь вы умеете открыть гостевой доступ ко всему разделу "
-            "Wiki одной ссылкой."
+            "**Демонстрация результата.** Слева выберите «Как пройти в зал». "
+            "Гость видит инструкцию и может вернуться к программе встречи по названию раздела вверху.\n\n"
+            "**Итог.** По одной ссылке гости увидят раздел и его опубликованные подстраницы. "
+            "Перед отправкой проверьте, что все материалы в меню можно показывать гостям."
         ),
         details_en=(
-            "**Result demonstration.** Select a subpage in the public tree: "
-            "its text and section path are visible without signing in.\n\n"
-            "**Summary.** You can now grant guest access to an entire Wiki "
-            "section with one link."
+            "**Result demonstration.** Select the directions on the left. "
+            "Guests can read them and return to the agenda by clicking the section title above.\n\n"
+            "**Summary.** One link gives guests access to the section and its published subpages. "
+            "Check that everything in the menu is safe to share before sending the link."
         ),
         focus=None,
     )
@@ -684,12 +694,12 @@ async def test_wiki_public_link(
     await ui_page_anonymous.set_viewport_size(VIEWPORTS["mobile"])
     await site.locator(".nav-btn").click()
     tree = ui_page_anonymous.locator("wiki-public-tree-sheet[open]")
-    parent = tree.get_by_text(f"Публичная {unique_id}", exact=True).first
+    parent = tree.get_by_text(title, exact=True).first
     await expect(parent).to_be_visible()
     await capture_dialog(ui_page_anonymous, "wiki", "wiki.public_tree", "mobile")
     await parent.click()
     await expect(tree).to_be_hidden()
-    await expect(site).to_contain_text("Этот текст открыт по ссылке.")
+    await expect(site).to_contain_text(introduction)
 
     await access_modal.locator(".header-buttons button:has(platform-icon[name=close])").click()
     await expect(access_modal).to_be_hidden()
@@ -702,7 +712,7 @@ async def test_wiki_public_link(
         sheet = page.locator(f"{tag}[open]")
         await expect(sheet.locator(".panel")).to_be_visible()
         if kind == "wiki.tree":
-            await expect(sheet).to_contain_text(f"Публичная {unique_id}")
+            await expect(sheet).to_contain_text(title)
         else:
             await expect(sheet.locator("platform-services-launcher button.tile").first).to_be_visible()
         await capture_dialog(page, "wiki", kind, "mobile")
@@ -986,3 +996,57 @@ async def test_wiki_access_roles(
         ),
         focus=None,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(150)
+async def test_wiki_cover_picker_reuses_documents_and_uploads_images(
+    wiki_ui: AppUI, ui_page_system: Page, auth_token_system: str, frontend_di: FrontendDi,
+    office_client_http, auth_headers_system, unique_id: str,
+) -> None:
+    page = ui_page_system
+    namespace = await wiki_e2e_open_with_namespace(wiki_ui, page, unique_id, suffix="cover", di=frontend_di)
+    page_id = await wiki_api_create_page(
+        wiki_ui.origin, auth_token_system, namespace=namespace, title=f"Обложки {unique_id}", markdown="Логотип",
+    )
+    title = f"logo-{unique_id}"
+    logo = title + ".png"
+    existing = await upload_office_file_bytes(
+        office_client_http, office_e2e_namespace_headers(auth_headers_system, namespace),
+        filename=logo, content=png_with_text("LOGO"), content_type="image/png", namespace=namespace,
+    )
+    await wiki_e2e_open_page(page, wiki_ui.origin, page_id)
+    starts: list[str] = []
+    page.on("request", lambda request: starts.append(request.url) if request.url.endswith("/files/uploads") else None)
+    await page.locator("wiki-page-view [data-wiki-page-menu]").click()
+    await page.locator('platform-menu [data-menu-item="add_cover"]').click()
+    modal = page.locator("platform-file-picker-modal[open]")
+    await ui_set_platform_field(modal.locator('platform-field[input-type="search"]'), logo)
+    await modal.locator("platform-file-card").filter(has_text=title).locator(".card").click(timeout=15_000)
+    cover = page.locator("wiki-page-view .cover")
+    await expect(cover).to_have_attribute("style", re.compile(re.escape(str(existing["file_id"]))))
+    assert not starts
+    for index, event in enumerate(("paste", "drop"), 1):
+        await cover.hover()
+        await cover.locator(".cover-actions platform-button").first.click()
+        async with page.expect_response("**/files/uploads/*/complete", timeout=30_000) as uploaded:
+            await modal.locator(".drop-zone").evaluate(
+                """(target, [kind, encoded]) => {
+                    const data = new DataTransfer();
+                    const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+                    data.items.add(new File([bytes], kind + '.png', { type: 'image/png' }));
+                    const options = { bubbles: true, cancelable: true };
+                    target.dispatchEvent(kind === 'paste'
+                        ? new ClipboardEvent(kind, { ...options, clipboardData: data })
+                        : new DragEvent(kind, { ...options, dataTransfer: data }));
+                }""",
+                [event, b64encode(png_with_text(event)).decode()],
+            )
+        response = await uploaded.value
+        assert response.ok, await response.text()
+        file_id = (await response.json())["file_id"]
+        await expect(cover).to_have_attribute("style", re.compile(re.escape(file_id)))
+        assert len(starts) == index
+    await page.reload()
+    await expect(cover).to_have_attribute("style", re.compile(re.escape(file_id)), timeout=15_000)

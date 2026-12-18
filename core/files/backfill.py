@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
 
 from core.config.models import FilesConfig
 from core.files.create_spec import FileSourceKind
 from core.files.models import FileRecord
 from core.files.registry import default_retention_for_source
-from core.files.retention import FileRetentionKind, FileRetentionSpec, resolve_retention_ttl_seconds
+from core.files.retention import (
+    FileRetentionKind,
+    FileRetentionSpec,
+    resolve_retention_ttl_seconds,
+    retention_expiry,
+)
 from core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -22,21 +26,21 @@ class RetentionBackfillBatchResult:
     skipped: int
 
 
-def _retention_from_record_metadata(metadata_source_kind: str | None) -> FileRetentionSpec:
-    if metadata_source_kind is None or metadata_source_kind == "":
-        return FileRetentionSpec(kind=FileRetentionKind.PLATFORM_DEFAULT)
-    try:
-        source_kind = FileSourceKind(metadata_source_kind)
-    except ValueError:
-        return FileRetentionSpec(kind=FileRetentionKind.PLATFORM_DEFAULT)
-    return default_retention_for_source(source_kind)
-
-
-def _expires_at_from_ttl(created_at: datetime, ttl_seconds: int) -> datetime | None:
-    if ttl_seconds == 0:
+def _retention_for_backfill(record: FileRecord) -> FileRetentionSpec | None:
+    """Do not assign a deletion deadline when the original policy cannot be established."""
+    metadata_kind = record.metadata.get("source_kind")
+    if record.source_kind and metadata_kind and record.source_kind != metadata_kind:
         return None
-    base = created_at if created_at.tzinfo is not None else created_at.replace(tzinfo=UTC)
-    return base + timedelta(seconds=ttl_seconds)
+    try:
+        if record.retention_kind is not None:
+            return FileRetentionSpec(kind=FileRetentionKind(record.retention_kind))
+        source_kind = FileSourceKind(record.source_kind or metadata_kind)
+    except (TypeError, ValueError):
+        return None
+    # The same origin covers permanent session documents and temporary runtime files.
+    if source_kind == FileSourceKind.FLOW_SESSION:
+        return None
+    return default_retention_for_source(source_kind)
 
 
 class FileRetentionBackfillService:
@@ -46,32 +50,34 @@ class FileRetentionBackfillService:
             raise ValueError("files.retention.backfill_batch_size must be greater than 0.")
         self.backfill_batch_size: int = batch_size
 
-    async def backfill_batch(self, *, limit: int) -> RetentionBackfillBatchResult:
-        records = await FileRecord.list_unordered_missing_retention(limit=limit)
-        updated = 0
-        skipped = 0
-        for record in records:
-            metadata_source = record.metadata.get("source_kind")
-            source_kind_value = metadata_source if isinstance(metadata_source, str) else None
-            retention = _retention_from_record_metadata(source_kind_value)
-            ttl_seconds = resolve_retention_ttl_seconds(retention)
-            expires_at = _expires_at_from_ttl(record.created_at, ttl_seconds)
-            if record.retention_kind == retention.kind and record.expires_at == expires_at:
-                skipped += 1
-                continue
-            patched = record.model_copy(
-                update={
-                    "retention_kind": retention.kind,
-                    "expires_at": expires_at,
-                    "updated_at": datetime.now(UTC),
-                }
-            )
-            _ = await FileRecord.set(patched)
-            updated += 1
+    async def backfill_batch(
+        self, *, limit: int, file_ids: list[str] | None = None,
+    ) -> RetentionBackfillBatchResult:
+        if limit <= 0:
+            raise ValueError("limit must be positive")
+        updated = skipped = 0
+        # Only skipped rows remain in the result. Never advance by the number of updates.
+        while updated < limit:
+            size = limit - updated
+            records = await FileRecord.list_missing_retention_by_file_id_asc(limit=size, offset=skipped, file_ids=file_ids)
+            for record in records:
+                retention = _retention_for_backfill(record)
+                if retention is None:
+                    logger.warning("files.retention.ambiguous", file_id=record.file_id)
+                    skipped += 1
+                    continue
+                ttl_seconds = resolve_retention_ttl_seconds(retention)
+                expires_at = record.expires_at or retention_expiry(record.created_at, ttl_seconds)
+                if await record.fill_missing_retention(FileRetentionKind(retention.kind), expires_at):
+                    updated += 1
+                else:
+                    skipped += 1
+            if len(records) < size:
+                break
         if updated:
             logger.info("files.file.retention.backfill.batch", updated_count=updated)
         return RetentionBackfillBatchResult(
-            scanned=len(records),
+            scanned=updated + skipped,
             updated=updated,
             skipped=skipped,
         )

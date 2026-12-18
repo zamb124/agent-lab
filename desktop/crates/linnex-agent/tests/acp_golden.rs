@@ -497,79 +497,6 @@ fn golden_client_tools_wave_executed_in_jail_with_permission() {
     );
 }
 
-/// Накопленные факты взаимодействия IDE-терминала harness'а.
-#[derive(Default)]
-struct IdeTerminal {
-    created: bool,
-    output_read: bool,
-    released: bool,
-    killed: bool,
-}
-
-/// Отвечает как IDE на permission и terminal/* запросы агента — единая реализация
-/// роли IDE для всех сценариев сьюта. hang_on_wait=true имитирует интерактивный
-/// процесс: wait_for_exit остаётся без ответа, output отдаёт пустоту без exitStatus.
-fn answer_as_ide_terminal(
-    h: &mut CancelHarness,
-    frame: &serde_json::Value,
-    term: &mut IdeTerminal,
-    hang_on_wait: bool,
-) {
-    let method = frame["method"].as_str().unwrap_or("");
-    let id = frame["id"].clone();
-    match method {
-        "session/request_permission" => {
-            h.send(&serde_json::json!({
-                "jsonrpc": "2.0", "id": id,
-                "result": { "outcome": { "outcome": "selected", "optionId": "allow_once" } }
-            }));
-        }
-        "terminal/create" => {
-            term.created = true;
-            let cmd = frame["params"]["command"].as_str().unwrap_or("");
-            assert!(
-                cmd.contains("sh") || cmd.contains("bash") || cmd.contains("powershell"),
-                "shell resolve must produce platform shell, got: {cmd}"
-            );
-            assert!(
-                frame["params"]["cwd"].as_str().unwrap_or("").len() > 1,
-                "cwd must be set"
-            );
-            h.send(&serde_json::json!({
-                "jsonrpc": "2.0", "id": id,
-                "result": { "terminalId": "term-1" }
-            }));
-        }
-        "terminal/wait_for_exit" => {
-            if !hang_on_wait {
-                h.send(&serde_json::json!({
-                    "jsonrpc": "2.0", "id": id,
-                    "result": { "exitStatus": { "exitCode": 0, "signal": null } }
-                }));
-            }
-        }
-        "terminal/output" => {
-            term.output_read = true;
-            let result = if hang_on_wait {
-                serde_json::json!({ "output": "", "truncated": false, "exitStatus": null })
-            } else {
-                serde_json::json!({ "output": "hello-from-ide\n", "truncated": false,
-                                    "exitStatus": { "exitCode": 0, "signal": null } })
-            };
-            h.send(&serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result }));
-        }
-        "terminal/kill" => {
-            term.killed = true;
-            h.send(&serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": {} }));
-        }
-        "terminal/release" => {
-            term.released = true;
-            h.send(&serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": {} }));
-        }
-        _ => {}
-    }
-}
-
 /// Гибридное исполнение: когда IDE объявляет fs.write — local_write делегируется
 /// в редактор (нативные diff), а НЕ в jail. Harness исполняет роль файловой системы
 /// IDE: файл на диске появляться НЕ должен, но платформа получает успешный результат.
@@ -636,91 +563,105 @@ fn golden_hybrid_write_delegates_to_ide_when_capable() {
     );
 }
 
-/// Terminal-делегирование: local_shell при caps.terminal исполняется живым терминалом
-/// IDE — create/wait/output/release цикл. Harness исполняет роль терминала редактора.
-#[test]
-fn golden_hybrid_shell_delegates_to_ide_terminal() {
+/// Даже при terminal=true редактор не должен исполнять команду вне профиля ядра.
+/// Проверяем результат, который агент действительно отправил платформе.
+fn shell_wave(command: &str, read_only: bool, timeout_seconds: u64, cancel: bool) -> String {
+    use std::io::BufRead;
+    use std::time::{Duration, Instant};
+
     let workspace = tempfile::tempdir().unwrap();
     let calls = serde_json::json!([{ "tool_call_id": "tc-sh", "name": "local_shell", "arguments": {
-        "command": "echo hello-from-ide", "timeout_seconds": 10
+        "command": command, "timeout_seconds": timeout_seconds, "read_only": read_only
     } }]);
-    let port = spawn_wave_mock_with_calls(workspace.path(), calls);
-    let mut h = start_cancel_harness(port, workspace.path(), true); // fs+terminal caps on
-
-    use std::io::BufRead;
-    let mut term = IdeTerminal::default();
-    let mut prompt_done = false;
-    let mut frames_read = 0;
-
-    while frames_read < 160 && !prompt_done {
+    let (port, commits, _) = spawn_wave_mock_recording(workspace.path(), calls);
+    let mut h = start_cancel_harness(port, workspace.path(), true);
+    let mut approved = false;
+    let mut cancelled_at = None;
+    for _ in 0..140 {
         let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
-            break;
+        assert_ne!(h.stdout.read_line(&mut line).unwrap(), 0);
+        let frame: serde_json::Value = serde_json::from_str(&line).unwrap();
+        let method = frame["method"].as_str().unwrap_or("");
+        assert!(
+            !method.starts_with("terminal/"),
+            "unexpected IDE execution: {method}"
+        );
+        if method == "session/request_permission" {
+            assert!(!approved);
+            approved = true;
+            h.send(&serde_json::json!({
+                "jsonrpc": "2.0", "id": frame["id"],
+                "result": { "outcome": { "outcome": "selected", "optionId": "allow_once" } }
+            }));
+            if cancel {
+                let deadline = Instant::now() + Duration::from_secs(8);
+                while !workspace.path().join("started.txt").exists() {
+                    assert!(Instant::now() < deadline, "command did not start");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                cancelled_at = Some(Instant::now());
+                h.send_cancel();
+            }
         }
-        frames_read += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
-            continue;
-        };
-        answer_as_ide_terminal(&mut h, &frame, &mut term, false);
-        if frame.get("method").is_none() && frame.get("id").and_then(|v| v.as_u64()) == Some(3) {
-            prompt_done = true;
+        if method.is_empty() && frame["id"] == 3 {
+            assert!(approved);
+            assert!(!workspace.path().join("blocked.txt").exists());
+            if let Some(started) = cancelled_at {
+                assert_eq!(frame["result"]["stopReason"], "cancelled");
+                assert!(started.elapsed() < Duration::from_secs(5));
+            }
+            let bodies = commits.lock().unwrap();
+            assert_eq!(bodies.len(), 1);
+            return bodies[0].split_once("\r\n\r\n").unwrap().1.to_owned();
         }
     }
+    panic!("shell prompt did not complete")
+}
 
-    assert!(prompt_done, "prompt must complete, frames={frames_read}");
+#[test]
+fn golden_hybrid_shell_filters_agent_environment() {
+    #[cfg(unix)]
+    let command = r#"if [ -n "$LINNEX_API_KEY$LINNEX_HOST$LINNEX_CREDENTIALS_FILE" ]; then exit 13; fi; echo shell-ok"#;
+    #[cfg(windows)]
+    let command = "if ($env:LINNEX_API_KEY -or $env:LINNEX_HOST -or $env:LINNEX_CREDENTIALS_FILE) { exit 13 }; echo shell-ok";
+    let result = shell_wave(command, false, 10, false);
     assert!(
-        term.created,
-        "shell must create IDE terminal when caps.terminal"
-    );
-    assert!(
-        term.output_read,
-        "output must be read back from IDE terminal"
-    );
-    assert!(
-        term.released,
-        "terminal must be released — no resource leak in IDE"
+        result.contains("shell-ok") && result.contains("[exit 0]"),
+        "{result}"
     );
 }
 
-/// Интерактивная команда, вечно ждущая stdin (корнер-кейс #9): waitForExit не отвечает,
-/// timeout срабатывает, агент шлёт kill — волна не висит. Честный timeout вместо
-/// вечного ожидания — там, где конкуренты молча зависают.
+#[cfg(unix)]
 #[test]
-fn golden_hybrid_shell_timeout_kills_terminal() {
-    let workspace = tempfile::tempdir().unwrap();
-    let calls = serde_json::json!([{ "tool_call_id": "tc-hang", "name": "local_shell", "arguments": {
-        "command": "read x", "timeout_seconds": 1
-    } }]);
-    let port = spawn_wave_mock_with_calls(workspace.path(), calls);
-    let mut h = start_cancel_harness(port, workspace.path(), true);
-
-    use std::io::BufRead;
-    let mut term = IdeTerminal::default();
-    let mut prompt_done = false;
-    let mut frames_read = 0;
-
-    // hang_on_wait=true: wait_for_exit остаётся без ответа — процесс «висит»,
-    // как интерактивная команда; волна обязана уйти по таймауту с kill.
-    while frames_read < 160 && !prompt_done {
-        let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
-            break;
-        }
-        frames_read += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
-            continue;
-        };
-        answer_as_ide_terminal(&mut h, &frame, &mut term, true);
-        if frame.get("method").is_none() && frame.get("id").and_then(|v| v.as_u64()) == Some(3) {
-            prompt_done = true;
-        }
-    }
-
+fn golden_hybrid_shell_respects_read_only() {
+    let result = shell_wave("echo attempt > blocked.txt", true, 10, false);
     assert!(
-        prompt_done,
-        "wave must NOT hang on interactive command — timeout path, frames={frames_read}"
+        result.contains("[exit ") && !result.contains("[exit 0]"),
+        "{result}"
     );
-    assert!(term.killed, "hung terminal must be killed after timeout");
+}
+
+#[test]
+fn golden_hybrid_shell_timeout_kills_process() {
+    #[cfg(unix)]
+    let command = "sleep 10";
+    #[cfg(windows)]
+    let command = "Start-Sleep -Seconds 10";
+    let result = shell_wave(command, false, 1, false);
+    assert!(result.contains("[timeout 1s"), "{result}");
+}
+
+#[test]
+fn golden_cancel_during_shell_execution() {
+    #[cfg(unix)]
+    let command = "echo partial-output; echo started > started.txt; sleep 12";
+    #[cfg(windows)]
+    let command = "echo partial-output; echo started > started.txt; Start-Sleep -Seconds 12";
+    let result = shell_wave(command, false, 20, true);
+    assert!(
+        result.contains("cancelled") && !result.contains("partial-output"),
+        "{result}"
+    );
 }
 
 #[test]
@@ -2654,88 +2595,6 @@ fn golden_interruption_by_new_prompt_cancels_old_turn_and_starts_immediately() {
         }
         std::thread::sleep(std::time::Duration::from_millis(25));
     }
-}
-
-#[test]
-fn golden_cancel_during_terminal_execution_kills_process() {
-    // Отмена во время shell в терминале IDE: процесс убивается (никаких осиротевших
-    // процессов на машине пользователя), turn завершается cancelled.
-    let workspace = tempfile::tempdir().unwrap();
-    let calls = serde_json::json!([
-        { "tool_call_id": "tc-sh", "name": "local_shell", "arguments": { "command": "sleep 300", "timeout_seconds": 300 } }
-    ]);
-    let (port, _commits, _cancels) = spawn_wave_mock_recording(workspace.path(), calls);
-    let mut h = start_cancel_harness(port, workspace.path(), true);
-
-    use std::io::BufRead;
-    let mut kill_sent = false;
-    let mut cancel_sent = false;
-    let mut cancelled_stop = false;
-    let mut frames = 0;
-    while frames < 140 && !cancelled_stop {
-        let mut line = String::new();
-        if h.stdout.read_line(&mut line).unwrap_or(0) == 0 {
-            break;
-        }
-        frames += 1;
-        let Ok(frame) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
-            continue;
-        };
-        let method = frame["method"].as_str().unwrap_or("");
-        match method {
-            "session/request_permission" => {
-                // Разрешаем shell — исполнение уходит в терминал.
-                let id = frame["id"].clone();
-                h.send(&serde_json::json!({
-                    "jsonrpc": "2.0", "id": id,
-                    "result": { "outcome": { "outcome": "selected", "optionId": "allow_once" } }
-                }));
-            }
-            "terminal/create" => {
-                let id = frame["id"].clone();
-                h.send(&serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": { "terminalId": "term-cancel" } }));
-            }
-            "terminal/wait_for_exit" => {
-                // Процесс «висит» — в этот момент пользователь жмёт отмену.
-                if !cancel_sent {
-                    cancel_sent = true;
-                    let cloned_id = frame["id"].clone();
-                    let _ = cloned_id; // на wait не отвечаем — отмена должна прервать ожидание сама
-                    h.send_cancel();
-                }
-            }
-            "terminal/kill" => {
-                kill_sent = true;
-                let id = frame["id"].clone();
-                h.send(&serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": {} }));
-            }
-            "terminal/output" => {
-                let id = frame["id"].clone();
-                h.send(&serde_json::json!({
-                    "jsonrpc": "2.0", "id": id,
-                    "result": { "output": "", "truncated": false, "exitStatus": null }
-                }));
-            }
-            "terminal/release" => {
-                let id = frame["id"].clone();
-                h.send(&serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": {} }));
-            }
-            _ => {}
-        }
-        if frame.get("method").is_none() && frame.get("id").and_then(|v| v.as_u64()) == Some(3) {
-            assert_eq!(frame["result"]["stopReason"], "cancelled", "got: {frame}");
-            cancelled_stop = true;
-        }
-    }
-    assert!(cancel_sent, "test must reach terminal wait before cancel");
-    assert!(
-        cancelled_stop,
-        "prompt must complete after cancel, frames={frames}"
-    );
-    assert!(
-        kill_sent,
-        "cancelled terminal process must be killed — no orphans on user machine"
-    );
 }
 
 #[test]

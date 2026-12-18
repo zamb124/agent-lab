@@ -1028,6 +1028,8 @@ async def op_flows_reload_from_bundle(
             name=payload.name,
             description=payload.description,
         )
+    except PlatformConflictError as exc:
+        raise_conflict(exc, error_code=exc.error_code, error_params=exc.error_params)
     except ValueError as exc:
         msg = str(exc).lower()
         if "не найден" in msg or "not found" in msg:

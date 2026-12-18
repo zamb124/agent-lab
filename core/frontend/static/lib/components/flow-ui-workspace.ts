@@ -22,6 +22,7 @@ export interface LocalWorkspace {
     pick: () => Promise<void>;
     repository?: ReviewRepository;
     access?: {
+        revoke?: () => Promise<void>;
         title: string;
         options: ReadonlyArray<{
             label: string;
@@ -30,6 +31,11 @@ export interface LocalWorkspace {
             select: () => Promise<void>;
         }>;
     };
+}
+
+/** В диалоге, начатом действием, нет первого текстового сообщения. */
+function sessionLabel(item: ChatSession, locale: string): string {
+    return item.first_message?.trim() || item.flow_name.trim() || flowUIText(locale, 'sessions_untitled');
 }
 
 export class FlowUiWorkspace extends PlatformElement {
@@ -45,7 +51,7 @@ export class FlowUiWorkspace extends PlatformElement {
         _saving: { state: true }, _projectError: { state: true }, _waiting: { state: true },
         _items: { state: true }, _query: { state: true },
         _request: { state: true }, _failedAt: { state: true },
-        _active: { state: true }, _picking: { state: true },
+        _active: { state: true }, _folderAction: { state: true },
     };
 
     declare createSessionLabel?: string;
@@ -60,7 +66,7 @@ export class FlowUiWorkspace extends PlatformElement {
     declare private _request: AbortController | null;
     declare private _failedAt: number | null;
     declare private _active: string;
-    declare private _picking: boolean;
+    declare private _folderAction: 'pick' | 'revoke' | null;
     declare private _projects: ChatProject[];
     declare private _projectId: string | null | undefined;
     declare private _draft: string | null;
@@ -107,7 +113,7 @@ export class FlowUiWorkspace extends PlatformElement {
         this._request = null;
         this._failedAt = null;
         this._active = '';
-        this._picking = false;
+        this._folderAction = null;
     }
 
     override connectedCallback() {
@@ -510,7 +516,7 @@ export class FlowUiWorkspace extends PlatformElement {
             ${Array.from(groups, ([group, rows]) => html`
                 <h3>${labelFor(group)}</h3>
                 ${repeat(rows, item => item.session_id, item => {
-                    const title = item.first_message?.trim() ? item.first_message.trim() : labelFor('sessions_untitled');
+                    const title = sessionLabel(item, locale);
                     const date = typeof item.last_activity === 'string' ? new Date(item.last_activity) : null;
                     const project = this._projects.find(p => p.project_id === item.project_id);
                     const source = [project?.name ?? labelFor('project_none'), item.flow_name, item.branch_id === 'default' ? '' : item.branch_id].filter(Boolean).join(' · ');
@@ -545,22 +551,26 @@ export class FlowUiWorkspace extends PlatformElement {
         </div>`;
     }
 
-    private async _pick(workspace: LocalWorkspace) {
-        if (this._picking) return;
-        this._picking = true;
+    private async _changeFolder(action: 'pick' | 'revoke', apply: () => Promise<void>) {
+        if (this._folderAction) return;
+        this._folderAction = action;
         try {
-            await workspace.pick();
+            await apply();
         } finally {
-            this._picking = false;
+            this._folderAction = null;
+            await this.updateComplete;
+            this.renderRoot.querySelector<HTMLButtonElement>('.context .folder')?.focus();
         }
     }
 
     private _access({ folder, access }: LocalWorkspace) {
+        const locale = resolveFlowUILocale(this.locale);
+        const revoke = access?.revoke;
         const active = access?.options.find(option => option.active);
         if (!folder || !access || !active) return nothing;
         const project = this._projects.find(item => item.project_id === this._projectId);
         return html`<button class="access" aria-haspopup="dialog" title=${active.hint}
-            aria-label=${access.title + ' · ' + active.label} ?disabled=${this._picking}
+            aria-label=${access.title + ' · ' + active.label} ?disabled=${this._folderAction !== null}
             @click=${() => this.renderRoot.querySelector<HTMLDialogElement>('.access-panel')?.showModal()}>
             <span>${active.label}</span>${flowUIGlyph('chevron-down', 14)}
         </button>
@@ -578,20 +588,28 @@ export class FlowUiWorkspace extends PlatformElement {
                 <span>${option.label}<small>${option.hint}</small></span>
                 ${option.active ? flowUIGlyph('check') : nothing}
             </button>`)}
+            ${revoke ? html`<button class="revoke" @click=${(event: Event) => {
+                (event.currentTarget as HTMLElement).closest('dialog')?.close();
+                void this._changeFolder('revoke', revoke);
+            }}>
+                <span>${flowUIText(locale, 'workspace_revoke')}<small>${flowUIText(locale, 'workspace_revoke_hint')}</small></span>
+            </button>` : nothing}
         </dialog>`;
     }
 
     private _folder(locale: string, workspace: LocalWorkspace) {
         const { folder, branch } = workspace;
         const labelFor = (key: string) => flowUIText(locale, key);
+        const pending = this._folderAction === null ? null
+            : labelFor(this._folderAction === 'pick' ? 'workspace_choose_pending' : 'workspace_revoking');
         const label = folder === null ? labelFor('workspace_pick') : labelFor('workspace_change');
         const hint = folder === null ? labelFor('workspace_none') : `${folder}\n${labelFor('workspace_scope')}`;
         const name = folder === null ? label : folder.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1);
         return html`<div class="context">
             <span class="device">${flowUIGlyph('monitor')}${labelFor('workspace_computer')}</span>
             <button class="folder" title=${hint} aria-label=${label} aria-description=${hint}
-                ?disabled=${this._picking} aria-busy=${this._picking} @click=${() => this._pick(workspace)}>
-                ${flowUIGlyph('folder')}<span dir="auto">${this._picking ? labelFor('workspace_choose_pending') : name === '' ? folder : name}</span>
+                ?disabled=${this._folderAction !== null} aria-busy=${this._folderAction !== null} @click=${() => this._changeFolder('pick', workspace.pick)}>
+                ${flowUIGlyph('folder')}<span dir="auto">${pending ?? (name === '' ? folder : name)}</span>
                 ${flowUIGlyph('chevron-down', 14)}
             </button>
             ${this._access(workspace)}
@@ -607,7 +625,7 @@ export class FlowUiWorkspace extends PlatformElement {
         if (!chat.sessionNavigation || chat.store.taskRunning || chat.store.orderedTasks().length) return null;
         return this._items.find(row => row.context_id !== this._active && row.user_id === this.userId
             && row.flow_id === chat.flowId && row.branch_id === chat.client?.target.branchId
-            && row.project_id === this._projectId && row.first_message?.trim());
+            && row.project_id === this._projectId);
     }
 
     override render() {
@@ -662,7 +680,7 @@ export class FlowUiWorkspace extends PlatformElement {
                     @click=${() => this._select(recent)}>
                     ${flowUIGlyph('rotate-ccw', 16)}
                     <strong>${labelFor('sessions_resume')}</strong>
-                    <span dir="auto">${recent.first_message}</span>
+                    <span dir="auto">${sessionLabel(recent, locale)}</span>
                     ${flowUIGlyph('chevron-right', 15)}
                 </button>` : nothing}
                 <slot @flow-ui-submit-start=${() => this.requestUpdate()}

@@ -3,7 +3,7 @@
 
 Тестирует:
 - Files API + index-file — возвращает pending и task_id
-- GET /rag/api/v1/documents/{id}/status - статус обработки
+- GET /rag/api/v1/namespaces/{namespace_id}/documents/{id}/status - статус обработки
 - Polling механизм до завершения обработки
 - Интеграция с document_processing_status таблицей
 """
@@ -54,7 +54,7 @@ async def test_document_status_endpoint(
     unique_namespace_name,
     auth_headers_system,
 ):
-    """GET /documents/{id}/status возвращает статус документа"""
+    """GET /namespaces/{namespace_id}/documents/{id}/status возвращает статус документа"""
     ns_response = await rag_client.post(
         "/rag/api/v1/namespaces",
         json={"name": unique_namespace_name},
@@ -73,7 +73,7 @@ async def test_document_status_endpoint(
     document_id = upload_response["document_id"]
 
     status_response = await rag_client.get(
-        f"/rag/api/v1/documents/{document_id}/status",
+        f"/rag/api/v1/namespaces/{namespace_id}/documents/{document_id}/status",
         headers=auth_headers_system,
     )
 
@@ -118,6 +118,7 @@ async def test_async_document_processing_completes(
 
     status_data = await wait_rag_document_status(
         rag_client,
+        namespace_id,
         document_id,
         auth_headers_system,
     )
@@ -168,9 +169,9 @@ async def test_list_documents_includes_processing_status(
 
 @pytest.mark.asyncio
 async def test_document_status_not_found(rag_client, auth_headers_system):
-    """GET /documents/{id}/status возвращает 404 для несуществующего документа"""
+    """GET /namespaces/{namespace_id}/documents/{id}/status возвращает 404 для несуществующего документа"""
     response = await rag_client.get(
-        "/rag/api/v1/documents/nonexistent-document-id/status",
+        "/rag/api/v1/namespaces/default/documents/nonexistent-document-id/status",
         headers=auth_headers_system,
     )
 
@@ -205,12 +206,12 @@ async def test_documents_statuses_batch_returns_found_and_null(
         content_type="text/plain",
     )
     document_id = upload["document_id"]
-    await wait_rag_document_status(rag_client, document_id, auth_headers_system)
+    await wait_rag_document_status(rag_client, namespace_id, document_id, auth_headers_system)
 
     missing_id = "missing-document-id-for-batch-status"
     batch_response = await rag_client.post(
         "/rag/api/v1/documents/statuses",
-        json={"document_ids": [document_id, missing_id]},
+        json={"namespace_id": namespace_id, "document_ids": [document_id, missing_id]},
         headers=auth_headers_system,
     )
     assert batch_response.status_code == 200
@@ -260,7 +261,7 @@ async def test_multiple_documents_processing(
         completed_count = 0
         for doc_id in document_ids:
             status_response = await rag_client.get(
-                f"/rag/api/v1/documents/{doc_id}/status",
+                f"/rag/api/v1/namespaces/{namespace_id}/documents/{doc_id}/status",
                 headers=auth_headers_system,
             )
             status_data = status_response.json()

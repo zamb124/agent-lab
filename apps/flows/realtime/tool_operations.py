@@ -179,13 +179,14 @@ def _picker_text_match(
     return needle in hay
 
 
-def _registry_listed_tools(di: Di) -> list[BaseTool]:
+def _picker_builtin_tools(di: Di) -> list[BaseTool]:
+    """Agent tools can be attached even when the SDK exposes only their native capability."""
     registry = di.tool_registry
     registry.register_builtin_tools()
     return [
         tool
         for _, tool in sorted(registry.list_all().items(), key=lambda item: item[0])
-        if tool.listed_in_platform_tool_docs
+        if tool.name in builtin_tool_ids()
     ]
 
 
@@ -249,7 +250,7 @@ async def _tool_picker_refs(
         refs.append(_PickerRef(item_type="tool", object_id=row.tool_id))
     if mcp_only:
         return refs
-    for tool in _registry_listed_tools(di):
+    for tool in _picker_builtin_tools(di):
         if not _picker_text_match(
             tool_id=tool.name,
             title=tool.name,
@@ -363,7 +364,7 @@ async def _tool_picker_total(
         exclude_tool_ids=builtin_tool_ids(),
     )
     if include_registry:
-        total += len(_registry_listed_tools(di))
+        total += len(_picker_builtin_tools(di))
     return total
 
 

@@ -34,10 +34,10 @@ export const localApprovalStyles = css`
             max-height: 32dvh; overflow: auto; background: var(--bg-secondary); font-family: var(--font-mono); font-size: var(--text-xs);
             white-space: pre-wrap; overflow-wrap: anywhere;
         }
-        .row { display: flex; gap: var(--space-2); margin-top: var(--space-4); }
-        .row button { flex: 1; min-height: 44px; border-radius: var(--radius-md); padding: var(--space-2); cursor: pointer; }
+        .row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+        .row button { flex: 1 1 120px; min-height: 44px; border-radius: var(--radius-md); padding: var(--space-2); cursor: pointer; }
         .allow { border: none; background: var(--accent); color: var(--text-on-accent); font-weight: var(--font-semibold); }
-        .deny { border: 1px solid var(--border-default); background: var(--bg-secondary); color: var(--text-primary); }
+        .deny, .stop-task { border: 1px solid var(--border-default); background: var(--bg-secondary); color: var(--text-primary); }
         .always {
             min-height: 44px; width: 100%; margin-top: var(--space-2); padding: var(--space-2); cursor: pointer;
             border: 1px dashed var(--border-default); border-radius: var(--radius-md); background: none;
@@ -53,7 +53,7 @@ const titles = new Map([
 ]);
 
 export function renderLocalApproval(request: ApprovalRequest, locale: string, agent: string | undefined,
-    decide: (decision: ApprovalDecision) => void) {
+    decide: (decision: ApprovalDecision) => void, stopTask?: () => void) {
     const { arguments: args, name, preview, origin } = request;
     const upload = name === 'local_upload_file';
     const recycle = name === 'local_delete';
@@ -87,8 +87,9 @@ export function renderLocalApproval(request: ApprovalRequest, locale: string, ag
             <div class="row">
                 <button class="allow" @click=${() => decide('approve')}>${flowUIText(locale, 'approval_allow')}</button>
                 <button class="deny" @click=${() => decide('reject')}>${flowUIText(locale, 'approval_deny')}</button>
+                ${stopTask ? html`<button class="stop-task" @click=${stopTask}>${flowUIText(locale, 'cancel_waiting')}</button>` : nothing}
             </div>
-            ${upload || recycle ? nothing : html`<button class="always" title=${flowUIText(locale, 'approval_always_hint')}
+            ${request.one_time !== false ? nothing : html`<button class="always" title=${flowUIText(locale, 'approval_always_hint')}
                 @click=${() => decide('approve_always')}>${flowUIText(locale, 'approval_allow_always')}</button>`}
         </div>
     </dialog>`);

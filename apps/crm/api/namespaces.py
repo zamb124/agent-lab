@@ -9,7 +9,6 @@ from apps.crm.models.api import (
     NamespaceCreateRequest,
     NamespaceEditabilityResponse,
     NamespaceResponse,
-    NamespacesReflectRequest,
     NamespacesReflectResponse,
     NamespaceTemplateCreateRequest,
     NamespaceTemplateDetailsResponse,
@@ -43,6 +42,7 @@ from apps.crm.realtime.operations import (
     op_templates_type_upsert,
     op_templates_update,
 )
+from core.clients.crm_models import CrmMemoryReflectArgs
 from core.context import require_context
 from core.pagination import OffsetPage
 from core.websocket import EmptyPayload
@@ -248,5 +248,5 @@ async def update_namespace(
 
 
 @router.post("/reflect", response_model=NamespacesReflectResponse)
-async def reflect_namespace(body: NamespacesReflectRequest, di: Di) -> NamespacesReflectResponse:
+async def reflect_namespace(body: CrmMemoryReflectArgs, di: Di) -> NamespacesReflectResponse:
     return await op_namespaces_reflect(body, user=require_context().user, di=di)

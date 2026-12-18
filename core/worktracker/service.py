@@ -66,6 +66,8 @@ from core.worktracker.queue_access import WorkQueueAccessPort, WorkQueueMemberRe
 logger = get_logger(__name__)
 
 
+class WorkQueueNotFound(ValueError):
+    """В активной компании нет очереди с таким именем."""
 
 
 class WorkItemCompletion:
@@ -555,7 +557,7 @@ class WorkItemService:
     async def get_queue_by_slug(self, company_id: str, slug: str) -> WorkQueue:
         queue = await WorkQueue.by_slug(company_id, slug)
         if queue is None:
-            raise ValueError(f"Queue with slug {slug!r} not found")
+            raise WorkQueueNotFound(f"Queue with slug {slug!r} not found")
         return queue
 
     async def list_queues(self, company_id: str, *, user_id: str) -> list[WorkQueue]:

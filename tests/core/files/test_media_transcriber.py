@@ -82,7 +82,7 @@ class TestExtractAudioFromVideo:
             extract_audio_from_video(video_bytes=b"", base_name="x.mp4")
 
     def test_raises_on_invalid_video(self) -> None:
-        with pytest.raises(RuntimeError, match="Не удалось извлечь аудио"):
+        with pytest.raises(RuntimeError, match="Unable to extract audio"):
             extract_audio_from_video(video_bytes=b"\x00\x01\x02", base_name="corrupt.mp4")
 
 

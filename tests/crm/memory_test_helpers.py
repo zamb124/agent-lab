@@ -92,3 +92,31 @@ __all__ = [
     "memory_json",
     "memory_json_items",
 ]
+
+
+IMPORT = "/crm/api/v1/memory/import"
+SUBJECT = "Procurement"
+
+
+async def preview_evidence(crm_client, headers, namespace, selections):
+    args = {"namespace": namespace, "selections": selections}
+    response = await crm_client.post(IMPORT, headers=headers, json=args)
+    assert response.status_code == 200, response.text
+    preview = response.json()
+    assert not preview["committed"]
+    return {**args, "preview_digest": preview["preview_digest"]}, preview["items"]
+
+
+async def commit_evidence(crm_client, headers, args):
+    response = await crm_client.post(IMPORT, headers=headers, json=args)
+    assert response.status_code == 200, response.text
+    assert response.json()["committed"]
+    return response.json()["items"]
+
+
+async def recall_evidence(crm_client, headers, namespace):
+    response = await crm_client.post("/crm/api/v1/memory/recall", headers=headers, json={
+        "namespace": namespace, "read_scope": "bank", "query": SUBJECT, "include_source": True,
+    })
+    assert response.status_code == 200, response.text
+    return {item["entity_id"]: item for item in response.json()["items"]}

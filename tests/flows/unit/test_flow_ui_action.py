@@ -154,6 +154,15 @@ def test_ui_action_writes_fields_event_and_markdown_content() -> None:
     assert files[0].original_name == "IMG_2444.JPG"
 
 
+def test_optional_number_can_be_cleared_but_cannot_be_a_boolean() -> None:
+    state = _state()
+    for value in (12, None):
+        _ = apply_flow_ui_action(state, _action(email="a@b.c", **{"lead.headcount": value}), _interface())
+        assert state.get("lead") == {"headcount": value}
+    with pytest.raises(ValueError, match="expected number"):
+        _ = validate_flow_ui_action(_action(email="a@b.c", **{"lead.headcount": True}), _interface(), {})
+
+
 def test_markdown_follows_interface_order_not_message_order() -> None:
     validated = validate_flow_ui_action(_action(plan="free", email="x@y.z"), _interface(), {})
     assert validated.content == "Действие: submit\n- Email: x@y.z\n- Plan: free"

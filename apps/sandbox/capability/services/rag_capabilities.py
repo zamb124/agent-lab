@@ -21,7 +21,7 @@ from core.clients.rag_models import (
     RagSearchArgs,
 )
 from core.clients.service_client import ServiceClientError
-from core.rag.models import RAGMetadata, RAGMetadataFilter
+from core.rag.models import RAGMetadata
 from core.types import JsonObject, JsonValue, require_json_object
 
 RagArgsModel: TypeAlias = type[BaseModel]
@@ -120,7 +120,7 @@ RAG_CAPABILITY_SPECS: tuple[tuple[str, str, str, RagArgsModel], ...] = (
     (
         "search",
         "Search RAG namespace",
-        "Semantic search. collection_id is required and merged into filters.",
+        "Search an indexed collection, selected file versions or their intersection.",
         RagSearchArgs,
     ),
     (
@@ -159,17 +159,6 @@ def _merge_collection_id(metadata: RAGMetadata | None, collection_id: str) -> RA
     existing = merged.get("collection_id")
     if existing is not None and existing != collection_id:
         raise ValueError("metadata.collection_id does not match the collection_id argument")
-    merged["collection_id"] = collection_id
-    return merged
-
-
-def _merge_collection_filter(
-    filters: RAGMetadataFilter | None, collection_id: str
-) -> RAGMetadataFilter:
-    merged: RAGMetadataFilter = dict(filters) if filters is not None else {}
-    existing = merged.get("collection_id")
-    if existing is not None and existing != collection_id:
-        raise ValueError("filters.collection_id does not match the collection_id argument")
     merged["collection_id"] = collection_id
     return merged
 
@@ -218,9 +207,9 @@ async def _rag_method_call(client: RagClient, method: str, args: BaseModel) -> J
     if method == "delete_namespace" and isinstance(args, RagDeleteNamespaceArgs):
         return await client.delete_namespace(args.namespace_id, provider=args.provider)
     if method == "get_document_processing_status" and isinstance(args, RagDocumentIdArgs):
-        return await client.get_document_processing_status(args.document_id)
+        return await client.get_document_processing_status(args.namespace_id, args.document_id)
     if method == "get_documents_processing_statuses" and isinstance(args, RagDocumentIdsArgs):
-        statuses = await client.get_documents_processing_statuses(args.document_ids)
+        statuses = await client.get_documents_processing_statuses(args.namespace_id, args.document_ids)
         return require_json_object({"statuses": statuses}, "rag.get_documents_processing_statuses")
     if method == "get_search_defaults" and isinstance(args, RagEmptyArgs):
         return _dump_model(await client.get_search_defaults(), operation="rag.get_search_defaults")
@@ -232,21 +221,7 @@ async def _rag_method_call(client: RagClient, method: str, args: BaseModel) -> J
         )
         return _dump_model(content, operation="rag.get_namespace_document_content")
     if method == "search" and isinstance(args, RagSearchArgs):
-        return await client.search(
-            args.namespace_id,
-            args.query,
-            limit=args.limit,
-            filters=_merge_collection_filter(args.filters, args.collection_id),
-            provider=args.provider,
-            channels=args.channels,
-            rrf_k=args.rrf_k,
-            per_channel_top_k=args.per_channel_top_k,
-            rerank=args.rerank,
-            rerank_max_candidates=args.rerank_max_candidates,
-            retrieval=args.retrieval,
-            freshness_weight=args.freshness_weight,
-            freshness_half_life_days=args.freshness_half_life_days,
-        )
+        return await client.search_selected(args)
     if method == "global_search" and isinstance(args, RagGlobalSearchArgs):
         return await client.global_search(
             args.namespace_ids,
@@ -254,6 +229,7 @@ async def _rag_method_call(client: RagClient, method: str, args: BaseModel) -> J
             limit=args.limit,
             provider=args.provider,
             filters=args.filters,
+            refs=args.refs,
             channels=args.channels,
             rrf_k=args.rrf_k,
             per_channel_top_k=args.per_channel_top_k,

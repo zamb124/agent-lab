@@ -267,6 +267,14 @@ async def setup_database_before_tests():
         yield
 
 
+def pytest_addoption(parser):
+    parser.addoption(
+        "--wait-for-stack",
+        action="store_true",
+        help="Дождаться освобождения общего тестового стенда перед запуском.",
+    )
+
+
 def pytest_configure(config):
     """Guard одного pytest-контроллера и подготовка каталога junitxml."""
     import pathlib
@@ -277,7 +285,7 @@ def pytest_configure(config):
         from scripts.testing.stack_lock import acquire_stack
 
         try:
-            config.add_cleanup(acquire_stack().close)
+            config.add_cleanup(acquire_stack(wait=config.getoption("--wait-for-stack")).close)
         except RuntimeError as exc:
             raise pytest.UsageError(str(exc)) from exc
 
@@ -1009,7 +1017,7 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
         TASK_PUSH_NOTIFICATION_SEND,
         TASK_SEND_TASK_UPDATE,
     )
-    from apps.rag.tasks.task_names import RAG_INDEX_DOCUMENT_S3
+    from apps.rag.tasks.task_names import RAG_INDEX_FILE
     from apps.sync.realtime.task_names import (
         DELIVER_CHANNEL_MESSAGE_NOTIFICATION,
         DELIVER_SYNC_MENTION_NOTIFICATION,
@@ -1182,7 +1190,7 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
         DELIVER_SYNC_MENTION_NOTIFICATION: (
             sync_notification_tasks.deliver_sync_mention_notification
         ),
-        RAG_INDEX_DOCUMENT_S3: rag_indexing_tasks.index_rag_document_s3_task,
+        RAG_INDEX_FILE: rag_indexing_tasks.index_rag_file_task,
         # Mail worker tasks требуют IdleDi и IMAP port теста.
         # Offline-тесты бьют MailService напрямую; worker path — в
         # test_mail_complete_client_taskiq.

@@ -25,6 +25,7 @@ export interface AgentMemoryDisposition {
  * Статус индексации документа. Таблица ``document_processing_status``.
  */
 export interface DocumentProcessingStatus {
+    "document_processing_status_id": string;
     "document_id": string;
     "task_id": string;
     "namespace_id": string;
@@ -33,21 +34,11 @@ export interface DocumentProcessingStatus {
     "created_at": string;
     "updated_at": string;
     "error_message"?: string | null | undefined;
-    "s3_key"?: string | null | undefined;
-    "s3_bucket"?: string | null | undefined;
     "file_size"?: number | null | undefined;
     "chunks_count"?: number | null | undefined;
     "completed_at"?: string | null | undefined;
     "extra_metadata"?: Record<string, JsonValue> | null | undefined;
     "ttl_seconds"?: number | undefined;
-    [key: string]: unknown;
-}
-
-/**
- * DocumentStatusesBatchRequest
- */
-export interface DocumentStatusesBatchRequest {
-    "document_ids": string[];
     [key: string]: unknown;
 }
 
@@ -102,6 +93,23 @@ export interface FileRef {
     "is_public"?: boolean | null | undefined;
     "created_at"?: string | null | undefined;
     "capabilities"?: FileCapabilities | undefined;
+    "warnings"?: string[] | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Ссылка на снимок и окно внутри файла. Индексы начинаются с нуля.
+ */
+export interface FileSelection {
+    "file_id": string;
+    "checksum"?: string | null | undefined;
+    /**
+     * Снимок распознанной страницы из results[].ocr_ref. Требует доступа к исходнику.
+     */
+    "ocr_id"?: string | null | undefined;
+    "path"?: string[] | undefined;
+    "page_start"?: number | undefined;
+    "page_end"?: number | undefined;
     [key: string]: unknown;
 }
 
@@ -414,6 +422,7 @@ export interface RAGSearchResult {
     "attributes"?: Record<string, JsonValue> | undefined;
     "score": number;
     "chunk_id": string;
+    "ref"?: FileSelection | null | undefined;
     "provenance"?: Record<string, JsonValue> | undefined;
     [key: string]: unknown;
 }
@@ -428,20 +437,20 @@ export interface RagDocumentDeleteResult {
 }
 
 /**
- * RagDocumentRefPayload
+ * RagDocumentIdArgs
  */
-export interface RagDocumentRefPayload {
+export interface RagDocumentIdArgs {
     "namespace_id": string;
     "document_id": string;
-    "provider"?: string | null | undefined;
     [key: string]: unknown;
 }
 
 /**
- * RagDocumentStatusPayload
+ * RagDocumentIdsArgs
  */
-export interface RagDocumentStatusPayload {
-    "document_id": string;
+export interface RagDocumentIdsArgs {
+    "namespace_id": string;
+    "document_ids": string[];
     [key: string]: unknown;
 }
 
@@ -454,7 +463,6 @@ export interface RagDocumentStatusUpdatedEventPayload {
     "company_id": string;
     "status": string;
     "document_name"?: string | null | undefined;
-    "error_message"?: string | null | undefined;
     "chunks_count"?: number | null | undefined;
     [key: string]: unknown;
 }
@@ -491,6 +499,7 @@ export interface RagGlobalSearchPayload {
     "query": string;
     "limit"?: number | undefined;
     "filters"?: Record<string, JsonValue> | null | undefined;
+    "refs"?: FileSelection[] | null | undefined;
     "namespace_ids": string[];
     "provider"?: string | null | undefined;
     [key: string]: unknown;
@@ -541,6 +550,16 @@ export interface RagNamespaceDeletePayload {
 }
 
 /**
+ * RagNamespaceDocumentArgs
+ */
+export interface RagNamespaceDocumentArgs {
+    "namespace_id": string;
+    "document_id": string;
+    "provider"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * RagNamespaceSearchPayload
  */
 export interface RagNamespaceSearchPayload {
@@ -561,6 +580,7 @@ export interface RagNamespaceSearchPayload {
     "query": string;
     "limit"?: number | undefined;
     "filters"?: Record<string, JsonValue> | null | undefined;
+    "refs"?: FileSelection[] | null | undefined;
     "namespace_id": string;
     "provider"?: string | null | undefined;
     [key: string]: unknown;
@@ -634,14 +654,14 @@ export interface SuggestsSettings {
  * Типизированный dispatch/оп-результат по имени команды.
  */
 export interface RagCommandMap {
-    "rag/documents/content_requested": { payload: RagDocumentRefPayload; result: RAGDocumentContent },
+    "rag/documents/content_requested": { payload: RagNamespaceDocumentArgs; result: RAGDocumentContent },
     "rag/documents/index_file_requested": { payload: RagIndexFilePayload; result: IndexFileResponse },
-    "rag/documents/index_remove_requested": { payload: RagDocumentRefPayload; result: RagDocumentDeleteResult },
+    "rag/documents/index_remove_requested": { payload: RagNamespaceDocumentArgs; result: RagDocumentDeleteResult },
     "rag/documents/ingest_text_requested": { payload: RagIngestTextPayload; result: RAGIngestTextResponse },
     "rag/documents/list_requested": { payload: RagDocumentsListPayload; result: OffsetPage_RAGDocument_ },
-    "rag/documents/remove_requested": { payload: RagDocumentRefPayload; result: RagDocumentDeleteResult },
-    "rag/documents/status_requested": { payload: RagDocumentStatusPayload; result: DocumentProcessingStatus },
-    "rag/documents/statuses_requested": { payload: DocumentStatusesBatchRequest; result: DocumentStatusesBatchResponse },
+    "rag/documents/remove_requested": { payload: RagNamespaceDocumentArgs; result: RagDocumentDeleteResult },
+    "rag/documents/status_requested": { payload: RagDocumentIdArgs; result: DocumentProcessingStatus },
+    "rag/documents/statuses_requested": { payload: RagDocumentIdsArgs; result: DocumentStatusesBatchResponse },
     "rag/namespaces/create_requested": { payload: RagNamespaceCreatePayload; result: Namespace },
     "rag/namespaces/list_requested": { payload: NamespacesListPayload; result: OffsetPage_Namespace_ },
     "rag/namespaces/remove_requested": { payload: RagNamespaceDeletePayload; result: NamespaceDeleteResponse },

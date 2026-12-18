@@ -62,6 +62,15 @@ async def test_same_company_system_principal_is_allowed():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("company_id", ["co_b", ""])
+async def test_system_principal_cannot_cross_company(company_id: str):
+    with pytest.raises(PlatformAccessDeniedError):
+        await authorize_file(
+            _record(company_id="co_a", is_public=False), SystemPrincipal(company_id), None
+        )
+
+
+@pytest.mark.asyncio
 async def test_signed_grant_does_not_open_another_file():
     record = _record(company_id="co", is_public=False, file_id="file_one")
     with pytest.raises(PlatformAccessDeniedError):

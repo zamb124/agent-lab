@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from httpx2 import AsyncClient
 
+from apps.office.services.catalog_rag_index_service import OFFICE_CATALOG_RAG_NAMESPACE_PREFIX
 from core.documents.placement import DocumentPlacement
 from core.files.create_spec import (
     FileCreateSpec,
@@ -53,4 +54,19 @@ async def upload_office_file_bytes(
     payload = upload_response.json()
     if not isinstance(payload, dict):
         raise TypeError("upload response must be JSON object")
+    return payload
+
+
+def catalog_rag_namespace_id(catalog_id: str) -> str:
+    return f"{OFFICE_CATALOG_RAG_NAMESPACE_PREFIX}{catalog_id}"
+
+
+async def enable_catalog_rag_index(office_client, catalog_id: str, headers: dict[str, str]) -> dict[str, object]:
+    response = await office_client.post(
+        f"/documents/api/v1/catalogs/{catalog_id}/rag-index/enable",
+        headers=headers,
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["rag_namespace_id"] == catalog_rag_namespace_id(catalog_id)
     return payload

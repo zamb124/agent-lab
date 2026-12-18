@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub const CLAIM_TTL_SECONDS: u64 = 600;
+
 pub const CLIENT_TOOL_RESULTS_MEDIA_TYPE: &str =
     "application/vnd.platform.client-tool-results+json";
 
@@ -128,6 +130,9 @@ pub struct ClientToolResultItem {
 /// Payload входящего Part ``application/vnd.platform.client-tool-results+json``.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClientToolResultsMessage {
+    /// Аренда для результатов Desktop. Для инструментов редактора отсутствует.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lease: Option<ClientToolLeasePayload>,
     pub results: Vec<ClientToolResultItem>,
 }
 
@@ -185,6 +190,8 @@ pub struct FileRef {
     pub created_at: Option<String>,
     #[serde(default)]
     pub capabilities: FileCapabilities,
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 /// Модель, выбранная пользователем в чате: ``metadata.llm_selection`` A2A-сообщения.
@@ -305,7 +312,7 @@ pub struct LocalReadArgs {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LocalShellArgs {
-    /// Команда для системного shell пользователя (PowerShell на Windows, bash/zsh на macOS/Linux).
+    /// Команда для системного shell пользователя (PowerShell на Windows, /bin/sh на macOS и Linux).
     pub command: String,
     /// Рабочая директория команды относительно рабочей папки.
     #[serde(default = "default_local_shell_args_workdir")]
@@ -313,7 +320,7 @@ pub struct LocalShellArgs {
     /// Жёсткий таймаут исполнения; по истечении дерево процессов убивается.
     #[serde(default = "default_local_shell_args_timeout_seconds")]
     pub timeout_seconds: u64,
-    /// true — команда только читает (усиленная изоляция ОС); false — может писать в рабочую папку.
+    /// true запрещает запись в проект на macOS и Linux. Windows отклоняет этот режим.
     #[serde(default)]
     pub read_only: bool,
 }

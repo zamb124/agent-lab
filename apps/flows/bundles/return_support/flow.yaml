@@ -11,62 +11,132 @@ nodes:
     language: python
     entrypoint: run
     code: |
-      import re
-
-      GUIDE = ("Укажите адрес своей задачи в Worktracker. На второй строке укажите сумму возврата в рублях. "
-               "Сумма используется только для выбора очереди. Деньги не списываются.")
-      DENIED = "Заявка не найдена среди ваших обращений. Проверьте ссылку."
-      STATES = {"open": "Открыта", "blocked": "Приостановлена", "in_progress": "В работе",
-                "done": "Завершена", "failed": "Ошибка", "cancelled": "Отменена"}
+      PHASES = {"amount": ["preview", "cancel"],
+                "confirm": ["dispute", "edit_amount", "cancel"]}
 
 
-      def reply(message):
-          return {"response": message, "support_route": "stop", "support_case": {}}
+      def button(name, label, ticket, variant="primary"):
+          return {"type": "button", "block_id": name, "label": label, "variant": variant,
+                  "action": {"name": name, "payload": {"ticket": ticket}}}
+
+
+      def stop(message, case=None, amount=None):
+          return {"support_route": "stop", "response": message, "support_case": case or {},
+                  "support_form": {"amount": amount}}
+
+
+      def recipient(amount):
+          return "returns_senior" if amount > 5000 else "returns"
+
+
+      def valid(amount):
+          return isinstance(amount, int) and not isinstance(amount, bool) and 1 <= amount <= 999999999
 
 
       async def run(args, state):
+          english = state["variables"]["interface_language_code"] == "en"
+
+          def text(ru, en):
+              return en if english else ru
+
+          denied = text("Задача недоступна. Выберите другую.", "This task is unavailable. Choose another task.")
           action = state.get("ui_action")
-          if action:
-              case = state.get("support_case")
-              if not case or case["ticket"] != action["payload"]["ticket"]:
-                  return reply("Эта кнопка устарела. Снова укажите задачу и сумму.")
-              ref, amount = case["id"], case["amount"]
+          if not action:
+              await ui.navigate(page_id="choose")
+              return stop(text("Выберите задачу, чтобы узнать её статус.", "Choose a task to check its status."))
+          if state.get("initiator_user_id") and state["initiator_user_id"] != state["user_id"]:
+              await ui.navigate(page_id="dialog")
+              return stop(denied)
+          case = state.get("support_case") or {}
+          name, payload = action["name"], action["payload"]
+          if name == "request_review" and action["source"] == "tasks":
+              ref = payload.get("work_item_id")
+              if not isinstance(ref, str) or not ref or len(ref) > 64:
+                  return stop(denied)
+          elif (name in PHASES.get(case.get("phase"), []) and action["source"] == name
+                and payload.get("ticket") == case["ticket"] and case["user"] == state["user_id"]):
+              ref = case["id"]
           else:
-              text = (state.get("content") or "").strip()
-              match = re.fullmatch(r"(?:https?://[^/?#\s]+)?/worktracker/tasks/([a-zA-Z0-9_-]{1,64})/?\n([1-9][0-9]{0,8})", text)
-              if not match:
-                  return reply(GUIDE)
-              ref, amount = match[1], int(match[2])
+              message = text("Действие устарело. Выберите задачу ещё раз.", "This action has expired. Choose the task again.")
+              if not case.get("phase"):
+                  await ui.navigate(page_id="choose")
+                  return stop(message)
+              return {"support_route": "stop", "response": message}
+
           try:
-              task = await worktracker.get(work_item_id=ref)
+              page = await worktracker.list(work_item_id=ref, created_by_me=True, limit=1)
           except RuntimeError:
-              return reply(DENIED)
-          creator = task["created_by"]
-          if creator.get("actor_kind") != "user" or creator.get("user_id") != state["user_id"]:
-              return reply(DENIED)
-          status = STATES[task["state"]]
-          senior = amount > 5000
-          slug = "returns_senior" if senior else "returns"
-          recipient = "Старший специалист" if senior else "Первая линия"
-          if action and case["status"] == status:
-              try:
-                  await tools.work_queue_get_by_slug(work_queue_slug=slug)
-              except RuntimeError:
-                  return reply("Очередь недоступна. Попросите администратора проверить настройку " + slug + ".")
-              return {"support_case": {}, "support_route": slug,
-                      "support_title": f"Проверить возврат {ref} · {amount} ₽ · {status}",
-                      "support_question": f"Клиент оспаривает статус «{status}» по заявке {ref}. Указано {amount} ₽. {recipient} проверит обращение."}
+              await ui.navigate(page_id="dialog")
+              return stop(text("Не удалось открыть задачу. Повторите выбор позже.", "We couldn’t open this task. Try again later."))
+          if not page["items"]:
+              await ui.navigate(page_id="dialog")
+              return stop(denied)
+
+          task = page["items"][0]
+          if task["work_item_id"] != ref or task["created_by"].get("user_id") != state["user_id"]:
+              await ui.navigate(page_id="dialog")
+              return stop(denied)
           ticket = state["task_id"]
-          await ui.render(slot_id="conversation", blocks=[
-              {"type": "alert", "block_id": "state", "title": status,
-               "message": f"Указанная сумма · {amount} ₽. Очередь · {recipient}."},
-              {"type": "link", "block_id": "request", "label": "Открыть мою заявку", "url": "/worktracker/tasks/" + ref},
-              {"type": "button", "block_id": "dispute", "label": "Не согласен со статусом",
-               "action": {"name": "dispute", "payload": {"ticket": ticket}}},
-          ])
-          note = "Статус изменился. Проверьте его ещё раз." if action else "Статус вашей заявки в Worktracker."
-          return {"support_route": "stop", "support_case": {"ticket": ticket, "id": ref, "amount": amount, "status": status},
-                  "response": note}
+          current = {"id": ref, "status": task["state"], "ticket": ticket, "user": state["user_id"]}
+          header = {"type": "work_item_card", "block_id": "subject", "title": task["title"],
+                    "work_item_id": ref, "state": task["state"], "created_at": task["created_at"]}
+          if name != "request_review" and task["state"] != case["status"]:
+              await ui.navigate(page_id="dialog")
+              await ui.render(slot_id="conversation", blocks=[header])
+              return stop(text("Статус изменился. Выберите задачу ещё раз, если нужна проверка.", "The task status has changed. Choose it again to request a review."))
+          if name == "cancel":
+              await ui.navigate(page_id="choose")
+              return stop("")
+
+          if name == "dispute":
+              amount = case["amount"]
+              if not valid(amount):
+                  return stop(text("Выберите задачу и укажите сумму заново.", "Choose the task and enter the amount again."))
+              slug = recipient(amount)
+              await ui.navigate(page_id="dialog")
+              try:
+                  queue = await tools.work_queue_get_by_slug(work_queue_slug=slug)
+              except RuntimeError:
+                  queue = None
+              if not queue or queue.get("work_queue_slug") != slug:
+                  return stop(text("Сейчас не удалось передать заявку. Повторите выбор позже.", "We couldn’t send your request. Try again later."))
+              await ui.render(slot_id="conversation", blocks=[header])
+              return {"support_case": {}, "support_form": {}, "support_route": slug,
+                      "support_title": text(f"Возврат · {amount} ₽ · {ref}", f"Refund · ₽{amount} · {ref}"),
+                      "support_question": text("Заявка передана специалисту. Ответ появится в этом диалоге.", "Your request has been sent to a specialist. They’ll reply here.")}
+
+          amount = None
+          if name == "preview":
+              amount = state["support_form"].get("amount")
+          if name == "edit_amount":
+              amount = case["amount"]
+          blocks = [header]
+          if name == "preview" and valid(amount):
+              current.update(phase="confirm", amount=amount)
+              label = (text("Старший специалист", "Senior specialist") if recipient(amount) == "returns_senior"
+                       else text("Первая линия", "Support team"))
+              formatted = f"₽{amount:,}" if english else f"{amount:,}".replace(",", " ") + " ₽"
+              blocks.extend([
+                  {"type": "alert", "block_id": "summary", "title": f"{formatted} · {label}",
+                   "message": text("Специалист получит номер задачи и сумму. Деньги не списываются.", "The specialist will receive the task ID and the amount. You won’t be charged.")},
+                  button("dispute", text("Отправить на проверку", "Send for review"), ticket),
+                  button("edit_amount", text("Изменить сумму", "Edit amount"), ticket, "secondary"),
+              ])
+          else:
+              current["phase"] = "amount"
+              blocks.append({"type": "number_input", "field": "support_form.amount", "block_id": "amount",
+                             "label": text("Сумма возврата, ₽", "Refund amount, ₽"), "step": 1, "min": 1, "max": 999999999, "default": amount})
+              if name == "preview":
+                  blocks.append({"type": "alert", "block_id": "invalid", "tone": "warning",
+                                 "message": text("Введите целую сумму от 1 до 999 999 999 ₽.", "Enter a whole number from ₽1 to ₽999,999,999.")})
+              blocks.extend([
+                  {"type": "text", "block_id": "help", "markdown": text("Сумма поможет выбрать специалиста. Деньги не списываются.", "The amount helps us choose a specialist. You won’t be charged.")},
+                  button("preview", text("Проверить сумму", "Check amount"), ticket),
+              ])
+          blocks.append(button("cancel", text("Отмена", "Cancel"), ticket, "ghost"))
+          await ui.render(slot_id="review_form", blocks=blocks)
+          await ui.navigate(page_id="review")
+          return stop("", current, amount)
   regular:
     node_type: hitl_node
     name: Первая линия
@@ -100,11 +170,39 @@ interface:
   start_page_id: dialog
   pages:
     - page_id: dialog
-      title: Возврат
+      title: Диалог
       show_title: false
       blocks:
         - type: conversation
           block_id: conversation
           settings:
-            greeting: "Вставьте адрес своей заявки из Worktracker и сумму возврата в рублях на второй строке. Если статус вызывает вопросы, подключу сотрудника. Возврат денег не выполняется."
-            placeholder: "Ссылка на задачу и сумма на следующей строке"
+            greeting: "Нажмите «Выбрать задачу». Покажем задачи, которые вы создали в этой компании."
+            placeholder: "Сообщение"
+            allow_voice: false
+            show_files_panel: false
+    - page_id: choose
+      title: Выбрать задачу
+      show_title: false
+      blocks:
+        - type: work_item_picker
+          block_id: tasks
+          hint: "Статус задачи не подтверждает возврат денег."
+          label: "Попросить проверку"
+          action: {name: request_review, payload: {}}
+    - page_id: review
+      title: Проверка возврата
+      show_title: false
+      show_in_navigation: false
+      blocks:
+        - type: slot
+          block_id: review_form
+  translations:
+    en:
+      "Поддержка по возвратам": "Refund support"
+      "Диалог": "Conversation"
+      "Нажмите «Выбрать задачу». Покажем задачи, которые вы создали в этой компании.": "Select “Choose a task” to see the tasks you created at this company."
+      "Сообщение": "Message"
+      "Выбрать задачу": "Choose a task"
+      "Статус задачи не подтверждает возврат денег.": "The task status doesn’t confirm that you’ve received a refund."
+      "Попросить проверку": "Request a review"
+      "Проверка возврата": "Refund review"

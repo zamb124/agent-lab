@@ -56,6 +56,7 @@ source = { editable = "." }
 dependencies = [
     { name = "asyncmy" },
     { name = "clickhouse-connect" },
+    { name = "defusedxml" },
     { name = "fsspec", extra = ["http"] },
     { name = "google-auth" },
     { name = "greenlet" },
@@ -107,6 +108,7 @@ core = [
     { name = "boto3" },
     { name = "chonkie" },
     { name = "croniter" },
+    { name = "cryptography" },
     { name = "docxtpl" },
     { name = "ebooklib" },
     { name = "extract-msg" },
@@ -116,6 +118,7 @@ core = [
     { name = "itsdangerous" },
     { name = "jinja2" },
     { name = "jsonschema" },
+    { name = "libarchive-c" },
     { name = "markdown" },
     { name = "odfpy" },
     { name = "openfga-sdk" },
@@ -214,6 +217,7 @@ worker-base = [
 requires-dist = [
     { name = "asyncmy", specifier = ">=0.2.17" },
     { name = "clickhouse-connect", specifier = ">=1.11.0" },
+    { name = "defusedxml", specifier = ">=0.7.1" },
     { name = "fsspec", extras = ["http"], specifier = ">=2026.7.0" },
     { name = "google-auth", specifier = ">=2.62.0" },
     { name = "greenlet", specifier = ">=3.5.6" },
@@ -263,6 +267,7 @@ core = [
     { name = "boto3", specifier = ">=1.40.61" },
     { name = "chonkie", specifier = ">=1.5.6,<1.6" },
     { name = "croniter", specifier = ">=6.2.4" },
+    { name = "cryptography", specifier = ">=50.0.2" },
     { name = "docxtpl", specifier = ">=0.20.2" },
     { name = "ebooklib", specifier = ">=0.20" },
     { name = "extract-msg", specifier = ">=0.57.1" },
@@ -272,6 +277,7 @@ core = [
     { name = "itsdangerous", specifier = ">=2.2.0" },
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "jsonschema", specifier = ">=4.26.0" },
+    { name = "libarchive-c", specifier = ">=5.3" },
     { name = "markdown", specifier = ">=3.11.2" },
     { name = "odfpy", specifier = ">=1.4.1" },
     { name = "openfga-sdk", specifier = ">=0.10.5" },
@@ -2390,6 +2396,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/19/8c/0f2ff2a8b7513e68871a74740c17a504b0488c679b379e6445ebb7bd78dc/lazy_loader-0.6.tar.gz", hash = "sha256:2f4b7824d6401958639008a0cae20c776b61dff619accd6890693e2de8260167", size = 18438, upload-time = "2026-09-21T21:31:32.982Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/23/93/4e45e37f26c820216704b36b8e67cc55c490a7abd287a78a26a2c0e21386/lazy_loader-0.6-py3-none-any.whl", hash = "sha256:77253be3391b06124a0e16105bd663b6c54470af1a9ca8e1cf026f38d58ed056", size = 8791, upload-time = "2026-09-21T21:31:31.632Z" },
+]
+
+[[package]]
+name = "libarchive-c"
+version = "5.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/26/23/e72434d5457c24113e0c22605cbf7dd806a2561294a335047f5aa8ddc1ca/libarchive_c-5.3.tar.gz", hash = "sha256:5ddb42f1a245c927e7686545da77159859d5d4c6d00163c59daff4df314dae82", size = 54349, upload-time = "2025-05-22T08:08:04.604Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/88/3f/ff00c588ebd7eae46a9d6223389f5ae28a3af4b6d975c0f2a6d86b1342b9/libarchive_c-5.3-py3-none-any.whl", hash = "sha256:651550a6ec39266b78f81414140a1e04776c935e72dfc70f1d7c8e0a3672ffba", size = 17035, upload-time = "2025-05-22T08:08:03.045Z" },
 ]
 
 [[package]]

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,6 +13,7 @@ from core.authz.service import AuthzService
 from core.config import get_settings
 from core.context import require_active_company, require_context, resolve_namespace_or_raise
 from core.data_tables.models import DATA_TABLE_CONTENT_TYPE, normalize_data_table_filename
+from core.db.advisory_lock import session_advisory_lock
 from core.documents.placement import DocumentPlacement
 from core.documents.tree_service import DocumentTreeService, PlaceResult
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
@@ -22,7 +25,7 @@ from core.files.image_variants.variants import (
 )
 from core.files.models import FileRecord
 from core.files.object_key import object_key
-from core.files.object_store.gate import FileGate
+from core.files.object_store.gate import FileGate, FileHandle
 from core.files.object_store.principals import FilePrincipal
 from core.files.registry import default_retention_for_source
 from core.files.retention import FileRetentionKind
@@ -38,6 +41,14 @@ RagIndexHook = Callable[[str, str, JsonObject | None], Awaitable[None]]
 def _source_kind_metadata_value(source_kind: FileSourceKind | str) -> str:
     """StrictBaseModel(use_enum_values=True) хранит source_kind как str — нормализуем в wire value."""
     return FileSourceKind(source_kind).value
+
+
+@dataclass(frozen=True, slots=True)
+class GeneratedContent:
+    """A deterministic generation request. Render only if its delivery is new."""
+
+    input_digest: str
+    render: Callable[[], Awaitable[bytes]]
 
 
 class FilesService:
@@ -61,10 +72,11 @@ class FilesService:
     async def create(
         self,
         spec: FileCreateSpec,
-        data: bytes,
+        data: bytes | GeneratedContent,
         *,
         original_name: str,
         content_type: str,
+        before_upload: Callable[[], Awaitable[None]] | None = None,
         content_sha256_hex: str | None = None,
         route_segment: str | None = None,
     ) -> FileRecord:
@@ -93,26 +105,65 @@ class FilesService:
         metadata["source_kind"] = _source_kind_metadata_value(spec.source_kind)
         metadata["source_ref"] = spec.source_ref.model_dump(exclude_none=True)
 
-        file_record = await self._storage.upload_bytes(
-            data=data,
-            original_name=effective_name,
-            content_type=effective_type,
-            uploaded_by=user_id,
-            company_id=company_id,
-            is_public=is_public,
-            retention_kind=retention_kind,
-            ttl_seconds=ttl_seconds,
-            metadata=metadata,
-            tags=spec.tags,
-            content_sha256_hex=content_sha256_hex,
-            route_segment=self._resolve_route_segment(route_segment),
-            source_kind=FileSourceKind(spec.source_kind),
-            keep_exact_name=spec.keep_exact_name
-            or spec.source_kind is FileSourceKind.CODE_AGENT_SOURCE,
-        )
+        async def persist(file_id: str | None) -> FileRecord:
+            payload = data if isinstance(data, bytes) else await data.render()
+            if before_upload is not None:
+                await before_upload()
+            file_record = await self._storage.upload_bytes(
+                existing_file_id=file_id,
+                data=payload,
+                original_name=effective_name,
+                content_type=effective_type,
+                uploaded_by=user_id,
+                company_id=company_id,
+                is_public=is_public,
+                retention_kind=retention_kind,
+                ttl_seconds=ttl_seconds,
+                metadata=metadata,
+                tags=spec.tags,
+                content_sha256_hex=content_sha256_hex,
+                route_segment=self._resolve_route_segment(route_segment),
+                source_kind=FileSourceKind(spec.source_kind),
+                keep_exact_name=spec.keep_exact_name
+                or spec.source_kind is FileSourceKind.CODE_AGENT_SOURCE,
+            )
 
-        await self._run_post_create(file_record, spec, post_create)
-        return await self._bind_after_create(file_record, spec, title=effective_name)
+            await self._run_post_create(file_record, spec, post_create)
+            return await self._bind_after_create(file_record, spec, title=effective_name)
+
+        if spec.source_ref.delivery_id is None:
+            return await persist(None)
+
+        # A delivery is scoped to the actor, tenant and source. Identical bytes in a
+        # different message are independent documents, including in the same folder.
+        scope = json.dumps(
+            [company_id, resolve_namespace_or_raise(), user_id, spec.source_kind, metadata["source_ref"]],
+            sort_keys=True, separators=(",", ":"),
+        )
+        delivery_file_id = "file_" + hashlib.sha256(scope.encode()).hexdigest()
+        digest = hashlib.sha256(data).hexdigest() if isinstance(data, bytes) else data.input_digest
+        fingerprint = hashlib.sha256(json.dumps(
+            [original_name, content_type, digest, is_public]
+        ).encode()).hexdigest()
+        metadata["delivery_fingerprint"] = fingerprint
+        async with session_advisory_lock(
+            settings.database.shared_url, "files.delivery", delivery_file_id,
+            wait_timeout=settings.database.statement_timeout_ms / 1000 or settings.files.upload_session_ttl_seconds,
+        ):
+            existing = await FileRecord.get(delivery_file_id)
+            if existing is None:
+                return await persist(delivery_file_id)
+            if (
+                existing.company_id != company_id or existing.uploaded_by != user_id
+                or existing.deleted_at is not None or existing.metadata.get("delivery_fingerprint") != fingerprint
+            ):
+                raise PlatformConflictError("File delivery already used with different content or withdrawn")
+            if before_upload is not None:
+                await before_upload()
+            # DocumentTreeService owns placement, including explicit Office destinations.
+            if existing.catalog_id is None:
+                return await self._bind_after_create(existing, spec, title=effective_name)
+            return existing
 
     async def get_or_create_flow_asset(
         self,
@@ -255,6 +306,26 @@ class FilesService:
         )
         return await self.save(updated)
 
+    async def create_revision(self, source: FileHandle) -> FileRecord:
+        """Capture exact bytes of an authorized document without creating another catalog item."""
+        record = source.record
+        if not record.catalog_id or record.company_id != require_active_company().company_id:
+            raise PlatformConflictError("Revisions require a stored company document")
+        data = await source.read_bytes()
+        if not record.checksum or hashlib.sha256(data).hexdigest() != record.checksum:
+            raise PlatformConflictError("Document changed during revision capture")
+        spec = FileCreateSpec(
+            source_kind=FileSourceKind.DOCUMENT_REVISION,
+            source_ref=FileSourceRef(parent_file_id=record.file_id),
+            keep_exact_name=True,
+            retention=default_retention_for_source(FileSourceKind.DOCUMENT_REVISION),
+        )
+        return await self.create(
+            spec, data, original_name=record.original_name,
+            content_type=record.content_type or "application/octet-stream",
+            content_sha256_hex=record.checksum,
+        )
+
     async def replace_content(
         self,
         record: FileRecord,
@@ -263,6 +334,8 @@ class FilesService:
         content_type: str,
         expected_checksum: str | None,
     ) -> FileRecord:
+        if record.source_kind == FileSourceKind.DOCUMENT_REVISION:
+            raise PlatformConflictError("Document revisions are immutable")
         if expected_checksum is not None and record.checksum != expected_checksum:
             raise PlatformConflictError("file checksum mismatch")
         if record.company_id is None or record.company_id == "":

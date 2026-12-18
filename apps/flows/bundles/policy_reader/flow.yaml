@@ -60,7 +60,7 @@ nodes:
               info = await files.get_metadata(file_id=file_id)
               if not info["original_name"].lower().endswith((".docx", ".pdf")) or info["file_size"] > 3000000:
                   return {"response": "Выберите DOCX или PDF с текстом до 3 МБ."}
-              envelope = await files.read(file_ids=[file_id], forced_lane="text", recursive=False)
+              envelope = await files.read(file_ids=[file_id], forced_lane="text")
               latest = await files.get_metadata(file_id=file_id)
           except RuntimeError:
               return {"response": "Не удалось прочитать источник. Проверьте доступ в «Документах» и повторите запрос."}

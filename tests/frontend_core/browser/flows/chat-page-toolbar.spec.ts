@@ -2,12 +2,13 @@
  * flows-chat-page mounts production `<platform-flow-ui>` for SPA profile
  * and builds breadcrumbs from flow/branch names (not routes.flow_chat="Flow").
  */
-import { fixture, fixtureCleanup, html, expect, elementUpdated } from '../helpers/render.js';
+import { fixture, fixtureCleanup, html, expect, nextFrame, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import { flowsResource } from '../../../../apps/flows/ui/events/resources/flows.resource.js';
 import '../../../../apps/flows/ui/pages/chat-page.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import { setViewport } from '@web/test-runner-commands';
+import { ensureTokensLoaded, q, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 const FLOWS_CHAT_ROUTES = [
     { key: 'list', path: '', titleKey: 'routes.list' },
@@ -60,6 +61,37 @@ describe('flows-chat-page Flow UI mount', () => {
         expect(surface!.getAttribute('profile')).to.equal('spa');
         expect(surface!.getAttribute('flow-id')).to.equal('demo-flow');
         expect(surface!.getAttribute('company-id')).to.equal('cmp-chat');
+    });
+
+    it('shows the full support title without growing the phone toolbar', async () => {
+        await ensureTokensLoaded();
+        const name = 'Поддержка по возвратам';
+        seedRouter('flow_chat', { flowId: 'return_support' });
+        seedFlow(getPlatformBus(), { flow_id: 'return_support', name });
+        const initial = { width: window.innerWidth, height: window.innerHeight };
+        try {
+            await setViewport({ width: 402, height: 660 });
+            const page = await fixture<TestEl>(html`
+                <flows-chat-page flow-id="return_support" branch-id="base" style="display:block;width:100vw"></flows-chat-page>
+            `);
+            const button = qs(shadow(page), '.agent-switch');
+            const title = qs(button, '.label span');
+            const header = qs(shadow(qs(shadow(page), 'flow-ui-workspace')), 'header');
+            expect(button.title).to.equal(name);
+            expect(title.textContent.trim()).to.equal(name);
+            for (const width of [402, 390, 360, 320]) {
+                await setViewport({ width, height: 660 });
+                await document.fonts.ready;
+                await nextFrame();
+                expect(title.scrollWidth, String(width)).to.be.at.most(title.clientWidth);
+                expect(title.scrollHeight, String(width)).to.be.at.most(title.clientHeight);
+                expect(header.scrollWidth).to.be.at.most(header.clientWidth);
+                expect(header.getBoundingClientRect().height).to.be.at.most(54);
+                expect(button.getBoundingClientRect().height).to.be.at.least(44);
+            }
+        } finally {
+            await setViewport(initial);
+        }
     });
 
     it('breadcrumbs use flow name and branch name, not generic Flow/Flow', async () => {

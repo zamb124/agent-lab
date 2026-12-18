@@ -20,13 +20,14 @@ from apps.office.services.file_binding_metadata import resolve_binding_metadata
 from apps.office.services.office_access_service import OfficeAccessService
 from core.ai.platform_config import require_ai_platform
 from core.clients.rag_client import RagClient
+from core.clients.rag_models import RAG_STATUS_BATCH_SIZE
 from core.clients.service_client import ServiceClientError
 from core.context import get_context
 from core.documents.catalog import DocumentCatalog
 from core.files.file_ref import stored_file_ref
 from core.files.models import FileRecord
 from core.files.operations import GrepFilesArgs, MarkdownSearch
-from core.files.reader.models import FileSelection
+from core.files.selection import FileSelection
 from core.logging import get_logger
 from core.rag.indexable import effective_rag_file_category, is_rag_indexable_file_category
 from core.rag.models import RAGMetadata, RAGSearchOptions, RAGSearchResult
@@ -86,31 +87,6 @@ class OfficeCatalogRagIndexService:
             raise ValueError("Catalog not found")
         return catalog
 
-    @staticmethod
-    def _binding_metadata(
-        *,
-        binding: FileRecord,
-        catalog: DocumentCatalog,
-        company_id: str,
-        workspace_namespace: str,
-        user_id: str,
-    ) -> RAGMetadata:
-        return {
-            "source": "office",
-            "company_id": company_id,
-            "office_namespace": workspace_namespace,
-            "catalog_id": catalog.catalog_id,
-            "file_id": binding.file_id,
-            "document_title": binding.original_name,
-            "file_category": resolve_binding_metadata(
-                binding.original_name,
-                binding.content_type.split(";", 1)[0].strip(),
-            )[0],
-            "uploaded_by_user_id": user_id,
-            "ttl_seconds": 0,
-            "external_file_owner": "peer",
-        }
-
     async def enable(self, catalog_id: str) -> OfficeCatalogRagIndexEnableResponse:
         company_id, workspace_namespace, _user_id = self._require_context()
         catalog = await self._get_catalog_or_raise(
@@ -155,30 +131,8 @@ class OfficeCatalogRagIndexService:
         catalog.rag_index_updated_at = datetime.now(timezone.utc)
         _ = await catalog.save()
 
-    async def index_binding(
-        self,
-        binding: FileRecord,
-        *,
-        scope_company_id: str | None = None,
-        scope_workspace_namespace: str | None = None,
-        scope_user_id: str | None = None,
-    ) -> JsonObject | None:
-        if (
-            scope_company_id is not None
-            and scope_workspace_namespace is not None
-            and scope_user_id is not None
-        ):
-            company_id = scope_company_id.strip()
-            workspace_namespace = scope_workspace_namespace.strip()
-            user_id = scope_user_id.strip()
-            if company_id == "":
-                raise ValueError("scope_company_id is required")
-            if workspace_namespace == "":
-                raise ValueError("scope_workspace_namespace is required")
-            if user_id == "":
-                raise ValueError("scope_user_id is required")
-        else:
-            company_id, workspace_namespace, user_id = self._require_context()
+    async def index_binding(self, binding: FileRecord) -> JsonObject | None:
+        company_id, workspace_namespace, _user_id = self._require_context()
         catalog_id = binding.catalog_id
         if catalog_id is None:
             raise ValueError("file has no catalog")
@@ -192,16 +146,11 @@ class OfficeCatalogRagIndexService:
         if not catalog.rag_index_enabled:
             return None
 
-        file_record = await FileRecord.get(binding.file_id)
-        if file_record is None:
-            raise ValueError(f"FileRecord not found: {binding.file_id}")
-
+        file_category = resolve_binding_metadata(
+            binding.original_name, binding.content_type.split(";", 1)[0].strip(),
+        )[0]
         resolved_category = effective_rag_file_category(
-            file_category=resolve_binding_metadata(
-                binding.original_name,
-                binding.content_type.split(";", 1)[0].strip(),
-            )[0],
-            document_name=file_record.original_name,
+            file_category=file_category, document_name=binding.original_name,
         )
         if not is_rag_indexable_file_category(resolved_category):
             logger.info(
@@ -209,22 +158,24 @@ class OfficeCatalogRagIndexService:
                 file_id=binding.file_id,
                 catalog_id=catalog.catalog_id,
                 file_category=resolved_category,
-                document_name=file_record.original_name,
+                document_name=binding.original_name,
             )
             return None
 
-        metadata = self._binding_metadata(
-            binding=binding,
-            catalog=catalog,
-            company_id=company_id,
-            workspace_namespace=workspace_namespace,
-            user_id=user_id,
-        )
+        # RAG resolves the file, version and principal from the authenticated request.
+        metadata: RAGMetadata = {
+            "source": "office",
+            "office_namespace": workspace_namespace,
+            "catalog_id": catalog_id,
+            "document_title": binding.original_name,
+            "file_category": file_category,
+            "ttl_seconds": 0,
+        }
         response = await self._rag_client.index_file(
             self.rag_namespace_id(catalog.catalog_id),
             binding.file_id,
             metadata=metadata,
-            document_name=file_record.original_name,
+            document_name=binding.original_name,
         )
         logger.info("office.catalog.rag.index.enqueued", file_id=binding.file_id, catalog_id=catalog.catalog_id)
         return response
@@ -281,8 +232,6 @@ class OfficeCatalogRagIndexService:
         catalog: DocumentCatalog,
         *,
         company_id: str,
-        workspace_namespace: str,
-        user_id: str,
     ) -> tuple[str | None, int]:
         """Ставит каждый документ каталога в очередь RAG через владельца индекса.
 
@@ -295,12 +244,7 @@ class OfficeCatalogRagIndexService:
         last_task_id: str | None = None
         enqueued = 0
         for binding in bindings:
-            response = await self.index_binding(
-                binding,
-                scope_company_id=company_id,
-                scope_workspace_namespace=workspace_namespace,
-                scope_user_id=user_id,
-            )
+            response = await self.index_binding(binding)
             if response is None:
                 continue
             task_id = response.get("task_id")
@@ -361,7 +305,7 @@ class OfficeCatalogRagIndexService:
         return filter_search_request_options(raw)
 
     async def rebuild_catalog(self, catalog_id: str) -> OfficeCatalogRagIndexRebuildResponse:
-        company_id, workspace_namespace, user_id = self._require_context()
+        company_id, workspace_namespace, _user_id = self._require_context()
         catalog = await self._get_catalog_or_raise(
             catalog_id,
             company_id=company_id,
@@ -388,12 +332,7 @@ class OfficeCatalogRagIndexService:
             )
             if not searchable_catalog.rag_index_enabled:
                 continue
-            task_id, enqueued = await self._reindex_catalog_bindings(
-                searchable_catalog,
-                company_id=company_id,
-                workspace_namespace=workspace_namespace,
-                user_id=user_id,
-            )
+            task_id, enqueued = await self._reindex_catalog_bindings(searchable_catalog, company_id=company_id)
             if task_id is not None:
                 last_task_id = task_id
             enqueued_total += enqueued
@@ -418,7 +357,7 @@ class OfficeCatalogRagIndexService:
             workspace_namespace=workspace_namespace,
         )
 
-        indexable_file_ids: list[str] = []
+        indexable: list[FileRecord] = []
         non_indexable_count = 0
         for searchable_catalog_id in searchable_catalog_ids:
             bindings = await FileRecord.list_alive_in_catalog_by_updated_at_desc(
@@ -440,12 +379,11 @@ class OfficeCatalogRagIndexService:
                     # Подписи/архивы/unknown не в индексе; старые failed-статусы в UI не считаем.
                     non_indexable_count += 1
                     continue
-                indexable_file_ids.append(binding.file_id)
+                indexable.append(binding)
 
-        buckets = await self.batch_status_buckets(indexable_file_ids)
+        buckets = await self.batch_status_buckets(indexable)
         totals = OfficeCatalogRagIndexStatusTotals(absent=non_indexable_count)
-        for file_id in indexable_file_ids:
-            bucket = buckets[file_id]
+        for bucket in buckets.values():
             if bucket == "ready":
                 totals.ready += 1
             elif bucket == "failed":
@@ -468,19 +406,24 @@ class OfficeCatalogRagIndexService:
 
     async def batch_status_buckets(
         self,
-        file_ids: list[str],
+        records: list[FileRecord],
     ) -> dict[str, Literal["ready", "pending", "failed", "absent"]]:
-        """Один batch-запрос к RAG на список file_id → bucket статуса индексации."""
-        if not file_ids:
-            return {}
-        unique_ids = list(dict.fromkeys(file_ids))
+        """Для каждого каталога запрашиваем только его индекс, включая вложенные каталоги."""
+        groups: dict[str, list[str]] = {}
         result: dict[str, Literal["ready", "pending", "failed", "absent"]] = {}
-        chunk_size = 500
-        for offset in range(0, len(unique_ids), chunk_size):
-            chunk = unique_ids[offset : offset + chunk_size]
-            statuses = await self._rag_client.get_documents_processing_statuses(chunk)
-            for file_id in chunk:
-                result[file_id] = self._bucket_from_status_payload(statuses.get(file_id))
+        for record in records:
+            if record.file_id in result:
+                continue
+            result[record.file_id] = "absent"
+            if record.catalog_id and record.deleted_at is None:
+                groups.setdefault(record.catalog_id, []).append(record.file_id)
+        for catalog_id, file_ids in groups.items():
+            namespace = self.rag_namespace_id(catalog_id)
+            for offset in range(0, len(file_ids), RAG_STATUS_BATCH_SIZE):
+                chunk = file_ids[offset : offset + RAG_STATUS_BATCH_SIZE]
+                statuses = await self._rag_client.get_documents_processing_statuses(namespace, chunk)
+                for file_id in chunk:
+                    result[file_id] = self._bucket_from_status_payload(statuses.get(file_id))
         return result
 
     @staticmethod
@@ -499,13 +442,6 @@ class OfficeCatalogRagIndexService:
         if status_value == "completed":
             return "ready"
         raise ValueError(f"Unknown RAG indexing status: {status_value}")
-
-    async def _status_bucket_for_file(
-        self,
-        file_id: str,
-    ) -> Literal["ready", "pending", "failed", "absent"]:
-        buckets = await self.batch_status_buckets([file_id])
-        return buckets[file_id]
 
     @staticmethod
     def _catalog_id_from_search_hit(hit: RAGSearchResult) -> str | None:
@@ -619,6 +555,34 @@ class OfficeCatalogRagIndexService:
         if not searchable_catalog_ids:
             raise ValueError("No indexed catalogs to search")
 
+        selected = request.refs
+        if request.file_ids is not None:
+            selected = [FileSelection(file_id=fid) for fid in dict.fromkeys(request.file_ids)]
+        selected_ids: set[str] | None = None
+        complete = True
+        if selected is not None:
+            ids = {ref.file_id for ref in selected}
+            candidates = await FileRecord.get_many(sorted(ids))
+            allowed = await self._access.viewable_documents(
+                {fid: record for fid, record in candidates.items() if record.catalog_id in searchable_catalog_ids and record.checksum},
+                company_id=company_id, user_id=_user_id,
+            )
+            buckets = await self.batch_status_buckets(list(allowed.values()))
+            allowed = {fid: record for fid, record in allowed.items() if buckets[fid] == "ready"}
+            selected_ids = set(allowed)
+            complete = selected_ids == ids
+            if not allowed:
+                return OfficeCatalogSemanticSearchResponse(
+                    query=normalized_query, include_subcatalogs=catalog.rag_index_include_subcatalogs,
+                    catalog_ids=searchable_catalog_ids, items=[], searched=0, complete=False,
+                )
+            selected = [
+                ref if ref.checksum is not None else ref.model_copy(update={"checksum": allowed[ref.file_id].checksum})
+                for ref in selected if ref.file_id in allowed
+            ]
+            selected_catalogs = {record.catalog_id for record in allowed.values()}
+            searchable_catalog_ids = [cid for cid in searchable_catalog_ids if cid in selected_catalogs]
+
         namespace_ids = [self.rag_namespace_id(searchable_id) for searchable_id in searchable_catalog_ids]
         catalog_overrides = self.catalog_search_options_model(catalog)
         request_overrides = filter_search_request_options(request)
@@ -634,6 +598,8 @@ class OfficeCatalogRagIndexService:
                     namespace_ids[0],
                     normalized_query,
                     limit=limit,
+                    refs=selected,
+                    filters=request.filters,
                     channels=resolved_search_options.channels,
                     rrf_k=resolved_search_options.rrf_k,
                     per_channel_top_k=resolved_search_options.per_channel_top_k,
@@ -652,6 +618,8 @@ class OfficeCatalogRagIndexService:
                     namespace_ids,
                     normalized_query,
                     limit=limit,
+                    refs=selected,
+                    filters=request.filters,
                     channels=resolved_search_options.channels,
                     rrf_k=resolved_search_options.rrf_k,
                     per_channel_top_k=resolved_search_options.per_channel_top_k,
@@ -670,23 +638,15 @@ class OfficeCatalogRagIndexService:
             for namespace_results in raw_results_by_namespace.values():
                 hits.extend(self._parse_search_results(namespace_results))
 
+        if selected_ids is not None:
+            hits = [hit for hit in hits if hit.document_id in selected_ids and hit.ref is not None]
         deduped_hits = self._dedupe_search_hits(hits)[:limit]
 
-        bindings: list[FileRecord] = []
-        for searchable_catalog_id in searchable_catalog_ids:
-            bindings.extend(
-                await FileRecord.list_alive_in_catalog_by_updated_at_desc(
-                    company_id=company_id,
-                    catalog_id=searchable_catalog_id,
-                )
-            )
-        binding_by_file_and_catalog: dict[tuple[str, str], FileRecord] = {}
-        for binding in bindings:
-            placed_catalog_id = binding.catalog_id
-            if placed_catalog_id is None:
-                continue
-            binding_by_file_and_catalog[(binding.file_id, placed_catalog_id)] = binding
-
+        # Fetch only returned identities, then recheck current placement and access.
+        by_id = await self._access.viewable_documents(
+            await FileRecord.get_many([hit.document_id for hit in deduped_hits]),
+            company_id=company_id, user_id=_user_id,
+        )
         catalog_titles: dict[str, str] = {}
         for searchable_id in searchable_catalog_ids:
             searchable_catalog = await self._get_catalog_or_raise(
@@ -701,8 +661,11 @@ class OfficeCatalogRagIndexService:
             hit_catalog_id = self._catalog_id_from_search_hit(hit)
             if hit_catalog_id is None:
                 continue
-            binding = binding_by_file_and_catalog.get((hit.document_id, hit_catalog_id))
-            if binding is None or not await self._access.user_can_view_document(binding,company_id=company_id,user_id=_user_id):
+            binding = by_id.get(hit.document_id)
+            if (
+                binding is None or binding.catalog_id != hit_catalog_id
+                or (hit.ref is not None and hit.ref.checksum != binding.checksum)
+            ):
                 continue
             catalog_title = catalog_titles.get(hit_catalog_id)
             if catalog_title is None:
@@ -715,6 +678,8 @@ class OfficeCatalogRagIndexService:
                     title=binding.original_name,
                     snippet=hit.content,
                     score=hit.score,
+                    ref=hit.ref,
+                    page=hit.page_index + 1 if hit.page_index is not None else None,
                 )
             )
 
@@ -723,4 +688,6 @@ class OfficeCatalogRagIndexService:
             include_subcatalogs=catalog.rag_index_include_subcatalogs,
             catalog_ids=searchable_catalog_ids,
             items=items,
+            searched=len(selected_ids) if selected_ids is not None else None,
+            complete=complete,
         )

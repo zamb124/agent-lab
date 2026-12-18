@@ -12,7 +12,6 @@ from apps.worktracker.realtime.operations import (
     WorkItemCompletePayload,
     WorkItemIdPayload,
     WorkItemMovePayload,
-    WorkItemsListPayload,
     WorkItemsMineSummaryPayload,
     WorkItemUpdatePayload,
     WorkQueueIdPayload,
@@ -48,12 +47,13 @@ from core.websocket import Operation, RegisteredOperation
 from core.worktracker.requests import (
     BoardCreateRequest,
     WorkItemCreateRequest,
+    WorkItemListRequest,
     WorkQueueCreateRequest,
 )
 
 WORKTRACKER_OPERATIONS: dict[str, RegisteredOperation[WorktrackerDi]] = {
     "worktracker/work_items/list_requested": Operation(
-        payload_model=WorkItemsListPayload, fn=op_work_items_list
+        payload_model=WorkItemListRequest, fn=op_work_items_list
     ),
     "worktracker/work_items/mine_summary_requested": Operation(
         payload_model=WorkItemsMineSummaryPayload, fn=op_work_items_mine_summary

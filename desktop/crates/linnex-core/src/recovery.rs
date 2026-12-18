@@ -6,7 +6,7 @@ use ring::{
     rand::{SecureRandom, SystemRandom},
 };
 use std::fs::{self, OpenOptions};
-use std::io::{Error, ErrorKind, Write};
+use std::io::{Error, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
 pub(crate) struct Journal {
@@ -52,9 +52,41 @@ impl Receipt<'_> {
     pub fn recover(&self) -> CoreResult<Option<ClientToolResultItem>> {
         let mut bytes = match fs::read(&self.path) {
             Ok(bytes) => bytes,
-            Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(err) if err.kind() == ErrorKind::NotFound => {
+                if self.path.with_extension("pending").try_exists()? {
+                    return Err(uncertain());
+                }
+                return Ok(None);
+            }
             Err(err) => return Err(err.into()),
         };
+        if !bytes.is_empty() {
+            return self.decode(&mut bytes).map(Some);
+        }
+        // A crash may have left the authenticated response between sync and rename.
+        // Only a verified result can complete an empty reservation.
+        let pending = self.path.with_extension("pending");
+        match OpenOptions::new().read(true).write(true).open(&pending) {
+            Ok(mut file) => {
+                file.lock()?;
+                file.read_to_end(&mut bytes)?;
+                let result = self.decode(&mut bytes)?;
+                if pending.try_exists()? {
+                    file.sync_all()?;
+                    fs::rename(pending, &self.path)?;
+                    sync_parent(&self.path)?;
+                }
+                Ok(Some(result))
+            }
+            // The publisher may have renamed the file since our first read.
+            Err(err) if err.kind() == ErrorKind::NotFound => {
+                self.decode(&mut fs::read(&self.path)?).map(Some)
+            }
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    fn decode(&self, bytes: &mut [u8]) -> CoreResult<ClientToolResultItem> {
         if bytes.len() < aead::NONCE_LEN {
             return Err(uncertain());
         }
@@ -64,7 +96,7 @@ impl Receipt<'_> {
             .key
             .open_in_place(nonce, Aad::from(&self.aad), payload)
             .map_err(|_| uncertain())?;
-        Ok(Some(serde_json::from_slice(plain)?))
+        Ok(serde_json::from_slice(plain)?)
     }
 
     pub fn reserve(&self) -> CoreResult<()> {
@@ -101,11 +133,20 @@ impl Receipt<'_> {
                 &mut payload,
             )
             .map_err(|_| Error::other("could not encrypt local result"))?;
-        let mut tmp = tempfile::NamedTempFile::new_in(self.path.parent().ok_or_else(uncertain)?)?;
-        tmp.write_all(&nonce)?;
-        tmp.write_all(&payload)?;
-        tmp.as_file().sync_all()?;
-        tmp.persist(&self.path).map_err(|e| e.error)?;
+        let pending = self.path.with_extension("pending");
+        let mut options = OpenOptions::new();
+        options.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&pending)?;
+        file.lock()?;
+        file.write_all(&nonce)?;
+        file.write_all(&payload)?;
+        file.sync_all()?;
+        fs::rename(pending, &self.path)?;
         sync_parent(&self.path)
     }
 }
@@ -150,11 +191,23 @@ mod tests {
         receipt.reserve().unwrap();
         assert!(receipt.reserve().is_err());
         receipt.finish(&result).unwrap();
+        // Recreate the crash boundary after flushing ciphertext but before publishing.
+        let pending = path.with_extension("pending");
+        fs::rename(&path, &pending).unwrap();
+        fs::File::create_new(&path).unwrap();
+        let sealed = fs::read(&pending).unwrap();
+        fs::write(&pending, &sealed[..sealed.len() - 1]).unwrap();
+        assert!(open("task").receipt(&call).unwrap().recover().is_err());
+        assert_eq!(fs::metadata(&path).unwrap().len(), 0);
+        fs::write(&pending, &sealed).unwrap();
+        assert!(open("other").receipt(&call).unwrap().recover().is_err());
+        assert_eq!(fs::metadata(&path).unwrap().len(), 0);
         assert_eq!(
             open("task").receipt(&call).unwrap().recover().unwrap(),
             Some(result)
         );
         assert!(open("other").receipt(&call).unwrap().recover().is_err());
+        assert!(!pending.exists());
         let mut bytes = fs::read(&path).unwrap();
         assert!(!String::from_utf8_lossy(&bytes).contains("report"));
         bytes[0] ^= 1;

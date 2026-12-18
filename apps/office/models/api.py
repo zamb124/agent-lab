@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from core.documents.viewer.models import DocumentOpenConfigResponse
 from core.files.file_ref import FileRef
+from core.files.selection import FileSelection
 from core.pagination import ListResponse
 from core.rag.models import RAGNamespaceSearchRequest, RAGSearchOptions
 
@@ -202,6 +203,7 @@ class OnlyOfficeDownloadTokenClaims(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     typ: Literal["office_dl"]
+    checksum: str | None = None
     viewer_scope: Literal["catalog", "file"]
     file_id: str
     company_id: str
@@ -381,9 +383,10 @@ class OfficeCatalogSemanticSearchRequest(RAGNamespaceSearchRequest):
 
     @model_validator(mode="after")
     def validate_file_scope(self) -> Self:
-        if self.file_ids is not None:
-            if self.match_mode != "literal" or any(not fid.strip() for fid in self.file_ids):
-                raise ValueError("Select file IDs for literal search only")
+        if self.file_ids is not None and any(not fid.strip() for fid in self.file_ids):
+            raise ValueError("File IDs must be nonempty")
+        if self.refs is not None and (self.match_mode == "literal" or self.file_ids is not None):
+            raise ValueError("Use either file_ids or semantic refs")
         return self
 
 
@@ -393,6 +396,7 @@ class OfficeCatalogSemanticSearchHit(BaseModel):
     catalog_title: str
     title: str
     snippet: str
+    ref: FileSelection | None = None
     score: float | None = None
     page: int | None = None
     line: int | None = None

@@ -16,6 +16,7 @@ from botocore.exceptions import ClientError
 from fastapi import APIRouter, Request
 from fastapi.responses import Response, StreamingResponse
 
+from apps.wiki.content.markdown_serializer import document_to_markdown
 from apps.wiki.content.public_media import rewrite_cover_for_public, rewrite_media_for_public
 from apps.wiki.di import Di
 from apps.wiki.models.api import (
@@ -71,7 +72,7 @@ async def get_public_page_markdown(
     return WikiMarkdownResponse(
         wiki_page_id=page.wiki_page_id,
         title=page.title,
-        markdown=page.text_markdown,
+        markdown=document_to_markdown(rewrite_media_for_public(page.content, link_token)),
     )
 
 
@@ -117,7 +118,7 @@ async def get_public_site_page_markdown(
     return WikiMarkdownResponse(
         wiki_page_id=page.wiki_page_id,
         title=page.title,
-        markdown=page.text_markdown,
+        markdown=document_to_markdown(rewrite_media_for_public(page.content, link_token)),
     )
 
 
@@ -131,20 +132,13 @@ async def get_public_site_file(
     опубликованной странице этого сайта. Отдаём лишь то, что лежит в S3 —
     внешние хранилища через публичную ссылку не проксируем.
     """
-    if not await di.wiki_service.public_site_has_file(link_token, file_id):
+    file_record = await di.wiki_service.public_file(link_token, file_id)
+    if file_record is None or not file_record.company_id:
         raise WsCommandError("not_found", "File not found", error_code="not_found")
-
-    try:
-        file_record = await di.files_service.get(file_id)
-    except ValueError as exc:
-        raise WsCommandError("not_found", "File not found", error_code="not_found") from exc
-
     if file_record.storage_id == "" or file_record.s3_key == "":
         raise WsCommandError("not_found", "File not found", error_code="not_found")
     if file_record.content_type == "":
         raise WsCommandError("internal", "File has no content_type", error_code="internal")
-    if file_record.company_id is None or file_record.company_id == "":
-        raise WsCommandError("not_found", "File not found", error_code="not_found")
 
     handle = await FileGate().open_record(
         file_record,
@@ -164,11 +158,14 @@ async def get_public_site_file(
         content_type = resolved_variant.content_type
     range_raw = request.headers.get("range")
     try:
-        return await stream_file_handle(
+        response = await stream_file_handle(
             handle=handle,
             content_type=content_type,
             range_header=range_raw.strip() if isinstance(range_raw, str) else None,
         )
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
     except RangeNotSatisfiableError as exc:
         return Response(status_code=416, headers={"Content-Range": f"bytes */{exc.total_size}"})
     except ClientError as exc:

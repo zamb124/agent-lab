@@ -1,182 +1,68 @@
-# Платформа (linnex.io)
+# Linnex
 
-Платформа для ИИ-агентов (Flows), командного чата (Sync), графа знаний (NetWorkle/CRM), семантического поиска (RAG), документов (Office), задач (Worktracker) и голоса (Voice). Primary apex — **linnex.io**; также доступна на **linnex.io** и других доменах из `platform_brands` ([`configuration.mdc`](.cursor/rules/configuration.mdc)).
+Платформа для создания ИИ-агентов, командной работы и управления данными компании.
+Агенты в Flows работают с документами, семантическим поиском, CRM и задачами. В Sync команда обсуждает работу и общается с агентами.
 
-**Инвариант**: Database-First — конфигурация flows, tools и resources в базе данных; код задаёт только поведение.
+## Локальный запуск
 
-## Документация
-
-| Раздел | Где |
-|---|---|
-| Пользовательский портал | `make doc` / `make doc-serve` → `/documentation/` |
-| Исходники документации | [doc-sources.md](doc-sources.md) |
-| Быстрый старт интеграции (A2A) | [docs/quickstart.md](docs/quickstart.md) |
-| E2E-инструкции | [docs/scenarios/](docs/scenarios/) |
-| OpenAPI | [docs/openapi/](docs/openapi/) → генерируется в портал |
-| Деплой | [deploy/README.md](deploy/README.md), [deploy/cluster-setup.md](deploy/cluster-setup.md) |
-| CRM, RAG, LitServe | [apps/crm/README.md](apps/crm/README.md), [apps/rag/README.md](apps/rag/README.md), [apps/provider_litserve/README.md](apps/provider_litserve/README.md) |
-| Канон разработки | [.cursor/rules/](.cursor/rules/) |
-
-Полный список команд: `make help`.
-
-## Быстрый старт
-
-### Локальная разработка
+Понадобятся Python 3.14t, uv, Node.js с npm, Docker Compose и mprocs.
 
 ```bash
-# Python 3.14t (free-threaded, PEP 779) — один раз
 uv python install 3.14t
-
-# Зависимости (uv подхватит .python-version=3.14t)
-uv sync
-
-# Browser Runtime (Playwright + CDP): зависимость в группе browser
-uv sync --group browser
-
-# Локальные секреты (OAuth, LLM-ключи) — скопировать и заполнить
-cp conf.local.json.example conf.local.json
-
-# Инфраструктура (Postgres :54321, Redis :63791, SeaweedFS :19001/19011, Chromium CDP :9222)
-make dev-up
-
-# Создать недостающие БД + Alembic upgrade
-make dev-bootstrap-postgres
-
-# Все HTTP-сервисы и TaskIQ-воркеры (Granian с --reload)
-make app   # mprocs: раздельные логи по сервису (brew install mprocs)
-# или с предварительным освобождением портов:
-make app APP_KILL=1
-# исключить сервис из all:
-make app ex flows_worker
+uv sync --python 3.14t --group browser
+cp -n conf.local.json.example conf.local.json
 ```
 
-HTTP-сервисы стартуют через **Granian** (Rust ASGI, не uvicorn). `runtime-bootstrap` вызывается автоматически из `dev-up` и `app`. В docker/k8s `PYTHON_GIL=0` задан в окружении. `apps/provider_litserve` и `apps/rag` импортируют HuggingFace-стек — внутри их процесса CPython автоматически включает GIL (known limitation, фиксируется в startup-логе и OTEL).
-
-Один сервис: `uv run python -m scripts.dev.run <service>` (реестр — [scripts/dev/run.py](scripts/dev/run.py)).
-
-Конфигурация: каскад ENV → `conf.json` / `conf.local.json` → defaults через Pydantic Settings. Подробности — [.cursor/rules/configuration.mdc](.cursor/rules/configuration.mdc).
-
-### Тесты и линтеры
+Заполните локальные настройки и ключи в `conf.local.json`. Приоритет настроек описан в [правилах конфигурации](.cursor/rules/configuration.mdc).
 
 ```bash
-make lint            # ruff + basedpyright + architecture gates + frontend canon
-make test            # python lint + frontend-core + unit + retry-failed
-make test-unit       # Только unit/API (без UI)
-make test-rag        # RAG-тесты с pgvector + SeaweedFS
-make test-ui         # Playwright E2E
-make ui-doc          # UI + E2E doc scenarios + сборка docs/scenarios
+make dev-up   # Инфраструктура, миграции и настройка OpenFGA
+make app      # Сборка UI, сервисы и воркеры в mprocs
 ```
 
-### Документация локально
-
-```bash
-make doc             # Zensical RU + EN → documentation-dist/
-make doc-serve       # Локальный предпросмотр RU-сайта
-```
-
-## Сервисы и порты
-
-Канон портов — [scripts/dev/run.py](scripts/dev/run.py).
-
-| Сервис | Порт | Назначение |
-|---|---|---|
-| flows | 8001 | Графы, branches, A2A, durable runtime |
-| frontend | 8002 | Платформенный UI, auth, billing, settings |
-| crm | 8003 | Entities, graph, access control (NetWorkle) |
-| rag | 8004 | Документы, семантический поиск |
-| sync | 8005 | Инженерный чат, Git, звонки |
-| scheduler-api | 8006 | Scheduler control-plane API |
-| office | 8008 | OnlyOffice, путь `/documents` |
-| browser | 8009 | Browser Runtime: Playwright + CDP |
-| search | 8010 | Search/crawl MCP |
-| provider_litserve | 8014 | Embeddings, rerank, локальные STT/TTS/VAD |
-| voice | 8015 | Voice gateway; WS `/voice/api/ws/session/{id}` |
-| capability_gateway | 8016 | Trusted gateway capabilities, manifest/docs sandbox |
-| code_runner_python | 8017 | Изолированное исполнение Python user-code |
-| code_runner_node | 8018 | Изолированное исполнение JS/TS user-code |
-| code_runner_go | 8019 | Изолированное исполнение Go user-code |
-| code_runner_csharp | 8020 | Изолированное исполнение C# user-code |
-| worktracker | 8021 | WorkItem, канбан, очереди, HITL |
-| secrets | 8022 | Версионируемые переменные и секреты компании |
-
-TaskIQ (без HTTP-порта): `flows_worker`, `rag_worker`, `search_worker`, `sync_worker`, `crm_worker`, `crm_summary_worker`, `idle_worker`, `scheduler`.
-
-## Структура репозитория
-
-```
-agent-lab/
-├── apps/              # Микросервисы (flows, frontend, crm, rag, sync, office, …)
-│   ├── flows/         # Flow runtime, API, UI, bundles
-│   ├── frontend/      # Платформенный shell, auth, billing
-│   ├── idle/          # TaskIQ без HTTP: очереди idle и a2a_push
-│   └── …              # у сервиса с очередью — worker.py и tasks/ в его каталоге
-├── core/              # Общая платформа (ai, clients, db, frontend lib, llm_context, …)
-├── migrations/        # Alembic per-domain (shared, flows, crm, rag, sync, office, …)
-├── tests/             # pytest: core, apps, ui
-├── scripts/           # run.py, db_migrate, docs_prepare, …
-├── mk/                # app.mk, test.mk, lint.mk, migrate.mk
-├── deploy/helm/       # Единый Helm-чарт всего стека
-├── docs/              # Zensical-исходники, scenarios, openapi
-├── mobile/            # Capacitor iOS/Android
-├── conf.json          # Базовая конфигурация
-├── conf.local.json    # Локальные секреты (gitignored)
-├── pyproject.toml     # UV, dependency groups
-├── Makefile           # dev, app, test, lint, k8s, doc, agent
-└── docker-compose-dev.yaml
-```
-
-## Архитектура
-
-1. **Database-First** — flows, tools, resources и company settings в БД; сборка через фабрики из репозиториев.
-2. **Durable graph execution** — исполнение flows через append-only `workflow_events` и reducer; `ExecutionState` — projection, не mutable overwrite.
-3. **core.ai** — единый слой provider/capability catalog, resolver и runtime для LLM, embeddings, rerank, image gen.
-4. **Микросервисы + DI** — процесс описывает компоненты классом `<Process>Di`; boundary читает их параметром `di`. Доступ к данным peer-домена — модель владельца, не дублирующий REST.
-5. **Frontend EventBus** — Lit 3, фабрики (`createAsyncOp`, `createResourceCollection`, …), REST-зеркало WS-команд.
-6. **Zero-Guess** — нет фолбеков; недоступная инфраструктура → fail fast на старте.
-
-Детали: [.cursor/rules/architecture.mdc](.cursor/rules/architecture.mdc), [.cursor/rules/flows_runtime.mdc](.cursor/rules/flows_runtime.mdc), [.cursor/rules/ai_models.mdc](.cursor/rules/ai_models.mdc), [.cursor/rules/frontend.mdc](.cursor/rules/frontend.mdc).
+Для запуска одного сервиса используйте `uv run python -m scripts.dev.run flows`.
+Список процессов находится в [скрипте запуска](scripts/dev/run.py), порты и назначение сервисов — в [описании платформы](.cursor/rules/main.mdc#сервисы-и-стек).
 
 ## Разработка
 
-| Команда | Назначение |
+| Команда | Что делает |
 |---|---|
-| `make dev-up` / `make dev-down` | Docker-инфраструктура для dev |
-| `make app` | Все сервисы через mprocs (раздельные логи) |
-| `make lint` | Полный lint gate (python + frontend) |
-| `make test` | CI-прогон unit/API |
-| `make test-ui` / `make ui-doc` | Playwright E2E + doc scenarios |
-| `make migrate` | Alembic всех сервисных деревьев |
-| `make doc` | Zensical RU+EN build |
+| `make help` | Показывает доступные команды |
+| `make lint` | Проверяет Python, TypeScript и правила проекта |
+| `make lint-ts` | Проверяет фронтенд |
+| `make migrate` | Применяет миграции Oxyde |
+| `make migrate-new s=shared` | Создаёт миграцию для выбранной [сервисной базы](migrations/services.json) |
+| `make dev-down` | Останавливает инфраструктуру разработки |
 
-Миграции: `make migrate-new m="описание" s=shared` (`s` — имя базы из `migrations/services.json`). См. [.cursor/rules/database.mdc](.cursor/rules/database.mdc).
-
-## Технологический стек
-
-- **Python 3.14t** (free-threaded, PEP 779), **UV**, **FastAPI**, **Granian** (Rust ASGI)
-- **Pydantic v2**, **SQLAlchemy** async, **Alembic**
-- **PostgreSQL** + pgvector, **Redis**, **TaskIQ**, **SeaweedFS**/S3
-- **Lit 3**, нативный EventBus, **Playwright**
-- Observability (prod): OTEL, Loki, Tempo, Grafana, Alloy
-- Документация: **Zensical**
-
-Зависимости и группы — [pyproject.toml](pyproject.toml).
-
-## Production-деплой
-
-Production разворачивается единым **Helm-чартом** в **MicroK8s** (master + GPU worker). Docker Compose в проде не используется.
+Перед прямым запуском pytest поднимите тестовый стек. Например, для CRM выполните
 
 ```bash
-make k8s-lint                       # helm lint
-make k8s-template                   # рендер манифестов в stdout
-make k8s-deploy IMAGE_TAG=<sha>     # helm upgrade --install (ждёт rollout)
-make k8s-status                     # nodes + pods + svc + ingress + pvc
-make k8s-logs SVC=frontend          # логи Deployment
-make k8s-rollback                   # helm rollback
+make test-up
+uv run pytest tests/crm/ -q
 ```
 
-Релиз: `make prod` (`deploy/scripts/prod.sh`) — сборка отсутствующих immutable images в `linnex.cr.cloud.ru`, pre-pull и `helm upgrade --install`. Hosted CI прод не собирает.
+Для полного прогона используйте `make test`, для браузерных сценариев — `make test-ui`.
+Подробнее о [тестировании](.cursor/rules/testing.mdc), [фикстурах](tests/fixtures/README.md) и [UI-тестах](tests/ui/README.md).
 
-Стек в кластере: 11 application Deployments, 6 worker Deployments, provider-litserve на GPU-ноде, postgres/redis, LiveKit, OnlyOffice, observability (Loki/Tempo/Grafana/Alloy). Подробности — [deploy/README.md](deploy/README.md), одноразовая настройка — [deploy/cluster-setup.md](deploy/cluster-setup.md).
+## Документация
+
+`make doc` собирает портал на русском и английском в `documentation-dist/`.
+После сборки запустите `make doc-serve` для локального просмотра.
+
+| Раздел | Материалы |
+|---|---|
+| Интеграции | [Быстрый старт A2A](docs/quickstart.md), [OpenAPI](docs/openapi/) |
+| Пользовательские инструкции | [Исходники портала](doc-sources.md), [сценарии](docs/scenarios/), [разделы и уроки](docs/scenarios/taxonomy.yaml) |
+| Устройство платформы | [Архитектура](.cursor/rules/architecture.mdc), [базы данных](.cursor/rules/database.mdc), [фронтенд](.cursor/rules/frontend.mdc) |
+| Сервисы | [Flows](.cursor/rules/flows.mdc), [CRM](.cursor/rules/crm.mdc), [RAG](.cursor/rules/rag.mdc), [Sync](.cursor/rules/sync.mdc), [LitServe](apps/provider_litserve/README.md) |
+| Клиенты | [Linnex Desktop](.cursor/rules/desktop.mdc), [iOS и Android](mobile/README.md) |
+| Правила разработки | [Вход в репозиторий](AGENTS.md), [правила по доменам](.cursor/rules/) |
+
+## Развёртывание
+
+Платформа разворачивается в MicroK8s с помощью [Helm-чарта](deploy/helm/agent-lab/).
+[Подготовка кластера](deploy/cluster-setup.md) описывает первоначальную настройку.
+Порядок выпуска через `make prod`, диагностика и откат описаны в [руководстве по деплою](deploy/README.md).
 
 ## License
 

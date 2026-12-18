@@ -4,7 +4,7 @@
  */
 
 import { html, nothing } from 'lit';
-import { blockText as text } from '../runtime/templating.js';
+import { shown, blockText as text } from '../runtime/templating.js';
 import { flowUIText } from '../utils/text.js';
 import { formatFileSize } from '../../utils/format-file-size.js';
 import { flowUIGlyph } from '../utils/glyph.js';
@@ -21,31 +21,21 @@ function controlValue(event: Event): string {
 
 function inputElement(event: Event): HTMLInputElement {
     const target = event.target;
-    if (!(target instanceof HTMLInputElement)) {
-        throw new Error('flow-ui input: control required');
-    }
+    if (!(target instanceof HTMLInputElement)) throw new Error('flow-ui input: control required');
     return target;
 }
 
 function selectElement(event: Event): HTMLSelectElement {
     const target = event.target;
-    if (!(target instanceof HTMLSelectElement)) {
-        throw new Error('flow-ui input: select required');
-    }
+    if (!(target instanceof HTMLSelectElement)) throw new Error('flow-ui input: select required');
     return target;
 }
 
 function fileRecord(file: unknown): Record<string, unknown> {
-    if (!isPlainRecord(file)) {
-        throw new Error('flow-ui input: file must be an object');
-    }
+    if (!isPlainRecord(file)) throw new Error('flow-ui input: file must be an object');
     return file;
 }
 
-
-function shown(value: string | null): string {
-    return value === null ? '' : value;
-}
 
 function fieldShell(block: FlowUiBlock, ctx: FlowUiRenderContext, control: unknown, { inline = false }: { inline?: boolean } = {}) {
     const label = shown(text(ctx, block.label));
@@ -93,13 +83,22 @@ export const INPUT_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Objec
     },
 
     number_input(block, ctx) {
-        const value = currentValue(block, ctx, block.default);
+        const edited = ctx.fieldValue(block.field);
+        const value = edited === undefined ? block.default : edited;
+        // На цифровой клавиатуре iOS нет минуса. Для знаковых полей оставляем системный ввод.
+        const mode = typeof block.min === 'number' && block.min >= 0
+            ? (Number.isInteger(block.min) && Number.isInteger(block.step) ? 'numeric' : 'decimal')
+            : nothing;
         return fieldShell(block, ctx, html`<input id=${`fu-${block.block_id}`} type="number"
+            inputmode=${mode}
             .value=${value === null || value === undefined ? '' : String(value)}
             placeholder=${shown(text(ctx, block.placeholder))}
             min=${block.min ?? nothing} max=${block.max ?? nothing} step=${block.step}
-            ?disabled=${ctx.readonly} ?required=${block.required}
-            @input=${(event: Event) => ctx.onFieldChange(block.field, controlValue(event) === '' ? null : Number(controlValue(event)))}
+            ?disabled=${ctx.readonly || ctx.pending} ?required=${block.required}
+            @input=${(event: Event) => {
+                const number = inputElement(event).valueAsNumber;
+                ctx.onFieldChange(block.field, Number.isFinite(number) ? number : null);
+            }}
             @keydown=${onEnter(block, ctx)}>`);
     },
 

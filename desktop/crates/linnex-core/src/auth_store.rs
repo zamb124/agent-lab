@@ -86,6 +86,13 @@ pub(crate) fn recovery_key() -> Result<Vec<u8>, AuthStoreError> {
     }
 }
 
+// Остановка активных операций при выходе без опроса системной связки ключей в цикле.
+static SESSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn session_generation() -> u64 {
+    SESSION.load(std::sync::atomic::Ordering::Acquire)
+}
+
 pub fn save(credentials: &Credentials) -> Result<(), AuthStoreError> {
     let raw = serde_json::to_string(credentials)?;
     if let Some(path) = credentials_file() {
@@ -95,9 +102,10 @@ pub fn save(credentials: &Credentials) -> Result<(), AuthStoreError> {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
         }
-        return Ok(());
+    } else {
+        keyring_entry()?.set_password(&raw)?;
     }
-    keyring_entry()?.set_password(&raw)?;
+    SESSION.fetch_add(1, std::sync::atomic::Ordering::Release);
     Ok(())
 }
 
@@ -119,6 +127,7 @@ pub fn load() -> Result<Option<Credentials>, AuthStoreError> {
 }
 
 pub fn clear() -> Result<(), AuthStoreError> {
+    SESSION.fetch_add(1, std::sync::atomic::Ordering::Release);
     if let Some(path) = credentials_file() {
         return match std::fs::remove_file(path) {
             Ok(()) => Ok(()),

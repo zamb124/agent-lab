@@ -31,7 +31,11 @@ from apps.wiki.content.markdown_notices import WikiMarkdownNotice
 from apps.wiki.content.markdown_parser import parse_markdown
 from apps.wiki.content.markdown_serializer import document_to_markdown
 from apps.wiki.content.prosemirror import ProseMirrorNode, empty_document
-from apps.wiki.content.public_media import collect_file_ids, platform_file_id_from_url
+from apps.wiki.content.public_media import (
+    collect_file_ids,
+    platform_file_id_from_url,
+    public_media_id,
+)
 from apps.wiki.content.schema import normalize_document_in_serialization_order
 from apps.wiki.events import (
     WIKI_COMMENT_CREATED,
@@ -76,6 +80,9 @@ from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation
 from core.errors.boundary import PlatformAccessDeniedError, PlatformNotFoundError
+from core.files.models import FileRecord
+from core.files.object_store.policy import can_publish_file
+from core.files.object_store.principals import SessionPrincipal
 from core.logging import get_logger
 from core.utils.ids import generate_id
 from core.utils.time import utcnow
@@ -189,15 +196,11 @@ class WikiService:
             return None
         return await WikiPage.alive_page(root.company_id, root.namespace, wiki_page_id)
 
-    async def public_site_has_file(self, raw_token: str, file_id: str) -> bool:
-        """Встречается ли файл в содержимом страниц сайта.
-
-        Это вся авторизация гостевой выдачи файла: посторонний `file_id`, даже
-        принадлежащий той же компании, по ссылке сайта не отдаётся.
-        """
+    async def public_file(self, raw_token: str, media_id: str) -> FileRecord | None:
+        """Recheck the published subtree and the editor's authority on each request."""
         root = await WikiPage.find_published_link(raw_token)
         if root is None:
-            return False
+            return None
         published_ids = {
             item.wiki_page_id
             for item in await WikiPage.list_published_subtree_summaries_breadth_first(
@@ -208,11 +211,17 @@ class WikiService:
         for page in pages:
             if page.wiki_page_id not in published_ids:
                 continue
-            if file_id in collect_file_ids(page.content):
-                return True
-            if platform_file_id_from_url(page.cover_url) == file_id:
-                return True
-        return False
+            refs = collect_file_ids(page.content)
+            if cover := platform_file_id_from_url(page.cover_url):
+                refs.add(cover)
+            for file_id in refs:
+                if public_media_id(raw_token, file_id) != media_id:
+                    continue
+                record = await FileRecord.get(file_id)
+                editor = SessionPrincipal(user_id=page.last_edited_by_user_id, company_id=root.company_id)
+                if record and await can_publish_file(record, editor, self._authz):
+                    return record
+        return None
 
     # --- запись ---
 

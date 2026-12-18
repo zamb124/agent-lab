@@ -1,0 +1,1 @@
+echo 'invoice=42'

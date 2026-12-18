@@ -4,6 +4,7 @@
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from pathlib import Path
 from types import TracebackType
 
@@ -12,12 +13,9 @@ from core.config import get_settings
 from core.config.models import RAGProviderConfig
 from core.context import get_context, require_active_company, reset_context, set_context
 from core.documents.tree_service import DocumentTreeService
-from core.files.create_spec import FileCreateSpec, FileSourceKind
-from core.files.models import FileRecord
-from core.files.object_storage import PLATFORM_STORAGE_ID
-from core.files.object_store.gate import FileGate
-from core.files.object_store.pool import client_for
-from core.files.object_store.resolver import resolve_for_record, resolve_for_write
+from core.files.create_spec import FileCreateSpec
+from core.files.object_store.gate import FileGate, FileHandle
+from core.files.object_store.principals import SystemPrincipal
 from core.files.service import FilesService
 from core.files.types import ext_to_mime
 from core.logging import get_logger
@@ -175,14 +173,13 @@ class BaseRAGProvider(ABC):
         namespace_id: str,
         original_name: str,
         content_type: str,
-        is_public: bool,
-    ) -> FileRecord:
+    ) -> FileHandle:
         spec = FileCreateSpec.model_validate(
             {
                 "source_kind": "rag_document",
                 "source_ref": {"namespace_id": namespace_id},
                 "retention": {"kind": "rag_document"},
-                "post_create": {"is_public": is_public},
+                "post_create": {"is_public": False},
             }
         )
         token = None
@@ -190,109 +187,32 @@ class BaseRAGProvider(ABC):
         if context is not None and context.active_namespace != namespace_id:
             token = set_context(context.model_copy(update={"active_namespace": namespace_id}))
         try:
-            return await self._rag_files().create(
+            record = await self._rag_files().create(
                 spec,
                 data,
                 original_name=original_name,
                 content_type=content_type,
             )
+            return await FileGate().open_record(record, SystemPrincipal(require_active_company().company_id))
         finally:
             if token is not None:
                 reset_context(token)
 
-    async def _upload_file_to_s3(
-        self,
-        file_path: str,
-        namespace_id: str,
-        public: bool = False,
-    ) -> FileRecord:
-        path = Path(file_path)
-        if not path.exists():
-            raise FileNotFoundError(f"File not found: {file_path}")
-        data = path.read_bytes()
-        record = await self._store_rag_bytes(
-            data,
-            namespace_id=namespace_id,
-            original_name=path.name,
-            content_type=self._get_content_type(file_path),
-            is_public=public,
-        )
-        logger.info("rag.file.stored", file_id=record.file_id, public=public)
-        return record
-
-    async def _download_file_from_s3(
-        self,
-        s3_key: str,
-        bucket_config_key: str | None = None,
-    ) -> tuple[bytes, str, str]:
-        """Скачивает файл из S3 и возвращает (data, bucket_name, filename)."""
-        company_id = require_active_company().company_id
-        if bucket_config_key:
-            resolved = await resolve_for_write(company_id, FileSourceKind.RAG_DOCUMENT)
-            if bucket_config_key not in (resolved.storage_id, resolved.bucket_name, PLATFORM_STORAGE_ID):
-                raise ValueError(f"unknown storage for RAG download: {bucket_config_key}")
-            s3_client = await client_for(resolved)
-            storage_id = resolved.storage_id
-        else:
-            resolved, s3_client = await FileGate().client_for_write(
-                company_id,
-                FileSourceKind.RAG_DOCUMENT,
-            )
-            storage_id = resolved.storage_id
-        file_data = await s3_client.download_bytes(s3_key)
-        filename = Path(s3_key).name
-        return file_data, storage_id, filename
-
-    async def _signed_url_for_file(self, file_id: str, expiration: int = 3600) -> str:
-        """Временный URL для внешнего индексатора. В метаданные чанка не пишется."""
-        company_id = require_active_company().company_id
-        record = await self._rag_files().get(file_id)
-        if record.company_id != company_id:
-            raise ValueError(f"RAG file not found: {file_id}")
-        client = await client_for(await resolve_for_record(record))
-        return await client.generate_presigned_url(key=record.s3_key, expiration=expiration)
-
-    async def _generate_signed_url(self, s3_key: str, expiration: int = 3600) -> str:
-        """URL уже существующего объекта (index-file). Новые записи его не сохраняют."""
-        company_id = require_active_company().company_id
-        _, s3_client = await FileGate().client_for_write(company_id, FileSourceKind.RAG_DOCUMENT)
-        return await s3_client.generate_presigned_url(key=s3_key, expiration=expiration)
-
-    async def _upload_bytes_to_s3(
-        self,
-        file_data: bytes,
-        namespace_id: str,
-        filename: str,
-    ) -> FileRecord:
-        record = await self._store_rag_bytes(
-            file_data,
-            namespace_id=namespace_id,
-            original_name=Path(filename).name,
-            content_type=self._get_content_type(filename),
-            is_public=False,
-        )
-        logger.info("rag.file.stored", file_id=record.file_id)
-        return record
-
-    async def _upload_text_to_s3(
+    async def _store_rag_text(
         self,
         text: str,
         namespace_id: str,
         filename: str,
-    ) -> FileRecord:
+    ) -> FileHandle:
         safe_name = "".join(c for c in filename if c.isalnum() or c in (" ", "-", "_")).strip()
         if not safe_name:
             safe_name = "text"
-        record = await self._store_rag_bytes(
+        return await self._store_rag_bytes(
             text.encode("utf-8"),
             namespace_id=namespace_id,
             original_name=f"{safe_name[:40]}.txt",
             content_type="text/plain",
-            is_public=False,
         )
-        logger.info("rag.file.stored", file_id=record.file_id)
-        return record
-
 
     @property
     @abstractmethod
@@ -324,7 +244,6 @@ class BaseRAGProvider(ABC):
         """Удаляет namespace и все его документы"""
         pass
 
-    @abstractmethod
     async def upload_document_from_file(
         self,
         namespace_id: str,
@@ -332,27 +251,24 @@ class BaseRAGProvider(ABC):
         document_name: str | None = None,
         metadata: RAGMetadata | None = None,
     ) -> RAGDocument:
-        """
-        Загружает документ из файла.
-        Провайдер сам обрабатывает парсинг, chunking, embedding.
-        """
-        pass
+        path = Path(file_path)
+        source = await self._store_rag_bytes(
+            path.read_bytes(), namespace_id=namespace_id, original_name=path.name,
+            content_type=self._get_content_type(file_path),
+        )
+        return await self.index_file(namespace_id, source, document_name, metadata)
 
     @abstractmethod
-    async def upload_document_from_s3(
+    async def index_file(
         self,
         namespace_id: str,
-        s3_key: str,
+        source: FileHandle,
         document_name: str | None = None,
         metadata: RAGMetadata | None = None,
         *,
         upload_profile: UploadProfileBinding | None = None,
     ) -> RAGDocument:
-        """
-        Загружает документ из S3.
-        Провайдер скачивает из S3 и обрабатывает.
-        """
-        pass
+        """Index an authorized Documents object, independent of the storage backend."""
 
     @abstractmethod
     async def upload_document_from_text(
@@ -386,23 +302,22 @@ class BaseRAGProvider(ABC):
         pass
 
     @abstractmethod
-    async def list_documents(
-        self,
-        namespace_id: str,
-        limit: int = 100
-    ) -> list[RAGDocument]:
-        """Список документов в namespace"""
-        pass
+    def document_pages(
+        self, namespace_id: str, *, where: RAGMetadataFilter | None = None, batch_size: int = 100,
+    ) -> AsyncIterator[list[RAGDocument]]:
+        """Stream document summaries in bounded batches, without text or embeddings."""
 
-    @abstractmethod
-    async def list_documents_with_filters(
-        self,
-        namespace_id: str,
-        where: RAGMetadataFilter | None = None,
-        limit: int = 100
+    async def list_documents(
+        self, namespace_id: str, limit: int = 100, *, where: RAGMetadataFilter | None = None,
     ) -> list[RAGDocument]:
-        """Список документов с фильтрацией по metadata через where clause"""
-        pass
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        docs: list[RAGDocument] = []
+        async for batch in self.document_pages(namespace_id, where=where, batch_size=limit):
+            docs.extend(batch[:limit - len(docs)])
+            if len(docs) == limit:
+                break
+        return docs
 
     @abstractmethod
     async def delete_document(

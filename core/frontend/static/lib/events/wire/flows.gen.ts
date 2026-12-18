@@ -3549,7 +3549,7 @@ export interface ExecutionState {
     /**
      * Блоки, отрендеренные агентом, по целям рендера (slot_id)
      */
-    "ui_slots"?: Record<string, (FlowUISection | FlowUIColumns | FlowUITabs | FlowUIHeading | FlowUIMarkdownText | FlowUIImage | FlowUIVideo | FlowUIAudio | FlowUICode | FlowUIBadge | FlowUIAlert | FlowUIMetric | FlowUIProgress | FlowUIStatus | FlowUIEmptyState | FlowUIDivider | FlowUITextInput | FlowUINumberInput | FlowUISelect | FlowUICheckbox | FlowUISwitch | FlowUISlider | FlowUIDateInput | FlowUIDateTimeInput | FlowUIFileUpload | FlowUIVoiceInput | FlowUIButton | FlowUILink | FlowUIDataTable | FlowUIChart | FlowUIJsonView | FlowUIFileCard | FlowUIFileList | FlowUIConversation | FlowUISlot | FlowUIAgentIdentity | FlowUIAvatar | FlowUIRunTrace | FlowUIToolActivity | FlowUIBrowserPreview | FlowUISkillActivity | FlowUIActionPreview | FlowUIActionResult | FlowUIReflection | FlowUIActivity | FlowUISuggestedPrompts | FlowUIAgentPlan | FlowUIHtml)[]> | undefined;
+    "ui_slots"?: Record<string, (FlowUISection | FlowUIColumns | FlowUITabs | FlowUIHeading | FlowUIMarkdownText | FlowUIImage | FlowUIVideo | FlowUIAudio | FlowUICode | FlowUIBadge | FlowUIAlert | FlowUIMetric | FlowUIProgress | FlowUIStatus | FlowUIEmptyState | FlowUIDivider | FlowUITextInput | FlowUINumberInput | FlowUISelect | FlowUICheckbox | FlowUISwitch | FlowUISlider | FlowUIDateInput | FlowUIDateTimeInput | FlowUIFileUpload | FlowUIVoiceInput | FlowUIButton | FlowUILink | FlowUIDataTable | FlowUIChart | FlowUIJsonView | FlowUIFileCard | FlowUIFileList | FlowUIWorkItemCard | FlowUIWorkItemPicker | FlowUIConversation | FlowUISlot | FlowUIAgentIdentity | FlowUIAvatar | FlowUIRunTrace | FlowUIToolActivity | FlowUIBrowserPreview | FlowUISkillActivity | FlowUIActionPreview | FlowUIActionResult | FlowUIReflection | FlowUIActivity | FlowUISuggestedPrompts | FlowUIAgentPlan | FlowUIHtml)[]> | undefined;
     "memory_publication_revisions"?: Record<string, number> | undefined;
     /**
      * Закрытый offset сообщений для episodic memory context layer
@@ -3754,6 +3754,7 @@ export interface FileRef {
     "is_public"?: boolean | null | undefined;
     "created_at"?: string | null | undefined;
     "capabilities"?: FileCapabilities | undefined;
+    "warnings"?: string[] | undefined;
     [key: string]: unknown;
 }
 
@@ -4267,7 +4268,7 @@ export interface FlowUIAssistRequest {
 export interface FlowUIAssistResult {
     "scope": "page" | "block";
     "page"?: FlowUIPage | null | undefined;
-    "blocks"?: (FlowUISection | FlowUIColumns | FlowUITabs | FlowUIHeading | FlowUIMarkdownText | FlowUIImage | FlowUIVideo | FlowUIAudio | FlowUICode | FlowUIBadge | FlowUIAlert | FlowUIMetric | FlowUIProgress | FlowUIStatus | FlowUIEmptyState | FlowUIDivider | FlowUITextInput | FlowUINumberInput | FlowUISelect | FlowUICheckbox | FlowUISwitch | FlowUISlider | FlowUIDateInput | FlowUIDateTimeInput | FlowUIFileUpload | FlowUIVoiceInput | FlowUIButton | FlowUILink | FlowUIDataTable | FlowUIChart | FlowUIJsonView | FlowUIFileCard | FlowUIFileList | FlowUIConversation | FlowUISlot | FlowUIAgentIdentity | FlowUIAvatar | FlowUIRunTrace | FlowUIToolActivity | FlowUIBrowserPreview | FlowUISkillActivity | FlowUIActionPreview | FlowUIActionResult | FlowUIReflection | FlowUIActivity | FlowUISuggestedPrompts | FlowUIAgentPlan | FlowUIHtml)[] | undefined;
+    "blocks"?: (FlowUISection | FlowUIColumns | FlowUITabs | FlowUIHeading | FlowUIMarkdownText | FlowUIImage | FlowUIVideo | FlowUIAudio | FlowUICode | FlowUIBadge | FlowUIAlert | FlowUIMetric | FlowUIProgress | FlowUIStatus | FlowUIEmptyState | FlowUIDivider | FlowUITextInput | FlowUINumberInput | FlowUISelect | FlowUICheckbox | FlowUISwitch | FlowUISlider | FlowUIDateInput | FlowUIDateTimeInput | FlowUIFileUpload | FlowUIVoiceInput | FlowUIButton | FlowUILink | FlowUIDataTable | FlowUIChart | FlowUIJsonView | FlowUIFileCard | FlowUIFileList | FlowUIWorkItemCard | FlowUIWorkItemPicker | FlowUIConversation | FlowUISlot | FlowUIAgentIdentity | FlowUIAvatar | FlowUIRunTrace | FlowUIToolActivity | FlowUIBrowserPreview | FlowUISkillActivity | FlowUIActionPreview | FlowUIActionResult | FlowUIReflection | FlowUIActivity | FlowUISuggestedPrompts | FlowUIAgentPlan | FlowUIHtml)[] | undefined;
     [key: string]: unknown;
 }
 
@@ -4410,7 +4411,7 @@ export interface FlowUICode {
  */
 export interface FlowUIColumn {
     "width": number;
-    "blocks"?: (FlowUISection | FlowUIColumns | FlowUITabs | FlowUIHeading | FlowUIMarkdownText | FlowUIImage | FlowUIVideo | FlowUIAudio | FlowUICode | FlowUIBadge | FlowUIAlert | FlowUIMetric | FlowUIProgress | FlowUIStatus | FlowUIEmptyState | FlowUIDivider | FlowUITextInput | FlowUINumberInput | FlowUISelect | FlowUICheckbox | FlowUISwitch | FlowUISlider | FlowUIDateInput | FlowUIDateTimeInput | FlowUIFileUpload | FlowUIVoiceInput | FlowUIButton | FlowUILink | FlowUIDataTable | FlowUIChart | FlowUIJsonView | FlowUIFileCard | FlowUIFileList | FlowUIConversation | FlowUISlot | FlowUIAgentIdentity | FlowUIAvatar | FlowUIRunTrace | FlowUIToolActivity | FlowUIBrowserPreview | FlowUISkillActivity | FlowUIActionPreview | FlowUIActionResult | FlowUIReflection | FlowUIActivity | FlowUISuggestedPrompts | FlowUIAgentPlan | FlowUIHtml)[] | undefined;
+    "blocks"?: (FlowUISection | FlowUIColumns | FlowUITabs | FlowUIHeading | FlowUIMarkdownText | FlowUIImage | FlowUIVideo | FlowUIAudio | FlowUICode | FlowUIBadge | FlowUIAlert | FlowUIMetric | FlowUIProgress | FlowUIStatus | FlowUIEmptyState | FlowUIDivider | FlowUITextInput | FlowUINumberInput | FlowUISelect | FlowUICheckbox | FlowUISwitch | FlowUISlider | FlowUIDateInput | FlowUIDateTimeInput | FlowUIFileUpload | FlowUIVoiceInput | FlowUIButton | FlowUILink | FlowUIDataTable | FlowUIChart | FlowUIJsonView | FlowUIFileCard | FlowUIFileList | FlowUIWorkItemCard | FlowUIWorkItemPicker | FlowUIConversation | FlowUISlot | FlowUIAgentIdentity | FlowUIAvatar | FlowUIRunTrace | FlowUIToolActivity | FlowUIBrowserPreview | FlowUISkillActivity | FlowUIActionPreview | FlowUIActionResult | FlowUIReflection | FlowUIActivity | FlowUISuggestedPrompts | FlowUIAgentPlan | FlowUIHtml)[] | undefined;
     [key: string]: unknown;
 }
 
@@ -4553,6 +4554,12 @@ export interface FlowUIDivider {
 export interface FlowUIDocument {
     "pages": FlowUIPage[];
     "start_page_id": string;
+    /**
+     * Переводы статических заголовков, подписей выбора задачи и текста диалога по исходной строке.
+     */
+    "translations"?: Record<string, {
+    [key: string]: unknown;
+}> | undefined;
     [key: string]: unknown;
 }
 
@@ -4783,7 +4790,7 @@ export interface FlowUIPage {
     "title"?: string | undefined;
     "show_title"?: boolean | undefined;
     "show_in_navigation"?: boolean | undefined;
-    "blocks"?: (FlowUISection | FlowUIColumns | FlowUITabs | FlowUIHeading | FlowUIMarkdownText | FlowUIImage | FlowUIVideo | FlowUIAudio | FlowUICode | FlowUIBadge | FlowUIAlert | FlowUIMetric | FlowUIProgress | FlowUIStatus | FlowUIEmptyState | FlowUIDivider | FlowUITextInput | FlowUINumberInput | FlowUISelect | FlowUICheckbox | FlowUISwitch | FlowUISlider | FlowUIDateInput | FlowUIDateTimeInput | FlowUIFileUpload | FlowUIVoiceInput | FlowUIButton | FlowUILink | FlowUIDataTable | FlowUIChart | FlowUIJsonView | FlowUIFileCard | FlowUIFileList | FlowUIConversation | FlowUISlot | FlowUIAgentIdentity | FlowUIAvatar | FlowUIRunTrace | FlowUIToolActivity | FlowUIBrowserPreview | FlowUISkillActivity | FlowUIActionPreview | FlowUIActionResult | FlowUIReflection | FlowUIActivity | FlowUISuggestedPrompts | FlowUIAgentPlan | FlowUIHtml)[] | undefined;
+    "blocks"?: (FlowUISection | FlowUIColumns | FlowUITabs | FlowUIHeading | FlowUIMarkdownText | FlowUIImage | FlowUIVideo | FlowUIAudio | FlowUICode | FlowUIBadge | FlowUIAlert | FlowUIMetric | FlowUIProgress | FlowUIStatus | FlowUIEmptyState | FlowUIDivider | FlowUITextInput | FlowUINumberInput | FlowUISelect | FlowUICheckbox | FlowUISwitch | FlowUISlider | FlowUIDateInput | FlowUIDateTimeInput | FlowUIFileUpload | FlowUIVoiceInput | FlowUIButton | FlowUILink | FlowUIDataTable | FlowUIChart | FlowUIJsonView | FlowUIFileCard | FlowUIFileList | FlowUIWorkItemCard | FlowUIWorkItemPicker | FlowUIConversation | FlowUISlot | FlowUIAgentIdentity | FlowUIAvatar | FlowUIRunTrace | FlowUIToolActivity | FlowUIBrowserPreview | FlowUISkillActivity | FlowUIActionPreview | FlowUIActionResult | FlowUIReflection | FlowUIActivity | FlowUISuggestedPrompts | FlowUIAgentPlan | FlowUIHtml)[] | undefined;
     [key: string]: unknown;
 }
 
@@ -4828,7 +4835,7 @@ export interface FlowUIReflection {
 export interface FlowUIRender {
     "kind"?: "render" | undefined;
     "slot_id": string;
-    "blocks": (FlowUISection | FlowUIColumns | FlowUITabs | FlowUIHeading | FlowUIMarkdownText | FlowUIImage | FlowUIVideo | FlowUIAudio | FlowUICode | FlowUIBadge | FlowUIAlert | FlowUIMetric | FlowUIProgress | FlowUIStatus | FlowUIEmptyState | FlowUIDivider | FlowUITextInput | FlowUINumberInput | FlowUISelect | FlowUICheckbox | FlowUISwitch | FlowUISlider | FlowUIDateInput | FlowUIDateTimeInput | FlowUIFileUpload | FlowUIVoiceInput | FlowUIButton | FlowUILink | FlowUIDataTable | FlowUIChart | FlowUIJsonView | FlowUIFileCard | FlowUIFileList | FlowUIConversation | FlowUISlot | FlowUIAgentIdentity | FlowUIAvatar | FlowUIRunTrace | FlowUIToolActivity | FlowUIBrowserPreview | FlowUISkillActivity | FlowUIActionPreview | FlowUIActionResult | FlowUIReflection | FlowUIActivity | FlowUISuggestedPrompts | FlowUIAgentPlan | FlowUIHtml)[];
+    "blocks": (FlowUISection | FlowUIColumns | FlowUITabs | FlowUIHeading | FlowUIMarkdownText | FlowUIImage | FlowUIVideo | FlowUIAudio | FlowUICode | FlowUIBadge | FlowUIAlert | FlowUIMetric | FlowUIProgress | FlowUIStatus | FlowUIEmptyState | FlowUIDivider | FlowUITextInput | FlowUINumberInput | FlowUISelect | FlowUICheckbox | FlowUISwitch | FlowUISlider | FlowUIDateInput | FlowUIDateTimeInput | FlowUIFileUpload | FlowUIVoiceInput | FlowUIButton | FlowUILink | FlowUIDataTable | FlowUIChart | FlowUIJsonView | FlowUIFileCard | FlowUIFileList | FlowUIWorkItemCard | FlowUIWorkItemPicker | FlowUIConversation | FlowUISlot | FlowUIAgentIdentity | FlowUIAvatar | FlowUIRunTrace | FlowUIToolActivity | FlowUIBrowserPreview | FlowUISkillActivity | FlowUIActionPreview | FlowUIActionResult | FlowUIReflection | FlowUIActivity | FlowUISuggestedPrompts | FlowUIAgentPlan | FlowUIHtml)[];
     [key: string]: unknown;
 }
 
@@ -4856,7 +4863,7 @@ export interface FlowUISection {
     "valign"?: "start" | "center" | "end" | undefined;
     "type"?: "section" | undefined;
     "title"?: string | undefined;
-    "blocks"?: (FlowUISection | FlowUIColumns | FlowUITabs | FlowUIHeading | FlowUIMarkdownText | FlowUIImage | FlowUIVideo | FlowUIAudio | FlowUICode | FlowUIBadge | FlowUIAlert | FlowUIMetric | FlowUIProgress | FlowUIStatus | FlowUIEmptyState | FlowUIDivider | FlowUITextInput | FlowUINumberInput | FlowUISelect | FlowUICheckbox | FlowUISwitch | FlowUISlider | FlowUIDateInput | FlowUIDateTimeInput | FlowUIFileUpload | FlowUIVoiceInput | FlowUIButton | FlowUILink | FlowUIDataTable | FlowUIChart | FlowUIJsonView | FlowUIFileCard | FlowUIFileList | FlowUIConversation | FlowUISlot | FlowUIAgentIdentity | FlowUIAvatar | FlowUIRunTrace | FlowUIToolActivity | FlowUIBrowserPreview | FlowUISkillActivity | FlowUIActionPreview | FlowUIActionResult | FlowUIReflection | FlowUIActivity | FlowUISuggestedPrompts | FlowUIAgentPlan | FlowUIHtml)[] | undefined;
+    "blocks"?: (FlowUISection | FlowUIColumns | FlowUITabs | FlowUIHeading | FlowUIMarkdownText | FlowUIImage | FlowUIVideo | FlowUIAudio | FlowUICode | FlowUIBadge | FlowUIAlert | FlowUIMetric | FlowUIProgress | FlowUIStatus | FlowUIEmptyState | FlowUIDivider | FlowUITextInput | FlowUINumberInput | FlowUISelect | FlowUICheckbox | FlowUISwitch | FlowUISlider | FlowUIDateInput | FlowUIDateTimeInput | FlowUIFileUpload | FlowUIVoiceInput | FlowUIButton | FlowUILink | FlowUIDataTable | FlowUIChart | FlowUIJsonView | FlowUIFileCard | FlowUIFileList | FlowUIWorkItemCard | FlowUIWorkItemPicker | FlowUIConversation | FlowUISlot | FlowUIAgentIdentity | FlowUIAvatar | FlowUIRunTrace | FlowUIToolActivity | FlowUIBrowserPreview | FlowUISkillActivity | FlowUIActionPreview | FlowUIActionResult | FlowUIReflection | FlowUIActivity | FlowUISuggestedPrompts | FlowUIAgentPlan | FlowUIHtml)[] | undefined;
     [key: string]: unknown;
 }
 
@@ -5065,7 +5072,7 @@ export interface FlowUISwitch {
  */
 export interface FlowUITab {
     "title": string;
-    "blocks"?: (FlowUISection | FlowUIColumns | FlowUITabs | FlowUIHeading | FlowUIMarkdownText | FlowUIImage | FlowUIVideo | FlowUIAudio | FlowUICode | FlowUIBadge | FlowUIAlert | FlowUIMetric | FlowUIProgress | FlowUIStatus | FlowUIEmptyState | FlowUIDivider | FlowUITextInput | FlowUINumberInput | FlowUISelect | FlowUICheckbox | FlowUISwitch | FlowUISlider | FlowUIDateInput | FlowUIDateTimeInput | FlowUIFileUpload | FlowUIVoiceInput | FlowUIButton | FlowUILink | FlowUIDataTable | FlowUIChart | FlowUIJsonView | FlowUIFileCard | FlowUIFileList | FlowUIConversation | FlowUISlot | FlowUIAgentIdentity | FlowUIAvatar | FlowUIRunTrace | FlowUIToolActivity | FlowUIBrowserPreview | FlowUISkillActivity | FlowUIActionPreview | FlowUIActionResult | FlowUIReflection | FlowUIActivity | FlowUISuggestedPrompts | FlowUIAgentPlan | FlowUIHtml)[] | undefined;
+    "blocks"?: (FlowUISection | FlowUIColumns | FlowUITabs | FlowUIHeading | FlowUIMarkdownText | FlowUIImage | FlowUIVideo | FlowUIAudio | FlowUICode | FlowUIBadge | FlowUIAlert | FlowUIMetric | FlowUIProgress | FlowUIStatus | FlowUIEmptyState | FlowUIDivider | FlowUITextInput | FlowUINumberInput | FlowUISelect | FlowUICheckbox | FlowUISwitch | FlowUISlider | FlowUIDateInput | FlowUIDateTimeInput | FlowUIFileUpload | FlowUIVoiceInput | FlowUIButton | FlowUILink | FlowUIDataTable | FlowUIChart | FlowUIJsonView | FlowUIFileCard | FlowUIFileList | FlowUIWorkItemCard | FlowUIWorkItemPicker | FlowUIConversation | FlowUISlot | FlowUIAgentIdentity | FlowUIAvatar | FlowUIRunTrace | FlowUIToolActivity | FlowUIBrowserPreview | FlowUISkillActivity | FlowUIActionPreview | FlowUIActionResult | FlowUIReflection | FlowUIActivity | FlowUISuggestedPrompts | FlowUIAgentPlan | FlowUIHtml)[] | undefined;
     [key: string]: unknown;
 }
 
@@ -5184,6 +5191,39 @@ export interface FlowUIVoiceInput {
     "action"?: FlowUIActionSpec | null | undefined;
     "type"?: "voice_input" | undefined;
     "placeholder"?: string | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Снимок выбранной задачи. Заголовок — данные, не шаблон и не Markdown.
+ */
+export interface FlowUIWorkItemCard {
+    "block_id": string;
+    "visible_when"?: FlowUICondition | null | undefined;
+    "span"?: number | undefined;
+    "align"?: "start" | "center" | "end" | undefined;
+    "valign"?: "start" | "center" | "end" | undefined;
+    "type"?: "work_item_card" | undefined;
+    "work_item_id": string;
+    "title": string;
+    "state": WorkItemState;
+    "created_at": string;
+    [key: string]: unknown;
+}
+
+/**
+ * Выбор задачи автора в клиенте. Во flow уходит только ключ выбранной задачи.
+ */
+export interface FlowUIWorkItemPicker {
+    "block_id": string;
+    "visible_when"?: FlowUICondition | null | undefined;
+    "span"?: number | undefined;
+    "align"?: "start" | "center" | "end" | undefined;
+    "valign"?: "start" | "center" | "end" | undefined;
+    "type"?: "work_item_picker" | undefined;
+    "label": string;
+    "hint"?: string | undefined;
+    "action": FlowUIActionSpec;
     [key: string]: unknown;
 }
 
@@ -5860,6 +5900,11 @@ export interface LLMToolCallFunction {
     "arguments": string;
     [key: string]: unknown;
 }
+
+/**
+ * Поддерживаемые языки
+ */
+export type Language = "ru" | "en";
 
 /**
  * Владелец pending-action: ровно тот runtime-контекст, которому разрешён apply/reject.
@@ -8641,6 +8686,11 @@ export interface WorkItemInteractionPolicy {
     "conversation"?: WorkItemConversationRef | null | undefined;
     [key: string]: unknown;
 }
+
+/**
+ * Движковое состояние задачи (стейт-машина ядра).
+ */
+export type WorkItemState = "open" | "in_progress" | "blocked" | "done" | "cancelled" | "failed";
 
 /**
  * WorkflowBranchRecord

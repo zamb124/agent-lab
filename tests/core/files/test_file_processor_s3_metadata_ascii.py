@@ -1,50 +1,17 @@
 from __future__ import annotations
 
-from urllib.parse import quote
-
 import pytest
 
-import core.files.storage as storage_module
 from core.files.create_spec import FileSourceKind
-from core.files.object_storage import PLATFORM_STORAGE_ID
-from core.files.object_store.resolved import ResolvedStorage
+from core.files.object_store.pool import client_for
+from core.files.object_store.resolver import resolve_for_record
 from core.files.registry import default_retention_for_source
 from core.files.storage import FileStorage, retention_fields_from_spec
 from core.types import JsonObject
 
 
-class _FakeS3Client:
-    provider_name = "test"
-    endpoint_url = "http://s3.local"
-    bucket_name = "test-bucket"
-
-    def __init__(self) -> None:
-        self.last_metadata = None
-
-    def require_bucket_config_key(self) -> str:
-        return PLATFORM_STORAGE_ID
-
-    async def upload_bytes(self, *, data: bytes, key: str, metadata: dict[str, str], **kwargs) -> bool:
-        for k, v in metadata.items():
-            assert isinstance(k, str) and k != ""
-            assert isinstance(v, str)
-            v.encode("ascii")
-        self.last_metadata = metadata
-        return True
-
-    async def close(self) -> None:
-        return None
-
-
 @pytest.mark.asyncio
-async def test_process_file_from_bytes_encodes_unicode_metadata_for_s3(monkeypatch) -> None:
-    s3 = _FakeS3Client()
-
-    async def _client_for(_resolved: ResolvedStorage) -> _FakeS3Client:
-        return s3
-
-    monkeypatch.setattr(storage_module, "client_for", _client_for)
-
+async def test_process_file_from_bytes_encodes_unicode_metadata_for_s3() -> None:
     storage = FileStorage()
     retention = default_retention_for_source(FileSourceKind.GENERATED_EPHEMERAL)
     retention_kind, ttl_seconds = retention_fields_from_spec(retention)
@@ -62,6 +29,12 @@ async def test_process_file_from_bytes_encodes_unicode_metadata_for_s3(monkeypat
         source_kind=FileSourceKind.GENERATED_EPHEMERAL,
     )
 
-    assert record.metadata == metadata
-    assert s3.last_metadata is not None
-    assert s3.last_metadata["query"] == quote("лучшие статьи о кошках", safe="")
+    try:
+        saved = await storage.get(record.file_id)
+        assert saved is not None
+        assert saved.metadata == metadata
+        client = await client_for(await resolve_for_record(saved))
+        head = await client.get_object_metadata(saved.s3_key)
+        assert head.metadata == {"source_kind": FileSourceKind.GENERATED_EPHEMERAL.value}
+    finally:
+        await storage.delete(record.file_id)

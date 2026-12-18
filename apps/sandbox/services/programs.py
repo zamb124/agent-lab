@@ -56,7 +56,7 @@ class ReadyProgram:
             raise ValueError("attempt belongs to another company")
         trusted = context.model_copy(deep=True) if context is not None else None
         if trusted is not None:
-            verify_execution_context(trusted)
+            _ = verify_execution_context(trusted)
             if trusted.company_id != self._company_id:
                 raise ValueError("invocation belongs to another company")
 

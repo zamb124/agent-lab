@@ -9,6 +9,7 @@ from xml.etree.ElementTree import Element
 
 from core.files.reader.archive import ArchiveBudget, office_package, office_xml
 from core.files.reader.exceptions import FileReadError
+from core.files.reader.markdown import markdown_table
 from core.files.reader.models import (
     DEFAULT_VIRTUAL_PAGE_SIZE,
     ExtractBlock,
@@ -40,14 +41,10 @@ def _table(table: Element) -> str:
             text = "<br>".join(
                 "".join(t.text or "" for t in p.iterfind(".//{*}t")) for p in cell.findall("{*}p")
             )
-            cells.append(text.replace("\\", "\\\\").replace("|", "\\|"))
+            cells.append(text)
         if cells:
             rows.append(cells)
-    if not rows:
-        return ""
-    width = max(map(len, rows))
-    rows.insert(1, ["---"] * width)
-    return "\n".join("| " + " | ".join(row + [""] * (width - len(row))) + " |" for row in rows)
+    return markdown_table(rows)
 
 
 def _paragraph_kind(item: Element) -> tuple[ExtractBlockKind, int | None]:

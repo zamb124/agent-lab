@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Protocol
@@ -232,6 +233,13 @@ class CRMContextMemorySource:
                             parts.append(f"source_url: {citation}")
                         continue
                     parts.append(f"{field}: {value}")
+            if publication is None:
+                for field in ("file_evidence", "alternative_fact_ids"):
+                    if field == "file_evidence" and not self._include_sources:
+                        continue
+                    if item.get(field):
+                        values = require_json_array(item[field], f"crm.recall_memory.item.{field}")
+                        parts.append(f"{field}: " + json.dumps(values, ensure_ascii=False, separators=(",", ":")))
             entry = "\n".join(parts)
             if counter.count_text("\n\n".join([*lines, entry])) <= self._max_tokens:
                 lines.append(entry)

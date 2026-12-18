@@ -40,6 +40,8 @@ def promote_file_retention_record(
     retention_kind: FileRetentionKind,
     source_kind: FileSourceKind | None = None,
 ) -> tuple[FileRecord, bool]:
+    if record.source_kind == FileSourceKind.DOCUMENT_REVISION:
+        raise ValueError("Document revisions cannot be reassigned")
     if retention_kind not in _PROMOTION_TARGETS:
         raise ValueError(f"retention promotion unsupported for kind: {retention_kind}")
 

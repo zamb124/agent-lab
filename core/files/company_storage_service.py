@@ -186,15 +186,18 @@ class CompanyStorageService:
             source.state = ObjectStorageState.DRAINING.value
             source.updated_at = datetime.now(timezone.utc)
             _ = await ObjectStorage.set(source)
+        started_at = datetime.now(timezone.utc)
         migration = StorageMigration(
             storage_migration_id=f"mig_{uuid.uuid4().hex[:16]}",
             company_id=company_id,
             source_storage_id=source_storage_id,
             target_storage_id=target_storage_id,
             state=StorageMigrationState.RUNNING.value,
-            files_total=await FileRecord.count_for_storage(source_storage_id, company_id=company_id),
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
+            files_total=await FileRecord.count_for_storage(
+                source_storage_id, company_id=company_id, created_before=started_at
+            ),
+            created_at=started_at,
+            updated_at=started_at,
         )
         _ = await StorageMigration.set(migration)
         return migration

@@ -19,7 +19,7 @@ import pytest
 from docx import Document
 from httpx2 import AsyncClient, Response
 
-from tests.crm.e2e._json_helpers import json_object, object_dict, object_list, object_str
+from tests.crm.e2e._json_helpers import analysis_output, json_object, object_dict, object_list, object_str
 from tests.crm.knowledge_import_helpers import (
     combined_entity_blob,
     crm_upload_bytes,
@@ -30,8 +30,6 @@ from tests.crm.knowledge_import_helpers import (
 from tests.fixtures.crm_test_setup import ensure_entity_type_in_namespace
 
 MockLlmRedisFactory = Callable[[list[object]], Awaitable[None]]
-
-_META: dict[str, object] = {"dates_mentioned": [], "places_mentioned": [], "key_topics": []}
 
 pytestmark = [
     pytest.mark.real_taskiq,
@@ -520,13 +518,13 @@ class TestKnowledgeImportE2E:
         chunk_marker = f"KN_E2E_GRAPH_CHUNK_{unique_id}"
         note_title = f"Заметка граф {unique_id}"
         task_name = f"Задача граф {unique_id}"
-        payload: dict[str, object] = {
-            "note": {
+        payload: dict[str, object] = analysis_output(
+            note={
                 "entity_type": "note",
                 "name": note_title,
                 "description": f"Описание {chunk_marker}",
             },
-            "entities": [
+            entities=[
                 {
                     "entity_type": "task",
                     "name": task_name,
@@ -534,7 +532,7 @@ class TestKnowledgeImportE2E:
                     "attributes": {"origin": "knowledge_import"},
                 },
             ],
-            "relationships": [
+            relationships=[
                 {
                     "source_type": "note",
                     "source_name": note_title,
@@ -545,8 +543,7 @@ class TestKnowledgeImportE2E:
                     "confidence": 0.9,
                 },
             ],
-            "metadata": _META,
-        }
+        )
         await mock_llm_redis(
             [
                 {"type": "text", "content": json.dumps(payload)},
@@ -597,13 +594,13 @@ class TestKnowledgeImportE2E:
         chunk_marker = f"KN_E2E_MEET_NOTE_{unique_id}"
         note_title = f"Заметка контейнер {unique_id}"
         meeting_name = f"Встреча E2E {unique_id}"
-        payload: dict[str, object] = {
-            "note": {
+        payload: dict[str, object] = analysis_output(
+            note={
                 "entity_type": "note",
                 "name": note_title,
                 "description": f"Текст чанка {chunk_marker}",
             },
-            "entities": [
+            entities=[
                 {
                     "entity_type": "meeting",
                     "name": meeting_name,
@@ -611,7 +608,7 @@ class TestKnowledgeImportE2E:
                     "attributes": {"origin": "knowledge_import"},
                 },
             ],
-            "relationships": [
+            relationships=[
                 {
                     "source_type": "note",
                     "source_name": note_title,
@@ -622,8 +619,7 @@ class TestKnowledgeImportE2E:
                     "confidence": 0.9,
                 },
             ],
-            "metadata": _META,
-        }
+        )
         await mock_llm_redis(
             [
                 {"type": "text", "content": json.dumps(payload)},

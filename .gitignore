@@ -5,11 +5,9 @@
 *.cer
 p12cert.p12
 
-# Локальный runtime cache и desktop release artifacts
+# Локальный кэш
 /.cache/
 /.sandbox-cache/
-/apps/agent/desktop/dist/
-/.electron-packager-tmp/
 
 # Helm ConfigMap: собирается из корневого conf.json + deploy/helm/agent-lab/files/app-conf.k8s-overlay.json
 deploy/helm/agent-lab/files/app-conf.json
@@ -21,13 +19,8 @@ artifacts/*
 **/__pycache__/
 node_modules/
 
-# SGR Deep Research
-sgr-service/.venv/
-sgr-service/venv/
-sgr-service/reports/
-sgr-service/logs/
-sgr-service/config.yaml
-
+# Локальные конфигурации и токены
+/sgr-service/config.yaml
 /backend/app/custom_flows/fashn_buyer/add_token.py
 
 site/
@@ -41,6 +34,7 @@ build/zensical-en-out/
 build-zensical.ru.toml
 build-zensical.en.toml
 
+/docs/openapi_restore/
 docs/scenarios/**/index.md
 
 /server.log
@@ -50,14 +44,10 @@ tests/.cache/
 
 # Видеофайлы
 docs/video/*.mov
-/logs/app.log
-/logs/app.log.1
-/logs/app.log.2
-/logs/app.log.3
-/logs/app.log.4
-/logs/app.log.5
 /logs/
 /tmp/
+/reports/test_groups/
+/reports/pytest_workers_profile/
 /reports/files-acceptance/
 /reports/db_test_profile/
 /reports/postgres-test-logs/
@@ -67,9 +57,7 @@ docs/video/*.mov
 /reports/openfga-dev.env
 /data/
 /apps/provider_litserve/data/
-/scripts/logs/agents.log
 /.hypothesis/
-/sync1/
 .DS_Store
 
 /AuthKey_2A85V3258V.p8
@@ -88,6 +76,7 @@ tests/core/files/file_writer_output/
 
 # Локальные артефакты Gemini / IDE (не коммитить)
 .gemini/
+/.devin/*.local.json
 /.coverage
 /coverage/
 

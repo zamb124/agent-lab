@@ -33,6 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config \
     libcairo2-dev \
     libpq-dev \
+    libarchive13 \
     ffmpeg \
     tesseract-ocr \
     tesseract-ocr-rus \

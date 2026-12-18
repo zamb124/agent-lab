@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Literal
 
@@ -34,6 +35,13 @@ class FileRetentionKind(StrEnum):
 class FileRetentionSpec(StrictBaseModel):
     kind: FileRetentionKind
     ttl_seconds: int | None = None
+
+
+def retention_expiry(created_at: datetime, ttl_seconds: int) -> datetime | None:
+    if ttl_seconds == 0:
+        return None
+    base = created_at if created_at.tzinfo is not None else created_at.replace(tzinfo=UTC)
+    return base + timedelta(seconds=ttl_seconds)
 
 
 def resolve_retention_ttl_seconds(spec: FileRetentionSpec) -> int:

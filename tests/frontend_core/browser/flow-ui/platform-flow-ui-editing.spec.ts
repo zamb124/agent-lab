@@ -92,7 +92,7 @@ describe('platform-flow-ui editing canvas', () => {
                 { page_id: 'page-2', title: 'Вторая', blocks: [{ block_id: 'extra', type: 'text', visible_when: null, markdown: 'вторая' }] },
             ],
         };
-        await elementUpdated(element);
+        expect(await element.updateComplete, 'page switch scheduled a redundant render').to.equal(true);
         await waitUntil(() => blockElement(element, 'extra') !== null, 'page-2 did not render');
         expect(element.store.pageId).to.equal('page-2');
         expect(blockElement(element, 'title')).to.equal(null);

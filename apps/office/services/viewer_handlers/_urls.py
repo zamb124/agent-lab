@@ -27,8 +27,10 @@ def office_signed_download_url(
     viewer_scope: OfficeViewerScope,
     secret: str,
     ttl_seconds: int,
+    checksum: str | None = None,
 ) -> str:
     download_token = encode_download_token(
+        checksum=checksum,
         file_id=file_id,
         company_id=company_id,
         viewer_scope=viewer_scope,

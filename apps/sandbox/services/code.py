@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -32,6 +33,7 @@ from core.capabilities.debug import DebugChannel, Debugger
 from core.clients.redis_client import RedisClient
 from core.config.models import SandboxExecConfig
 from core.context.scope import company_scope
+from core.errors import ConfigError
 from core.models.base import StrictBaseModel
 from core.sandbox.build import ProgramBuild
 from core.sandbox.guest.billing import (
@@ -46,6 +48,21 @@ from core.sandbox.registry import SandboxProgram
 from core.tracing.context import reset_current_trace_context, set_current_trace_context
 from core.tracing.operation_span import traced_operation
 from core.tracing.tracer import get_tracer
+
+
+def _failure_stage(stage: str, error: Exception) -> str:
+    if isinstance(error, TimeoutError):
+        return "timeout"
+    if isinstance(error, (ConfigError, OSError)):
+        return "infrastructure"
+    # The guest shim sends a single error string, prefixed by the step for builds.
+    # Match the full protocol frame, never a substring of compiler or user output.
+    if isinstance(error, RuntimeError) and stage in {"build", "runtime"}:
+        if re.fullmatch(r"(?:step [1-9][0-9]*: )?context deadline exceeded", str(error)):
+            return "timeout"
+        if stage == "build" and not re.match(r"step [1-9][0-9]*: guest cli exited [0-9]+: ", str(error)):
+            return "infrastructure"
+    return stage
 
 
 class _FunctionFailure(StrictBaseModel):
@@ -67,7 +84,7 @@ class CodeService:
 
     def _resources(self, company_id: str) -> tuple[ProgramStore, KataClient]:
         if not self._config.programs_dir:
-            raise RuntimeError("sandbox program store is not configured")
+            raise ConfigError("sandbox program store is not configured")
         store = ProgramStore(Path(self._config.programs_dir), company_id=company_id, max_bytes=self._config.max_image_bytes)
         return store, KataClient(self._config.worker_command, scope=store.scope)
 
@@ -79,7 +96,7 @@ class CodeService:
         self, company_id: str, environment: str, files: dict[str, bytes], *, is_function: bool,
     ) -> SandboxProgram:
         if not self._config.environments_dir:
-            raise RuntimeError("sandbox build environments are not configured")
+            raise ConfigError("sandbox build environments are not configured")
         root = Path(self._config.environments_dir) / environment
         store, worker = self._resources(company_id)
         timeout = self._builds.timeout
@@ -94,7 +111,7 @@ class CodeService:
     async def _operation(
         self, context: CapabilityExecutionContext, operation: str,
     ) -> AsyncGenerator[Span]:
-        verify_execution_context(context)
+        _ = verify_execution_context(context)
         trace = get_tracer().create_trace_context(
             user_id=context.user_id, session_agent=context.session_id,
             task_id=context.task_id, context_id=context.context_id, flow_id=context.flow_id,
@@ -127,7 +144,8 @@ class CodeService:
                 return CodeValidationResponse(valid=True, program_id=program.program_id)
         except Exception as exc:
             return code_validation_failed_response(
-                request, stage=stage, message=str(exc) or type(exc).__name__, exception_type=type(exc).__name__,
+                request, stage=_failure_stage(stage, exc),
+                message=str(exc) or type(exc).__name__, exception_type=type(exc).__name__,
             )
 
     @asynccontextmanager
@@ -203,6 +221,6 @@ class CodeService:
                         })
         except Exception as exc:
             return code_execution_failed_response(
-                request, stage="timeout" if isinstance(exc, TimeoutError) else stage,
+                request, stage=_failure_stage(stage, exc),
                 message=str(exc) or type(exc).__name__, exception_type=type(exc).__name__,
             )

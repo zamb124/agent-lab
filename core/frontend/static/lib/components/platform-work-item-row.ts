@@ -3,66 +3,15 @@
  * Данные: prop `.item` (полный WorkItem) или lazy через work-item-id.
  */
 
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import { workItemLabels, isWorkItemState, isLoadedWorkItem, workItemAssigneeUserId, type WorkItemLite } from '../utils/work-item-display.js';
 import { PlatformElement } from '../platform-element/index.js';
-import { openWorkItemDetail, isMobileViewport } from '../utils/work-item-deeplink.js';
+import { buildWorkItemUrl, openWorkItemDetail, isMobileViewport } from '../utils/work-item-deeplink.js';
 import type { OpController } from '../base/use-resource.js';
-import { isPlainRecord } from '../events/payload.js';
-import { formatPlatformDate } from '../utils/format-platform-date.js';
+import { formatPlatformDate, formatPlatformDateTime } from '../utils/format-platform-date.js';
 import './platform-icon.js';
 import './platform-user-chip.js';
-
-const STATES = Object.freeze(['open', 'in_progress', 'blocked', 'done', 'cancelled', 'failed']);
-
-export interface WorkItemAssignment {
-    assignee_kind?: string;
-    user_ids?: unknown[];
-    claimed_by_user_id?: unknown;
-}
-
-interface WorkItemLink {
-    link_kind?: string;
-    entity_id?: string;
-}
-
-export interface WorkItemLite {
-    work_item_id?: string;
-    title?: string;
-    state?: string;
-    due_date?: string;
-    assignment?: WorkItemAssignment;
-    links?: WorkItemLink[];
-    [key: string]: unknown;
-}
-
-function isLoadedWorkItem(value: unknown): value is WorkItemLite {
-    if (!isPlainRecord(value)) return false;
-    return typeof value.work_item_id === 'string';
-}
-
-export function isIsoDateLike(value: unknown): value is string {
-    return typeof value === 'string' && value.length >= 10 && /^\d{4}-\d{2}-\d{2}/.test(value);
-}
-
-export function workItemAssigneeUserId(item: WorkItemLite): string {
-    const assignment = item && item.assignment;
-    if (!assignment || typeof assignment !== 'object') {
-        return '';
-    }
-    if (assignment.assignee_kind === 'users') {
-        if (!Array.isArray(assignment.user_ids) || assignment.user_ids.length === 0) {
-            return '';
-        }
-        const userId = assignment.user_ids[0];
-        return typeof userId === 'string' ? userId : '';
-    }
-    if (assignment.assignee_kind === 'queue') {
-        const claimed = assignment.claimed_by_user_id;
-        return typeof claimed === 'string' ? claimed : '';
-    }
-    return '';
-}
 
 function _crmEntityId(item: WorkItemLite): string {
     if (!item || !Array.isArray(item.links)) {
@@ -80,12 +29,16 @@ export class PlatformWorkItemRow extends PlatformElement {
     static i18nNamespace = 'platform';
 
     static override properties: PropertyDeclarations = {
+        displayLocale: { attribute: false },
+        platformOrigin: { attribute: false },
         item: { attribute: false },
         workItemId: { type: String, attribute: 'work-item-id' },
         selected: { type: Boolean, reflect: true },
         showPreview: { type: Boolean, attribute: 'show-preview' },
         _loadedItem: { state: true },
     };
+    declare displayLocale: string;
+    declare platformOrigin: string;
     declare item: WorkItemLite | null;
     declare workItemId: string;
     declare selected: boolean;
@@ -110,6 +63,22 @@ export class PlatformWorkItemRow extends PlatformElement {
                 cursor: pointer;
                 transition: background 120ms ease, border-color 120ms ease;
             }
+            .row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+            :host([snapshot]) .title, :host([data-no-default-nav]) .title {
+                white-space: normal;
+                overflow-wrap: anywhere;
+            }
+            .snapshot {
+                display: grid;
+                gap: var(--space-2);
+                padding: var(--space-4);
+                border: 1px solid var(--border-subtle);
+                border-radius: var(--radius-lg);
+                background: var(--bg-surface);
+            }
+            .snapshot .title { font-size: var(--text-lg); font-weight: var(--font-semibold); }
+            .snapshot .status { display: flex; align-items: center; gap: var(--space-2); font-weight: var(--font-semibold); }
+            .snapshot a { color: var(--accent); font-size: var(--text-sm); justify-self: start; }
             .row:hover {
                 background: var(--glass-tint-subtle);
             }
@@ -147,6 +116,7 @@ export class PlatformWorkItemRow extends PlatformElement {
             }
             .meta {
                 display: flex;
+                flex-wrap: wrap;
                 align-items: center;
                 gap: var(--space-2);
                 font-size: var(--text-xs);
@@ -168,6 +138,8 @@ export class PlatformWorkItemRow extends PlatformElement {
 
     constructor() {
         super();
+        this.displayLocale = '';
+        this.platformOrigin = '';
         this.item = null;
         this.workItemId = '';
         this.selected = false;
@@ -177,11 +149,7 @@ export class PlatformWorkItemRow extends PlatformElement {
     }
 
     private _getOp: OpController | null;
-
-    override connectedCallback(): void {
-        super.connectedCallback();
-        this._getOp = this.useOp('worktracker/work_item_get');
-    }
+    private readonly locale = this.select(s => s.i18n.locale);
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
@@ -190,9 +158,9 @@ export class PlatformWorkItemRow extends PlatformElement {
             && !this.item
             && typeof this.workItemId === 'string'
             && this.workItemId.length > 0
-            && this._getOp
             && this._resolvedItem() === null
         ) {
+            this._getOp ??= this.useOp('worktracker/work_item_get');
             void this._ensureLoaded();
         }
     }
@@ -251,11 +219,22 @@ export class PlatformWorkItemRow extends PlatformElement {
         if (!item) {
             return html`<div class="loading">${this.t('work_item_badge.loading')}</div>`;
         }
-        const state = item.state && (STATES as readonly string[]).includes(item.state) ? item.state : 'open';
-        const locale = this.select((s) => s.i18n.locale).value;
+        const locale = this.displayLocale || this.locale.value;
+        const labels = workItemLabels(locale);
+        const { state } = item;
+        if (!isWorkItemState(state)) throw new Error('platform-work-item-row: invalid work item state');
+        const status = labels.work_item_badge.state[state];
         const due = typeof item.due_date === 'string' && item.due_date.length >= 10
             ? formatPlatformDate(item.due_date, locale)
             : '';
+        if (this.hasAttribute('snapshot') && item.work_item_id && item.created_at) {
+            return html`<section class="snapshot">
+                <h3 class="title">${item.title}</h3>
+                <time class="meta" datetime=${item.created_at}>${formatPlatformDateTime(item.created_at, locale)}</time>
+                <div class="status"><span class="state-dot" data-state=${state}></span>${status}</div>
+                <a href=${this.platformOrigin.replace(/\/$/, '') + buildWorkItemUrl(item.work_item_id)} target="_blank" rel="noopener noreferrer">${labels.work_item_preview.open}</a>
+            </section>`;
+        }
         const assignee = workItemAssigneeUserId(item);
         return html`
             <div class="row" role="button" tabindex="0"
@@ -268,17 +247,18 @@ export class PlatformWorkItemRow extends PlatformElement {
                 }}>
                 <span class="state-dot" data-state=${state}></span>
                 <div class="main">
-                    <p class="title">${item.title}</p>
+                    <p class="title" title=${item.title}>${item.title}</p>
                     <div class="meta">
-                        <span>${this.t(`work_item_badge.state.${state}`)}</span>
+                        <span>${status}</span>
+                        <slot name="meta"></slot>
                         ${due ? html`<span>· ${due}</span>` : ''}
                     </div>
                 </div>
-                <div class="side">
+                ${this.hasAttribute('hide-assignee') ? nothing : html`<div class="side">
                     ${assignee
                         ? html`<platform-user-chip user-id=${assignee} size="sm"></platform-user-chip>`
                         : html`<span class="meta">${this.t('work_item.row_unassigned')}</span>`}
-                </div>
+                </div>`}
             </div>
         `;
     }

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Unpack
 
 from core.files.file_ref import FileRef
 from core.variables.models import VariableMap
@@ -23,6 +23,7 @@ from core.worktracker.models import (
     WorkQueue,
     WorkQueueMember,
 )
+from core.worktracker.models.work_item import WorkItemFilters
 from core.worktracker.service import (
     WorkItemCompletion,
     WorkItemMineSummary,
@@ -45,34 +46,11 @@ class WorktrackerClient:
         self,
         company_id: str,
         *,
-        board_id: str | None = None,
-        namespace: str | None = None,
-        kind: WorkItemKind | None = None,
-        state: WorkItemState | None = None,
-        work_queue_id: str | None = None,
-        assignee_user_id: str | None = None,
-        assignee_flow_id: str | None = None,
-        exclude_terminal: bool = False,
-        queue_unclaimed_only: bool = False,
-        work_queue_ids: list[str] | None = None,
         limit: int = 200,
         offset: int = 0,
+        **filters: Unpack[WorkItemFilters],
     ) -> list[WorkItem]:
-        return await WorkItem.list_created_desc(
-            company_id,
-            board_id=board_id,
-            namespace=namespace,
-            kind=kind,
-            state=state,
-            work_queue_id=work_queue_id,
-            assignee_user_id=assignee_user_id,
-            assignee_flow_id=assignee_flow_id,
-            exclude_terminal=exclude_terminal,
-            queue_unclaimed_only=queue_unclaimed_only,
-            work_queue_ids=work_queue_ids,
-            limit=limit,
-            offset=offset,
-        )
+        return await WorkItem.list_created_desc(company_id, limit=limit, offset=offset, **filters)
 
     async def mine_summary(self, company_id: str, user_id: str) -> WorkItemMineSummary:
         return await self._service.mine_summary(company_id, user_id)

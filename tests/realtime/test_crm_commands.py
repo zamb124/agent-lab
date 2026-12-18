@@ -19,6 +19,7 @@ import pytest
 from httpx2 import AsyncClient, Response
 
 from apps.crm.realtime.command_router import CRM_OPERATIONS
+from core.files.checksum import compute_content_checksum_sha256
 from core.types import JsonObject, JsonValue, require_json_object
 from core.utils.tokens import get_token_service
 from tests.crm.e2e.attachment_upload_helpers import (
@@ -255,11 +256,15 @@ async def _start_knowledge_import(ctx: LiveCtx, namespace: str) -> JsonObject:
     return await _expect_json(response, ok=(202,), label="knowledge_import")
 
 
+def _live_file_bytes(ctx: LiveCtx) -> bytes:
+    return f"Live crm file {ctx.unique_id}-{ctx.suffix}\n".encode()
+
+
 async def _upload_file_id(ctx: LiveCtx, entity: JsonObject) -> str:
     entity_id = _str_field(entity, "entity_id")
     entity_type = _str_field(entity, "entity_type")
     title = _str_field(entity, "name")
-    content = f"Live crm file {ctx.unique_id}-{ctx.suffix}\n".encode()
+    content = _live_file_bytes(ctx)
     uploaded = await chunked_upload_file(
         ctx.client,
         ctx.headers,
@@ -322,6 +327,50 @@ async def _ensure_memory_bank(ctx: LiveCtx) -> JsonObject:
     return require_json_object(response.json(), "ensure response")
 
 
+async def _setup_memory_policy_get(ctx: LiveCtx) -> JsonObject:
+    return {"namespace": _str_field(await _ensure_memory_bank(ctx), "name")}
+
+
+async def _setup_memory_policy(ctx: LiveCtx) -> JsonObject:
+    return {**await _setup_memory_policy_get(ctx), "read_only": True}
+
+
+async def _setup_memory_publish(ctx: LiveCtx) -> JsonObject:
+    return {
+        "publication_id": f"manual-{_token(ctx).lower()}",
+        "revision": 1, "title": "Manual", "description": "Company procedures",
+        "manifest": {"articles": [{
+            "title": "Order", "text": "Procurement", "source_url": "https://example.org/order",
+        }]},
+    }
+
+
+async def _setup_memory_withdraw(ctx: LiveCtx) -> JsonObject:
+    publication = await _setup_memory_publish(ctx)
+    response = await ctx.client.post(f"{_API}/memory/publish", json=publication, headers=ctx.headers)
+    if response.status_code != 200:
+        raise AssertionError(f"publish failed: {response.text}")
+    return {"publication_id": publication["publication_id"], "revision": publication["revision"]}
+
+
+async def _setup_memory_read(ctx: LiveCtx) -> JsonObject:
+    return {**await _setup_memory_withdraw(ctx), "query": "Procurement"}
+
+
+async def _setup_memory_import(ctx: LiveCtx) -> JsonObject:
+    bank = await _ensure_memory_bank(ctx)
+    file_id = await _upload_file_id(ctx, await _create_entity(ctx))
+    content = _live_file_bytes(ctx)
+    return {
+        "namespace": _str_field(bank, "name"),
+        "selections": [{
+            "subject": "Review",
+            "ref": {"file_id": file_id, "checksum": compute_content_checksum_sha256(content), "page_end": 0},
+            "start": 0, "end": 4,
+        }],
+    }
+
+
 async def _setup_memory_retain(ctx: LiveCtx) -> JsonObject:
     created = await _ensure_memory_bank(ctx)
     return {
@@ -351,6 +400,7 @@ async def _setup_memory_recall(ctx: LiveCtx) -> JsonObject:
         raise AssertionError(f"memory fact seed failed: {fact.text}")
     return {
         "namespace": namespace,
+        "read_scope": "bank",
         "query": marker,
     }
 
@@ -970,6 +1020,27 @@ _CASES: dict[str, OpCase] = {
     ),
     "crm/namespaces/ensure_requested": _op(
         "POST", f"{_API}/namespaces/ensure", "body_minus_path", _setup_namespace_ensure, same=True,
+    ),
+    "crm/memory/catalog_requested": _op(
+        "POST", f"{_API}/memory/catalog", "body", _setup_empty, same=True,
+    ),
+    "crm/memory/policy_get_requested": _op(
+        "POST", f"{_API}/memory/policy/get", "body", _setup_memory_policy_get, same=True,
+    ),
+    "crm/memory/policy_requested": _op(
+        "POST", f"{_API}/memory/policy", "body", _setup_memory_policy, same=True,
+    ),
+    "crm/memory/publish_requested": _op(
+        "POST", f"{_API}/memory/publish", "body", _setup_memory_publish, same=False,
+    ),
+    "crm/memory/withdraw_requested": _op(
+        "POST", f"{_API}/memory/withdraw", "body", _setup_memory_withdraw, same=False,
+    ),
+    "crm/memory/read_requested": _op(
+        "POST", f"{_API}/memory/read", "body", _setup_memory_read, same=True,
+    ),
+    "crm/memory/import_requested": _op(
+        "POST", f"{_API}/memory/import", "body_minus_path", _setup_memory_import, same=True,
     ),
     "crm/memory/retain_requested": _op(
         "POST", f"{_API}/memory/retain", "body_minus_path", _setup_memory_retain, same=False,

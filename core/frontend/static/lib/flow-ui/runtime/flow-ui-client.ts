@@ -5,15 +5,16 @@
  * Подписки: ``on('frame' | 'task' | 'ui' | 'state' | 'error', handler)`` → unsubscribe.
  */
 
+import { CreatedTaskCatalog } from '../../utils/created-task-catalog.js';
 import { DocumentClient } from '../../utils/document-client.js';
 import { chatModelOptions, registryValues, type FlowUiModelOption, type RegistryOption } from './model-registry.js';
 import { readSkillCatalog } from './skill-catalog.js';
-import { finishLease, recoverLeases, rememberLease } from './local-lease-journal.js';
+import { ClientToolLeases, ClientToolTurn } from '../../a2a/client-tool-leases.js';
 import { SessionCatalog } from './session-page.js';
 import { PendingDecisions } from './pending-decisions.js';
 import { isPlainRecord } from '../../events/payload.js';
 import {
-    type A2aFileSource, type A2aUiActionInput, buildClientToolResultsMessage,
+    type A2aFileSource, type A2aUiActionInput, type A2aUserMessage, buildClientToolResultsMessage,
     a2aEndpointUrl,
     buildCancelTaskBody,
     buildListTasksBody,
@@ -26,10 +27,10 @@ import {
     interfaceUrl,
     normalizeFlowUIBranchId,
 } from '../../a2a/a2a-codec.js';
-import type { ClientToolLeasePayload } from '../../events/wire/flows.gen.js';
 import { clientToolsInterruptOf, type ClientToolsInterruptWire } from './client-tools-interrupt.js';
 import type { ClientToolResultItem, LLMSelection } from '../../a2a/contract.gen.js';
 import {
+    A2aStreamReadError,
     consumeA2AStream,
     flowUIIsAbortError,
     isSettledTaskState,
@@ -45,9 +46,6 @@ import { taskInterrupt } from './operator-handoff-from-task.js';
 
 const EVENT_TYPES = new Set(['frame', 'task', 'ui', 'state', 'error']);
 
-/** TTL claim'а на сервере — 600s; heartbeat вдесятеро чаще переживает минуты сетевой партиции. */
-const CLIENT_TOOLS_CLAIM_HEARTBEAT_MS = 60_000;
-
 /** Исполнитель клиентских инструментов внутри сессии (окно Linnex Agent, вкладка редактора flow). */
 export interface ClientToolsHandler {
     /**
@@ -61,7 +59,8 @@ export interface ClientToolsHandler {
     workspaceRevision?: () => string;
     /** Имена client tools, которые клиент исполняет сам; уходят в `metadata.client_tools` хода. */
     clientToolNames?: readonly string[];
-    execute(interrupt: ClientToolsInterruptWire, projectId: string | null, taskId?: string | null): Promise<ClientToolResultItem[]>;
+    execute(interrupt: ClientToolsInterruptWire, projectId: string | null, taskId?: string | null, leaseId?: string): Promise<ClientToolResultItem[]>;
+    cancel?(leaseId: string): Promise<void>;
 }
 
 type TurnVariables = Record<string, unknown> | null;
@@ -113,12 +112,13 @@ export class FlowUIClient {
     credentials: RequestCredentials;
     readonly decisions: PendingDecisions;
     readonly documents: DocumentClient;
+    readonly createdTasks: CreatedTaskCatalog;
     private _getHeaders: () => Promise<Record<string, string>> | Record<string, string>;
     private readonly _getVariables: TurnVariablesProvider;
     private _getBreakpoints: () => Record<string, boolean> | null;
     store: FlowUIStore;
     private _listeners: Map<string, Set<FlowUiClientHandler>> = new Map();
-    private _streamAbort: AbortController | null = null;
+    private _streamAbort: ClientToolTurn | null = null;
     private _tailAbort: AbortController | null = null;
     private _tailTaskId: string = '';
     disposed: boolean = false;
@@ -133,6 +133,10 @@ export class FlowUIClient {
         };
         this.endpoint = a2aEndpointUrl(this.target);
         this.credentials = options.credentials === 'omit' ? 'omit' : 'include';
+        this.createdTasks = new CreatedTaskCatalog(this.target.baseUrl, this.credentials, () => this._headers(), () => {
+            const viewer = this.store.interface?.viewer;
+            return !this.disposed && !this.target.embedId && isPlainRecord(viewer) && viewer.auth_mode === 'platform' && viewer.can_interact === true;
+        });
         this.documents = new DocumentClient(this.target.baseUrl, this.credentials, () => this._headers(), () => this.disposed || !!this.target.embedId);
         this._getHeaders = typeof options.getHeaders === 'function' ? options.getHeaders : () => ({});
         this._getVariables = typeof options.getVariables === 'function' ? options.getVariables : () => null;
@@ -209,16 +213,15 @@ export class FlowUIClient {
      * без него клиент создаёт новый: A2A принимает contextId от клиента.
      */
     async open({ contextId = null, document = null }: { contextId?: string | null; document?: FlowUiDocument | null } = {}): Promise<FlowUIStore> {
+        this.abortStream();
+        this.stopTail();
         const hydrateExisting = typeof contextId === 'string' && contextId !== '';
         this.store.resetContext(hydrateExisting ? contextId : createProtocolId('context'));
         this.store.setInterface(await this._interface());
         if (this.disposed) return this.store;
         const tools = this._clientTools;
         if (tools?.deviceName && tools.leaseScope) {
-            await recoverLeases(tools.leaseScope(), tools.deviceName, async lease => {
-                await this._clientToolsClaimRequest('release', lease, await this._headers());
-            });
-            if (this.disposed) return this.store;
+            await this._leases().recover(tools.leaseScope(), tools.deviceName);
         }
         if (document !== null) this.store.setDocument(document);
         if (hydrateExisting) await this.hydrate();
@@ -307,25 +310,62 @@ export class FlowUIClient {
 
     /** Ход пользователя — текст с файлами либо действие блока. */
     async send({ text = '', files = [], action = null, taskId = null }: FlowUiSendInput = {}): Promise<A2aAccumulatedTask | null> {
-        if (this._streamAbort !== null) throw new Error('flow-ui: a turn is already streaming');
+        if (this._streamAbort !== null || this.store.cancelling) throw new Error('flow-ui: a turn is already streaming');
         const contextId = this.contextId;
         const message = buildUserMessage({ contextId, taskId, text, files, action });
-        const abort = new AbortController();
+        const abort = new ClientToolTurn();
         this._streamAbort = abort;
         this.store.setStreaming(true);
+        if (this.store.error) this.store.setError(null);
         this.stopTail();
         this.store.setPending({ text, files, action, messageId: message.messageId });
-        const fields = action && isPlainRecord(action.fields) ? Object.keys(action.fields) : [];
+        let deviceTask: string | null = null;
+        try {
+            const fields = action && isPlainRecord(action.fields) ? Object.keys(action.fields) : [];
+            await this._streamMessage(message, abort.signal, fields);
+            if (this.disposed || this.contextId !== contextId) return null;
+            let task = this.store.task(this.store.activeTaskId);
+            if (!abort.signal.aborted && task && this._clientTools && clientToolsInterruptOf(task)) {
+                if (this._clientTools.deviceName) deviceTask = task.id;
+                task = await this._drainClientToolRounds(task, this._clientTools, abort);
+            }
+            if (task && (!abort.signal.aborted || this.store.taskRunning)) this._tailIfOpen(task);
+            return task;
+        } catch (error) {
+            if (this.disposed || this.contextId !== contextId || abort.signal.aborted) return null;
+            this._emit('error', error);
+            // Сообщение уже принято. Восстановлением занимается устройство, повтор отправки создаст дубль.
+            if (deviceTask) return null;
+            this.store.setError(error);
+            throw error;
+        } finally {
+            if (this._streamAbort === abort) {
+                if (deviceTask && !abort.leaving && deviceTask === this.store.activeTaskId && !this.store.cancelling && !this.disposed) {
+                    const parked = this.store.task(deviceTask);
+                    if (parked && clientToolsInterruptOf(parked)) this._tailIfOpen(parked);
+                }
+                this._streamAbort = null;
+                this.store.setStreaming(false);
+            }
+        }
+    }
+
+    /** Один ход и один сигнал остановки для сообщения, всех локальных действий и их результатов. */
+    private async _streamMessage(message: A2aUserMessage, signal: AbortSignal, fields: string[] = []) {
         let editsCleared = fields.length === 0;
+        let accepted = false;
         try {
             const body = buildSendMessageBody(message, await this._turnOptions());
-            if (abort.signal.aborted || this.disposed) return null;
+            if (signal.aborted || this.disposed) return;
+            const headers = await this._headers();
+            if (signal.aborted || this.disposed) return;
             await consumeA2AStream(
-                { url: this.endpoint, body, headers: await this._headers(), credentials: this.credentials, signal: abort.signal },
+                { url: this.endpoint, body, headers, credentials: this.credentials, signal },
                 (frame: unknown) => {
-                    if (abort.signal.aborted) return;
+                    if (signal.aborted) return;
                     const record = requireFrame(frame);
                     const applied = this.applyFrame(record);
+                    if (applied?.changedTaskId) accepted = true;
                     if (!editsCleared && applied?.frameKind === 'artifactUpdate'
                         && frameArtifactId(record) === STATE_ARTIFACT_ID) {
                         editsCleared = true;
@@ -334,26 +374,12 @@ export class FlowUIClient {
                 },
             );
         } catch (error) {
-            if (this.contextId !== contextId) return null;
-            if (!flowUIIsAbortError(error)) {
-                this.store.setError(error);
-                this._emit('error', error);
-                throw error;
-            }
+            // Сервер уже создал задачу. Продолжение придёт по SubscribeToTask без второго SendMessage.
+            if (accepted && error instanceof A2aStreamReadError) return;
+            if (!signal.aborted || !flowUIIsAbortError(error)) throw error;
         } finally {
             if (this.store.pending?.messageId === message.messageId) this.store.setPending(null);
-            if (this._streamAbort === abort) {
-                this._streamAbort = null;
-                this.store.setStreaming(false);
-            }
         }
-        if (this.disposed || this.contextId !== contextId) return null;
-        let task = this.store.task(this.store.activeTaskId);
-        if (task && this._clientTools !== null && clientToolsInterruptOf(task) !== null) {
-            task = await this._drainClientToolRounds(task, this._clientTools);
-        }
-        if (task) this._tailIfOpen(task);
-        return task;
     }
 
     /** Метаданные хода: ветка, переменные хоста, выбор модели и исполнитель локальных инструментов. */
@@ -456,158 +482,65 @@ export class FlowUIClient {
         this._tailTaskId = '';
     }
 
-    /**
-     * Припаркованный client_tools interrupt активной задачи — публично для waiting-чипа
-     * ленты: браузер без исполнителя показывает, что волна ждёт компьютера пользователя
-     * (её подхватывает приложение Linnex Agent).
-     */
-    parkedClientToolsInterrupt(): ClientToolsInterruptWire | null {
-        return clientToolsInterruptOf(this.store.task(this.store.activeTaskId));
+    get clientToolsWaiting(): ClientToolsInterruptWire | null {
+        const interrupt = clientToolsInterruptOf(this.store.task(this.store.activeTaskId));
+        const device = this.store.executingDevice;
+        if (interrupt && device) return { ...interrupt, phase: 'executing', device, deadlineAt: null };
+        if (this._clientTools && (!this._clientTools.deviceName || interrupt?.phase === 'awaiting_device')) return null;
+        return interrupt;
     }
 
-    /**
-     * Server-side хореография исполнителя волны: POST claim/refresh/release в REST-зеркало
-     * client-tools. Взаимное исключение с pump'ом устройства (routing.rs) — атомарный
-     * claim на сервере: кто первый взял, тот исполняет, второй видит отказ и отступает.
-     */
-    private async _clientToolsClaimRequest(path: 'claim' | 'refresh' | 'release', lease: ClientToolLeasePayload, headers: Record<string, string>): Promise<boolean | { projectId: string | null }> {
-        const base = this.target.baseUrl.replace(/\/+$/, '');
-        const response = await fetch(`${base}/api/v1/client-tools/${path}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...headers },
-            credentials: this.credentials,
-            // Reload can immediately follow an interrupted local action. Only the
-            // release may outlive the page, never a new claim or a lease renewal.
-            keepalive: path === 'release',
-            body: JSON.stringify(lease),
-        });
-        if (!response.ok) throw new Error(`client-tools/${path}: HTTP ${response.status}`);
-        const body: unknown = await response.json();
-        if (!isPlainRecord(body)) throw new Error('Invalid client tool lease response');
-        if (path === 'claim') {
-            if (body.granted !== true) return false;
-            const projectId = body.project_id;
-            if (projectId === null || (typeof projectId === 'string' && projectId.trim())) return { projectId };
-            await this._clientToolsClaimRequest('release', lease, headers);
-            return false;
-        }
-        if (path === 'refresh') return body.refreshed === true;
-        if (typeof body.released !== 'boolean') throw new Error('Invalid client tool release response');
-        return body.released;
+    private _leases() {
+        return new ClientToolLeases(this.target.baseUrl, this.credentials, () => this._headers(), error => this._emit('error', error));
     }
 
     /** Каждый раунд отправляет результаты инструментов новым ходом той же сессии. */
     private async _drainClientToolRounds(
         task: A2aAccumulatedTask | null,
         clientTools: ClientToolsHandler,
+        turn: ClientToolTurn,
     ): Promise<A2aAccumulatedTask | null> {
         let current = task;
         const deviceName = clientTools.deviceName;
         const contextId = this.contextId;
         const taskId = this.store.activeTaskId;
+        const active = () => !turn.signal.aborted && !this.disposed && contextId === this.contextId
+            && taskId === this.store.activeTaskId && this.store.taskCancellable;
         for (let round = 0; ; round += 1) {
             const interrupt = clientToolsInterruptOf(current);
             if (interrupt === null) return current;
-            if (this.disposed || contextId !== this.contextId) return null;
+            if (!active()) return null;
             if (round >= this._maxClientToolRounds) {
                 throw new Error(`flow-ui: client tool rounds exceeded limit ${this._maxClientToolRounds}`);
             }
-            // Пока устройство продлевает аренду, другие исполнители пропускают волну.
-            let heartbeat: ReturnType<typeof setInterval> | null = null;
-            let claimLost = false;
-            const lease = deviceName !== null && taskId ? {
-                task_id: taskId, device_name: deviceName, lease_id: createProtocolId('lease'),
-            } : null;
-            // Prepare authorization before execution. A pagehide handler cannot wait for IPC.
-            const headers = lease ? await this._headers() : {};
-            const scope = lease && clientTools.leaseScope?.();
-            if (scope && lease) rememberLease(scope, lease);
-            const claimed = lease && await this._clientToolsClaimRequest('claim', lease, headers).catch(() => null);
-            if (deviceName !== null && !claimed) {
-                if (scope && lease) finishLease(lease, claimed === false);
-                return current;
-            }
-            const relinquish = () => {
-                if (heartbeat !== null) clearInterval(heartbeat);
-                if (!lease || !claimed || claimLost) return;
-                claimLost = true;
-                void this._clientToolsClaimRequest('release', lease, headers)
-                    .then(
-                        () => { if (scope) finishLease(lease, true); },
-                        () => { if (scope) finishLease(lease, false); },
-                    );
-            };
-            if (claimed && lease) {
-                globalThis.addEventListener?.('pagehide', relinquish, { once: true });
-                heartbeat = setInterval(() => {
-                    void this._clientToolsClaimRequest('refresh', lease, headers)
-                        .then((refreshed) => {
-                            if (!refreshed) {
-                                claimLost = true;
-                                if (scope) finishLease(lease, true);
-                            }
-                        })
-                        .catch(() => {
-                            // Обрыв heartbeat не теряет claim: TTL 600s переживает минуты партиции,
-                            // следующий тик восстановит продление. Потеря фиксируется только явным отказом.
-                        });
-                }, CLIENT_TOOLS_CLAIM_HEARTBEAT_MS);
-            }
+            const lease = deviceName && taskId
+                ? await this._leases().claim(taskId, deviceName, clientTools.leaseScope?.(), turn)
+                : null;
+            if (deviceName !== null && !lease) return null;
             let completed = false;
+            const stopLocal = () => { if (lease) void clientTools.cancel?.(lease.payload.lease_id); };
             try {
-                if (this.disposed || contextId !== this.contextId) return null;
-                const results = await clientTools.execute(interrupt, claimed && typeof claimed === 'object' ? claimed.projectId : null, taskId);
-                if (results.length === 0) {
-                    throw new Error('flow-ui: client tools handler must resolve with non-empty results');
+                if (!active()) return null;
+                turn.signal.addEventListener('abort', stopLocal, { once: true });
+                let results: ClientToolResultItem[];
+                try {
+                    if (lease) this.store.setExecutingDevice(deviceName);
+                    if (!active()) return null;
+                    results = await clientTools.execute(interrupt, lease?.projectId ?? null, taskId, lease?.payload.lease_id);
+                } finally {
+                    turn.signal.removeEventListener('abort', stopLocal);
+                    if (lease && this._streamAbort === turn) this.store.setExecutingDevice(null);
                 }
-                if (claimLost || this.disposed || contextId !== this.contextId) return null;
-                current = await this._sendClientToolResults(results);
+                if (!active()) return null;
+                if (results.length === 0) throw new Error('flow-ui: client tools handler must resolve with non-empty results');
+                await this._streamMessage(buildClientToolResultsMessage({ contextId, taskId, lease: lease?.payload, results }), turn.signal);
+                if (turn.signal.aborted || this.disposed || contextId !== this.contextId) return null;
+                current = this.store.task(this.store.activeTaskId);
                 completed = true;
             } finally {
-                if (heartbeat !== null) clearInterval(heartbeat);
-                globalThis.removeEventListener?.('pagehide', relinquish);
-                if (completed && scope && lease) finishLease(lease, true);
-                if (!completed) relinquish();
+                lease?.finish(completed);
             }
         }
-    }
-
-    private async _sendClientToolResults(results: ClientToolResultItem[]): Promise<A2aAccumulatedTask | null> {
-        if (this._streamAbort !== null) throw new Error('flow-ui: a turn is already streaming');
-        const message = buildClientToolResultsMessage({
-            contextId: this.store.contextId,
-            taskId: this.store.activeTaskId,
-            results,
-        });
-        const abort = new AbortController();
-        this._streamAbort = abort;
-        this.store.setStreaming(true);
-        this.stopTail();
-        try {
-            const body = buildSendMessageBody(message, await this._turnOptions());
-            if (abort.signal.aborted || this.disposed) return null;
-            await consumeA2AStream(
-                { url: this.endpoint, body, headers: await this._headers(), credentials: this.credentials, signal: abort.signal },
-                (frame: unknown) => {
-                    if (!abort.signal.aborted) this.applyFrame(requireFrame(frame));
-                },
-            );
-        } catch (error) {
-            if (!flowUIIsAbortError(error)) {
-                this.store.setError(error);
-                this._emit('error', error);
-                throw error;
-            }
-        } finally {
-            if (this._streamAbort === abort) {
-                this._streamAbort = null;
-                this.store.setStreaming(false);
-            }
-        }
-        if (this.disposed || abort.signal.aborted) return null;
-        const nextTask = this.store.task(this.store.activeTaskId);
-        if (nextTask) this._tailIfOpen(nextTask);
-        return nextTask;
     }
 
     async cancel() {
@@ -616,16 +549,34 @@ export class FlowUIClient {
         if (taskId === null || taskId.length === 0) {
             throw new Error('flow-ui: running task has no id');
         }
-        const frame = await sendA2ARequest({
-            url: this.endpoint,
-            body: buildCancelTaskBody(taskId),
-            headers: await this._headers(),
-            credentials: this.credentials,
-        });
-        if (!isPlainRecord(frame.result) || frame.result.id !== taskId) {
-            throw new Error('flow-ui: CancelTask must return the requested Task');
+        const contextId = this.contextId;
+        if (this.store.cancelling) return;
+        this.store.setCancelling(true);
+        const settled = clientToolsInterruptOf(this.store.task(taskId)) ? this._streamAbort?.stopForCancellation() : undefined;
+        const current = () => !this.disposed && this.contextId === contextId && this.store.activeTaskId === taskId;
+        try {
+            const frame = await sendA2ARequest({
+                url: this.endpoint,
+                body: buildCancelTaskBody(taskId),
+                headers: await this._headers(),
+                credentials: this.credentials,
+            });
+            if (!current()) return;
+            if (!isPlainRecord(frame.result) || frame.result.id !== taskId || frame.result.contextId !== contextId
+                || !isPlainRecord(frame.result.status) || frame.result.status.state !== 'TASK_STATE_CANCELED') {
+                throw new Error('flow-ui: CancelTask must confirm cancellation of the requested Task');
+            }
+            this.stopTail();
+            this.applyFrame({ result: { task: frame.result } });
+        } catch (error) {
+            if (!current()) return;
+            this.store.setError(error);
+            this._emit('error', error);
+            throw error;
+        } finally {
+            settled?.();
+            if (this.contextId === contextId) this.store.setCancelling(false);
         }
-        this.applyFrame({ result: { task: frame.result } });
     }
 
     /** Новый contextId для того же интерфейса; все Tasks и локальные правки сбрасываются. */
@@ -639,6 +590,7 @@ export class FlowUIClient {
     abortStream() {
         if (this._streamAbort === null) return;
         this._streamAbort.abort();
+        this.store.setExecutingDevice(null);
         this._streamAbort = null;
         this.store.setStreaming(false);
     }

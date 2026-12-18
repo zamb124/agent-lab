@@ -147,7 +147,7 @@ DOCUMENTS_CAPABILITY_SPECS: tuple[tuple[str, str, str, DocumentsArgsModel], ...]
     (
         "find",
         "Find documents",
-        "Lexical/semantic/auto search in Documents catalogs.",
+        "Search by title or meaning in Documents. Pass refs to restrict semantic search to selected versions and pages.",
         DocumentsFindArgs,
     ),
     (

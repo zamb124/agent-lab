@@ -6,10 +6,12 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
+from core.clients.rag_models import RagSearchArgs, collection_search_filter
 from core.clients.service_client import ServiceClient
 from core.rag.models import (
     RAGDocument,
     RAGDocumentContent,
+    RAGFileSelections,
     RAGIngestTextResponse,
     RAGMetadata,
     RAGMetadataFilter,
@@ -191,13 +193,15 @@ class RagClient:
             operation="delete_namespace",
         )
 
-    async def get_document_processing_status(self, document_id: str) -> JsonObject:
-        path = f"{RAG_API_V1_PREFIX}/documents/{document_id}/status"
+    async def get_document_processing_status(self, namespace_id: str, document_id: str) -> JsonObject:
+        seg = quote(namespace_id, safe="")
+        path = f"{RAG_API_V1_PREFIX}/namespaces/{seg}/documents/{quote(document_id, safe='')}/status"
         out = await self._http.get("rag", path)
         return _json_object_response(out, operation="get_document_processing_status")
 
     async def get_documents_processing_statuses(
         self,
+        namespace_id: str,
         document_ids: list[str],
     ) -> dict[str, JsonObject | None]:
         """Batch-статусы; отсутствующий document_id → None."""
@@ -205,7 +209,7 @@ class RagClient:
             return {}
         path = f"{RAG_API_V1_PREFIX}/documents/statuses"
         out = _json_object_response(
-            await self._http.post("rag", path, json={"document_ids": document_ids}),
+            await self._http.post("rag", path, json={"namespace_id": namespace_id, "document_ids": document_ids}),
             operation="get_documents_processing_statuses",
         )
         raw_statuses = out.get("statuses")
@@ -275,6 +279,25 @@ class RagClient:
         )
         return merge_search_request_options(None, raw)
 
+    async def search_selected(self, args: RagSearchArgs) -> JsonObject:
+        """Common collection and file selection contract for tools and SDK calls."""
+        return await self.search(
+            args.namespace_id,
+            args.query,
+            limit=args.limit,
+            filters=collection_search_filter(args.filters, args.collection_id, args.refs),
+            refs=args.refs,
+            provider=args.provider,
+            channels=args.channels,
+            rrf_k=args.rrf_k,
+            per_channel_top_k=args.per_channel_top_k,
+            rerank=args.rerank,
+            rerank_max_candidates=args.rerank_max_candidates,
+            retrieval=args.retrieval,
+            freshness_weight=args.freshness_weight,
+            freshness_half_life_days=args.freshness_half_life_days,
+        )
+
     async def search(
         self,
         namespace_id: str,
@@ -282,6 +305,7 @@ class RagClient:
         *,
         limit: int = 5,
         filters: RAGMetadataFilter | None = None,
+        refs: RAGFileSelections | None = None,
         provider: str | None = None,
         channels: SearchChannelsDefaults | dict[str, bool] | None = None,
         rrf_k: int | None = None,
@@ -307,6 +331,7 @@ class RagClient:
             query=query,
             limit=limit,
             filters=filters,
+            refs=refs,
             merged_search_options=merged_opts,
         )
         path = build_namespace_search_path(namespace_id, provider=provider)
@@ -324,6 +349,7 @@ class RagClient:
         limit: int = 5,
         provider: str | None = None,
         filters: RAGMetadataFilter | None = None,
+        refs: RAGFileSelections | None = None,
         channels: SearchChannelsDefaults | dict[str, bool] | None = None,
         rrf_k: int | None = None,
         per_channel_top_k: int | None = None,
@@ -350,6 +376,7 @@ class RagClient:
             query=query,
             limit=limit,
             filters=filters,
+            refs=refs,
             merged_search_options=merged_opts,
         )
         body["namespace_ids"] = namespace_ids

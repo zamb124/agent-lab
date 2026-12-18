@@ -6,9 +6,11 @@ HTML для document/json для API; anonymous-страницы без 403.
 
 import pytest
 
+from core.authz.company_sync import sync_company_member_roles
 from core.models.identity_models import Company, User
 from core.utils.tokens import get_token_service
-from tests.fixtures.auth import set_test_company_member_roles  # noqa: F401
+
+pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch]
 
 
 @pytest.mark.asyncio
@@ -172,7 +174,7 @@ async def test_flows_path_wrong_company_host_403(
 
 @pytest.mark.asyncio
 async def test_session_host_mismatch_rebinds_200_and_set_cookie(
-    frontend_client, auth_token, frontend_di, unique_id: str
+    frontend_client, auth_token, frontend_di, authz_service, unique_id: str
 ) -> None:
     """JWT с компанией A, Host — субдомен B; пользователь в обеих — перевыпуск сессии под B (без 307)."""
     token_service = get_token_service()
@@ -194,6 +196,7 @@ async def test_session_host_mismatch_rebinds_200_and_set_cookie(
     )
     await Company.set(other)
     try:
+        await sync_company_member_roles(authz_service, company_id=other_cid, user_id=td.user_id, roles=["member"])
         user = await User.get(td.user_id)
         if user is None:
             raise AssertionError("user")
@@ -217,6 +220,7 @@ async def test_session_host_mismatch_rebinds_200_and_set_cookie(
         ]
         assert any("auth_token=" in v for v in set_cookie_vals)
     finally:
+        await sync_company_member_roles(authz_service, company_id=other_cid, user_id=td.user_id, roles=[])
         restored = await User.get(td.user_id)
         if restored is not None and other_cid in restored.companies:
             del restored.companies[other_cid]
@@ -226,10 +230,9 @@ async def test_session_host_mismatch_rebinds_200_and_set_cookie(
 
 @pytest.mark.asyncio
 async def test_stale_session_company_rebinds_to_host(
-    frontend_client, frontend_di, unique_id: str
+    frontend_client, frontend_di, authz_service, unique_id: str
 ) -> None:
     """JWT с company_id вне user.companies; Host — компания из membership — rebind на Host company."""
-    from core.models.identity_models import User
 
     user_id = f"u_stale_{unique_id}"
     other_slug = f"stalehost-{unique_id}"
@@ -257,6 +260,7 @@ async def test_stale_session_company_rebinds_to_host(
     bad_token = token_service.create_token(user_id, stale_cid, roles=["member"])
 
     try:
+        await sync_company_member_roles(authz_service, company_id=other_cid, user_id=user_id, roles=["member"])
         frontend_client.cookies.set("auth_token", bad_token)
         response = await frontend_client.get(
             "/frontend/api/auth/me",
@@ -274,4 +278,6 @@ async def test_stale_session_company_rebinds_to_host(
         ]
         assert any("auth_token=" in v for v in set_cookie_vals)
     finally:
+        await sync_company_member_roles(authz_service, company_id=other_cid, user_id=user_id, roles=[])
+        await User.delete_by_id(user_id)
         await Company.delete_by_id(other_cid)

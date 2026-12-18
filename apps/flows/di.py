@@ -34,11 +34,9 @@ from apps.flows.src.services.flow_ui_share_service import FlowUIShareService
 from apps.flows.src.services.flow_write_service import FlowWriteService
 from apps.flows.src.services.hitl_conversation_service import HitlConversationService
 from apps.flows.src.services.hitl_work_item_service import HitlWorkItemService
-from apps.flows.src.services.lara_action_engine import LaraActionRedisClient
 from apps.flows.src.services.lara_facade import LaraFacade
 from apps.flows.src.services.mcp_branding_service import MCPServerBrandingService
 from apps.flows.src.services.schedule_service import ScheduleService
-from apps.flows.src.services.tool_approval import ToolApprovalRedisClient, ToolApprovalStore
 from apps.flows.src.services.tool_tag_group_service import ToolTagGroupService
 from apps.flows.src.tools.builtin_dependencies import builtin_tool_clients
 from apps.flows.src.tools.registry import ToolRegistry
@@ -92,16 +90,6 @@ def work_queue_access(authz: AuthzService) -> WorkQueueAccessPort:
 
 
 @recipe
-def lara_action_redis(redis_client: RedisClient) -> LaraActionRedisClient:
-    return redis_client
-
-
-@recipe
-def tool_approval_redis(redis_client: RedisClient) -> ToolApprovalRedisClient:
-    return redis_client
-
-
-@recipe
 def client_tool_presence_redis(redis_client: RedisClient) -> ClientToolDispatchRedisClient:
     return redis_client
 
@@ -119,7 +107,6 @@ def tool_registry(
     oauth_service: OAuthService,
     company_credentials: CompanyIntegrationCredentialService,
     lara_facade: LaraFacade,
-    tool_approval_store: ToolApprovalStore,
     node_constructor: NodeConstructor,
     flow_factory: FlowFactory,
     billing_service: BillingService,
@@ -138,7 +125,6 @@ def tool_registry(
             oauth_service=oauth_service,
             company_credentials=company_credentials,
             lara_facade=lara_facade,
-            tool_approval_store=tool_approval_store,
             billing_service=billing_service,
             mail_service=mail_service,
             service_client=service_client,
@@ -231,8 +217,6 @@ class FlowsDi(
     PlatformDi,
     recipes=(
         work_queue_access,
-        lara_action_redis,
-        tool_approval_redis,
         client_tool_presence_redis,
         node_registry,
         channel_registry,

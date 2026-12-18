@@ -409,7 +409,7 @@ async def test_search_with_filters(rag_provider_pgvector, ns_name, rag_company_i
 
 @pytest.mark.asyncio
 async def test_list_documents_with_filters(rag_provider_pgvector, ns_name, rag_company_id):
-    """list_documents_with_filters фильтрует по metadata."""
+    """list_documents(where=...) фильтрует по metadata."""
     alpha = await rag_provider_pgvector.upload_document_from_text(
         namespace_id=ns_name,
         text="Alpha content",
@@ -437,7 +437,7 @@ async def test_list_documents_with_filters(rag_provider_pgvector, ns_name, rag_c
         assert row.metadata.get("priority") == "low"
         assert row.company_id == rag_company_id
 
-    docs = await rag_provider_pgvector.list_documents_with_filters(
+    docs = await rag_provider_pgvector.list_documents(
         ns_name, where={"priority": "high"}
     )
     assert sorted(
@@ -596,7 +596,7 @@ async def test_search_all_filter_operators_matrix(rag_provider_pgvector, ns_name
 
 @pytest.mark.asyncio
 async def test_list_documents_with_nested_filters_matrix(rag_provider_pgvector, ns_name, rag_company_id):
-    """list_documents_with_filters использует тот же Chroma-like контракт, что и search."""
+    """list_documents(where=...) использует тот же Chroma-like контракт, что и search."""
     await rag_provider_pgvector.upload_document_from_text(
         namespace_id=ns_name,
         text="token d1",
@@ -616,7 +616,7 @@ async def test_list_documents_with_nested_filters_matrix(rag_provider_pgvector, 
         metadata=_upload_metadata(rag_company_id, {"category": "ml", "year": 2018, "active": False}),
     )
 
-    docs = await rag_provider_pgvector.list_documents_with_filters(
+    docs = await rag_provider_pgvector.list_documents(
         ns_name,
         where={
             "$or": [
@@ -628,7 +628,7 @@ async def test_list_documents_with_nested_filters_matrix(rag_provider_pgvector, 
     assert {doc.name for doc in docs} == {"d1.txt", "d2.txt", "d3.txt"}
 
     with pytest.raises(ValueError, match="must contain exactly one operator"):
-        await rag_provider_pgvector.list_documents_with_filters(
+        await rag_provider_pgvector.list_documents(
             ns_name,
             where={"year": {"$gte": 2020, "$lte": 2024}},
         )

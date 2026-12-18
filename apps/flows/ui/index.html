@@ -19,24 +19,11 @@
     <!-- PWA -->
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    
-    <!-- Lit через import map (из core/frontend общей библиотеки) -->
-    
-    <!-- Внешние зависимости -->
-    
+
     <!-- Platform UI Styles (из core/frontend) -->
     <link rel="stylesheet" href="/static/core/assets/css/tokens.css">
     <link rel="stylesheet" href="/static/core/assets/css/reset.css">
     <link rel="stylesheet" href="/static/core/assets/css/platform-boot-spinner.css">
-<style>
-        /* Критические стили для предотвращения FOUC */
-        flows-app {
-            display: flex;
-            width: 100%;
-            height: 100vh;
-            background: transparent;
-        }
-</style>
 </head>
 <body class="platform-shell">
     <flows-app data-platform-app></flows-app>

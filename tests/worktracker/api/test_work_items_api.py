@@ -2,8 +2,25 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 
+from core.worktracker.models import (
+    SystemActor,
+    UserActor,
+    UsersAssignment,
+    WorkItem,
+    WorkItemKind,
+    WorkItemPriority,
+    WorkItemState,
+)
+from core.worktracker.requests import (
+    WorkItemCompleteRequest,
+    WorkItemCreateRequest,
+    WorkItemMoveRequest,
+    WorkItemUpdateRequest,
+)
 from tests.worktracker.conftest import API_PREFIX
 from tests.worktracker.helpers.assertions import (
     assert_items_object,
@@ -21,6 +38,29 @@ pytestmark = pytest.mark.asyncio
 WORK_ITEMS = f"{API_PREFIX}/work-items"
 
 
+async def test_work_item_requests_keep_enum_types_and_json_values(worktracker_client, unique_id: str) -> None:
+    create = WorkItemCreateRequest.model_validate({"title": f"Enums {unique_id}", "kind": "generic", "priority": "high"})
+    assert create.kind is WorkItemKind.GENERIC and create.priority is WorkItemPriority.HIGH
+    change = WorkItemUpdateRequest.model_validate({"priority": "urgent"})
+    assert change.priority is WorkItemPriority.URGENT
+    move = WorkItemMoveRequest.model_validate({"state": "in_progress"})
+    assert move.state is WorkItemState.IN_PROGRESS
+    complete = WorkItemCompleteRequest()
+    assert complete.terminal_state is WorkItemState.DONE
+    assert WorkItemCompleteRequest.model_validate({"terminal_state": "done"}).terminal_state is WorkItemState.DONE
+    created = await worktracker_client.post(WORK_ITEMS, json=create.model_dump(mode="json"))
+    assert created.status_code == 201, created.text
+    current = created.json()
+    assert current["kind"] == "generic" and current["priority"] == "high"
+    url = f"{WORK_ITEMS}/{current['work_item_id']}"
+    updated = await worktracker_client.patch(url, json=change.model_dump(mode="json", exclude_unset=True))
+    assert updated.status_code == 200 and updated.json()["priority"] == "urgent", updated.text
+    moved = await worktracker_client.post(url + "/move", json=move.model_dump(mode="json", exclude_unset=True))
+    assert moved.status_code == 200 and moved.json()["state"] == "in_progress", moved.text
+    finished = await worktracker_client.post(url + "/complete", json=complete.model_dump(mode="json"))
+    assert finished.status_code == 200 and finished.json()["state"] == "done", finished.text
+
+
 async def test_list_work_items_offset_page_contract(worktracker_client, unique_id: str) -> None:
     create_resp = await worktracker_client.post(
         WORK_ITEMS,
@@ -35,6 +75,83 @@ async def test_list_work_items_offset_page_contract(worktracker_client, unique_i
     assert payload["total"] >= 1
     for item in payload["items"]:
         assert_work_item_json(item)
+
+
+async def test_list_created_by_me_before_pagination(
+    worktracker_client, worktracker_service, system_user_id: str, unique_id: str,
+) -> None:
+    namespace = f"creator-{unique_id}"
+    author = UserActor(user_id=system_user_id)
+    another = UserActor(user_id=f"other-{unique_id}")
+    owned: list[str] = []
+    for index in range(6):
+        task = await worktracker_service.create_manual_task(
+            company_id="system", title=f"Task {index}", namespace=namespace,
+            created_by=author, assignment=UsersAssignment(user_ids=[another.user_id]),
+        )
+        owned.insert(0, task.work_item_id)
+    await worktracker_service.complete(company_id="system", work_item_id=owned[0])
+    for company, creator in (("system", another), ("system", SystemActor()), ("company2", author)):
+        await worktracker_service.create_manual_task(
+            company_id=company, title="Excluded", namespace=namespace,
+            created_by=creator, assignment=UsersAssignment(user_ids=[system_user_id]),
+        )
+
+    params = {"namespace": namespace, "created_by_me": True, "limit": 5}
+    for offset in (0, 5, 6):
+        response = await worktracker_client.get(WORK_ITEMS, params={**params, "offset": offset})
+        assert response.status_code == 200, response.text
+        page = response.json()
+        assert page["total"] == 6
+        assert [item["work_item_id"] for item in page["items"]] == owned[offset:offset + 5]
+        if offset == 0:
+            assert page["items"][0]["state"] == "done"
+
+    for filters, total in (({"exclude_terminal": True}, 5), ({"assignee_user_id": system_user_id}, 0),
+                           ({"created_by_me": False, "assignee_user_id": system_user_id}, 2)):
+        response = await worktracker_client.get(WORK_ITEMS, params={**params, **filters})
+        assert response.status_code == 200
+        assert response.json()["total"] == total
+        assert len(response.json()["items"]) == total
+
+
+async def test_created_tasks_cursor_survives_newer_task(
+    worktracker_client, worktracker_service, system_user_id: str, unique_id: str,
+) -> None:
+    namespace = f"cursor-{unique_id}"
+    author = UserActor(user_id=system_user_id)
+    created_at = datetime.now(UTC)
+    task_ids = [f"wi_{unique_id}_{index}" for index in range(7)]
+    for wid in task_ids:
+        _ = await WorkItem.set(WorkItem(
+            work_item_id=wid, company_id="system", title="Same title", namespace=namespace,
+            created_by=author, created_at=created_at, updated_at=created_at,
+        ))
+    params = {"namespace": namespace, "created_by_me": True, "limit": 5}
+    initial = await worktracker_client.get(WORK_ITEMS, params=params)
+    assert initial.status_code == 200
+    page = initial.json()
+    assert page["total"] == 7 and len(page["items"]) == 5
+    for actor in (author, UserActor(user_id=f"other-{unique_id}")):
+        inserted = await worktracker_service.create_manual_task(
+            company_id="system", title="New task", namespace=namespace,
+            created_by=actor, assignment=UsersAssignment(user_ids=[system_user_id]),
+        )
+        if actor != author:
+            denied = await worktracker_client.get(
+                WORK_ITEMS, params={**params, "before_work_item_id": inserted.work_item_id},
+            )
+            assert denied.status_code == 200
+            assert denied.json()["items"] == [] and denied.json()["total"] == 0
+
+    cursor = page["items"][-1]["work_item_id"]
+    following = await worktracker_client.get(WORK_ITEMS, params={**params, "before_work_item_id": cursor})
+    assert following.status_code == 200
+    tail = following.json()
+    assert tail["total"] == 2
+    combined = page["items"] + tail["items"]
+    assert len({row["created_at"] for row in combined}) == 1
+    assert [row["work_item_id"] for row in combined] == task_ids[::-1]
 
 
 async def test_list_work_items_filters(

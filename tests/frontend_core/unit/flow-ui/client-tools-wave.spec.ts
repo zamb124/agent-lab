@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { clientToolsInterruptOf } from '@platform/lib/flow-ui/runtime/client-tools-interrupt.js';
 import { taskInterrupt } from '@platform/lib/flow-ui/runtime/operator-handoff-from-task.js';
 import { conversationLog, userMessageOfTask } from '@platform/lib/flow-ui/runtime/conversation.js';
 import type { FlowUiTask } from '@platform/lib/flow-ui/runtime/conversation.js';
@@ -33,6 +34,12 @@ describe('taskInterrupt client_tools wave', () => {
         const interrupted = task({ status: clientToolsInterruptStatus(undefined) });
         const interrupt = taskInterrupt(interrupted);
         expect(interrupt).toMatchObject({ kind: 'client_tools', continues: true });
+    });
+
+    it('preserves the recovering device while the task is parked', () => {
+        const pending = task({ status: clientToolsInterruptStatus({ phase: 'recovering', device: 'Mac' }) });
+        expect(clientToolsInterruptOf(pending)).toMatchObject({ phase: 'recovering', device: 'Mac', deadlineAt: null });
+        expect(taskInterrupt(pending)?.continues).toBe(true);
     });
 
     it('operator_task and oauth_required still continue, user_message does not', () => {

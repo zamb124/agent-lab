@@ -113,6 +113,7 @@ async def reason(
 
 @tool(
     name="ask_user",
+    codegen_capability="flow.ask_user",
     description="Задает вопрос пользователю и ожидает ответ. Используй когда нужна информация от пользователя.",
     tags=["misc"],
     parameters_model=AskUserArgs,

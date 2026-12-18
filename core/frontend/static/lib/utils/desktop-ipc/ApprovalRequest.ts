@@ -5,4 +5,4 @@ import type { Preview } from "./Preview.js";
 /**
  * Карточка подтверждения: что вызывается и, для записи, как изменится файл.
  */
-export type ApprovalRequest = { approval_id: string, origin: ApprovalOrigin | null, tool_call_id: string, name: string, arguments: Record<string, unknown>, preview: Preview | null, };
+export type ApprovalRequest = { approval_id: string, one_time: boolean, origin: ApprovalOrigin | null, tool_call_id: string, name: string, arguments: Record<string, unknown>, preview: Preview | null, };

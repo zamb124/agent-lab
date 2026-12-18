@@ -4,41 +4,17 @@ import asyncio
 
 import pytest
 
+from apps.flows.di import FlowsDi
 from apps.flows.src.services.lara_action_engine import LaraActionEngine
 
 
-class InMemoryRedis:
-    def __init__(self) -> None:
-        self._store: dict[str, str] = {}
-
-    async def get(self, key: str) -> str | None:
-        return self._store.get(key)
-
-    async def set(self, key: str, value: str, *, ttl: int) -> bool:
-        _ = ttl
-        self._store[key] = value
-        return True
-
-    async def set_nx(self, key: str, value: str, ttl_seconds: int) -> bool:
-        _ = ttl_seconds
-        if key in self._store:
-            return False
-        self._store[key] = value
-        return True
-
-    async def delete(self, *keys: str) -> int:
-        n = 0
-        for k in keys:
-            if k in self._store:
-                del self._store[k]
-                n += 1
-        return n
+@pytest.fixture
+def engine(di: FlowsDi) -> LaraActionEngine:
+    return LaraActionEngine(redis_client=di.node_constructor.redis_client, ttl_seconds=60)
 
 
 @pytest.mark.asyncio
-async def test_preview_and_apply_idempotent() -> None:
-    redis = InMemoryRedis()
-    engine = LaraActionEngine(redis_client=redis, ttl_seconds=60)
+async def test_preview_and_apply_idempotent(engine: LaraActionEngine) -> None:
     action = await engine.preview_action(
         company_id="c1",
         user_id="u1",
@@ -88,9 +64,7 @@ async def _apply_should_not_run() -> dict[str, bool]:
 
 
 @pytest.mark.asyncio
-async def test_apply_rejects_wrong_idempotency_key_when_previewed() -> None:
-    redis = InMemoryRedis()
-    engine = LaraActionEngine(redis_client=redis, ttl_seconds=60)
+async def test_apply_rejects_wrong_idempotency_key_when_previewed(engine: LaraActionEngine) -> None:
     action = await engine.preview_action(
         company_id="c1",
         user_id="u1",
@@ -116,9 +90,7 @@ async def test_apply_rejects_wrong_idempotency_key_when_previewed() -> None:
 
 
 @pytest.mark.asyncio
-async def test_reject_action_marks_previewed_as_rejected() -> None:
-    redis = InMemoryRedis()
-    engine = LaraActionEngine(redis_client=redis, ttl_seconds=60)
+async def test_reject_action_marks_previewed_as_rejected(engine: LaraActionEngine) -> None:
     action = await engine.preview_action(
         company_id="c1",
         user_id="u1",
@@ -141,9 +113,7 @@ async def test_reject_action_marks_previewed_as_rejected() -> None:
 
 
 @pytest.mark.asyncio
-async def test_apply_already_applied_rejects_wrong_idempotency_key() -> None:
-    redis = InMemoryRedis()
-    engine = LaraActionEngine(redis_client=redis, ttl_seconds=60)
+async def test_apply_already_applied_rejects_wrong_idempotency_key(engine: LaraActionEngine) -> None:
     action = await engine.preview_action(
         company_id="c1",
         user_id="u1",
@@ -180,9 +150,7 @@ async def test_apply_already_applied_rejects_wrong_idempotency_key() -> None:
 
 
 @pytest.mark.asyncio
-async def test_owner_guard_rejects_different_user() -> None:
-    redis = InMemoryRedis()
-    engine = LaraActionEngine(redis_client=redis, ttl_seconds=60)
+async def test_owner_guard_rejects_different_user(engine: LaraActionEngine) -> None:
     action = await engine.preview_action(
         company_id="c1",
         user_id="u1",
@@ -204,9 +172,7 @@ async def test_owner_guard_rejects_different_user() -> None:
 
 
 @pytest.mark.asyncio
-async def test_concurrent_apply_invokes_effect_once() -> None:
-    redis = InMemoryRedis()
-    engine = LaraActionEngine(redis_client=redis)
+async def test_concurrent_apply_invokes_effect_once(engine: LaraActionEngine) -> None:
     gate = asyncio.Event()
     blocker = asyncio.Event()
     counts = {"n": 0}

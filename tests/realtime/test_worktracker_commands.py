@@ -157,7 +157,7 @@ async def _setup_items_list(ctx: LiveCtx) -> JsonObject:
     namespace = f"ns-list-{ctx.unique_id}"
     await _create_item(ctx, {"namespace": namespace})
     ctx.marker = namespace
-    return {"namespace": namespace, "limit": 200, "offset": 0}
+    return {"namespace": namespace, "created_by_me": True, "limit": 200, "offset": 0}
 
 
 async def _setup_mine_summary(ctx: LiveCtx) -> JsonObject:
@@ -515,7 +515,7 @@ async def _ws_command(
     assert terminal_http.status_code == 200, terminal_http.text
     terminal = require_json_object(terminal_http.json(), "terminal")
     assert terminal["type"] == terminal_ws["type"]
-    assert terminal["meta"]["causation_id"] == event_id
+    assert require_json_object(terminal["meta"])["causation_id"] == event_id
     return terminal_ws
 
 
@@ -531,12 +531,16 @@ async def _rest_command(
         path_params[key] = _str_field(payload, key)
     url = rest.url.format(**path_params)
     json_body: JsonObject | None = None
-    query: dict[str, JsonValue] | None = None
+    query: dict[str, str | int | float | bool] | None = None
     if rest.strategy == "body_minus_path":
-        body = {k: v for k, v in payload.items() if k not in path_params and v is not None}
+        body: JsonObject = {k: v for k, v in payload.items() if k not in path_params and v is not None}
         json_body = body if body else None
     elif rest.strategy == "query":
-        query = {k: v for k, v in payload.items() if v is not None}
+        query = {}
+        for key, value in payload.items():
+            if value is not None:
+                assert isinstance(value, str | int | float | bool)
+                query[key] = value
     elif rest.strategy == "none":
         pass
     else:
@@ -575,10 +579,11 @@ def _assert_compare(
         return
     if mode == "summary":
         for body in (ws_result, rest_result):
-            assert isinstance(body.get("assigned_open_count"), int)
+            count = body.get("assigned_open_count")
+            assert isinstance(count, int)
             assert isinstance(body.get("queue_inbox_count"), int)
             assert isinstance(body.get("work_queue_ids"), list)
-            assert body["assigned_open_count"] >= 1
+            assert count >= 1
         return
     if mode == "named_slug":
         if not isinstance(marker, str) or not marker:

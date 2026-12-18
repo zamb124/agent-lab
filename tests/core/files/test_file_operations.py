@@ -1,7 +1,6 @@
 """Selection, coverage, deterministic search and safe nested traversal."""
 
 import gzip
-from base64 import b64decode
 from collections.abc import Awaitable, Callable
 from email.message import EmailMessage
 from io import BytesIO
@@ -17,6 +16,7 @@ from core.clients.llm.mock import MockLLM
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.comparison import compare_markdown, comparison_changes, section_moves
 from core.files.file_ref import FileRef
+from core.files.markdown import rewrite_image_paths
 from core.files.operations import (
     GrepFilesArgs,
     MarkdownSearch,
@@ -27,8 +27,10 @@ from core.files.reader.archive import ArchiveBudget, read_archive
 from core.files.reader.engine import read_files_to_envelope
 from core.files.reader.exceptions import FileReadError
 from core.files.reader.markdown import file_uri, selection_from_uri
-from core.files.reader.models import FileSelection, ReadFileArgs
+from core.files.reader.models import ReadFileArgs
+from core.files.selection import FileSelection
 from core.types import JsonObject
+from tests.core.files.corpus.models import FORMATS_DIR
 from tests.core.files.golden.bytes import (
     docx_heading_table_list_png,
     pdf_printed_page,
@@ -230,16 +232,16 @@ def _tar(name: str, payload: bytes, *, symlink: bool = False) -> bytes:
     return stream.getvalue()
 
 
-@pytest.mark.parametrize("suffix", [".zip", ".tar", ".tar.gz", ".txt.gz"])
+@pytest.mark.parametrize("suffix", [".zip", ".tar", ".tar.gz", ".txt.gz", ".rar", ".7z"])
 async def test_container_directory_and_open_member(tmp_path: Path, suffix: str) -> None:
     content = b"unique text inside"
-    data = {
-        ".zip": _zip("a.txt", content),
-        ".tar": _tar("a.txt", content),
-        ".tar.gz": gzip.compress(_tar("a.txt", content)),
-        ".txt.gz": gzip.compress(content),
-    }
-    root = _file(tmp_path / ("bundle" + suffix), data[suffix])
+    if suffix == ".zip":
+        data = _zip("a.txt", content)
+    elif suffix == ".tar.gz":
+        data = gzip.compress(_tar("a.txt", content))
+    else:
+        data = (FORMATS_DIR / ("bundle" + suffix)).read_bytes()
+    root = _file(tmp_path / ("bundle" + suffix), data)
     overview = (
         await read_files_to_envelope(
             [root], ReadFileArgs(mode="overview", budget=0), tool_name="read_file"
@@ -267,21 +269,8 @@ async def test_container_directory_and_open_member(tmp_path: Path, suffix: str) 
         ("test.tar", b"not a package"),
         ("test.txt.gz", b"bad stream"),
         ("test.tar.gz", gzip.compress(_tar("../forbidden", b"private"))),
-        # Valid archives independently verified with bsdtar, both contain a.txt.
-        pytest.param(
-            "test.7z",
-            b64decode(
-                "N3q8ryccAAPIV6TyHQAAAAAAAABiAAAAAAAAAB3o8A0AOpuJYggpS7UNmc7WXhBBMjwBop72g///vkwAAAEEBgABCR0ABwsBAAEjAwEBBV0AAIAADBIACAoBkwIhmAAABQERDQBhAC4AdAB4AHQAAAAUCgEAgqJsC4aM3QESCgEAgqJsC4aM3QETCgEAYKBsC4aM3QEVBgEAIICkgQAA"
-            ),
-            id="sample-7z",
-        ),
-        pytest.param(
-            "test.rar",
-            b64decode(
-                "UmFyIRoHAM+QcwAADQAAAAAAAAAXwXQAgCUAEgAAABIAAAADkwIhmAAAAAAUMAUApIEAAGEudHh0dW5pcXVlIHRleHQgaW5zaWRlxD17AEAHAA=="
-            ),
-            id="sample-rar",
-        ),
+        pytest.param("test.7z", b"bad archive", id="broken-7z"),
+        pytest.param("test.rar", b"bad archive", id="broken-rar"),
     ],
 )
 async def test_container_unreadable_is_not_empty(tmp_path: Path, name: str, data: bytes) -> None:
@@ -289,8 +278,55 @@ async def test_container_unreadable_is_not_empty(tmp_path: Path, name: str, data
     for mode in (ReadFileArgs(mode="overview"), ReadFileArgs()):
         result = (await read_files_to_envelope([root], mode, tool_name="read_file")).files[0]
         assert not result.success and result.error and not result.coverage.tree_complete
-        if name.endswith((".7z", ".rar")):
-            assert "unsupported" in result.error.lower()
+
+
+@pytest.mark.parametrize("suffix", [".rar", ".7z"])
+def test_packed_member_respects_shared_limit(suffix: str) -> None:
+    path = FORMATS_DIR / ("bundle" + suffix)
+    with pytest.raises(FileReadError, match="limit"):
+        read_archive(path.read_bytes(), ArchiveBudget(remaining_bytes=5), name=path.name, expand=1)
+
+
+@pytest.mark.parametrize("suffix", [".ods", ".odp"])
+async def test_opendocument_overview_and_content(tmp_path: Path, suffix: str) -> None:
+    name = "invoice" + suffix
+    ref = _file(tmp_path / name, (FORMATS_DIR / name).read_bytes())
+    for args in (ReadFileArgs(mode="overview"), ReadFileArgs()):
+        result = (await read_files_to_envelope([ref], args, tool_name="read_file")).files[0]
+        assert result.success and result.page_layout.pages_total == 1
+        assert result.page_layout.unit == ("sheet" if suffix == ".ods" else "slide")
+        if args.mode != "overview":
+            assert "invoice" in result.results[0].result
+
+
+async def test_spreadsheet_repeats_keep_coordinates_and_bound_expansion(tmp_path: Path) -> None:
+    def sheet(count: int) -> bytes:
+        content = f"""<office:document-content
+          xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+          xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+          xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">
+          <office:body><office:spreadsheet><table:table table:name="Items">
+          <table:table-row><table:table-cell table:number-columns-repeated="2"/>
+          <table:table-cell table:number-columns-repeated="{count}">
+          <text:p>invoice<text:s text:c="2"/>42</text:p></table:table-cell>
+          </table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"""
+        return _zip("content.xml", content.encode())
+
+    refs = [_file(tmp_path / f"rows-{count}.ods", sheet(count)) for count in (2, 1_048_576)]
+    valid, oversized = (await read_files_to_envelope(refs, ReadFileArgs(), tool_name="read_file")).files
+    assert valid.success and "|  |  | invoice  42 | invoice  42 |" in valid.results[0].result
+    assert not oversized.success and "limit" in (oversized.error or "")
+
+
+@pytest.mark.parametrize("suffix", [".sig", ".sgn"])
+async def test_signature_metadata_never_asserts_trust(tmp_path: Path, suffix: str) -> None:
+    name = "invoice" + suffix
+    good = _file(tmp_path / name, (FORMATS_DIR / name).read_bytes())
+    bad = _file(tmp_path / ("broken" + suffix), b"not a signed container")
+    parsed, invalid = (await read_files_to_envelope([good, bad], ReadFileArgs(), tool_name="read_file")).files
+    assert parsed.success and "Linnex Fixture" in parsed.results[0].result
+    assert "не проверены" in parsed.results[0].result
+    assert not invalid.success and invalid.error
 
 
 def test_gzip_respects_shared_expansion_limit() -> None:
@@ -744,7 +780,7 @@ async def test_locked_corrupt_misnamed_and_blank_pdf(tmp_path: Path) -> None:
         _ = doc.new_page().insert_text((40, 50), "Protected invoice total 123 units")
         locked = _file(
             tmp_path / "locked.pdf",
-            doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_AES_256, owner_pw="owner", user_pw="user"),
+            doc.tobytes(encryption=pymupdf.mupdf.PDF_ENCRYPT_AES_256, owner_pw="owner", user_pw="user"),
         )
         misnamed = _file(tmp_path / "invoice.txt", doc.tobytes())
     with pymupdf.open() as doc:
@@ -799,3 +835,108 @@ async def test_grep_targets_separate_name_visible_text_and_markup(tmp_path: Path
     source = _file(tmp_path / "reference.txt", b"**literal**")
     ref = FileSelection(file_id=source.original_name)
     assert await lines("text", "**literal**") == [1]
+
+
+async def test_join_lines_preserves_phrase_addresses_across_document_blocks(tmp_path: Path) -> None:
+    with pymupdf.open() as pdf:
+        page = pdf.new_page()
+        page.insert_text((36, 36), "The parties agree on the following terms of DELIVERY")
+        page.insert_text((36, 75), "COSTS must be paid within thirty business days.")
+        raw_pdf = pdf.tobytes()
+    word = Document()
+    word.add_paragraph("Terms of DELIVERY")
+    word.add_paragraph("COSTS payable")
+    stream = BytesIO()
+    word.save(stream)
+    inputs = [
+        _file(tmp_path / "offer.pdf", raw_pdf),
+        _file(tmp_path / "offer.docx", stream.getvalue()),
+        _file(tmp_path / "terms.txt", ("я" * 600000 + "\nDELIVERY\r\nCOSTS\nDELIVERY\n\nCOSTS").encode()),
+        _file(tmp_path / "first.txt", b"DELIVERY"),
+        _file(tmp_path / "second.txt", b"COSTS"),
+        _file(tmp_path / "unknown.zzzz", b"\x00\xff"),
+    ]
+    refs = [FileSelection(file_id=item.original_name, checksum=item.checksum) for item in inputs]
+    search = MarkdownSearch(GrepFilesArgs(
+        refs=refs, pattern="DELIVERY COSTS", join_lines=True, output="occurrences",
+    ))
+    for root, ref in zip(inputs, refs, strict=True):
+        await search.scan(root, ref)
+    result = search.result
+    assert not result.complete and set(result.skipped) == {"unknown.zzzz"}, result.skipped
+    assert [hit.ref for hit in result.matches] == [refs[0], refs[1], refs[2], refs[2]]
+    for hit in result.matches:
+        assert hit.text.splitlines()[0][hit.column - 1:] == "DELIVERY"
+        assert hit.text.splitlines()[-1][:hit.end_column] == "COSTS"
+        assert hit.end_line == hit.line + len(hit.text.splitlines()) - 1
+        assert hit.page == hit.end_page
+    assert [(hit.line, hit.end_line) for hit in result.matches[2:]] == [(2, 3), (4, 6)]
+    default = MarkdownSearch(GrepFilesArgs(refs=refs, pattern="DELIVERY COSTS"))
+    await default.scan(inputs[2], refs[2])
+    assert default.result.complete and not default.result.matches
+
+
+def test_phrase_addresses_independent_of_virtual_window_size() -> None:
+    text = "Срок\r\nоплаты, Срок оплаты\nПрочее"
+    ref = FileSelection(file_id="terms.txt")
+    for width in range(1, len(text) + 1):
+        starts = list(range(0, len(text), width))
+        search = MarkdownSearch(GrepFilesArgs(
+            refs=[ref], pattern="Срок оплаты", join_lines=True, output="occurrences", after=1,
+        ))
+        search.add(MarkdownSource(ref, ref.file_id, text, starts, list(range(len(starts))), []))
+        assert search.result.complete
+        first, second = search.result.matches
+        assert (first.line, first.column, first.end_line, first.end_column) == (1, 1, 2, 6)
+        assert (second.line, second.column, second.end_line, second.end_column) == (2, 9, 2, 19)
+        assert first.page == 0 and first.end_page == 11 // width
+        assert second.page == 14 // width and second.end_page == 24 // width
+        assert second.after == ["Прочее"]
+
+
+def test_archive_link_cycle_and_unsafe_paths_rejected() -> None:
+    data = BytesIO()
+    with TarFile(fileobj=data, mode="w") as package:
+        for name, target in (("dir/a", "b"), ("dir/b", "a")):
+            member = TarInfo(name)
+            member.type = SYMTYPE
+            member.linkname = target
+            package.addfile(member)
+    for expand in (0, 2):
+        with pytest.raises(FileReadError, match="Unsupported TAR entry type"):
+            _ = read_archive(data.getvalue(), ArchiveBudget(), name="links.tar", expand=expand)
+        with pytest.raises(FileReadError, match="Unsafe archive entry name"):
+            _ = read_archive(_zip("../file", b"secret"), ArchiveBudget(), name="bad.zip", expand=expand)
+
+
+async def test_repeated_nested_selection_cannot_reset_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from core.files import operations
+    from core.files.reader import engine
+
+    child = _zip("value.txt", b"12345")
+    root = _file(tmp_path / "package.zip", _zip("inner.zip", child))
+    assert root.file_id and root.checksum
+    ref = FileSelection(file_id=root.file_id, checksum=root.checksum, path=["entry-0", "entry-0"])
+    monkeypatch.setattr(engine, "ArchiveBudget", lambda: ArchiveBudget(remaining_bytes=len(child) + 5))
+    result = await read_files_to_envelope(
+        [root, root], ReadFileArgs(refs=[ref, ref]), tool_name="read_file",
+    )
+    first, second = result.files
+    assert first.success and first.results[0].result == "12345"
+    assert not second.success and "expansion limit" in (second.error or "")
+    for path in (["entry-00"], ["entry-0", "entry-０"]):
+        with pytest.raises(FileReadError, match="Non-canonical"):
+            _ = await read_selection(root, ref.model_copy(update={"path": path}))
+    monkeypatch.setattr(operations, "ArchiveBudget", lambda: ArchiveBudget(remaining_bytes=len(child) + 4))
+    for _attempt in range(2):
+        with pytest.raises(FileReadError, match="expansion limit"):
+            _ = await read_selection(root, ref)
+
+
+def test_bundle_rewrites_only_inline_image_destinations() -> None:
+    code = "```md\n![example](assets/logo.png)\n```\n\n`![example](assets/logo.png)` [open](assets/logo.png)"
+    labels = '![north](<assets/logo.png> "logo"){width=100} ![south](assets/logo.png)'
+    actual = rewrite_image_paths(code + "\n\n" + labels, {"assets/logo.png": "assets/new.png"})
+    assert actual == code + '\n\n![north](assets/new.png "logo"){width=100} ![south](assets/new.png)'

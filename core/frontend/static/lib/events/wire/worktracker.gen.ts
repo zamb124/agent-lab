@@ -136,6 +136,7 @@ export interface FileRef {
     "is_public"?: boolean | null | undefined;
     "created_at"?: string | null | undefined;
     "capabilities"?: FileCapabilities | undefined;
+    "warnings"?: string[] | undefined;
     [key: string]: unknown;
 }
 
@@ -518,6 +519,28 @@ export type WorkItemKind = "generic" | "operator_handoff" | "agent_job" | "crm_a
 export type WorkItemLinkRelation = "blocks" | "related" | "parent";
 
 /**
+ * WorkItemListRequest
+ */
+export interface WorkItemListRequest {
+    "before_work_item_id"?: string | null | undefined;
+    "work_item_id"?: string | null | undefined;
+    "board_id"?: string | null | undefined;
+    "namespace"?: string | null | undefined;
+    "kind"?: WorkItemKind | null | undefined;
+    "state"?: WorkItemState | null | undefined;
+    "work_queue_id"?: string | null | undefined;
+    "created_by_me"?: boolean | undefined;
+    "assignee_user_id"?: string | null | undefined;
+    "assignee_flow_id"?: string | null | undefined;
+    "exclude_terminal"?: boolean | undefined;
+    "queue_unclaimed_only"?: boolean | undefined;
+    "work_queue_ids"?: string[] | null | undefined;
+    "limit"?: number | undefined;
+    "offset"?: number | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * WorkItemMineSummary
  */
 export interface WorkItemMineSummary {
@@ -580,25 +603,6 @@ export interface WorkItemUpdatePayload {
     "variables"?: Record<string, VariableEntry> | null | undefined;
     "attachments"?: FileRef[] | null | undefined;
     "work_item_id": string;
-    [key: string]: unknown;
-}
-
-/**
- * WorkItemsListPayload
- */
-export interface WorkItemsListPayload {
-    "board_id"?: string | null | undefined;
-    "namespace"?: string | null | undefined;
-    "kind"?: WorkItemKind | null | undefined;
-    "state"?: WorkItemState | null | undefined;
-    "work_queue_id"?: string | null | undefined;
-    "assignee_user_id"?: string | null | undefined;
-    "assignee_flow_id"?: string | null | undefined;
-    "exclude_terminal"?: boolean | undefined;
-    "queue_unclaimed_only"?: boolean | undefined;
-    "work_queue_ids"?: string[] | null | undefined;
-    "limit"?: number | undefined;
-    "offset"?: number | undefined;
     [key: string]: unknown;
 }
 
@@ -715,7 +719,7 @@ export interface WorktrackerCommandMap {
     "worktracker/work_items/complete_requested": { payload: WorkItemCompletePayload; result: WorkItem },
     "worktracker/work_items/create_requested": { payload: WorkItemCreateRequest; result: WorkItem },
     "worktracker/work_items/item_requested": { payload: WorkItemIdPayload; result: WorkItem },
-    "worktracker/work_items/list_requested": { payload: WorkItemsListPayload; result: OffsetPage_WorkItem_ },
+    "worktracker/work_items/list_requested": { payload: WorkItemListRequest; result: OffsetPage_WorkItem_ },
     "worktracker/work_items/mine_summary_requested": { payload: WorkItemsMineSummaryPayload; result: WorkItemMineSummary },
     "worktracker/work_items/move_requested": { payload: WorkItemMovePayload; result: WorkItem },
     "worktracker/work_items/update_requested": { payload: WorkItemUpdatePayload; result: WorkItem },

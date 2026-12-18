@@ -38,6 +38,19 @@ describe('platform-work-item-badge', () => {
         el.remove();
     });
 
+    it('не выдаёт неизвестный статус за открытую задачу', async () => {
+        for (const state of [undefined, 'unknown', 'constructor']) {
+            const item = { work_item_id: 'wi_unknown', title: 'Заявка', kind: 'generic', state };
+            const el = await fixture<TestEl>(html`
+                <platform-work-item-badge variant="row" .item=${item}></platform-work-item-badge>
+            `);
+            await elementUpdated(el);
+            expect(shadow(el).textContent).to.contain(item.title);
+            expect(shadow(el).querySelector('[data-state]')).to.equal(null);
+            expect(shadow(el).querySelector('.state-dot')).to.equal(null);
+        }
+    });
+
     it('рендерит title из .item', async () => {
         const el = await fixture<TestEl>(html`
             <platform-work-item-badge

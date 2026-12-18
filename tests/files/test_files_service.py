@@ -4,6 +4,9 @@ Unit/integration tests FilesService и контракта FileCreateSpec.
 
 from __future__ import annotations
 
+import asyncio
+from hashlib import sha256
+
 import pytest
 
 from core.documents.placement import DocumentPlacement
@@ -12,6 +15,7 @@ from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.models import FileRecord
 from core.files.object_storage import PLATFORM_STORAGE_ID
 from core.files.retention import FileRetentionKind, FileRetentionSpec
+from core.files.service import GeneratedContent
 from tests.fixtures.s3 import require_s3_configured
 
 
@@ -242,3 +246,67 @@ async def test_missing_catalog_compensates_uploaded_object_and_retry(
         assert matches == [file_id]
     finally:
         _ = await files.delete(accepted.file_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interruption", ["before-put", "after-put", "after-record", "before-ack"])
+async def test_redelivery_recovers_one_document(
+    frontend_di, s3_client, unique_id: str, interruption: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Inject task loss at each durable boundary. Redeliver twice with the same source identity."""
+    require_s3_configured()
+    files = frontend_di.files_service
+    name = f"invoice-{unique_id}.txt"
+    spec = FileCreateSpec(
+        source_kind=FileSourceKind.OFFICE_DOCUMENT, source_ref=FileSourceRef(delivery_id=unique_id),
+        retention=FileRetentionSpec(kind=FileRetentionKind.PERMANENT),
+        placement=DocumentPlacement(catalog_path=["Invoices " + unique_id]),
+    )
+    renders: list[bytes] = []
+
+    async def render() -> bytes:
+        renders.append(f"Render {len(renders)}".encode())
+        return renders[-1]
+
+    async def deliver() -> FileRecord:
+        return await files.create(
+            spec, GeneratedContent(unique_id, render), original_name=name, content_type="text/plain",
+        )
+
+    save = FileRecord.set
+
+    async def save_record(entity: FileRecord) -> bool:
+        if entity.original_name == name and interruption == "after-put":
+            raise asyncio.CancelledError
+        saved = await save(entity)
+        if entity.original_name == name and interruption == "after-record":
+            raise asyncio.CancelledError
+        return saved
+
+    async def interrupt() -> None:
+        if interruption == "before-put":
+            raise asyncio.CancelledError
+
+    with monkeypatch.context() as patch, pytest.raises(asyncio.CancelledError):
+        patch.setattr(FileRecord, "set", staticmethod(save_record))
+        _ = await files.create(
+            spec, GeneratedContent(unique_id, render), original_name=name, content_type="text/plain",
+            before_upload=interrupt,
+        )
+        assert interruption == "before-ack"
+        raise asyncio.CancelledError
+
+    result = await deliver()
+    try:
+        repeated = await deliver()
+        assert result.file_id == repeated.file_id and result.catalog_id == repeated.catalog_id
+        assert result.catalog_id and result.checksum == sha256(renders[-1]).hexdigest()
+        assert len(renders) == (2 if interruption in ("before-put", "after-put") else 1)
+        assert await s3_client.download_bytes(result.s3_key) == renders[-1]
+        objects = await s3_client.list_objects(prefix=result.s3_key.rsplit("/", 2)[0] + "/")
+        assert [item.key for item in objects] == [result.s3_key]
+        assert [row.file_id async for row in FileRecord.iter_alive(
+            result.company_id, catalog_id=result.catalog_id,
+        )] == [result.file_id]
+    finally:
+        _ = await files.delete(result.file_id)

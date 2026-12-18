@@ -3,7 +3,7 @@
 import { isPlainRecord } from '../../events/payload.js';
 import { html, nothing, svg } from 'lit';
 import { formatFileSize } from '../../utils/format-file-size.js';
-import { blockText as text, valueAtPath } from '../runtime/templating.js';
+import { shown, blockText as text, valueAtPath } from '../runtime/templating.js';
 import { flowUIGlyph } from '../utils/glyph.js';
 import { openSessionFile } from '../../utils/open-platform-file.js';
 import { flowUIText } from '../utils/text.js';
@@ -65,10 +65,6 @@ function cellText(value: unknown): string {
     if (value === null || value === undefined) return '';
     if (typeof value === 'object') return JSON.stringify(value);
     return String(value);
-}
-
-function shown(value: string | null): string {
-    return value === null ? '' : value;
 }
 
 function fileById(ctx: FlowUiRenderContext, fileId: unknown): FlowUiRecord | null {

@@ -13,7 +13,7 @@ from apps.crm.authz.tuples import (
     crm_namespace_user_editor_tuple,
     crm_namespace_user_viewer_tuple,
 )
-from apps.crm.models.crm_entity import CRMEntity
+from apps.crm.models.crm_entity import CRMEntity, client_attributes
 from apps.crm.models.entity_type import EntityType
 from core.authz.errors import AuthzDenied
 from core.authz.models import AuthzCheckItem, AuthzObject, AuthzSubject, AuthzTuple
@@ -239,9 +239,10 @@ class CrmEntityAccessService:
         if not keys:
             return None
         if keys[0] == "attributes":
+            attributes = client_attributes(entity.attributes)
             if len(keys) == 1:
-                return entity.attributes
-            return self._get_json_path_value(entity.attributes, keys[1:])
+                return attributes
+            return self._get_json_path_value(attributes, keys[1:])
         if len(keys) > 1:
             return None
         return self._get_entity_public_field(entity, keys[0])

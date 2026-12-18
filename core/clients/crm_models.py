@@ -6,6 +6,7 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from core.files.selection import FileSelection
 from core.types import JsonObject, JsonValue
 
 
@@ -480,6 +481,51 @@ __all__ = [
     "CrmSuggestIdArgs",
     "CrmKnowledgeImportStatusArgs",
 ]
+class MemoryPassage(BaseModel):
+    """A precise, replayable interval in one Markdown page."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+    ref: FileSelection
+    start: int = Field(ge=0, description="Начало фрагмента на странице Markdown, с нуля.")
+    end: int = Field(gt=0, description="Граница после последнего символа.")
+
+    @model_validator(mode="after")
+    def validate_interval(self) -> MemoryPassage:
+        if not self.ref.checksum or self.ref.page_start != self.ref.page_end:
+            raise ValueError("Specify a file version and a single page")
+        if not 0 < self.end - self.start <= 4096:
+            raise ValueError("Select between 1 and 4096 characters")
+        return self
+
+
+class MemoryFactSelection(MemoryPassage):
+    subject: str = Field(
+        min_length=1, max_length=160,
+        description="Короткая тема для поиска, видимая участникам банка. Не включайте в неё текст документа.",
+    )
+    replaces: str | None = Field(None, min_length=1, description="ID заменяемого подтверждения из того же файла.")
+
+    @field_validator("subject")
+    @classmethod
+    def normalize_subject(cls, value: str) -> str:
+        normalized = " ".join(value.split())
+        if not normalized:
+            raise ValueError("A subject is required")
+        return normalized
+
+
+class CrmMemoryImportArgs(BaseModel):
+    """Preview or confirm exactly the same source selection in a private bank."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    namespace: str = Field(min_length=1, max_length=100)
+    selections: list[MemoryFactSelection] = Field(min_length=1, max_length=100)
+    preview_digest: str | None = Field(
+        default=None, pattern=r"^[a-f0-9]{64}$",
+        description="Оставьте пустым для просмотра. После подтверждения передайте отпечаток из просмотра.",
+    )
+
+
 class CrmMemoryRetainArgs(BaseModel):
     """Args for POST /crm/api/v1/memory/retain — запись в пространство памяти NetWorkle."""
 
@@ -500,41 +546,27 @@ class CrmMemoryRetainArgs(BaseModel):
     metadata: JsonObject | None = Field(None, description="Дополнительные атрибуты заметки.")
 
 
-class CrmMemoryRecallArgs(BaseModel):
-    """Args for POST /crm/api/v1/memory/recall — чтение памяти NetWorkle четырьмя руками."""
+MemoryReadScope = Literal["bank", "company", "bank_and_personal"]
+MemoryQueryBudget = Literal["narrow", "standard", "wide"]
+
+
+class CrmMemoryQuery(BaseModel):
+    """Shared recall and reflection inputs. User and session come from platform context."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    namespace: str = Field(
-        ...,
-        min_length=1,
-        description="Namespace.name пространства памяти. Обязателен; без имени вызов не выполняется.",
+    namespace: str = Field(min_length=1, description="Имя пространства памяти.")
+    query: str = Field(min_length=1, description="Вопрос или поисковый текст.")
+    read_scope: MemoryReadScope = Field(
+        default="company",
+        description="bank — только этот банк, bank_and_personal — также личная память, company — доступные пространства компании.",
     )
-    query: str = Field(..., min_length=1, description="Вопрос или поисковый текст.")
-    budget: str = Field(
-        "standard",
-        description="narrow | standard | wide — ширина кандидатов и глубина обхода графа.",
-    )
-    max_tokens: int = Field(2048, ge=128, description="Бюджет токенов ответа.")
-    include_source: bool = Field(False, description="Вернуть кусок исходной заметки вместе с фактом.")
-    # Измерения исполнения не выражаются в wire: propagation envelope несёт initiator/session
-    # end-to-end под HMAC — CRM derive'ит scope-контекст из platform context (scopes.mdc).
+    budget: MemoryQueryBudget = Field(default="standard", description="Глубина поиска по графу и число кандидатов.")
 
 
-class CrmMemoryReflectArgs(BaseModel):
-    """Args for POST /crm/api/v1/namespaces/reflect — рассуждение над памятью NetWorkle с цитатами."""
+class CrmMemoryRecallArgs(CrmMemoryQuery):
+    max_tokens: int = Field(default=2048, ge=128, description="Бюджет токенов ответа.")
+    include_source: bool = Field(default=False, description="Показать цитаты из заметок и ссылки на страницы файлов.")
 
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    namespace: str = Field(
-        ...,
-        min_length=1,
-        description="Namespace.name пространства памяти. Обязателен; без имени вызов не выполняется.",
-    )
-    query: str = Field(..., min_length=1, description="Вопрос, на который нужно ответить рассуждением над памятью.")
-    # Измерения исполнения — propagation envelope, не wire (как recall, scopes.mdc).
-    budget: str = Field(
-        "standard",
-        description="narrow | standard | wide — ширина evidence-выборки и глубина обхода графа.",
-    )
-    max_tokens: int = Field(2048, ge=128, description="Бюджет токенов evidence для рассуждения.")
+class CrmMemoryReflectArgs(CrmMemoryQuery):
+    max_tokens: int = Field(default=4096, ge=256, description="Бюджет доказательств для рассуждения.")

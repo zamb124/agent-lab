@@ -8,10 +8,8 @@ from urllib.parse import quote
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.services.flow_ui_cards import show_action_preview, show_action_result
 from apps.flows.src.services.lara_facade import LaraFacade, flow_config_from_flow_api_response
-from apps.flows.src.services.tool_approval import ToolApprovalStore
 from apps.flows.src.state import ExecutionState
 from core.clients.service_client import ServiceClient
-from core.context import get_context
 from core.types import (
     JsonObject,
     JsonValue,
@@ -108,17 +106,14 @@ class FlowsClient:
     """REST load of FlowConfig plus LaraActionEngine propose/apply for patches."""
 
     _lara_facade: LaraFacade
-    _tool_approval_store: ToolApprovalStore
 
     def __init__(
         self,
         *,
         lara_facade: LaraFacade,
-        tool_approval_store: ToolApprovalStore,
         service_client: ServiceClient,
     ) -> None:
         self._lara_facade = lara_facade
-        self._tool_approval_store = tool_approval_store
         self._http: ServiceClient = service_client
 
     async def load_flow_config(self, flow_id: str) -> FlowConfig:
@@ -240,24 +235,6 @@ class FlowsClient:
             },
             apply_label="Применить изменение",
         )
-        ctx = get_context()
-        if ctx is None:
-            raise RuntimeError("Context is not set")
-        if ctx.active_company is None:
-            raise RuntimeError("Active company is required")
-        approval_args: JsonObject = {
-            "flow_id": flow_id,
-            "branch_id": resolved_branch_id,
-            "node_id": node_id,
-            "patch": patch,
-        }
-        approval = await self._tool_approval_store.create_pending(
-            actor_user_id=ctx.user.user_id,
-            company_id=ctx.active_company.company_id,
-            tool_id="flows_patch_node",
-            definition_version="1",
-            args=approval_args,
-        )
         return {
             "success": True,
             "mode": "propose",
@@ -265,7 +242,6 @@ class FlowsClient:
             "branch_id": resolved_branch_id,
             "node_id": node_id,
             "pending_action_id": action.pending_action_id,
-            "approval_id": approval.approval_id,
             "changed_fields": sorted(patch),
         }
 

@@ -229,7 +229,7 @@ export const documentUploadOp = createAsyncOp<IndexFileResponse>({
     onSuccess: (ctx, result, event) => {
         ctx.dispatch(
             requireEventName(documentStatusResource.events.REQUESTED, 'rag/document_status REQUESTED'),
-            { document_id: result.document_id },
+            { namespace_id: uploadFields(event.payload).namespaceId, document_id: result.document_id },
             { causation_id: event.id, source: 'local' },
         );
     },

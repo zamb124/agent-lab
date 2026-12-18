@@ -309,12 +309,14 @@ export class CompanionShell extends PlatformElement {
                 await desktopEvents.onSessionExpired(() => { this._expelToLogin(); }),
             );
             await desktopIpc.setTrayLabels(this._text('tray_open'), this._text('tray_quit'));
-            this._clientTools = {
-                deviceName: await desktopIpc.getDeviceName(),
+            const deviceName = await desktopIpc.getDeviceName();
+            this._clientTools = deviceName ? {
+                deviceName,
                 leaseScope: () => this._key('local_leases'),
                 workspaceRevision: () => this._workspace?.revision ?? 'unbound',
-                execute: (interrupt, projectId, taskId) => this._executeLocalTools(interrupt, projectId, taskId),
-            };
+                execute: (interrupt, projectId, taskId, leaseId) => this._executeLocalTools(interrupt, projectId, taskId, leaseId),
+                cancel: leaseId => this._act(() => desktopIpc.cancelLocalTools(leaseId)),
+            } : null;
         } catch (error) {
             this._fatal = desktopErrorText(error);
             this._phase = 'error';
@@ -447,6 +449,18 @@ export class CompanionShell extends PlatformElement {
         return review;
     }
 
+    private async _revokeWorkspace(workspace: WorkspaceInfo) {
+        const project = this._projectId;
+        if (project === undefined || workspace !== this._workspace) return;
+        const request = ++this._workspaceRequest;
+        await this._act(async () => {
+            await desktopIpc.revokeWorkspace(project, workspace.revision);
+            if (request !== this._workspaceRequest) return;
+            this._workspace = null;
+            this._permissionMode = 'ask';
+        });
+    }
+
     private async _loadWorkspace(projectId: string | null | undefined, pick = false) {
         const request = ++this._workspaceRequest;
         if (!pick) {
@@ -514,10 +528,10 @@ export class CompanionShell extends PlatformElement {
     }
 
     /** Волна открытого чата исполняется ядром; без папки инструменты вернут агенту ошибку сами. */
-    private async _executeLocalTools(interrupt: ClientToolsInterruptWire, projectId: string | null, taskId?: string | null) {
+    private async _executeLocalTools(interrupt: ClientToolsInterruptWire, projectId: string | null, taskId?: string | null, leaseId?: string) {
         const chat = this.renderRoot.querySelector('platform-flow-ui');
-        if (!taskId || !(chat instanceof PlatformFlowUI) || chat.contextId === '') throw new Error('companion: chat context is not open');
-        return desktopIpc.executeLocalTools(this._activeFlowId, chat.contextId, interrupt.calls, projectId, taskId);
+        if (!leaseId || !taskId || !(chat instanceof PlatformFlowUI) || chat.contextId === '') throw new Error('companion: chat context is not open');
+        return desktopIpc.executeLocalTools(this._activeFlowId, chat.contextId, interrupt.calls, projectId, taskId, leaseId);
     }
 
     private async _resolveApproval(request: ApprovalRequest, decision: ApprovalDecision) {
@@ -627,6 +641,7 @@ export class CompanionShell extends PlatformElement {
                     repository: workspace?.has_git
                         ? (action: RepositoryAction) => this._repository(workspace, action) : undefined,
                     access: {
+                        revoke: workspace ? () => this._revokeWorkspace(workspace) : undefined,
                         title: this._text('mode_title'),
                         options: (['ask', 'auto_edit', 'allow_all'] as const).map(mode => ({
                             label: this._text(`mode_${mode}_badge`),
@@ -694,8 +709,17 @@ export class CompanionShell extends PlatformElement {
         const request = this._approvals[0];
         if (request === undefined) return nothing;
         const agent = this._agents.find(item => item.flow_id === request.origin?.flow_id);
+        const chat = this.renderRoot.querySelector('platform-flow-ui');
+        const origin = request.origin;
+        const matches = () => chat instanceof PlatformFlowUI && chat.isConnected && origin
+            && origin.flow_id === chat.flowId && origin.session_id === `${chat.flowId}:${chat.contextId}`
+            && origin.task_id === chat.store.activeTaskId && chat.store.executingDevice
+            && chat.capabilities.cancel === true && !chat.effectiveReadonly;
+        const stop = matches() ? () => {
+            if (chat instanceof PlatformFlowUI && matches()) chat.requestTaskCancellation();
+        } : undefined;
         return renderLocalApproval(request, this._locale, agent?.name,
-            decision => void this._resolveApproval(request, decision));
+            decision => void this._resolveApproval(request, decision), stop);
     }
 
     override render(): TemplateResult {

@@ -104,8 +104,9 @@ class WebSearchToolArgs(StrictBaseModel):
 
 @tool(
     name="web_search",
+    codegen_capability="tools.web_search",
     description=(
-        "Meta web search across platform providers (index/runet, TinyFish, Linkup, "
+        "Поиск в интернете по запросу. Web search across providers (index/runet, TinyFish, Linkup, "
         "Serper/Google, Tavily). Returns normalized, ranked results with per-provider status. "
         "Use provider_strategy='merge' with providers=['auto'] for broad research coverage."
     ),

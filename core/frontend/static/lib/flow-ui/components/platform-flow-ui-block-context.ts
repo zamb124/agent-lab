@@ -14,6 +14,7 @@ export function buildFlowUiBlockContext(host: PlatformFlowUI): FlowUiRenderConte
         state: store.state,
         slots: store.slots,
         locale: host.resolvedLocale,
+        personalWorkspace: host.personalWorkspace,
         readonly: host.effectiveReadonly,
         editing: host.editing,
         selectedBlockId: host.editing && host.selectedBlockId !== '' ? host.selectedBlockId : null,

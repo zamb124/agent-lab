@@ -188,6 +188,17 @@ async def test_chunked_upload_stays_on_the_session_storage(frontend_di):
         _ = await chunked.upload_part(started.upload_id, 1, body)
         record = await chunked.complete_upload(started.upload_id)
         assert record.storage_id == first.storage_id
+        assert record.checksum == hashlib.sha256(body).hexdigest()
+        invalid = await chunked.init_upload(
+            spec=_spec("generated_ephemeral"),
+            original_name="mismatched.txt",
+            content_type="text/plain",
+            file_size=len(body),
+            content_sha256_hex=hashlib.sha256(b"different").hexdigest(),
+        )
+        _ = await chunked.upload_part(invalid.upload_id, 1, body)
+        with pytest.raises(ValueError, match="SHA-256 mismatch"):
+            await chunked.complete_upload(invalid.upload_id)
         handle = await FileGate().open(record.file_id, SystemPrincipal(company_id))
         assert await handle.read_bytes() == body
     finally:
@@ -196,7 +207,7 @@ async def test_chunked_upload_stays_on_the_session_storage(frontend_di):
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(60)
-async def test_migration_resumes_and_delete_follows_remaining_files(frontend_di):
+async def test_migration_resumes_and_delete_follows_remaining_files(frontend_di, rag_provider_pgvector):
     await _ensure_bucket(_EXT, _KEY, _SECRET, "ext-a")
     await _ensure_bucket(_EXT, _KEY, _SECRET, "ext-b")
     company_id = f"co_{uuid.uuid4().hex[:10]}"
@@ -208,8 +219,11 @@ async def test_migration_resumes_and_delete_follows_remaining_files(frontend_di)
         _ = await service.set_route(company_id, source_kind=None, storage_id=source.storage_id)
         digest = ""
         watched = ""
+        indexed = ""
         for index in range(21):
             body = f"move-{index}".encode()
+            if index == 0:
+                body += bytes(get_settings().files.chunk_size_bytes)
             record = await frontend_di.files_service.create(
                 _spec("generated_ephemeral"),
                 body,
@@ -220,6 +234,8 @@ async def test_migration_resumes_and_delete_follows_remaining_files(frontend_di)
             if index == 0:
                 digest = hashlib.sha256(body).hexdigest()
                 watched = record.file_id
+            if index == 1:
+                indexed = record.file_id
         with pytest.raises(PlatformConflictError):
             await service.delete(company_id, source.storage_id)
         migration = await service.start_migration(
@@ -237,6 +253,17 @@ async def test_migration_resumes_and_delete_follows_remaining_files(frontend_di)
         assert moved.storage_id == target.storage_id
         handle = await FileGate().open_record(moved, SystemPrincipal(company_id))
         assert hashlib.sha256(await handle.read_bytes()).hexdigest() == digest
+        # The destination differs from the write route. A queued task only has the file ID.
+        current = await FileGate().open(indexed, SystemPrincipal(company_id))
+        assert current.record.storage_id == target.storage_id
+        namespace = f"migrated_{company_id}"
+        result = await rag_provider_pgvector.index_file(
+            namespace, current, metadata={"company_id": company_id, "document_id": indexed},
+        )
+        content = await rag_provider_pgvector.get_document_content(namespace, result.document_id)
+        assert content is not None and content.markdown == "move-1"
+        assert content.metadata["source_checksum"] == current.record.checksum
+        assert "s3_key" not in content.metadata and "storage_id" not in content.metadata
         assert await FileRecord.count_for_storage(source.storage_id, company_id=company_id) == 0
         _ = await service.set_route(company_id, source_kind=None, storage_id=target.storage_id)
         await service.delete(company_id, source.storage_id)
@@ -414,5 +441,83 @@ async def test_call_recording_egress_pins_storage_id(frontend_di):
         stored = await FileRecord.objects.filter(company_id=company_id, original_name="call.mp4").all()
         assert len(stored) == 1
         assert stored[0].storage_id == pinned.storage_id
+    finally:
+        reset_context(token)
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(90)
+async def test_platform_migration_preserves_illustrations_and_tenant_boundaries(frontend_di):
+    from core.files.file_ref import stored_file_ref
+    from core.files.object_storage import PLATFORM_STORAGE_ID
+    from core.files.reader.engine import read_files_to_envelope
+    from core.files.reader.models import ReadFileArgs
+    from tests.core.files.golden.bytes import pdf_text_and_embedded_image
+    from tests.core.files.golden.store import configure_file_reader_persist
+
+    await _ensure_bucket(_EXT, _KEY, _SECRET, "ext-a")
+    company = f"co_{uuid.uuid4().hex[:12]}"
+    peer = f"co_{uuid.uuid4().hex[:12]}"
+    manager = CompanyStorageService()
+    files = frontend_di.files_service
+    token = _bind_company(peer)
+    try:
+        private = await files.create(
+            _spec("generated_ephemeral"), b"Other tenant", original_name="other.txt", content_type="text/plain"
+        )
+    finally:
+        reset_context(token)
+    token = _bind_company(company)
+    try:
+        destination = await _connect(manager, company, name="ext-a", bucket="ext-a")
+        configure_file_reader_persist(files)
+        body = pdf_text_and_embedded_image("ORIGINAL_INVOICE")
+        record = await files.create(
+            _spec("generated_ephemeral"), body, original_name="invoice.pdf", content_type="application/pdf"
+        )
+        ref = stored_file_ref(record)
+        original = (await read_files_to_envelope([ref], ReadFileArgs(), tool_name="read_file")).files[0]
+        assert original.success and original.nested[0].ref
+        picture = original.nested[0]
+        assert picture.checksum and picture.file_id
+        illustration = await files.get(picture.file_id)
+        assert illustration.storage_id == PLATFORM_STORAGE_ID and illustration.checksum == picture.checksum
+        auxiliary = await files.create(
+            _spec("platform_auxiliary"), b"Service", original_name="service.txt", content_type="text/plain"
+        )
+        migration = await manager.start_migration(
+            company, source_storage_id=PLATFORM_STORAGE_ID, target_storage_id=destination.storage_id
+        )
+        assert migration.files_total == 2
+        late = await files.create(
+            _spec("generated_ephemeral"), b"Later", original_name="later.txt", content_type="text/plain"
+        )
+        done = await run_storage_migration_batch(migration.storage_migration_id)
+        assert done.state == "completed" and done.files_moved == 2
+        assert done.bytes_moved == len(body) + illustration.file_size
+        assert (await files.get(picture.file_id)).storage_id == destination.storage_id
+        image = await FileGate().open(picture.file_id, SystemPrincipal(company))
+        assert hashlib.sha256(await image.read_bytes()).hexdigest() == picture.checksum
+        assert await run_storage_migration_batch(migration.storage_migration_id) == done
+        for excluded in (private, auxiliary, late):
+            assert (await files.get(excluded.file_id)).storage_id == PLATFORM_STORAGE_ID
+        moved = await files.get(record.file_id)
+        assert moved.storage_id == destination.storage_id and stored_file_ref(moved) == ref
+        platform_bucket = await client_for(await resolve_storage_id(PLATFORM_STORAGE_ID))
+        assert not await platform_bucket.file_exists(record.s3_key)
+        assert not await platform_bucket.file_exists(illustration.s3_key)
+        assert await platform_bucket.file_exists(private.s3_key)
+        accessible = await FileGate().open(record.file_id, SystemPrincipal(company))
+        assert await accessible.read_bytes() == body
+        restored = (await read_files_to_envelope([ref], ReadFileArgs(), tool_name="read_file")).files[0]
+        assert restored.nested[0].ref == picture.ref and restored.nested[0].checksum == picture.checksum
+        assert "ORIGINAL_INVOICE" in restored.results[0].result
+        assert picture.ref is not None
+        child = (await read_files_to_envelope(
+            [ref], ReadFileArgs(refs=[picture.ref]), tool_name="read_file"
+        )).files[0]
+        assert child.success and child.source_checksum == picture.checksum
+        with pytest.raises(PlatformAccessDeniedError):
+            await FileGate().open(record.file_id, SystemPrincipal(peer))
     finally:
         reset_context(token)

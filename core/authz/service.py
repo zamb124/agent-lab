@@ -150,6 +150,20 @@ class AuthzService:
             obj,
         )
 
+    async def viewable_objects(
+        self, objects: Sequence[AuthzObject], *, user_id: str | None = None
+    ) -> set[AuthzObject]:
+        """Batch the same CAN_VIEW check once per distinct resource."""
+        if not objects:
+            return set()
+        subject = self._subject_from_context(user_id, allow_public=True)
+        targets = list(dict.fromkeys(objects))
+        checks = [
+            AuthzCheckItem(subject=subject, relation=AuthzRelation.CAN_VIEW, obj=obj, correlation_id=str(index))
+            for index, obj in enumerate(targets)
+        ]
+        return {obj for obj, allowed in zip(targets, await self.batch_check(checks), strict=True) if allowed}
+
     async def can_edit(self, obj: AuthzObject, *, user_id: str | None = None) -> bool:
         return await self.check(
             self._subject_from_context(user_id, allow_public=False),

@@ -70,6 +70,7 @@ async def upload_rag_document_bytes(
 
 async def wait_rag_document_status(
     rag_client: AsyncClient,
+    namespace_id: str,
     document_id: str,
     headers: dict[str, str],
     *,
@@ -79,7 +80,7 @@ async def wait_rag_document_status(
     elapsed = 0.0
     while elapsed < max_wait:
         status_response = await rag_client.get(
-            f"/rag/api/v1/documents/{document_id}/status",
+            f"/rag/api/v1/namespaces/{namespace_id}/documents/{document_id}/status",
             headers=headers,
         )
         if status_response.status_code != 200:
@@ -88,7 +89,11 @@ async def wait_rag_document_status(
             )
         payload = status_response.json()
         status = payload.get("status")
-        if status in ("completed", "ready", "failed", "error"):
+        if payload["namespace_id"] != namespace_id or payload["document_id"] != document_id:
+            raise AssertionError("RAG returned status for a different index")
+        if status == "failed":
+            raise AssertionError(f"RAG indexing failed: {payload.get('error_message')}")
+        if status == "completed":
             return payload
         await asyncio.sleep(interval)
         elapsed += interval

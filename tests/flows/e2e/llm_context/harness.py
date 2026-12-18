@@ -233,7 +233,7 @@ async def run_context_flow(
         and "# CRM Text Analyzer" not in call_text(call)
     ]
     assert main_calls
-    return main_calls[-1], state
+    return main_calls[-1], result
 
 
 async def _documents_matching(

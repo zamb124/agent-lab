@@ -18,6 +18,7 @@ from core.ai.llm_config import (
     ReasoningEffort,
     validate_fallback_model_configs,
 )
+from core.clients.crm_models import MemoryQueryBudget, MemoryReadScope
 from core.context.context import get_context
 from core.llm_context.models import LLMContextPatch
 from core.models import StrictBaseModel
@@ -133,11 +134,10 @@ class DataTableResourceConfig(StrictBaseModel):
     file_id: str = Field(default="", description="Platform FileRecord.file_id")
 
 
-MemoryRecallBudgetShape: TypeAlias = Literal["narrow", "standard", "wide"]
 
 
 class MemoryReadSettings(StrictBaseModel):
-    recall_budget: MemoryRecallBudgetShape = Field(
+    recall_budget: MemoryQueryBudget = Field(
         default="standard",
         description="Глубина recall: narrow/standard/wide — ширина выдачи и глубина обхода графа",
     )
@@ -168,7 +168,7 @@ class AgentMemoryResourceConfig(MemoryReadSettings):
     """Банк компании. Расширение поиска за пределы банка задаётся явно."""
 
     namespace: str = Field(min_length=1, max_length=100, pattern="^[^:]+$")
-    read_scope: Literal["bank", "bank_and_personal", "company"] | None = None
+    read_scope: MemoryReadScope | None = None
     freshness_days: int | None = Field(
         default=None,
         ge=1,

@@ -9,18 +9,17 @@ fail-closed валидация на границе канала отвергае
 from __future__ import annotations
 
 from apps.flows.di import Di
-from apps.flows.src.models.a2a_projection import A2ATaskProjection
 from apps.flows.src.models.client_tool_dispatch import (
     ClientToolClaimResponse,
     ClientToolHeartbeatPayload,
     ClientToolHeartbeatResponse,
-    ClientToolLeasePayload,
     ClientToolPendingItem,
     ClientToolPendingPayload,
     ClientToolRefreshResponse,
     ClientToolReleaseResponse,
 )
-from apps.flows.src.services.client_tool_wave_events import build_wave_phase_event
+from apps.flows.src.services.client_tool_wave_events import publish_wave_phase
+from core.a2a.client_tools import ClientToolLeasePayload
 from core.models.identity_models import User
 from core.pagination import ListResponse
 from core.request_scope import require_company_viewer
@@ -63,21 +62,7 @@ async def op_flows_client_tools_claim(
         lease_id=payload.lease_id,
     )
     if response.granted:
-        # Live-статус волны (I7): устройство подхватило исполнение — durable outbox-событие,
-        # браузер видит смену фазы в tail SubscribeToTask и перерисовывает баннер.
-        task, sequence = await A2ATaskProjection.require_any_task_with_sequence(
-            company_id=scope.company_id,
-            task_id=payload.task_id,
-        )
-        _ = await di.a2a_task_projection_service.publish(
-            company_id=scope.company_id,
-            event=build_wave_phase_event(
-                task,
-                phase="executing",
-                device_name=payload.device_name,
-                source_sequence=sequence,
-            ),
-        )
+        await publish_wave_phase(di.a2a_task_projection_service, company_id=scope.company_id, task_id=payload.task_id)
     return response
 
 
@@ -89,13 +74,16 @@ async def op_flows_client_tools_release(
 ) -> ClientToolReleaseResponse:
     _ = user
     scope = await require_company_viewer(di.authz_service)
-    return await di.client_tool_dispatch_service.release(
+    response = await di.client_tool_dispatch_service.release(
         company_id=scope.company_id,
         user_id=scope.user_id,
         task_id=payload.task_id,
         device_name=payload.device_name,
         lease_id=payload.lease_id,
     )
+    if response.released:
+        await publish_wave_phase(di.a2a_task_projection_service, company_id=scope.company_id, task_id=payload.task_id)
+    return response
 
 
 async def op_flows_client_tools_refresh(

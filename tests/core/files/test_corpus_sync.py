@@ -6,14 +6,19 @@ import httpx2
 import pytest
 
 from tests.core.files.corpus.manifest import (
-    ALL_PATHS,
     CORPUS,
     CORPUS_DIR,
     READER_CORPUS_PREFIX_EXCLUDE,
     READER_REMOTE_PATHS,
+    UPSTREAM_PATHS,
+    missing_positive_extensions,
 )
 
 _EVAL_PREFIX = READER_CORPUS_PREFIX_EXCLUDE[0]
+
+
+def test_all_registered_formats_have_positive_local_files() -> None:
+    assert missing_positive_extensions() == []
 
 
 def test_corpus_manifest_files_exist_on_disk() -> None:
@@ -26,7 +31,7 @@ def test_corpus_manifest_files_exist_on_disk() -> None:
 
 
 def test_corpus_manifest_covers_all_reader_files() -> None:
-    assert ALL_PATHS == READER_REMOTE_PATHS
+    assert UPSTREAM_PATHS == READER_REMOTE_PATHS
 
 
 @pytest.mark.network

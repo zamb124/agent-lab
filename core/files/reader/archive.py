@@ -6,15 +6,19 @@ import fnmatch
 import gzip
 import stat
 import tarfile
-from collections.abc import Callable
+import warnings
+from collections.abc import Callable, Generator, Iterable
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path, PureWindowsPath
+from typing import Protocol
 from xml.etree import ElementTree
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile, ZipInfo
 from zlib import error as ZlibError
 
 from core.files.reader.exceptions import FileReadError
+from core.imports import lazy_module, module_sdk
 
 _MAX_BYTES = 64 * 1024 * 1024
 _MAX_ENTRIES = 4096
@@ -24,6 +28,19 @@ _MAX_ENTRIES = 4096
 class ArchiveBudget:
     remaining_bytes: int = _MAX_BYTES
     remaining_entries: int = _MAX_ENTRIES
+
+    @contextmanager
+    def window(self, byte_limit: int | None) -> Generator[ArchiveBudget]:
+        """Limit this cursor to its remaining allowance and debit actual usage to the request."""
+        allowed = self.remaining_bytes if byte_limit is None else min(byte_limit, self.remaining_bytes)
+        part = ArchiveBudget(remaining_bytes=allowed, remaining_entries=self.remaining_entries)
+        try:
+            yield part
+        finally:
+            self.reserve(
+                entries=self.remaining_entries - part.remaining_entries,
+                size=allowed - part.remaining_bytes,
+            )
 
     def reserve(self, *, entries: int = 0, size: int = 0) -> None:
         if entries > self.remaining_entries or entries < 0:
@@ -41,6 +58,15 @@ class ArchiveEntry:
     size: int
     content: bytes | None
     error: str | None = None
+
+
+def entry_index(anchor: str) -> int:
+    if not anchor.startswith("entry-") or not anchor[6:].isdecimal():
+        raise FileReadError("Unknown archive entry")
+    index = int(anchor[6:])
+    if anchor != f"entry-{index}":
+        raise FileReadError("Non-canonical archive entry")
+    return index
 
 
 def _validate_name(name: str) -> None:
@@ -85,14 +111,7 @@ def office_xml(data: bytes) -> ElementTree.Element:
         raise FileReadError("Invalid Office XML") from exc
 
 
-def office_units(raw: bytes, suffix: str) -> list[str]:
-    """Read only the ordered sheet/slide index, including empty units."""
-    if suffix == ".xlsx":
-        path, selector, key = "xl/workbook.xml", "{*}sheets/{*}sheet", "name"
-    elif suffix == ".pptx":
-        path, selector, key = "ppt/presentation.xml", "{*}sldIdLst/{*}sldId", "id"
-    else:
-        raise FileReadError("Unsupported Office index")
+def _office_part(raw: bytes, path: str, limit: int) -> ElementTree.Element:
     try:
         with ZipFile(BytesIO(raw)) as archive:
             indexes = [entry for entry in archive.infolist() if entry.filename == path]
@@ -102,13 +121,9 @@ def office_units(raw: bytes, suffix: str) -> list[str]:
             _validate(entry)
             if error := _member_error(entry):
                 raise FileReadError(error)
-            if entry.file_size > 4 * 1024 * 1024:
+            if entry.file_size > limit:
                 raise FileReadError("Office index exceeds limit")
-            root = office_xml(archive.read(entry))
-            units = [item.attrib[key] for item in root.findall(selector)]
-            if len(units) != len(set(units)) or "" in units:
-                raise FileReadError("Ambiguous Office page identifiers")
-            return units
+            return office_xml(archive.read(entry))
     except (
         BadZipFile,
         ZlibError,
@@ -120,6 +135,34 @@ def office_units(raw: bytes, suffix: str) -> list[str]:
         ValueError,
     ) as exc:
         raise FileReadError("Invalid Office index") from exc
+
+
+def opendocument_units(raw: bytes, suffix: str) -> list[ElementTree.Element]:
+    root = _office_part(raw, "content.xml", _MAX_BYTES)
+    selector = {
+        ".ods": "{*}spreadsheet/{*}table",
+        ".odp": "{*}presentation/{*}page",
+        ".odt": "{*}text",
+    }[suffix]
+    units = root.findall("{*}body/" + selector)
+    if not units or len(units) > _MAX_ENTRIES:
+        raise FileReadError("Missing or excessive OpenDocument units")
+    return units
+
+
+def office_units(raw: bytes, suffix: str) -> list[str]:
+    """Ordered sheet/slide index, including empty units."""
+    if suffix == ".xlsx":
+        path, selector, key = "xl/workbook.xml", "{*}sheets/{*}sheet", "name"
+    elif suffix == ".pptx":
+        path, selector, key = "ppt/presentation.xml", "{*}sldIdLst/{*}sldId", "id"
+    else:
+        raise FileReadError("Unsupported Office index")
+    root = _office_part(raw, path, 4 * 1024 * 1024)
+    units = [item.get(key, "") for item in root.findall(selector)]
+    if len(units) != len(set(units)) or "" in units:
+        raise FileReadError("Ambiguous Office page identifiers")
+    return units
 
 
 def read_archive(
@@ -186,6 +229,8 @@ def read_archive(
                             raise FileReadError("TAR length mismatch")
                     files.append(ArchiveEntry(index, entry.name, entry.size, payload))
             return files
+        if suffix in {".7z", ".rar"}:
+            return _packed_entries(raw, suffix, budget, selected)
         if suffix != ".zip":
             raise FileReadError(f"Unsupported archive format: {suffix}")
         return _zip_entries(raw, budget, selected)
@@ -200,6 +245,68 @@ def read_archive(
         OverflowError,
     ) as exc:
         raise FileReadError(f"Invalid or unsupported {suffix} archive") from exc
+
+
+class _PackedMember(Protocol):
+    pathname: str | bytes | None
+    size: int | None
+    isdir: bool
+    isreg: bool
+    linkpath: str | bytes | None
+
+    def get_blocks(self) -> Iterable[bytes]: ...
+
+
+class _Libarchive(Protocol):
+    ArchiveError: type[Exception]
+
+    def memory_reader(
+        self, buf: bytes, *, format_name: str, filter_name: str
+    ) -> AbstractContextManager[Iterable[_PackedMember]]: ...
+
+
+_libarchive = module_sdk(lazy_module("libarchive"), _Libarchive)
+
+
+def _packed_entries(
+    raw: bytes, suffix: str, budget: ArchiveBudget, selected: Callable[[int, str], bool]
+) -> list[ArchiveEntry]:
+    """Read 7z/RAR in memory. A solid archive may decode preceding members on seek."""
+    fmt = "7zip" if suffix == ".7z" else "rar5" if raw.startswith(b"Rar!\x1a\x07\x01") else "rar"
+    files: list[ArchiveEntry] = []
+    remaining = _MAX_BYTES
+    try:
+        with _libarchive.memory_reader(raw, format_name=fmt, filter_name="none") as package:
+            for item in package:
+                budget.reserve(entries=1)
+                name = item.pathname
+                if not isinstance(name, str) or item.linkpath is not None:
+                    raise FileReadError("Invalid archive name or link")
+                _validate_name(name)
+                if item.isdir:
+                    continue
+                size = item.size
+                if not item.isreg or size is None or size < 0:
+                    raise FileReadError("Invalid archive member")
+                remaining -= size
+                if remaining < 0:
+                    raise FileReadError("Archive exceeds expansion limit")
+                index = len(files)
+                payload = None
+                if selected(index, name):
+                    budget.reserve(size=size)
+                    data = bytearray()
+                    for block in item.get_blocks():
+                        if len(data) + len(block) > size:
+                            raise FileReadError("Invalid archive length")
+                        data.extend(block)
+                    if len(data) != size:
+                        raise FileReadError("Truncated archive member")
+                    payload = bytes(data)
+                files.append(ArchiveEntry(index, name, size, payload))
+    except (_libarchive.ArchiveError, ValueError) as exc:
+        raise FileReadError(f"Invalid or unsupported {suffix} archive") from exc
+    return files
 
 
 def _zip_entries(
@@ -228,6 +335,49 @@ def _zip_entries(
                     error = "Damaged ZIP entry"
             files.append(ArchiveEntry(index, info.filename, info.file_size, content, error))
     return files
+
+
+def replace_zip_entry(
+    raw: bytes, name: str, path: list[str], data: bytes, source_name: str, limits: ArchiveBudget
+) -> bytes:
+    """Rewrite only the selected branch. Never extract paths onto the host filesystem."""
+    if not path or Path(name).suffix.lower() != ".zip":
+        raise FileReadError("Only ZIP archives support member replacement")
+    selected = entry_index(path[0])
+    entries = read_archive(raw, limits, name=name, expand=limits.remaining_entries)
+    if selected >= len(entries):
+        raise FileReadError("Unknown archive entry")
+    target = entries[selected]
+    if target.content is None:
+        raise FileReadError(target.error or "Unreadable archive entry")
+    if len(path) > 1:
+        data = replace_zip_entry(target.content, target.name, path[1:], data, source_name, limits)
+    elif Path(source_name).suffix.lower() != Path(target.name).suffix.lower():
+        raise FileReadError("Replacement extension must match the selected member")
+
+    buffer = BytesIO()
+    with ZipFile(BytesIO(raw)) as source, ZipFile(buffer, "w") as output:
+        output.comment = source.comment
+        members = iter(entries)
+        for info in source.infolist():
+            content = b""
+            if not info.is_dir():
+                member = next(members)
+                if member.error or member.content is None:
+                    raise FileReadError(member.error or "Unreadable archive entry")
+                content = data if member.index == selected else member.content
+                if member.index == selected:
+                    info.compress_type = ZIP_STORED
+            if buffer.tell() + len(content) > _MAX_BYTES:
+                raise FileReadError("Archive exceeds output limit")
+            # Preserve duplicate names in original order. The selection is by index.
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", message="Duplicate name:", category=UserWarning)
+                output.writestr(info, content)
+            _validate(info)
+    if buffer.tell() > _MAX_BYTES:
+        raise FileReadError("Archive exceeds output limit")
+    return buffer.getvalue()
 
 
 def office_package(raw: bytes, limits: ArchiveBudget) -> dict[str, bytes]:

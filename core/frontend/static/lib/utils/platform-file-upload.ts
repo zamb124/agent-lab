@@ -89,6 +89,7 @@ export async function fetchPlatformFilesUploadConfig(opts: PlatformFileFetchOpts
  * }} opts
  */
 interface UploadChunkedOpts {
+    signal?: AbortSignal | undefined;
     fetchImpl: typeof fetch;
     credentials: RequestCredentials;
     headers: Record<string, string>;
@@ -100,6 +101,7 @@ interface UploadChunkedOpts {
 async function _uploadChunked(file: File, specJson: string, opts: UploadChunkedOpts): Promise<Record<string, unknown>> {
     const fetchImpl = opts.fetchImpl;
     const filesBase = opts.filesApiBase;
+    opts.signal?.throwIfAborted();
     const initResponse = await fetchImpl(`${filesBase}/uploads`, {
         method: 'POST',
         credentials: opts.credentials,
@@ -129,6 +131,8 @@ async function _uploadChunked(file: File, specJson: string, opts: UploadChunkedO
     let partNumber = 1;
     try {
         while (offset < file.size) {
+            // Finish the current PUT before DELETE so a late part cannot outlive its upload.
+            opts.signal?.throwIfAborted();
             const end = Math.min(offset + chunkSize, file.size);
             const blob = file.slice(offset, end);
             const putResponse = await fetchImpl(
@@ -151,6 +155,7 @@ async function _uploadChunked(file: File, specJson: string, opts: UploadChunkedO
                 opts.onProgress({ loaded: offset, total: file.size });
             }
         }
+        opts.signal?.throwIfAborted();
         const completeResponse = await fetchImpl(
             `${filesBase}/uploads/${encodeURIComponent(uploadId)}/complete`,
             {
@@ -159,14 +164,15 @@ async function _uploadChunked(file: File, specJson: string, opts: UploadChunkedO
                 headers: { Accept: 'application/json', ...opts.headers },
             },
         );
-        return _readJsonOrThrow(completeResponse, 'chunked upload complete');
+        return await _readJsonOrThrow(completeResponse, 'chunked upload complete');
     } catch (err) {
         try {
-            await fetchImpl(`${filesBase}/uploads/${encodeURIComponent(uploadId)}`, {
+            const aborted = await fetchImpl(`${filesBase}/uploads/${encodeURIComponent(uploadId)}`, {
                 method: 'DELETE',
                 credentials: opts.credentials,
                 headers: { ...opts.headers },
             });
+            if (!aborted.ok) throw new Error('chunked upload abort: HTTP ' + aborted.status);
         } catch (abortErr) {
             throw new AggregateError([err, abortErr], 'chunked upload failed, abort of the upload failed too');
         }
@@ -189,6 +195,7 @@ async function _uploadChunked(file: File, specJson: string, opts: UploadChunkedO
  * }} input
  */
 export interface UploadPlatformFileInput extends PlatformFileFetchOpts {
+    signal?: AbortSignal | undefined;
     file: File;
     spec: string;
     onProgress?: ((p: { loaded: number; total: number }) => void) | undefined;
@@ -233,6 +240,7 @@ export async function uploadPlatformFile(input: UploadPlatformFileInput): Promis
         headers,
         chunkSizeBytes,
         filesApiBase,
+        signal: input.signal,
         onProgress: input.onProgress,
     });
 }

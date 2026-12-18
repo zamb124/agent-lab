@@ -1,0 +1,31 @@
+"""Окно файла для чтения и поиска без зависимости от движка обработки документов."""
+
+from operator import is_none
+from typing import ClassVar, Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class FileSelection(BaseModel):
+    """Ссылка на снимок и окно внутри файла. Индексы начинаются с нуля."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    file_id: str = Field(min_length=1)
+    checksum: str | None = None
+    ocr_id: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=is_none,
+        description="Снимок распознанной страницы из results[].ocr_ref. Требует доступа к исходнику.",
+    )
+    path: list[str] = Field(default_factory=list, max_length=8)
+    page_start: int = Field(default=0, ge=0)
+    page_end: int = Field(default=-1, ge=-1)
+
+    @model_validator(mode="after")
+    def valid_window(self) -> Self:
+        if self.ocr_id and (not self.checksum or self.page_end != self.page_start):
+            raise ValueError("OCR requires an exact source version and one page")
+        if 0 <= self.page_end < self.page_start:
+            raise ValueError("page_end must be >= page_start")
+        if any(not part or len(part) > 48 for part in self.path):
+            raise ValueError("Invalid path")
+        return self

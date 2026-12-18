@@ -6,7 +6,6 @@ from fastapi import APIRouter, Query
 
 from apps.rag.di import Di
 from apps.rag.models import (
-    DocumentStatusesBatchRequest,
     DocumentStatusesBatchResponse,
     IndexFileRequest,
     IndexFileResponse,
@@ -14,9 +13,7 @@ from apps.rag.models import (
     RagDocumentDeleteResult,
 )
 from apps.rag.realtime.operations import (
-    RagDocumentRefPayload,
     RagDocumentsListPayload,
-    RagDocumentStatusPayload,
     RagIndexFilePayload,
     RagIngestTextPayload,
     op_documents_content,
@@ -28,6 +25,7 @@ from apps.rag.realtime.operations import (
     op_documents_status,
     op_documents_statuses,
 )
+from core.clients.rag_models import RagDocumentIdArgs, RagDocumentIdsArgs, RagNamespaceDocumentArgs
 from core.context import require_context
 from core.pagination import OffsetPage
 from core.rag.models import (
@@ -110,7 +108,7 @@ async def delete_document(
     provider: Annotated[str | None, Query()] = None,
 ) -> RagDocumentDeleteResult:
     return await op_documents_remove(
-        RagDocumentRefPayload(
+        RagNamespaceDocumentArgs(
             namespace_id=namespace_id, document_id=document_id, provider=provider
         ),
         user=require_context().user,
@@ -126,7 +124,7 @@ async def delete_document_index(
     provider: Annotated[str | None, Query()] = None,
 ) -> RagDocumentDeleteResult:
     return await op_documents_index_remove(
-        RagDocumentRefPayload(
+        RagNamespaceDocumentArgs(
             namespace_id=namespace_id, document_id=document_id, provider=provider
         ),
         user=require_context().user,
@@ -145,7 +143,7 @@ async def get_document_content(
     provider: Annotated[str | None, Query()] = None,
 ) -> RAGDocumentContent:
     return await op_documents_content(
-        RagDocumentRefPayload(
+        RagNamespaceDocumentArgs(
             namespace_id=namespace_id, document_id=document_id, provider=provider
         ),
         user=require_context().user,
@@ -153,13 +151,14 @@ async def get_document_content(
     )
 
 
-@router.get("/documents/{document_id}/status")
+@router.get("/namespaces/{namespace_id}/documents/{document_id}/status")
 async def get_document_status(
+    namespace_id: str,
     document_id: str,
     di: Di,
 ) -> DocumentProcessingStatus:
     return await op_documents_status(
-        RagDocumentStatusPayload(document_id=document_id),
+        RagDocumentIdArgs(namespace_id=namespace_id, document_id=document_id),
         user=require_context().user,
         di=di,
     )
@@ -167,7 +166,7 @@ async def get_document_status(
 
 @router.post("/documents/statuses", response_model=DocumentStatusesBatchResponse)
 async def get_documents_statuses_batch(
-    body: DocumentStatusesBatchRequest,
+    body: RagDocumentIdsArgs,
     di: Di,
 ) -> DocumentStatusesBatchResponse:
     return await op_documents_statuses(

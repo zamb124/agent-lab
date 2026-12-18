@@ -6,6 +6,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::auth_store::Credentials;
+use crate::cancellation::CancelFlag;
 use crate::contract::{
     ClientToolClaimResponse, ClientToolLeasePayload, ClientToolPendingItemList,
     ClientToolRefreshResponse, ClientToolReleaseResponse, ClientToolResultItem,
@@ -16,8 +17,6 @@ use crate::http;
 
 const FLOWS_API: &str = "flows/api/v1";
 
-/// Флаг кооперативной отмены хода: выставляет поверхность, ядро проверяет на границах чтения.
-pub type CancelFlag = std::sync::Arc<std::sync::atomic::AtomicBool>;
 pub const FILES_API: &str = "flows/api/v1/files";
 
 /// Адрес платформы и ключ устройства.
@@ -215,10 +214,11 @@ pub fn build_send_text_body(
 /// SendStreamingMessage с единственным data Part результатов волны.
 pub fn build_client_tool_results_body(
     context_id: &str,
-    task_id: &str,
+    lease: &ClientToolLeasePayload,
     results: &[ClientToolResultItem],
 ) -> CoreResult<serde_json::Value> {
     let data = serde_json::to_value(ClientToolResultsMessage {
+        lease: Some(lease.clone()),
         results: results.to_vec(),
     })?;
     let mut message = serde_json::json!({
@@ -226,7 +226,7 @@ pub fn build_client_tool_results_body(
         "role": "ROLE_USER",
         "parts": [{ "data": data, "mediaType": CLIENT_TOOL_RESULTS_MEDIA_TYPE }],
     });
-    bind_message(&mut message, Some(context_id), Some(task_id));
+    bind_message(&mut message, Some(context_id), Some(&lease.task_id));
     Ok(rpc_body(
         "SendStreamingMessage",
         serde_json::json!({ "message": message }),
@@ -497,13 +497,6 @@ fn frame_events(frame: CoreResult<A2aFrame>, on_event: &mut impl FnMut(PromptEve
     }
 }
 
-/// Кооперативная отмена чтения потока; фаза отправки не прерывается никогда.
-async fn wait_cancel_flag(flag: CancelFlag) {
-    while !flag.load(std::sync::atomic::Ordering::SeqCst) {
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-    }
-}
-
 // ---------- REST-зеркала команд ----------
 
 /// REST-зеркала команд платформы: агенты, модели, client-tools, задачи, документы.
@@ -521,6 +514,10 @@ impl PlatformApi {
     /// Свой HTTP-клиент: тесты ходят на loopback без системного прокси.
     pub fn with_http_client(conn: PlatformConnection, http: reqwest::Client) -> Self {
         Self { conn, http }
+    }
+
+    pub(crate) fn http(&self) -> &reqwest::Client {
+        &self.http
     }
 
     pub fn connection(&self) -> &PlatformConnection {
@@ -806,7 +803,7 @@ impl A2aClient {
             let chunk = match &cancel {
                 Some(flag) => tokio::select! {
                     chunk = &mut next => chunk,
-                    _ = wait_cancel_flag(flag.clone()) => return Ok(()),
+                    _ = flag.wait() => return Ok(()),
                 },
                 None => next.await,
             };
@@ -844,12 +841,12 @@ impl A2aClient {
     pub async fn send_tool_results(
         &self,
         context_id: &str,
-        task_id: &str,
+        lease: &ClientToolLeasePayload,
         results: &[ClientToolResultItem],
         mut on_event: impl FnMut(PromptEvent),
         cancel: Option<CancelFlag>,
     ) -> CoreResult<()> {
-        let body = build_client_tool_results_body(context_id, task_id, results)?;
+        let body = build_client_tool_results_body(context_id, lease, results)?;
         self.post_streaming(&body, |frame| frame_events(frame, &mut on_event), cancel)
             .await
     }
@@ -1107,7 +1104,12 @@ mod tests {
             output: String::new(),
             files: vec![],
         }];
-        let body = build_client_tool_results_body("ctx-1", "t-1", &results).unwrap();
+        let lease = ClientToolLeasePayload::new("t-1", "laptop");
+        let body = build_client_tool_results_body("ctx-1", &lease, &results).unwrap();
+        assert_eq!(
+            body["params"]["message"]["parts"][0]["data"]["lease"],
+            serde_json::to_value(&lease).unwrap()
+        );
         let part = &body["params"]["message"]["parts"][0];
         assert_eq!(part["mediaType"], CLIENT_TOOL_RESULTS_MEDIA_TYPE);
         assert_eq!(part["data"]["results"][0]["outcome"], "rejected");

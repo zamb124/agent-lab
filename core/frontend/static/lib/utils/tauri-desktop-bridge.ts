@@ -80,11 +80,13 @@ export const desktopIpc = {
     repository: (projectId: string | null, revision: string, action: RepositoryAction) =>
         invoke<RepositoryReview>('workspace_repository', { projectId, revision, action }),
     getWorkspace: (projectId: string | null) => invoke<WorkspaceInfo | null>('get_workspace', { projectId }),
+    revokeWorkspace: (projectId: string | null, revision: string) => invoke<void>('revoke_workspace', { projectId, revision }),
     pickWorkspaceFolder: (projectId: string | null) => invoke<WorkspaceInfo | null>('pick_workspace_folder', { projectId }),
     getPermissionMode: (projectId: string | null) => invoke<PermissionMode>('get_permission_mode', { projectId }),
     setPermissionMode: (mode: PermissionMode, projectId: string | null) => invoke<void>('set_permission_mode', { mode, projectId }),
-    executeLocalTools: (flowId: string, contextId: string, calls: ClientToolCallSpec[], projectId: string | null, taskId: string) =>
-        invoke<ClientToolResultItem[]>('execute_local_tools', { flowId, contextId, calls, projectId, taskId }),
+    executeLocalTools: (flowId: string, contextId: string, calls: ClientToolCallSpec[], projectId: string | null, taskId: string, leaseId: string) =>
+        invoke<ClientToolResultItem[]>('execute_local_tools', { flowId, contextId, calls, projectId, taskId, leaseId }),
+    cancelLocalTools: (leaseId: string) => invoke<void>('cancel_local_tools', { leaseId }),
     resolveApproval: (approvalId: string, decision: ApprovalDecision) =>
         invoke<void>('resolve_approval', { approvalId, decision }),
     listAgents: () => invoke<FlowSummary[]>('list_agents'),

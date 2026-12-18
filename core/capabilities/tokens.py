@@ -133,7 +133,7 @@ def assert_capability_allowed(
         )
 
 
-def verify_execution_context(context: CapabilityExecutionContext) -> None:
+def verify_execution_context(context: CapabilityExecutionContext) -> CapabilityExecutionTokenClaims:
     claims = verify_execution_token(context.execution_token)
     if claims.audience != SANDBOX_CAPABILITY_TOKEN_AUDIENCE:
         raise ValueError(
@@ -168,11 +168,12 @@ def verify_execution_context(context: CapabilityExecutionContext) -> None:
         mismatches.append("source_node_id")
     if claims.source_tool_call_id != context.source_tool_call_id:
         mismatches.append("source_tool_call_id")
-    if claims.namespace is not None and claims.namespace != context.namespace:
+    if claims.namespace != context.namespace:
         mismatches.append("namespace")
     if mismatches:
         joined = ", ".join(mismatches)
         raise ValueError(f"Execution token context mismatch: {joined}")
+    return claims
 
 
 def execution_identity_digest(context: CapabilityExecutionContext) -> str:

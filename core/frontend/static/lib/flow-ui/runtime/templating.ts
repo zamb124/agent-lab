@@ -241,3 +241,7 @@ export function blockText(ctx: TemplateContext, template: unknown): string | nul
 export function blockUrl(ctx: TemplateContext, template: unknown): string | null {
     return resolvedText(template, ctx.state);
 }
+
+export function shown(value: string | null): string {
+    return value === null ? '' : value;
+}

@@ -1304,7 +1304,9 @@
                 "text_input": "#/$defs/FlowUITextInput",
                 "tool_activity": "#/$defs/FlowUIToolActivity",
                 "video": "#/$defs/FlowUIVideo",
-                "voice_input": "#/$defs/FlowUIVoiceInput"
+                "voice_input": "#/$defs/FlowUIVoiceInput",
+                "work_item_card": "#/$defs/FlowUIWorkItemCard",
+                "work_item_picker": "#/$defs/FlowUIWorkItemPicker"
               },
               "propertyName": "type"
             },
@@ -1407,6 +1409,12 @@
               },
               {
                 "$ref": "#/$defs/FlowUIFileList"
+              },
+              {
+                "$ref": "#/$defs/FlowUIWorkItemCard"
+              },
+              {
+                "$ref": "#/$defs/FlowUIWorkItemPicker"
               },
               {
                 "$ref": "#/$defs/FlowUIConversation"
@@ -3257,7 +3265,9 @@
                 "text_input": "#/$defs/FlowUITextInput",
                 "tool_activity": "#/$defs/FlowUIToolActivity",
                 "video": "#/$defs/FlowUIVideo",
-                "voice_input": "#/$defs/FlowUIVoiceInput"
+                "voice_input": "#/$defs/FlowUIVoiceInput",
+                "work_item_card": "#/$defs/FlowUIWorkItemCard",
+                "work_item_picker": "#/$defs/FlowUIWorkItemPicker"
               },
               "propertyName": "type"
             },
@@ -3360,6 +3370,12 @@
               },
               {
                 "$ref": "#/$defs/FlowUIFileList"
+              },
+              {
+                "$ref": "#/$defs/FlowUIWorkItemCard"
+              },
+              {
+                "$ref": "#/$defs/FlowUIWorkItemPicker"
               },
               {
                 "$ref": "#/$defs/FlowUIConversation"
@@ -3748,7 +3764,9 @@
                 "text_input": "#/$defs/FlowUITextInput",
                 "tool_activity": "#/$defs/FlowUIToolActivity",
                 "video": "#/$defs/FlowUIVideo",
-                "voice_input": "#/$defs/FlowUIVoiceInput"
+                "voice_input": "#/$defs/FlowUIVoiceInput",
+                "work_item_card": "#/$defs/FlowUIWorkItemCard",
+                "work_item_picker": "#/$defs/FlowUIWorkItemPicker"
               },
               "propertyName": "type"
             },
@@ -3851,6 +3869,12 @@
               },
               {
                 "$ref": "#/$defs/FlowUIFileList"
+              },
+              {
+                "$ref": "#/$defs/FlowUIWorkItemCard"
+              },
+              {
+                "$ref": "#/$defs/FlowUIWorkItemPicker"
               },
               {
                 "$ref": "#/$defs/FlowUIConversation"
@@ -4719,7 +4743,9 @@
                 "text_input": "#/$defs/FlowUITextInput",
                 "tool_activity": "#/$defs/FlowUIToolActivity",
                 "video": "#/$defs/FlowUIVideo",
-                "voice_input": "#/$defs/FlowUIVoiceInput"
+                "voice_input": "#/$defs/FlowUIVoiceInput",
+                "work_item_card": "#/$defs/FlowUIWorkItemCard",
+                "work_item_picker": "#/$defs/FlowUIWorkItemPicker"
               },
               "propertyName": "type"
             },
@@ -4822,6 +4848,12 @@
               },
               {
                 "$ref": "#/$defs/FlowUIFileList"
+              },
+              {
+                "$ref": "#/$defs/FlowUIWorkItemCard"
+              },
+              {
+                "$ref": "#/$defs/FlowUIWorkItemPicker"
               },
               {
                 "$ref": "#/$defs/FlowUIConversation"
@@ -5362,7 +5394,191 @@
         "icon": "mic"
       }
     },
-    "JsonValue": {}
+    "FlowUIWorkItemCard": {
+      "additionalProperties": false,
+      "description": "Снимок выбранной задачи. Заголовок — данные, не шаблон и не Markdown.",
+      "properties": {
+        "align": {
+          "default": "start",
+          "enum": [
+            "start",
+            "center",
+            "end"
+          ],
+          "title": "Align",
+          "type": "string"
+        },
+        "block_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Block Id",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "span": {
+          "default": 12,
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Span",
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/WorkItemState"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "type": {
+          "const": "work_item_card",
+          "default": "work_item_card",
+          "title": "Type",
+          "type": "string"
+        },
+        "valign": {
+          "default": "start",
+          "enum": [
+            "start",
+            "center",
+            "end"
+          ],
+          "title": "Valign",
+          "type": "string"
+        },
+        "visible_when": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FlowUICondition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "work_item_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Work Item Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "block_id",
+        "work_item_id",
+        "title",
+        "state",
+        "created_at"
+      ],
+      "title": "FlowUIWorkItemCard",
+      "type": "object",
+      "x-flow-ui-block": {
+        "group": "platform",
+        "icon": "list-check"
+      }
+    },
+    "FlowUIWorkItemPicker": {
+      "additionalProperties": false,
+      "description": "Выбор задачи автора в клиенте. Во flow уходит только ключ выбранной задачи.",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/FlowUIActionSpec"
+        },
+        "align": {
+          "default": "start",
+          "enum": [
+            "start",
+            "center",
+            "end"
+          ],
+          "title": "Align",
+          "type": "string"
+        },
+        "block_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Block Id",
+          "type": "string"
+        },
+        "hint": {
+          "default": "",
+          "title": "Hint",
+          "type": "string",
+          "x-flow-ui": "template"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string",
+          "x-flow-ui": "template"
+        },
+        "span": {
+          "default": 12,
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Span",
+          "type": "integer"
+        },
+        "type": {
+          "const": "work_item_picker",
+          "default": "work_item_picker",
+          "title": "Type",
+          "type": "string"
+        },
+        "valign": {
+          "default": "start",
+          "enum": [
+            "start",
+            "center",
+            "end"
+          ],
+          "title": "Valign",
+          "type": "string"
+        },
+        "visible_when": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FlowUICondition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "block_id",
+        "label",
+        "action"
+      ],
+      "title": "FlowUIWorkItemPicker",
+      "type": "object",
+      "x-flow-ui-block": {
+        "group": "platform",
+        "icon": "list-check"
+      }
+    },
+    "JsonValue": {},
+    "WorkItemState": {
+      "description": "Движковое состояние задачи (стейт-машина ядра).",
+      "enum": [
+        "open",
+        "in_progress",
+        "blocked",
+        "done",
+        "cancelled",
+        "failed"
+      ],
+      "title": "WorkItemState",
+      "type": "string"
+    }
   },
   "additionalProperties": false,
   "description": "Design-time интерфейс flow: страницы с блоками и стартовая страница.",

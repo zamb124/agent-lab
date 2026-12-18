@@ -11,7 +11,6 @@ from core.capabilities import CAPABILITY_LANGUAGES, CapabilityDefinition
 from core.clients.service_client import ServiceClient, ServiceClientError
 from core.models import StrictBaseModel
 from core.types import JsonObject, JsonValue, require_json_object
-from core.worktracker.models import WorkItemKind, WorkItemState
 from core.worktracker.requests import (
     BoardCreateRequest,
     BoardUpdateRequest,
@@ -19,6 +18,7 @@ from core.worktracker.requests import (
     WorkItemCommentRequest,
     WorkItemCompleteRequest,
     WorkItemCreateRequest,
+    WorkItemListRequest,
     WorkItemMoveRequest,
     WorkItemUpdateRequest,
     WorkQueueCreateRequest,
@@ -51,21 +51,6 @@ class WorktrackerQueueIdArgs(StrictBaseModel):
 
 class WorktrackerBoardIdArgs(StrictBaseModel):
     board_id: str = Field(..., min_length=1)
-
-
-class WorktrackerListArgs(StrictBaseModel):
-    board_id: str | None = None
-    namespace: str | None = None
-    kind: WorkItemKind | None = None
-    state: WorkItemState | None = None
-    work_queue_id: str | None = None
-    assignee_user_id: str | None = None
-    assignee_flow_id: str | None = None
-    exclude_terminal: bool = False
-    queue_unclaimed_only: bool = False
-    work_queue_ids: list[str] | None = None
-    limit: int = Field(200, ge=1, le=1000)
-    offset: int = Field(0, ge=0)
 
 
 class WorktrackerUpdateArgs(WorkItemUpdateRequest):
@@ -145,7 +130,7 @@ WORKTRACKER_CAPABILITY_SPECS: tuple[tuple[str, str, str, WorktrackerArgsModel], 
         "list",
         "List WorkItems",
         "Lists WorkItems for the active company with optional filters.",
-        WorktrackerListArgs,
+        WorkItemListRequest,
     ),
     (
         "mine_summary",
@@ -324,7 +309,7 @@ async def _worktracker_method_call(method: str, args: BaseModel) -> JsonValue:
     http = ServiceClient()
     if method == "get" and isinstance(args, WorktrackerWorkItemIdArgs):
         return await http.get("worktracker", f"{_API}/work-items/{_seg(args.work_item_id)}")
-    if method == "list" and isinstance(args, WorktrackerListArgs):
+    if method == "list" and isinstance(args, WorkItemListRequest):
         return await http.get("worktracker", f"{_API}/work-items", params=_query_params(args))
     if method == "mine_summary" and isinstance(args, WorktrackerEmptyArgs):
         return await http.get("worktracker", f"{_API}/work-items/mine/summary")

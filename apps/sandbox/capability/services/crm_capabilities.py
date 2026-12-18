@@ -30,6 +30,7 @@ from core.clients.crm_models import (
     CrmListRelationshipsArgs,
     CrmListRelationshipTypesArgs,
     CrmListSuggestsArgs,
+    CrmMemoryImportArgs,
     CrmMemoryRecallArgs,
     CrmMemoryRetainArgs,
     CrmMergeEntitiesArgs,
@@ -80,6 +81,12 @@ CRM_CAPABILITY_SPECS: tuple[tuple[str, str, str, CrmArgsModel], ...] = (
         "Search CRM entities",
         "Hybrid entity search (text + semantic). Prefer short keyword queries.",
         CrmSearchEntitiesArgs,
+    ),
+    (
+        "import_memory",
+        "Link file excerpts to memory",
+        "Preview selected Markdown spans in a private bank. Confirm the preview digest to persist their references.",
+        CrmMemoryImportArgs,
     ),
     (
         "retain_memory",
@@ -278,6 +285,8 @@ def _crm_method_call(
 ) -> Awaitable[JsonObject]:
     if method == "search_entities" and isinstance(args, CrmSearchEntitiesArgs):
         return client.search_entities(args)
+    if method == "import_memory" and isinstance(args, CrmMemoryImportArgs):
+        return client.import_memory(args)
     if method == "retain_memory" and isinstance(args, CrmMemoryRetainArgs):
         return client.retain_memory(args)
     if method == "recall_memory" and isinstance(args, CrmMemoryRecallArgs):

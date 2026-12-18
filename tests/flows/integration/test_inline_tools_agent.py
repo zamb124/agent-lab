@@ -37,6 +37,48 @@ class TestToolRegistryInlineConfig:
                 await registry.materialize({"tool_id": "read_file", "params": {forbidden: "x"}})
 
     @pytest.mark.asyncio
+    async def test_profile_defaults_cannot_enable_analysis_or_modify_other_agents(self, di) -> None:
+        registry = di.tool_registry
+        settings = {
+            "recognition": {"vision_prompt": "Read dates", "vision_model": "test:scan"},
+            "analysis": {"model": "test:review", "prompt": "Check all dates"},
+        }
+        configured = await registry.materialize({"tool_id": "compare_files", "params": settings})
+        other = await registry.materialize({"tool_id": "compare_files"})
+        assert isinstance(configured, FunctionTool) and isinstance(other, FunctionTool)
+        assert configured.effective_arguments({"mode": "exact"}) == {"mode": "exact"}
+        assert not configured.effective_arguments({})
+        assert other.effective_arguments({"mode": "both"}) == {"mode": "both"}
+        assert configured.effective_arguments({"mode": "semantic"}) == {
+            "mode": "semantic", "analysis": settings["analysis"]
+        }
+        actual = {"mode": "both", "recognition": {"image_mode": "ocr"}, "analysis": {"prompt": "Prices"}}
+        bound = configured.with_dependencies(())
+        applied = bound.effective_arguments(actual)
+        assert applied == {
+            "mode": "both",
+            "recognition": {"image_mode": "ocr", **settings["recognition"]},
+            "analysis": {"model": "test:review", "prompt": "Prices"},
+        }
+        assert actual["analysis"] == {"prompt": "Prices"}
+        assert "x-tool-setting" not in str(configured.to_openai_schema())
+        for tool_id in ("grep_files", "create_file"):
+            tool = await registry.materialize({"tool_id": tool_id, "params": {"recognition": settings["recognition"]}})
+            assert isinstance(tool, FunctionTool)
+            assert not tool.effective_arguments({})
+            assert tool.effective_arguments({"recognition": {"image_mode": "describe"}})["recognition"] == {
+                "image_mode": "describe", **settings["recognition"]
+            }
+        for params in (
+            {"analysis": {"max_changes": "10000"}},
+            {"recognition": {"image_mode": "ocr"}},
+            {"recognition": {"vision_prompt": " "}},
+            {"left": {"file_id": "unauthorised"}},
+        ):
+            with pytest.raises(ValueError):
+                await registry.materialize({"tool_id": "compare_files", "params": params})
+
+    @pytest.mark.asyncio
     async def test_get_tool_from_dict_config(self, di, unique_id):
         """ToolRegistry создает CodeTool из dict конфига."""
         config = {

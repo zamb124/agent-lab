@@ -23,6 +23,8 @@ from core.models.i18n_models import Language
 from core.types import JsonObject
 from core.ui_document.document import FlowUIDocument
 
+pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch]
+
 LIMITS = FlowUILimits()
 
 

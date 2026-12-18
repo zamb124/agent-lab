@@ -115,7 +115,7 @@ export interface FlowUiConversationHost {
     modelOptions: FlowUiModelOption[];
     llmSelection: LLMSelection | null;
     selectLlm(selection: LLMSelection | null): void;
-    cancelActiveTask(): void;
+    requestTaskCancellation(): void;
     sendText(text: string, files: File[] | FlowUiRecord[]): Promise<void>;
     blockContext(): FlowUiRenderContext;
     dispatchEvent(event: Event): boolean;
@@ -578,14 +578,16 @@ export class FlowUIConversation extends LitElement {
         const locale = this._locale;
         const turnActive = !editing && host.store.turnActive;
         const streaming = !editing && host.store.streaming;
-        const canStop = !editing && host.store.taskRunning && this.settings.allow_cancel !== false && host.capabilities.cancel === true && host.hitlMode === null;
+        const canStop = !editing && (host.store.taskRunning || host.store.executingDevice) && this.settings.allow_cancel !== false && host.capabilities.cancel === true && host.hitlMode === null;
         const sendLabel = hitlComposerSendLabel(locale, host.hitlMode) ?? flowUIText(locale, 'composer_send');
         const placeholderLabel = this._label(this.settings.placeholder);
-        const placeholder = placeholderLabel !== '' ? placeholderLabel : flowUIText(locale, 'composer_placeholder');
+        const placeholder = waitingOperator
+            ? flowUIText(locale, 'hitl_input_after_reply')
+            : placeholderLabel || flowUIText(locale, 'composer_placeholder');
         const filesAllowed = editing || (!waitingOperator && host.capabilities.files === true);
-        const voiceAllowed = this.settings.allow_voice !== false && !waitingOperator
+        const voiceAllowed = this.settings.allow_voice !== false
             && (editing || (host.capabilities.voice === true && host.hitlMode === null && host.voiceSessionReady()));
-        const canSend = !this._sending && !editing && !waitingOperator && (this._text.trim() !== '' || this._files.length > 0) && !turnActive && !streaming;
+        const canSend = !this._sending && !editing && (this._text.trim() !== '' || this._files.length > 0) && !turnActive && !streaming;
         const voiceLabel = flowUIText(locale, host.voiceSessionActive ? 'voice_stop' : 'voice_start');
         return html`<div class="composer" data-editing=${editing ? 'true' : nothing}
             ?data-drop-active=${filesAllowed && this._dropActive}
@@ -603,11 +605,11 @@ export class FlowUIConversation extends LitElement {
             </span>`)}</div>` : ''}
             ${this._sendFailed ? html`<div class="bubble error" role="alert">${flowUIText(locale, 'composer_failed')}</div>` : nothing}
             <textarea data-canon="composer" rows="1" .value=${this._text} placeholder=${placeholder} ?readonly=${waitingOperator}
-                aria-label=${flowUIText(locale, 'conversation_feed')}
+                aria-label=${waitingOperator ? placeholder : flowUIText(locale, 'conversation_feed')}
                 @input=${(event: Event) => this._growComposer(event)}
                 @keydown=${(event: KeyboardEvent) => this._onKeydown(event)}
                 @paste=${(event: ClipboardEvent) => this._onComposerPaste(event, filesAllowed)}></textarea>
-            <div class="actions">
+            ${waitingOperator ? nothing : html`<div class="actions">
                 ${filesAllowed ? html`<button type="button" class="icon-btn" title=${flowUIText(locale, 'attach_files')}
                     aria-label=${flowUIText(locale, 'attach_files')}
                     @click=${() => this.renderRoot.querySelector<HTMLInputElement>('input[type=file]')?.click()}>
@@ -625,11 +627,11 @@ export class FlowUIConversation extends LitElement {
                 ${!editing && host.modelOptions.length > 0 ? this._modelPicker(host, turnActive || streaming) : ''}
                 <span class="spacer"></span>
                 ${canStop
-                    ? html`<button type="button" class="icon-btn stop" aria-label=${flowUIText(locale, 'composer_stop')} title=${flowUIText(locale, 'composer_stop')}
-                        @click=${() => host.cancelActiveTask()}>${flowUIGlyph('square', 12, host.platformUiOrigin)}</button>`
+                    ? html`<button type="button" class="icon-btn stop" ?disabled=${host.store.cancelling} aria-label=${flowUIText(locale, 'composer_stop')} title=${flowUIText(locale, 'composer_stop')}
+                        @click=${() => host.requestTaskCancellation()}>${flowUIGlyph('square', 12, host.platformUiOrigin)}</button>`
                     : html`<button type="button" class="icon-btn send" ?disabled=${!canSend} aria-label=${sendLabel} title=${sendLabel}
                         @click=${() => this._send()}>${flowUIGlyph('send', 16, host.platformUiOrigin)}</button>`}
-            </div>
+            </div>`}
         </div>`;
     }
 

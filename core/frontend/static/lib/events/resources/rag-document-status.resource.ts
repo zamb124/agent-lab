@@ -55,7 +55,7 @@ export const documentStatusResource = createAsyncOp<
     transport: 'ws',
     wsTimeoutMs: 8_000,
     commandType: 'rag/documents/status_requested',
-    restMirror: { method: 'GET', path: '/rag/api/v1/documents/:document_id/status' },
+    restMirror: { method: 'GET', path: '/rag/api/v1/namespaces/:namespace_id/documents/:document_id/status' },
     onSuccess: (ctx, status, event) => {
         if (!isPlainRecord(status)) {
             throw new Error('rag document status: result must be an object');

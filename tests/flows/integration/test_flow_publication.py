@@ -9,7 +9,7 @@ import pytest
 from apps.flows.src.models.flow_config import FlowConfig
 from core.errors.boundary import PlatformConflictError
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch]
 
 
 def _graph(flow_id: str, name: str) -> FlowConfig:

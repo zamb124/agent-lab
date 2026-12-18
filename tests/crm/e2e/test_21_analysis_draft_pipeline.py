@@ -19,7 +19,7 @@ from httpx2 import AsyncClient, Response
 from apps.crm.models.api import AIAnalysisDraftStored, AIExtractedEntity
 from apps.crm.services.entity_service import ApplyAnalysisDraftEntityFailuresError, EntityService
 from core.types import JsonObject
-from tests.crm.e2e._json_helpers import json_object, object_dict, object_list, object_str
+from tests.crm.e2e._json_helpers import analysis_output, json_object, object_dict, object_list, object_str
 
 MockLlmRedisFactory = Callable[[list[object]], Awaitable[None]]
 
@@ -139,27 +139,6 @@ async def _analyze_note(
     return last, _DraftResponse(nr.status_code, draft)
 
 
-_ANALYZE_META: dict[str, object] = {
-    "dates_mentioned": [],
-    "places_mentioned": [],
-    "key_topics": [],
-}
-
-
-def _analyze_body(
-    *,
-    note: dict[str, object] | None,
-    entities: list[dict[str, object]],
-    relationships: list[dict[str, object]],
-) -> dict[str, object]:
-    return {
-        "note": note,
-        "entities": entities,
-        "relationships": relationships,
-        "metadata": _ANALYZE_META,
-    }
-
-
 @pytest.mark.real_taskiq
 class TestAnalysisDraftPipeline:
     @pytest.mark.asyncio
@@ -191,7 +170,7 @@ class TestAnalysisDraftPipeline:
                 {
                     "type": "text",
                     "content": json.dumps(
-                        _analyze_body(
+                        analysis_output(
                             note={
                                 "entity_type": "note",
                                 "name": note_name,
@@ -288,7 +267,7 @@ class TestAnalysisDraftPipeline:
                 {
                     "type": "text",
                     "content": json.dumps(
-                        _analyze_body(
+                        analysis_output(
                             note={
                                 "entity_type": "note",
                                 "name": note_name,
@@ -351,7 +330,7 @@ class TestAnalysisDraftPipeline:
                 {
                     "type": "text",
                     "content": json.dumps(
-                        _analyze_body(
+                        analysis_output(
                             note={
                                 "entity_type": "note",
                                 "name": note_name,
@@ -441,7 +420,7 @@ class TestAnalysisDraftPipeline:
                 {
                     "type": "text",
                     "content": json.dumps(
-                        _analyze_body(
+                        analysis_output(
                             note={
                                 "entity_type": "note",
                                 "name": note_name,
@@ -533,7 +512,7 @@ class TestAnalysisDraftPipeline:
         analyze_response_item = {
             "type": "text",
             "content": json.dumps(
-                _analyze_body(
+                analysis_output(
                     note={
                         "entity_type": "note",
                         "name": note_name,

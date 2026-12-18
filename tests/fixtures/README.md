@@ -110,7 +110,7 @@ Redis Stream группы `taskiq`):
 async def test_with_worker(rag_worker):
     from apps.rag.tasks.indexing_tasks import index_document_profile_task
 
-    task = await enqueue(RAG_INDEX_DOCUMENT_S3, ...)
+    task = await enqueue(RAG_INDEX_FILE, ...)
     result = await task.wait_result(timeout=10)
     assert result["status"] == "completed"
 ```

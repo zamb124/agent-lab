@@ -19,6 +19,7 @@ from core.errors.boundary import PlatformConflictError
 from core.files.create_spec import FileSourceKind
 from core.files.object_storage import PLATFORM_STORAGE_ID
 from core.files.retention import FileRetentionKind, FileRetentionSpec, resolve_retention_ttl_seconds
+from core.files.selection import FileSelection
 from core.files.urls import files_download_url
 from core.models.platform_model import PlatformModel
 from core.types import JsonObject, require_serializer_json_object
@@ -179,26 +180,45 @@ class FileRecord(PlatformModel):
         )
 
     @classmethod
-    async def list_unordered_missing_retention(cls, *, limit: int) -> list[Self]:
-        """Живые файлы не DELETED без retention_kind либо с пустым expires_at при конечном виде хранения. Порядка нет. Не больше limit."""
+    async def list_missing_retention_by_file_id_asc(
+        cls, *, limit: int, offset: int, file_ids: list[str] | None = None,
+    ) -> list[Self]:
+        """Stable order allows the caller to advance past unresolved rows without changing them."""
         finite_kinds = [
             kind.value
             for kind in FileRetentionKind
             if resolve_retention_ttl_seconds(FileRetentionSpec(kind=kind)) > 0
         ]
+        if file_ids == []:
+            return []
+        candidates = cls.objects.filter(deleted_at__isnull=True).exclude(status=FileStatus.DELETED)
+        if file_ids is not None:
+            candidates = candidates.filter(file_id__in=file_ids)
         return await (
-            cls.objects.filter(deleted_at__isnull=True)
-            .exclude(status=FileStatus.DELETED)
-            .filter(
+            candidates.filter(
                 Q(retention_kind__isnull=True)
                 | Q(expires_at__isnull=True, retention_kind__in=finite_kinds)
             )
+            .order_by("file_id")
+            .offset(offset)
             .limit(limit)
             .all()
         )
 
+    async def fill_missing_retention(self, kind: FileRetentionKind, expires_at: datetime | None) -> bool:
+        """Change only retention, only while the row still matches the backfill snapshot."""
+        if self.retention_kind is not None and (self.expires_at is not None or self.retention_kind != kind):
+            return False
+        affected = await FileRecord.objects.filter(
+            file_id=self.file_id, updated_at=self.updated_at, checksum=self.checksum, source_kind=self.source_kind,
+            retention_kind=self.retention_kind, expires_at=self.expires_at, deleted_at__isnull=True,
+        ).exclude(status=FileStatus.DELETED).update(
+            retention_kind=kind.value, expires_at=expires_at, updated_at=datetime.now(timezone.utc),
+        )
+        return affected == 1
+
     @classmethod
-    def _alive_storage_query(cls, storage_id: str, company_id: str):
+    def _alive_storage_query(cls, storage_id: str, company_id: str, created_before: datetime | None):
         query = cls.objects.filter(
             company_id=company_id, storage_id=storage_id, deleted_at__isnull=True,
         ).exclude(status=FileStatus.DELETED)
@@ -206,18 +226,23 @@ class FileRecord(PlatformModel):
             # Never transfer infrastructure artifacts or records of unknown origin.
             allowed = [kind.value for kind in FileSourceKind if kind != FileSourceKind.PLATFORM_AUXILIARY]
             query = query.filter(source_kind__in=allowed)
+            # Platform storage keeps accepting uploads throughout a company's move.
+            if created_before is not None:
+                query = query.filter(created_at__lt=created_before)
         return query
 
     @classmethod
-    async def count_for_storage(cls, storage_id: str, *, company_id: str) -> int:
-        return await cls._alive_storage_query(storage_id, company_id).count()
+    async def count_for_storage(
+        cls, storage_id: str, *, company_id: str, created_before: datetime | None = None
+    ) -> int:
+        return await cls._alive_storage_query(storage_id, company_id, created_before).count()
 
     @classmethod
     async def list_alive_for_storage_by_file_id_asc(
-        cls, storage_id: str, *, company_id: str, limit: int,
+        cls, storage_id: str, *, company_id: str, created_before: datetime, limit: int,
     ) -> list[Self]:
         """Файлы компании в исходном хранилище по file_id ASC, не больше limit."""
-        return await cls._alive_storage_query(storage_id, company_id).order_by("file_id").limit(limit).all()
+        return await cls._alive_storage_query(storage_id, company_id, created_before).order_by("file_id").limit(limit).all()
 
     @classmethod
     async def claim_storage_move(
@@ -577,6 +602,14 @@ class FileRecord(PlatformModel):
         self.updated_at = now
 
     @property
+    def revision_parent_id(self) -> str | None:
+        if self.source_kind != FileSourceKind.DOCUMENT_REVISION:
+            return None
+        ref = self.metadata.get("source_ref")
+        parent = ref.get("parent_file_id") if isinstance(ref, dict) else None
+        return parent if isinstance(parent, str) and parent and parent != self.file_id else None
+
+    @property
     def url(self) -> str:
         """
         Same-origin URL для доступа к файлу через Files API текущего или создавшего сервиса.
@@ -619,9 +652,20 @@ class AudioAttachmentContent(BaseModel):
     )
 
 
+class FilePreviewPage(BaseModel):
+    """Visible half-open interval in preview text, in Unicode code points."""
+
+    ref: FileSelection
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+    full_length: int = Field(ge=0)
+
+
 class FileReadPreviewResponse(BaseModel):
     """Текстовое превью содержимого файла (извлечение без vision для изображений)."""
 
+    ref: FileSelection
+    pages: list[FilePreviewPage] = Field(default_factory=list)
     text: str = Field(description="Извлечённый текст (может быть усечён для UI)")
     truncated: bool = Field(description="Усечён ли текст по лимиту превью")
     page_count: int = Field(default=0, description="Число страниц после чтения")

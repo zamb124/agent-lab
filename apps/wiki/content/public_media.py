@@ -15,9 +15,15 @@ from __future__ import annotations
 
 from apps.wiki.content.prosemirror import ProseMirrorAttrValue, ProseMirrorNode, iter_nodes
 from apps.wiki.content.schema import FILE_NODE
+from core.auth.utils import hash_token
 from core.files.file_ref import file_id_from_download_url
 
 IMAGE_NODE: str = "image"
+
+
+def public_media_id(link_token: str, file_id: str) -> str:
+    """A site-specific alias. Access still depends on current content and permissions."""
+    return hash_token(f"{link_token}/{file_id}")
 
 
 def public_file_url(link_token: str, file_id: str, variant: str | None = None) -> str:
@@ -26,7 +32,7 @@ def public_file_url(link_token: str, file_id: str, variant: str | None = None) -
     `variant` — платформенный вариант изображения `?v=` (см. files.mdc):
     ленивая WebP-материализация вместо отдачи оригинала.
     """
-    url = f"/wiki/api/v1/public/pages/{link_token}/files/{file_id}"
+    url = f"/wiki/api/v1/public/pages/{link_token}/files/{public_media_id(link_token, file_id)}"
     return f"{url}?v={variant}" if variant else url
 
 
@@ -81,8 +87,7 @@ def collect_file_ids(content: ProseMirrorNode) -> set[str]:
 def rewrite_media_for_public(content: ProseMirrorNode, link_token: str) -> ProseMirrorNode:
     """Копия документа, где `src` картинок ведёт на роут сайта.
 
-    Чип `platform_file` не трогаем: он хранит только `file_id`, а базу ссылки
-    подставляет редактор — публичная страница передаёт ему свою.
+    Идентификаторы вложений действуют только в рамках этой ссылки.
     """
     children = [rewrite_media_for_public(child, link_token) for child in content.content]
     attrs = dict(content.attrs)
@@ -90,7 +95,9 @@ def rewrite_media_for_public(content: ProseMirrorNode, link_token: str) -> Prose
         file_id = _image_file_id(content.attrs)
         if file_id != "":
             attrs["src"] = public_file_url(link_token, file_id, variant="lg")
-            attrs["file_id"] = file_id
+            attrs["file_id"] = public_media_id(link_token, file_id)
+    elif content.type == FILE_NODE:
+        attrs["file_id"] = public_media_id(link_token, _string_attr(content.attrs, "file_id"))
     return ProseMirrorNode(
         type=content.type,
         attrs=attrs,
@@ -113,6 +120,7 @@ __all__ = [
     "collect_file_ids",
     "platform_file_id_from_url",
     "public_file_url",
+    "public_media_id",
     "rewrite_cover_for_public",
     "rewrite_media_for_public",
 ]

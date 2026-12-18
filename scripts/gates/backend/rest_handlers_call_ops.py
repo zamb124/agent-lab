@@ -36,6 +36,7 @@ PROTOCOL_HANDLERS: frozenset[str] = frozenset(
         "apps/flows/src/api/v1/browser_preview.py::browser_preview_screenshot",
         "apps/flows/src/api/v1/browser_preview.py::browser_preview_viewer",
         "apps/flows/src/api/v1/certificate.py::download_certificate",
+        "apps/office/api/bff.py::document_pdf",  # binary PDF response, never a JSON command
         "apps/office/api/bff.py::office_download",
         "apps/office/api/viewer_routes.py::viewer_frame",
         "apps/office/api/viewer_routes.py::viewer_save",

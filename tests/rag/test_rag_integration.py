@@ -53,6 +53,7 @@ async def test_full_rag_workflow(
 
     status_data = await wait_rag_document_status(
         rag_client,
+        namespace_id,
         document_id,
         auth_headers_system,
     )
@@ -189,7 +190,7 @@ async def test_large_document_processing(
     )
     document_id = doc_response["document_id"]
 
-    await wait_rag_document_status(rag_client, document_id, auth_headers_system)
+    await wait_rag_document_status(rag_client, namespace_id, document_id, auth_headers_system)
 
     # Поиск по разным частям документа
     queries = [

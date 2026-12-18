@@ -27,6 +27,7 @@ def test_fill_docx_template_metadata() -> None:
     assert "variables" in props
     assert "output_original_name" in props
     assert "file_name" in props
+    assert "row_key" in props
 
 
 @pytest.mark.asyncio

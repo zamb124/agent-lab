@@ -47,7 +47,7 @@ async def test_search_documents(
         content_type="text/plain",
     )
     document_id = doc_response["document_id"]
-    await wait_rag_document_status(rag_client, document_id, auth_headers_system)
+    await wait_rag_document_status(rag_client, namespace_id, document_id, auth_headers_system)
 
     # Ищем по семантике
     response = await rag_client.post(

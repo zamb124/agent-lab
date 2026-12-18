@@ -23,7 +23,9 @@ from core.clients.documents_models import (
     DocumentsListCatalogArgs,
     DocumentsPatchAccessArgs,
     DocumentsUpdateCatalogArgs,
+    FindMode,
 )
+from core.rag.models import RAGFileSelections
 from core.types import JsonObject
 
 _TAGS = ["documents"]
@@ -53,7 +55,8 @@ async def documents_list_catalog(
     description=(
         "Find documents in Documents. mode=auto uses catalog semantic search when "
         "rag_index_enabled, otherwise lexical title search. Explicit semantic fails "
-        "with rag_index_disabled when index is off."
+        "with rag_index_disabled when index is off. Pass refs to search only selected file versions "
+        "and page ranges in an indexed catalog. Reuse the returned ref in read_file to verify a quote."
     ),
     tags=_TAGS,
     parameters_model=DocumentsFindArgs,
@@ -62,8 +65,9 @@ async def documents_list_catalog(
 async def documents_find(
     query: str,
     catalog_id: str | None = None,
-    mode: Literal["auto", "semantic", "lexical"] = "auto",
+    mode: FindMode = "auto",
     limit: int = 20,
+    refs: RAGFileSelections | None = None,
     *,
     state: ExecutionState,
     documents_client: DocumentsClient,
@@ -73,6 +77,7 @@ async def documents_find(
         query=query,
         catalog_id=catalog_id,
         mode=mode,
+        refs=refs,
         limit=limit,
     )
 

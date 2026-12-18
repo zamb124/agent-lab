@@ -13,7 +13,9 @@ from pydantic import ConfigDict, Field, PlainSerializer
 
 from apps.flows.src.a2a.ingress_message import resolve_ingress_input_message, submitted_task
 from apps.flows.src.models.a2a_projection import A2ATaskProjection, fingerprint_proto, task_from_row
+from apps.flows.src.models.client_tool_wave import ClientToolWave
 from core.a2a import is_interrupted_a2a_task_state
+from core.a2a.client_tools import client_tool_results_from_message
 from core.a2a.codec import A2AMessage
 from core.files.file_ref import FileRef
 from core.models import StrictBaseModel
@@ -80,6 +82,14 @@ class FlowDispatch(PlatformModel):
         return await cls._stage(run)
 
     @classmethod
+    async def stage_client_tool_deadline(cls, run: FlowRun, *, parked_at: datetime) -> Self | None:
+        """Дедлайн и зашифрованное поручение фиксируются вместе. Повтор доставки ведёт relay."""
+        async with atomic(using="flows"):
+            if not await ClientToolWave.accept_deadline(task_id=run.task_id, parked_at=parked_at):
+                return None
+            return await cls._stage(run)
+
+    @classmethod
     async def _stage(cls, run: FlowRun) -> Self:
         message = run.message
         return await cls.objects.create(
@@ -112,12 +122,14 @@ class FlowDispatch(PlatformModel):
         async with atomic(using="flows"):
             row = await A2ATaskProjection.objects.filter(task_id=run.task_id).for_update().get_or_none()
             if row is None:
+                if incoming is None:
+                    raise ValueError("client-tool-results: expected an existing task")
                 snapshot = submitted_task(run.task_id, run.context_id, incoming)
                 created = await A2ATaskProjection.ensure_task(
                     company_id=company_id, session_id=run.session_id, flow_id=run.flow_id,
                     owner_user_id=owner, task=snapshot, execution_branch_id=execution_branch_id,
                     flow_config_version=flow_config_version,
-                    input_message_id=incoming.message_id if incoming is not None else None,
+                    input_message_id=incoming.message_id,
                 )
                 row = await A2ATaskProjection.objects.filter(task_id=run.task_id).for_update().get()
                 if created:
@@ -138,7 +150,14 @@ class FlowDispatch(PlatformModel):
                 return current, None if closed else row.latest_sequence, None
             if row.is_terminal:
                 raise ValueError("A terminal A2A task cannot accept a new message")
-            if incoming is not None and row.input_message_id != incoming.message_id:
+            if incoming is None:
+                batch = client_tool_results_from_message(message)
+                if batch is None:
+                    raise ValueError("client-tool-results: missing results")
+                await ClientToolWave.accept_results(
+                    task_id=run.task_id, company_id=company_id, session_id=run.session_id, batch=batch,
+                )
+            elif row.input_message_id != incoming.message_id:
                 incoming.task_id = run.task_id
                 incoming.context_id = run.context_id
                 current = await A2ATaskProjection.append_ingress_user_message(

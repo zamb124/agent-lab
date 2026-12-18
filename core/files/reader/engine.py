@@ -14,12 +14,20 @@ from pathlib import Path
 
 from opentelemetry.trace import Span
 
+from core.config import get_settings
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.file_ref import FileRef, FileRefSource, file_id_from_download_url
+from core.files.markdown import rewrite_image_paths
 from core.files.models import FileRecord
 from core.files.object_store.gate import FileGate
 from core.files.object_store.principals import SystemPrincipal
-from core.files.reader.archive import ArchiveBudget, office_units, read_archive
+from core.files.reader.archive import (
+    ArchiveBudget,
+    entry_index,
+    office_units,
+    opendocument_units,
+    read_archive,
+)
 from core.files.reader.asset_persist import persist_extract_asset
 from core.files.reader.exceptions import FileReadError
 from core.files.reader.extract_cache import (
@@ -32,6 +40,7 @@ from core.files.reader.extract_cache import (
 )
 from core.files.reader.markdown import (
     bind_nested_locations,
+    file_uri,
     page_separator,
     render_markdown_page,
     strip_nested_bytes,
@@ -46,7 +55,6 @@ from core.files.reader.models import (
     FileExtract,
     FileReadKind,
     FileResult,
-    FileSelection,
     NestedContent,
     NestedMode,
     PageLayout,
@@ -60,6 +68,7 @@ from core.files.reader.models import (
     ReadLane,
     ReadOptions,
     ReadPage,
+    RecognitionOptions,
     StopReason,
     UniversalPage,
     merge_file_ref_read_options,
@@ -77,6 +86,7 @@ from core.files.reader.service import (
     guess_mime,
     is_file_ref_source,
     iter_pdf_read_pages,
+    media_layout,
     page_text_for_merge,
     page_text_usable,
     pdf_page_count,
@@ -87,8 +97,10 @@ from core.files.reader.universal import (
     read_lane_for_kind,
     read_pages_for_layout,
 )
+from core.files.selection import FileSelection
 from core.files.types import FileCategory, ext_to_category, ext_to_mime
 from core.logging import get_logger
+from core.models.file_page_text import FilePageText
 from core.tracing import attributes as tattr
 from core.tracing.operation_span import traced_operation
 
@@ -133,6 +145,8 @@ def read_options_from_args(
     include_asset_bytes: bool = False,
 ) -> ReadOptions:
     return ReadOptions(
+        page_start=args.page_start, page_end=args.page_end,
+        sample_frames=args.image_mode != "refs" or args.forced_lane in (ReadLane.VISION, ReadLane.HYBRID),
         include_asset_bytes=include_asset_bytes,
         source_file_id=source_file_id,
         transcription_company_id=args.transcription_company_id,
@@ -229,6 +243,8 @@ def _display_name(file_ref: FileRef) -> str:
 
 def cached_extract_is_stale(extract: FileExtract) -> bool:
     """Пустой TEXT-кэш PDF до hybrid: страницы без текста и без vision."""
+    if extract.kind in (FileReadKind.AUDIO, FileReadKind.VIDEO):
+        return extract.page_layout.segment_ms != get_settings().media_transcriber.chunk_duration_seconds * 1000
     if extract.kind != FileReadKind.PDF:
         return False
     if extract.read_lane != ReadLane.TEXT:
@@ -286,17 +302,16 @@ async def _vision_ocr_image_bytes(
     *,
     file_name: str,
     mime: str,
-    prompt: str,
-    vision_model: str | None,
-    compression: CompressionMode,
+    options: RecognitionOptions,
     file_id: str | None,
     checksum: str | None,
     page_index: int,
     image_checksum: str | None,
 ) -> str:
+    prompt = _vision_prompt(options)
     if checksum is not None:
         checksum = compute_content_checksum_sha256(
-            f"{checksum}:{vision_model}:{compression}:{prompt}".encode()
+            f"{checksum}:{options.image_mode}:{options.vision_model}:{options.compression}:{prompt}".encode()
         )
     async with traced_operation(
         "core.files.reader.vision_ocr",
@@ -331,8 +346,9 @@ async def _vision_ocr_image_bytes(
             file_name=file_name,
             mime=mime,
             prompt=prompt,
-            vision_model=vision_model,
-            compression=compression,
+            vision_model=options.vision_model,
+            compression=options.compression,
+            ocr=options.image_mode == "ocr",
             trace_name="core.files.reader.page_vision",
         )
         if image_checksum is not None:
@@ -401,9 +417,7 @@ async def _materialize_read_page(
     *,
     kind: FileReadKind,
     file_name: str,
-    prompt: str,
-    vision_model: str | None,
-    compression: CompressionMode,
+    options: RecognitionOptions,
     file_id: str | None,
     checksum: str | None,
     persist_namespace: str | None,
@@ -426,9 +440,7 @@ async def _materialize_read_page(
             page,
             kind=kind,
             file_name=file_name,
-            prompt=prompt,
-            vision_model=vision_model,
-            compression=compression,
+            options=options,
             file_id=file_id,
             checksum=checksum,
             persist_namespace=persist_namespace,
@@ -445,9 +457,7 @@ async def _materialize_read_page_inner(
     *,
     kind: FileReadKind,
     file_name: str,
-    prompt: str,
-    vision_model: str | None,
-    compression: CompressionMode,
+    options: RecognitionOptions,
     file_id: str | None,
     checksum: str | None,
     persist_namespace: str | None,
@@ -470,7 +480,7 @@ async def _materialize_read_page_inner(
     # forced_lane=TEXT — только текст, без vision (даже если текст непригоден).
     images = [asset for asset in page.assets if asset.kind != ReadAssetKind.ATTACHMENT]
     need_vision = (
-        forced_lane is not ReadLane.TEXT and bool(images) and (force_vision or not text_usable)
+        forced_lane is not ReadLane.TEXT and bool(images) and (force_vision or kind == FileReadKind.VIDEO or not text_usable)
     )
     if need_vision:
         sem = asyncio.Semaphore(_PAGE_VISION_OCR_MAX_CONCURRENT)
@@ -481,9 +491,7 @@ async def _materialize_read_page_inner(
                     _asset_bytes(asset, file_name=file_name, page_index=page.index),
                     file_name=f"{file_name}#p{page.index + 1}:img{image_index}",
                     mime=_require_asset_content_type(asset.content_type),
-                    prompt=prompt,
-                    vision_model=vision_model,
-                    compression=compression,
+                    options=options,
                     file_id=file_id,
                     checksum=checksum,
                     page_index=page.index,
@@ -498,7 +506,7 @@ async def _materialize_read_page_inner(
         ocr_texts = [by_checksum[asset.checksum] for asset in images]
         vision_used = True
         ocr_blocks.extend(
-            f"[image {image_index}]\n{ocr_text}"
+            f"Текст кадра — {ocr_text}" if kind == FileReadKind.VIDEO else f"[image {image_index}]\n{ocr_text}"
             for image_index, ocr_text in enumerate(ocr_texts, start=1)
         )
 
@@ -634,7 +642,6 @@ async def _deliver_nested(
     *,
     limits: ArchiveBudget,
     parent: FileSelection | None,
-    prompt: str,
 ) -> tuple[FileExtract, list[NestedContent], dict[str, str], set[str], list[str]]:
     """Persist/limit/compress nested; optional recursive OCR. Returns window nested for FileResult."""
     warnings: list[str] = list(extract.warnings)
@@ -732,9 +739,7 @@ async def _deliver_nested(
                 raw,
                 file_name=item.original_name,
                 mime=item.content_type,
-                prompt=prompt,
-                vision_model=args.vision_model,
-                compression=args.compression,
+                options=args,
                 file_id=extract.file_id,
                 checksum=extract.source_checksum,
                 page_index=item.page_index,
@@ -781,7 +786,7 @@ async def _deliver_nested(
                 else:
                     child = await reader.read(data, child_args, file_name=item.original_name)
                 child, descendants, texts, skipped, notes = await _deliver_nested(
-                    child, child_args, prompt=prompt, limits=limits, parent=item.ref
+                    child, child_args, limits=limits, parent=item.ref
                 )
             except (FileReadError, ValueError) as exc:
                 item.status = "failed"
@@ -858,7 +863,7 @@ async def _extract_document(
         return extract
 
 
-def _vision_prompt(args: ReadFileArgs) -> str:
+def _vision_prompt(args: RecognitionOptions) -> str:
     return args.vision_prompt.strip() or (
         "Извлеки дословно только видимый текст, сохрани структуру и отметь неразборчивое. "
         + "Сверь номера и идентификаторы посимвольно с оригиналом, сохрани регистр и разделители."
@@ -885,7 +890,6 @@ async def _extract_document_inner(
     if persist_namespace is not None and (file_id is None or not file_id.strip()):
         raise ValueError("index persist requires source file_id")
 
-    prompt = _vision_prompt(args)
     checksum = compute_content_checksum_sha256(resolved_raw)
     force_vision = forced_lane in (ReadLane.VISION, ReadLane.HYBRID)
     warnings: list[str] = []
@@ -939,7 +943,9 @@ async def _extract_document_inner(
         kind = result.detected_kind
         mime_type = result.content_type or "application/octet-stream"
         layout_kind = page_layout_kind_for_result(result)
-        if layout_kind is PageLayoutKind.NATIVE:
+        if result.media_layout:
+            page_layout = result.media_layout
+        elif layout_kind is PageLayoutKind.NATIVE:
             page_layout = PageLayout(kind=layout_kind, pages_total=len(source_pages), page_size=0)
         else:
             page_layout = PageLayout(
@@ -948,7 +954,7 @@ async def _extract_document_inner(
                 page_size=DEFAULT_VIRTUAL_PAGE_SIZE,
             )
         warnings.extend(result.warnings)
-        lazy = False
+        lazy = result.media_layout is not None and len(source_pages) != page_layout.count
 
     if kind == FileReadKind.SPREADSHEET:
         page_layout.unit = "sheet"
@@ -956,8 +962,6 @@ async def _extract_document_inner(
         page_layout.unit = "image"
     elif Path(file_name).suffix.lower() in {".pptx", ".ppt", ".odp"}:
         page_layout.unit = "slide"
-    elif kind in {FileReadKind.AUDIO, FileReadKind.VIDEO}:
-        page_layout.unit = "segment"
     if force_vision and not any(page.assets for page in source_pages):
         if forced_lane is ReadLane.VISION:
             raise FileReadError(
@@ -978,9 +982,7 @@ async def _extract_document_inner(
             page,
             kind=kind,
             file_name=file_name,
-            prompt=prompt,
-            vision_model=args.vision_model,
-            compression=args.compression,
+            options=args,
             file_id=file_id,
             checksum=checksum,
             persist_namespace=persist_namespace,
@@ -1184,8 +1186,42 @@ async def _archive_extract(
     )
 
 
+async def read_resolved(
+    reader: FileReader, ref: FileRef, raw: bytes | None, args: ReadFileArgs, selection: FileSelection | None,
+) -> FileExtract:
+    """Selection has already passed the root version and archive path checks."""
+    if selection and selection.ocr_id:
+        payload = await FilePageText.load(selection)
+        if payload is None:
+            raise FileReadError("Recognized page unavailable for this source")
+        return FileExtract.model_validate_json(payload)
+    if raw is not None:
+        return await reader.read(raw, args, file_name=ref.original_name)
+    return await reader.read(ref, args)
+
+
+async def _pin_recognized_pages(extract: FileExtract, result: FileResult, source: FileSelection) -> None:
+    """Persist only complete, rendered OCR pages. Never keep bytes, prompts or summaries."""
+    for item in result.results:
+        if (
+            item.content_mode not in (ContentMode.VISION, ContentMode.HYBRID)
+            or item.truncated or item.offset or not item.result.strip()
+        ):
+            continue
+        address = source.model_copy(update={"page_start": item.page, "page_end": item.page})
+        page = UniversalPage(
+            index=item.page, label=item.label, content_mode=item.content_mode, text=item.result,
+        )
+        snapshot = extract.model_copy(update={
+            "pages": [page], "warnings": [], "content_chars_total": len(item.result),
+        })
+        item.ocr_ref = await FilePageText.pin(address, snapshot.model_dump_json())
+        if item.ocr_ref is None:
+            raise FileReadError("File version changed during recognition")
+
+
 async def resolve_selection(
-    reader: FileReader, root: FileRef, selection: FileSelection, limits: ArchiveBudget
+    reader: FileReader, root: FileRef, selection: FileSelection, limits: ArchiveBudget, *, for_read: bool = False,
 ) -> tuple[FileRef, bytes | None]:
     if selection.file_id != root.file_id:
         raise FileReadError("Selection does not match file")
@@ -1201,9 +1237,7 @@ async def resolve_selection(
     for anchor in selection.path:
         kind = reader.recognize_file_type(file_name=name, head=raw[:8192]).detected_kind
         if kind == FileReadKind.ARCHIVE:
-            if not anchor.startswith("entry-") or not anchor[6:].isdecimal():
-                raise FileReadError("Unknown archive entry")
-            index = int(anchor[6:])
+            index = entry_index(anchor)
             entries = await asyncio.to_thread(
                 read_archive, raw, limits, name=name, start=index, end=index, expand=1
             )
@@ -1213,7 +1247,21 @@ async def resolve_selection(
                 raise FileReadError("Unknown archive entry")
             entry = entries[index]
             assert entry.content is not None
-            raw, name = entry.content, entry.name
+            raw = entry.content
+            if for_read and name.lower().endswith(".md.zip") and entry.name == "index.md":
+                destinations: dict[str, str] = {}
+                for sibling in entries:
+                    if sibling.name.startswith("assets/") and not sibling.error:
+                        if sibling.name in destinations:
+                            raise FileReadError("Ambiguous Markdown asset")
+                        destinations[sibling.name] = file_uri(selection.model_copy(update={
+                            "path": [*selection.path[:-1], f"entry-{sibling.index}"],
+                        }))
+                try:
+                    raw = rewrite_image_paths(raw.decode("utf-8"), destinations).encode()
+                except UnicodeDecodeError as exc:
+                    raise FileReadError("Expected UTF-8 Markdown") from exc
+            name = entry.name
         else:
             if kind not in (FileReadKind.PDF, FileReadKind.OFFICE, FileReadKind.SPREADSHEET):
                 raise FileReadError("File has no readable children")
@@ -1246,16 +1294,19 @@ async def _overview(
     if kind == FileReadKind.IMAGE:
         layout.unit = "image"
         layout.pages_total = 1
-    elif kind in (FileReadKind.PDF, FileReadKind.ARCHIVE) or suffix in {".xlsx", ".pptx"}:
+    elif kind in (FileReadKind.PDF, FileReadKind.ARCHIVE) or suffix in {".xlsx", ".pptx", ".ods", ".odp"}:
         if raw is None:
             _, raw, _ = await file_ref_from_source(reader, ref)
         checksum = compute_content_checksum_sha256(raw)
         if ref.checksum and checksum != ref.checksum:
             raise FileReadError("File version changed")
         try:
-            if suffix in {".xlsx", ".pptx"}:
-                layout.unit = "sheet" if suffix == ".xlsx" else "slide"
-                layout.pages_total = len(await asyncio.to_thread(office_units, raw, suffix))
+            if suffix in {".xlsx", ".pptx", ".ods", ".odp"}:
+                layout.unit = "sheet" if kind == FileReadKind.SPREADSHEET else "slide"
+                if suffix in {".ods", ".odp"}:
+                    layout.pages_total = len(await asyncio.to_thread(opendocument_units, raw, suffix))
+                else:
+                    layout.pages_total = len(await asyncio.to_thread(office_units, raw, suffix))
             elif kind == FileReadKind.ARCHIVE:
                 layout.unit = "entry"
                 layout.pages_total = len(
@@ -1268,8 +1319,13 @@ async def _overview(
     elif kind == FileReadKind.SPREADSHEET:
         layout.unit = "sheet"
     elif kind in {FileReadKind.AUDIO, FileReadKind.VIDEO}:
-        layout.unit = "segment"
-    elif suffix in {".ppt", ".odp"}:
+        if raw is None:
+            _, raw, _ = await file_ref_from_source(reader, ref)
+        checksum = compute_content_checksum_sha256(raw)
+        if ref.checksum and checksum != ref.checksum:
+            raise FileReadError("File version changed")
+        layout, _ = await media_layout(raw, ref.original_name)
+    elif suffix == ".ppt":
         layout.unit = "slide"
     else:
         layout.kind = PageLayoutKind.VIRTUAL
@@ -1326,6 +1382,7 @@ async def read_files_to_envelope(
     args: ReadFileArgs,
     *,
     tool_name: str,
+    archive_budget: ArchiveBudget | None = None,
 ) -> ReadFileEnvelope:
     total_files = len(file_refs)
     if args.refs and len(args.refs) != total_files:
@@ -1340,7 +1397,7 @@ async def read_files_to_envelope(
 
     reader = FileReader()
     files: list[FileResult] = []
-    prompt = _vision_prompt(args)
+    limits = archive_budget if archive_budget is not None else ArchiveBudget()
     for index, file_ref in enumerate(file_refs):
         file_budget = per_file_budget + carryover + int(index < remainder)
         carryover = 0
@@ -1348,12 +1405,12 @@ async def read_files_to_envelope(
         root = file_ref
         try:
             raw = None
-            limits = ArchiveBudget()
             path: list[str] = []
+            selection = None
             if args.refs:
                 selection = args.refs[index]
                 path = selection.path
-                file_ref, raw = await resolve_selection(reader, root, selection, limits)
+                file_ref, raw = await resolve_selection(reader, root, selection, limits, for_read=True)
                 args = args.model_copy(
                     update={
                         "refs": [],
@@ -1390,12 +1447,10 @@ async def read_files_to_envelope(
                     extract = await _archive_extract(
                         raw, file_ref, args, limits, window_size=args.max_nested
                     )
-                elif raw is not None:
-                    extract = await reader.read(raw, args, file_name=file_ref.original_name)
                 else:
-                    extract = await reader.read(file_ref, args)
-                current_ref = None
-                if root.file_id:
+                    extract = await read_resolved(reader, file_ref, raw, args, selection)
+                current_ref = selection
+                if root.file_id and not (selection and selection.ocr_id):
                     current_ref = FileSelection(
                         file_id=root.file_id,
                         checksum=root.checksum if path else extract.source_checksum,
@@ -1415,7 +1470,7 @@ async def read_files_to_envelope(
                     },
                 ):
                     extract, nested, recursive_texts, omitted, warn = await _deliver_nested(
-                        extract, args, prompt=prompt, limits=limits, parent=current_ref
+                        extract, args, limits=limits, parent=current_ref
                     )
                 async with traced_operation(
                     "core.files.reader.render",
@@ -1436,6 +1491,8 @@ async def read_files_to_envelope(
                         recursive_texts=recursive_texts,
                         omitted_anchors=omitted,
                     )
+                if current_ref and args.pin_ocr:
+                    await _pin_recognized_pages(extract, file_result, current_ref)
                 file_result.ref = current_ref
                 file_result.path = path
                 file_result.file_id = root.file_id
@@ -1457,6 +1514,7 @@ async def read_files_to_envelope(
         skipped, failures, omitted_count = _tree_stats(nested)
         incomplete = (
             bool(omitted_count or failures)
+            or extract.kind == FileReadKind.VIDEO
             or file_result.stop_reason == StopReason.OUT_OF_RANGE
             or bool(args.max_depth and skipped and args.image_mode != "refs")
         )

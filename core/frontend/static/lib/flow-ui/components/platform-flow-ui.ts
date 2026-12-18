@@ -45,13 +45,8 @@ import { flowUIText, resolveFlowUILocale } from '../utils/text.js';
 import { flowUIVoiceSessionReady, stopFlowUIVoiceSession, toggleFlowUIVoiceSession } from '../voice/coordinator.js';
 import { platformFlowUIStyles } from './platform-flow-ui.styles.js';
 import {
-    EDITING_CAPABILITIES,
-    fileSources,
-    flowRecord,
-    formControlValue,
-    presentText,
-    requireHitlConversation,
-    resolveFlowUIBrandTitle,
+    EDITING_CAPABILITIES, fileSources, flowRecord, formControlValue, presentText,
+    requireHitlConversation, resolveAssistantName,
 } from './platform-flow-ui-helpers.js';
 import type { FlowUiInteractionPolicy, FlowUiStatus, HitlMode } from './platform-flow-ui-helpers.js';
 import { pageFillsViewport } from './flow-ui-page.js';
@@ -204,7 +199,7 @@ export class PlatformFlowUI extends LitElement {
             this._themeObserver = new MutationObserver(() => this.requestUpdate());
             this._themeObserver.observe(globalThis.document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
         }
-        queueMicrotask(() => this._start());
+        if (!this.editing) queueMicrotask(() => this._start());
     }
 
     override disconnectedCallback() {
@@ -216,15 +211,19 @@ export class PlatformFlowUI extends LitElement {
         super.disconnectedCallback();
     }
 
+    /** Холст редактора получает документ и данные до отрисовки, без второго обновления и сети. */
+    protected override willUpdate(changed: PropertyValues<this>) {
+        if (!this.editing) return;
+        if (this.initialDocument === null) throw new Error('platform-flow-ui: editing requires initialDocument');
+        const opening = this._status !== 'ready';
+        if (opening || changed.has('sampleState')) this.store.setState(this.sampleState ?? {});
+        if (opening || changed.has('initialDocument')) this.store.setDocument(this.initialDocument);
+        this._syncHostPage();
+        this._status = 'ready';
+    }
+
     override updated(changed: PropertyValues<this>) {
-        if (!this.isConnected) return;
-        if (this.editing) {
-            if (changed.has('initialDocument') && this.initialDocument !== null) this.store.setDocument(this.initialDocument);
-            if (changed.has('sampleState')) this.store.setState(this.sampleState === null ? {} : this.sampleState);
-            this._syncHostPage();
-            return;
-        }
-        if (!this.client) return;
+        if (!this.isConnected || this.editing || !this.client) return;
         if (changed.has('initialDocument') && this.initialDocument !== null && this._status === 'ready') {
             this.store.setDocument(this.initialDocument);
         }
@@ -272,15 +271,6 @@ export class PlatformFlowUI extends LitElement {
         await this._start();
     }
 
-    /** Холст редактора: документ и тестовый state приходят от хоста, сети и Tasks нет. */
-    _startEditing() {
-        if (this.initialDocument === null) throw new Error('platform-flow-ui: editing requires initialDocument');
-        this.store.setState(this.sampleState === null ? {} : this.sampleState);
-        this.store.setDocument(this.initialDocument);
-        this._syncHostPage();
-        this._status = 'ready';
-    }
-
     /** Вкладка страницы редактора — после setDocument store ещё может держать start_page_id. */
     _syncHostPage() {
         if (this.pageId === '' || this.store.document === null) return;
@@ -294,11 +284,7 @@ export class PlatformFlowUI extends LitElement {
 
     async _start() {
         await this.updateComplete;
-        if (!this.isConnected || this.client) return;
-        if (this.editing) {
-            this._startEditing();
-            return;
-        }
+        if (!this.isConnected || this.editing || this.client) return;
         const generation = this._generation;
         const hitl = this.profile === 'operator_handoff';
         try {
@@ -312,7 +298,11 @@ export class PlatformFlowUI extends LitElement {
             const connection = {
                 baseUrl: this.baseUrl,
                 credentials: this.credentials === 'omit' ? 'omit' as const : 'include' as const,
-                getHeaders: () => (typeof this.getRequestHeaders === 'function' ? this.getRequestHeaders() : {}),
+                getHeaders: async () => {
+                    const headers = new Headers(await this.getRequestHeaders?.());
+                    headers.set('Accept-Language', this.resolvedLocale);
+                    return Object.fromEntries(headers);
+                },
             };
             const client = new FlowUIClient({
                 ...connection,
@@ -421,16 +411,17 @@ export class PlatformFlowUI extends LitElement {
         return mode;
     }
 
-    /** Припаркованная волна client tools без локального handler'а: исполнение ждёт companion. */
-    get clientToolsWaiting() {
-        if (this.client === null || this.clientToolsHandler) return null;
-        return this.client.parkedClientToolsInterrupt();
-    }
-
     /** Ожидание оператора на стороне пользователя (interrupt operator_task в активном Task). */
     get userHandoff() {
         if (this.profile === 'operator_handoff') return null;
         return operatorHandoffFromTasks(this.store.tasks.tasksById, this.store.tasks.taskOrder);
+    }
+
+    get personalWorkspace() {
+        const viewer = flowRecord(this.interface?.viewer);
+        if (this.profile !== 'spa' || this.embedId || this.editing || this.readonly || !this.client
+            || !this.companyId || !this.userId || viewer?.auth_mode !== 'platform' || viewer.can_interact !== true) return null;
+        return { catalog: this.client.createdTasks, companyId: this.companyId, userId: this.userId };
     }
 
     get effectiveReadonly() {
@@ -481,15 +472,9 @@ export class PlatformFlowUI extends LitElement {
             await this._hitl.send({ text, files });
             return;
         }
-        if (files.length === 0) {
-            await this._submit({ text });
-            return;
-        }
-        const client = this.client;
-        const contextId = this.contextId;
+        if (!files.length) return this._submit({ text });
         const refs = await this._uploadFiles(files, '');
-        if (client !== this.client || contextId !== this.contextId) return;
-        await this._submit({ text, files: fileSources(refs) });
+        if (refs) await this._submit({ text, files: fileSources(refs) });
     }
 
     private async _submit(message: FlowUiSendInput) {
@@ -511,27 +496,32 @@ export class PlatformFlowUI extends LitElement {
         if (this.capabilities.files !== true) throw new Error('flow-ui: file upload is disabled for this interface');
         const flowId = this.interface?.flow_id;
         if (typeof flowId !== 'string' || flowId === '') throw new Error('flow-ui: interface flow_id is required for file upload');
-        return uploadSessionFiles(files, {
+        const { client, contextId, store } = this;
+        const current = () => this.client === client && this.contextId === contextId && this.store === store;
+        const refs = await uploadSessionFiles(files, {
             baseUrl: this.baseUrl,
             credentials: this.credentials === 'omit' ? 'omit' : 'include',
             flowId,
-            contextId: this.client === null || this.client.contextId === null ? '' : this.client.contextId,
+            contextId: client?.contextId ?? contextId,
             getHeaders: typeof this.getRequestHeaders === 'function' ? this.getRequestHeaders : undefined,
-            onProgress: (record) => this._emit('flow-ui-file-progress', { ...record, field }),
+            onProgress: record => { if (current()) this._emit('flow-ui-file-progress', { ...record, field }); },
         });
+        return current() ? refs : null;
     }
 
     async uploadFieldFiles(block: FlowUiBlock, files: unknown) {
         const field = presentText(block.field);
-        this.store.setUploading(field, true);
+        const { store, contextId } = this;
+        store.setUploading(field, true);
         try {
             const refs = await this._uploadFiles(files, field);
-            const current = this.store.fieldValue(field);
+            if (!refs) return;
+            const current = store.fieldValue(field);
             const merged = block.multiple === true ? [...(Array.isArray(current) ? current : []), ...refs] : refs.slice(0, 1);
             this.setFieldValue(field, merged);
             this._emit('flow-ui-files-ready', { field, files: merged });
         } finally {
-            this.store.setUploading(field, false);
+            if (store !== this.store || contextId === this.contextId) store.setUploading(field, false);
         }
     }
 
@@ -552,6 +542,12 @@ export class PlatformFlowUI extends LitElement {
     cancelActiveTask() {
         stopStreamTtsPlayback();
         return this.client?.cancel();
+    }
+
+    requestTaskCancellation() {
+        const { store } = this;
+        const taskId = store.activeTaskId;
+        void this.cancelActiveTask()?.catch(error => store.showCancellationFailure(taskId, error));
     }
 
     applyA2AFrame(frame: unknown) {
@@ -613,13 +609,12 @@ export class PlatformFlowUI extends LitElement {
         return 'full';
     }
 
+    get assistantName(): string {
+        return resolveAssistantName(this.assistantTitle, this.interface);
+    }
+
     private _brandTitle(page: FlowUiPage) {
-        return resolveFlowUIBrandTitle({
-            assistantTitle: this.assistantTitle,
-            interfaceRecord: this.interface,
-            pageTitle: resolvedText(page.title, this.store.state),
-            platformName: getPlatformBrandBootstrap()?.platformName,
-        });
+        return this.assistantName || resolvedText(page.title, this.store.state) || getPlatformBrandBootstrap()?.platformName || 'AI';
     }
 
     /** Ссылка на пространство CRM доступна внутри платформы. Desktop передаёт platform-ui-origin. */
@@ -643,7 +638,7 @@ export class PlatformFlowUI extends LitElement {
             ${memoryBanks.length > 0 ? html`<flow-ui-memory-brains .banks=${memoryBanks} .events=${memoryEvents} .active=${this.store.taskRunning === true} locale=${locale} .networkleHref=${this._memoryNetworkleHref()}></flow-ui-memory-brains>` : nothing}
             ${files.length > 0 ? html`<flow-ui-files-panel .platformUiOrigin=${this.platformUiOrigin} .files=${files} locale=${locale}></flow-ui-files-panel>` : nothing}
             ${this.effectiveReadonly && chromeMode === 'full' ? html`<span class="readonly-pill">${flowUIText(locale, 'read_only')}</span>` : nothing}
-            <flow-ui-task-controls .active=${this.store.taskCancellable} .waiting=${!this.store.taskRunning} .canCancel=${this.capabilities.cancel === true && !this.effectiveReadonly} locale=${locale} @task-cancel=${() => this.cancelActiveTask()}></flow-ui-task-controls>
+            <flow-ui-task-controls .active=${this.store.taskCancellable} .waiting=${!this.store.taskRunning && !this.store.executingDevice} .cancelling=${this.store.cancelling} .canCancel=${this.capabilities.cancel === true && !this.effectiveReadonly} locale=${locale} @task-cancel=${() => this.requestTaskCancellation()}></flow-ui-task-controls>
             ${this.display === 'drawer' ? this._drawerControls(locale, share, true) : share}
         </div>`;
     }
@@ -696,7 +691,7 @@ export class PlatformFlowUI extends LitElement {
             : (this.effectiveReadonly ? flowUIText(locale, 'status_read_only') : (this.store.error ? flowUIText(locale, 'status_error') : flowUIText(locale, 'status_live')));
         return html`<div class="shell" data-chrome=${chromeMode}>
             ${showTopbar ? html`<header class="topbar" part=${chromeMode === 'minimal' && !this.store.taskCancellable ? 'tools' : nothing}>
-                ${chromeMode === 'full' ? html`<div class="brand">
+                ${chromeMode === 'full' && !this.sessionNavigation ? html`<div class="brand">
                     <span class="mark" aria-hidden="true"><img src=${this._identityImageUrl()} alt=""></span>
                     <span class="brand-label">${this._brandTitle(page)}</span>
                 </div>` : nothing}
@@ -706,12 +701,12 @@ export class PlatformFlowUI extends LitElement {
                 ${topActions}
             </header>` : nothing}
             <main class="viewport">
-                ${renderWaitingBanner(locale, this.clientToolsWaiting, this.userHandoff)}
+                ${renderWaitingBanner(locale, this.client?.clientToolsWaiting ?? null, this.userHandoff, this.store)}
                 <flow-ui-page .host=${this} .page=${page} .selectedBlockId=${this.editing ? this.selectedBlockId : ''} ?editing=${this.editing} ?fluid=${fitDocument} ?show-title=${chromeMode !== 'full' && !pageFillsViewport(page)}></flow-ui-page>
                 ${this._hostComposer(locale, page)}
             </main>
             ${chromeMode === 'full' ? html`<footer class="statusbar"><span class="status"><span class="dot ${this.store.error ? 'error' : ''}"></span>${statusLabel}</span></footer>` : nothing}
-            ${toasts.length > 0 ? html`<flow-ui-turn-toasts .toasts=${toasts} locale=${locale} @turn-toast-cancel=${() => this.cancelActiveTask()}></flow-ui-turn-toasts>` : nothing}
+            ${toasts.length > 0 ? html`<flow-ui-turn-toasts .toasts=${toasts} locale=${locale} @turn-toast-cancel=${() => this.requestTaskCancellation()}></flow-ui-turn-toasts>` : nothing}
         </div>`;
     }
 }

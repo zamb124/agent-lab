@@ -141,10 +141,6 @@ class _RedisSdkConnection:
         command = type_cast(_RedisSetCommand, self._raw.set)
         return await command(key, value, ex=ex, nx=nx)
 
-    async def setex(self, key: str, seconds: int, value: str) -> bool:
-        command = type_cast(Callable[[str, int, str], Awaitable[bool]], self._raw.setex)
-        return await command(key, seconds, value)
-
     async def delete(self, *keys: str) -> int:
         command = type_cast(Callable[..., Awaitable[int]], self._raw.delete)
         return await command(*keys)
@@ -463,7 +459,7 @@ class RedisClient:
             raise ValueError("seconds must be positive")
         _ = await self._read_command(
             f"setex({key})",
-            lambda client: client.setex(key, seconds, value),
+            lambda client: client.set(key, value, ex=seconds),
         )
         return True
 

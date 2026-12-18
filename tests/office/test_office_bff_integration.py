@@ -323,7 +323,7 @@ async def test_office_empty_rejects_spreadsheet_format_for_word(
 
 
 @pytest.mark.asyncio
-async def test_office_editor_config_download_roundtrip(office_client, auth_headers_system, unique_id):
+async def test_office_editor_config_download_roundtrip(office_client, office_di, auth_headers_system, unique_id):
     catalog_id = await _first_accessible_catalog_id(office_client, auth_headers_system)
     cr = await office_client.post(
         "/documents/api/v1/documents/empty",
@@ -342,7 +342,11 @@ async def test_office_editor_config_download_roundtrip(office_client, auth_heade
     secret = get_office_settings().office.jwt_secret
     cfg = jwt.decode(_onlyoffice_editor_token(body), secret, algorithms=["HS256"])
     assert cfg["documentType"] == "word"
-    assert cfg["document"]["key"] == file_id or cfg["document"]["key"].startswith(f"{file_id}_")
+    record = await office_di.files_service.get(file_id)
+    assert record is not None
+    key = cfg["document"]["key"]
+    assert await office_di.onlyoffice_sessions.current(file_id, key, record.checksum)
+    assert await office_di.onlyoffice_sessions.join(file_id, record.checksum) == key
     assert cfg["editorConfig"]["mode"] == "edit"
     assert cfg["editorConfig"]["coEditing"]["mode"] == "fast"
     assert cfg["editorConfig"]["lang"] in ("ru", "en")
@@ -423,7 +427,10 @@ async def test_onlyoffice_callback_saves_to_s3(
     )
     assert er.status_code == 200
     cfg = jwt.decode(_onlyoffice_editor_token(er.json()), integ.jwt_secret, algorithms=["HS256"])
-    assert cfg["document"]["key"] == f"{file_id}_{expected_checksum[:24]}"
+    reopened_key = cfg["document"]["key"]
+    assert reopened_key != key
+    assert await office_di.onlyoffice_sessions.current(file_id, reopened_key, expected_checksum)
+    assert not await office_di.onlyoffice_sessions.current(file_id, key, expected_checksum)
 
     office_saved_file_http["set_body"](b"duplicate-callback-should-not-apply")
     bearer_dup = jwt.encode({"payload": auth_payload}, integ.jwt_secret, algorithm="HS256")
@@ -438,6 +445,7 @@ async def test_onlyoffice_callback_saves_to_s3(
     meta_after = await office_di.files_service.get(file_id)
     assert meta_after.checksum == expected_checksum
     assert meta_after.file_size == len(replacement_body)
+    assert await office_di.onlyoffice_sessions.current(file_id, reopened_key, expected_checksum)
 
 
 @pytest.mark.asyncio

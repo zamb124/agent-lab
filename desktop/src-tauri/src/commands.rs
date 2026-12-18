@@ -13,7 +13,7 @@ use linnex_core::wave::{ApprovalDecision, WaveHost};
 use linnex_core::workspace::WorkspaceInfo;
 use linnex_core::{brand, device, login, prefs};
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::host::{lock, GuiHost};
@@ -125,6 +125,17 @@ pub async fn pick_workspace_folder(
 }
 
 #[tauri::command]
+pub async fn revoke_workspace(
+    app: AppHandle,
+    project_id: Option<String>,
+    revision: String,
+) -> Result<(), IpcError> {
+    prefs::WorkspaceScope::current(project_id.as_deref())?.revoke(&revision)?;
+    lock(&app.state::<AppState>().permission_modes).remove(&revision);
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn workspace_repository(
     project_id: Option<String>,
     revision: String,
@@ -159,12 +170,14 @@ pub fn set_permission_mode(
 #[tauri::command]
 pub async fn execute_local_tools(
     app: AppHandle,
+    lease_id: String,
     flow_id: String,
     context_id: String,
     task_id: String,
     project_id: Option<String>,
     calls: Vec<ClientToolCallSpec>,
 ) -> Result<Vec<ClientToolResultItem>, IpcError> {
+    let state = app.state::<AppState>();
     let session_id = format!("{flow_id}:{context_id}");
     let task = Execution::open(
         &PlatformConnection::stored()?,
@@ -173,7 +186,20 @@ pub async fn execute_local_tools(
         &session_id,
         &task_id,
     )?;
-    Ok(task.run(&GuiHost::new(app), &calls).await)
+    Ok(task
+        .run_claimed(
+            &GuiHost::new(app.clone()),
+            &calls,
+            &state.local_waves,
+            &lease_id,
+            &device::device_name(),
+        )
+        .await?)
+}
+
+#[tauri::command]
+pub fn cancel_local_tools(state: State<'_, AppState>, lease_id: String) {
+    state.local_waves.cancel(&lease_id);
 }
 
 #[tauri::command]

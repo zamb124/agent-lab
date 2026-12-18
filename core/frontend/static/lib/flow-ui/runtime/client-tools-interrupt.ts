@@ -1,4 +1,4 @@
-import type { A2aAccumulatedTask } from '../../a2a/a2a-task-accumulator.js';
+import type { FlowUiTask } from './conversation.js';
 import type { ClientToolCallSpec } from '../../a2a/contract.gen.js';
 import { isPlainRecord } from '../../events/payload.js';
 import { frameRecord, statusState } from './frame-readers.js';
@@ -9,17 +9,17 @@ export interface ClientToolsInterruptWire {
     calls: ClientToolCallSpec[];
     /**
      * Фаза волны из ``metadata.platform_client_tools`` (I7): awaiting_device — живая
-     * проекция ждёт устройство; executing — устройство исполняет; closing — дедлайн
+     * проекция ждёт устройство; executing — устройство исполняет; recovering — ждём повторного подключения; closing — дедлайн
      * закрывает волну синтетикой. События фаз durable, tail видит смену без reload.
      */
-    phase: 'awaiting_device' | 'executing' | 'closing';
+    phase: 'awaiting_device' | 'executing' | 'recovering' | 'closing';
     device: string | null;
     /** ISO-дедлайн ожидания устройства из metadata парковки (UX-отсчёт, enforcement на сервере). */
     deadlineAt: string | null;
 }
 
 /** platform_interrupt.body.kind === 'client_tools' у parked Task после завершения стрима. */
-export function clientToolsInterruptOf(task: A2aAccumulatedTask | null | undefined): ClientToolsInterruptWire | null {
+export function clientToolsInterruptOf(task: FlowUiTask | null | undefined): ClientToolsInterruptWire | null {
     if (task === null || task === undefined) return null;
     const status = task.status;
     if (!isPlainRecord(status)) return null;
@@ -54,7 +54,7 @@ export function clientToolsInterruptOf(task: A2aAccumulatedTask | null | undefin
     });
     const waveMeta = metadata === undefined ? undefined : frameRecord(metadata.platform_client_tools, 'platform_client_tools');
     const phaseRaw = waveMeta?.phase;
-    const phase = phaseRaw === 'executing' || phaseRaw === 'closing' ? phaseRaw : 'awaiting_device';
+    const phase = phaseRaw === 'executing' || phaseRaw === 'recovering' || phaseRaw === 'closing' ? phaseRaw : 'awaiting_device';
     return {
         kind: 'client_tools',
         question: typeof body.question === 'string' ? body.question : '',

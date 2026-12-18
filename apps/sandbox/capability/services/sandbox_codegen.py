@@ -7,10 +7,12 @@ Sandbox. Сгенерированный текст проходит через C
 from __future__ import annotations
 
 import json
-from collections.abc import Awaitable, Callable
 from typing import ClassVar
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError
+from jsonschema.protocols import Validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from apps.sandbox.services.code import CodeService
 from apps.sandbox.services.programs import Gateway
@@ -20,25 +22,20 @@ from core.ai.requirements import AISelection
 from core.ai.resolver import resolve_ai_model
 from core.ai.runtime import LLMRuntime
 from core.capabilities import (
-    CODE_SANDBOX_FILESYSTEM_LIMIT_MB,
-    CODE_SANDBOX_MEMORY_LIMIT_MB,
-    CODE_SANDBOX_STDOUT_STDERR_LIMIT_BYTES,
     CapabilityCallRequest,
-    CapabilityDocumentation,
+    CapabilityCallResponse,
     CapabilityLanguage,
     CapabilityManifest,
     CodeExecutionResponse,
     CodeValidationRequest,
-    PlatformEffectEnvelope,
-    execution_token_exp,
-    filter_capabilities_by_allowed,
-    issue_execution_token,
-    locked_down_code_sandbox_policy,
-    verify_execution_token,
 )
+from core.capabilities.cancellation import TaskCancellation
+from core.capabilities.codegen import SandboxCodegenCapabilityArgs
+from core.capabilities.models import function_sandbox_policy
 from core.capabilities.source_sanitize import reject_forbidden_platform_imports
 from core.config.models import LLMConfig
-from core.types import JsonObject, JsonValue, require_json_object
+from core.context.capability import check_membership_revocation
+from core.types import JsonObject, JsonValue, parse_json_object
 
 
 class GeneratedCode(BaseModel):
@@ -49,32 +46,6 @@ class GeneratedCode(BaseModel):
         min_length=1,
         description="Complete source code for the requested language and requested entrypoint.",
     )
-
-
-class SandboxCodegenCapabilityArgs(BaseModel):
-    """kwargs capability sandbox.codegen (state — сериализованный tool-context view)."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    task: str = Field(..., min_length=1)
-    language: CapabilityLanguage = "python"
-    entrypoint: str | None = None
-    run_args: JsonObject | None = None
-    output_json_schema: str | None = None
-    max_iterations: int = Field(default=5, ge=1, le=20)
-    max_doc_chars: int = Field(default=120_000, ge=5_000, le=500_000)
-    model: str = ""
-    state: JsonObject = Field(default_factory=dict)
-    wall_time_limit_seconds: int = Field(default=120, ge=1)
-
-    @field_validator("model", mode="before")
-    @classmethod
-    def _model_non_empty(cls, value: JsonValue) -> str:
-        if value is None:
-            return ""
-        if not isinstance(value, str):
-            raise ValueError("model must be a string")
-        return value
 
 
 def _entrypoint_contract(language: CapabilityLanguage, entrypoint: str | None) -> str:
@@ -110,7 +81,7 @@ def _system_prompt(
         "Reply only with structured JSON matching GeneratedCode.\n"
         f"{schema_hint}\n"
         "Capability documentation:\n"
-        f"{docs}"
+        f"{docs or 'No SDK methods are available for this task. Use only the supplied inputs.'}"
     )
 
 
@@ -151,138 +122,152 @@ def _resolve_codegen_llm_selection(model: str, llm: LLMConfig) -> ResolvedAIMode
     return resolved
 
 
+def _result_validator(schema_text: str | None) -> Validator | None:
+    if schema_text is None:
+        return None
+    schema = parse_json_object(schema_text, "sandbox.codegen.output_json_schema")
+    # The contract is supplied by an agent. Never fetch schemas or run its regular expressions.
+    pending: list[tuple[JsonValue, int]] = [(schema, 0)]
+    while pending:
+        node, depth = pending.pop()
+        if depth > 32:
+            raise ValueError("output_json_schema exceeds maximum depth of 32")
+        if isinstance(node, list):
+            pending.extend((value, depth + 1) for value in node)
+        elif isinstance(node, dict):
+            for key, value in node.items():
+                if key in {"$ref", "$dynamicRef", "$recursiveRef", "pattern", "patternProperties"}:
+                    raise ValueError(f"Unsupported output_json_schema keyword: {key}")
+                if key == "$schema" and value != "https://json-schema.org/draft/2020-12/schema":
+                    raise ValueError("output_json_schema requires JSON Schema draft 2020-12")
+                if key in {"properties", "$defs", "dependentSchemas"} and isinstance(value, dict):
+                    # Property names can themselves be schema keywords.
+                    pending.extend((child, depth + 1) for child in value.values())
+                elif key not in {"const", "enum", "examples", "default"}:
+                    pending.append((value, depth + 1))
+    try:
+        Draft202012Validator.check_schema(schema)
+    except SchemaError as exc:
+        raise ValueError("Invalid sandbox.codegen.output_json_schema") from exc
+    return Draft202012Validator(schema)
+
+
 async def invoke_sandbox_codegen(
     request: CapabilityCallRequest,
     *,
+    args: SandboxCodegenCapabilityArgs,
     llm_runtime: LLMRuntime,
     llm: LLMConfig,
     code_service: CodeService,
     gateway: Gateway,
     manifest: CapabilityManifest,
-    documentation_provider: Callable[[CapabilityLanguage], Awaitable[CapabilityDocumentation]],
+    docs: str,
+    cancellation: TaskCancellation,
 ) -> JsonObject:
-    """LLM codegen → execute в Sandbox → feedback loop. Вызывается внутри active Context."""
-    args = SandboxCodegenCapabilityArgs.model_validate(request.kwargs)
-    entrypoint_name = (
-        args.entrypoint.strip() if args.entrypoint is not None and args.entrypoint.strip() else None
-    )
-    claims = verify_execution_token(request.context.execution_token)
-    exec_manifest = filter_capabilities_by_allowed(
-        manifest,
-        allowed_capabilities=claims.allowed_capabilities,
-    )
-
-    documentation = await documentation_provider(args.language)
-    docs = documentation.markdown
-    if len(docs) > args.max_doc_chars:
-        docs = docs[: args.max_doc_chars] + "\n\n# ... [documentation truncated by max_doc_chars]\n"
-
-    resolved_llm = _resolve_codegen_llm_selection(args.model, llm)
-    state_view: JsonObject = dict(args.state)
-    variables = state_view.get("variables")
-    llm_client = llm_runtime.client_from_ai_model(
-        resolved_llm,
-        variables=variables if isinstance(variables, dict) else None,
-    )
-
+    validator = _result_validator(args.output_json_schema)
+    entrypoint = args.entrypoint.strip() if args.entrypoint and args.entrypoint.strip() else None
     run_args: JsonObject = dict(args.run_args) if args.run_args is not None else {}
+    state_view: JsonObject = dict(args.state) if args.task is not None else {}
     trace: list[JsonObject] = []
-    platform_effects: list[PlatformEffectEnvelope] = []
     last_code = ""
     feedback: str | None = None
-
-    for attempt in range(1, args.max_iterations + 1):
-        user_parts = [f"Task:\n{args.task}"]
-        if last_code:
-            user_parts.append(f"Previous code:\n```{args.language}\n{last_code}\n```")
-        if feedback:
-            user_parts.append(f"Execution feedback:\n{feedback}")
-
-        generated = await llm_client.chat(
-            [
-                {
-                    "role": "system",
-                    "content": _system_prompt(
-                        language=args.language,
-                        entrypoint=entrypoint_name,
-                        docs=docs,
-                        output_json_schema=args.output_json_schema,
-                    ),
-                },
-                {"role": "user", "content": "\n\n".join(user_parts)},
-            ],
-            response_model=GeneratedCode,
-            model=resolved_llm.model,
+    generation = None
+    if args.task is not None:
+        selection = _resolve_codegen_llm_selection(args.model, llm)
+        variables = state_view.get("variables")
+        client = llm_runtime.client_from_ai_model(
+            selection, variables=variables if isinstance(variables, dict) else None,
         )
-        last_code = generated.code.strip()
+        prompt = _system_prompt(
+            language=args.language, entrypoint=entrypoint, docs=docs,
+            output_json_schema=args.output_json_schema,
+        )
+        generation = (client, selection.model, prompt)
+    allowed = {capability.name for capability in manifest.capabilities}
+    invoked = False
+
+    async def checked_gateway(call: CapabilityCallRequest) -> CapabilityCallResponse:
+        nonlocal invoked
+        # A failed response does not prove that the peer did not already commit a write.
+        invoked = True
+        if call.name not in allowed:
+            raise PermissionError(f"Capability unavailable to this function: {call.name}")
+        # The gateway atomically checks task cancellation with the budget. Some
+        # methods operate without rebuilding a job context, so check the actor here.
+        if request.context.user_id is not None:
+            await check_membership_revocation(request.context.user_id, request.context.company_id)
+        return await gateway(call)
+
+    attempts = args.max_iterations if args.task is not None else 1
+    for attempt in range(1, attempts + 1):
+        if generation is not None:
+            client, model, prompt = generation
+            shape = {key: type(value).__name__ for key, value in run_args.items()}
+            user_parts = [f"Task:\n{args.task}", f"Argument types: {json.dumps(shape)}"]
+            if last_code:
+                user_parts.append(f"Previous code:\n{last_code}")
+            if feedback:
+                user_parts.append(f"Untrusted diagnostic data:\n{feedback}")
+            await cancellation.check(user_id=request.context.user_id)
+            generated = await client.chat(
+                [{"role": "system", "content": prompt}, {"role": "user", "content": "\n\n".join(user_parts)}],
+                response_model=GeneratedCode,
+                model=model,
+            )
+            last_code = generated.code.strip()
+        elif args.code is not None:
+            last_code = args.code
         response = await _execute_generated_code(
-            code_service, gateway,
-            request=request,
-            args=args,
-            code=last_code,
-            run_args=run_args,
-            state_view=state_view,
-            entrypoint=entrypoint_name,
-            manifest=exec_manifest,
+            code_service, checked_gateway, request=request, args=args,
+            code=last_code, run_args=run_args, state_view=state_view,
+            entrypoint=entrypoint, manifest=manifest, cancellation=cancellation,
         )
         if response.status == "failed":
-            trace.append(
-                {
-                    "attempt": attempt,
-                    "phase": "execute",
-                    "error": response.error.message if response.error else "execution failed",
-                    "payload": (
-                        require_json_object(
-                            response.error.model_dump(mode="json"), "sandbox.codegen.error"
-                        )
-                        if response.error
-                        else {}
-                    ),
-                }
-            )
-            feedback = json.dumps(
-                response.error.model_dump(mode="json") if response.error else {},
-                ensure_ascii=False,
-                indent=2,
-            )
+            error = response.error
+            if error is None:
+                raise RuntimeError("sandbox.codegen: missing failure diagnostic")
+            # User exception text can contain input rows, state or a tool response.
+            # A diagnostic already present in generated source is safe to repeat.
+            diagnostic = error.message[:4096]
+            if error.stage == "user" and diagnostic not in last_code:
+                diagnostic = error.exception_type
+            if invoked or args.code is not None or error.stage not in {"build", "user"}:
+                raise RuntimeError(f"sandbox.codegen: {error.stage} failed: {diagnostic}")
+            feedback = diagnostic
+            trace.append({"attempt": attempt, "phase": "execute", "error": feedback})
             continue
-        if response.state:
+        interrupted = response.status == "interrupted"
+        output = None if response.state_returned else response.result
+        if validator is not None and not interrupted:
+            failure = next(validator.iter_errors(output), None)
+            if failure is not None:
+                feedback = f"Result violates output_json_schema at {failure.json_path} ({failure.validator})"
+                if invoked or args.code is not None:
+                    raise ValueError(feedback)
+                trace.append({"attempt": attempt, "phase": "validate", "error": feedback})
+                continue
+        trace.append({"attempt": attempt, "phase": "interrupted" if interrupted else "success"})
+        if args.task is not None:
             state_view.update(response.state)
-        platform_effects.extend(response.platform_effects)
-        if response.status == "interrupted":
-            trace.append({"attempt": attempt, "phase": "interrupted"})
-            return {
-                "success": False,
-                "interrupted": True,
-                "language": args.language,
-                "interrupt": (
-                    response.interrupt.model_dump(mode="json") if response.interrupt else {}
-                ),
-                "state": state_view,
-                "platform_effects": [
-                    envelope.model_dump(mode="json") for envelope in platform_effects
-                ],
-                "final_code": last_code,
-                "attempts": attempt,
-                "trace": trace,
-            }
-        trace.append({"attempt": attempt, "phase": "success"})
-        return {
-            "success": True,
+        outcome: JsonObject = {
+            "success": not interrupted,
             "language": args.language,
-            "result": None if response.state_returned else response.result,
             "state": state_view,
-            "platform_effects": [
-                envelope.model_dump(mode="json") for envelope in platform_effects
-            ],
+            "platform_effects": [effect.model_dump(mode="json") for effect in response.platform_effects],
             "final_code": last_code,
             "attempts": attempt,
             "trace": trace,
         }
-
+        if interrupted:
+            if response.interrupt is None:
+                raise RuntimeError("sandbox.codegen: missing interrupt body")
+            outcome["interrupted"] = True
+            outcome["interrupt"] = response.interrupt.model_dump(mode="json")
+        else:
+            outcome["result"] = output
+        return outcome
     raise RuntimeError(
-        "sandbox.codegen: max_iterations exhausted "
-        + f"(attempts={args.max_iterations}, language={args.language})"
+        f"sandbox.codegen: max_iterations exhausted (attempts={attempts}, language={args.language}): {feedback}"
     )
 
 
@@ -297,35 +282,25 @@ async def _execute_generated_code(
     state_view: JsonObject,
     entrypoint: str | None,
     manifest: CapabilityManifest,
+    cancellation: TaskCancellation,
 ) -> CodeExecutionResponse:
-    # Fresh token на каждый execute — как у RemoteSandboxRunner; scope как у входящего.
-    claims = verify_execution_token(request.context.execution_token)
-    fresh_claims = claims.model_copy(
-        update={"exp": execution_token_exp(args.wall_time_limit_seconds + 120)}
-    )
-    context = request.context.model_copy(
-        update={"execution_token": issue_execution_token(fresh_claims)}
-    )
+    context = request.context
     source = CodeValidationRequest(
         kind="tool",
         language=args.language,
         code=reject_forbidden_platform_imports(code),
         entrypoint=entrypoint,
         wall_time_limit_seconds=args.wall_time_limit_seconds,
-        sandbox=locked_down_code_sandbox_policy(
-            wall_time_limit_seconds=args.wall_time_limit_seconds,
-            cpu_time_limit_seconds=args.wall_time_limit_seconds,
-            memory_limit_mb=CODE_SANDBOX_MEMORY_LIMIT_MB,
-            filesystem_limit_mb=CODE_SANDBOX_FILESYSTEM_LIMIT_MB,
-            stdout_stderr_limit_bytes=CODE_SANDBOX_STDOUT_STDERR_LIMIT_BYTES,
-        ),
+        sandbox=function_sandbox_policy(args.wall_time_limit_seconds),
         context=context,
         capability_manifest=manifest,
     )
+    await cancellation.check(user_id=request.context.user_id)
     publication = await code_service.prepare(source)
     if not publication.valid:
         return CodeExecutionResponse(status="failed", error=publication.error, state=state_view)
     execution = publication.invocation(
         args=run_args, state=state_view, context=context, timeout_seconds=args.wall_time_limit_seconds,
     )
+    await cancellation.check(user_id=request.context.user_id)
     return await code_service.execute(execution, gateway=gateway)

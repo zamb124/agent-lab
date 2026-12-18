@@ -19,12 +19,12 @@ from apps.flows.src.models.client_tool_dispatch import (
     ClientToolClaimResponse,
     ClientToolHeartbeatPayload,
     ClientToolHeartbeatResponse,
-    ClientToolLeasePayload,
     ClientToolPendingItem,
     ClientToolPendingPayload,
     ClientToolRefreshResponse,
     ClientToolReleaseResponse,
 )
+from core.a2a.client_tools import ClientToolLeasePayload
 from core.context import require_context
 from core.pagination import ListResponse
 

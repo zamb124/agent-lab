@@ -1,10 +1,4 @@
-"""Live-membership revocation: отзыв членства действует мгновенно во всех процессах.
-
-Recon-находка Ф3: middleware resolver кэширует membership в process-local TTL
-(и конструируется per-request — кэш сегодня неживой, но топология может стать
-singleton). Реестр отзыва в Redis делает корректность независимой от топологии
-кэша: positive membership всегда проверяется против реестра live.
-"""
+"""Проверка отзыва для свежих и загруженных до исключения данных пользователя."""
 from __future__ import annotations
 
 import pytest
@@ -17,6 +11,8 @@ from core.identity.company_membership import (
 from core.identity.membership_revocation import get_membership_revocation_registry
 from core.middleware.auth.company_resolver import CompanyResolver
 from core.models.identity_models import Company, User
+
+pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch]
 
 
 async def _seed_membership(
@@ -45,17 +41,17 @@ async def _seed_membership(
 
 
 @pytest.mark.asyncio
-async def test_revocation_instant_across_cache_topology(
+async def test_revocation_rejects_already_loaded_membership(
     authz_service: AuthzService,
     frontend_di,
     unique_id: str,
 ) -> None:
-    """Remove membership → resolver отказывает немедленно, даже при прогретом positive кэше."""
+    """Проверка запроса, начатого до исключения из компании."""
     _ = frontend_di
     company, user, company_id = await _seed_membership(authz_service, unique_id)
-    resolver = CompanyResolver()
-    # прогрев positive-кэша: член виден
-    assert await resolver._cached_user_has_company(user.user_id, company_id) is True
+    in_flight = await User.get(user.user_id)
+    assert in_flight is not None
+    assert await CompanyResolver.has_current_membership(in_flight, company_id) is True
 
     await remove_company_membership(
         authz=authz_service, company=company, user=user, allow_empty_companies=True
@@ -64,8 +60,11 @@ async def test_revocation_instant_across_cache_topology(
     # реестр зафиксировал отзыв
     registry = get_membership_revocation_registry()
     assert await registry.is_revoked(user.user_id, company_id) is True
-    # resolver отказывает мгновенно — positive cache hit не спасает
-    assert await resolver._cached_user_has_company(user.user_id, company_id) is False
+    assert company_id in in_flight.companies
+    assert await CompanyResolver.has_current_membership(in_flight, company_id) is False
+    current = await User.get(user.user_id)
+    assert current and company_id not in current.companies
+    assert await CompanyResolver.has_current_membership(current, company_id) is False
 
 
 @pytest.mark.asyncio
@@ -77,20 +76,19 @@ async def test_remembership_clears_revocation(
     """Повторное добавление членства стирает revocation-факт — доступ восстанавливается."""
     _ = frontend_di
     company, user, company_id = await _seed_membership(authz_service, unique_id)
-    resolver = CompanyResolver()
-    assert await resolver._cached_user_has_company(user.user_id, company_id) is True
+    assert await CompanyResolver.has_current_membership(user, company_id) is True
     await remove_company_membership(
         authz=authz_service, company=company, user=user, allow_empty_companies=True
     )
     registry = get_membership_revocation_registry()
     assert await registry.is_revoked(user.user_id, company_id) is True
-    assert await resolver._cached_user_has_company(user.user_id, company_id) is False
+    assert await CompanyResolver.has_current_membership(user, company_id) is False
 
-    user.companies[company_id] = ["member"]
     await set_company_member_roles(
         authz=authz_service, company=company, user=user, roles=["member"]
     )
 
     assert await registry.is_revoked(user.user_id, company_id) is False
-    # Тот же process-lifetime resolver: unrevoke восстанавливает доступ без смены instance.
-    assert await resolver._cached_user_has_company(user.user_id, company_id) is True
+    current = await User.get(user.user_id)
+    assert current is not None
+    assert await CompanyResolver.has_current_membership(current, company_id) is True

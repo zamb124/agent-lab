@@ -827,11 +827,18 @@ async def _json_rpc_handler_internal(
                 task = await handler.on_message_send(params)
                 result = SendMessageResponse(task=task)
                 return {"jsonrpc": "2.0", "id": rpc_id, "result": rpc_result_to_json_dict(result)}
-            return StreamingResponse(
-                _stream_frames(handler.on_message_stream(params), rpc_id, method),
-                media_type="text/event-stream",
-                headers=_SSE_HEADERS,
-            )
+            # До заголовков SSE ставим ход в очередь или получаем кадр ошибки.
+            # Иначе закрытие вкладки сразу после HTTP 200 отменяет ещё не записанный ход.
+            frames = _stream_frames(handler.on_message_stream(params), rpc_id, method)
+            first_frame = await anext(frames)
+
+            async def message_frames() -> AsyncGenerator[str, None]:
+                async with aclosing(frames):
+                    yield first_frame
+                    async for frame in frames:
+                        yield frame
+
+            return StreamingResponse(message_frames(), media_type="text/event-stream", headers=_SSE_HEADERS)
 
         if method == GET_TASK:
             params = _parse_proto_params(params_dict, GetTaskRequest)
@@ -1020,6 +1027,7 @@ async def _flow_interface_internal(
         share_permission = grant.permission
 
     document = config.interface_for_branch(branch_id)
+    document, display_name = document.localized(require_context().language, config.name)
     if embed_target is not None:
         document = document.with_embed_overrides(
             conversation=embed_target.conversation,
@@ -1036,6 +1044,7 @@ async def _flow_interface_internal(
             can_interact=share_permission != "viewer",
             can_share=(
                 not is_share_session
+                and document.allows_live_share()
                 and (not is_embed_session or (look is not None and look.session_share_enabled))
             ),
             auth_mode=(
@@ -1055,7 +1064,7 @@ async def _flow_interface_internal(
             ),
         ),
         flow_identity=FlowInterfaceIdentity(
-            title=config.name,
+            title=display_name,
             image_url=document.agent_identity_image_url(),
         ),
         memory_banks=await scan_flow_memory_banks(config, branch_id),

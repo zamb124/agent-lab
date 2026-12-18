@@ -17,17 +17,22 @@ class MarkdownTextSegment(TypedDict):
     raw: str
 
 
-class MarkdownTableSegment(TypedDict):
-    kind: Literal["table"]
-    rows: list[list[str]]
-
-
 class MarkdownImageSegment(TypedDict):
     kind: Literal["image"]
     url: str
+    alt: str
+    width_px: int | None
 
 
-MarkdownSegment: TypeAlias = MarkdownTextSegment | MarkdownTableSegment | MarkdownImageSegment
+MarkdownInline: TypeAlias = MarkdownTextSegment | MarkdownImageSegment
+
+
+class MarkdownTableSegment(TypedDict):
+    kind: Literal["table"]
+    rows: list[list[list[MarkdownInline]]]
+
+
+MarkdownSegment: TypeAlias = MarkdownInline | MarkdownTableSegment
 
 
 def image_tokens(tokens: list[Token]) -> Iterator[Token]:
@@ -43,6 +48,39 @@ def image_source(token: Token) -> str:
     if not isinstance(src, str) or not src:
         raise FileWriteError("Image has no source")
     return src
+
+
+def image_width_px(token: Token) -> int | None:
+    width = token.attrGet("width")
+    if width is None:
+        return None
+    match = re.fullmatch(r"([1-9][0-9]{0,3})(?:px)?", str(width))
+    if match is None:
+        raise FileWriteError("Image width must be a positive number of pixels (1–9999)")
+    return int(match[1])
+
+
+def _inline_segments(token: Token) -> Iterator[MarkdownInline]:
+    children = token.children or []
+    if not any(item.type == "image" for item in children):
+        yield {"kind": "text", "raw": token.content}
+        return
+    fragment = ""
+    for child in children:
+        if child.type == "image":
+            if fragment.strip():
+                yield {"kind": "text", "raw": fragment.strip("\r\n")}
+            yield {
+                "kind": "image", "url": image_source(child), "alt": child.content,
+                "width_px": image_width_px(child),
+            }
+            fragment = ""
+        elif child.type in ("hardbreak", "softbreak"):
+            fragment += "\n"
+        else:
+            fragment += child.content
+    if fragment.strip():
+        yield {"kind": "text", "raw": fragment.strip("\r\n")}
 
 
 def flatten_markdown_segments(md: str) -> list[MarkdownSegment]:
@@ -70,9 +108,7 @@ def flatten_markdown_segments(md: str) -> list[MarkdownSegment]:
             if token.type == "tr_open":
                 table["rows"].append([])
             elif token.type == "inline":
-                table["rows"][-1].append(token.content)
-                for image in image_tokens([token]):
-                    segments.append({"kind": "image", "url": image_source(image)})
+                table["rows"][-1].append(list(_inline_segments(token)))
         elif (
             token.type == "inline"
             and token.map
@@ -82,17 +118,7 @@ def flatten_markdown_segments(md: str) -> list[MarkdownSegment]:
             begin, end = token.map
             text("".join(lines[cursor:begin]))
             cursor = end
-            fragment = ""
-            for child in token.children:
-                if child.type == "image":
-                    text(fragment)
-                    segments.append({"kind": "image", "url": image_source(child)})
-                    fragment = ""
-                elif child.type in ("hardbreak", "softbreak"):
-                    fragment += "\n"
-                else:
-                    fragment += child.content
-            text(fragment)
+            segments.extend(_inline_segments(token))
     text("".join(lines[cursor:]))
     return segments
 

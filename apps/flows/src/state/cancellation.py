@@ -1,7 +1,7 @@
 """
 Механизм отмены выполнения flow.
 
-CancellationToken проверяет Redis-ключ cancel:{task_id}.
+CancellationToken проверяет сигнал отмены задачи компании.
 Проверка rate-limited (не чаще раз в 0.5с) чтобы не нагружать Redis
 при частых вызовах из LLM-стрима.
 
@@ -15,16 +15,13 @@ from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
 from apps.flows.config import get_settings
+from core.capabilities.cancellation import CANCELLATION_POLL_SECONDS, TaskCancellation
 from core.clients.redis_client import RedisClient
+from core.context.scope import require_active_company_id
 from core.errors import FlowWallClockTimeoutError
-from core.logging import get_logger
 
 if TYPE_CHECKING:
     from apps.flows.src.state.execution_state import ExecutionState
-
-logger = get_logger(__name__)
-
-CANCEL_KEY_TTL = 300
 
 
 class FlowCancelled(Exception):
@@ -39,14 +36,14 @@ class FlowCancelled(Exception):
 
 class CancellationToken:
     """
-    Проверяет Redis-ключ cancel:{task_id} с rate-limiting.
+    Проверяет сигнал отмены задачи компании с rate-limiting.
 
     Rate-limiting нужен потому что check вызывается из inner-loop LLM-стрима
     (после каждого SSE-чанка), и без лимита это десятки GET в секунду.
     """
 
     task_id: str
-    redis: RedisClient
+    marker: TaskCancellation
     _cancelled: bool
     _last_check_time: float
     _check_interval: float
@@ -55,10 +52,10 @@ class CancellationToken:
         self,
         task_id: str,
         redis_client: RedisClient,
-        check_interval: float = 0.5,
+        check_interval: float = CANCELLATION_POLL_SECONDS,
     ):
         self.task_id = task_id
-        self.redis = redis_client
+        self.marker = TaskCancellation(require_active_company_id(), task_id, redis_client)
         self._cancelled = False
         self._last_check_time = 0.0
         self._check_interval = check_interval
@@ -69,20 +66,19 @@ class CancellationToken:
         now = time.monotonic()
         if now - self._last_check_time < self._check_interval:
             return False
-        self._last_check_time = now
-        value = await self.redis.get(f"cancel:{self.task_id}")
-        if value is not None:
+        if await self.marker.is_cancelled():
             self._cancelled = True
+        self._last_check_time = now
         return self._cancelled
 
     async def cancel(self) -> None:
         """Устанавливает ключ отмены в Redis."""
-        _ = await self.redis.set(f"cancel:{self.task_id}", "1", ttl=CANCEL_KEY_TTL)
+        await self.marker.cancel()
         self._cancelled = True
 
     async def cleanup(self) -> None:
         """Удаляет ключ отмены из Redis."""
-        _ = await self.redis.delete(f"cancel:{self.task_id}")
+        _ = await self.marker.redis.delete(self.marker.key)
 
 
 _cancellation_token_var: ContextVar[CancellationToken | None] = ContextVar(
@@ -98,7 +94,7 @@ def get_cancellation_token() -> CancellationToken | None:
     return _cancellation_token_var.get()
 
 
-async def check_cancellation(state: ExecutionState | None = None) -> None:
+async def check_cancellation(state: ExecutionState | None = None, *, refresh: bool = False) -> None:
     """
     Проверяет: wall-clock дедлайн run flow, затем отмена по Redis.
 
@@ -118,5 +114,5 @@ async def check_cancellation(state: ExecutionState | None = None) -> None:
     token = get_cancellation_token()
     if token is None:
         return
-    if await token.is_cancelled():
+    if await (token.marker.is_cancelled() if refresh else token.is_cancelled()):
         raise FlowCancelled(token.task_id)

@@ -198,6 +198,9 @@ class WorkItemListArgs(StrictBaseModel):
         default=None,
         description="Несколько очередей. Для inbox unclaimed — с queue_unclaimed_only.",
     )
+    work_item_id: str | None = Field(default=None, min_length=1, max_length=64, description="Одна задача в выборке.")
+    before_work_item_id: str | None = Field(default=None, min_length=1, max_length=64, description="Продолжить после этой задачи от новых к старым.")
+    created_by_me: bool = Field(default=False, description="Только задачи, созданные мной, независимо от исполнителя.")
     assignee_user_id: str | None = Field(
         default=None,
         description=(
@@ -511,7 +514,7 @@ async def work_item_complete(
     description=(
         "Filtered company WorkItem list (board/queue/admin). "
         "Do NOT use for «my tasks» — call work_item_list_mine instead. "
-        "Pass explicit filters (state_filter, board_id, work_queue_id(s), assignee_user_id, "
+        "Pass explicit filters (created_by_me for authored items, work_item_id, state_filter, board_id, work_queue_id(s), assignee_user_id, "
         "exclude_terminal). Returns items[] with brief fields including work_item_id."
     ),
     tags=_TAGS,
@@ -524,6 +527,9 @@ async def work_item_list(
     namespace: str | None = None,
     work_queue_id: str | None = None,
     work_queue_ids: list[str] | None = None,
+    work_item_id: str | None = None,
+    before_work_item_id: str | None = None,
+    created_by_me: bool = False,
     assignee_user_id: str | None = None,
     assignee_flow_id: str | None = None,
     exclude_terminal: bool = False,
@@ -542,6 +548,9 @@ async def work_item_list(
         namespace=namespace,
         work_queue_id=work_queue_id,
         work_queue_ids=work_queue_ids,
+        work_item_id=work_item_id,
+        before_work_item_id=before_work_item_id,
+        created_by_me=created_by_me,
         assignee_user_id=assignee_user_id,
         assignee_flow_id=assignee_flow_id,
         exclude_terminal=exclude_terminal,
@@ -559,6 +568,9 @@ async def work_item_list(
         kind=parsed_kind,
         state=parsed_item_state,
         work_queue_id=args.work_queue_id,
+        work_item_id=args.work_item_id,
+        before_work_item_id=args.before_work_item_id,
+        creator_user_id=require_context().user.user_id if args.created_by_me else None,
         assignee_user_id=args.assignee_user_id,
         assignee_flow_id=args.assignee_flow_id,
         exclude_terminal=args.exclude_terminal,

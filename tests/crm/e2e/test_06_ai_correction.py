@@ -14,6 +14,7 @@ import pytest
 from httpx2 import AsyncClient, Response
 
 from tests.crm.e2e._json_helpers import (
+    analysis_output,
     json_object,
     object_dict,
     object_list,
@@ -81,8 +82,6 @@ async def _analyze_note(
     return last, _DraftResponse(nr.status_code, draft)
 
 
-_META: dict[str, object] = {"dates_mentioned": [], "places_mentioned": [], "key_topics": []}
-
 
 async def _queue_note_analyze_mock(
     mock_llm_redis: MockLlmRedisFactory,
@@ -102,13 +101,13 @@ class TestAICorrection:
         """Пользователь правит entity после AI анализа"""
         await _queue_note_analyze_mock(mock_llm_redis, {
             "type": "text",
-            "content": json.dumps({
-                "note": {
+            "content": json.dumps(analysis_output(
+                note={
                     "entity_type": "note",
                     "name": "Встреча",
                     "description": "Краткий итог встречи с контактом для CRM",
                 },
-                "entities": [
+                entities=[
                     {
                         "entity_type": "contact",
                         "name": "Иван",
@@ -116,9 +115,8 @@ class TestAICorrection:
                         "attributes": {"role": "менеджер"}
                     }
                 ],
-                "relationships": [],
-                "metadata": _META,
-            })
+                relationships=[],
+            ))
         })
 
         note_resp = await crm_client.post("/crm/api/v1/entities", json={
@@ -193,13 +191,13 @@ class TestAICorrection:
         """Удаление ошибочно извлеченной entity"""
         await _queue_note_analyze_mock(mock_llm_redis, {
             "type": "text",
-            "content": json.dumps({
-                "note": {
+            "content": json.dumps(analysis_output(
+                note={
                     "entity_type": "note",
                     "name": "Встреча",
                     "description": "Заметка о встрече с двумя извлечёнными контактами",
                 },
-                "entities": [
+                entities=[
                     {
                         "entity_type": "contact",
                         "name": "Правильный контакт",
@@ -211,9 +209,8 @@ class TestAICorrection:
                         "description": "Лишний контакт, который пользователь удалит",
                     },
                 ],
-                "relationships": [],
-                "metadata": _META,
-            })
+                relationships=[],
+            ))
         })
 
         note_resp = await crm_client.post("/crm/api/v1/entities", json={
@@ -293,17 +290,16 @@ class TestAICorrection:
         """Корректировка самой заметки после AI анализа"""
         await _queue_note_analyze_mock(mock_llm_redis, {
             "type": "text",
-            "content": json.dumps({
-                "note": {
+            "content": json.dumps(analysis_output(
+                note={
                     "entity_type": "note",
                     "entity_subtype": "meeting",
                     "name": "Встреча",
                     "description": "Краткое описание итогов встречи для последующей правки",
                 },
-                "entities": [],
-                "relationships": [],
-                "metadata": _META,
-            })
+                entities=[],
+                relationships=[],
+            ))
         })
 
         note_resp = await crm_client.post("/crm/api/v1/entities", json={

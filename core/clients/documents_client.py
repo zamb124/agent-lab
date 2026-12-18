@@ -6,6 +6,7 @@ from typing import Literal
 from urllib.parse import quote
 
 from core.clients.documents_models import (
+    AccessResourceKind,
     DocumentsAccessArgs,
     DocumentsAccessMemberItem,
     DocumentsAddCatalogMemberArgs,
@@ -26,18 +27,19 @@ from core.clients.documents_models import (
     DocumentsReplaceTextMutationArgs,
     DocumentsUpdateCatalogArgs,
     DocumentsUpdateCellsMutationArgs,
+    DocumentType,
+    FindMode,
+    LinkKind,
+    SpreadsheetFormat,
 )
 from core.clients.service_client import NAMESPACE_HEADER, ServiceClient
 from core.context import resolve_namespace_or_raise
 from core.documents.placement import DocumentEnsureRequest, DocumentEnsureResult
+from core.rag.models import RAGFileSelections
+from core.rag.rag_http_namespace_search import build_namespace_search_json_body
 from core.types import JsonObject, JsonValue, require_json_array, require_json_object
 
 _API = "/documents/api/v1"
-AccessResourceKind = Literal["catalog", "document"]
-FindMode = Literal["auto", "semantic", "lexical"]
-LinkKind = Literal["editor", "preview"]
-DocumentType = Literal["word", "cell", "slide"]
-SpreadsheetFormat = Literal["xlsx", "csv"]
 CellValue = str | int | float | bool | None
 
 
@@ -106,6 +108,12 @@ class DocumentsClient:
         if resource_kind == "catalog":
             return f"{_API}/catalogs/{rid}/access"
         return f"{_API}/documents/{rid}/access"
+
+    async def render_pdf(self, file_id: str, *, checksum: str) -> bytes:
+        return await self._http.request_bytes(
+            "office", "POST", f"{_API}/documents/{quote(file_id, safe='')}/render-pdf",
+            params={"checksum": checksum}, headers=self._ns_headers(), timeout=150.0,
+        )
 
     async def ensure_catalog_path(
         self, path_segments: list[str] | DocumentsEnsureCatalogPathArgs
@@ -482,6 +490,7 @@ class DocumentsClient:
         catalog_id: str | None = None,
         mode: FindMode = "auto",
         limit: int = 20,
+        refs: RAGFileSelections | None = None,
     ) -> JsonObject:
         if isinstance(query, DocumentsFindArgs):
             args = query
@@ -491,6 +500,7 @@ class DocumentsClient:
                 catalog_id=catalog_id,
                 mode=mode,
                 limit=limit,
+                refs=refs,
             )
         q = args.query.strip()
         resolved_catalog = (
@@ -499,47 +509,23 @@ class DocumentsClient:
             else None
         )
 
-        use_semantic = False
-        if args.mode == "semantic":
-            use_semantic = True
-        elif args.mode == "auto" and resolved_catalog is not None:
+        if args.mode == "semantic" and resolved_catalog is None:
+            raise ValueError("catalog_id_required: semantic search requires catalog_id")
+        if resolved_catalog is not None and args.mode != "lexical":
             catalog = await self._catalog_by_id(resolved_catalog)
-            use_semantic = catalog.get("rag_index_enabled") is True
-
-        if use_semantic:
-            if resolved_catalog is None:
-                raise ValueError("catalog_id_required: semantic search requires catalog_id")
-            catalog = await self._catalog_by_id(resolved_catalog)
-            if catalog.get("rag_index_enabled") is not True:
-                raise ValueError(
-                    "rag_index_disabled: RAG index is not enabled for this catalog; "
-                    + "use mode=lexical or mode=auto"
+            if catalog.get("rag_index_enabled") is True:
+                payload = build_namespace_search_json_body(query=q, limit=args.limit, refs=args.refs)
+                raw = await self._http.post(
+                    "office",
+                    f"{_API}/catalogs/{quote(resolved_catalog, safe='')}/rag-index/search",
+                    headers=self._ns_headers(),
+                    json=payload,
                 )
-            raw = await self._http.post(
-                "office",
-                f"{_API}/catalogs/{quote(resolved_catalog, safe='')}/rag-index/search",
-                headers=self._ns_headers(),
-                json={"query": q, "limit": args.limit},
-            )
-            body = require_json_object(raw, "documents.semantic_search")
-            hits = self._as_objects(body.get("items"), "documents.semantic_search.items")
-            items: list[JsonObject] = []
-            for hit in hits:
-                items.append(
-                    {
-                        "file_id": hit.get("file_id"),
-                        "title": hit.get("title"),
-                        "snippet": hit.get("snippet"),
-                        "score": hit.get("score"),
-                        "catalog_id": hit.get("catalog_id"),
-                    }
-                )
-            return {
-                "mode_used": "semantic",
-                "query": q,
-                "catalog_id": resolved_catalog,
-                "items": items,
-            }
+                body = require_json_object(raw, "documents.semantic_search")
+                hits = self._as_objects(body.get("items"), "documents.semantic_search.items")
+                return {**body, "mode_used": "semantic", "catalog_id": resolved_catalog, "items": hits}
+            if args.mode == "semantic" or args.refs is not None:
+                raise ValueError("rag_index_disabled: selected content requires an indexed catalog")
 
         if resolved_catalog is not None:
             docs = await self._list_documents_in_catalog(resolved_catalog, query=q)

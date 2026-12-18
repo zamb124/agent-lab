@@ -8,7 +8,7 @@
 
 ## Step 1. Access modal opened
 
-Open the page menu and choose Access. This dialog configures the link for external readers.
+Open the page menu and choose Access. This dialog configures the link for external readers. Turning it off will not delete downloaded copies.
 
 ![Access modal opened](public-link--01-access-modal-opened.png)
 
@@ -26,8 +26,8 @@ Open the link in a signed-out window. The section text must be visible immediate
 
 ## Step 4. Subpage opened via the same link
 
-**Result demonstration.** Select a subpage in the public tree: its text and section path are visible without signing in.
+**Result demonstration.** Select the directions on the left. Guests can read them and return to the agenda by clicking the section title above.
 
-**Summary.** You can now grant guest access to an entire Wiki section with one link.
+**Summary.** One link gives guests access to the section and its published subpages. Check that everything in the menu is safe to share before sending the link.
 
 ![Subpage opened via the same link](public-link--04-public-subpage-opened.png)

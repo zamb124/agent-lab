@@ -24,14 +24,12 @@ from core.worktracker.models import (
     WorkItem,
     WorkItemComment,
     WorkItemCommentRole,
-    WorkItemKind,
     WorkItemResolution,
-    WorkItemState,
     WorkQueue,
     WorkQueueMember,
-    WorktrackerModel,
     build_interaction_policy,
 )
+from core.worktracker.models.work_item import WorkItemFilters
 from core.worktracker.requests import (
     BoardCreateRequest,
     BoardUpdateRequest,
@@ -40,6 +38,7 @@ from core.worktracker.requests import (
     WorkItemCommentsList,
     WorkItemCompleteRequest,
     WorkItemCreateRequest,
+    WorkItemListRequest,
     WorkItemMoveRequest,
     WorkItemUpdateRequest,
     WorkQueueCreateRequest,
@@ -49,21 +48,6 @@ from core.worktracker.requests import (
     WorkQueueUpdateRequest,
 )
 from core.worktracker.service import WorkItemMineSummary
-
-
-class WorkItemsListPayload(WorktrackerModel):
-    board_id: str | None = None
-    namespace: str | None = None
-    kind: WorkItemKind | None = None
-    state: WorkItemState | None = None
-    work_queue_id: str | None = None
-    assignee_user_id: str | None = None
-    assignee_flow_id: str | None = None
-    exclude_terminal: bool = False
-    queue_unclaimed_only: bool = False
-    work_queue_ids: list[str] | None = None
-    limit: int = Field(default=200, ge=1, le=1000)
-    offset: int = Field(default=0, ge=0)
 
 
 class WorkItemsMineSummaryPayload(StrictBaseModel):
@@ -137,10 +121,6 @@ def _actor(user: User) -> UserActor:
     return UserActor(user_id=user.user_id)
 
 
-
-
-
-
 async def _with_policy(
     di: Di,
     item: WorkItem,
@@ -152,43 +132,30 @@ async def _with_policy(
 
 
 async def op_work_items_list(
-    payload: WorkItemsListPayload,
+    payload: WorkItemListRequest,
     *,
     user: User,
     di: Di,
 ) -> OffsetPage[WorkItem]:
-    _ = user, di
+    _ = di
     company_id = _company_id()
-    items = await WorkItem.list_created_desc(
-        company_id,
+    filters = WorkItemFilters(
+        before_work_item_id=payload.before_work_item_id,
+        work_item_id=payload.work_item_id,
         board_id=payload.board_id,
         namespace=payload.namespace,
         kind=payload.kind,
         state=payload.state,
         work_queue_id=payload.work_queue_id,
-        assignee_user_id=payload.assignee_user_id,
-        assignee_flow_id=payload.assignee_flow_id,
-        exclude_terminal=payload.exclude_terminal,
-        queue_unclaimed_only=payload.queue_unclaimed_only,
-        work_queue_ids=payload.work_queue_ids,
-        limit=payload.limit,
-        offset=payload.offset,
-    )
-    total = await WorkItem.count_for_filters(
-        company_id,
-        board_id=payload.board_id,
-        namespace=payload.namespace,
-        kind=payload.kind,
-        state=payload.state,
-        work_queue_id=payload.work_queue_id,
+        creator_user_id=user.user_id if payload.created_by_me else None,
         assignee_user_id=payload.assignee_user_id,
         assignee_flow_id=payload.assignee_flow_id,
         exclude_terminal=payload.exclude_terminal,
         queue_unclaimed_only=payload.queue_unclaimed_only,
         work_queue_ids=payload.work_queue_ids,
     )
-    return OffsetPage[WorkItem](
-        items=items, total=total, limit=payload.limit, offset=payload.offset
+    return await WorkItem.list_page_by_created_desc(
+        company_id, **filters, limit=payload.limit, offset=payload.offset,
     )
 
 

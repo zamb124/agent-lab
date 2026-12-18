@@ -7,18 +7,18 @@ import base64
 import fnmatch
 import json
 import re
-import time
 import uuid
+from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
+from math import log
 from typing import Literal
 
 from a2a.types import Message, Part, Role
 from pydantic import BaseModel
 
-from apps.sandbox.capability.services.context_service import CapabilityContextService
 from apps.sandbox.capability.services.crm_capabilities import (
     CRM_CAPABILITY_SPECS,
     crm_capability_definitions,
@@ -34,6 +34,7 @@ from apps.sandbox.capability.services.documents_capabilities import (
     documents_capability_definitions,
     invoke_documents_client,
 )
+from apps.sandbox.capability.services.execution_budget import ExecutionBudget
 from apps.sandbox.capability.services.invoke_helpers import (
     invoke_llm_complete,
     invoke_text_format_markdown,
@@ -66,6 +67,7 @@ from apps.sandbox.capability.services.worktracker_capabilities import (
     worktracker_capability_definitions,
 )
 from apps.sandbox.services.code import CodeService
+from apps.sandbox.services.sdk import sdk_binding, sdk_member_name
 from core.a2a import message_to_json_dict, struct_from_mapping
 from core.ai.runtime import LLMRuntime, synthesize_speech_audio, transcribe_audio_bytes
 from core.authz.models import AuthzObject
@@ -91,6 +93,8 @@ from core.capabilities import (
     verify_execution_context,
     verify_execution_token,
 )
+from core.capabilities.cancellation import TaskCancellation
+from core.capabilities.codegen import SandboxCodegenCapabilityArgs
 from core.capabilities.tokens import assert_capability_allowed, execution_identity_digest
 from core.clients.crm_client import CrmClient
 from core.clients.datasource_client import DatasourceClient
@@ -105,13 +109,15 @@ from core.clients.image_gen import (
 )
 from core.clients.rag_client import RagClient
 from core.clients.redis_client import RedisClient
-from core.clients.service_client import ServiceClient, ServiceClientError
+from core.clients.service_client import ServiceClient
 from core.clients.speech_override import SpeechOverride, SpeechProviderName, SpeechResponseFormat
 from core.clients.speech_provider_catalog import STT_TTS_PROVIDER_IDS, VOICE_RESPONSE_FORMAT_IDS
 from core.clients.sync_client import SyncClient
+from core.clients.tool_runtime_client import load_tool_manifest
 from core.clients.wiki_client import WikiClient
 from core.config.models import ImageGenConfig, LLMConfig
 from core.context import require_active_company
+from core.context.capability import capability_context
 from core.data_tables.service import DataTableService
 from core.errors.boundary import PlatformAccessDeniedError, PlatformNotFoundError
 from core.files.audio_probe import probe_audio_duration_seconds_from_upload
@@ -139,7 +145,7 @@ from core.files.image_region import (
     persist_page_reference,
     photo_source_ids,
 )
-from core.files.markdown import markdown_parser
+from core.files.markdown import markdown_parser, markdown_part
 from core.files.models import FileRecord
 from core.files.object_store.gate import FileGate
 from core.files.object_store.policy import (
@@ -152,13 +158,16 @@ from core.files.operations import (
     MAX_FILE_PARTS,
     CatalogPart,
     CreateFileArgs,
+    DocumentPart,
     EditFileArgs,
     FilePart,
+    FillTemplateRequest,
     GrepFilesArgs,
     GrepResult,
     MarkdownSearch,
     MarkdownSource,
     ReplaceFileArgs,
+    materialize_member,
     read_selection,
 )
 from core.files.reader import FileReader, FileReadError
@@ -166,7 +175,6 @@ from core.files.reader.archive import ArchiveBudget
 from core.files.reader.engine import failed_file_result, read_files_to_envelope, resolve_selection
 from core.files.reader.markdown import file_uri, selection_from_uri
 from core.files.reader.models import (
-    FileSelection,
     ReadFileArgs,
     ReadFileEnvelope,
     ReadFileInput,
@@ -175,14 +183,14 @@ from core.files.reader.models import (
 from core.files.reader.service import read_stored_file_by_id
 from core.files.registry import default_retention_for_source
 from core.files.retention import FileRetentionKind, FileRetentionSpec
-from core.files.service import FilesService
+from core.files.selection import FileSelection
+from core.files.service import FilesService, GeneratedContent
 from core.files.writer import ContentMode, FileWriteError, FileWriter, WriteOptions
 from core.files.writer.md_parse import image_source, image_tokens
+from core.files.writer.service import DOCUMENT_IMAGE_TYPES
 from core.http.client import HttpRequestKwargs
 from core.http.ssrf import OutboundSsrfError, request_outbound_http
 from core.logging import get_logger
-from core.models.context_models import Context
-from core.models.identity_models import Company
 from core.text_transforms import TextTransformService
 from core.tracing import attributes as tracing_attr
 from core.tracing.context import (
@@ -211,7 +219,6 @@ class _CapabilityResult:
 
 
 CapabilityHandler = Callable[[CapabilityCallRequest], Awaitable[JsonValue | _CapabilityResult]]
-TOOL_RUNTIME_MANIFEST_PATH = "/flows/api/v1/tool-runtime/manifest"
 MESSAGE_SOURCE_CAPABILITY = "__capability__"
 HTTP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD")
 LogLevel = Literal["debug", "info", "warning", "error"]
@@ -297,6 +304,7 @@ def _object_schema(description: str) -> JsonObject:
 class _ReadPosition(BaseModel):
     selection: FileSelection
     args: ReadFileArgs
+    remaining_archive_bytes: int | None = None
 
 
 def _position_key(request: CapabilityCallRequest, cursor: str) -> str:
@@ -307,7 +315,7 @@ def _position_key(request: CapabilityCallRequest, cursor: str) -> str:
     return "files:read:" + sha256(scope.encode()).hexdigest()
 
 
-def _files_read_input_schema() -> JsonObject:
+def files_read_input_schema() -> JsonObject:
     """ReadFileArgs с выборкой по ID, адресам или курсорам."""
     raw = require_json_object(ReadFileInput.model_json_schema(), "ReadFileArgs.json_schema")
     properties = require_json_object(
@@ -547,34 +555,6 @@ def _glob_literal(pattern: str) -> str:
     return best
 
 
-def _go_exported_name(raw: str) -> str:
-    parts: list[str] = []
-    current: list[str] = []
-    for ch in raw:
-        if ch.isalnum():
-            current.append(ch)
-        elif current:
-            parts.append("".join(current))
-            current = []
-    if current:
-        parts.append("".join(current))
-    if not parts:
-        return "Call"
-    name = "".join(part[:1].upper() + part[1:] for part in parts)
-    if name[:1].isdigit():
-        name = f"Call{name}"
-    return name
-
-
-def _capability_sdk(capability: CapabilityDefinition) -> tuple[str, str]:
-    if capability.sdk_namespace and capability.sdk_method:
-        return capability.sdk_namespace, capability.sdk_method
-    if "." not in capability.name:
-        return "capabilities", capability.name
-    namespace, method = capability.name.split(".", 1)
-    return namespace, method
-
-
 def _optional_string(value: JsonValue, name: str) -> str | None:
     if value is None:
         return None
@@ -633,13 +613,13 @@ def _http_query_params(params: JsonObject) -> dict[str, str]:
 
 
 def _session_output_spec(
-    request: CapabilityCallRequest, *, inputs: tuple[FileSelection, ...] = ()
+    request: CapabilityCallRequest, *, inputs: tuple[FileSelection, ...] = (), delivery_id: str | None = None
 ) -> FileCreateSpec:
     """Generated documents belong to the originating session. Keep durable output permanent."""
     return FileCreateSpec(
         source_kind=FileSourceKind.FLOW_SESSION,
         source_ref=FileSourceRef(
-            flow_id=request.context.flow_id, session_id=request.context.session_id
+            flow_id=request.context.flow_id, session_id=request.context.session_id, delivery_id=delivery_id,
         ),
         retention=FileRetentionSpec(kind=FileRetentionKind.PERMANENT),
         metadata={
@@ -648,12 +628,6 @@ def _session_output_spec(
             ]
         } if inputs else None,
     )
-
-
-def _active_company(context: Context) -> Company:
-    if context.active_company is None:
-        raise ValueError("Capability requires Context with active_company")
-    return context.active_company
 
 
 def _get_nested(data: JsonObject, path: str, default: JsonValue = None) -> JsonValue:
@@ -723,15 +697,6 @@ def _message_dict(*, role: Role, content: str, task_id: str | None) -> JsonObjec
     return require_json_object(message_to_json_dict(message), "capability.message")
 
 
-_TOKEN_CALLS_INCR_SCRIPT = """
-local current = redis.call("INCR", KEYS[1])
-if current == 1 then
-    redis.call("EXPIRE", KEYS[1], tonumber(ARGV[1]))
-end
-return current
-"""
-
-
 def _assert_external_platform_path(path: str) -> None:
     if not path.startswith("/"):
         raise ValueError("path must start with /")
@@ -759,7 +724,6 @@ class CapabilityRegistry:
         datasource_client: DatasourceClient,
         data_table_service: DataTableService,
         files_service: FilesService,
-        context_service: CapabilityContextService,
         text_transform_service: TextTransformService,
         billing_service: BillingService,
         authz_service: AuthzService,
@@ -778,7 +742,6 @@ class CapabilityRegistry:
         self._datasource_client: DatasourceClient = datasource_client
         self._data_table_service: DataTableService = data_table_service
         self._files_service: FilesService = files_service
-        self._context_service: CapabilityContextService = context_service
         self._text_transform_service: TextTransformService = text_transform_service
         self._billing_service: BillingService = billing_service
         self._authz_service: AuthzService = authz_service
@@ -858,12 +821,15 @@ class CapabilityRegistry:
             message = f"Capability registry mismatch: missing_handlers={missing_handlers}"
             raise ValueError(message)
 
-    async def manifest(self) -> CapabilityManifest:
-        return await self._build_manifest()
-
-    async def _build_manifest(self) -> CapabilityManifest:
-        definitions = dict(self._static_definitions)
-        definitions.update(await self._load_tool_definitions())
+    async def manifest(self, *, names: frozenset[str] | None = None) -> CapabilityManifest:
+        """Only an omitted selection means the full catalog. Enforce it again after transport."""
+        definitions = {
+            name: item for name, item in self._static_definitions.items() if names is None or name in names
+        }
+        tools = await load_tool_manifest(
+            self._service_client, names=names, timeout=30.0, retry_delays=(0.2, 0.5, 1.0),
+        )
+        definitions.update({item.name: item for item in tools.capabilities})
         return CapabilityManifest(
             version="capabilities.v1",
             capabilities=[definitions[name] for name in sorted(definitions)],
@@ -883,9 +849,7 @@ class CapabilityRegistry:
             f"Language: `{language_note}`",
             "",
             "User code calls platform SDK namespaces generated from the same manifest: "
-            + "`tools`, `files`, `http`, `text`, `voice`, `flow_state`, `log`, `trace`, "
-            + "`platform`, `channel`, `flow`, `wiki`, `documents`, `crm`, `sync`, "
-            + "`worktracker`, `rag`, `tables`, `db`, `ui`.",
+            + ", ".join(f"`{namespace.name}`" for namespace in namespace_docs) + ".",
             "The structured `capabilities` and `namespaces` fields in this response are the backend source for editor autocomplete.",
             "If `entrypoint` is omitted, the runner executes the first function declared in the source. "
             + "Node/tool configs may set any valid language function name via `entrypoint`.",
@@ -901,10 +865,9 @@ class CapabilityRegistry:
             for namespace in namespace_docs:
                 methods = ", ".join(f"`{method}`" for method in namespace.methods)
                 lines.append(f"- `{namespace.name}` ({namespace.type}): {methods}")
+        by_name = {cap.name: cap for cap in manifest.capabilities}
         for method_doc in method_docs:
-            capability = next(
-                item for item in manifest.capabilities if item.name == method_doc.capability_name
-            )
+            capability = by_name[method_doc.capability_name]
             lines.extend(
                 self._capability_markdown_section(capability, method_doc, language=language)
             )
@@ -1010,7 +973,7 @@ class CapabilityRegistry:
         *,
         language: CapabilityLanguage,
     ) -> CapabilitySdkMethodDocumentation:
-        namespace, method = _capability_sdk(capability)
+        namespace, method = sdk_binding(capability)
         input_fields = _schema_field_docs(capability.input_schema)
         output_fields = _schema_field_docs(capability.output_schema)
         label = f"{namespace}.{self._language_method_name(language, method)}"
@@ -1054,7 +1017,7 @@ class CapabilityRegistry:
 
     def _language_method_name(self, language: CapabilityLanguage, method: str) -> str:
         if language in {"go", "csharp"}:
-            return _go_exported_name(method)
+            return sdk_member_name(method)
         return method
 
     def _top_level_fields(
@@ -1159,36 +1122,6 @@ class CapabilityRegistry:
         )
         return lines
 
-    async def _load_tool_definitions(self) -> dict[str, CapabilityDefinition]:
-        retry_delays = (0.2, 0.5, 1.0)
-        raw_manifest: JsonValue | None = None
-        last_error: ServiceClientError | None = None
-        for attempt, retry_delay in enumerate((*retry_delays, None), start=1):
-            try:
-                raw_manifest = await self._service_client.get(
-                    "flows",
-                    TOOL_RUNTIME_MANIFEST_PATH,
-                    timeout=30.0,
-                )
-                break
-            except ServiceClientError as exc:
-                last_error = exc
-                if retry_delay is None:
-                    raise
-                logger.warning(
-                    "sandbox.capability.tool_manifest.retry",
-                    attempt=attempt,
-                    retry_delay=retry_delay,
-                    error=str(exc),
-                )
-                await asyncio.sleep(retry_delay)
-        if raw_manifest is None:
-            if last_error is not None:
-                raise last_error
-            raise ServiceClientError("flows tool-runtime manifest returned empty response")
-        manifest = CapabilityManifest.model_validate(raw_manifest)
-        return {capability.name: capability for capability in manifest.capabilities}
-
     def _entrypoint_block(self, language: CapabilityLanguage) -> list[str]:
         if language == "python":
             return [
@@ -1240,7 +1173,7 @@ class CapabilityRegistry:
         self, language: CapabilityLanguage, capability: CapabilityDefinition
     ) -> list[str]:
         kwargs = self._sample_kwargs(capability, language)
-        namespace, method = _capability_sdk(capability)
+        namespace, method = sdk_binding(capability)
         if language == "python":
             python_kwargs = ", ".join(f"{key}={value}" for key, value in kwargs.items())
             return [
@@ -1252,14 +1185,14 @@ class CapabilityRegistry:
             go_kwargs = ", ".join(f'"{key}": {value}' for key, value in kwargs.items())
             return [
                 "```go",
-                f"result, err := {namespace}.{_go_exported_name(method)}(map[string]any{{{go_kwargs}}})",
+                f"result, err := {namespace}.{sdk_member_name(method)}(map[string]any{{{go_kwargs}}})",
                 "```",
             ]
         if language == "csharp":
             csharp_kwargs = ", ".join(f'["{key}"] = {value}' for key, value in kwargs.items())
             return [
                 "```csharp",
-                f"var result = await {namespace}.{_go_exported_name(method)}(new Dictionary<string, object?> {{ {csharp_kwargs} }});",
+                f"var result = await {namespace}.{sdk_member_name(method)}(new Dictionary<string, object?> {{ {csharp_kwargs} }});",
                 "```",
             ]
         js_kwargs = ", ".join(f"{key}: {value}" for key, value in kwargs.items())
@@ -1310,23 +1243,6 @@ class CapabilityRegistry:
             return "[]"
         return '"value"'
 
-    async def _enforce_token_max_calls(self, token: str, *, max_calls: int, exp: int) -> None:
-        if max_calls <= 0:
-            return
-        token_hash = sha256(token.encode("utf-8")).hexdigest()
-        key = f"sandbox_capability:token_calls:{token_hash}"
-        ttl_seconds = max(1, exp - int(time.time()) + 5)
-        raw_count = await self._redis_client.eval(
-            _TOKEN_CALLS_INCR_SCRIPT,
-            1,
-            key,
-            str(ttl_seconds),
-        )
-        if not isinstance(raw_count, int) or isinstance(raw_count, bool):
-            raise RuntimeError(f"Unexpected Redis counter response: {raw_count!r}")
-        if raw_count > max_calls:
-            raise PermissionError(f"Capability execution token max_calls ({max_calls}) exceeded")
-
     def _execution_file_principal(self, request: CapabilityCallRequest) -> ExecutionPrincipal:
         return ExecutionPrincipal(
             session_id=request.context.session_id,
@@ -1361,20 +1277,15 @@ class CapabilityRegistry:
         return record
 
     async def call(self, request: CapabilityCallRequest) -> CapabilityCallResponse:
-        verify_execution_context(request.context)
-        claims = verify_execution_token(request.context.execution_token)
+        claims = verify_execution_context(request.context)
         assert_capability_allowed(claims, request.name)
-        await self._enforce_token_max_calls(
-            request.context.execution_token,
-            max_calls=claims.max_calls,
-            exp=claims.exp,
-        )
         self._reject_positional_args(request)
         handler = self._handlers.get(request.name)
         if handler is None and request.name.startswith("tools."):
             handler = self._tool_capability_call
         if handler is None:
             raise ValueError(f"Unknown capability: {request.name}")
+        budget = await ExecutionBudget.admit(self._redis_client, request, claims)
         # Platform-атрибуты вызова (session/task/flow) — для span и для вложенных
         # операций (files.read, llm.*) через ContextVar; OTEL-родитель — из
         # входящего traceparent (extract в api слое).
@@ -1406,7 +1317,10 @@ class CapabilityRegistry:
                 },
             ):
                 try:
-                    capability_result = await handler(request)
+                    if request.name == "sandbox.codegen":
+                        capability_result = await budget.run(lambda: handler(request))
+                    else:
+                        capability_result = await handler(request)
                 except _CapabilityInterruptFromTool as exc:
                     return CapabilityCallResponse(
                         status="interrupt",
@@ -1447,7 +1361,7 @@ class CapabilityRegistry:
                 title="Create persisted platform file",
                 description=(
                     "Создаёт файл в платформенном S3/FileRepository и возвращает file_id/url. "
-                    "Поддерживает raw, markdown, base64 и auto content modes как platform tool create_file."
+                    "Режимы raw, markdown, base64 и auto. Для отчёта Excel (.xlsx) можно передать таблицу Markdown."
                 ),
                 input_schema=require_json_object(CreateFileArgs.model_json_schema(), "create"),
                 output_schema=_schema_object(
@@ -1682,14 +1596,14 @@ class CapabilityRegistry:
                 name="files.read",
                 title="Read persisted files as ReadFileEnvelope",
                 description=(
-                    "Читает persisted-файлы по file_ids через read_files_to_envelope "
+                    "Читает файл или несколько файлов по file_ids, включая CSV, Excel (.xlsx), PDF и DOCX, через read_files_to_envelope "
                     "(тот же контракт, что tool read_file): forced_lane=vision — страница "
                     "как фото (page_raster + OCR); page_summarizations, "
                     "summarization_schema (forced submit_page_summary), nested_mode, "
                     "budget, max_depth, image_mode, compression, vision_*. Ответ — ReadFileEnvelope "
                     "(files[].results, continuation, nested)."
                 ),
-                input_schema=_files_read_input_schema(),
+                input_schema=files_read_input_schema(),
                 output_schema=_files_read_output_schema(),
                 languages=_supported_languages(),
                 tags=["files", "reader", "documents"],
@@ -1803,19 +1717,7 @@ class CapabilityRegistry:
                     "данными variables и создаёт заполненный файл. "
                     "Тот же контракт, что tool fill_docx_template."
                 ),
-                input_schema=_schema_object(
-                    properties={
-                        "file_id": _string_schema("file_id .docx-шаблона в FileRepository"),
-                        "variables": _object_schema("Данные для подстановки в шаблон"),
-                        "output_original_name": _string_schema(
-                            "Имя результата с расширением .docx"
-                        ),
-                        "strict": _boolean_schema(
-                            "Ровно все переменные верхнего уровня из шаблона, без лишних ключей"
-                        ),
-                    },
-                    required=["file_id", "variables", "output_original_name"],
-                ),
+                input_schema=require_json_object(FillTemplateRequest.model_json_schema(), "files.fill_docx_template"),
                 output_schema=_schema_object(
                     properties={
                         "file_id": _string_schema("ID созданного файла"),
@@ -1835,55 +1737,26 @@ class CapabilityRegistry:
                 name="sandbox.codegen",
                 title="Generate and execute code in Sandbox",
                 description=(
-                    "LLM codegen loop: генерирует код по задаче, исполняет в "
-                    "Sandbox и итерирует по feedback до успеха. "
-                    "Тот же контракт, что tool sandbox_codegen; сгенерированный код "
-                    "вызывает platform API только через capabilities."
+                    "Задайте task для генерации функции SDK или code для однократного чистого вычисления "
+                    "на run_args без модели и инструментов. После обращения к SDK автоматического повтора нет."
                 ),
-                input_schema=_schema_object(
-                    properties={
-                        "task": _string_schema("Что должен делать сгенерированный код"),
-                        "language": _string_schema(
-                            "Target runtime: python, javascript, typescript, go, csharp"
-                        ),
-                        "entrypoint": _string_schema(
-                            "Имя функции-входа; None — первая функция в исходнике"
-                        ),
-                        "run_args": _object_schema("JSON args для entrypoint(args, state)"),
-                        "output_json_schema": _string_schema(
-                            "Опциональная JSON Schema ожидаемого результата"
-                        ),
-                        "max_iterations": _integer_schema(
-                            "Лимит попыток generate-execute-feedback (1..20)"
-                        ),
-                        "max_doc_chars": _integer_schema(
-                            "Лимит символов capability docs в codegen prompt"
-                        ),
-                        "model": _string_schema(
-                            "Explicit LLM model, если нет company llm_codegen override"
-                        ),
-                        "state": _object_schema(
-                            "Serialized tool-context state view для исполнения"
-                        ),
-                        "wall_time_limit_seconds": _integer_schema(
-                            "Wall-time cap одного execute в runner"
-                        ),
-                    },
-                    required=["task", "language", "state", "wall_time_limit_seconds"],
+                input_schema=require_json_object(
+                    SandboxCodegenCapabilityArgs.model_json_schema(), "sandbox.codegen.schema"
                 ),
                 output_schema=_schema_object(
                     properties={
                         "success": _boolean_schema("Код исполнен успешно"),
                         "interrupted": _boolean_schema("Исполнение прервано FlowInterrupt"),
                         "language": _string_schema("Target runtime language"),
-                        "result": _object_schema("Результат entrypoint"),
+                        "result": _json_schema("Результат entrypoint"),
                         "state": _object_schema("Финальный serialized state view"),
-                        "platform_effects": _object_schema(
-                            "Накопленные PlatformEffectEnvelope для применения в flows"
+                        "interrupt": _object_schema("Прерванный вызов"),
+                        "platform_effects": _array_schema(
+                            "Эффекты интерфейса", _object_schema("PlatformEffectEnvelope")
                         ),
                         "final_code": _string_schema("Исходник успешной попытки"),
                         "attempts": _integer_schema("Число попыток"),
-                        "trace": _object_schema("Поэтапный trace попыток"),
+                        "trace": _array_schema("История попыток", _object_schema("Попытка")),
                     },
                     required=["success", "language", "state", "attempts", "trace"],
                 ),
@@ -2370,7 +2243,7 @@ class CapabilityRegistry:
             (
                 "render",
                 "Render Flow UI blocks",
-                "Показывает блоки грамматики Flow UI в slot интерфейса (замена) или в ленте conversation (дополнение).",
+                "Показывает результат в чате блоками Flow UI. Заменяет содержимое слота или дополняет ленту conversation.",
                 _schema_object(
                     properties={
                         "slot_id": _string_schema("block_id блока slot или 'conversation'"),
@@ -2408,70 +2281,63 @@ class CapabilityRegistry:
 
     def _make_wiki_handler(self, method: str) -> CapabilityHandler:
         async def _handler(request: CapabilityCallRequest) -> JsonValue:
-            context = await self._context_service.build_context(request.context)
-            with self._context_service.activate(context):
+            async with capability_context(request.context):
                 return await invoke_wiki_client(self._wiki_client, method, request.kwargs)
 
         return _handler
 
     def _make_documents_handler(self, method: str) -> CapabilityHandler:
         async def _handler(request: CapabilityCallRequest) -> JsonValue:
-            context = await self._context_service.build_context(request.context)
-            with self._context_service.activate(context):
+            async with capability_context(request.context):
                 return await invoke_documents_client(self._documents_client, method, request.kwargs)
 
         return _handler
 
     def _make_crm_handler(self, method: str) -> CapabilityHandler:
         async def _handler(request: CapabilityCallRequest) -> JsonValue:
-            context = await self._context_service.build_context(request.context)
-            with self._context_service.activate(context):
+            async with capability_context(request.context):
                 return await invoke_crm_client(self._crm_client, method, request.kwargs)
 
         return _handler
 
     def _make_sync_handler(self, method: str) -> CapabilityHandler:
         async def _handler(request: CapabilityCallRequest) -> JsonValue:
-            context = await self._context_service.build_context(request.context)
-            with self._context_service.activate(context):
+            async with capability_context(request.context):
                 return await invoke_sync_client(self._sync_client, method, request.kwargs)
 
         return _handler
 
     def _make_rag_handler(self, method: str) -> CapabilityHandler:
         async def _handler(request: CapabilityCallRequest) -> JsonValue:
-            context = await self._context_service.build_context(request.context)
-            with self._context_service.activate(context):
+            async with capability_context(request.context):
                 return await invoke_rag_client(self._rag_client, method, request.kwargs)
 
         return _handler
 
     def _make_worktracker_handler(self, method: str) -> CapabilityHandler:
         async def _handler(request: CapabilityCallRequest) -> JsonValue:
-            context = await self._context_service.build_context(request.context)
-            with self._context_service.activate(context):
+            async with capability_context(request.context):
                 return await invoke_worktracker_client(method, request.kwargs)
 
         return _handler
 
     def _make_tables_handler(self, method: str) -> CapabilityHandler:
         async def _handler(request: CapabilityCallRequest) -> JsonValue:
-            context = await self._context_service.build_context(request.context)
-            with self._context_service.activate(context):
+            async with capability_context(request.context):
                 return await invoke_tables_client(method, request.kwargs, self._data_table_service)
 
         return _handler
 
     def _make_db_handler(self, method: str) -> CapabilityHandler:
         async def _handler(request: CapabilityCallRequest) -> JsonValue:
-            context = await self._context_service.build_context(request.context)
-            with self._context_service.activate(context):
+            async with capability_context(request.context):
                 return await invoke_db_client(self._datasource_client, method, request.kwargs)
 
         return _handler
 
     async def _file_media(
-        self, request: CapabilityCallRequest, content: str, mode: ContentMode, options: WriteOptions
+        self, request: CapabilityCallRequest, content: str, mode: ContentMode, options: WriteOptions,
+        *, inputs: list[FileSelection] | None = None,
     ) -> dict[str, tuple[bytes, str]]:
         media: dict[str, tuple[bytes, str]] = {}
         if mode in ("raw", "base64") or "!" not in content:
@@ -2486,6 +2352,10 @@ class CapabilityRegistry:
             record = await self._require_authorized_file(request, selection.file_id)
             if selection.checksum is not None and selection.checksum != record.checksum:
                 raise ValueError("Image version changed")
+            if inputs is not None:
+                pinned = selection.model_copy(update={"checksum": record.checksum})
+                if pinned not in inputs:
+                    inputs.append(pinned)
             if selection.path:
                 child, raw = await resolve_selection(
                     FileReader(), stored_file_ref(record), selection, limits
@@ -2495,6 +2365,8 @@ class CapabilityRegistry:
                 total += len(raw)
                 if total > 64 * 1024 * 1024:
                     raise ValueError("Image size limit exceeded")
+                if child.content_type not in DOCUMENT_IMAGE_TYPES:
+                    raise ValueError("Unsupported image MIME type")
                 media[uri] = (raw, child.content_type)
                 continue
             total += record.file_size
@@ -2503,7 +2375,7 @@ class CapabilityRegistry:
                 or total > 64 * 1024 * 1024
             ):
                 raise ValueError("Image size limit exceeded")
-            if record.content_type not in {"image/png", "image/jpeg", "image/gif", "image/webp"}:
+            if record.content_type not in DOCUMENT_IMAGE_TYPES:
                 raise ValueError("Unsupported image MIME type")
             handle = await FileGate(self._authz_service).open_record(
                 record, self._execution_file_principal(request)
@@ -2513,13 +2385,13 @@ class CapabilityRegistry:
 
     async def _resolve_parts(
         self, request: CapabilityCallRequest, selection: list[FilePart]
-    ) -> list[str | FileSelection]:
-        parts: list[str | FileSelection] = []
+    ) -> list[str | DocumentPart]:
+        parts: list[str | DocumentPart] = []
         for part in selection:
             if not isinstance(part, CatalogPart):
                 parts.append(part)
             else:
-                matches: list[tuple[str, str, FileSelection]] = []
+                matches: list[tuple[str, str, DocumentPart]] = []
                 async for record in self._iter_visible_files(
                     request, name_query=_glob_literal(part.glob), catalog_id=part.catalog_id
                 ):
@@ -2531,7 +2403,7 @@ class CapabilityRegistry:
                         (
                             record.original_name.casefold(),
                             record.file_id,
-                            FileSelection(file_id=record.file_id, checksum=record.checksum),
+                            DocumentPart(file_id=record.file_id, checksum=record.checksum),
                         )
                     )
                 if not matches:
@@ -2541,12 +2413,69 @@ class CapabilityRegistry:
                 raise ValueError(f"Select at most {MAX_FILE_PARTS} parts")
         return parts
 
+    def _session_writer(
+        self,
+        request: CapabilityCallRequest,
+        inputs: tuple[FileSelection, ...],
+        *,
+        delivery_id: str | None = None,
+        options: WriteOptions | None = None,
+        media: dict[str, tuple[bytes, str]] | None = None,
+    ) -> FileWriter:
+        """Recheck permissions and pinned versions after conversion, before persisting any bytes."""
+        async def verify_sources() -> None:
+            claims = verify_execution_context(request.context)
+            await TaskCancellation(claims.company_id, claims.task_id, self._redis_client).check(user_id=claims.user_id)
+            verified: set[tuple[str, str]] = set()
+            for ref in inputs:
+                if not ref.checksum:
+                    raise FileReadError("Source version unavailable")
+                key = (ref.file_id, ref.checksum)
+                if key in verified:
+                    continue
+                latest = await self._require_authorized_file(request, ref.file_id)
+                if latest.deleted_at is not None:
+                    raise PlatformNotFoundError("Source no longer available")
+                if latest.checksum != ref.checksum:
+                    raise FileReadError("Source changed during assembly")
+                verified.add(key)
+
+        return FileWriter(
+            files_service=self._files_service,
+            default_spec=_session_output_spec(request, inputs=inputs, delivery_id=delivery_id),
+            options=options,
+            media=media,
+            before_upload=verify_sources,
+        )
+
     async def _files_create(
         self, request: CapabilityCallRequest, *, sources: tuple[FileSelection, ...] = ()
     ) -> JsonObject:
         inputs = list(sources)
         args = CreateFileArgs.model_validate(request.kwargs)
-        content_value: str | bytes | None = args.content
+        content_value: str | bytes | GeneratedContent | None = args.content
+        if args.source is not None:
+            async with capability_context(request.context):
+                root = await self._require_authorized_file(request, args.source.file_id)
+                inputs.append(args.source)
+                replacement = None
+                if args.replace_with is not None:
+                    record = await self._require_authorized_file(request, args.replace_with.file_id)
+                    replacement = (stored_file_ref(record), args.replace_with)
+                    inputs.append(args.replace_with)
+                if args.source.path:
+                    content_value = await materialize_member(
+                        stored_file_ref(root), args.source, args.original_name, replacement
+                    )
+                else:
+                    version = args.source.checksum
+                    if not version or root.checksum != version or not root.original_name.lower().endswith(".docx"):
+                        raise FileReadError("Native PDF conversion requires the current DOCX version")
+
+                    async def render_pdf() -> bytes:
+                        return await self._documents_client.render_pdf(root.file_id, checksum=version)
+
+                    content_value = GeneratedContent(f"pdf:{root.file_id}:{version}", render_pdf)
         if args.search is not None:
             report = await self._search_files(request, args.search, export=True)
             if not report.result.complete:
@@ -2561,58 +2490,52 @@ class CapabilityRegistry:
         parts = args.parts
         if parts is not None:
             chunks: list[str] = []
-            execution = await self._context_service.build_context(request.context)
-            with self._context_service.activate(execution):
+            anchors: set[str] = set()
+            async with capability_context(request.context):
                 for part in await self._resolve_parts(request, parts):
                     if isinstance(part, str):
-                        chunks.append(part)
+                        chunks.append(await asyncio.to_thread(markdown_part, part, anchors))
                     else:
                         source = await self._selected_source(
                             request, part, embed_images=True, recognition=args.recognition
                         )
                         if source.warnings:
                             raise FileReadError("Incomplete input: " + " ".join(source.warnings))
-                        chunks.append(source.text)
+                        chunks.append(
+                            await asyncio.to_thread(markdown_part, source.editable_text(), anchors, section=part.section)
+                        )
                         inputs.append(source.ref)
             content_value = "\n\n".join(chunks)
-        if content_value is None or not content_value.strip():
+        if content_value is None or (isinstance(content_value, str) and not content_value.strip()):
             raise TypeError("content must be non-empty")
         content = content_value
         original_name = _required_string(args.original_name, "original_name")
-        content_mode: ContentMode = "raw" if args.search else "markdown" if parts is not None else args.content_mode
-        context = await self._context_service.build_context(request.context)
-        options = WriteOptions.model_validate(args, from_attributes=True)
-        media = await self._file_media(request, content, content_mode, options) if isinstance(content, str) else {}
-        if inputs:
-            verified: set[tuple[str, str]] = set()
-            for ref in inputs:
-                if not ref.checksum:
-                    raise FileReadError("Source version unavailable")
-                key = (ref.file_id, ref.checksum)
-                if key in verified:
-                    continue
-                latest = await self._require_authorized_file(request, ref.file_id)
-                if latest.checksum != ref.checksum:
-                    raise FileReadError("Source changed during assembly")
-                verified.add(key)
-        writer = FileWriter.bind_for_upload(
-            media=media,
-            files_service=self._files_service,
-            options=options,
-            default_spec=_session_output_spec(request, inputs=tuple(inputs)),
+        content_mode: ContentMode = (
+            "raw" if args.search or args.source else "markdown" if parts is not None else args.content_mode
         )
-        with self._context_service.activate(context):
+        async with capability_context(request.context):
+            options = WriteOptions.model_validate(args, from_attributes=True)
+            media = (
+                await self._file_media(request, content, content_mode, options, inputs=inputs)
+                if isinstance(content, str) else {}
+            )
+            delivery_id = f"create:{args.delivery_id}" if args.delivery_id else None
+            writer = self._session_writer(
+                request, tuple(inputs), delivery_id=delivery_id, options=options, media=media,
+            )
+            warnings: list[str] = []
             try:
                 record = await writer.write(
                     content=content,
                     original_name=original_name,
                     content_mode=content_mode,
                     public=False,
+                    warnings=warnings,
                 )
             except FileWriteError as exc:
                 raise ValueError(str(exc)) from exc
 
-        file_item = stored_file_ref(record)
+        file_item = stored_file_ref(record, warnings=warnings)
         return require_json_object(file_item.model_dump(mode="json"), "files.create.response")
 
     async def _require_mutable_file(
@@ -2651,7 +2574,7 @@ class CapabilityRegistry:
             expected_checksum=record.checksum,
         )
         return require_json_object(
-            stored_file_ref(updated).model_dump(mode="json"),
+            stored_file_ref(updated, warnings=built.warnings).model_dump(mode="json"),
             "files.replace.response",
         )
 
@@ -2769,8 +2692,7 @@ class CapabilityRegistry:
 
     async def _files_compare(self, request: CapabilityCallRequest) -> JsonObject:
         args = CompareFilesArgs.model_validate(request.kwargs)
-        context = await self._context_service.build_context(request.context)
-        with self._context_service.activate(context):
+        async with capability_context(request.context):
             left = await self._selected_source(
                 request, args.left, recognition=args.recognition, archive_depth=args.archive_depth
             )
@@ -2887,8 +2809,7 @@ class CapabilityRegistry:
         self, request: CapabilityCallRequest, args: GrepFilesArgs, *, export: bool = False
     ) -> MarkdownSearch:
         search = MarkdownSearch(args, export=export)
-        context = await self._context_service.build_context(request.context)
-        with self._context_service.activate(context):
+        async with capability_context(request.context):
             async for ref, record in self._grep_inputs(request, args):
                 await search.scan(stored_file_ref(record), ref)
                 if search.finished:
@@ -2970,8 +2891,7 @@ class CapabilityRegistry:
                 for ref in selections
             ]
 
-        context = await self._context_service.build_context(request.context)
-        with self._context_service.activate(context):
+        async with capability_context(request.context):
             envelope = ReadFileEnvelope(
                 success=True,
                 tool="read_file",
@@ -2980,6 +2900,7 @@ class CapabilityRegistry:
                 result_chars_returned=0,
             )
             left = args.budget
+            limits = ArchiveBudget()
             for index, position in enumerate(positions):
                 ref = position.selection
                 try:
@@ -3004,16 +2925,20 @@ class CapabilityRegistry:
                 options = position.args.model_copy(
                     update={"budget": budget, "names": [record.original_name]}
                 )
-                if ref.path:
+                if ref.path or ref.ocr_id:
                     options = options.model_copy(update={"refs": [ref]})
-                batch = await read_files_to_envelope(
-                    [stored_file_ref(record)], options, tool_name="read_file"
-                )
+                # Resuming a page must not grant fresh expansion bytes. Directory metadata is
+                # counted per request so that listing a large archive can still be paginated.
+                with limits.window(position.remaining_archive_bytes) as window:
+                    batch = await read_files_to_envelope(
+                        [stored_file_ref(record)], options, tool_name="read_file", archive_budget=window
+                    )
                 file = batch.files[0]
                 if file.continuation.has_more and file.truncated and budget:
                     cursor = uuid.uuid4().hex
                     start = file.continuation.next_page_start
                     resume = _ReadPosition(
+                        remaining_archive_bytes=window.remaining_bytes,
                         selection=ref.model_copy(
                             update={"checksum": record.checksum, "page_start": start}
                         ),
@@ -3051,8 +2976,7 @@ class CapabilityRegistry:
     async def _files_locate_image_regions(self, request: CapabilityCallRequest) -> JsonObject:
         args = LocateImageRegionsArgs.model_validate(request.kwargs)
         require_image_gen_enabled(self._image_gen, usage="files.locate_image_regions")
-        context = await self._context_service.build_context(request.context)
-        with self._context_service.activate(context):
+        async with capability_context(request.context):
             for file_id in photo_source_ids(args.sections):
                 _ = await self._require_authorized_file(request, file_id)
             located = await locate_image_regions(
@@ -3067,8 +2991,7 @@ class CapabilityRegistry:
 
     async def _files_materialize_image_regions(self, request: CapabilityCallRequest) -> JsonObject:
         args = MaterializeImageRegionsArgs.model_validate(request.kwargs)
-        context = await self._context_service.build_context(request.context)
-        with self._context_service.activate(context):
+        async with capability_context(request.context):
             for file_id in photo_source_ids(args.sections).union(args.attachment_file_ids):
                 _ = await self._require_authorized_file(request, file_id)
             materialized = await materialize_image_regions(
@@ -3139,8 +3062,7 @@ class CapabilityRegistry:
         self, request: CapabilityCallRequest, args: ImagesGenerateArgs
     ) -> JsonObject:
         self._require_image_gen_enabled()
-        context = await self._context_service.build_context(request.context)
-        with self._context_service.activate(context):
+        async with capability_context(request.context):
             client = self._session_image_client(request, args.model)
             spec_kwargs = args.model_dump(exclude={"model", "include_bytes_b64", "references"})
             if isinstance(args, ImagesEditArgs):
@@ -3161,32 +3083,28 @@ class CapabilityRegistry:
         return response
 
     async def _files_fill_docx_template(self, request: CapabilityCallRequest) -> JsonObject:
-        file_id = _required_string(request.kwargs.get("file_id"), "file_id")
-        variables = request.kwargs.get("variables")
-        if not isinstance(variables, dict):
-            raise TypeError("variables must be object")
-        output_original_name = _required_string(
-            request.kwargs.get("output_original_name"), "output_original_name"
-        )
-        strict = bool(request.kwargs.get("strict"))
-
-        context = await self._context_service.build_context(request.context)
-        with self._context_service.activate(context):
-            template_record = await self._require_authorized_file(request, file_id)
-            source = FileSelection(file_id=file_id, checksum=template_record.checksum)
-            writer = FileWriter.bind_for_upload(
-                files_service=self._files_service,
-                default_spec=_session_output_spec(request, inputs=(source,)),
-            )
-            file_ref = stored_file_ref(template_record)
+        args = FillTemplateRequest.model_validate(request.kwargs)
+        async with capability_context(request.context):
+            template = await self._require_authorized_file(request, args.file_id)
+            if args.expected_checksum and args.expected_checksum != template.checksum:
+                raise ValueError("Template changed since read")
+            source = FileSelection(file_id=template.file_id, checksum=template.checksum)
+            delivery_id = input_digest = None
+            if args.row_key:
+                version = sha256(source.model_dump_json().encode()).hexdigest()
+                delivery_id = f"docx:{version}:{args.row_key}"
+                values = json.dumps([args.variables, args.strict], sort_keys=True, allow_nan=False)
+                input_digest = sha256(values.encode()).hexdigest()
+            writer = self._session_writer(request, (source,), delivery_id=delivery_id)
             try:
                 record = await DocxTemplater().fill_and_create(
-                    file_ref=file_ref,
-                    context=variables,
-                    output_original_name=output_original_name,
-                    strict=strict,
+                    file_ref=stored_file_ref(template),
+                    context=args.variables,
+                    output_original_name=args.output_original_name,
+                    strict=args.strict,
                     public=False,
                     writer=writer,
+                    input_digest=input_digest,
                 )
             except FileWriteError as exc:
                 raise ValueError(str(exc)) from exc
@@ -3264,8 +3182,7 @@ class CapabilityRegistry:
             kwargs["json"] = json_body
         if body is not None:
             kwargs["content"] = body
-        context = await self._context_service.build_context(request.context)
-        with self._context_service.activate(context):
+        async with capability_context(request.context):
             result = await self._service_client.request(
                 service,
                 method,
@@ -3513,8 +3430,7 @@ class CapabilityRegistry:
             request.kwargs.get("max_output_tokens"),
             "max_output_tokens",
         )
-        context = await self._context_service.build_context(request.context)
-        with self._context_service.activate(context):
+        async with capability_context(request.context):
             return await invoke_llm_complete(
                 self._text_transform_service,
                 prompt=prompt,
@@ -3533,8 +3449,7 @@ class CapabilityRegistry:
             request.kwargs.get("max_output_tokens"),
             "max_output_tokens",
         )
-        context = await self._context_service.build_context(request.context)
-        with self._context_service.activate(context):
+        async with capability_context(request.context):
             return await invoke_text_summarize(
                 self._text_transform_service,
                 text=text,
@@ -3546,8 +3461,7 @@ class CapabilityRegistry:
 
     async def _text_format_markdown(self, request: CapabilityCallRequest) -> JsonObject:
         text = _required_string(request.kwargs.get("text"), "text")
-        context = await self._context_service.build_context(request.context)
-        with self._context_service.activate(context):
+        async with capability_context(request.context):
             return await invoke_text_format_markdown(
                 self._text_transform_service,
                 text=text,
@@ -3559,9 +3473,8 @@ class CapabilityRegistry:
         provider = _optional_string(request.kwargs.get("provider"), "provider")
         model = _optional_string(request.kwargs.get("model"), "model")
 
-        context = await self._context_service.build_context(request.context)
-        company = _active_company(context)
-        with self._context_service.activate(context):
+        async with capability_context(request.context) as context:
+            company = require_active_company()
             record = await self._require_authorized_file(request, file_id)
             handle = await FileGate(self._authz_service).open_record(
                 record,
@@ -3613,9 +3526,8 @@ class CapabilityRegistry:
         response_format = _optional_string(request.kwargs.get("response_format"), "response_format")
         file_name = _optional_string(request.kwargs.get("file_name"), "file_name")
 
-        context = await self._context_service.build_context(request.context)
-        company = _active_company(context)
-        with self._context_service.activate(context):
+        async with capability_context(request.context) as context:
+            company = require_active_company()
             result = await synthesize_speech_audio(
                 company_id=company.company_id,
                 text=text,
@@ -3656,17 +3568,96 @@ class CapabilityRegistry:
 
         return {"file_id": record.file_id}
 
+    def codegen_documentation(
+        self, manifest: CapabilityManifest, *, task: str, language: CapabilityLanguage, limit: int,
+    ) -> str:
+        """Select whole SDK entries from the exact manifest published with this function."""
+        identifiers = re.compile(r"\w+(?:\.\w+)+")
+        names = set(identifiers.findall(task.casefold()))
+        words = {m.group() for m in re.finditer(r"[^\W_]{3,}", identifiers.sub(" ", task.casefold()))}
+        words.difference_update({"and", "the", "this", "that", "for", "with", "from", "into", "для", "или", "как", "что"})
+        words.update([word + "s" for word in words if word.isascii() and word.isalpha()])
+        if "://" in task:
+            words.add("http")
+
+        # Weight uncommon terms in this particular authorized catalog. The same query
+        # can rank differently for companies with different tools.
+        frequency: Counter[str] = Counter()
+        matches: dict[str, tuple[set[str], set[str]]] = {}
+        for cap in manifest.capabilities:
+            title = words.intersection(re.findall(r"[^\W_]+", f"{cap.name} {cap.title}".casefold()))
+            description = words.intersection(re.findall(r"[^\W_]+", cap.description.casefold()))
+            frequency.update(title | description)
+            matches[cap.name] = title, description - title
+        weights = {word: log(1 + len(matches) / count) for word, count in frequency.items()}
+
+        def relevance(cap: CapabilityDefinition) -> tuple[bool, float, str]:
+            namespace, method = sdk_binding(cap)
+            label = f"{namespace}.{self._language_method_name(language, method)}".casefold()
+            exact = label in names or cap.name.casefold() in names
+            title, description = matches[cap.name]
+            score = 2 * sum(weights[w] for w in sorted(title)) + sum(weights[w] for w in sorted(description))
+            return not exact, -score, cap.name
+
+        # Keep signatures of explicitly requested methods ahead of all extended examples.
+        entries: list[str] = []
+        remaining = limit
+        ranked = sorted(((relevance(cap), cap) for cap in manifest.capabilities), key=lambda item: item[0])
+        explicit_count = sum(not score[0] for score, _ in ranked)
+        details: list[tuple[int, CapabilitySdkMethodDocumentation]] = []
+        others: list[str] = []
+        for (implicit, negative_weight, _), cap in ranked:
+            namespace, method = sdk_binding(cap)
+            label = f"{namespace}.{self._language_method_name(language, method)}"
+            if implicit and (negative_weight == 0 or len(details) >= 16):
+                others.append(label)
+                continue
+            doc = self._sdk_method_doc(cap, language=language)
+            signature = doc.signature
+            cost = len(signature) + (2 if entries else 0)
+            if cost > remaining:
+                continue
+            details.append((len(entries), doc))
+            entries.append(signature)
+            remaining -= cost
+        for index, doc in details[:max(explicit_count, 4)]:
+            for extra in (doc.insert_text, doc.documentation):
+                if len(extra) + 1 <= remaining:
+                    entries[index] += "\n" + extra
+                    remaining -= len(extra) + 1
+        for label in others:
+            cost = len(label) + (2 if entries else 0)
+            if cost <= remaining:
+                entries.append(label)
+                remaining -= cost
+        return "\n\n".join(entries)
+
+    @staticmethod
+    def codegen_manifest(manifest: CapabilityManifest, language: CapabilityLanguage) -> CapabilityManifest:
+        return CapabilityManifest(version=manifest.version, capabilities=[
+            cap for cap in manifest.capabilities
+            if language in cap.languages
+            and cap.name not in {"sandbox.codegen", "tools.sandbox_codegen", "platform.request", "tools.call"}
+            and not cap.name.startswith("tools.local_")
+        ])
+
     async def _sandbox_codegen(self, request: CapabilityCallRequest) -> JsonObject:
-        context = await self._context_service.build_context(request.context)
-        with self._context_service.activate(context):
+        args = SandboxCodegenCapabilityArgs.model_validate(request.kwargs)
+        async with capability_context(request.context):
+            docs = ""
+            manifest = CapabilityManifest(version="capabilities.v1")
+            if args.task is not None:
+                claims = verify_execution_token(request.context.execution_token)
+                # An empty grant allows generated code to call no capabilities.
+                scoped = await self.manifest(names=frozenset(claims.allowed_capabilities))
+                manifest = self.codegen_manifest(scoped, args.language)
+                docs = self.codegen_documentation(
+                    manifest, task=args.task, language=args.language, limit=args.max_doc_chars,
+                )
             return await invoke_sandbox_codegen(
-                request,
-                llm_runtime=self._llm_runtime,
-                llm=self._llm,
-                code_service=self._code_service,
-                gateway=self.call,
-                manifest=await self._build_manifest(),
-                documentation_provider=lambda language: self.documentation(language=language),
+                request, args=args, llm_runtime=self._llm_runtime, llm=self._llm,
+                code_service=self._code_service, gateway=self.call, manifest=manifest, docs=docs,
+                cancellation=TaskCancellation(request.context.company_id, request.context.task_id, self._redis_client),
             )
 
     async def _tools_call(self, request: CapabilityCallRequest) -> JsonValue:
@@ -3675,7 +3666,6 @@ class CapabilityRegistry:
         if not isinstance(arguments_raw, dict):
             raise TypeError("arguments must be object")
 
-        context = await self._context_service.build_context(request.context)
         payload: JsonObject = {
             "context": require_json_object(
                 request.context.model_dump(mode="json"),
@@ -3689,7 +3679,7 @@ class CapabilityRegistry:
         # идти дольше 120s; лимит = оставшийся TTL execution token, не хардкод.
         claims = verify_execution_token(request.context.execution_token)
         tool_runtime_timeout = max(1.0, float(claims.exp) - datetime.now(UTC).timestamp())
-        with self._context_service.activate(context):
+        async with capability_context(request.context):
             raw_response = await self._service_client.post(
                 "flows",
                 "/flows/api/v1/tool-runtime/call",

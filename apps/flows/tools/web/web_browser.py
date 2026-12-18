@@ -60,7 +60,7 @@ _BROWSER_PAGE_MARKDOWN_DESCRIPTION = """
 """.strip()
 
 _BROWSER_PAGE_SNAPSHOT_DESCRIPTION = """
-То же получение контента, что и `browser_page_markdown`, плюс идентификаторы артефакта в хранилище.
+Сохраняет текстовый снимок страницы в Markdown и возвращает текст вместе со ссылкой на файл.
 
 Ответ: `url`, `file_id`, `s3_path`, `text` (markdown), `truncated`, `original_chars`, `max_markdown_chars`.
 Ошибки — исключение.
@@ -214,6 +214,7 @@ async def browser_duckduckgo_links_batch(
 
 @tool(
     name="browser_page_markdown",
+    codegen_capability="tools.browser_page_markdown",
     description=_BROWSER_PAGE_MARKDOWN_DESCRIPTION,
     tags=["web"],
     parameters_model=BrowserPageMarkdownArgs,

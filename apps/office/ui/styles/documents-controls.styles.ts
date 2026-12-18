@@ -60,11 +60,7 @@ export const documentsToolbarControlStyles = css`
 
     .search-wrap .search-field {
         display: block;
-        width: 100%;
-    }
-
-    .search-wrap platform-field {
-        display: block;
+        min-width: 0;
         width: 100%;
     }
 
@@ -73,8 +69,7 @@ export const documentsToolbarControlStyles = css`
         flex-shrink: 0;
         align-items: center;
         gap: 2px;
-        height: calc(var(--documents-explorer-control-height) - 8px);
-        margin-right: 2px;
+        height: var(--documents-explorer-control-height);
         padding: 2px;
         border-radius: calc(var(--documents-explorer-btn-radius) - 2px);
         background: var(--glass-solid-subtle);

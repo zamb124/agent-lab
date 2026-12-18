@@ -9,6 +9,7 @@ from typing import final
 from apps.flows.src.durable_execution import DurableWorkflowRuntime
 from apps.flows.src.flow_ui.errors import FlowUIShareDenied
 from apps.flows.src.flow_ui.projection import validate_redacted_paths
+from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.services.flow_access_service import FlowAccessService
 from apps.flows.src.state import ExecutionState
 from core.authz.models import AuthzObject
@@ -21,6 +22,7 @@ from core.models.flow_ui_share import (
     FlowUIShareGrant,
 )
 from core.short_links.service import ShortLinkService
+from core.ui_document.document import blocks_allow_live_share
 from core.utils.tokens import TokenService
 
 _FLOWS_SERVICE_BASE_URL = "/flows"
@@ -42,6 +44,19 @@ def flow_ui_share_visitor_user_id(grant_id: str) -> str:
 def _assert_owner(state: ExecutionState, user_id: str) -> None:
     if user_id not in {state.user_id, state.initiator_user_id}:
         raise FlowUIShareDenied("Only the Flow UI session owner can manage share grants")
+
+
+async def _require_shareable_session(state: ExecutionState, company_id: str) -> None:
+    documents = await FlowConfig.session_interfaces(
+        company_id=company_id, flow_id=state.session_flow_id, branch_id=state.branch_id,
+        pinned_version=state.flow_config_version,
+    )
+    if (
+        not documents
+        or not all(document.allows_live_share() for document in documents)
+        or not all(blocks_allow_live_share(blocks) for blocks in state.ui_slots.values())
+    ):
+        raise FlowUIShareDenied("This session cannot be shared")
 
 
 @final
@@ -82,6 +97,7 @@ class FlowUIShareService:
         )
         if state.session_flow_id != request.flow_id or state.context_id != request.context_id:
             raise ValueError("Flow UI share target identity mismatch")
+        await _require_shareable_session(state, company_id)
 
         now = datetime.now(UTC)
         expires_at = now + timedelta(seconds=request.expires_in_seconds)
@@ -196,6 +212,7 @@ class FlowUIShareService:
             raise FlowUIShareDenied("Shared Flow UI session no longer exists")
         if state.branch_id != grant.branch_id:
             raise FlowUIShareDenied("Shared Flow UI durable identity no longer matches the grant")
+        await _require_shareable_session(state, company_id)
         return grant
 
     async def exchange(

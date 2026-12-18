@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """Retain и recall памяти агентов: один op_*, обязательный namespace, четыре руки."""
 
+import asyncio
+
 import pytest
 from httpx2 import AsyncClient
 
@@ -29,8 +31,19 @@ async def test_memory_retain_idempotent_and_requires_bank(
         "idempotency_key": f"turn-1-{unique_id}",
         "title": "LLM window",
     }
-    first = await crm_client.post("/crm/api/v1/memory/retain", json=body, headers=auth_headers_system)
-    assert first.status_code == 202, first.text
+    forged = await crm_client.post(
+        "/crm/api/v1/memory/retain", headers=auth_headers_system,
+        json={**body, "metadata": {"memory_retain_task_id": "untrusted"}},
+    )
+    assert forged.status_code == 409, forged.text
+    replies = await asyncio.gather(*(
+        crm_client.post("/crm/api/v1/memory/retain", json=body, headers=auth_headers_system)
+        for _ in range(3)
+    ))
+    for reply in replies:
+        assert reply.status_code == 202, reply.text
+    first, = [reply for reply in replies if reply.json()["created"]]
+    assert len({(r.json()["note_id"], r.json()["task_id"]) for r in replies}) == 1
     first_payload = memory_json(first)
     note_id = first_payload.get("note_id")
     task_id = first_payload.get("task_id")

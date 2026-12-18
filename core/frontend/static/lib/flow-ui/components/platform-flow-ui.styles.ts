@@ -118,7 +118,9 @@ export const platformFlowUIStyles = css`
             font-size: var(--flow-ui-font-size-sm);
             line-height: 1.45;
         }
-        .input-required-banner span { min-width: 0; }
+        .input-required-banner:has(platform-work-item-badge) { flex-wrap: wrap; }
+        .input-required-banner > platform-work-item-badge { flex: none; }
+        .input-required-banner > span { min-width: 0; flex: 1 1 150px; }
         .input-required-banner .client-tools-waiting-icon { flex-shrink: 0; opacity: 0.85; }
         .statusbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px var(--flow-ui-space-4); border-top: 1px solid var(--flow-ui-border); color: var(--flow-ui-muted); font-size: 11.5px; }
         .status { display: inline-flex; align-items: center; gap: 7px; }
@@ -182,5 +184,10 @@ export const platformFlowUIStyles = css`
             overflow: visible;
         }
         @media (prefers-reduced-motion: reduce) { .shimmer { animation: none; } nav button, .hitl-host-composer, .hitl-host-send { transition: none; } }
-        @media (max-width: 680px) { nav { order: 3; width: 100%; } .topbar { flex-wrap: wrap; padding-block: 6px; } .readonly-pill { display: none; } }
+        @media (max-width: 680px) {
+            .topbar:has(> .brand) { flex-wrap: wrap; padding-block: 6px; }
+            .brand + nav { order: 3; width: 100%; }
+            nav button { min-height: 44px; }
+            .readonly-pill { display: none; }
+        }
 `;

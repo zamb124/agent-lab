@@ -1,13 +1,14 @@
 """Файловые операции окна — настоящее ядро, настоящие файлы, ноль моков.
 
 Волны здесь не паркует LLM: тест вызывает `execute_local_tools` через тот же IPC,
-что и открытый чат, — путь `UI → мост → linnex-core → jail/sandbox → диск` идентичен
-боевому, включая подтверждения. Для Files создаётся реальная сессия на стенде с одним ответом MockLLM.
+что и открытый чат. Изолированные операции выполняются без аренды Flows.
+Право на выполнение проверяется отдельно на реальном сервере. Для Files создаётся реальная сессия на стенде с одним ответом MockLLM.
 """
 
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import cast
 
 import pytest
@@ -17,6 +18,8 @@ from core.types import JsonObject, JsonValue, require_json_object
 from tests.ui.desktop import local_wave
 from tests.ui.desktop.assertions import assert_turn_completes
 from tests.ui.desktop.harness import (
+    CoreDriver,
+    CoreError,
     DesktopBridge,
     open_signed_in_chat,
     queue_responses,
@@ -30,6 +33,132 @@ async def _run_tool(
         page, "execute_local_tools", local_wave.wave([local_wave.call(tool_id, name, arguments)])
     )
     return local_wave.single(results)
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(120)
+async def test_unassigned_window_cannot_start_a_write(desktop: DesktopBridge, unique_id: str) -> None:
+    _ = await open_signed_in_chat(desktop)
+    target = desktop.workspace / "unassigned.txt"
+    with pytest.raises(CoreError) as rejection:
+        _ = await desktop.driver.call({
+            "op": "wave", "lease": [desktop.device_name, "expired"], "task_id": unique_id,
+            "flow_id": "lara", "context_id": unique_id, "permission_mode": "allow_all",
+            "calls": [local_wave.call("write", "local_write", {"path": target.name, "content": "unexpected"})],
+        })
+    assert rejection.value.kind == "http_status"
+    assert not target.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(120)
+async def test_restart_preserves_edits_after_a_partial_wave(desktop: DesktopBridge, unique_id: str) -> None:
+    """Драйвер погиб при второй карточке. Ответ первого вызова восстанавливается без повторной записи."""
+    _ = await open_signed_in_chat(desktop)
+    credentials = desktop.driver.credentials_file
+    assert credentials is not None
+    target = desktop.workspace / "report.txt"
+    payload: JsonObject = {
+        "op": "wave", "task_id": unique_id, "flow_id": "lara", "context_id": unique_id,
+        "permission_mode": "allow_all",
+        "calls": [
+            local_wave.call("write", "local_write", {"path": target.name, "content": "first"}),
+            local_wave.call("delete", "local_delete", {"path": target.name}),
+        ],
+    }
+
+    class InterruptedApproval(Exception):
+        pass
+
+    async def interrupt(message: JsonObject) -> None:
+        assert require_json_object(message["approval"])["tool_call_id"] == "delete"
+        assert target.read_text() == "first"
+        # При обрыве обработчика CoreDriver завершает дочерний процесс до ответа на запрос.
+        raise InterruptedApproval
+
+    async def reject(message: JsonObject) -> JsonObject:
+        assert require_json_object(message["approval"])["tool_call_id"] == "delete"
+        return {"decision": "reject"}
+
+    driver = await CoreDriver.start(credentials.parent, origin=desktop.host)
+    try:
+        with pytest.raises(InterruptedApproval):
+            _ = await driver.call(payload, interrupt)
+    finally:
+        await driver.close()
+    _ = target.write_text("последняя правка пользователя")
+    restarted = await CoreDriver.start(credentials.parent, origin=desktop.host)
+    try:
+        reply = require_json_object(await restarted.call(payload, reject))
+        results = reply["results"]
+        assert isinstance(results, list)
+        assert [require_json_object(item)["outcome"] for item in results] == ["ok", "rejected"]
+        assert target.read_text() == "последняя правка пользователя"
+    finally:
+        await restarted.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(120)
+@pytest.mark.parametrize("interrupt", ["revoke", "terminate"])
+async def test_interrupted_shell_never_repeats_effect(
+    desktop: DesktopBridge, unique_id: str, interrupt: str,
+) -> None:
+    """Окно и фоновый процесс разделяют привязку и журнал. Первое действие уже изменило файл."""
+    shell, _, _ = await open_signed_in_chat(desktop)
+    credentials = desktop.driver.credentials_file
+    assert credentials is not None
+    target = desktop.workspace / "started.txt"
+    pause = "Start-Sleep -Seconds 8" if os.name == "nt" else "sleep 8"
+    payload: JsonObject = {
+        "op": "wave", "task_id": unique_id, "flow_id": "lara", "context_id": unique_id,
+        "permission_mode": "allow_all",
+        "calls": [
+            local_wave.call("shell", "local_shell", {"command": f"echo first >> started.txt; {pause}"}),
+            local_wave.call("next", "local_mkdir", {"path": "dependent"}),
+        ],
+    }
+
+    async def approve(message: JsonObject) -> JsonObject:
+        assert require_json_object(message["approval"])["tool_call_id"] == "shell"
+        return {"decision": "approve"}
+
+    worker = await CoreDriver.start(credentials.parent, origin=desktop.host)
+    running = asyncio.create_task(worker.call(payload, approve))
+    try:
+        async with asyncio.timeout(15):
+            while not target.exists() or not target.stat().st_size:
+                if running.done():
+                    pytest.fail(f"shell did not write the marker: {await running}")
+                await asyncio.sleep(0.02)
+        previous = target.read_bytes()
+        if interrupt == "revoke":
+            panel = shell.locator("flow-ui-workspace")
+            await panel.locator(".access").click()
+            await panel.locator(".revoke").click()
+            await expect(panel.locator(".folder")).to_have_text("Выбрать папку")
+            await expect(panel.locator(".access")).to_have_count(0)
+            assert desktop.permission_mode == "ask"
+            reply = require_json_object(await asyncio.wait_for(running, 5))
+            assert await desktop.driver.call({"op": "workspace", "project_id": None}) is None
+            await panel.locator(".folder").click()
+            await expect(panel.locator(".folder")).to_have_text(desktop.workspace.name)
+        else:
+            await worker.terminate()
+            with pytest.raises(RuntimeError, match="core driver exited"):
+                _ = await running
+            reply = require_json_object(await desktop.driver.call(payload))
+        results = reply["results"]
+        assert isinstance(results, list)
+        assert [require_json_object(item)["outcome"] for item in results] == ["error", "cancelled"]
+        assert target.read_bytes() == previous
+        assert not (desktop.workspace / "dependent").exists()
+    finally:
+        await worker.terminate()
+        _ = await asyncio.gather(running, return_exceptions=True)
 
 
 @pytest.mark.asyncio

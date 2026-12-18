@@ -12,11 +12,14 @@ from httpx2 import AsyncClient
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.code_templates import starter_template_code
+from apps.flows.src.state.cancellation import CancellationToken
+from apps.sandbox.capability.services.execution_budget import ExecutionBudget
 from apps.sandbox.di import SandboxDi
 from apps.sandbox.services.pool import ProgramPool
 from apps.sandbox.services.programs import ProgramInput, ProgramService
 from apps.sandbox.services.sdk import function_project
 from core.capabilities import (
+    CapabilityCallRequest,
     CapabilityExecutionContext,
     CapabilityExecutionTokenClaims,
     CapabilityLanguage,
@@ -25,6 +28,7 @@ from core.capabilities import (
     execution_token_exp,
     issue_execution_token,
 )
+from core.capabilities.cancellation import ExecutionCancelled
 from core.capabilities.models import PlatformEffectEnvelope
 from core.config import get_settings
 from core.context.context import require_active_company, require_context, reset_context, set_context
@@ -378,9 +382,8 @@ async def test_kata_capabilities(
         with pytest.raises(PermissionError, match="max_calls"):
             async with service.reserve(program.program_id, store=store, worker=worker, timeout=60, gateway=sandbox_di.capability_registry.call) as ready:
                 _ = await ready.execute(data, context=context)
-        claims.allowed_capabilities = ["state.set_nested"]
-        claims.max_calls = 0
-        context.execution_token = issue_execution_token(claims)
+        # A refreshed signature for the previous invocation retains its exhausted allowance.
+        _, context = _invocation(system_user_id, f"{unique_id}-restricted", ["state.set_nested"])
         with pytest.raises(ValueError, match="Capability not allowed by execution token: state.get_nested"):
             async with service.reserve(program.program_id, store=store, worker=worker, timeout=60, gateway=sandbox_di.capability_registry.call) as ready:
                 _ = await ready.execute(data, context=context)
@@ -442,7 +445,10 @@ HTTPServer(("127.0.0.1", int(os.environ["GUEST_LISTEN_PORT"])), Handler).serve_f
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(150, func_only=True)
-async def test_kata_cancel_running_program(kata_kit: Path, store: ProgramStore) -> None:
+@pytest.mark.parametrize("source", ["asyncio", "flows"])
+async def test_kata_cancel_running_program(
+    kata_kit: Path, store: ProgramStore, di: FlowsDi, sandbox_di: SandboxDi, unique_id: str, system_user_id: str, source: str,
+) -> None:
     kit = kata_kit / "python"
     files = {
         "sandbox.toml": b'[invoke]\nkind="cli"\nargv=["python3", "wait.py"]\ninput="stdin_json"\n',
@@ -469,14 +475,32 @@ print("{}")
         async with worker.reserve(digest, build=False, timeout=90) as attempt:
             _ = await attempt.assign(b'{"args":{},"state":{},"metadata":{}}', call=on_started)
 
-    async with asyncio.TaskGroup() as executions:
-        execution = executions.create_task(run())
-        _ = await started.wait()
-        await asyncio.sleep(0.2)
-        async with asyncio.timeout(25):
-            _ = execution.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                _ = await execution
+    if source == "flows":
+        claims, context = _invocation(system_user_id, unique_id, ["sandbox.codegen"])
+        request = CapabilityCallRequest(context=context, name="sandbox.codegen")
+        budget = await ExecutionBudget.admit(sandbox_di.redis_client, request, claims)
+        token = CancellationToken(context.task_id, di.redis_client)
+
+        async def cancel_after_start() -> None:
+            _ = await started.wait()
+            await token.cancel()
+
+        try:
+            async with asyncio.TaskGroup() as executions:
+                _ = executions.create_task(cancel_after_start())
+                with pytest.raises(ExecutionCancelled):
+                    await budget.run(run)
+        finally:
+            await token.cleanup()
+    else:
+        async with asyncio.TaskGroup() as executions:
+            execution = executions.create_task(run())
+            _ = await started.wait()
+            await asyncio.sleep(0.2)
+            async with asyncio.timeout(25):
+                _ = execution.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    _ = await execution
     await asyncio.to_thread(check_idle, worker)
 
 

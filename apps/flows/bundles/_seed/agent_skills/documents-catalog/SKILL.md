@@ -13,7 +13,7 @@ Navigate and administer the Documents library (catalogs + documents) without inv
 ## Procedure
 
 1. Browse — `documents_list_catalog` without `catalog_id` for root catalogs; with `catalog_id` for children + documents (non-recursive).
-2. Find — `documents_find(query, catalog_id?, mode=auto|semantic|lexical)`. Prefer `auto`.
+2. Find — `documents_find(query, catalog_id?, mode=auto|semantic|lexical)`. Prefer `auto`. For questions about selected documents, supply `catalog_id` and `refs` from the file list. This requires an indexed catalog. Keep the selection when retrying. Explain any missing coverage when `complete` is false. To verify a quote, open the returned `items[i].ref` with `read_file(refs=[...])`.
 3. Read — `read_file(refs=[{"file_id":"…","page_start":0,"page_end":2}])`.
 4. SPA path — `documents_get_link(file_id, kind=editor|preview)`. Does **not** create a public internet share.
 5. Folders — `documents_create_catalog` / `documents_update_catalog`.

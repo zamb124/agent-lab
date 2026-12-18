@@ -17,6 +17,7 @@ from apps.flows.src.models.flow_config import Edge
 from apps.flows.src.resources.merge import branch_nodes, branch_resource_maps
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import NodeConstructor
+from apps.flows.src.services.bundle_upgrade import config_for_next_turn
 from apps.flows.src.services.flow_access_service import FlowAccessService
 from apps.flows.src.services.graph_compiler import GraphCompiler
 from core.context import require_context
@@ -45,11 +46,14 @@ class FlowFactory:
         self.flow_access_service: FlowAccessService = flow_access_service
 
     async def get_flow_config_snapshot(
-        self, flow_id: str, config_version: str | None = None
+        self, flow_id: str, config_version: str | None = None, *, allow_bundle_upgrade: bool = False,
     ) -> FlowConfig | None:
         """Снимок FlowConfig: конкретная версия или последняя в flows."""
         if config_version:
-            return await FlowConfig.by_flow_id_and_version(flow_id, config_version)
+            pinned = await FlowConfig.by_flow_id_and_version(flow_id, config_version)
+            if pinned is not None and allow_bundle_upgrade:
+                return await config_for_next_turn(pinned)
+            return pinned
         return await FlowConfig.current_for_flow(flow_id)
 
     async def get_flow(
@@ -59,6 +63,7 @@ class FlowFactory:
         config_version: str | None = None,
         *,
         tool_registry: ToolRegistryProtocol,
+        allow_bundle_upgrade: bool = False,
     ) -> RuntimeFlowProtocol | None:
         """
         Загружает flow из БД и создаёт Flow.
@@ -72,7 +77,7 @@ class FlowFactory:
         Возвращает:
             Flow или None
         """
-        config = await self.get_flow_config_snapshot(flow_id, config_version)
+        config = await self.get_flow_config_snapshot(flow_id, config_version, allow_bundle_upgrade=allow_bundle_upgrade)
         if config is None:
             if config_version:
                 raise ValueError(

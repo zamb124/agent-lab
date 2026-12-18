@@ -8,7 +8,6 @@ import pytest_asyncio
 from apps.flows.di import FlowsDi
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.services.flows_client import FlowsClient
-from apps.flows.src.services.tool_approval import ToolApprovalStore
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.flows.flows_editor_tools import (
     flows_get_node,
@@ -53,7 +52,6 @@ def _bound(tool, di: FlowsDi):
             di.sandbox_client,
             FlowsClient(
                 lara_facade=di.lara_facade,
-                tool_approval_store=ToolApprovalStore(di.node_constructor.redis_client),
                 service_client=di.service_client,
             )
         ]
@@ -209,6 +207,7 @@ async def test_flows_patch_node_confirm_first_apply_persists_flow(
     proposed = json.loads(propose_raw)
     pending_action_id = proposed["pending_action_id"]
     assert proposed["success"] is True
+    assert "approval_id" not in proposed
     assert proposed["changed_fields"] == ["prompt"]
     assert "node_before" not in proposed and "node_after" not in proposed
     preview = conversation_block(state, f"flows-node-preview-{pending_action_id}")

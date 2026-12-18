@@ -271,13 +271,12 @@ class IndexAccepted(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     document_id: str = Field(min_length=1)
+    task_id: str = Field(min_length=1)
 
 
-class DocumentStatus(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    document_id: str = ""
-    status: str = ""
+class DocumentStatus(IndexAccepted):
+    namespace_id: str = Field(min_length=1)
+    status: str = Field(min_length=1)
 
 
 class UploadConfig(BaseModel):

@@ -10,12 +10,12 @@ from httpx2 import AsyncClient
 from core.models.flow_ui_share import FlowUIShareCreateRequest, FlowUIShareGrant
 from core.utils.tokens import TokenType, get_token_service
 from tests.flows._flow_ui_session import (
-    a2a_send,
     ensure_flow,
     load_flow_ui_state,
-    text_message,
+    start_text_session,
 )
 
+pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch]
 
 def _share_request(
     *,
@@ -46,12 +46,7 @@ def _owner_scope(auth_token: str) -> tuple[str, str]:
 async def _start_session(client: AsyncClient, di, *, flow_id: str, context_id: str) -> str:
     """Один текстовый ход создаёт durable-сессию; возвращает session_id."""
     _ = await ensure_flow(flow_id=flow_id, di=di)
-    task = await a2a_send(
-        client,
-        flow_id=flow_id,
-        message=text_message(context_id=context_id, text="hello"),
-    )
-    assert task["status"]["state"] == "TASK_STATE_COMPLETED", task
+    await start_text_session(client, flow_id=flow_id, context_id=context_id)
     return f"{flow_id}:{context_id}"
 
 

@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "kind": "flowchart",
+  "engine": "mermaid",
+  "title": "invoice",
+  "spec": {
+    "source": "flowchart LR\n  A[Invoice 42] --> B[Paid]"
+  }
+}

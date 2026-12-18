@@ -12,7 +12,6 @@ from core.files.reader.models import (
     Continuation,
     FileExtract,
     FileResult,
-    FileSelection,
     NestedContent,
     NestedMode,
     PageResult,
@@ -20,6 +19,7 @@ from core.files.reader.models import (
     StopReason,
 )
 from core.files.reader.summarizers import summarize_pages
+from core.files.selection import FileSelection
 
 
 @dataclass(frozen=True)

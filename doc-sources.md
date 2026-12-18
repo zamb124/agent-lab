@@ -2,7 +2,7 @@
 
 Сборка: **`make doc`** — `scripts/gates/repo/scenario_docs_quality.py` → `scripts/docs/prepare.py` (деревья **`build/documentation-ru/`** и **`build/documentation-en/`**) → два прохода **`uv run --group docs zensical build`**. Артефакт: **`documentation-dist/`** (RU) и **`documentation-dist/en/`** (EN), раздача **`/documentation/`** и **`/documentation/en/`**.
 
-Логотип документации — тот же файл, что у SPA: `core/frontend/static/assets/service_logos/frontend_logo.svg`. `docs_prepare` копирует его в `docs/assets/logo.svg` при каждой сборке (zensical `logo` / `favicon`).
+Сборщик [scripts/docs/prepare.py](scripts/docs/prepare.py) копирует [логотипы сервисов](core/frontend/static/assets/service_logos/) прямо в каталог `assets/` каждой языковой сборки. Для логотипа и значка сайта он использует `frontend_logo.svg`.
 
 **Ask AI:** грузит `/static/core/lib/embed-flow-ui/flow-ui-embed-autoload.js` и session API `/frontend/api/public/docs-assistant/session`. Работает только там, где есть mount платформы (`/documentation/` на frontend или `make doc-serve` → `scripts/docs/dev_server.py`). Голый `zensical serve` (`make doc-serve-zensical`) отдаёт HTML на `/static/core/*` → MIME error у module script.
 

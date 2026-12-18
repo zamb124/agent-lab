@@ -14,8 +14,10 @@ from core.capabilities import (
     execution_token_exp,
     issue_execution_token,
 )
+from core.context import get_context, set_context
 from core.files.file_ref import FileRef
 from core.files.reader.models import FileReadKind, ReadLane
+from core.models.identity_models import User
 from core.types import JsonObject, JsonValue, require_json_array, require_json_object
 from tests.core.files.corpus.manifest import CorpusFile
 
@@ -34,6 +36,7 @@ def capability_files_read_request(
     vision_prompt: str | None = None,
     extra_kwargs: JsonObject | None = None,
     context_id: str = "ctx",
+    task_id: str = "files_read_e2e_task",
     company_id: str = "system",
 ) -> CapabilityCallRequest:
     if not file_ids:
@@ -44,7 +47,7 @@ def capability_files_read_request(
         flow_id="files_read_e2e_flow",
         branch_id="main",
         session_id=f"files_read_e2e_flow:{context_id}",
-        task_id="files_read_e2e_task",
+        task_id=task_id,
         context_id=context_id,
         channel="a2a",
         request_id="files-read-e2e",
@@ -90,6 +93,22 @@ def file_caller(
     return call
 
 
+def bind_persisted_user(user_id: str) -> None:
+    """Gateway build_context грузит User из БД; tool conftest ставит ephemeral u1."""
+    context = get_context()
+    if context is None:
+        raise RuntimeError("test context missing")
+    user = User(user_id=user_id, name="System")
+    _ = set_context(
+        context.model_copy(
+            update={
+                "user": user,
+                "metadata": {**context.metadata, "user_id": user_id},
+            }
+        )
+    )
+
+
 def execution_state_for_files(*, files: list[FileRef], user_id: str) -> ExecutionState:
     return ExecutionState(
         task_id="files_read_e2e_task",
@@ -125,7 +144,7 @@ def assert_files_read_envelope_body(
     file_ref: FileRef,
 ) -> JsonObject:
     """Проверяет ReadFileEnvelope от capability files.read / tool read_file."""
-    assert body["success"] is True
+    assert body["success"] is True, (entry.relative_path, body.get("error"))
     assert body["tool"] == "read_file"
     files = require_json_array(body["files"], "ReadFileEnvelope.files")
     assert len(files) == 1

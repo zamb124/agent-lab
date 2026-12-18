@@ -105,6 +105,13 @@ async def test_chunked_upload_abort(frontend_client, auth_headers_system):
     assert init.status_code == 200, init.text
     upload_id = init.json()["upload_id"]
 
+    part = await frontend_client.put(
+        f"/frontend/api/v1/files/uploads/{upload_id}/parts/1",
+        headers={**auth_headers_system, "Content-Type": "application/octet-stream"},
+        content=b"a" * init.json()["chunk_size_bytes"],
+    )
+    assert part.status_code == 200, part.text
+
     abort = await frontend_client.delete(
         f"/frontend/api/v1/files/uploads/{upload_id}",
         headers=auth_headers_system,

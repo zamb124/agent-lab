@@ -204,7 +204,7 @@ tools:
 
   - id: sandbox_codegen
     public: true
-    description: "Мета-тул: LLM генерирует код на python/javascript/typescript/go/csharp и выполняет его через isolated code-runner с capability-gateway"
+    description: "Выполняет готовую функцию на переданных данных или генерирует функцию с доступом к инструментам Sandbox. Поддерживает Python, JavaScript, TypeScript, Go и C#."
 
   - id: search
     public: true

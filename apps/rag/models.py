@@ -39,10 +39,6 @@ class IndexFileResponse(StrictBaseModel):
     file_id: str
 
 
-class DocumentStatusesBatchRequest(StrictBaseModel):
-    document_ids: list[str] = Field(..., min_length=1, max_length=500)
-
-
 class DocumentStatusesBatchResponse(StrictBaseModel):
     statuses: dict[str, DocumentProcessingStatus | None]
 

@@ -54,7 +54,6 @@ from tests.core.mail.greenmail import (
 )
 from tests.fixtures.auth import set_test_company_member_roles
 from tests.fixtures.test_database_env import TEST_DATABASE_ENV
-from tests.flows.durable_runtime_harness import workflow_state
 
 GATEWAY_CALL_URL = TEST_DATABASE_ENV["SERVER__SANDBOX_SERVICE_URL"] + "/sandbox/api/v1/capabilities/call"
 
@@ -141,16 +140,17 @@ async def _capability_call(
     kwargs: JsonObject,
 ) -> tuple[int, JsonObject]:
     """Реальный HTTP-вызов capability — тот же вход, что у sandbox."""
-    state = workflow_state(
-        flow_id="security-probe",
-        unique_id=uuid.uuid4().hex[:8],
-        user_id=context.user_id or "unknown",
-    )
     request = CapabilityCallRequest(
         context=context,
         name=name,
         kwargs=kwargs,
-        state=require_json_object(state.model_dump(mode="json"), "state"),
+        state={
+            "task_id": context.task_id,
+            "context_id": context.context_id,
+            "session_id": context.session_id,
+            "branch_id": context.branch_id,
+            "user_id": context.user_id,
+        },
     )
     async with AsyncClient(timeout=60.0) as http:
         response = await http.post(

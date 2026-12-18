@@ -6,15 +6,7 @@ import './platform-spinner.js';
 import './platform-hover-card.js';
 import './platform-user-chip.js';
 import { formatPlatformDate } from '../utils/format-platform-date.js';
-import { isIsoDateLike, workItemAssigneeUserId } from './platform-work-item-row.js';
-import type { WorkItemLite } from './platform-work-item-row.js';
-import { isPlainRecord } from '../events/payload.js';
-
-function isWorkItemLite(value: unknown): value is WorkItemLite {
-    if (!isPlainRecord(value)) return false;
-    const id = value.work_item_id;
-    return typeof id === 'string' && id.length > 0;
-}
+import { isIsoDateLike, isLoadedWorkItem, isWorkItemState, workItemAssigneeUserId, type WorkItemLite } from '../utils/work-item-display.js';
 import type { OpController } from '../base/use-resource.js';
 import type { SelectController } from '../events/select-controller.js';
 
@@ -25,7 +17,7 @@ const WORK_ITEM_PREVIEW_CSS = `
             display: flex;
             flex-direction: column;
             gap: var(--space-2);
-            border-left: 3px solid var(--work-item-state-open);
+            border-left: 3px solid var(--border-subtle);
             padding-left: var(--space-3);
         }
         .platform-work-item-preview-portal[data-state="open"] {
@@ -216,9 +208,9 @@ export class PlatformWorkItemPreview extends PlatformElement {
             return this.item;
         }
         const mine = this._loadedItem;
-        if (isWorkItemLite(mine) && mine.work_item_id === this.workItemId) return mine;
+        if (isLoadedWorkItem(mine) && mine.work_item_id === this.workItemId) return mine;
         const result = this._getOp.lastResult;
-        if (isWorkItemLite(result) && result.work_item_id === this.workItemId) return result;
+        if (isLoadedWorkItem(result) && result.work_item_id === this.workItemId) return result;
         return null;
     }
 
@@ -230,11 +222,11 @@ export class PlatformWorkItemPreview extends PlatformElement {
             return;
         }
         const mine = this._loadedItem;
-        if (isWorkItemLite(mine) && mine.work_item_id === id) {
+        if (isLoadedWorkItem(mine) && mine.work_item_id === id) {
             return;
         }
         const result = await this._getOp.run({ work_item_id: id });
-        if (isWorkItemLite(result) && result.work_item_id === id) {
+        if (isLoadedWorkItem(result) && result.work_item_id === id) {
             this._loadedItem = result;
         }
     }
@@ -265,19 +257,20 @@ export class PlatformWorkItemPreview extends PlatformElement {
         this.emit('open', { workItemId: this.workItemId });
     }
 
-    _renderCardBody(): TemplateResult {
-        const item = this._resolvedItem();
+    _renderCardBody(item: WorkItemLite | null): TemplateResult {
         const loading = item === null && this._getOp.busy;
         return item
             ? html`
                 <div class="platform-work-item-preview-portal__header">
-                    <span class="platform-work-item-preview-portal__state-dot"></span>
+                    ${isWorkItemState(item.state)
+                        ? html`<span class="platform-work-item-preview-portal__state-dot"></span>` : nothing}
                     <div class="platform-work-item-preview-portal__meta">
                         <p class="platform-work-item-preview-portal__title">${item.title}</p>
                         <div class="platform-work-item-preview-portal__sub">
-                            <span class="platform-work-item-preview-portal__pill" data-state=${item.state}>
-                                ${this.t(`work_item_badge.state.${item.state}`)}
-                            </span>
+                            ${isWorkItemState(item.state) ? html`
+                                <span class="platform-work-item-preview-portal__pill" data-state=${item.state}>
+                                    ${this.t(`work_item_badge.state.${item.state}`)}
+                                </span>` : nothing}
                             <span class="platform-work-item-preview-portal__pill kind">
                                 ${this.t(`work_item_badge.kind.${item.kind}`)}
                             </span>
@@ -325,8 +318,8 @@ export class PlatformWorkItemPreview extends PlatformElement {
                 ${this.previewOpen
                     ? html`<div
                           class="platform-work-item-preview-portal"
-                          data-state=${item && typeof item.state === 'string' ? item.state : nothing}
-                      >${this._renderCardBody()}</div>`
+                          data-state=${isWorkItemState(item?.state) ? item.state : nothing}
+                      >${this._renderCardBody(item)}</div>`
                     : nothing}
             </platform-hover-card>
         `;

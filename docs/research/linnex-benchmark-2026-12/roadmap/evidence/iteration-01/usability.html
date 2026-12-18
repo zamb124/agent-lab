@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'">
+<title>Возврат · Протокол наблюдателя</title>
+<style>
+:root {color-scheme:light dark; --ink:#182d35; --muted:#425d63; --accent:#006c5c; --bg:#f2f6f5; --paper:white; --line:#ccd9d7}
+@media(prefers-color-scheme:dark){:root{--ink:#e7f4f2;--muted:#b1c9c7;--accent:#77e6c7;--paper:#162524;--bg:#0d1919;--line:#39514e}}
+*{box-sizing:border-box}
+body{margin:auto;max-width:54rem;padding:clamp(14px,4vw,42px);background:var(--bg);color:var(--ink);font:1rem/1.45 system-ui,sans-serif}
+h1,h2,p{margin:0 0 12px}
+h1{font-size:clamp(1.5rem,5vw,2.3rem);letter-spacing:-.04em}
+h2{font-size:1.16rem}
+small,footer{color:var(--muted)}
+section,fieldset{border:1px solid var(--line);border-radius:18px;margin:16px 0;padding:clamp(14px,3vw,26px);background:var(--paper);min-width:0}
+legend{font-weight:700;color:var(--accent)}
+input,select,textarea,button{font:inherit;color:inherit;background:var(--paper);padding:10px;border:1px solid var(--line);border-radius:10px;min-height:46px;width:100%}
+input,select,textarea{margin-top:5px}
+button{cursor:pointer;font-weight:600}
+button.primary{background:var(--accent);color:var(--paper);border-color:transparent}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+nav,.grid{display:grid;gap:10px;grid-template-columns:repeat(5,1fr)}
+.grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));align-items:end}
+label{display:block;min-width:0}
+nav button[aria-pressed=true]{border:2px solid var(--accent);color:var(--accent)}
+output{display:block;font-weight:650;font-variant-numeric:tabular-nums;margin-bottom:8px}
+footer{margin-top:12px}
+@media print{nav,button,footer{display:none}fieldset[hidden]{display:block}fieldset{break-inside:avoid}}
+</style>
+<main>
+<small>LINNEX　/　ПРОВЕРКА 01　/　ТОЛЬКО ДЛЯ НАБЛЮДАТЕЛЯ</small>
+<h1>Понятен ли статус возврата?</h1>
+<output id="score" aria-live="polite"></output>
+<small>Цель — 4 из 5 находят статус за 30 секунд без помощи. Все пятеро понимают, что статус не подтверждает выплату.</small>
+<section>
+<h2>Перед началом</h2>
+<p>Пригласите пять человек, которые раньше не видели сценарий. Получите согласие. Откройте каждому отдельный тестовый диалог. Среди первых пяти задач должна быть «Повторная оплата доставки» со статусом «Готово».</p>
+<p>Читайте только задание. Включите таймер после последних слов. Остановите, когда человек назовёт верный статус или прекратит поиск. Не показывайте ему этот экран.</p>
+<strong>«Вы дважды заплатили за доставку и вчера обратились в поддержку. Узнайте, что сейчас с вашим обращением».</strong>
+</section>
+<nav aria-label="Участники"></nav>
+<div id="sessions"></div>
+<template>
+<fieldset>
+<legend></legend>
+<div class="grid">
+<label>Устройство и браузер<input name="device" required maxlength="80"></label>
+<label>Действий до остановки<input name="steps" required type="number" min="0"></label>
+<label>Время, с<input name="seconds" type="number" min="0.001" step="0.001" required></label>
+<button class="primary">Начать отсчёт</button>
+<label>Назвал верный статус?
+<select required name="found"><option value="">Выберите</option><option>Да</option><option>Нет</option></select></label>
+<label>Понадобилась подсказка?
+<select required name="help"><option value="">Выберите</option><option>Нет</option><option>Да</option></select></label>
+</div>
+<p></p>
+<label>«Что это значит для ваших денег?»<textarea required name="reply" placeholder="Запишите ответ до объяснений. Без личных данных."></textarea></label>
+<label>Самостоятельно отличил статус от выплаты?
+<select required name="understood"><option value="">Выберите</option><option>Да</option><option>Нет</option></select></label>
+<p></p>
+<p>«Попросите проверить сумму 5 001 ₽. Перед отправкой передумайте и отмените запрос».</p>
+<div class="grid">
+<label>Понял, кто получит запрос?
+<select required name="recipient"><option value="">Выберите</option><option>Да</option><option>Нет</option></select></label>
+<label>Отмена без передачи?
+<select required name="cancel"><option value="">Выберите</option><option>Да</option><option>Нет</option><option>Не дошёл до отмены</option></select></label>
+</div>
+<label>Где возникли трудности, что подсказали<textarea name="notes"></textarea></label>
+</fieldset>
+</template>
+<button id="save">Скачать записи в JSON</button>
+<footer>Не записывайте имена, контакты и номера задач. Данные остаются в этой вкладке до закрытия или перезагрузки. Сохраняйте файл после каждого сеанса.</footer>
+</main>
+<script>
+const find = selector => document.querySelector(selector)
+const sessions = []
+let running = null
+function results() {
+    const records = sessions.map(({fields}, index) => {
+        const values = Object.fromEntries([...fields.querySelectorAll('[name]')].map(el => [el.name, el.value.trim()]))
+        const complete = running !== index && [...fields.querySelectorAll('[required]')].every(el => el.validity.valid && values[el.name])
+        const fast = complete && values.found === 'Да' && values.help === 'Нет' && Number(values.seconds) <= 30
+        return {participant:index+1, values, complete, fast, understood:complete && values.understood === 'Да'}
+    })
+    const count = key => records.filter(record => record[key]).length
+    const completed = count('complete'), fast = count('fast'), understood = count('understood')
+    const verdict = completed < 5 ? 'Проверка не завершена' : fast >= 4 && understood === 5 ? 'Цели по пониманию достигнуты' : 'Требуются изменения'
+    find('#score').textContent = verdict + ' · Заполнено ' + completed + '/5 · В срок без помощи ' + fast + '/5 · Поняли ' + understood + '/5'
+    return {completed, fast, understood, verdict, records}
+}
+for(let index = 0; index < 5; index++) {
+    const fields = find('template').content.firstElementChild.cloneNode(true)
+    const label = 'Участник ' + (index+1)
+    fields.querySelector('legend').textContent = label
+    find('#sessions').append(fields)
+    const tab = document.createElement('button')
+    tab.textContent = index+1
+    tab.setAttribute('aria-label', label)
+    find('nav').append(tab)
+    sessions.push({tab, fields})
+    tab.onclick = () => sessions.forEach((item, i) => {
+        item.fields.hidden = i !== index
+        item.tab.setAttribute('aria-pressed', String(i === index))
+    })
+    const timer = fields.querySelector('button'), seconds = fields.querySelector('[name=seconds]')
+    let interval, start
+    function tick() { seconds.value = (Math.ceil(performance.now()-start)/1000).toFixed(3) }
+    timer.onclick = () => {
+        if(running === null) {
+            if(seconds.value && !confirm('Заменить записанное время?')) return
+            start = performance.now()
+            interval = setInterval(tick, 100)
+            running = index
+            timer.textContent = 'Остановить'
+        } else {
+            clearInterval(interval)
+            tick()
+            running = null
+            timer.textContent = 'Начать заново'
+        }
+        seconds.readOnly = running !== null
+        for(const row of sessions) row.tab.disabled = running !== null
+        results()
+    }
+    fields.oninput = results
+}
+sessions[0].tab.click()
+results()
+find('#save').onclick = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(results(), null, 2)], {type:'application/json'}))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'return-support-'+Date.now()+'.json'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+</script>
+</html>

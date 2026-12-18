@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import uuid
 from collections.abc import Awaitable, Callable
 
@@ -122,6 +121,8 @@ class ChunkedUploadService:
     ) -> ChunkedUploadInitResult:
         if not self._s3_enabled or not self._s3_bucket_name:
             raise RuntimeError("S3 is not configured")
+        if spec.source_kind is FileSourceKind.DOCUMENT_REVISION:
+            raise ValueError("Document revisions can only be created from a stored file")
         if file_size <= 0:
             raise ValueError("file_size must be > 0")
         if file_size > self._max_upload_bytes:
@@ -272,9 +273,13 @@ class ChunkedUploadService:
             parts=[(part.part_number, part.etag) for part in session.parts],
         )
 
-        checksum = session.content_sha256_hex
-        if checksum is None:
-            checksum = await self._sha256_s3_object(session)
+        size, checksum = await s3_client.measure_object(session.s3_key)
+        if size != session.file_size or (
+            session.content_sha256_hex is not None and session.content_sha256_hex != checksum
+        ):
+            _ = await s3_client.delete_file(session.s3_key)
+            await self._delete_session(upload_id)
+            raise ValueError("uploaded file size or SHA-256 mismatch")
 
         spec = FileCreateSpec.model_validate_json(session.spec_json)
         file_record = await self._files.register_s3(
@@ -300,20 +305,6 @@ class ChunkedUploadService:
             upload_id=session.s3_upload_id,
         )
         await self._delete_session(upload_id)
-
-    async def _sha256_s3_object(self, session: ChunkedUploadSession) -> str:
-        s3_client = await self._client_for_session(session)
-        body = await s3_client.open_object_body(session.s3_key)
-        hasher = hashlib.sha256()
-        try:
-            while True:
-                chunk = await body.read(1024 * 1024)
-                if not chunk:
-                    break
-                hasher.update(chunk)
-        finally:
-            body.close()
-        return hasher.hexdigest()
 
     def _assert_session_owner(self, session: ChunkedUploadSession) -> None:
         # Владение — per-user: tenant файла может быть компанией канала,

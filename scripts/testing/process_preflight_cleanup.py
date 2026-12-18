@@ -11,6 +11,13 @@ from pathlib import Path
 import psutil
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+TEST_HTTP_HOST = "127.0.0.1"
+
+
+def _conflicts_with_http_bind(address: str) -> bool:
+    # Granian binds the IPv4 loopback only. Wildcards can cover it too,
+    # including a dual-stack IPv6 socket, unlike a specific external address.
+    return address in {TEST_HTTP_HOST, "0.0.0.0", "::", f"::ffff:{TEST_HTTP_HOST}"}
 
 
 @dataclass(frozen=True)
@@ -65,7 +72,7 @@ def _listening_test_ports_by_pid(catalog: ProcessCatalog) -> dict[int, set[int]]
         for conn in connections:
             if conn.status != psutil.CONN_LISTEN:
                 continue
-            if conn.laddr and conn.laddr.port in catalog.ports:
+            if conn.laddr and conn.laddr.port in catalog.ports and _conflicts_with_http_bind(conn.laddr.ip):
                 by_pid.setdefault(process.pid, set()).add(conn.laddr.port)
     return by_pid
 

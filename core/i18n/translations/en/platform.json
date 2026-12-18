@@ -293,6 +293,16 @@
         "search_aria": "Search emoji",
         "search_placeholder": "Search emoji"
     },
+    "error_sections": {
+        "flow_bundle_modified": {
+            "identity": "name and description",
+            "interface": "interface",
+            "logic": "workflow logic",
+            "notes": "notes and layout",
+            "permissions": "access",
+            "settings": "settings"
+        }
+    },
     "errors": {
         "address_not_found": "Address not found",
         "address_required": "Delivery address is required",
@@ -366,6 +376,7 @@
         "file_not_found": "File not found",
         "flow_not_found": "Flow not found",
         "flow_task_failed": "Flow task failed",
+        "flow_bundle_modified": "Your copy is unchanged. Review the differences in {{changes}} before updating.",
         "flow_version_conflict": "The flow changed since this version. Pull the current version and retry.",
         "forbidden": "Access denied",
         "forbidden_scope": "Session was confirmed for a different storefront",
@@ -605,10 +616,14 @@
         "open": "Open",
         "remove": "Remove"
     },
+    "file_sharing": {
+        "download_notice": "Anyone with the link can download files. Turning off access won’t remove copies they already saved."
+    },
     "file_picker": {
         "cancel": "Cancel",
         "catalogs": "Folders",
-        "drop_hint": "The file will appear in Documents under this wiki page",
+        "drop_hint": "You can paste a screenshot from the clipboard. New files are saved in Documents.",
+        "error_single_file": "Choose one file at a time. Reopen this window to add another.",
         "drop_title": "Drop a file here or click to upload",
         "empty": "No files in this folder",
         "error_not_data_table": "Only SQLite table files (.sqlite) can be used here",
@@ -1229,6 +1244,25 @@
             "in_progress": "In progress",
             "open": "Open"
         }
+    },
+    "work_item_picker": {
+        "denied": "Company tasks are unavailable",
+        "denied_hint": "Ask your administrator to check your access to this company.",
+        "check_access": "Check access",
+        "status": "Task status",
+        "another": "Choose another",
+        "unavailable": "Task unavailable. Choose another task.",
+        "end": "No more tasks.",
+        "title": "Tasks I created",
+        "empty": "You have not created any tasks in this company yet.",
+        "error": "Could not load tasks.",
+        "retry": "Try again",
+        "page": "Page",
+        "pages": "Task pages",
+        "previous": "Previous",
+        "next": "Next",
+        "first": "Back to start",
+        "open": "Open tasks"
     },
     "work_item_preview": {
         "not_found": "Task not found",

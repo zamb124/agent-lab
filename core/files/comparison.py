@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from core.files.file_ref import FileRef
 from core.files.operations import ArchiveOptions, MarkdownSource
-from core.files.reader.models import FileSelection
+from core.files.selection import FileSelection
 
 _HEADING = re.compile(r"^(?:#{1,6}[ \t]+)?(\d+(?:\.\d+)*[.)]|\d+(?:\.\d+)+)[ \t]+([^\W\d_].*)$")
 
@@ -93,11 +93,13 @@ def comparison_changes(diff: str) -> list[Change]:
 class ComparisonAnalysis(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
     model: str | None = Field(
+        json_schema_extra={"x-tool-setting": "comparison_model"},
         default=None,
         min_length=1,
         description="Модель в формате provider:model. По умолчанию применяется настройка компании.",
     )
     prompt: str = Field(
+        json_schema_extra={"x-tool-setting": "comparison_prompt"},
         default="Кратко объясни изменение смысла и влияние на связанные пункты, если они есть во фрагменте. Сохрани суммы, даты, условия и отрицания. Если контекста недостаточно, укажи это.",
         min_length=1,
         max_length=8000,
@@ -139,6 +141,7 @@ class FileComparisonResult(BaseModel):
 
 class CompareFilesArgs(ArchiveOptions):
     analysis: ComparisonAnalysis | None = Field(
+        json_schema_extra={"x-tool-setting": {"when": {"mode": ["semantic", "both"]}}},
         default=None, description="Настройки смыслового сравнения в режимах semantic и both."
     )
     left: FileSelection

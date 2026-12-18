@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import time
 import uuid
-from typing import ClassVar
+from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import Field, model_validator
 
-from apps.flows.config import get_settings as get_flows_settings
+from apps.flows.src.durable_execution.models.contracts import build_projection_delta
 from apps.flows.src.flow_ui.effects import apply_capability_platform_effects
+from apps.flows.src.models.execution_limits import get_sandbox_wall_time_limit_seconds
 from apps.flows.src.runners.capability_context import capability_execution_context
 from apps.flows.src.runners.remote import (
     RemoteSandboxRunner,
@@ -17,115 +19,82 @@ from apps.flows.src.runners.remote import (
 from apps.flows.src.runners.tool_context_view import build_tool_context_view
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.runtime.flow_interface_context import current_flow_interface
+from apps.flows.src.runtime.tool_call_context import get_active_tool_call_context
 from apps.flows.src.state import ExecutionState, parse_interrupt_body_from_external_dict
-from apps.flows.src.tools.decorator import tool
+from apps.flows.src.state.cancellation import check_cancellation
+from apps.flows.src.tools.authz_gate import check_tool_permission, permission_groups
+from apps.flows.src.tools.decorator import FunctionTool, tool
+from apps.flows.tools.builtin_specs import builtin_tools
 from core.capabilities import (
-    CAPABILITY_LANGUAGES,
     CapabilityCallRequest,
     CapabilityLanguage,
     PlatformEffectEnvelope,
+    verify_execution_context,
 )
+from core.capabilities.codegen import CodegenParameters
+from core.capabilities.models import CODE_EXEC_HTTP_TIMEOUT_SLACK_SECONDS
 from core.clients.sandbox_client import SandboxClient
-from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
+from core.clients.service_client import ServiceClientError
+from core.types import JsonObject, require_json_object
 
-_LANGUAGES = CAPABILITY_LANGUAGES
 
-
-class SandboxCodegenArgs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    task: str = Field(..., min_length=1, description="What the generated code must do.")
-    language: CapabilityLanguage = Field(
-        "python",
-        description="Target runtime language.",
-    )
-    entrypoint: str | None = Field(
-        None,
-        description="Function/export name to execute. None means the first function in source.",
-    )
-    run_args: JsonObject | None = Field(
-        None,
-        description="JSON object passed as args to the entrypoint(args, state) call.",
-    )
+class SandboxCodegenArgs(CodegenParameters):
     run_variables: JsonObject | None = Field(
         None,
-        description="JSON object merged into state.variables before execution.",
-    )
-    output_json_schema: str | None = Field(
-        None,
-        description="Optional JSON Schema text describing the expected generated-code result.",
-    )
-    max_iterations: int = Field(
-        5,
-        ge=1,
-        le=20,
-        description="Max generate-execute-feedback attempts before giving up.",
-    )
-    max_doc_chars: int = Field(
-        120_000,
-        ge=5_000,
-        le=500_000,
-        description="Max characters of capability documentation injected into the codegen prompt.",
-    )
-    model: str = Field(
-        default="",
-        description=(
-            "Explicit LLM model for code generation when company llm_codegen override is not set."
-        ),
+        description="Variables merged into state.variables for task only. Send a JSON object string for arbitrary keys.",
     )
 
-    @field_validator("model", mode="before")
-    @classmethod
-    def _model_non_empty(cls, value: JsonValue) -> str:
-        if value is None:
-            return ""
-        if not isinstance(value, str):
-            raise ValueError("model must be a string")
-        return value
-
-    @field_validator("run_args", "run_variables", mode="before")
-    @classmethod
-    def _coerce_json_object(cls, value: JsonValue) -> JsonObject | None:
-        if value is None:
-            return None
-        if isinstance(value, dict):
-            return require_json_object(value, "sandbox_codegen.json_object")
-        if isinstance(value, str):
-            stripped = value.strip()
-            if not stripped:
-                raise ValueError("expected non-empty JSON object string")
-            return parse_json_object(stripped, "sandbox_codegen.json_object")
-        raise ValueError(f"expected object or JSON object string, got {type(value).__name__}")
+    @model_validator(mode="after")
+    def pure_input(self) -> Self:
+        if self.code is not None and self.run_variables is not None:
+            raise ValueError("Pure code only accepts run_args, not run_variables")
+        return self
 
 
-def _execution_state_for_codegen(
-    state: ExecutionState,
-    run_variables: JsonObject | None,
-) -> ExecutionState:
-    base = state.model_copy(deep=True)
-    if run_variables:
-        base.variables = {**base.variables, **run_variables}
-    return base
-
-
-def _state_json(state: ExecutionState) -> JsonObject:
-    return require_json_object(
-        state.model_dump(mode="json", exclude_none=False),
-        "sandbox_codegen.state",
-    )
+async def _codegen_grants(state: ExecutionState) -> list[str]:
+    """Resolve trusted methods from the current wave, never from model input or state."""
+    active = get_active_tool_call_context()
+    if (
+        active is None or active.state is not state or active.tool_name != sandbox_codegen.name
+        or not active.available_tools
+    ):
+        return []
+    catalog = builtin_tools()
+    permitted: dict[tuple[str, ...], bool] = {}
+    methods: set[str] = set()
+    for candidate in active.available_tools:
+        if not isinstance(candidate, FunctionTool) or not candidate.codegen_capability:
+            continue
+        owner = catalog.get(candidate.name)
+        if (
+            not isinstance(owner, FunctionTool)
+            or owner.source_function is not candidate.source_function
+            or owner.codegen_capability != candidate.codegen_capability
+            or owner.permission != candidate.permission
+        ):
+            continue
+        groups = permission_groups(owner.permission)
+        if groups not in permitted:
+            permitted[groups] = await check_tool_permission(groups, state.user_id, owner.name) is None
+        if permitted[groups]:
+            methods.add(candidate.codegen_capability)
+    return sorted(methods)
 
 
 @tool(
     name="sandbox_codegen",
     description=(
-        "Generate and execute code in an isolated Linnex language runner. "
-        "Supports python, javascript, typescript, go and csharp. Generated code accesses platform capabilities through the Sandbox SDK."
+        "Supply task to generate a function using SDK capabilities, or code to run a pure function on run_args without LLM or tools. "
+        "Supports python, javascript, typescript, go and csharp. Only approved SDK methods attached to this node are available. Tasks cannot grant permissions or run local commands."
     ),
+    effects=["code_execute"],
+    listed_in_platform_tool_docs=False,
     tags=["misc"],
     parameters_model=SandboxCodegenArgs,
 )
 async def sandbox_codegen(
-    task: str,
+    task: str | None = None,
+    code: str | None = None,
     language: CapabilityLanguage = "python",
     entrypoint: str | None = None,
     run_args: JsonObject | None = None,
@@ -139,35 +108,52 @@ async def sandbox_codegen(
     sandbox_client: SandboxClient,
     sandbox_runner: RemoteSandboxRunner,
 ) -> JsonObject:
-    capability_language = language
-    if capability_language not in _LANGUAGES:
-        raise ValueError(f"Unsupported language: {language}")
-    entrypoint_name = entrypoint.strip() if entrypoint is not None and entrypoint.strip() else None
-    exec_state = _execution_state_for_codegen(state, run_variables)
-    state_view = build_tool_context_view(exec_state)
-    # Unrestricted token: сгенерированный код вызывает любые capabilities — как у RemoteSandboxRunner.
-    execution_context = capability_execution_context(state)
-    wall_time = int(get_flows_settings().node_execution_wall_time_cap_seconds)
-    response = await sandbox_client.call(
-        CapabilityCallRequest(
-            context=execution_context,
-            name="sandbox.codegen",
-            kwargs={
-                "task": task,
-                "language": capability_language,
-                "entrypoint": entrypoint_name,
-                "run_args": run_args,
-                "output_json_schema": output_json_schema,
-                "max_iterations": max_iterations,
-                "max_doc_chars": max_doc_chars,
-                "model": model,
-                "state": state_view,
-                "wall_time_limit_seconds": wall_time,
-            },
-        ),
-        timeout=float(wall_time) * (max_iterations + 1),
+    await check_cancellation(state, refresh=True)
+    state_view = build_tool_context_view(state) if task is not None else {}
+    if run_variables:
+        state_view["variables"] = {**state.variables, **run_variables}
+    grants = ["sandbox.codegen"]
+    if task is not None:
+        grants.extend(await _codegen_grants(state))
+    wall_time = get_sandbox_wall_time_limit_seconds()
+    execution_context = capability_execution_context(
+        state, allowed_capabilities=grants,
+        lifetime_seconds=wall_time * (2 if code is not None else max_iterations + 1),
     )
+    signed = verify_execution_context(execution_context)
+    if set(signed.allowed_capabilities) != set(grants):
+        raise PermissionError("Use sandbox.codegen directly with an explicit SDK scope")
+    if state.user_id != execution_context.user_id:
+        raise PermissionError("Codegen actor differs from the signed execution context")
+    request = CapabilityCallRequest(
+        context=execution_context,
+        name="sandbox.codegen",
+        kwargs={
+            "task": task,
+            "code": code,
+            "language": language,
+            "entrypoint": entrypoint,
+            "run_args": run_args,
+            "output_json_schema": output_json_schema,
+            "max_iterations": max_iterations,
+            "max_doc_chars": max_doc_chars,
+            "model": model,
+            "state": state_view,
+            "wall_time_limit_seconds": wall_time,
+        },
+    )
+    try:
+        response = await sandbox_client.call(
+            request, timeout=max(0.0, signed.exp - time.time()) + CODE_EXEC_HTTP_TIMEOUT_SLACK_SECONDS,
+        )
+    except ServiceClientError:
+        await check_cancellation(state, refresh=True)
+        raise
+    await check_cancellation(state, refresh=True)
     result = require_json_object(response.result, "sandbox_codegen.result")
+    if code is not None and (result.get("state") or result.get("platform_effects")):
+        raise ValueError("Pure functions cannot change platform state")
+    exec_state = ExecutionState.model_validate(state_view) if task is not None else state
     final_state = result.get("state")
     if isinstance(final_state, dict) and final_state:
         apply_runner_returned_state(exec_state, final_state)
@@ -178,7 +164,9 @@ async def sandbox_codegen(
             exec_state,
             envelopes,
             context=execution_context,
-            manifest=await sandbox_runner.manifest(),
+            manifest=await sandbox_runner.manifest(
+                allowed_capabilities=grants,
+            ),
             interface=current_flow_interface(),
         )
     if result.get("interrupted"):
@@ -190,12 +178,14 @@ async def sandbox_codegen(
             ),
             correlation_id=uuid.UUID(correlation_id) if isinstance(correlation_id, str) else None,
         )
+    after = build_tool_context_view(exec_state) if task is not None else {}
+    delta = build_projection_delta(state_view, after)
     return {
         "success": True,
-        "language": result.get("language", capability_language),
+        "language": result["language"],
         "result": result.get("result"),
-        "state": _state_json(exec_state),
-        "final_code": result.get("final_code", ""),
-        "attempts": result.get("attempts", 0),
-        "trace": result.get("trace", []),
+        "state_delta": delta.model_dump(mode="json", exclude_defaults=True),
+        "final_code": result["final_code"],
+        "attempts": result["attempts"],
+        "trace": result["trace"],
     }

@@ -50,18 +50,20 @@ export class ChatPage extends PlatformPage {
             padding: var(--space-1) var(--island-page-inset) 0;
             margin-bottom: var(--space-1);
         }
+        .agent-switch { justify-content: center; }
         .agent-switch .label {
-            display: flex; align-items: center; justify-content: center; gap: var(--space-1);
-            font-size: var(--text-lg); font-weight: var(--font-semibold);
+            display: flex; align-items: center; justify-content: center;
+            font-size: var(--text-ui); font-weight: var(--font-semibold); line-height: 1.25;
             flex: 1; color: var(--text-primary); letter-spacing: var(--tracking-tight);
         }
         /* Balance the second trailing action. Yield this space first for long names. */
         .label::before { content: ''; flex: 0 1 var(--platform-bottom-nav-tap-target); }
         .label span {
-            flex: none; max-width: calc(100% - var(--space-6));
-            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+            flex: none; max-width: calc(100% - var(--space-5));
+            display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+            white-space: normal; text-wrap: balance; overflow: hidden; overflow-wrap: anywhere;
         }
-        .label platform-icon { flex: none; color: var(--text-secondary); }
+        .label platform-icon { flex: none; margin-inline-start: var(--space-1); color: var(--text-secondary); }
         .utilities { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--space-1); }
         platform-flow-ui[compact-tools]::part(tools) { display: none; }
         platform-flow-ui { flex: 1 1 0; min-height: 0; }
@@ -152,14 +154,9 @@ export class ChatPage extends PlatformPage {
     _branch() { return this.branchId && this.branchId !== 'base' ? this.branchId : 'default'; }
     _flowDisplayName() {
         if (this.flowId === 'lara') return 'Lara';
-        const flow = this._flow();
-        if (flow && typeof flow.name === 'string' && flow.name.trim().length > 0) {
-            return flow.name.trim();
-        }
-        if (typeof this.flowId === 'string' && this.flowId.trim().length > 0) {
-            return this.flowId.trim();
-        }
-        return this.t('routes.flow_chat');
+        const renderer = this._renderer();
+        const title = renderer?.interface?.flow_id === this.flowId ? renderer.assistantName : '';
+        return title || this._flow()?.name?.trim() || this.t('routes.flow_chat');
     }
     _branchDisplayLabel() {
         if (!this.branchId || this.branchId === 'base') {
@@ -262,6 +259,7 @@ export class ChatPage extends PlatformPage {
 
     _onReady(event: CustomEvent) {
         this._syncPageMode();
+        this.requestUpdate();
         const contextId = presentText(event.detail?.contextId);
         if (!contextId) throw new Error('chat-page: flow-ui-ready requires contextId');
         const sessionId = `${this.flowId}:${contextId}`;
@@ -274,7 +272,7 @@ export class ChatPage extends PlatformPage {
         const name = this._flowDisplayName();
         const branch = this._branchDisplayLabel();
         return html`
-            <platform-button block density="touch" variant="ghost" class="agent-switch" slot="toolbar"
+            <platform-button density="touch" variant="ghost" class="agent-switch" slot="toolbar"
                 aria-label=${this.t('chat_page.switch_agent', { name })} title=${name}
                 @click=${(event: Event) => leaveChatWorkspace(event, () => this.navigate('agent_picker'))}>
                 <span class="label">

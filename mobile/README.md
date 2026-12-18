@@ -52,7 +52,6 @@
 
 ## Справочники
 
-- [Дорожная карта магазинов (кратко)](docs/WATERFALL.md)
 - [Tenant и start_url](docs/TENANT_START_URL.md)
 - [РФ: учётки магазинов](docs/RU_OPS_ACCOUNTS.md)
 - [QA-матрица перед релизом](docs/QA_MATRIX_TEMPLATE.md)
@@ -65,7 +64,7 @@ npm install
 ./scripts/check-pwa-manifest-url.sh
 ```
 
-Дальше — [`docs/WATERFALL.md`](docs/WATERFALL.md), [`android/README.md`](android/README.md), [`docs/IOS_CAPACITOR.md`](docs/IOS_CAPACITOR.md).
+Дальше — [`android/README.md`](android/README.md), [`docs/IOS_CAPACITOR.md`](docs/IOS_CAPACITOR.md).
 
 ## Структура каталога
 
@@ -79,7 +78,6 @@ mobile/
     build.gradle, settings.gradle, ...
   ios/App/                          # Capacitor iOS (см. docs/IOS_CAPACITOR.md)
   docs/
-    WATERFALL.md
     IOS_CAPACITOR.md
     APPLE_MANUAL.md
     APP_STORE_LINNEX.md

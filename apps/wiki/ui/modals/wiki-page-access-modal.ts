@@ -591,6 +591,7 @@ export class WikiPageAccessModal extends PlatformModal {
         return html`
             <div>
                 <div class="section-title">${this.t('access.link_title')}</div>
+                <div class="hint" data-download-notice>${this.t('file_sharing.download_notice', null, 'platform')}</div>
                 <div class="row">
                     <platform-switch
                         data-wiki-public-link

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
 from apps.flows.config import get_settings as get_flows_settings
 from apps.flows.src.runners.capability_context import capability_execution_context
@@ -17,6 +17,7 @@ from apps.flows.src.tools.decorator import tool
 from core.capabilities import CapabilityCallRequest
 from core.clients.sandbox_client import SandboxClient
 from core.files.file_ref import FileRef
+from core.files.operations import FillTemplateRequest, TemplateValues
 from core.files.writer.exceptions import FileWriteError
 from core.types import JsonObject, require_json_object
 
@@ -34,6 +35,7 @@ _FILL_DOCX_DESCRIPTION = """
 Рабочий шаблон для вызова tool — одна запись из state.files (как у read_file): загрузите свой .docx во вложение или прикрепите к ноде.
 
 Параметры:
+- row_key — стабильный ключ строки. Для серии используй один вызов на строку и тот же ключ при повторе этой строки.
 - variables (объект): данные для подстановки. Строки, числа, bool, null, вложенные объекты и массивы;
   даты как строки в ISO.
 - output_original_name: имя результата с расширением .docx (обязательно).
@@ -50,7 +52,7 @@ _FILL_DOCX_DESCRIPTION = """
 """.strip()
 
 
-class FillDocxTemplateArgs(BaseModel):
+class FillDocxTemplateArgs(TemplateValues):
     model_config: ClassVar[ConfigDict] = ConfigDict(
         extra="forbid",
         json_schema_extra={
@@ -65,29 +67,9 @@ class FillDocxTemplateArgs(BaseModel):
         },
     )
 
-    variables: JsonObject = Field(
-        ...,
-        description=(
-            "Данные для Jinja2 в шаблоне: строки, числа, bool, null, вложенные объекты и массивы; "
-            "даты — ISO-строки."
-        ),
-    )
-    output_original_name: str = Field(
-        ...,
-        min_length=1,
-        description=(
-            "Имя итогового файла с расширением .docx. "
-            "Имя ключа аргумента должно быть строго output_original_name "
-            "(snake_case, без пробелов)."
-        ),
-    )
     file_name: str | None = Field(
         None,
         description="Имя шаблона в state.files; не указано — последний .docx из вложений.",
-    )
-    strict: bool = Field(
-        False,
-        description="Если true — в variables ровно набор переменных шаблона верхнего уровня, без лишних ключей.",
     )
 
 
@@ -102,6 +84,7 @@ async def fill_docx_template(
     output_original_name: str,
     file_name: str | None = None,
     strict: bool = False,
+    row_key: str | None = None,
     *,
     state: ExecutionState,
     sandbox_client: SandboxClient,
@@ -161,12 +144,13 @@ async def fill_docx_template(
         CapabilityCallRequest(
             context=execution_context,
             name="files.fill_docx_template",
-            kwargs={
-                "file_id": file_id.strip(),
-                "variables": variables,
-                "output_original_name": output_original_name,
-                "strict": strict,
-            },
+            kwargs=require_json_object(
+                FillTemplateRequest(
+                    file_id=file_id.strip(), variables=variables, output_original_name=output_original_name,
+                    strict=strict, row_key=row_key, expected_checksum=finfo.checksum,
+                ).model_dump(mode="json", exclude_none=True),
+                "files.fill_docx_template",
+            ),
         ),
         timeout=timeout,
     )

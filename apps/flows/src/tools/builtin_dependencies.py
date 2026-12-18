@@ -13,7 +13,6 @@ from apps.flows.src.services.hitl_work_item_service import HitlWorkItemService
 from apps.flows.src.services.lara_client import LaraClient
 from apps.flows.src.services.lara_facade import LaraFacade
 from apps.flows.src.services.schedule_service import ScheduleService
-from apps.flows.src.services.tool_approval import ToolApprovalStore
 from core.billing.service import BillingService
 from core.clients.crm_client import CrmClient
 from core.clients.data_table_client import DataTableClient
@@ -67,7 +66,6 @@ def builtin_tool_clients(
     oauth_service: OAuthService,
     company_credentials: CompanyIntegrationCredentialService,
     lara_facade: LaraFacade,
-    tool_approval_store: ToolApprovalStore,
     billing_service: BillingService,
     mail_service: MailService,
     service_client: ServiceClient,
@@ -86,7 +84,6 @@ def builtin_tool_clients(
         ),
         FlowsClient(
             lara_facade=lara_facade,
-            tool_approval_store=tool_approval_store,
             service_client=service_client,
         ),
         LaraClient(lara_facade),

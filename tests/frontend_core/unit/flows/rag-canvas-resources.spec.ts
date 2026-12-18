@@ -177,7 +177,7 @@ describe('rag/documents extraEffect', () => {
 describe('rag/document_status extraReducer', () => {
     it('ignores non-push events and invalid payload', () => {
         const initial = documentStatusResource.slice.initial;
-        expect(documentStatusResource.reducer(initial, ev(documentStatusResource.events.REQUESTED, { document_id: 'doc_1' }))).toMatchObject({ busy: true });
+        expect(documentStatusResource.reducer(initial, ev(documentStatusResource.events.REQUESTED, { namespace_id: 'kb-support', document_id: 'doc_1' }))).toMatchObject({ busy: true });
         expect(documentStatusResource.reducer(initial, ev('rag/document/status_updated', null))).toBe(initial);
         expect(documentStatusResource.reducer(initial, ev('rag/document/status_updated', { document_id: '', status: 'completed' }))).toBe(initial);
     });
@@ -210,7 +210,7 @@ describe('rag/document_status extraReducer', () => {
         });
         const dispatched: DispatchedRecord[] = [];
         await documentStatusResource.effect(
-            ev(documentStatusResource.events.REQUESTED, { document_id: 'doc_1' }, 'st1'),
+            ev(documentStatusResource.events.REQUESTED, { namespace_id: 'kb-support', document_id: 'doc_1' }, 'st1'),
             buildCtx(() => ({}), dispatched),
         );
         expect(dispatched.some((event) => (
@@ -221,7 +221,7 @@ describe('rag/document_status extraReducer', () => {
         spy.mockResolvedValueOnce({ status: 'failed', document_name: 'bad.pdf' });
         const failedDispatch: DispatchedRecord[] = [];
         await documentStatusResource.effect(
-            ev(documentStatusResource.events.REQUESTED, { document_id: 'doc_2' }, 'st2'),
+            ev(documentStatusResource.events.REQUESTED, { namespace_id: 'kb-support', document_id: 'doc_2' }, 'st2'),
             buildCtx(() => ({}), failedDispatch),
         );
         expect(failedDispatch.some((event) => (

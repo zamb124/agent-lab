@@ -37,3 +37,22 @@ def object_str(value: object, *, field: str = "value") -> str:
     if not isinstance(value, str):
         raise AssertionError(f"{field} must be a string")
     return value
+
+
+def analysis_output(
+    *,
+    note: dict[str, object] | None,
+    entities: list[dict[str, object]],
+    relationships: list[dict[str, object]],
+) -> dict[str, object]:
+    """Ответ crm/analyze для заметки без вложений."""
+    def entity(fields: dict[str, object]) -> dict[str, object]:
+        return {"attributes": {}, "confidence": 0.9, **fields}
+
+    return {
+        "note": entity(note) if note is not None else None,
+        "entities": [entity(item) for item in entities],
+        "relationships": relationships,
+        "metadata": {"dates_mentioned": [], "places_mentioned": [], "key_topics": []},
+        "attachment_summaries": [],
+    }

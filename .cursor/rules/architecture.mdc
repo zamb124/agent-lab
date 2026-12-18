@@ -18,9 +18,9 @@ alwaysApply: true
 | Тяжёлая работа | `declare_task` + `enqueue` | TaskIQ | `taskiq.mdc` |
 
 1. Владелец команды — первый сегмент `type`; владелец ⇔ непустой `<SVC>_OPERATIONS`.
-2. Push — факт изменения мира, а не ответ; у команды push может не быть.
+2. Push сообщает об изменении. Он необязателен и не заменяет ответ.
 3. Имя push не совпадает с именем команды без суффикса: `sync/messages/send_requested` — команда, `sync/message/created` — push. `[без гейта]`
-4. Для запуска flow действует `a2a.mdc`. Запрещены ручная публикация в Redis, вторая шина, HTTP «сервис → flows» для запуска flow и TaskIQ как транспорт команды.
+4. Запуск flow → `a2a.mdc`. Запрещены ручная публикация в Redis, вторая шина, запуск по HTTP «сервис → flows» и команды через TaskIQ.
 5. Сервис из `COMMAND_WS_SERVICES` объявляет UI-фабрики на `transport: 'ws'` → `ui_factories.mdc`.
 
 ## Операция op_*
@@ -125,9 +125,9 @@ Di = Annotated[WikiDi, http_di(WikiDi), task_di(WikiDi)]
 
 ## Межсервисный доступ
 
-1. Модель владельца приоритетнее: процесс с доступом к БД peer-домена читает `await Model.method(...)`, а не REST за теми же строками и не поле DI.
-2. `ServiceClient` — когда контракт REST или БД недоступна. Он и `A2AClient` передают `X-Trace-Id`, `Authorization`, `X-Request-Id` и signed `X-Platform-Context-*` при `active_company`. `AuthMiddleware` применяет internal headers на любом пути. Конструктор принимает `ServiceClient`; tool, capability и сервис клиент не создают. `FilesClient.service` — segment маршрута файлов. `GeoClient.company_id` — компания вызова без request-контекста.
-3. Прямой `httpx2.AsyncClient` между сервисами, самодельный HTTP-клиент к peer за теми же таблицами и «тонкий» прокси без причины запрещены → `integrations.mdc`.
+1. При доступе к БД другого домена читайте через `await Model.method(...)` владельца без REST и поля DI.
+2. Для REST-контракта или без доступа к БД tool, capability и сервис получают `ServiceClient` через конструктор. Он и `A2AClient` передают `X-Trace-Id`, `Authorization`, `X-Request-Id` и подписанные `X-Platform-Context-*` при `active_company`. `AuthMiddleware` применяет внутренние заголовки на всех путях. `FilesClient.service` задаёт сегмент пути файлов, `GeoClient.company_id` — компанию вне запроса.
+3. Между сервисами запрещены прямой `httpx2.AsyncClient`, свой HTTP-клиент к тем же таблицам и необоснованный прокси → `integrations.mdc`.
 
 ## Контекст запроса
 

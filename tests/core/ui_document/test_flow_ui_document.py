@@ -79,6 +79,13 @@ MINIMAL_BLOCKS: dict[str, JsonObject] = {
     "json_view": {"type": "json_view", "block_id": "b", "path": "payload"},
     "file_card": {"type": "file_card", "block_id": "b", "file": "report"},
     "file_list": {"type": "file_list", "block_id": "b"},
+    "work_item_card": {
+        "type": "work_item_card", "block_id": "b", "work_item_id": "task-1",
+        "title": "Review", "state": "open", "created_at": "2026-01-01T12:00:00Z",
+    },
+    "work_item_picker": {
+        "type": "work_item_picker", "block_id": "b", "label": "Task", "action": {"name": "pick"},
+    },
     "conversation": {"type": "conversation", "block_id": "b"},
     "slot": {"type": "slot", "block_id": "b"},
     "agent_identity": {"type": "agent_identity", "block_id": "b"},

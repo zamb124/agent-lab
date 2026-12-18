@@ -222,9 +222,10 @@ export function buildUserMessage({ contextId = null, taskId = null, text = '', f
  * Message с единственным data Part client-tool-results: батч результатов локальных инструментов.
  * Текст для модели по исходу (`outcome`) рендерит сервер.
  */
-export function buildClientToolResultsMessage({ contextId = null, taskId = null, results }: {
+export function buildClientToolResultsMessage({ contextId = null, taskId = null, lease, results }: {
     contextId?: string | null;
     taskId?: string | null;
+    lease?: ClientToolResultsMessage['lease'];
     results: ClientToolResultItem[];
 }): A2aUserMessage {
     if (results.length === 0) {
@@ -240,7 +241,8 @@ export function buildClientToolResultsMessage({ contextId = null, taskId = null,
         }
         seen.add(item.tool_call_id);
     }
-    const payload: ClientToolResultsMessage = { results };
+    if (lease && lease.task_id !== taskId) throw new Error('flow-ui: client tool lease must match the task');
+    const payload: ClientToolResultsMessage = lease ? { results, lease } : { results };
     const message: A2aUserMessage = { messageId: createProtocolId('message'), role: 'ROLE_USER', parts: [] };
     message.parts.push({ data: payload, mediaType: CLIENT_TOOL_RESULTS_MEDIA_TYPE });
     if (typeof contextId === 'string' && contextId !== '') message.contextId = contextId;

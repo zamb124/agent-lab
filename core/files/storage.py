@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-import hashlib
 import mimetypes
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
+from core.files.audio_probe import probe_media
 from core.files.audio_transcode import (
     resolve_ios_transcode_source,
     transcode_audio_bytes_to_m4a_aac,
 )
+from core.files.checksum import compute_content_checksum_sha256
 from core.files.create_spec import FileSourceKind
 from core.files.image_variants.variants import variant_family_keys
 from core.files.models import FileRecord, FileStatus
@@ -19,7 +20,12 @@ from core.files.object_key import object_key
 from core.files.object_store.gate import raise_storage_unavailable
 from core.files.object_store.pool import client_for
 from core.files.object_store.resolver import resolve_for_record, resolve_for_write
-from core.files.retention import FileRetentionKind, FileRetentionSpec, resolve_retention_ttl_seconds
+from core.files.retention import (
+    FileRetentionKind,
+    FileRetentionSpec,
+    resolve_retention_ttl_seconds,
+    retention_expiry,
+)
 from core.files.urls import files_download_url
 from core.logging import get_logger
 from core.types import JsonObject
@@ -75,16 +81,26 @@ class FileStorage:
         )
 
         needs_ios, src_suffix = resolve_ios_transcode_source(content_type, effective_name, data)
-        if needs_ios:
+        # EBML identifies both voice recordings and video. Never discard a track on upload.
+        if (
+            needs_ios and source_kind != FileSourceKind.DOCUMENT_REVISION
+            and (await probe_media(data, src_suffix)).single_audio_track
+        ):
             data = await transcode_audio_bytes_to_m4a_aac(data, src_suffix)
+            content_sha256_hex = None
             content_type = "audio/mp4"
             stem = Path(effective_name).stem
             if stem == "" or stem == ".":
                 stem = "voice"
             effective_name = f"{stem}.m4a"
 
-        file_hash = hashlib.sha256(data).hexdigest()[:16]
-        s3_key = object_key(company_id, file_id, file_hash, effective_name)
+        checksum = compute_content_checksum_sha256(data)
+        if content_sha256_hex is not None and content_sha256_hex != checksum:
+            raise ValueError("File checksum mismatch")
+        # A renderer may emit different timestamps on redelivery. A retry after PUT
+        # but before FileRecord.set must replace the unpublished object in place.
+        version = "initial" if existing_file_id else checksum[:16]
+        s3_key = object_key(company_id, file_id, version, effective_name)
 
         resolved = await resolve_for_write(company_id, source_kind)
         s3_client = await client_for(resolved)
@@ -100,13 +116,7 @@ class FileStorage:
             raise_storage_unavailable(exc)
 
         created_at = datetime.now(UTC)
-        expires_at: datetime | None
-        if ttl_seconds == 0:
-            expires_at = None
-        else:
-            expires_at = created_at + timedelta(seconds=ttl_seconds)
 
-        checksum = content_sha256_hex if content_sha256_hex else hashlib.sha256(data).hexdigest()
         file_record = FileRecord(
             file_id=file_id,
             original_name=effective_name,
@@ -122,7 +132,8 @@ class FileStorage:
             tags=tags or [],
             checksum=checksum,
             retention_kind=retention_kind,
-            expires_at=expires_at,
+            created_at=created_at,
+            expires_at=retention_expiry(created_at, ttl_seconds),
             download_url=files_download_url(file_id, route_segment=route_segment),
         )
         _ = await FileRecord.set(file_record)
@@ -157,11 +168,6 @@ class FileStorage:
         if file_id == "":
             raise ValueError("existing_file_id cannot be empty")
         created_at = datetime.now(UTC)
-        expires_at: datetime | None
-        if ttl_seconds == 0:
-            expires_at = None
-        else:
-            expires_at = created_at + timedelta(seconds=ttl_seconds)
 
         file_record = FileRecord(
             file_id=file_id,
@@ -178,7 +184,8 @@ class FileStorage:
             tags=tags or [],
             checksum=content_sha256_hex,
             retention_kind=retention_kind,
-            expires_at=expires_at,
+            created_at=created_at,
+            expires_at=retention_expiry(created_at, ttl_seconds),
             download_url=files_download_url(file_id, route_segment=route_segment),
         )
         _ = await FileRecord.set(file_record)

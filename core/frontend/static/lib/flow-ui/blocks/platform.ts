@@ -3,22 +3,16 @@
  * browser_preview, skill_activity, action_preview, action_result, reflection, activity, agent_plan.
  */
 
+import '../../components/platform-work-item-picker.js';
 import { isPlainRecord } from '../../events/payload.js';
 import { html, nothing } from 'lit';
 import { flowUIMediaSrc, resolveAgentIdentityImageSrc } from '../runtime/agent-identity-image.js';
 import { memoryBanksOfInterface } from '../runtime/memory-activity.js';
-import { taskActivity } from '../runtime/conversation.js';
-import { blockText as text, blockUrl } from '../runtime/templating.js';
+import { taskActivity, type FlowUiActivityItem } from '../runtime/conversation.js';
+import { shown, blockText as text, blockUrl } from '../runtime/templating.js';
 import { flowUIGlyph } from '../utils/glyph.js';
 import { flowUIText } from '../utils/text.js';
 import type { FlowUiBlockRenderer } from '../runtime/flow-ui-store.js';
-
-
-import type { FlowUiActivityItem } from '../runtime/conversation.js';
-
-function shown(value: string | null): string {
-    return value === null ? '' : value;
-}
 
 function initials(name: string): string {
     return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => {
@@ -91,6 +85,24 @@ function statusTone(status: unknown): 'danger' | 'success' | 'info' {
 }
 
 export const PLATFORM_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Object.freeze({
+    work_item_card(block, ctx) {
+        if (!ctx.personalWorkspace) return nothing;
+        return html`<platform-work-item-row snapshot .item=${block}
+            .displayLocale=${ctx.locale} .platformOrigin=${ctx.platformUiOrigin}></platform-work-item-row>`;
+    },
+    work_item_picker(block, ctx) {
+        if (!ctx.personalWorkspace || ctx.readonly) return nothing;
+        const action = block.action;
+        if (!isPlainRecord(action) || !isPlainRecord(action.payload)) {
+            throw new Error('flow-ui: work item picker action required');
+        }
+        const payload = action.payload;
+        return html`<platform-work-item-picker
+            .workspace=${ctx.personalWorkspace} .displayLocale=${ctx.locale} .platformOrigin=${ctx.platformUiOrigin}
+            .actionLabel=${text(ctx, block.label)} .hint=${text(ctx, block.hint)} .busy=${ctx.pending}
+            .choose=${(id: string) => ctx.onAction(block, { name: action.name, payload: { ...payload, work_item_id: id } })}
+        ></platform-work-item-picker>`;
+    },
     conversation(block, ctx) {
         return html`<flow-ui-conversation ?editing=${ctx.editing === true} .host=${ctx.host} .settings=${block.settings} .blockId=${block.block_id}></flow-ui-conversation>`;
     },

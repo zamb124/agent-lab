@@ -2,6 +2,7 @@
 
 from io import BytesIO
 from pathlib import Path
+from time import gmtime, strftime
 from zipfile import ZipFile
 
 import pytest
@@ -9,6 +10,7 @@ from docx import Document
 from openpyxl import Workbook
 from reportlab.pdfgen.canvas import Canvas
 
+from core.config import get_settings
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.file_ref import FileRef
 from core.files.reader import FileReader, ReadFileArgs
@@ -16,9 +18,10 @@ from core.files.reader.archive import office_units
 from core.files.reader.engine import read_files_to_envelope
 from core.files.reader.exceptions import FileReadError
 from core.files.reader.extract_cache import extract_cache_key
-from core.files.reader.models import FileSelection
 from core.files.reader.render import render_file_result
+from core.files.selection import FileSelection
 from tests.core.files.golden.bytes import pptx_two_slides_table_png
+from tests.fixtures.audio_bytes import minimal_wav_silence
 
 
 @pytest.mark.parametrize("ext", ["txt", "docx"])
@@ -170,6 +173,8 @@ async def test_office_overview_preserves_physical_index(
     assert window.pages_read == [1] and window.page_layout == preview.page_layout
     if suffix == ".xlsx":
         assert "Payment details" in window.results[0].result
+    else:
+        assert "Slide two" in window.results[0].result and "Slide one" not in window.results[0].result
 
 
 @pytest.mark.parametrize(
@@ -397,3 +402,29 @@ async def test_file_link_is_not_split_and_small_budget_preserves_offset(tmp_path
             assert stalled.continuation.next_offset == c.next_offset
         args = ReadFileArgs(page_offset=c.next_offset, budget=c.minimum_budget or 8)
     assert restored == text
+
+
+async def test_audio_window_timecode_matches_source(tmp_path: Path, unique_id: str) -> None:
+    step = get_settings().media_transcriber.chunk_duration_seconds
+    path = tmp_path / "pause.wav"
+    _ = path.write_bytes(minimal_wav_silence(duration_sec=step + 1, sample_rate=8000))
+    ref = FileRef(
+        original_name=path.name, url=str(path), content_type="audio/wav", file_size=path.stat().st_size,
+    )
+    preview = (await read_files_to_envelope(
+        [ref], ReadFileArgs(mode="overview", budget=0, allow_models=False), tool_name="read_file",
+    )).files[0]
+    assert preview.success and not preview.results
+    assert preview.page_layout.unit == "segment" and preview.page_layout.count == 2
+    assert preview.page_layout.duration_ms == (step + 1) * 1000
+    assert preview.page_layout.segment_ms == step * 1000
+    window = (await read_files_to_envelope(
+        [ref], ReadFileArgs(page_start=1, page_end=1, transcription_company_id=f"tier-{unique_id}"),
+        tool_name="read_file",
+    )).files[0]
+    assert window.success, window.error
+    assert window.page_layout == preview.page_layout and window.pages_read == [1]
+    segment, = window.results
+    stamps = [strftime("%H:%M:%S.000", gmtime(seconds)) for seconds in (step, step + 1)]
+    assert segment.label == " – ".join(stamps)
+    assert segment.label in segment.result and "Речь" in segment.result

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from core.documents.names import validate_relative_dir
 from core.documents.placement import DocumentPlacement
@@ -25,6 +25,7 @@ class FileSourceKind(StrEnum):
     BROWSER_ARTIFACT = "browser_artifact"
     RAG_DOCUMENT = "rag_document"
     OFFICE_DOCUMENT = "office_document"
+    DOCUMENT_REVISION = "document_revision"
     CALENDAR_EVENT = "calendar_event"
     MAIL_MESSAGE = "mail_message"
     WIKI_PAGE = "wiki_page"
@@ -41,6 +42,7 @@ RUNTIME_FLOW_ID = "runtime"
 
 
 class FileSourceRef(StrictBaseModel):
+    parent_file_id: str | None = None
     entity_id: str | None = None
     entity_type: str | None = None
     entity_title: str | None = None
@@ -53,6 +55,7 @@ class FileSourceRef(StrictBaseModel):
     board_id: str | None = None
     channel_id: str | None = None
     message_id: str | None = None
+    delivery_id: str | None = Field(default=None, min_length=1, max_length=512)
     call_id: str | None = None
     recording_id: str | None = None
     namespace_id: str | None = None
@@ -98,6 +101,13 @@ class FileCreateSpec(StrictBaseModel):
                 raise ValueError(f"source_ref.entity_id required for {kind}")
         if kind is FileSourceKind.OFFICE_DOCUMENT and self.placement is None:
             raise ValueError("placement is required for office_document")
+        if kind == FileSourceKind.DOCUMENT_REVISION:
+            if not ref.parent_file_id or not ref.parent_file_id.strip():
+                raise ValueError("source_ref.parent_file_id required for document_revision")
+            if self.placement is not None or self.post_create is not None:
+                raise ValueError("Document revisions inherit placement and access from their parent")
+        elif ref.parent_file_id is not None:
+            raise ValueError("source_ref.parent_file_id is reserved for document revisions")
         if kind == FileSourceKind.RAG_DOCUMENT:
             if not ref.namespace_id:
                 raise ValueError("source_ref.namespace_id required for rag_document")

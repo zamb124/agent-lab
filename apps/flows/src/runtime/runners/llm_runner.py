@@ -527,14 +527,14 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             return True
         return self.llm_node.messages_filter == "all"
 
-    def _resolve_tool_by_call_name(self, call_name: str) -> BaseTool | None:
+    def _resolve_tool_by_call_name(self, call_name: str, tools: Sequence[BaseTool]) -> BaseTool | None:
         """Резолвит tool по имени вызова, включая API-совместимую санитизацию."""
-        exact_tool = next((t for t in self.tools if t.name == call_name), None)
+        exact_tool = next((t for t in tools if t.name == call_name), None)
         if exact_tool:
             return exact_tool
 
         sanitized_name = sanitize_tool_name(call_name)
-        sanitized_tool = next((t for t in self.tools if t.name == sanitized_name), None)
+        sanitized_tool = next((t for t in tools if t.name == sanitized_name), None)
         if sanitized_tool:
             return sanitized_tool
 
@@ -1213,7 +1213,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                 tool_name = tc.name
                                 tool_args = tc.arguments
 
-                                tool_obj = self._resolve_tool_by_call_name(tool_name)
+                                tool_obj = self._resolve_tool_by_call_name(tool_name, self.tools)
                                 react_role = (
                                     tool_obj.react_role.value
                                     if tool_obj
@@ -1745,8 +1745,10 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         """Одна волна исполнения и парковки. Только параллельным вызовам нужны копии состояния."""
         base = state.model_copy(deep=True) if len(tool_calls) > 1 else None
         state_copies = [state] if len(tool_calls) == 1 else [state.fork() for _ in tool_calls]
+        # An activated skill may add tools only for the next wave.
+        wave_tools = tuple(self.tools)
         tasks = [
-            self._execute_single_tool(tc, state_copy, trace_ctx, emitter)
+            self._execute_single_tool(tc, state_copy, trace_ctx, emitter, wave_tools=wave_tools)
             for tc, state_copy in zip(tool_calls, state_copies)
         ]
 
@@ -1827,8 +1829,15 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 if not merged_question:
                     merged_question = body.question
             first_client_interrupt = client_tool_interrupts[0]
-            wave_is_desktop_only = all(spec.name.startswith("local_") for spec in merged_calls)
-            if wave_is_desktop_only and not await self._client_tool_device_available(state):
+            executors = {spec.requires_device for spec in merged_calls}
+            if len(executors) != 1:
+                # Таб и Desktop не разделяют аренду. Модель может отправить два отдельных запроса.
+                for spec in merged_calls:
+                    tool_results.append({
+                        "tool_call_id": spec.tool_call_id,
+                        "content": "[error] Этот вызов не выполнен. Разделите действия редактора и Desktop на отдельные шаги.",
+                    })
+            elif merged_calls[0].requires_device and not await self._client_tool_device_available(state):
                 # Fail-fast (I6): живого исполнителя нет — волна не паркуется, модель
                 # в том же ReAct-цикле читает [unavailable] и отвечает пользователю.
                 logger.warning(
@@ -1898,6 +1907,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         state: ExecutionState,
         trace_ctx: TraceContext | None = None,
         emitter: BaseEmitter | None = None,
+        *,
+        wave_tools: tuple[BaseTool, ...] | None = None,
     ) -> ToolResultPayload:
         """Выполняет один tool."""
         tracer = get_tracer()
@@ -1905,7 +1916,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         tool_args: ToolArguments = tc.arguments
         tool_call_id = tc.id
 
-        tool = self._resolve_tool_by_call_name(tool_name)
+        available = tuple(self.tools) if wave_tools is None else wave_tools
+        tool = self._resolve_tool_by_call_name(tool_name, available)
         if not tool:
             # Галлюцинированное имя — ошибка модели того же класса, что невалидные
             # аргументы: возвращается модели как данные для самокоррекции (ReAct),
@@ -1979,6 +1991,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                         node_id=self._source_node_id(),
                         state=state,
                         emitter=emitter,
+                        available_tools=available,
                     ):
                         if self.agent_skill_host is not None:
                             with agent_skill_runtime_host_scope(self.agent_skill_host):
@@ -2015,10 +2028,10 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     "content": _format_tool_result_content(message_result),
                     "parts": tool_parts,
                 }
-            except FlowInterrupt:
+            except (FlowInterrupt, FlowCancelled) as signal:
                 completed = await runtime.record_activity_completed(
                     activity_attempt_id=attempt_id,
-                    error="FlowInterrupt",
+                    error=type(signal).__name__,
                 )
                 if not completed:
                     raise RuntimeError(f"Failed to mark tool activity as failed: {activity_id!r}")

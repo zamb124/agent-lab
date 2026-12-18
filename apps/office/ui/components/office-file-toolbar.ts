@@ -89,8 +89,21 @@ export class OfficeFileToolbar extends PlatformElement {
             }
             .overflow-item { ${menuItem} }
             .command platform-icon { display: none; }
-            @container (max-width: 21rem) {
-                .search-wrap .search-mode-btn { padding-inline: var(--space-1); }
+            @container (min-width: 768px) {
+                .tools:has(.search-mode-segment) { width: min(38cqi, 28rem); }
+            }
+            .search-wrap:has(.search-mode-segment) {
+                display: flex;
+                gap: var(--space-2);
+                align-items: center;
+            }
+            @container (max-width: 28rem) {
+                .search-wrap:has(.search-mode-segment) {
+                    height: auto;
+                    flex-direction: column;
+                    align-items: stretch;
+                }
+                .search-wrap .search-mode-btn { flex: 1; }
             }
             @container (max-width: 767px) {
                 .search-wrap { max-width: none; }
@@ -179,13 +192,12 @@ export class OfficeFileToolbar extends PlatformElement {
                         pill-density="dense"
                         mode="edit"
                         .placeholder=${this.searchMode === 'files' ? this.t('toolbar.searchPlaceholder') :
-                            this.searchMode === 'literal' ? this.t(this.selectionSearch ? 'toolbar.selectionPlaceholder' : 'toolbar.literalPlaceholder') : this.t('toolbar.semanticPlaceholder')}
+                            this.searchMode === 'literal' ? this.t(this.selectionSearch ? 'toolbar.selectionPlaceholder' : 'toolbar.literalPlaceholder') : this.t(this.selectionSearch ? 'toolbar.semanticSelectionPlaceholder' : 'toolbar.semanticPlaceholder')}
                         .value=${this.searchQuery}
                         @change=${this._onSearchChange}
-                    >
+                    ></platform-field>
                         ${this.contentSearchAvailable ? html`
                             <div
-                                slot="suffix"
                                 class="search-mode-segment"
                                 role="group"
                                 aria-label=${this.t('toolbar.searchModeAria')}
@@ -219,7 +231,6 @@ export class OfficeFileToolbar extends PlatformElement {
                                 ` : nothing}
                             </div>
                         ` : nothing}
-                    </platform-field>
                 </div>
                 </div>
                 ${this.searchMode === 'files' ? html`

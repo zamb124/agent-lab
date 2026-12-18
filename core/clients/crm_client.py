@@ -29,6 +29,7 @@ from core.clients.crm_models import (
     CrmListRelationshipsArgs,
     CrmListRelationshipTypesArgs,
     CrmListSuggestsArgs,
+    CrmMemoryImportArgs,
     CrmMemoryRecallArgs,
     CrmMemoryReflectArgs,
     CrmMemoryRetainArgs,
@@ -203,6 +204,15 @@ class CrmClient:
         }
         raw = await self._http.post("crm", f"{_API}/namespaces/ensure", json=body)
         return require_json_object(raw, "crm.ensure_namespace")
+
+    async def import_memory(self, args: CrmMemoryImportArgs) -> JsonObject:
+        """Review or commit a batch of verified references in a private bank."""
+        raw = await self._http.post(
+            "crm", f"{_API}/memory/import",
+            json=require_json_object(args.model_dump(mode="json", exclude_none=True), "crm.import.args"),
+            headers=self._ns_headers(args.namespace),
+        )
+        return require_json_object(raw, "crm.import_memory")
 
     async def retain_memory(self, args: CrmMemoryRetainArgs | JsonObject) -> JsonObject:
         """POST /memory/retain. namespace обязателен; клиент ничего не подставляет."""

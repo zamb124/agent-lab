@@ -30,8 +30,22 @@ from core.types import (
 
 logger = get_logger(__name__)
 
+MEMORY_PASSAGE_HASH = "memory_passage_sha256"
+MEMORY_FILE_EVIDENCE = "memory_file_evidence"
+
+MEMORY_SOURCE_ATTRIBUTES = frozenset({MEMORY_FILE_EVIDENCE, MEMORY_PASSAGE_HASH})
+
+
+def client_attributes(attributes: JsonObject) -> JsonObject:
+    """Documents resolves these private references only during an authorized recall."""
+    if MEMORY_SOURCE_ATTRIBUTES.isdisjoint(attributes):
+        return attributes
+    return {key: value for key, value in attributes.items() if key not in MEMORY_SOURCE_ATTRIBUTES}
+
+
 _SKIP_SEARCH_ATTRIBUTE_KEYS = frozenset(
     {
+        *MEMORY_SOURCE_ATTRIBUTES,
         "ai_analysis_draft",
         "ai_analysis_last_error",
         "ai_analysis_last_error_at",
@@ -631,6 +645,27 @@ class CRMEntity(PlatformModel):
                 continue
             type_ids.append(raw)
         return sorted(type_ids)
+
+    @classmethod
+    async def namespaces_with_entity_types(
+        cls, namespaces: list[str], entity_types: AbstractSet[str],
+    ) -> set[str]:
+        """Skip empty search partitions without changing the requested scope or its order."""
+        if not namespaces or not entity_types:
+            return set()
+        sql = EntityFilterSql()
+        company = sql.add(resolve_crm_company_id(None))
+        names = ", ".join(sql.add(name) for name in namespaces)
+        kinds = ", ".join(sql.add(kind) for kind in sorted(entity_types))
+        rows = await execute_raw(
+            f"SELECT DISTINCT namespace FROM {cls.get_table_name()} WHERE company_id = {company} "
+            + f"AND namespace IN ({names}) AND entity_type IN ({kinds})",
+            sql.params, using="crm",
+        )
+        return {
+            name for row in rows
+            if isinstance(name := require_json_object(row, "memory namespace").get("namespace"), str)
+        }
 
     @classmethod
     async def list_fts_ranked_pairs_by_fts_rank_desc(

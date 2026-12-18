@@ -5,14 +5,15 @@ use std::collections::HashSet;
 use std::env::VarError;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use agent_client_protocol as acp;
-use linnex_core::contract::{ClientToolLeasePayload, LLMSelection};
+use linnex_core::cancellation::CancelFlag;
+use linnex_core::contract::LLMSelection;
 use linnex_core::file_transfer::FileTransferClient;
 use linnex_core::permission::PermissionMode;
-use linnex_core::platform_client::{CancelFlag, PlatformApi, PlatformConnection, TurnMetadata};
+use linnex_core::platform_client::{PlatformApi, PlatformConnection, TurnMetadata};
+use linnex_core::routing::ClaimedWave;
 use linnex_core::{auth_store, brand, device, login, prefs, session_registry, wave, WorkspaceJail};
 use serde::Deserialize;
 
@@ -251,7 +252,7 @@ impl LinnexAcpAgent {
             .get_mut(session_key)
             .ok_or_else(|| unknown_session(session_key))?;
         if session.active_turn.get().is_some() {
-            session.cancel.store(true, Ordering::SeqCst);
+            session.cancel.cancel();
             if let (Some(flow), Some(task)) = (&session.flow_id, &session.task_id) {
                 spawn_server_cancel(connection.clone(), flow.clone(), task.clone());
             }
@@ -352,7 +353,7 @@ impl LinnexAcpAgent {
     }
 
     /// Волны хода: claim → исполнение ядром с подтверждениями IDE → коммит результатов
-    /// с продолжением ответа в IDE. Заклеймленная волна коммитится всегда, даже отменённая:
+    /// с продолжением ответа в IDE. Пока аренда действует, отправляем и результат отмены:
     /// иначе ход висел бы на платформе.
     async fn run_waves(
         &self,
@@ -370,11 +371,10 @@ impl LinnexAcpAgent {
             notifier: &self.notifier,
             session_id,
             mode: &turn.mode,
-            cancel: &turn.cancel,
             caps,
         };
         for _ in 0..MAX_WAVE_ROUNDS {
-            if !forwarder.interrupted() || turn.cancel.load(Ordering::SeqCst) {
+            if !forwarder.interrupted() || turn.cancel.is_cancelled() {
                 return Ok(());
             }
             let Some(context_id) = forwarder.context_id().map(str::to_string) else {
@@ -396,24 +396,30 @@ impl LinnexAcpAgent {
             ) {
                 Ok(transfer) => transfer,
                 Err(err) => {
-                    problems.push(release_claim(api, &lease, err.to_string()).await);
+                    problems.push(release_claim(api, lease, err.to_string()).await);
                     return Ok(());
                 }
             };
-            let results = wave::execute_wave(
+            let work = wave::execute_wave(
                 &host,
                 Some(&turn.jail),
                 Some(&transfer),
                 &record.calls,
                 None,
-            )
-            .await;
+                &turn.cancel,
+            );
+            let Some(results) = lease.run(api, &turn.cancel, work).await else {
+                problems.push(
+                    release_claim(api, lease, "локальное выполнение остановлено".into()).await,
+                );
+                return Ok(());
+            };
             forwarder.begin_continuation();
             let committed = api
                 .a2a(record.flow_id.clone())
                 .send_tool_results(
                     &record.context_id,
-                    &record.task_id,
+                    lease.payload(),
                     &results,
                     |event| forwarder.forward(event),
                     Some(turn.cancel.clone()),
@@ -421,11 +427,11 @@ impl LinnexAcpAgent {
                 .await;
             if let Err(err) = committed {
                 let failure = format!("результаты не переданы платформе: {err}");
-                problems.push(release_claim(api, &lease, failure).await);
+                problems.push(release_claim(api, lease, failure).await);
                 return Ok(());
             }
         }
-        if forwarder.interrupted() && !turn.cancel.load(Ordering::SeqCst) {
+        if forwarder.interrupted() && !turn.cancel.is_cancelled() {
             problems.push(format!(
                 "Достигнут предел волн инструментов за один ход: {MAX_WAVE_ROUNDS}"
             ));
@@ -539,7 +545,6 @@ impl acp::Agent for LinnexAcpAgent {
             state.client_caps = ClientCaps {
                 fs_read: args.client_capabilities.fs.read_text_file,
                 fs_write: args.client_capabilities.fs.write_text_file,
-                terminal: args.client_capabilities.terminal,
             };
             state.connection = connection;
         }
@@ -699,7 +704,7 @@ impl acp::Agent for LinnexAcpAgent {
         let problems = self
             .run_turn(&api, &args.session_id, &flow_id, &text, &turn)
             .await?;
-        if turn.cancel.load(Ordering::SeqCst) {
+        if turn.cancel.is_cancelled() {
             for problem in &problems {
                 tracing::warn!(session = %session_key, problem, "cancelled turn did not finish cleanly");
             }
@@ -815,7 +820,7 @@ impl acp::Agent for LinnexAcpAgent {
         Ok(acp::ListSessionsResponse::new(sessions))
     }
 
-    /// Отмена — флаг хода (поток, волна, ожидание карточки и терминала) и CancelTask на
+    /// Отмена — флаг хода (поток, волна, ожидание карточки и работа shell) и CancelTask на
     /// платформе: без него генерация продолжала бы тратить токены. Отмена вне хода отбрасывается,
     /// иначе запоздалый cancel убил бы следующий ход.
     async fn cancel(&self, args: acp::CancelNotification) -> Result<(), acp::Error> {
@@ -829,7 +834,7 @@ impl acp::Agent for LinnexAcpAgent {
             tracing::info!(session = %session_key, "cancel outside an active turn is dropped");
             return Ok(());
         }
-        session.cancel.store(true, Ordering::SeqCst);
+        session.cancel.cancel();
         tracing::info!(session = %session_key, "turn cancelled");
         if let (Some(connection), Some(flow), Some(task)) =
             (&state.connection, &session.flow_id, &session.task_id)
@@ -854,20 +859,16 @@ fn spawn_server_cancel(connection: PlatformConnection, flow_id: String, task_id:
 }
 
 /// Коммит волны не удался: claim освобождается, чтобы волну можно было исполнить заново.
-async fn release_claim(
-    api: &PlatformApi,
-    lease: &ClientToolLeasePayload,
-    failure: String,
-) -> String {
-    match api.client_tools_release(lease).await {
-        Ok(released) if released.released => {
-            format!("Волна инструментов не завершена: {failure}. Claim освобождён.")
+async fn release_claim(api: &PlatformApi, lease: ClaimedWave, failure: String) -> String {
+    match lease.release(api).await {
+        Ok(true) => {
+            format!("Волна инструментов не завершена: {failure}. Аренда освобождена.")
         }
         Ok(_) => format!(
-            "Волна инструментов не завершена: {failure}. Claim уже не принадлежит этому устройству."
+            "Волна инструментов не завершена: {failure}. Аренда уже не принадлежит этому устройству."
         ),
         Err(err) => {
-            format!("Волна инструментов не завершена: {failure}. Claim не освобождён: {err}")
+            format!("Волна инструментов не завершена: {failure}. Не удалось освободить аренду: {err}")
         }
     }
 }

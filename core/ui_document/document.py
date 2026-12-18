@@ -14,6 +14,8 @@ structured output тулов ``llm_node`` и для code-node SDK.
 
 from __future__ import annotations
 
+from datetime import datetime
+from operator import not_
 from typing import Annotated, ClassVar, Literal
 
 from pydantic import ConfigDict, Field, GetJsonSchemaHandler, StringConstraints, model_validator
@@ -21,7 +23,9 @@ from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import core_schema
 
 from core.models.base import StrictBaseModel
+from core.models.i18n_models import Language
 from core.types import JsonObject, JsonValue
+from core.worktracker.models.types import WorkItemState
 
 STATE_PATH_PATTERN = r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*$"
 BLOCK_ID_PATTERN = r"^[a-z][a-z0-9_-]*$"
@@ -470,6 +474,29 @@ class FlowUIFileList(FlowUIBlockBase):
 # --- Платформа ------------------------------------------------------------------
 
 
+class FlowUIWorkItemCard(FlowUIBlockBase):
+    """Снимок выбранной задачи. Заголовок — данные, не шаблон и не Markdown."""
+
+    model_config: ClassVar[ConfigDict] = block_schema("platform", "list-check")
+
+    type: Literal["work_item_card"] = "work_item_card"
+    work_item_id: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1)
+    state: WorkItemState
+    created_at: datetime
+
+
+class FlowUIWorkItemPicker(FlowUIBlockBase):
+    """Выбор задачи автора в клиенте. Во flow уходит только ключ выбранной задачи."""
+
+    model_config: ClassVar[ConfigDict] = block_schema("platform", "list-check")
+
+    type: Literal["work_item_picker"] = "work_item_picker"
+    label: FlowUIText
+    hint: FlowUIText = ""
+    action: FlowUIActionSpec
+
+
 class FlowUIConversationSettings(StrictBaseModel):
     """Настройки ленты и композера; ими владеет блок conversation."""
 
@@ -678,6 +705,8 @@ FlowUIBlock = Annotated[
     | FlowUIJsonView
     | FlowUIFileCard
     | FlowUIFileList
+    | FlowUIWorkItemCard
+    | FlowUIWorkItemPicker
     | FlowUIConversation
     | FlowUISlot
     | FlowUIAgentIdentity
@@ -721,6 +750,8 @@ FlowUIBlockModel = (
     | FlowUIJsonView
     | FlowUIFileCard
     | FlowUIFileList
+    | FlowUIWorkItemCard
+    | FlowUIWorkItemPicker
     | FlowUIConversation
     | FlowUISlot
     | FlowUIAgentIdentity
@@ -773,6 +804,11 @@ def iter_blocks(blocks: list[FlowUIBlockModel]) -> list[FlowUIBlockModel]:
     return ordered
 
 
+def blocks_allow_live_share(blocks: list[FlowUIBlockModel]) -> bool:
+    """Карточки и выбор личных задач нельзя передавать по ссылке, в том числе внутри контейнеров."""
+    return not any(isinstance(block, FlowUIWorkItemPicker | FlowUIWorkItemCard) for block in iter_blocks(blocks))
+
+
 def input_field_type_name(block: FlowUIInputBlock) -> str:
     """Тип значения, которое input-блок записывает в ``state[field]`` (для инспектора dataflow)."""
     if isinstance(block, FlowUINumberInput | FlowUISlider):
@@ -814,11 +850,41 @@ class FlowUIPage(StrictBaseModel):
         ]
 
 
+FlowUICopy = Annotated[str, StringConstraints(min_length=1, max_length=4096, pattern=r"^[^{}]+$")]
+
+
 class FlowUIDocument(StrictBaseModel):
     """Design-time интерфейс flow: страницы с блоками и стартовая страница."""
 
     pages: list[FlowUIPage] = Field(min_length=1, max_length=100)
     start_page_id: FlowUIPageId
+    translations: dict[Language, dict[FlowUICopy, FlowUICopy]] = Field(
+        default_factory=dict, exclude_if=not_,
+        description="Переводы статических заголовков, подписей выбора задачи и текста диалога по исходной строке.",
+    )
+
+    def localized(self, language: Language, name: str) -> tuple[FlowUIDocument, str]:
+        """Переводим только авторские подписи. Документ редактора, поля, ключи действий и данные задач неизменны."""
+        if not self.translations:
+            return self, name
+        catalog = self.translations.get(language, {})
+        document = self.model_copy(deep=True, update={"translations": {}})
+
+        def translate(text: str) -> str:
+            return catalog.get(text, text)
+
+        for page in document.pages:
+            page.title = translate(page.title)
+            for block in iter_blocks(page.blocks):
+                if isinstance(block, FlowUIConversation):
+                    settings = block.settings
+                    settings.greeting = translate(settings.greeting)
+                    settings.placeholder = translate(settings.placeholder)
+                    settings.suggested_prompts = [translate(prompt) for prompt in settings.suggested_prompts]
+                elif isinstance(block, FlowUIWorkItemPicker):
+                    block.label = translate(block.label)
+                    block.hint = translate(block.hint)
+        return document, translate(name)
 
     @model_validator(mode="after")
     def validate_pages(self) -> FlowUIDocument:
@@ -842,6 +908,10 @@ class FlowUIDocument(StrictBaseModel):
         for page in self.pages:
             collected.extend(iter_blocks(page.blocks))
         return collected
+
+    def allows_live_share(self) -> bool:
+        """Личный выбор и снимок задачи доступны только в рабочей области владельца."""
+        return all(blocks_allow_live_share(page.blocks) for page in self.pages)
 
     def input_blocks(self) -> list[FlowUIInputBlock]:
         return [block for block in self.blocks() if isinstance(block, FlowUIInputBase)]
@@ -947,6 +1017,8 @@ __all__ = [
     "FlowUIColumn",
     "FlowUIColumns",
     "FlowUICondition",
+    "FlowUIWorkItemCard",
+    "FlowUIWorkItemPicker",
     "FlowUIConversation",
     "FlowUIConversationSettings",
     "FlowUIDataTable",

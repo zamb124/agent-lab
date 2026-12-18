@@ -14,7 +14,7 @@ use std::time::Duration;
 use linnex_core::auth_store;
 use linnex_core::contract::ClientToolCallSpec;
 use linnex_core::error::{CoreError, CoreResult};
-use linnex_core::execution::Execution;
+use linnex_core::execution::{Execution, LocalWaves};
 use linnex_core::login::{self, LoginError};
 use linnex_core::permission::PermissionMode;
 use linnex_core::platform_client::{PlatformApi, PlatformConnection};
@@ -28,11 +28,21 @@ use serde_json::{json, Value};
 /// чтение не морозит async-исполнение, и approve может отменяться таймаутом, как в окне.
 type Stdin = tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<String>>;
 
-fn stdin_channel() -> Stdin {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StopLine {
+    cancel_lease: String,
+}
+
+fn stdin_channel(waves: std::sync::Arc<LocalWaves>) -> Stdin {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     std::thread::spawn(move || {
         for line in io::stdin().lock().lines() {
             let Ok(line) = line else { return };
+            if let Ok(stop) = serde_json::from_str::<StopLine>(&line) {
+                waves.cancel(&stop.cancel_lease);
+                continue;
+            }
             if tx.send(line).is_err() {
                 return;
             }
@@ -70,6 +80,10 @@ enum Request {
     Workspace {
         project_id: Option<String>,
     },
+    RevokeWorkspace {
+        project_id: Option<String>,
+        revision: String,
+    },
     WorkspaceRepository {
         project_id: Option<String>,
         revision: String,
@@ -81,7 +95,8 @@ enum Request {
     },
     ListAgents,
     Wave {
-        task_id: Option<String>,
+        lease: Option<(String, String)>,
+        task_id: String,
         project_id: Option<String>,
         flow_id: String,
         context_id: String,
@@ -125,6 +140,11 @@ impl WaveHost for StdioHost<'_> {
         self.mode.set(mode);
     }
 
+    fn dismiss_approval(&self, request: &ApprovalRequest) -> Result<(), String> {
+        emit(&json!({ "approval_expired": { "approval_id": request.approval_id } }))
+            .map_err(|err| err.to_string())
+    }
+
     async fn approve(&self, request: &ApprovalRequest) -> Result<Approval, String> {
         // WaveHost::approve строков по контракту: исход approval — данные для волны,
         // включая срыв IPC-механики. Внутри механика типизирована, адаптер — здесь.
@@ -135,8 +155,7 @@ impl WaveHost for StdioHost<'_> {
             Err(_) => {
                 // Фиделити окну (GuiHost в host.rs): карточка без ответа — отмена вызова,
                 // агент узнаёт, что вызов не исполнен; тест снимает карточку по сигналу.
-                emit(&json!({ "approval_expired": { "approval_id": request.approval_id } }))
-                    .map_err(|err| err.to_string())?;
+                self.dismiss_approval(request)?;
                 return Ok(Approval::Cancelled);
             }
         };
@@ -146,7 +165,12 @@ impl WaveHost for StdioHost<'_> {
     }
 }
 
-async fn handle(request: Request, stdin: &Stdin, tracker: &mut PumpTracker) -> CoreResult<Value> {
+async fn handle(
+    request: Request,
+    stdin: &Stdin,
+    tracker: &mut PumpTracker,
+    waves: &LocalWaves,
+) -> CoreResult<Value> {
     match request {
         Request::Session => Ok(json!(auth_store::load()?)),
         Request::Login {
@@ -178,6 +202,13 @@ async fn handle(request: Request, stdin: &Stdin, tracker: &mut PumpTracker) -> C
             project_id.as_deref()
         )?
         .select(&path)?)),
+        Request::RevokeWorkspace {
+            project_id,
+            revision,
+        } => {
+            prefs::WorkspaceScope::current(project_id.as_deref())?.revoke(&revision)?;
+            Ok(Value::Null)
+        }
         Request::WorkspaceRepository {
             project_id,
             revision,
@@ -193,6 +224,7 @@ async fn handle(request: Request, stdin: &Stdin, tracker: &mut PumpTracker) -> C
             Ok(json!(agents))
         }
         Request::Wave {
+            lease,
             task_id,
             project_id,
             flow_id,
@@ -201,7 +233,6 @@ async fn handle(request: Request, stdin: &Stdin, tracker: &mut PumpTracker) -> C
             calls,
         } => {
             let session_id = format!("{flow_id}:{context_id}");
-            let task_id = task_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
             let task = Execution::open(
                 &PlatformConnection::stored()?,
                 project_id.as_deref(),
@@ -213,7 +244,11 @@ async fn handle(request: Request, stdin: &Stdin, tracker: &mut PumpTracker) -> C
                 mode: Cell::new(permission_mode),
                 stdin,
             };
-            let results = task.run(&host, &calls).await;
+            let results = match lease {
+                Some((device, id)) => task.run_claimed(&host, &calls, waves, &id, &device).await?,
+                // Самостоятельные тесты файлового ядра не создают задачу Flows.
+                None => task.run(&host, &calls).await,
+            };
             Ok(json!({ "results": results, "permission_mode": host.mode.get() }))
         }
         Request::DispatchPending {
@@ -243,14 +278,15 @@ fn main() -> CoreResult<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    let stdin: Stdin = stdin_channel();
+    let waves = std::sync::Arc::new(LocalWaves::default());
+    let stdin: Stdin = stdin_channel(waves.clone());
     // Трекер живёт между запросами: grace-окно self-bound волн измеряется через проходы pump'а.
     let mut tracker = PumpTracker::with_grace(pump_grace());
     while let Some(line) = runtime.block_on(next_line(&stdin)) {
         let request: Request = serde_json::from_str(&line)?;
         // Конверт ошибки типизирован: kind — машинная классификация для поверхности
         // (unauthorized → повторный вход), message — человекочитаемая диагностика.
-        let reply = match runtime.block_on(handle(request, &stdin, &mut tracker)) {
+        let reply = match runtime.block_on(handle(request, &stdin, &mut tracker, &waves)) {
             Ok(value) => json!({ "ok": value }),
             Err(err) => json!({ "error": { "kind": err.kind(), "message": err.to_string() } }),
         };

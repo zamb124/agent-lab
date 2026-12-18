@@ -51,13 +51,16 @@ class A2ATaskProjectionService:
     def redis_client(self) -> RedisClient:
         return self._redis
 
-    async def publish(self, *, company_id: str, event: StreamEvent) -> StreamEvent:
+    async def publish(
+        self, *, company_id: str, event: StreamEvent, expected_sequence: int | None = None,
+    ) -> StreamEvent:
         """Persist/enrich one event, publish exact stored bytes, acknowledge delivery."""
         identity = _event_identity(event)
         appended = await A2ATaskProjection.append_event(
             company_id=company_id,
             event=event,
             event_identity=identity,
+            expected_sequence=expected_sequence,
         )
         await self._publish_stored(appended.event)
         await A2ATaskEvent.mark_published_by_event_identity(

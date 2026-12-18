@@ -22,7 +22,6 @@ from markdown_it import MarkdownIt
 from markdown_it.rules_inline import StateInline
 from markdown_it.token import Token
 from mdit_py_plugins.dollarmath import dollarmath_plugin
-from mdit_py_plugins.footnote import footnote_plugin
 from mdit_py_plugins.front_matter import front_matter_plugin
 from pydantic import Field
 
@@ -110,9 +109,8 @@ def _highlight_rule(state: StateInline, silent: bool) -> bool:
 
 
 def _build_markdown_it() -> MarkdownIt:
-    parser = markdown_parser(linkify=True, html=True)
+    parser = markdown_parser(linkify=True, html=True, footnotes=True)
     _ = parser.use(front_matter_plugin)
-    _ = parser.use(footnote_plugin)
     # double_inline: `$$формула$$` внутри строки — так пишет GitHub.
     _ = parser.use(dollarmath_plugin, double_inline=True)
     parser.inline.ruler.before("emphasis", "wiki_highlight", _highlight_rule)

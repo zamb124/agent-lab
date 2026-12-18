@@ -16,7 +16,7 @@ NATIVE = {
     "apps/office/services/document_mutations.py": {"docx", "openpyxl"},
     "core/data_tables/export_tabular.py": {"openpyxl"},
     "core/data_tables/import_tabular.py": {"openpyxl"},
-    "core/files/writer/service.py": {"docx", "openpyxl", "pymupdf"},
+    "core/files/writer/service.py": {"docx", "openpyxl", "pptx"},
     "core/files/docx_template/engine.py": {"docxtpl"},
 }
 DOCUMENT_SDK = frozenset({

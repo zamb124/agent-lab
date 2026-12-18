@@ -10,6 +10,7 @@
  * - ``pageId`` — активная страница документа.
  */
 
+import type { TaskWorkspace } from '../../utils/created-task-catalog.js';
 import { isPlainRecord, recordField } from '../../events/payload.js';
 import { isSettledTaskState, isTerminalTaskState } from '../../a2a/a2a-stream.js';
 import { applyA2AFrame, createA2ATaskAccumulator } from '../../a2a/a2a-task-accumulator.js';
@@ -66,6 +67,7 @@ export interface FlowUiHostLike {
 
 /** Контекст рендера блоков (см. ``blocks/registry.js``); расширяет ``TemplateContext``. */
 export interface FlowUiRenderContext {
+    personalWorkspace?: TaskWorkspace | null;
     editing: boolean;
     state: FlowUiRecord;
     locale: string;
@@ -142,6 +144,9 @@ export class FlowUIStore {
     revealTaskId: string | null = null;
     pending: PendingMessage | null = null;
     streaming = false;
+    executingDevice: string | null = null;
+    cancelling = false;
+    private _cancelFailedFor: string | null = null;
     error: unknown = null;
     private readonly _taskStates = new Map<string, FlowUiRecord>();
     private readonly _listeners = new Set<(store: FlowUIStore) => void>();
@@ -290,7 +295,32 @@ export class FlowUIStore {
         this.emitChange();
     }
 
-    /** HTTP-стрим хода открыт: новый ход нельзя начать, пока клиент не закрыл предыдущий. */
+    setExecutingDevice(device: string | null): void {
+        if (this.executingDevice === device) return;
+        this.executingDevice = device;
+        this.emitChange();
+    }
+
+    get cancellationFailed(): boolean {
+        return this._cancelFailedFor === this.activeTaskId && this.taskCancellable;
+    }
+
+    showCancellationFailure(taskId: string | null, error: unknown): void {
+        if (!taskId || this.activeTaskId !== taskId || !this.taskCancellable) return;
+        this._cancelFailedFor = taskId;
+        this.setError(error);
+    }
+
+    setCancelling(value: boolean): void {
+        if (value) {
+            if (this.cancellationFailed) this.error = null;
+            this._cancelFailedFor = null;
+        }
+        this.cancelling = value;
+        this.emitChange();
+    }
+
+    /** Ход занят, включая локальное исполнение между двумя HTTP-стримами. */
     setStreaming(streaming: boolean): void {
         if (this.streaming === streaming) return;
         this.streaming = streaming;
@@ -313,6 +343,9 @@ export class FlowUIStore {
         this.contextId = contextId;
         this.revealTaskId = null;
         this.activeTaskId = null;
+        this.cancelling = false;
+        this._cancelFailedFor = null;
+        this.executingDevice = null;
         this.pending = null;
         this.state = {};
         this.edits = {};
@@ -363,7 +396,7 @@ export class FlowUIStore {
 
     /** Ход ещё идёт: локальный ход до первого кадра Task или выполняющийся Task. */
     get turnActive(): boolean {
-        return this.pending !== null || this.taskRunning;
+        return this.pending !== null || this.taskRunning || this.executingDevice !== null || this.cancelling;
     }
 
     orderedTasks(): import('../../a2a/a2a-task-accumulator.js').A2aAccumulatedTask[] {

@@ -64,7 +64,7 @@ function migrationProgress(value: unknown): Record<string, unknown> | null {
 
 export class CompanyStorageSettings extends PlatformElement {
     static override styles: CSSResultGroup = css`
-        :host { display: block; }
+        :host { display: block; font-family: var(--font-sans); line-height: var(--leading-normal); }
         .lead {
             color: var(--text-secondary);
             margin: 0 0 var(--space-4) 0;
@@ -97,6 +97,7 @@ export class CompanyStorageSettings extends PlatformElement {
             display: flex;
             flex-direction: column;
             gap: var(--space-1);
+            overflow-wrap: anywhere;
             padding: var(--space-3);
             border-radius: var(--radius-md);
             border: 1px solid var(--glass-border-subtle);
@@ -114,7 +115,23 @@ export class CompanyStorageSettings extends PlatformElement {
         .state[data-state='draining'] { color: var(--warning); }
         .state[data-state='verifying'] { color: var(--info); }
         .state[data-state='retired'] { color: var(--text-tertiary); }
-        .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+        .actions, .move-form {
+            display: flex;
+            align-items: flex-end;
+            flex-wrap: wrap;
+            gap: var(--space-2);
+            margin-top: var(--space-2);
+        }
+        .move-form {
+            width: 100%;
+            margin-top: 0;
+            order: 1;
+        }
+        .move-form platform-field { flex: 1 1 210px; min-width: 0; }
+        @media (max-width: 767px) {
+            .card { padding: var(--space-3); }
+            .move-form platform-field { flex-basis: 100%; }
+        }
         .routes { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-6); }
         .locked {
             color: var(--text-secondary);
@@ -260,11 +277,52 @@ export class CompanyStorageSettings extends PlatformElement {
         });
     }
 
-    _startMove(row: Record<string, unknown>) {
-        this._move.run({
-            source_storage_id: row.storage_id,
-            target_storage_id: this._moveTarget,
-        });
+    private async _startMove(source: string, target: { value: string; label: string }) {
+        const ok = await platformConfirm(
+            this.t('settings_page.storage_move_body', { name: target.label }),
+            {
+                title: this.t('settings_page.storage_move_start'),
+                confirmText: this.t('settings_page.storage_move_start'),
+                cancelText: this.t('settings_page.storage_cancel'),
+            },
+        );
+        if (ok !== true || this._move.busy || this._moveId !== source || this._moveTarget !== target.value) return;
+        this._move.run({ source_storage_id: source, target_storage_id: target.value });
+        this._moveId = '';
+        this._moveTarget = '';
+        this.requestUpdate();
+    }
+
+    private _moveControls(source: string, options: Array<{value: string; label: string}>) {
+        const targets = options.filter(option => option.value !== source);
+        if (!targets.length) return nothing;
+        const selected = targets.find(option => option.value === this._moveTarget);
+        const expanded = this._moveId === source;
+        const toggle = html`
+            <platform-button variant="secondary" aria-expanded=${expanded ? 'true' : 'false'}
+                ?disabled=${this._move.busy}
+                @click=${() => {
+                    this._moveId = expanded ? '' : source;
+                    this._moveTarget = '';
+                    this.requestUpdate();
+                }}>
+                ${expanded ? this.t('settings_page.storage_cancel') : this.t('settings_page.storage_move')}
+            </platform-button>
+        `;
+        if (!expanded) return toggle;
+        return html`
+            <div class="move-form">
+                <platform-field mode="edit" type="enum" label=${this.t('settings_page.storage_move_destination')}
+                    .value=${selected?.value ?? ''}
+                    .config=${{ values: targets }}
+                    @change=${(event: CustomEvent) => { this._moveTarget = event.detail.value; this.requestUpdate(); }}></platform-field>
+                ${toggle}
+                <platform-button variant="primary" ?disabled=${this._move.busy || !selected}
+                    @click=${() => selected && this._startMove(source, selected)}>
+                    ${this.t('settings_page.storage_move_start')}
+                </platform-button>
+            </div>
+        `;
     }
 
     _migrationLabel(state: string) {
@@ -305,6 +363,7 @@ export class CompanyStorageSettings extends PlatformElement {
         const draft = anyRecord(this._form.draft);
         const progress = migrationProgress(this._progress.value.progress);
         const options = this._options(storages);
+        const moveOptions = this._options(storages.filter(row => row.state === 'active'));
         return html`
             <p class="lead">${this.t('settings_page.storage_lead')}</p>
             <div class="layout">
@@ -314,6 +373,13 @@ export class CompanyStorageSettings extends PlatformElement {
                     ${this._list.lastResult !== null && storages.length === 0
                         ? html`<p class="locked">${this.t('settings_page.storage_empty_connections')}</p>`
                         : nothing}
+                    ${moveOptions.length > 1 ? html`
+                        <article class="connection">
+                            <div class="name">${this.t('settings_page.storage_platform')}</div>
+                            <p class="locked">${this.t('settings_page.storage_move_hint')}</p>
+                            <div class="actions">${this._moveControls('platform', moveOptions)}</div>
+                        </article>
+                    ` : nothing}
                     ${storages.map((row) => {
                         const storageId = row.storage_id;
                         const state = row.state;
@@ -332,9 +398,7 @@ export class CompanyStorageSettings extends PlatformElement {
                                 <platform-button variant="secondary" @click=${() => { this._rotateId = storageId; this.requestUpdate(); }}>
                                     ${this.t('settings_page.storage_rotate')}
                                 </platform-button>
-                                <platform-button variant="secondary" @click=${() => { this._moveId = storageId; this.requestUpdate(); }}>
-                                    ${this.t('settings_page.storage_move')}
-                                </platform-button>
+                                ${state === 'active' || state === 'draining' ? this._moveControls(storageId, moveOptions) : nothing}
                                 <platform-button variant="danger" @click=${() => this._deleteStorage(row)}>
                                     ${this.t('settings_page.storage_delete')}
                                 </platform-button>
@@ -354,15 +418,6 @@ export class CompanyStorageSettings extends PlatformElement {
                                         ${this.t('settings_page.storage_rotate_save')}
                                     </platform-button>
                                 </div>
-                            ` : nothing}
-                            ${this._moveId === storageId ? html`
-                                <platform-field mode="edit" type="enum" label=${this.t('settings_page.storage_move')}
-                                    .value=${this._moveTarget}
-                                    .config=${{ values: options.filter((option) => option.value !== storageId) }}
-                                    @change=${(event: CustomEvent) => { this._moveTarget = event.detail.value; this.requestUpdate(); }}></platform-field>
-                                <platform-button variant="primary" ?disabled=${this._move.busy || this._moveTarget === ''} @click=${() => this._startMove(row)}>
-                                    ${this.t('settings_page.storage_move_start')}
-                                </platform-button>
                             ` : nothing}
                         </article>
                     `;

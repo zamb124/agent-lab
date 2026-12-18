@@ -24,10 +24,15 @@ from core.models.flow_ui_share import (
 from core.models.identity_models import User
 from core.websocket import WsCommandError
 from tests.fixtures.ai_provider_defaults import make_test_company
-from tests.flows._flow_ui_session import a2a_send, text_message
+from tests.flows._flow_ui_session import start_text_session
 from tests.flows.a2a_conformance.helpers.flows import create_echo_flow, delete_flow
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(60)]
+pytestmark = [
+    pytest.mark.asyncio,
+    pytest.mark.timeout(60),
+    pytest.mark.no_test_doubles,
+    pytest.mark.no_service_client_patch,
+]
 
 SHARES = "/flows/api/v1/flow-ui/shares"
 _HOST = {"Host": "linnex.io"}
@@ -52,12 +57,7 @@ def _system_scope(system_user_id: str) -> Generator[User]:
 
 async def _open_session(client: AsyncClient, *, flow_id: str, context_id: str) -> None:
     await create_echo_flow(client, flow_id)
-    task = await a2a_send(
-        client,
-        flow_id=flow_id,
-        message=text_message(context_id=context_id, text="hello"),
-    )
-    assert task["status"]["state"] == "TASK_STATE_COMPLETED", task
+    await start_text_session(client, flow_id=flow_id, context_id=context_id)
 
 
 async def test_flow_ui_shares_create_list_remove_rest_match_op(

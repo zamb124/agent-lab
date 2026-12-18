@@ -42,6 +42,7 @@ from apps.office.realtime.operations import (
     index_binding_if_catalog_enabled_with_job_context,
     raise_from_catalog_rag_value_error,
     raise_from_service_client,
+    render_document_pdf,
 )
 from apps.office.services.callback_token import decode_callback_context_token
 from apps.office.services.office_access_service import PublicLinkTarget
@@ -54,6 +55,7 @@ from core.clients.onlyoffice import OnlyOfficeJwtError
 from core.clients.service_client import ServiceClientError
 from core.context import require_context
 from core.events import publish_event_to_user
+from core.files.checksum import compute_content_checksum_sha256
 from core.files.models import FileRecord
 from core.files.object_store.gate import FileGate
 from core.files.object_store.principals import SignedFileGrant
@@ -257,6 +259,12 @@ async def public_catalog_binding_open(
         raise_invalid(exc)
 
 
+@router.post("/documents/{file_id}/render-pdf")
+async def document_pdf(file_id: str, checksum: str, di: Di) -> Response:
+    data = await render_document_pdf(di, file_id, checksum)
+    return Response(content=data, media_type="application/pdf", headers={"Cache-Control": "no-store"})
+
+
 @router.get("/office-download")
 async def office_download(
     di: Di,
@@ -292,6 +300,8 @@ async def office_download(
             SignedFileGrant(file_id=file_id, company_id=company_id),
         )
         body = await handle.read_bytes()
+        if claims.checksum is not None and compute_content_checksum_sha256(body) != claims.checksum:
+            raise WsCommandError("conflict", "Source document changed", error_code="conflict")
     except ClientError as e:
         code = e.response["Error"]["Code"]
         logger.warning(

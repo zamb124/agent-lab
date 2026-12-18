@@ -16,7 +16,6 @@ from apps.flows.di import FlowsDi
 from apps.flows.src.models.a2a_projection.task_projection import A2ATaskProjection
 from apps.flows.src.services.flows_client import FlowsClient
 from apps.flows.src.services.lara_facade import flow_config_from_flow_api_response
-from apps.flows.src.services.tool_approval import ToolApprovalStore
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tasks.cron_trigger_tasks import cron_trigger_run_id, dispatch_cron_trigger
 from apps.flows.src.triggers.owner_identity import flow_owner_user
@@ -60,7 +59,6 @@ def _owner_context(owner: UiTestUser) -> Context:
 def _lara_client(di: FlowsDi) -> FlowsClient:
     return FlowsClient(
         lara_facade=di.lara_facade,
-        tool_approval_store=ToolApprovalStore(di.node_constructor.redis_client),
         service_client=di.service_client,
     )
 

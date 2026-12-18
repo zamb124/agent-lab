@@ -55,6 +55,7 @@ from apps.crm.models.api import (
     IntegrationManifestItem,
     IntegrationSyncStats,
     LaraNamespaceSummaryResponse,
+    MemoryImportResponse,
     MemoryRecallRequest,
     MemoryRecallResponse,
     MemoryRetainRequest,
@@ -62,7 +63,6 @@ from apps.crm.models.api import (
     NamespaceCreateRequest,
     NamespaceEditabilityResponse,
     NamespaceResponse,
-    NamespacesReflectRequest,
     NamespacesReflectResponse,
     NamespaceTemplateCreateRequest,
     NamespaceTemplateDetailsResponse,
@@ -129,6 +129,7 @@ from apps.crm.system_templates import REQUIRED_NAMESPACE_TEMPLATE_TYPE_IDS
 from core.api.integration_oauth_error_html import resolve_oauth_integration_locale
 from core.authz.errors import AuthzDenied
 from core.authz.models import AuthzObject
+from core.clients.crm_models import CrmMemoryImportArgs, CrmMemoryReflectArgs
 from core.context import get_context, resolve_namespace_or_raise
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.files.models import FileRecord
@@ -3257,6 +3258,14 @@ async def op_memory_read(
     return await di.entity_service.read_memory_publication(payload)
 
 
+async def op_memory_import(
+    payload: CrmMemoryImportArgs, *, user: User, di: Di,
+) -> MemoryImportResponse:
+    _ = user
+    _ = _company_scope()
+    return await di.entity_service.import_memory(payload)
+
+
 async def op_memory_retain(
     payload: MemoryRetainRequest,
     *,
@@ -3283,7 +3292,7 @@ async def op_memory_recall(
 
 
 async def op_namespaces_reflect(
-    payload: NamespacesReflectRequest,
+    payload: CrmMemoryReflectArgs,
     *,
     user: User,
     di: Di,

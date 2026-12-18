@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from mmap import mmap
 from typing import Mapping
 
 from httpx2 import AsyncClient, Response
@@ -63,11 +65,12 @@ async def chunked_upload_file(
     client: AsyncClient,
     headers: Mapping[str, str],
     *,
-    content: bytes,
+    content: bytes | mmap,
     original_name: str,
     content_type: str,
     spec_json: str,
     files_api_prefix: str = DEFAULT_FILES_API_PREFIX,
+    on_first_part: Callable[[], None] | None = None,
 ) -> Response:
     """init → PUT parts → complete. Возвращает Response complete (FileRef JSON)."""
     if len(content) == 0:
@@ -114,6 +117,8 @@ async def chunked_upload_file(
         )
         if put_response.status_code != 200:
             return put_response
+        if part_number == 1 and on_first_part is not None:
+            on_first_part()
         offset = end
         part_number += 1
 

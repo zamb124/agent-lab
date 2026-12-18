@@ -11,7 +11,7 @@ from aiohttp import web
 import apps.crm.services.entity_service as entity_service_module
 from core.a2a.pending_call import PlatformA2APendingCall
 from core.a2a.submit import A2ACallPending
-from core.config import get_settings
+from core.config.models import ServerConfig
 from core.logging import enter_request_scope, exit_request_scope
 from core.types import JsonObject, parse_json_object
 from tests.fixtures.aiohttp_ephemeral import ephemeral_web_server
@@ -51,7 +51,9 @@ async def crm_skill_endpoint(
     async with ephemeral_web_server(_skill_rpc_app(skill_data, seen)) as base_url:
         with monkeypatch.context() as patch:
             patch.setattr(entity_service_module, "a2a_resume_nonce", lambda: run_nonce)
-            patch.setattr(get_settings().server, "flows_service_url", base_url)
+            # ASGI requests can swap the active settings instance between retrieval and dispatch.
+            # Keep the ephemeral Flows endpoint bound for the lifetime of this RPC only.
+            patch.setattr(ServerConfig, "get_flows_service_url", lambda _server: base_url)
             scope = enter_request_scope(request_id=run_nonce, trace_id=run_nonce, service_name="crm")
             try:
                 yield

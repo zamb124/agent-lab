@@ -9,31 +9,42 @@ from __future__ import annotations
 
 import json
 from io import BytesIO
+from uuid import uuid4
 
 import pytest
 from docx import Document
 
+from apps.flows.src.runners.capability_context import (
+    capability_execution_context,
+    inherit_execution_context,
+)
 from apps.flows.src.runners.remote import RemoteSandboxRunner
 from apps.flows.src.runtime.exceptions import FlowInterrupt
+from apps.flows.src.runtime.tool_call_context import active_tool_call_context
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.files.docx_template import fill_docx_template
 from apps.flows.tools.files.files import (
     create_file,
     files_materialize_image_regions,
+    read_file,
 )
-from apps.flows.tools.misc.sandbox_codegen import sandbox_codegen
+from apps.flows.tools.knowledge.rag import rag_search
+from apps.flows.tools.misc.agent_session_tools import ask_user
+from apps.flows.tools.misc.math_tools import calculator
+from apps.flows.tools.misc.sandbox_codegen import _codegen_grants, sandbox_codegen
 from apps.flows.tools.text.format_text_markdown import format_text_markdown
 from apps.flows.tools.text.summarize_text import summarize_text
+from apps.flows.tools.web.index_search import web_search
+from apps.flows.tools.web.web_browser import browser_page_markdown
+from apps.flows.tools.workspace.local_tools import local_shell
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
-from core.context import get_context, set_context
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.file_ref import stored_file_ref
 from core.files.registry import default_retention_for_source
-from core.models.identity_models import User
 from core.types import require_json_array, require_json_object
 from tests.capabilities.capability_language_helpers import interrupt_capability_code
-from tests.core.files.corpus.e2e_helpers import execution_state_for_files
+from tests.core.files.corpus.e2e_helpers import bind_persisted_user, execution_state_for_files
 from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
@@ -47,25 +58,9 @@ _EMBEDDED_PDF = "pdf/embedded-images.pdf"
 _DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
-def _bind_persisted_user(user_id: str) -> None:
-    """Gateway build_context грузит User из БД; tool conftest ставит ephemeral u1."""
-    context = get_context()
-    if context is None:
-        raise RuntimeError("test context missing")
-    user = User(user_id=user_id, name="System")
-    _ = set_context(
-        context.model_copy(
-            update={
-                "user": user,
-                "metadata": {**context.metadata, "user_id": user_id},
-            }
-        )
-    )
-
-
 def _empty_state(user_id: str) -> ExecutionState:
     return ExecutionState(
-        task_id="capability_routed_task",
+        task_id=f"capability_routed_task-{uuid4()}",
         context_id="ctx",
         user_id=user_id,
         session_id="capability_routed_flow:ctx",
@@ -80,7 +75,7 @@ async def test_create_file_persists_via_gateway(
     system_user_id: str,
 ) -> None:
     require_s3_configured()
-    _bind_persisted_user(system_user_id)
+    bind_persisted_user(system_user_id)
     state = execution_state_for_files(files=[], user_id=system_user_id)
     result = require_json_object(
         await create_file.with_dependencies(_PEER_CLIENTS).run(
@@ -110,7 +105,7 @@ async def test_fill_docx_template_via_gateway(
     system_user_id: str,
 ) -> None:
     require_s3_configured()
-    _bind_persisted_user(system_user_id)
+    bind_persisted_user(system_user_id)
     buf = BytesIO()
     doc = Document()
     doc.add_paragraph("Hello {{ name }}")
@@ -158,7 +153,7 @@ async def test_files_materialize_image_regions_via_gateway(
     system_user_id: str,
 ) -> None:
     require_s3_configured()
-    _bind_persisted_user(system_user_id)
+    bind_persisted_user(system_user_id)
     entry = next(e for e in POSITIVE if e.relative_path == _EMBEDDED_PDF)
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     assert file_ref.file_id is not None
@@ -210,7 +205,7 @@ async def test_summarize_text_via_gateway(
     system_user_id: str,
 ) -> None:
     _ = sandbox_service
-    _bind_persisted_user(system_user_id)
+    bind_persisted_user(system_user_id)
     await mock_llm_redis([{"type": "text", "content": "Коротко о главном."}])
     state = _empty_state(system_user_id)
     result = require_json_object(
@@ -228,7 +223,7 @@ async def test_format_text_markdown_via_gateway(
     system_user_id: str,
 ) -> None:
     _ = sandbox_service
-    _bind_persisted_user(system_user_id)
+    bind_persisted_user(system_user_id)
     await mock_llm_redis([{"type": "text", "content": "# Заголовок\n\nТекст."}])
     state = _empty_state(system_user_id)
     result = require_json_object(
@@ -247,7 +242,7 @@ async def test_sandbox_codegen_tool_via_gateway(
 ) -> None:
     """Tool → capability sandbox.codegen → LLM → реальный sandbox python."""
     _ = sandbox_service
-    _bind_persisted_user(system_user_id)
+    bind_persisted_user(system_user_id)
     code = 'async def run(args, state):\n    return {"echo": args["x"]}'
     await mock_llm_redis(
         [{"type": "text", "content": json.dumps({"code": code})}]
@@ -279,9 +274,9 @@ async def test_sandbox_codegen_tool_merges_returned_state(
     mock_llm_redis,
     system_user_id: str,
 ) -> None:
-    """state-мутации сгенерированного кода возвращаются в result.state (scratch-контракт)."""
+    """Изменения возвращаются штатной дельтой без исходного состояния агента."""
     _ = sandbox_service
-    _bind_persisted_user(system_user_id)
+    bind_persisted_user(system_user_id)
     code = (
         'async def run(args, state):\n'
         '    state["variables"]["from_code"] = "yes"\n'
@@ -291,6 +286,7 @@ async def test_sandbox_codegen_tool_merges_returned_state(
         [{"type": "text", "content": json.dumps({"code": code})}]
     )
     state = _empty_state(system_user_id)
+    state.variables["private_marker"] = "do_not_echo"
     result = require_json_object(
         await sandbox_codegen.with_dependencies(_PEER_CLIENTS).run(
             {
@@ -304,11 +300,10 @@ async def test_sandbox_codegen_tool_merges_returned_state(
         "sandbox_codegen.result",
     )
     assert result["success"] is True
-    returned_state = require_json_object(result["state"], "sandbox_codegen.state")
-    returned_variables = require_json_object(
-        returned_state["variables"], "sandbox_codegen.state.variables"
-    )
-    assert returned_variables["from_code"] == "yes"
+    assert "state" not in result
+    delta = require_json_object(result["state_delta"], "sandbox_codegen.state_delta")
+    assert delta["variables_set"] == {"from_code": "yes"}
+    assert "do_not_echo" not in str(result)
 
 
 @pytest.mark.asyncio
@@ -320,13 +315,16 @@ async def test_sandbox_codegen_tool_raises_flow_interrupt(
 ) -> None:
     """Код зовёт flow.ask_user в sandbox → interrupt конверт → FlowInterrupt в туле."""
     _ = sandbox_service
-    _bind_persisted_user(system_user_id)
+    bind_persisted_user(system_user_id)
     code = interrupt_capability_code("python")
     await mock_llm_redis(
         [{"type": "text", "content": json.dumps({"code": code})}]
     )
     state = _empty_state(system_user_id)
-    with pytest.raises(FlowInterrupt):
+    with active_tool_call_context(
+        tool_name=sandbox_codegen.name, tool_call_id="ask", node_id="agent", state=state,
+        available_tools=(sandbox_codegen, ask_user),
+    ), pytest.raises(FlowInterrupt):
         _ = await sandbox_codegen.with_dependencies(_PEER_CLIENTS).run(
             {
                 "task": "ask the user a question",
@@ -336,3 +334,39 @@ async def test_sandbox_codegen_tool_raises_flow_interrupt(
             },
             state,
         )
+
+
+@pytest.mark.asyncio
+async def test_codegen_only_delegates_reviewed_wave_tools(system_user_id: str) -> None:
+    bind_persisted_user(system_user_id)
+    state = _empty_state(system_user_id)
+    state.variables["allowed_capabilities"] = ["files.create", "tools.local_shell"]
+    assert await _codegen_grants(state) == []
+    with active_tool_call_context(
+        tool_name=sandbox_codegen.name, tool_call_id="selection", node_id="agent", state=state,
+        available_tools=(
+            sandbox_codegen, create_file, local_shell, ask_user, read_file.with_dependencies(_PEER_CLIENTS),
+            calculator, web_search, browser_page_markdown, rag_search,
+        ),
+    ):
+        assert await _codegen_grants(state) == [
+            "files.read", "flow.ask_user", "tools.browser_page_markdown", "tools.calculator",
+            "tools.rag_search", "tools.web_search",
+        ]
+        assert await _codegen_grants(state.model_copy()) == []
+    assert await _codegen_grants(state) == []
+
+
+@pytest.mark.asyncio
+async def test_codegen_excludes_configured_tools_and_broad_parents(system_user_id: str) -> None:
+    bind_persisted_user(system_user_id)
+    state = _empty_state(system_user_id)
+    configured = read_file.with_defaults({"vision_prompt": "Extract totals"}).with_dependencies(_PEER_CLIENTS)
+    with active_tool_call_context(
+        tool_name=sandbox_codegen.name, tool_call_id="selection", node_id="agent", state=state,
+        available_tools=(sandbox_codegen, configured),
+    ):
+        assert await _codegen_grants(state) == []
+        parent = capability_execution_context(state, allowed_capabilities=["sandbox.codegen", "files.read"])
+        with inherit_execution_context(parent), pytest.raises(PermissionError, match="explicit SDK scope"):
+            await sandbox_codegen.with_dependencies(_PEER_CLIENTS).run({"task": "Use files.read"}, state)

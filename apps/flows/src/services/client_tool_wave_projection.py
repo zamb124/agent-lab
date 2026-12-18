@@ -80,7 +80,7 @@ async def project_client_tool_wave(
     if (
         terminal_task_state == "input-required"
         and isinstance(body, ClientToolsInterrupt)
-        and all(call.name.startswith("local_") for call in body.calls)
+        and body.requires_device
     ):
         _ = await ClientToolWave.upsert_parked(
             task_id=state.task_id,

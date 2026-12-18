@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import ClassVar, Protocol
 from urllib.parse import quote
 
+from apps.flows.src.models.execution_limits import get_remote_validate_http_timeout_seconds
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.models.node_config import GraphNodeConfig
 from apps.flows.src.services.lara_action_engine import LaraActionEngine, LaraPendingAction
@@ -130,6 +131,15 @@ class LaraFacade:
         self._action_engine: LaraActionEngine = action_engine
         self._crm: CrmClient = crm_client
         self._client: ServiceClient = service_client
+
+    async def _save_reviewed_flow(self, encoded_flow_id: str, flow: FlowConfig) -> None:
+        # replace_current pins SDK programs before committing the reviewed version.
+        _ = await self._client.put(
+            "flows",
+            f"/flows/api/v1/flows/{encoded_flow_id}",
+            json=_flow_update_body(flow),
+            timeout=get_remote_validate_http_timeout_seconds(),
+        )
 
     @staticmethod
     def _encode_flow_id(flow_id: str) -> str:
@@ -335,11 +345,7 @@ class LaraFacade:
             if node_before != action.preview.get("node_before"):
                 raise ValueError("Node changed after preview. Ask Lara for a new proposal.")
             graph_nodes[node_id] = {**node_before, **patch}
-            _ = await self._client.put(
-                "flows",
-                f"/flows/api/v1/flows/{encoded_flow_id}",
-                json=_flow_update_body(flow_config),
-            )
+            await self._save_reviewed_flow(encoded_flow_id, flow_config)
             return {"flow_id": flow_id, "node_id": node_id, "patch": patch}
 
         return await self._action_engine.apply_action(
@@ -419,11 +425,7 @@ class LaraFacade:
             if any(flow_before_payload.get(key) != reviewed.get(key) for key in patch):
                 raise ValueError("Flow settings changed after preview. Ask Lara for a new proposal.")
             flow_after = FlowConfig.model_validate({**flow_before_payload, **patch})
-            _ = await self._client.put(
-                "flows",
-                f"/flows/api/v1/flows/{encoded_flow_id}",
-                json=_flow_update_body(flow_after),
-            )
+            await self._save_reviewed_flow(encoded_flow_id, flow_after)
             return {"flow_id": flow_id, "patch": patch}
 
         return await self._action_engine.apply_action(

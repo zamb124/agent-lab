@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from importlib import import_module
 from pathlib import Path
+from shutil import copyfile
 from urllib.parse import urlparse, urlunparse
 
 import pytest
 import pytest_asyncio
 from oxyde import PoolSettings
 from oxyde.db.pool import AsyncDatabase
+from oxyde.migrations import rollback_migrations
 
 from core.config import get_settings
 from core.db.migrations import apply_service_migrations, write_next_migration
@@ -189,6 +192,58 @@ async def test_upgrade_applies_only_pending_files(chain_database: ChainDatabase,
     assert [row["name"] for row in applied] == ["0001_initial", "0002_add_extra"]
 
 
+@pytest.mark.no_test_doubles
+@pytest.mark.no_service_client_patch
+@pytest.mark.asyncio
+async def test_worktracker_author_index_roundtrip(chain_database: ChainDatabase, tmp_path: Path) -> None:
+    """Переход 0005 → 0006 → 0005 сохраняет задачи и настроенную очередь."""
+    source = Path("migrations/worktracker")
+    for number in range(1, 6):
+        (file,) = source.glob(f"{number:04d}_*.py")
+        _ = copyfile(file, tmp_path / file.name)
+    database = chain_database
+    await apply_service_migrations(database.service, database.url, str(tmp_path))
+    connection = await open_postgres_connection(database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
+    try:
+        _ = await connection.execute(
+            """
+            INSERT INTO work_queues
+                (work_queue_id, company_id, name, work_queue_slug, owner_user_id, created_at, updated_at)
+            VALUES ('q1', 'company', 'Доставка', 'delivery', 'user1', now(), now());
+            INSERT INTO work_items
+                (work_item_id, company_id, title, created_by, created_at, updated_at,
+                 labels, assignment, hooks, links, variables, attachments)
+            VALUES ('wi1', 'company', 'Посылка', '{"actor_kind":"user","user_id":"user1"}', now(), now(),
+                    '[]', '{"assignee_kind":"unassigned"}', '[]', '[]', '{}', '[]');
+            """
+        )
+        snapshot = """
+            SELECT (SELECT jsonb_agg(q) FROM work_queues q) AS queues,
+                   (SELECT jsonb_agg(w) FROM work_items w) AS items
+        """
+        indexes = """
+            SELECT indexname FROM pg_indexes
+            WHERE schemaname = 'public' AND tablename = 'work_items' AND indexdef LIKE '%created_by%'
+        """
+        before = await connection.fetch(snapshot)
+        previous_indexes = await connection.fetch(indexes)
+        assert [row["indexname"] for row in previous_indexes] == ["work_items_created_by_idx"]
+        migration = "0006_work_item_author_page.py"
+        _ = copyfile(source / migration, tmp_path / migration)
+        await apply_service_migrations(database.service, database.url, str(tmp_path))
+        assert await connection.fetch(snapshot) == before
+        assert [row["indexname"] for row in await connection.fetch(indexes)] == [
+            "work_items_company_id_created_by_created_at_work_item_id_idx"
+        ]
+        assert await rollback_migrations(migrations_dir=str(tmp_path), db_alias=database.service.name) == [
+            Path(migration).stem
+        ]
+        assert await connection.fetch(snapshot) == before
+        assert await connection.fetch(indexes) == previous_indexes
+    finally:
+        await connection.close()
+
+
 @pytest.mark.asyncio
 async def test_upgrade_rejects_database_with_tables_and_without_initial(
     chain_database: ChainDatabase,
@@ -270,29 +325,29 @@ async def test_unified_file_reader_upgrades_saved_graphs(
         await connection.close()
 
 
+class _Statements:
+    def __init__(self) -> None:
+        self.sql: list[str] = []
+
+    def execute(self, sql: str) -> None:
+        self.sql.append(sql)
+
+
+async def _apply_sql(connection, direction) -> None:
+    statements = _Statements()
+    direction(statements)
+    for sql in statements.sql:
+        _ = await connection.execute(sql)
+
+
 @pytest.mark.asyncio
 async def test_project_branch_identity_and_rollback_guard(chain_database: ChainDatabase) -> None:
-    from importlib import import_module
-
     from asyncpg.exceptions import RaiseError
 
     from core.sandbox.guest.models import sandbox_guest_id
 
     migration = import_module("migrations.shared.0024_project_branch")
     connection = await open_postgres_connection(chain_database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
-
-    class Statements:
-        def __init__(self) -> None:
-            self.sql: list[str] = []
-
-        def execute(self, sql: str) -> None:
-            self.sql.append(sql)
-
-    async def apply(direction) -> None:
-        statements = Statements()
-        direction(statements)
-        for sql in statements.sql:
-            _ = await connection.execute(sql)
 
     try:
         _ = await connection.execute("""
@@ -302,7 +357,7 @@ async def test_project_branch_identity_and_rollback_guard(chain_database: ChainD
             );
             INSERT INTO sandbox_guests VALUES ('заказ:🧭', 'company', 'заказ', '🧭', 'test', 'sha256:value');
         """)
-        await apply(migration.upgrade)
+        await _apply_sql(connection, migration.upgrade)
         rows = await connection.fetch("SELECT * FROM sandbox_guests")
         assert len(rows) == 1
         assert rows[0]["branch_id"] == "default"
@@ -310,11 +365,79 @@ async def test_project_branch_identity_and_rollback_guard(chain_database: ChainD
         assert rows[0]["catalog_id"] == "test" and rows[0]["image_digest"] == "sha256:value"
         _ = await connection.execute("UPDATE sandbox_guests SET branch_id = 'review'")
         with pytest.raises(RaiseError, match="Cannot collapse branch-specific project publications"):
-            await apply(migration.downgrade)
+            await _apply_sql(connection, migration.downgrade)
         _ = await connection.execute("UPDATE sandbox_guests SET branch_id = 'default'")
-        await apply(migration.downgrade)
+        await _apply_sql(connection, migration.downgrade)
         rows = await connection.fetch("SELECT * FROM sandbox_guests")
         assert rows[0]["sandbox_guest_id"] == "заказ:🧭"
         assert "branch_id" not in rows[0]
+    finally:
+        await connection.close()
+
+
+@pytest.mark.asyncio
+async def test_revision_catalog_check_and_rollback_guard(chain_database: ChainDatabase) -> None:
+    from asyncpg.exceptions import CheckViolationError
+
+    migration = import_module("migrations.shared.0025_document_revision")
+    connection = await open_postgres_connection(chain_database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
+    try:
+        _ = await connection.execute("""
+            CREATE TABLE files (
+                source_kind text NOT NULL, catalog_id text,
+                CONSTRAINT files_catalog_required_chk CHECK (catalog_id IS NOT NULL)
+            );
+            INSERT INTO files VALUES ('office_document', 'catalog');
+        """)
+        await _apply_sql(connection, import_module("migrations.shared.0010_stock_entity_files_catalog").upgrade)
+        await _apply_sql(connection, migration.upgrade)
+        _ = await connection.execute("INSERT INTO files VALUES ('document_revision', NULL), ('stock_entity', NULL)")
+        with pytest.raises(CheckViolationError):
+            _ = await connection.execute("INSERT INTO files VALUES ('document_revision', 'catalog')")
+        with pytest.raises(CheckViolationError):
+            await _apply_sql(connection, migration.downgrade)
+        with pytest.raises(CheckViolationError):
+            _ = await connection.execute("INSERT INTO files VALUES ('office_document', NULL)")
+        _ = await connection.execute("DELETE FROM files WHERE source_kind = 'document_revision'")
+        await _apply_sql(connection, migration.downgrade)
+        with pytest.raises(CheckViolationError):
+            _ = await connection.execute("INSERT INTO files VALUES ('document_revision', NULL)")
+    finally:
+        await connection.close()
+
+
+@pytest.mark.asyncio
+async def test_rag_status_migration_preserves_attempts_and_prevents_loss(chain_database: ChainDatabase) -> None:
+    from asyncpg.exceptions import UniqueViolationError
+
+    migration = import_module("migrations.rag.0003_namespace_document_status")
+    connection = await open_postgres_connection(chain_database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
+    try:
+        _ = await connection.execute("""
+            CREATE TABLE document_processing_status (
+                document_id varchar(255) PRIMARY KEY, namespace_id varchar(255) NOT NULL,
+                task_id varchar(255) NOT NULL UNIQUE, s3_key varchar(1000), s3_bucket varchar(255)
+            );
+            INSERT INTO document_processing_status VALUES ('file', 'catalog', 'first', 'old', 'storage');
+        """)
+        await _apply_sql(connection, migration.upgrade)
+        insert = """
+            INSERT INTO document_processing_status (document_processing_status_id, document_id, namespace_id, task_id)
+            VALUES ('second-id', 'file', $1, 'second')
+        """
+        with pytest.raises(UniqueViolationError):
+            _ = await connection.execute(insert, "catalog")
+        _ = await connection.execute(insert, "memory")
+        with pytest.raises(UniqueViolationError):
+            await _apply_sql(connection, migration.downgrade)
+        rows = await connection.fetch("SELECT * FROM document_processing_status ORDER BY task_id")
+        assert [row["task_id"] for row in rows] == ["first", "second"]
+        assert len(rows[0]["document_processing_status_id"]) == 32
+        assert "s3_key" not in rows[0] and "s3_bucket" not in rows[0]
+        _ = await connection.execute("DELETE FROM document_processing_status WHERE task_id='second'")
+        await _apply_sql(connection, migration.downgrade)
+        rows = await connection.fetch("SELECT * FROM document_processing_status")
+        assert len(rows) == 1 and rows[0]["task_id"] == "first"
+        assert "document_processing_status_id" not in rows[0]
     finally:
         await connection.close()

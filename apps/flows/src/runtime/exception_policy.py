@@ -9,6 +9,7 @@ import asyncio
 from pydantic import ValidationError
 
 from apps.flows.src.runtime.exceptions import BreakpointInterrupt, FlowInterrupt
+from apps.flows.src.state.cancellation import FlowCancelled
 from core.types import JsonObject, JsonValue, require_json_array
 
 
@@ -67,7 +68,7 @@ def should_absorb_exception(
     """
     if not enabled:
         return False
-    if isinstance(exc, (FlowInterrupt, BreakpointInterrupt)):
+    if isinstance(exc, (FlowInterrupt, BreakpointInterrupt, FlowCancelled)):
         return False
     if isinstance(exc, asyncio.CancelledError):
         return False

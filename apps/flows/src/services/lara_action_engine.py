@@ -6,11 +6,12 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from typing import ClassVar, Literal, Protocol
+from typing import ClassVar, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from core.clients.redis_client import RedisClient
 from core.logging import get_logger
 from core.types import JsonObject
 from core.utils.time import utcnow_iso
@@ -19,19 +20,8 @@ logger = get_logger(__name__)
 
 ACTION_SCHEMA_VERSION = "1.0.0"
 
-_APPLY_LOCK_TTL_SECONDS = 120
 _APPLY_CONTENTION_POLL_SEC = 0.025
 _APPLY_CONTENTION_MAX_POLLS = 80
-
-
-class LaraActionRedisClient(Protocol):
-    async def get(self, key: str) -> str | None: ...
-
-    async def set(self, key: str, value: str, *, ttl: int) -> bool: ...
-
-    async def set_nx(self, key: str, value: str, ttl_seconds: int) -> bool: ...
-
-    async def delete(self, *keys: str) -> int: ...
 
 
 class LaraActionOwner(BaseModel):
@@ -77,8 +67,8 @@ LaraApplyFn = Callable[[LaraPendingAction], Awaitable[JsonObject]]
 class LaraActionEngine:
     """Серверный движок действий Lara c pending-actions в Redis."""
 
-    def __init__(self, redis_client: LaraActionRedisClient, ttl_seconds: int = 3600):
-        self._redis: LaraActionRedisClient = redis_client
+    def __init__(self, redis_client: RedisClient, ttl_seconds: int = 3600):
+        self._redis: RedisClient = redis_client
         self._ttl_seconds: int = ttl_seconds
 
     @staticmethod
@@ -204,7 +194,9 @@ class LaraActionEngine:
         apply_fn: LaraApplyFn,
     ) -> LaraPendingAction:
         lock_key = self._apply_lock_key(company_id, pending_action_id)
-        lock_ok = await self._redis.set_nx(lock_key, "1", _APPLY_LOCK_TTL_SECONDS)
+        # A lock acquired after preview must outlive the remaining validity of
+        # the proposal, even if publishing the approved program takes minutes.
+        lock_ok = await self._redis.set_nx(lock_key, "1", self._ttl_seconds)
         if not lock_ok:
             return await self._wait_apply_or_raise_contention(
                 company_id=company_id,
@@ -259,7 +251,7 @@ class LaraActionEngine:
         reason: str | None = None,
     ) -> LaraPendingAction:
         lock_key = self._apply_lock_key(company_id, pending_action_id)
-        if not await self._redis.set_nx(lock_key, "1", _APPLY_LOCK_TTL_SECONDS):
+        if not await self._redis.set_nx(lock_key, "1", self._ttl_seconds):
             raise ValueError("A decision is already in progress")
         try:
             action = await self.get_action(company_id=company_id, pending_action_id=pending_action_id)

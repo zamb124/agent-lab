@@ -109,16 +109,30 @@ describe('documents explorer title', function () {
         expect(Reflect.get(qs(root, '.search-field'), 'placeholder')).to.equal(documentsRu.toolbar.selectionPlaceholder);
         toolbar.setAttribute('semantic-search-available', '');
         await waitUntil(() => qsa(root, '.search-mode-btn').length === 3, 'semantic search available');
-        for (const width of [1200, 390, 320]) {
-            await setViewport({width, height: 480});
-            await new Promise(requestAnimationFrame);
-            await executeServerCommand('review-screenshot', {path: '/tmp/documents-search-' + width + '.png'});
-            const box = qs(root, '.search-mode-segment').getBoundingClientRect();
-            expect(box.right).to.be.at.most(width);
-            expect(qs(results, '.result-card').getBoundingClientRect().right).to.be.at.most(width);
-        }
+        const reviewWidths = async (mode: string) => {
+            for (const width of [1200, 390, 320]) {
+                await setViewport({width, height: 480});
+                await new Promise(requestAnimationFrame);
+                await executeServerCommand('review-screenshot', {path: '/tmp/documents-' + mode + '-' + width + '.png'});
+                const field = qs(root, '.search-field').getBoundingClientRect();
+                const buttons = qs(root, '.search-mode-segment').getBoundingClientRect();
+                expect(buttons.right).to.be.at.most(width);
+                expect(field.width).to.be.greaterThan(210);
+                expect(qs(results, '.result-card').getBoundingClientRect().right).to.be.at.most(width);
+            }
+        };
+        await reviewWidths('search');
+        toolbar.setAttribute('search-mode', 'semantic');
+        toolbar.setAttribute('search-query', 'Когда платить за поставку?');
+        Reflect.set(qs(stage, 'office-catalog-semantic-search-results'), 'items', [{
+            file_id: 'doc', title: 'Договор поставки № 47.docx', catalog_title: 'Договоры',
+            page: 12, score: 0.7, snippet: '4.2. Покупатель оплачивает товар в течение 10 рабочих дней после приёмки.',
+        }]);
+        await waitUntil(() => Reflect.get(qs(root, '.search-field'), 'placeholder') === documentsRu.toolbar.semanticSelectionPlaceholder, 'selected files in semantic mode');
+        expect(qs(results, '.result-score').textContent.trim()).to.equal('Стр. 12');
+        await reviewWidths('semantic');
         qs(stage, 'office-catalog-semantic-search-results').setAttribute('failed', '');
-        await waitUntil(() => !results.querySelector('mark'), 'failed search must clear previous hits');
+        await waitUntil(() => !results.querySelector('.result-card'), 'failed search must clear previous hits');
         expect(qs(results, 'platform-empty-state').getAttribute('title')).to.equal(documentsRu.semantic_search.failed);
     });
 

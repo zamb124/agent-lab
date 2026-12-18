@@ -37,6 +37,8 @@ export interface A2aStreamEnvelope {
     raw: string;
 }
 
+export class A2aStreamReadError extends Error {}
+
 export interface A2aError extends Error {
     status?: number;
     code?: unknown;
@@ -186,7 +188,8 @@ export async function consumeA2AStream(
                 chunk = await reader.read();
             } catch (error) {
                 readerFailed = true;
-                rethrowUnlessAbort(signal, error);
+                if (signal?.aborted || flowUIIsAbortError(error)) rethrowUnlessAbort(signal, error);
+                throw new A2aStreamReadError(error instanceof Error ? error.message : String(error), { cause: error });
             }
             const { done, value } = chunk;
             const decoded = decoder.decode(value || new Uint8Array(), { stream: !done });

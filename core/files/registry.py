@@ -12,6 +12,7 @@ from core.types import JsonObject
 DOCS_PLACEMENT_EXEMPT_SOURCE_KINDS: frozenset[FileSourceKind] = frozenset(
     {
         FileSourceKind.OFFICE_DOCUMENT,
+        FileSourceKind.DOCUMENT_REVISION,
         FileSourceKind.GENERATED_EPHEMERAL,
         FileSourceKind.PLATFORM_AUXILIARY,
         FileSourceKind.STOCK_ENTITY,
@@ -45,6 +46,7 @@ FILE_SOURCE_DEFAULTS: dict[FileSourceKind, FileSourceDefaults] = {
         retention_kind=FileRetentionKind.BROWSER_ARTIFACT
     ),
     FileSourceKind.RAG_DOCUMENT: FileSourceDefaults(retention_kind=FileRetentionKind.RAG_DOCUMENT),
+    FileSourceKind.DOCUMENT_REVISION: FileSourceDefaults(retention_kind=FileRetentionKind.OFFICE_DOCUMENT),
     FileSourceKind.OFFICE_DOCUMENT: FileSourceDefaults(
         retention_kind=FileRetentionKind.OFFICE_DOCUMENT
     ),

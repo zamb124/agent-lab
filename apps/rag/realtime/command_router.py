@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 from apps.rag.di import RagDi
-from apps.rag.models import DocumentStatusesBatchRequest
 from apps.rag.realtime.operations import (
-    RagDocumentRefPayload,
     RagDocumentsListPayload,
-    RagDocumentStatusPayload,
     RagGlobalSearchPayload,
     RagIndexFilePayload,
     RagIngestTextPayload,
@@ -29,6 +26,7 @@ from apps.rag.realtime.operations import (
     op_search_global,
     op_search_namespace,
 )
+from core.clients.rag_models import RagDocumentIdArgs, RagDocumentIdsArgs, RagNamespaceDocumentArgs
 from core.namespace.operations import NamespacesListPayload, op_namespaces_list
 from core.websocket import EmptyPayload, Operation, RegisteredOperation
 
@@ -52,19 +50,19 @@ RAG_OPERATIONS: dict[str, RegisteredOperation[RagDi]] = {
         payload_model=RagIndexFilePayload, fn=op_documents_index_file
     ),
     "rag/documents/remove_requested": Operation(
-        payload_model=RagDocumentRefPayload, fn=op_documents_remove
+        payload_model=RagNamespaceDocumentArgs, fn=op_documents_remove
     ),
     "rag/documents/index_remove_requested": Operation(
-        payload_model=RagDocumentRefPayload, fn=op_documents_index_remove
+        payload_model=RagNamespaceDocumentArgs, fn=op_documents_index_remove
     ),
     "rag/documents/content_requested": Operation(
-        payload_model=RagDocumentRefPayload, fn=op_documents_content
+        payload_model=RagNamespaceDocumentArgs, fn=op_documents_content
     ),
     "rag/documents/status_requested": Operation(
-        payload_model=RagDocumentStatusPayload, fn=op_documents_status
+        payload_model=RagDocumentIdArgs, fn=op_documents_status
     ),
     "rag/documents/statuses_requested": Operation(
-        payload_model=DocumentStatusesBatchRequest, fn=op_documents_statuses
+        payload_model=RagDocumentIdsArgs, fn=op_documents_statuses
     ),
     "rag/search/defaults_requested": Operation(
         payload_model=EmptyPayload, fn=op_search_defaults

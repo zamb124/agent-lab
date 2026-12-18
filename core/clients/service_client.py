@@ -33,7 +33,7 @@ from core.internal_context_headers import (
 from core.logging import get_log_context, get_logger
 from core.models.identity_models import is_platform_user_id
 from core.test_scope import TEST_SCOPE_HEADER, resolve_test_scope
-from core.types import JsonValue, parse_json_value, require_json_value
+from core.types import JsonValue, parse_json_value
 
 logger = get_logger(__name__)
 
@@ -183,6 +183,18 @@ class ServiceClient:
             ServiceClientError: если запрос не удался
         """
 
+        response = await self.request_bytes(service, method, path, timeout=timeout, **kwargs)
+        if not response:
+            return None
+        try:
+            return parse_json_value(response, f"{service} {method} {path} response")
+        except ValueError as exc:
+            raise ServiceClientError(f"Invalid JSON response from {service}") from exc
+
+    async def request_bytes(
+        self, service: str, method: str, path: str, timeout: float = 30.0, **kwargs: Unpack[HttpRequestKwargs],
+    ) -> bytes:
+        """Use the same signed service context for JSON and native documents."""
         base_url = self._get_service_url(service)
         url = f"{base_url}{path}"
 
@@ -237,12 +249,7 @@ class ServiceClient:
                 response = await client.request(method, url, **typed_request_kwargs)
                 response = response.raise_for_status()
 
-                if response.content:
-                    return require_json_value(
-                        type_cast(object, response.json()),
-                        f"{service} {method} {path} response",
-                    )
-                return None
+                return response.content
 
         except httpx2.HTTPStatusError as e:
             raise ServiceClientError(

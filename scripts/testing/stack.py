@@ -58,7 +58,7 @@ from core.types import (
     parse_json_value,
     require_json_object,
 )
-from scripts.testing.process_preflight_cleanup import ProcessCatalog, cleanup
+from scripts.testing.process_preflight_cleanup import TEST_HTTP_HOST, ProcessCatalog, cleanup
 from scripts.testing.stack_lock import acquire_stack
 from tests.fixtures.test_database_env import (
     TEST_CRM_PORT,
@@ -652,7 +652,7 @@ def _granian_command(service: GranianService) -> list[str]:
         "asgi",
         service.app_path,
         "--host",
-        "127.0.0.1",
+        TEST_HTTP_HOST,
         "--port",
         str(service.port),
         "--http",

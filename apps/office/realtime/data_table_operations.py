@@ -12,6 +12,7 @@ from typing import Literal, TypeVar
 from pydantic import Field
 
 from apps.office.di import Di
+from apps.office.realtime.operations import require_document_edit
 from core.authz.errors import AuthzDenied
 from core.authz.models import AuthzObject
 from core.context import require_active_company, require_context
@@ -128,14 +129,6 @@ async def _require_view(di: Di, file_id: str) -> None:
         raise_forbidden(exc)
 
 
-async def _require_edit(di: Di, file_id: str) -> None:
-    _ = require_active_company()
-    try:
-        await di.authz_service.require_can_edit(AuthzObject.document_file(file_id))
-    except AuthzDenied as exc:
-        raise_forbidden(exc)
-
-
 def _resolved_namespace(explicit: str | None) -> str:
     if explicit is not None and explicit.strip() != "":
         return explicit.strip()
@@ -185,7 +178,7 @@ async def op_data_tables_promote(
     di: Di,
 ) -> FileRecord:
     _ = user
-    await _require_edit(di, payload.file_id)
+    await require_document_edit(di, payload.file_id)
     _ = _resolved_namespace(None)
     record = await _run(
         di.data_table_service.promote_session_to_asset(
@@ -204,7 +197,7 @@ async def op_data_tables_table_create(
     di: Di,
 ) -> DataTableSchemaSnapshot:
     _ = user
-    await _require_edit(di, payload.file_id)
+    await require_document_edit(di, payload.file_id)
     spec = DataTableCreateTableRequest(name=payload.name, columns=payload.columns)
     return await _run(di.data_table_service.create_table(payload.file_id, spec))
 
@@ -216,7 +209,7 @@ async def op_data_tables_column_add(
     di: Di,
 ) -> DataTableSchemaSnapshot:
     _ = user
-    await _require_edit(di, payload.file_id)
+    await require_document_edit(di, payload.file_id)
     spec = DataTableAddColumnRequest(
         name=payload.name, column_type=payload.column_type, not_null=payload.not_null
     )
@@ -256,7 +249,7 @@ async def op_data_tables_rows_insert(
     di: Di,
 ) -> DataTableInsertRowsResponse:
     _ = user
-    await _require_edit(di, payload.file_id)
+    await require_document_edit(di, payload.file_id)
     row_ids = await _run(
         di.data_table_service.insert_rows(payload.file_id, payload.table_name, payload.rows)
     )
@@ -270,7 +263,7 @@ async def op_data_tables_row_update(
     di: Di,
 ) -> DataTableUpdateRowResponse:
     _ = user
-    await _require_edit(di, payload.file_id)
+    await require_document_edit(di, payload.file_id)
     await _run(
         di.data_table_service.update_row(
             payload.file_id, payload.table_name, payload.row_id, payload.values
@@ -286,7 +279,7 @@ async def op_data_tables_rows_delete(
     di: Di,
 ) -> DataTableDeleteRowsResponse:
     _ = user
-    await _require_edit(di, payload.file_id)
+    await require_document_edit(di, payload.file_id)
     deleted = await _run(
         di.data_table_service.delete_rows(
             payload.file_id, payload.table_name, payload.row_ids
@@ -304,7 +297,7 @@ async def op_data_tables_query(
     _ = user
     is_write = payload.sql.strip().lower().startswith(("insert", "update", "delete"))
     if is_write:
-        await _require_edit(di, payload.file_id)
+        await require_document_edit(di, payload.file_id)
     else:
         await _require_view(di, payload.file_id)
     return await _run(di.data_table_service.query(payload.file_id, payload.sql))
@@ -348,7 +341,7 @@ async def op_data_tables_import(
 ) -> DataTableSchemaSnapshot:
     """Импорт CSV/XLSX из файла, уже загруженного chunked Files API, в новую таблицу."""
     _ = user
-    await _require_edit(di, payload.file_id)
+    await require_document_edit(di, payload.file_id)
     company_id = require_active_company().company_id
     upload = await di.files_service.get_optional(payload.upload_file_id)
     if upload is None or upload.company_id != company_id:

@@ -12,7 +12,7 @@ from core.identity.membership_revocation import get_membership_revocation_regist
 from core.logging import get_logger
 from core.models.identity_models import Company, User
 from core.utils.domain import extract_company_subdomain, extract_subdomain
-from core.utils.tokens import TokenData
+from core.utils.tokens import TokenData, TokenType
 
 from .route_config import RouteContextType
 
@@ -32,16 +32,7 @@ _IDENTITY_READ_PATHS = frozenset({
     "/frontend/api/auth/me",
 })
 
-# In-process TTL-кэш для горячих lookup auth middleware.
-# Каждый HTTP-запрос ранее тащил 3 DB-запроса: subdomain->company_id, company,
-# user (для membership). На production это десятки тысяч запросов в секунду,
-# поэтому стоит небольшой process-local cache (30 секунд TTL).
-#
-# Межинстансная согласованность сейчас держится только на TTL: при изменении
-# company/user.companies значение может быть устаревшим до 30 секунд. Для
-# critical mutating endpoints это приемлемо: rebind session + правка members
-# делаются редко, а каждая mutating операция перепроверяет access на бизнес-
-# уровне (репозитории не используют этот cache).
+# Кэшируются только сведения о компании и поддомене.
 _COMPANY_RESOLVER_CACHE_TTL_SECONDS = 30
 
 
@@ -50,7 +41,7 @@ class _TtlCache[K, V]:
     Process-local TTL-кэш ``K -> V`` для горячих lookup CompanyResolver.
 
     Намеренно простой: без LRU eviction (auth-горячая память невелика — число
-    активных subdomain'ов / company_id / (user, company) пар на одном узле
+    активных поддоменов и компаний на одном узле
     ограничено). `time.monotonic` устойчив к перескокам wall clock.
     """
 
@@ -71,9 +62,6 @@ class _TtlCache[K, V]:
     def set(self, key: K, value: V) -> None:
         self._items[key] = (time.monotonic() + self._ttl_seconds, value)
 
-    def invalidate(self, key: K) -> None:
-        _ = self._items.pop(key, None)
-
 
 class CompanyResolver:
     """Определяет компанию из запроса"""
@@ -85,21 +73,6 @@ class CompanyResolver:
         self._company_cache: _TtlCache[str, Company | None] = _TtlCache(
             ttl_seconds=_COMPANY_RESOLVER_CACHE_TTL_SECONDS
         )
-        self._user_membership_cache: _TtlCache[tuple[str, str], bool] = _TtlCache(
-            ttl_seconds=_COMPANY_RESOLVER_CACHE_TTL_SECONDS
-        )
-
-    def invalidate_company(self, company_id: str) -> None:
-        """Сброс кеша Company при mutating-операциях (rename, members update)."""
-        self._company_cache.invalidate(company_id)
-
-    def invalidate_subdomain(self, subdomain: str) -> None:
-        """Сброс кеша subdomain→company_id при перепривязке домена."""
-        self._subdomain_to_company_id_cache.invalidate(subdomain)
-
-    def invalidate_user_membership(self, user_id: str, company_id: str) -> None:
-        """Сброс кеша membership при изменении user.companies."""
-        self._user_membership_cache.invalidate((user_id, company_id))
 
     async def _cached_subdomain_to_company_id(self, subdomain: str) -> str | None:
         cached = self._subdomain_to_company_id_cache.get(subdomain)
@@ -120,34 +93,20 @@ class CompanyResolver:
         self._company_cache.set(company_id, company)
         return company
 
-    async def _cached_user_has_company(self, user_id: str, company_id: str) -> bool:
-        cached = self._user_membership_cache.get((user_id, company_id))
-        from_cache = cached is True
-        if from_cache:
-            has = True
-        else:
-            user = await User.get(user_id)
-            has = bool(user and company_id in user.companies)
-            if has:
-                # Positive-only cache: negative results are never cached, therefore
-                # invite acceptance / membership addition is visible on the next request
-                # without a cross-process addition-invalidation channel.
-                self._user_membership_cache.set((user_id, company_id), True)
-        if not has:
-            return False
-        if not from_cache:
-            # Свежий roster read — источник правды; revocation-overlay нужен только
-            # для положительных process-local cache hits.
-            return True
-        # Positive cache hit проверяется по revocation-реестру live: отзыв членства
-        # действует мгновенно во всех процессах независимо от TTL process-local кэша.
-        return not await get_membership_revocation_registry().is_revoked(user_id, company_id)
+    @staticmethod
+    async def has_current_membership(user: User, company_id: str) -> bool:
+        """Пользователь прочитан при аутентификации. Отзыв мог произойти после чтения."""
+        return company_id in user.companies and not await get_membership_revocation_registry().is_revoked(
+            user.user_id, company_id
+        )
 
     async def resolve(
         self,
         request: Request,
         token_data: TokenData | None = None,
         context_type: RouteContextType = "frontend",
+        *,
+        user: User | None = None,
     ) -> Company | None:
         """
         Субдомен Host кодирует company context: для всех не-anonymous контекстов компания субдомена
@@ -157,7 +116,9 @@ class CompanyResolver:
         """
         if context_type == "anonymous":
             return await self._resolve_anonymous(request)
-        return await self._resolve_company_from_host(request, token_data, context_type)
+        if token_data and (not token_data.user_id or user is None or user.user_id != token_data.user_id):
+            raise HTTPException(status_code=403, detail="Missing or mismatched user identity")
+        return await self._resolve_company_from_host(request, token_data, context_type, user)
 
     async def _resolve_anonymous(self, request: Request) -> Company | None:
         host = request.headers.get("host", "")
@@ -171,7 +132,7 @@ class CompanyResolver:
                     return company
                 logger.warning("middleware.anonymous.x.company.id")
 
-        subdomain = self._extract_subdomain(host)
+        subdomain = extract_subdomain(host)
         if not subdomain:
             logger.debug("middleware.anonymous.host")
             return None
@@ -188,36 +149,37 @@ class CompanyResolver:
         logger.debug("middleware.anonymous.company_id.company")
         return None
 
-    async def _assert_subdomain_company_membership(
+    async def _assert_company_membership(
         self,
         request: Request,
         company_id: str,
-        subdomain: str,
-        token_data: TokenData | None,
+        user: User | None,
+        *,
+        subdomain: str | None = None,
     ) -> None:
-        if not token_data or not token_data.user_id:
+        if user is None:
             return
-        if await self._cached_user_has_company(token_data.user_id, company_id):
+        if await self.has_current_membership(user, company_id):
             return
-        if request.method == "POST" and request.url.path in _INVITE_ACCEPT_PATHS:
+        if subdomain and request.method == "POST" and request.url.path in _INVITE_ACCEPT_PATHS:
             logger.info(
                 "middleware.membership.path",
-                user_id=token_data.user_id,
+                user_id=user.user_id,
                 company_id=company_id,
                 path=request.url.path,
             )
             return
-        if request.method == "GET" and request.url.path in _IDENTITY_READ_PATHS:
+        if subdomain and request.method == "GET" and request.url.path in _IDENTITY_READ_PATHS:
             return
         logger.warning(
             "auth.company.membership_denied",
-            user_id=token_data.user_id,
+            user_id=user.user_id,
             company_id=company_id,
             subdomain=subdomain,
         )
         raise HTTPException(
             status_code=403,
-            detail=f"You do not have access to company {subdomain}",
+            detail=f"You do not have access to company {subdomain or company_id}",
         )
 
     def _x_company_id_must_match_company_subdomain(
@@ -242,6 +204,7 @@ class CompanyResolver:
         request: Request,
         token_data: TokenData | None,
         context_type: RouteContextType,
+        user: User | None,
     ) -> Company | None:
         host = request.headers.get("host", "")
         subdomain = extract_company_subdomain(host)
@@ -250,8 +213,8 @@ class CompanyResolver:
             company_id = await self._cached_subdomain_to_company_id(subdomain)
             if company_id:
                 self._x_company_id_must_match_company_subdomain(request, company_id)
-                await self._assert_subdomain_company_membership(
-                    request, company_id, subdomain, token_data
+                await self._assert_company_membership(
+                    request, company_id, user, subdomain=subdomain
                 )
                 company = await self._cached_company(company_id)
                 if company:
@@ -277,41 +240,18 @@ class CompanyResolver:
             return None
 
         override_company_id = request.headers.get("X-Company-Id")
-        if override_company_id:
-            if settings.server.env != "production":
-                company = await self._cached_company(override_company_id)
-                if company:
-                    logger.debug("auth.company.from_header_dev", company_id=override_company_id)
-                    return company
-                logger.warning("auth.company.header_not_found", company_id=override_company_id)
-
-            elif token_data and token_data.user_id:
-                if not await self._cached_user_has_company(
-                    token_data.user_id, override_company_id
-                ):
-                    user_exists = bool(
-                        await User.get(token_data.user_id)
-                    )
-                    if not user_exists:
-                        logger.warning("auth.company.user_not_found", user_id=token_data.user_id)
-                        raise HTTPException(status_code=403, detail='User not found')
-                    logger.warning(
-                        "auth.company.header_membership_denied",
-                        user_id=token_data.user_id,
-                        company_id=override_company_id,
-                    )
-                    raise HTTPException(
-                        status_code=403,
-                        detail=f"You do not have access to company {override_company_id}",
-                    )
-
-                company = await self._cached_company(override_company_id)
-                if company:
-                    logger.debug("auth.company.from_header", company_id=override_company_id)
-                    return company
-                logger.warning("auth.company.header_not_found", company_id=override_company_id)
+        if override_company_id and (token_data is not None or settings.server.env != "production"):
+            await self._assert_company_membership(request, override_company_id, user)
+            company = await self._cached_company(override_company_id)
+            if company:
+                logger.debug("auth.company.from_header", company_id=override_company_id)
+                return company
+            logger.warning("auth.company.header_not_found", company_id=override_company_id)
 
         if token_data and token_data.company_id:
+            # Подпись удостоверяет токен. Членство могло измениться с момента его выпуска.
+            if token_data.token_type in (TokenType.SESSION, TokenType.API):
+                await self._assert_company_membership(request, token_data.company_id, user)
             company = await self._cached_company(token_data.company_id)
             if company:
                 logger.debug("auth.company.from_token", company_id=token_data.company_id)
@@ -321,9 +261,6 @@ class CompanyResolver:
             )
 
         return None
-
-    def _extract_subdomain(self, host: str) -> str | None:
-        return extract_subdomain(host)
 
     def has_subdomain(self, request: Request) -> bool:
         host = request.headers.get("host", "")

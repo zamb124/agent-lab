@@ -28,6 +28,9 @@
       "tools": [
         "ask_user",
         "calculator",
+        "read_file",
+        "web_search",
+        "browser_page_markdown",
         "sandbox_codegen"
       ],
       "output_key": "response",
@@ -67,6 +70,9 @@
           "tools": [
             "ask_user",
             "calculator",
+            "read_file",
+            "web_search",
+            "browser_page_markdown",
             "sandbox_codegen"
           ],
           "output_key": "response"
@@ -95,6 +101,9 @@
           "tools": [
             "ask_user",
             "calculator",
+            "read_file",
+            "web_search",
+            "browser_page_markdown",
             "sandbox_codegen",
             "rag_create_namespace",
             "rag_add_text",

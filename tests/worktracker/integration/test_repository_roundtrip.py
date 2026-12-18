@@ -5,8 +5,10 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 import pytest
+from oxyde import execute_raw
 
 from core.files.file_ref import FileRef
+from core.types import require_json_object
 from core.variables.models import normalize_variables_map
 from core.worktracker.models import (
     CrmEntityLink,
@@ -50,7 +52,7 @@ async def test_repository_save_and_load_work_item(unique_id: str) -> None:
     assert loaded is not None
     assert loaded.variables["k"].value == "v"
     assert loaded.attachments[0].file_id == f"f_{unique_id}"
-    assert loaded.links[0].entity_id == f"ent_{unique_id}"
+    assert loaded.links == [CrmEntityLink(entity_id=f"ent_{unique_id}")]
     item.title = f"Repo updated {unique_id}"
     updated = await WorkItem.set(item)
     assert updated is True
@@ -109,3 +111,17 @@ async def test_ids_by_crm_entity_id(unique_id: str) -> None:
         [entity_id],
     )
     assert mapping[entity_id] == item.work_item_id
+
+
+async def test_authored_tasks_index_is_installed() -> None:
+    rows = await execute_raw(
+        """
+        SELECT indexdef FROM pg_indexes
+        WHERE schemaname = 'public' AND tablename = 'work_items'
+          AND indexdef LIKE '%created_by%'
+        """, [], using="worktracker",
+    )
+    assert len(rows) == 1
+    definition = require_json_object(rows[0], "work_items.created_by")["indexdef"]
+    assert isinstance(definition, str)
+    assert definition.endswith("USING btree (company_id, created_by, created_at, work_item_id)")

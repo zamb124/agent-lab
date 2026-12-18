@@ -27,12 +27,15 @@ async def test_bad_request_includes_correlation_fields(worktracker_client, uniqu
         f"{API_PREFIX}/work-items",
         json={"title": f"Bad move {unique_id}"},
     )
+    assert create_resp.status_code == 201, create_resp.text
     work_item_id = create_resp.json()["work_item_id"]
-    await worktracker_client.post(
+    completed = await worktracker_client.post(
         f"{API_PREFIX}/work-items/{work_item_id}/complete",
         json={"resolution_text": "done"},
     )
 
+    assert completed.status_code == 200, completed.text
+    assert completed.json()["state"] == "done"
     move_resp = await worktracker_client.post(
         f"{API_PREFIX}/work-items/{work_item_id}/move",
         json={"board_column_id": "todo"},

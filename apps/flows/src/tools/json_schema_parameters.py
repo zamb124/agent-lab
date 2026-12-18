@@ -52,7 +52,42 @@ def sanitize_parameters_schema_for_llm(schema: JsonObject) -> JsonObject:
     return out
 
 
+def _expose_setting_groups(schema: JsonObject) -> None:
+    """Expose only direct, unambiguous object profiles, never arrays or recursive paths."""
+    definitions = schema.get("$defs")
+    properties = schema.get("properties")
+    if not isinstance(definitions, dict) or not isinstance(properties, dict):
+        return
+    for field in properties.values():
+        if not isinstance(field, dict):
+            continue
+        variants = field.get("anyOf", [field])
+        if not isinstance(variants, list):
+            continue
+        concrete = [item for item in variants if isinstance(item, dict) and item.get("type") != "null"]
+        if len(concrete) != 1:
+            continue
+        ref = concrete[0].get("$ref")
+        if not isinstance(ref, str) or not ref.startswith("#/$defs/"):
+            continue
+        profile = definitions.get(ref.removeprefix("#/$defs/"))
+        if not isinstance(profile, dict):
+            continue
+        children = profile.get("properties")
+        if not isinstance(children, dict):
+            continue
+        fields: JsonObject = {}
+        for name, child in children.items():
+            if isinstance(child, dict) and isinstance(label := child.get("x-tool-setting"), str):
+                fields[name] = label
+        if fields:
+            group = field.get("x-tool-setting", {})
+            if isinstance(group, dict):
+                field["x-tool-setting"] = {**group, "fields": fields}
+
+
 def pydantic_model_to_parameters_schema(model: type[BaseModel]) -> JsonObject:
     """Полная JSON Schema объекта аргументов из Pydantic BaseModel (как у OpenAI parameters)."""
     raw = require_json_object(model.model_json_schema(), f"{model.__name__}.json_schema")
+    _expose_setting_groups(raw)
     return sanitize_parameters_schema_for_llm(raw)

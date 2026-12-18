@@ -6,6 +6,8 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from core.rag.models import RAGFileSelections
+
 DocumentType = Literal["word", "cell", "slide"]
 SpreadsheetFormat = Literal["xlsx", "csv"]
 FindMode = Literal["auto", "semantic", "lexical"]
@@ -172,6 +174,9 @@ class DocumentsFindArgs(BaseModel):
         None,
         description="Scope каталога. Для semantic обязателен; для lexical без него — весь namespace.",
     )
+    refs: RAGFileSelections | None = Field(
+        None, description="Поиск по смыслу только в выбранных версиях файлов каталога. Можно указать страницы.",
+    )
     mode: FindMode = Field(
         "auto",
         description=(
@@ -180,6 +185,13 @@ class DocumentsFindArgs(BaseModel):
         ),
     )
     limit: int = Field(20, ge=1, le=50, description="Лимит результатов.")
+
+
+    @model_validator(mode="after")
+    def validate_selection(self) -> DocumentsFindArgs:
+        if self.refs is not None and (not self.catalog_id or self.mode == "lexical"):
+            raise ValueError("Selected files require catalog_id and semantic or auto mode")
+        return self
 
 
 class DocumentsGetLinkArgs(BaseModel):

@@ -45,12 +45,13 @@ function jsonResponse(body: unknown, status = 200) {
 }
 
 /** SSE-ответ из кадров; ``hang`` держит соединение открытым до abort — как живой стрим. */
-function sseResponse(frames: unknown[], signal: AbortSignal | undefined, { hang = false }: { hang?: boolean } = {}) {
+function sseResponse(frames: unknown[], signal: AbortSignal | undefined, { hang = false, disconnect = false }: { hang?: boolean; disconnect?: boolean } = {}) {
     const encoder = new TextEncoder();
     const queue = frames.map((frame) => encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));
     const reader = {
         read: () => new Promise((resolve, reject) => {
             if (queue.length > 0) { resolve({ done: false, value: queue.shift() }); return; }
+            if (disconnect) { reject(new TypeError('network error')); return; }
             if (!hang) { resolve({ done: true, value: undefined }); return; }
             if (signal === undefined || signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }
             signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
@@ -436,6 +437,25 @@ describe('FlowUIClient.send', () => {
         client.dispose();
     });
 
+    it('resumes only after a task frame confirms acceptance of this message', async () => {
+        const server = fakeServer();
+        const client = await openClient(server);
+        server.handlers.SendStreamingMessage = (_params, init) =>
+            sseResponse([], init.signal, { disconnect: true });
+        await expect(client.send({ text: 'offline' })).rejects.toThrow('network error');
+        expect(server.rpcCalls('SubscribeToTask')).toHaveLength(0);
+        server.handlers.SendStreamingMessage = (_params, init) =>
+            sseResponse([statusFrame('t1', 'TASK_STATE_WORKING')], init.signal, { disconnect: true });
+        server.handlers.SubscribeToTask = (_params, init) =>
+            sseResponse([statusFrame('t1', 'TASK_STATE_COMPLETED')], init.signal);
+        await client.send({ text: 'online' });
+        await flush();
+        expect(client.store.error).toBeNull();
+        expect(dig(client.store.task('t1'), 'status', 'state')).toBe('TASK_STATE_COMPLETED');
+        expect(server.rpcCalls('SubscribeToTask')).toHaveLength(1);
+        expect(server.rpcCalls('SendStreamingMessage')).toHaveLength(2);
+    });
+
     it('records transport failures on the store, emits error and rethrows', async () => {
         const server = fakeServer();
         server.handlers.SendStreamingMessage = () => jsonResponse({ detail: 'Insufficient balance' }, 402);
@@ -627,6 +647,173 @@ describe('FlowUIClient client-tools claim choreography', () => {
         return jsonResponse({ granted, claimed_by: granted ? 'dev-1' : 'other', project_id: null });
     }
 
+    function localTurn() {
+        const server = fakeServer();
+        server.handlers.SubscribeToTask = (_params, init) => sseResponse([], init.signal, { hang: true });
+        const releases: unknown[] = [];
+        const stopped: string[] = [];
+        let lease: unknown;
+        const finish = new AbortController();
+        server.handlers['client-tools/claim'] = payload => {
+            lease = payload;
+            return claimResult(true);
+        };
+        server.handlers['client-tools/release'] = payload => {
+            releases.push(payload);
+            return jsonResponse({ released: true });
+        };
+        server.handlers.SendStreamingMessage = (params, init) =>
+            sseResponse([clientToolsInterruptFrame('t1', String(submittedMessage(params).contextId))], init.signal);
+        const client = createClient({ clientTools: {
+            deviceName: 'Mac',
+            execute: async (_interrupt: unknown, _project: unknown, task: string, id: string) => {
+                expect(task).toBe('t1');
+                expect(id).toBe(dig(lease, 'lease_id'));
+                await new Promise<void>(resolve => finish.signal.addEventListener('abort', () => resolve()));
+                return [{ tool_call_id: 'c1', result: 'late result' }];
+            },
+            cancel: async (id: string) => {
+                stopped.push(id);
+                finish.abort();
+            },
+        } });
+        return { client, server, releases, stopped, acquired: () => lease };
+    }
+
+    it('stops the exact running lease once and waits for the server before showing cancellation', async () => {
+        const { client, server, releases, stopped, acquired } = localTurn();
+        const ack = new AbortController();
+        server.handlers.CancelTask = async () => {
+            await new Promise<void>(resolve => ack.signal.addEventListener('abort', () => resolve()));
+            return jsonResponse({ result: taskSnapshot('t1', 'TASK_STATE_CANCELED', { contextId: String(client.contextId) }) });
+        };
+        await client.open();
+        const turn = client.send({ text: 'run' });
+        await flush();
+        expect(client.clientToolsWaiting).toMatchObject({ device: 'Mac', phase: 'executing' });
+        expect(client.store.turnActive).toBe(true);
+        await expect(client.send({ text: 'racing send' })).rejects.toThrow(/already streaming/);
+        const stop = client.cancel();
+        await client.cancel();
+        await turn;
+        expect(stopped).toEqual([dig(acquired(), 'lease_id')]);
+        expect(client.store.cancelling).toBe(true);
+        expect(client.store.taskCancellable).toBe(true);
+        expect(releases).toHaveLength(0);
+        await expect(client.send({ text: 'while stopping' })).rejects.toThrow(/already streaming/);
+        ack.abort();
+        await stop;
+        expect(client.store.cancelling).toBe(false);
+        expect(client.store.taskCancellable).toBe(false);
+        expect(client.store.executingDevice).toBeNull();
+        expect(server.rpcCalls('CancelTask')).toHaveLength(1);
+        expect(server.rpcCalls('SendStreamingMessage')).toHaveLength(1);
+        expect(releases).toEqual([acquired()]);
+    });
+
+    it('can retry a failed cancellation without replaying the native command', async () => {
+        const { client, server, releases, stopped, acquired } = localTurn();
+        server.handlers.CancelTask = () => jsonResponse({ result: { id: 'different-task' } });
+        await client.open();
+        const turn = client.send({ text: 'run' });
+        await flush();
+        await expect(client.cancel()).rejects.toThrow(/requested Task/);
+        await turn;
+        server.handlers.CancelTask = () => jsonResponse({ result: taskSnapshot('t1', 'TASK_STATE_CANCELED', { contextId: 'wrong-chat' }) });
+        await expect(client.cancel()).rejects.toThrow(/requested Task/);
+        server.handlers.CancelTask = () => jsonResponse({ result: taskSnapshot('t1', 'TASK_STATE_WORKING', { contextId: String(client.contextId) }) });
+        await expect(client.cancel()).rejects.toThrow(/requested Task/);
+        client.store.showCancellationFailure('t1', client.store.error);
+        expect(client.store.cancellationFailed).toBe(true);
+        expect(client.store.cancelling).toBe(false);
+        expect(client.store.taskCancellable).toBe(true);
+        expect(releases).toEqual([acquired()]);
+        server.handlers.CancelTask = () => jsonResponse({ result: taskSnapshot('t1', 'TASK_STATE_CANCELED', { contextId: String(client.contextId) }) });
+        await client.cancel();
+        expect(stopped).toHaveLength(1);
+        expect(client.store.cancellationFailed).toBe(false);
+        expect(client.store.error).toBeNull();
+        expect(client.store.taskCancellable).toBe(false);
+        expect(server.rpcCalls('SendStreamingMessage')).toHaveLength(1);
+    });
+
+    it('does not start work after cancellation while the claim was in flight', async () => {
+        const { client, server, stopped, releases } = localTurn();
+        const grant = new AbortController();
+        server.handlers['client-tools/claim'] = async () => {
+            await new Promise<void>(resolve => grant.signal.addEventListener('abort', () => resolve()));
+            return claimResult(true);
+        };
+        server.handlers.CancelTask = () => jsonResponse({ result: taskSnapshot('t1', 'TASK_STATE_CANCELED', { contextId: String(client.contextId) }) });
+        await client.open();
+        const turn = client.send({ text: 'run' });
+        await flush();
+        await client.cancel();
+        grant.abort();
+        await turn;
+        expect(stopped).toEqual([]);
+        expect(releases).toHaveLength(1);
+        expect(server.rpcCalls('SendStreamingMessage')).toHaveLength(1);
+    });
+
+    it('drops the delayed cancellation reply after navigating to another chat', async () => {
+        const { client, server, stopped } = localTurn();
+        await client.open();
+        server.handlers.CancelTask = () => jsonResponse({ result: taskSnapshot('t1', 'TASK_STATE_CANCELED', { contextId: String(client.contextId) }) });
+        const turn = client.send({ text: 'run' });
+        await flush();
+        const stop = client.cancel();
+        client.resetContext('other');
+        await Promise.all([turn, stop]);
+        expect(stopped).toHaveLength(1);
+        expect(client.store.task('t1')).toBeNull();
+        expect(client.store.executingDevice).toBeNull();
+        expect(client.store.cancelling).toBe(false);
+    });
+
+    it('leaves long-running renewals to the native command and still cancels that exact lease', async () => {
+        const { client, server, stopped, acquired } = localTurn();
+        const refresh = vi.fn(() => jsonResponse({ refreshed: false }));
+        server.handlers['client-tools/refresh'] = refresh;
+        server.handlers.CancelTask = () => jsonResponse({ result: taskSnapshot('t1', 'TASK_STATE_CANCELED', { contextId: String(client.contextId) }) });
+        await client.open();
+        vi.useFakeTimers();
+        try {
+            const turn = client.send({ text: 'run' });
+            await vi.advanceTimersByTimeAsync(1_200_000);
+            expect(refresh).not.toHaveBeenCalled();
+            expect(stopped).toEqual([]);
+            expect(client.store.executingDevice).toBe('Mac');
+            await client.cancel();
+            await turn;
+            expect(stopped).toEqual([dig(acquired(), 'lease_id')]);
+            expect(server.rpcCalls('SendStreamingMessage')).toHaveLength(1);
+            expect(vi.getTimerCount()).toBe(0);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('does not forward an expired claim to the native command after waking up', async () => {
+        const { client, server, releases } = localTurn();
+        await client.open();
+        vi.useFakeTimers();
+        try {
+            server.handlers['client-tools/claim'] = () => {
+                vi.setSystemTime(Date.now() + 600_000);
+                return claimResult(true);
+            };
+            await client.send({ text: 'run' });
+            await vi.advanceTimersByTimeAsync(0);
+            expect(releases).toHaveLength(1);
+            expect(client.store.executingDevice).toBeNull();
+            expect(server.rpcCalls('SendStreamingMessage')).toHaveLength(1);
+            expect(server.rpcCalls('SubscribeToTask')).toHaveLength(1);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('claims the wave server-side before executing and does not release a completed wave', async () => {
         const server = fakeServer();
         const order: string[] = [];
@@ -668,6 +855,8 @@ describe('FlowUIClient client-tools claim choreography', () => {
         expect(executions).toEqual(['project-a']);
         const claimCalls = server.calls.filter((call) => typeof call.url === 'string' && call.url.includes('client-tools/claim'));
         expect(claimCalls).toHaveLength(1);
+        expect(dig(server.rpcCalls('SendStreamingMessage')[1], 'body', 'params', 'message', 'parts'))
+            .toMatchObject([{ data: { lease: claimCalls[0]?.body } }]);
         // Результаты уехали вторым ходом в ту же задачу, волна завершена.
         expect(server.rpcCalls('SendStreamingMessage')).toHaveLength(2);
         expect(dig(server.rpcCalls('SendStreamingMessage')[1], 'body', 'params', 'message', 'taskId')).toBe('t1');
@@ -778,6 +967,7 @@ describe('FlowUIClient client-tools claim choreography', () => {
         page.dispatchEvent(new Event('pagehide'));
         expect(dig(acquired, 'lease_id')).toBeTruthy();
         expect(releases).toEqual([acquired]);
+        expect(server.rpcCalls('SubscribeToTask')).toHaveLength(0);
         expect(server.rpcCalls('SendStreamingMessage')).toHaveLength(1);
     });
 
@@ -810,7 +1000,9 @@ describe('FlowUIClient client-tools claim choreography', () => {
         await client.open();
         server.handlers.SendStreamingMessage = (params, init) =>
             sseResponse([clientToolsInterruptFrame('t1', String(submittedMessage(params).contextId))], init.signal);
-        await expect(client.send({ text: 'секретное письмо' })).rejects.toThrow('offline');
+        expect(await client.send({ text: 'секретное письмо' })).toBeNull();
+        await flush();
+        expect(server.rpcCalls('SubscribeToTask')).toHaveLength(1);
         expect([...data.values()].join('')).not.toContain('секретное письмо');
         await reopen('boris');
         expect(releases).toHaveLength(1);
@@ -844,8 +1036,11 @@ describe('FlowUIClient client-tools claim choreography', () => {
             return sseResponse([clientToolsInterruptFrame('t1', String(message.contextId))], init.signal);
         };
 
-        await expect(client.send({ text: 'запиши файл' })).rejects.toThrow(/machine died/);
+        server.handlers.SubscribeToTask = (_params, init) => sseResponse([], init.signal, { hang: true });
+        expect(await client.send({ text: 'запиши файл' })).toBeNull();
+        expect(client.store.error).toBeNull();
         await flush();
+        expect(server.rpcCalls('SubscribeToTask')).toHaveLength(1);
 
         // Незавершённый drain отпускает claim: волна parked, её подхватит recovery.
         expect(releases).toHaveLength(1);

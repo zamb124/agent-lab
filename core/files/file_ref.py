@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
+from operator import not_
 from typing import Literal, TypeAlias
 
 from pydantic import Field, model_validator
@@ -57,6 +58,7 @@ class FileRef(StrictBaseModel):
     is_public: bool | None = None
     created_at: datetime | None = None
     capabilities: FileCapabilities = Field(default_factory=FileCapabilities)
+    warnings: list[str] = Field(default_factory=list, exclude_if=not_)
 
     @model_validator(mode="before")
     @classmethod
@@ -98,7 +100,9 @@ def format_a2a_files_content(files_data: list[FileRef]) -> str:
     return "".join(parts)
 
 
-def stored_file_ref(record: FileRecord, *, route_segment: str | None = None) -> FileRef:
+def stored_file_ref(
+    record: FileRecord, *, route_segment: str | None = None, warnings: list[str] | None = None,
+) -> FileRef:
     """Публичный FileRef из записи хранилища. s3_* в ответ не входят."""
     if record.download_url:
         url = record.download_url
@@ -113,6 +117,7 @@ def stored_file_ref(record: FileRecord, *, route_segment: str | None = None) -> 
         checksum=record.checksum,
         is_public=record.is_public,
         created_at=record.created_at,
+        warnings=warnings or [],
     )
 
 

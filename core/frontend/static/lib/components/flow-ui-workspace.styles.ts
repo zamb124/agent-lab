@@ -141,8 +141,11 @@ export const workspaceStyles = css`
     }
     .access-panel::backdrop { background: color-mix(in srgb, var(--text-primary) 18%, transparent); }
     .access-panel p { margin: var(--space-1) 0 var(--space-3); }
-    .access-panel button[aria-pressed] {
+    .access-panel button[aria-pressed], .access-panel .revoke {
         width: 100%; text-align: start; color: var(--text-primary); padding: var(--space-3); justify-content: space-between;
+    }
+    .access-panel .revoke {
+        color: var(--error); margin-block-start: var(--space-2); border-block-start: 1px solid var(--border-default);
     }
     .access-panel button[aria-pressed=true] { background: var(--accent-subtle); color: var(--accent); }
     .access-panel small { display: block; font-size: var(--text-sm); color: var(--text-secondary); margin-block-start: var(--space-1); }

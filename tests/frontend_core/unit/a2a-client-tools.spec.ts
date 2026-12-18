@@ -12,8 +12,9 @@ function resultsPayload(message: ReturnType<typeof buildClientToolResultsMessage
 
 describe('buildClientToolResultsMessage', () => {
     it('builds single data part with typed outcomes', () => {
+        const lease = { device_name: 'Mac', task_id: 'task-1', lease_id: 'first' };
         const message = buildClientToolResultsMessage({
-            contextId: 'ctx-1',
+            lease, contextId: 'ctx-1',
             taskId: 'task-1',
             results: [
                 { tool_call_id: 'c1', outcome: 'ok', output: 'out-1' },
@@ -21,6 +22,7 @@ describe('buildClientToolResultsMessage', () => {
                 { tool_call_id: 'c3', outcome: 'rejected' },
             ],
         });
+        expect(resultsPayload(message).lease).toEqual(lease);
         expect(message.role).toBe('ROLE_USER');
         expect(message.contextId).toBe('ctx-1');
         expect(message.taskId).toBe('task-1');

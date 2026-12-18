@@ -106,7 +106,7 @@ async def test_file_retention_backfill_tick_updates_record_missing_retention(
     unique_id: str,
 ) -> None:
     """Backfill обновляет FileRecord без retention, заполняя его по source_kind."""
-    retention = default_retention_for_source(FileSourceKind.FLOW_SESSION)
+    retention = default_retention_for_source(FileSourceKind.OFFICE_DOCUMENT)
 
     company_id = f"co_backfill_{unique_id}"
     file_id = f"file_backfill_{unique_id}"
@@ -120,15 +120,20 @@ async def test_file_retention_backfill_tick_updates_record_missing_retention(
         checksum=f"sha256_{unique_id}",
         status=FileStatus.UPLOADED,
         company_id=company_id,
-        metadata={"source_kind": FileSourceKind.FLOW_SESSION.value},
+        metadata={"source_kind": FileSourceKind.OFFICE_DOCUMENT.value},
     )
+    ambiguous = record.model_copy(update={
+        "file_id": f"ambiguous_{unique_id}", "metadata": {"source_kind": FileSourceKind.FLOW_SESSION.value},
+        "s3_key": f"test-bucket/ambiguous_{unique_id}",
+    })
     saved = await FileRecord.set(record)
     assert saved is True
     try:
         idle_di = await service_processes.di(IdleDi)
+        assert await FileRecord.set(ambiguous)
         backfill = idle_di.file_retention_backfill_service
         original = backfill.backfill_batch_size
-        backfill.backfill_batch_size = 100
+        backfill.backfill_batch_size = 1
         try:
             result = await file_retention_tasks.file_retention_backfill_tick(
                 schedule_task_id=f"backfill_{unique_id}",
@@ -144,7 +149,12 @@ async def test_file_retention_backfill_tick_updates_record_missing_retention(
         refreshed = await FileRecord.get(file_id)
         assert refreshed is not None
         assert refreshed.retention_kind == retention.kind
+        assert result["skipped"] >= 1
+        assert result["scanned"] == result["skipped"] + result["updated"]
+        untouched = await FileRecord.get(ambiguous.file_id)
+        assert untouched and untouched.retention_kind is None and untouched.expires_at is None
     finally:
+        _ = await FileRecord.delete_by_id(ambiguous.file_id)
         _ = await FileRecord.delete_by_id(file_id)
 
 

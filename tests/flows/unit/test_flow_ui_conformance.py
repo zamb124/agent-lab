@@ -23,8 +23,9 @@ from apps.flows.src.flow_ui.html_bindings import (
 from apps.flows.src.flow_ui.problems import FlowUILimits, flow_ui_problems
 from apps.flows.src.flow_ui.projection import template_paths
 from core.a2a.codec import message_from_json_dict
+from core.models.i18n_models import Language
 from core.types import JsonObject
-from core.ui_document.document import FlowUIDocument
+from core.ui_document.document import FlowUIConversation, FlowUIDocument, FlowUIWorkItemPicker
 from core.ui_document.json_patch import apply_json_patch, json_patch_operations
 from core.ui_document.protocol import (
     FLOW_UI_ACTION_MEDIA_TYPE,
@@ -37,6 +38,8 @@ from core.ui_document.protocol import (
 )
 from core.variables.resolver import VariableMap, VariableResolver
 from core.variables.template_scan import UnmatchedBracesError, unmatched_brace_message
+
+pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch]
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "flow_ui"
 HTML_SANDBOX_SOURCE = (
@@ -122,7 +125,7 @@ class TestUiActionMessage:
         fixture = _fixture("ui_action_message.json")
         for name, payload in cast(dict[str, JsonObject], fixture["rejected_messages"]).items():
             with pytest.raises(ValueError):
-                ui_action_from_message(message_from_json_dict(payload))
+                _ = ui_action_from_message(message_from_json_dict(payload))
             assert name
 
 
@@ -152,7 +155,7 @@ class TestUiArtifacts:
                 continue
             kind = kinds_by_media_type[cast(str, part["mediaType"])]
             if kind == "ui":
-                events.validate_python(part["data"])
+                _ = events.validate_python(part["data"])
             decoded.append(kind)
         assert decoded == fixture["decoded_kinds"]
 
@@ -160,7 +163,7 @@ class TestUiArtifacts:
         events = TypeAdapter(FlowUIEvent)
         for payload in _cases(_fixture("ui_artifacts.json"), "rejected_events"):
             with pytest.raises(ValidationError):
-                events.validate_python(payload)
+                _ = events.validate_python(payload)
 
 
 class TestHtmlSandbox:
@@ -172,7 +175,7 @@ class TestHtmlSandbox:
             assert html_bound_paths(cast(str, case["source"])) == case["paths"], case["name"]
         for source in cast(list[str], fixture["invalid_sources"]):
             with pytest.raises(ValueError):
-                html_bound_paths(source)
+                _ = html_bound_paths(source)
 
     def test_frontend_constants_match_fixture(self) -> None:
         fixture = _fixture("html_sandbox.json")
@@ -181,3 +184,42 @@ class TestHtmlSandbox:
         assert f"export const FLOW_UI_HTML_SANDBOX = '{fixture['sandbox']}';" in source
         assert "allow-same-origin" not in cast(str, fixture["sandbox"])
         assert "unsafe-eval" not in cast(str, fixture["csp"])
+
+
+def test_localized_document_only_translates_static_copy() -> None:
+    document = FlowUIDocument.model_validate({
+        "start_page_id": "home",
+        "pages": [{"page_id": "home", "title": "Заголовок", "blocks": [
+            {"type": "conversation", "block_id": "chat", "settings": {
+                "greeting": "Добро пожаловать", "suggested_prompts": ["Начать", "Другое"],
+            }},
+            {"type": "work_item_picker", "block_id": "choose", "label": "Начать",
+             "action": {"name": "choose", "payload": {"title": "Начать"}}},
+        ]}],
+        "translations": {"en": {
+            "Начать": "Start", "home": "Home", "choose": "Select", "Заголовок": "Title",
+        }},
+    })
+    before = document.model_dump_json()
+    localized, name = document.localized(Language.EN, "Имя владельца")
+    assert name == "Имя владельца"
+    assert "translations" not in localized.model_dump(mode="json")
+    assert localized.start_page_id == "home" and localized.page("home").title == "Title"
+    chat, picker = localized.blocks()
+    assert isinstance(chat, FlowUIConversation) and isinstance(picker, FlowUIWorkItemPicker)
+    assert chat.settings.greeting == "Добро пожаловать"
+    assert chat.settings.suggested_prompts == ["Start", "Другое"]
+    assert picker.label == "Start" and picker.block_id == picker.action.name == "choose"
+    assert picker.action.payload == {"title": "Начать"}
+    assert document.localized(Language.RU, "Заголовок")[0].pages == document.pages
+    assert document.model_dump_json() == before
+
+
+@pytest.mark.parametrize("copy", ["", "{{user.email}}", "x" * 4097], ids=["empty", "template", "oversized"])
+def test_translation_cannot_inject_template_or_invalid_copy(copy: str) -> None:
+    with pytest.raises(ValidationError, match="translations.en"):
+        _ = FlowUIDocument.model_validate({
+            "start_page_id": "home",
+            "pages": [{"page_id": "home", "blocks": [{"type": "conversation", "block_id": "chat"}]}],
+            "translations": {"en": {"Заголовок": copy}},
+        })

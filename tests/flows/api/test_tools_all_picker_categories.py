@@ -216,3 +216,9 @@ async def test_picker_category_filters_code_and_mcp(client, app, unique_id, di):
     mcp_ids = {item["tool_id"] for item in mcp_body["items"]}
     assert mcp_tool_id in mcp_ids
     assert code_tool_id not in mcp_ids
+
+
+@pytest.mark.asyncio
+async def test_picker_can_attach_codegen_without_duplicate_sdk_wrapper(client, app):
+    body = await _get_tools_all(client, picker_category="code", q="sandbox_codegen")
+    assert [item["tool_id"] for item in body["items"]].count("sandbox_codegen") == 1

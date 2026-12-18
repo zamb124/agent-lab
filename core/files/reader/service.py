@@ -26,25 +26,30 @@ from typing import (
     ClassVar,
     Literal,
     Protocol,
-    TypedDict,
     TypeIs,
-    overload,
 )
+from xml.etree import ElementTree
 
 from a2a.types import Message, Part, Role
 from botocore.exceptions import ClientError
+from cryptography.hazmat.primitives.serialization import pkcs7
+from pydantic import TypeAdapter
 
 from core.ai.runtime import resolve_vision_ai_model
+from core.config import get_settings
 from core.context import get_context
 from core.data_tables.sqlite_format import summarize_sqlite_bytes
+from core.files.audio_probe import MediaProbe, probe_media
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.file_ref import FileRef, FileRefSource, file_id_from_download_url
+from core.files.media.audio_extract import audio_clip, video_frame
 from core.files.media.transcriber import MediaTranscriber
 from core.files.models import FileRecord
 from core.files.object_store.gate import FileGate
 from core.files.object_store.principals import SystemPrincipal
-from core.files.reader.archive import ArchiveBudget, office_units
+from core.files.reader.archive import ArchiveBudget, office_units, opendocument_units
 from core.files.reader.exceptions import FileReadError
+from core.files.reader.markdown import markdown_table
 from core.files.reader.models import (
     CompressionMode,
     ExtractBlock,
@@ -52,12 +57,15 @@ from core.files.reader.models import (
     FileReadKind,
     FileReadResult,
     FileTypeInfo,
+    PageLayout,
+    PageLayoutKind,
     ReadAsset,
     ReadAssetKind,
     ReadOptions,
     ReadPage,
     default_page_label,
 )
+from core.files.reader.mupdf import FitzModule, PdfDocument, PdfPage, PdfTable, renderer
 from core.files.reader.vision import prepare_visual_payload
 from core.files.reader.word import read_word
 from core.files.service import FilesService
@@ -77,13 +85,9 @@ if TYPE_CHECKING:
     import extract_msg
     import olefile
     import pptx
-    import pymupdf
     import trafilatura
     import xlrd
     from ebooklib import epub
-    from odf import opendocument as odf_opendocument
-    from odf import teletype as odf_teletype
-    from odf import text as odf_text
     from pptx.enum import shapes as pptx_enum_shapes
     from pymupdf import mupdf as pymupdf_lowlevel
     from striprtf import striprtf
@@ -97,11 +101,7 @@ else:
     extract_msg = lazy_module("extract_msg")
     olefile = lazy_module("olefile")
     pptx = lazy_module("pptx")
-    pymupdf = lazy_module("pymupdf")
     pymupdf_lowlevel = lazy_module("pymupdf.mupdf")
-    odf_opendocument = lazy_module("odf.opendocument")
-    odf_teletype = lazy_module("odf.teletype")
-    odf_text = lazy_module("odf.text")
     pptx_enum_shapes = lazy_module("pptx.enum.shapes")
     striprtf = lazy_module("striprtf.striprtf")
     trafilatura = lazy_module("trafilatura")
@@ -134,55 +134,6 @@ class _OleFileObject(Protocol):
 class _OleFileModule(Protocol):
     def isOleFile(self, filename: BinaryIO) -> bool: ...
     def OleFileIO(self, filename: BinaryIO) -> _OleFileObject: ...
-
-
-class _PdfPixmap(Protocol):
-    width: int
-    height: int
-
-    def tobytes(self, output: str) -> bytes: ...
-
-
-class _PdfExtractedImage(TypedDict):
-    image: bytes
-    ext: str
-    width: int
-    height: int
-
-
-class _PdfMatrix(Protocol):
-    """Матрица масштаба страницы PDF."""
-
-
-class _PdfPage(Protocol):
-    @overload
-    def get_text(self, option: Literal["text"] = "text") -> str: ...
-
-    @overload
-    def get_text(self, option: Literal["dict"]) -> JsonValue: ...
-
-    def get_text(self, option: str = "text") -> str | JsonValue: ...
-
-    def get_images(self, *, full: bool) -> list[tuple[int, ...]]: ...
-    def get_pixmap(self, *, matrix: _PdfMatrix) -> _PdfPixmap: ...
-
-
-class _PdfDocument(Protocol):
-    page_count: int
-    needs_pass: bool
-
-    def authenticate(self, password: str) -> int: ...
-    def __getitem__(self, index: int) -> _PdfPage: ...
-    def extract_image(self, xref: int) -> _PdfExtractedImage: ...
-    def embfile_count(self) -> int: ...
-    def embfile_info(self, item: int) -> dict[str, object]: ...
-    def embfile_get(self, item: int) -> bytes: ...
-    def close(self) -> None: ...
-
-
-class _FitzModule(Protocol):
-    def open(self, *, stream: bytes, filetype: str) -> _PdfDocument: ...
-    def Matrix(self, zoom_x: int, zoom_y: int) -> _PdfMatrix: ...
 
 
 class _UnstructuredMetadata(Protocol):
@@ -253,27 +204,6 @@ class _PptxPresentation(Protocol):
 
 class _PptxPresentationFactory(Protocol):
     def __call__(self, file: BinaryIO) -> _PptxPresentation: ...
-
-
-class _OdfNode(Protocol):
-    """Узел документа OpenDocument, из которого читается текст."""
-
-
-class _OdfDocument(Protocol):
-    def getElementsByType(self, elt: type[_OdfNode]) -> Iterable[_OdfNode]: ...
-
-
-class _OdfOpenDocumentModule(Protocol):
-    def load(self, odffile: BinaryIO) -> _OdfDocument: ...
-
-
-class _OdfTextModule(Protocol):
-    P: type[_OdfNode]
-    H: type[_OdfNode]
-
-
-class _OdfTeletypeModule(Protocol):
-    def extractText(self, odfElement: _OdfNode) -> str: ...
 
 
 class _EpubItem(Protocol):
@@ -393,6 +323,7 @@ _IMAGE_EXTENSIONS = extensions_for(FileCategory.IMAGE)
 _AUDIO_EXTENSIONS = extensions_for(FileCategory.AUDIO)
 _VIDEO_EXTENSIONS = extensions_for(FileCategory.VIDEO)
 _ARCHIVE_EXTENSIONS = extensions_for(FileCategory.ARCHIVE)
+_SIGNATURE_EXTENSIONS = extensions_for(FileCategory.SIGNATURE)
 
 _TRANSCRIPTION_COMPANY_ID_REQUIRED = (
     "Транскрипция audio/video требует ReadOptions.transcription_company_id "
@@ -530,7 +461,7 @@ def _kind_from_extension(ext: str) -> FileReadKind:
         return FileReadKind.DATA_TABLE
     if ext in _SPREADSHEET_EXTENSIONS:
         return FileReadKind.SPREADSHEET
-    if ext in _OFFICE_EXTENSIONS:
+    if ext in _OFFICE_EXTENSIONS or ext in _SIGNATURE_EXTENSIONS:
         return FileReadKind.OFFICE
     if ext in _IMAGE_EXTENSIONS:
         return FileReadKind.IMAGE
@@ -644,10 +575,8 @@ class FileDecoder:
 
         if info.detected_kind == FileReadKind.IMAGE:
             result = await _read_image_impl(raw, name, mime or "application/octet-stream", opts)
-        elif info.detected_kind == FileReadKind.AUDIO:
-            result = await _read_audio_impl(raw, name, mime or "audio/mpeg", opts)
-        elif info.detected_kind == FileReadKind.VIDEO:
-            result = await _read_video_impl(raw, name, mime or "video/mp4", opts)
+        elif info.detected_kind in (FileReadKind.AUDIO, FileReadKind.VIDEO):
+            result = await _read_media(raw, name, mime, info.detected_kind, opts)
         else:
             try:
                 result = await asyncio.to_thread(_read_primary_sync, raw, name, mime, info, opts)
@@ -697,13 +626,14 @@ async def run_vision_on_image_bytes(
     prompt: str,
     vision_model: str | None = None,
     compression: CompressionMode = CompressionMode.NEVER,
+    ocr: bool = False,
     trace_name: Literal[
         "core.files.reader.vision", "core.files.reader.page_vision"
     ] = "core.files.reader.vision",
 ) -> str:
     """Запускает vision LLM на переданных байтах изображения, возвращает извлечённый текст."""
-    payload, payload_mime = prepare_visual_payload(
-        raw, file_name=file_name, mime=mime, compression=compression
+    payload, payload_mime = await asyncio.to_thread(
+        prepare_visual_payload, raw, file_name=file_name, mime=mime, compression=compression, ocr=ocr,
     )
     message = Message(
         message_id=str(uuid.uuid4()),
@@ -1001,7 +931,7 @@ def page_text_for_merge(text: str) -> str:
     return stripped
 
 
-def _pdf_page_text(page: _PdfPage) -> str:
+def _pdf_page_text(page: PdfPage) -> str:
     return page.get_text()
 
 
@@ -1023,8 +953,8 @@ def _pdf_mime_from_extracted(ext: str) -> str:
 
 
 def _pdf_page_embedded_image_assets(
-    page: _PdfPage,
-    doc: _PdfDocument,
+    page: PdfPage,
+    doc: PdfDocument,
     *,
     include_bytes: bool,
 ) -> list[ReadAsset]:
@@ -1055,7 +985,7 @@ class PdfPageImage:
     height: int
 
 
-def _pdf_page_embedded_images(page: _PdfPage, doc: _PdfDocument) -> list[PdfPageImage]:
+def _pdf_page_embedded_images(page: PdfPage, doc: PdfDocument) -> list[PdfPageImage]:
     images: list[PdfPageImage] = []
     for image_info in page.get_images(full=True):
         xref = image_info[0]
@@ -1102,17 +1032,48 @@ def _require_object_list(value: JsonValue | None, where: str) -> list[JsonValue]
     return value
 
 
-def _pdf_structure_blocks(page: _PdfPage) -> list[ExtractBlock]:
+_PDF_BOUNDS = TypeAdapter(tuple[float, float, float, float])
+
+
+def _pdf_table_at(tables: list[PdfTable], span: JsonObject) -> int | None:
+    if not tables:
+        return None
+    x0, y0, x1, y1 = _PDF_BOUNDS.validate_python(span["bbox"])
+    x, y = (x0 + x1) / 2, (y0 + y1) / 2
+    for index, table in enumerate(tables):
+        left, top, right, bottom = table.bbox
+        if left <= x <= right and top <= y <= bottom:
+            return index
+    return None
+
+
+def _pdf_structure_blocks(page: PdfPage) -> list[ExtractBlock]:
     raw = _require_str_object_map(page.get_text("dict"), "PDF get_text('dict')")
     blocks_raw = _require_object_list(raw.get("blocks"), "PDF dict.blocks")
-    sized: list[tuple[float, str]] = []
+    drawings = page.get_drawings() if any(
+        isinstance(block, dict) and block.get("type") == 0 for block in blocks_raw
+    ) else []
+    tables = [
+        table for table in page.find_tables(paths=drawings).tables
+        if table.col_count > 1 and table.row_count > 1
+    ] if drawings else []
+    emitted: set[int] = set()
+    sized: list[tuple[float | None, str]] = []
+    span_texts: list[str] = []
+    span_sizes: list[float] = []
+
+    def flush_text() -> None:
+        if span_texts:
+            avg = sum(span_sizes) / len(span_sizes) if span_sizes else 0.0
+            sized.append((avg, " ".join(span_texts)))
+            span_texts.clear()
+            span_sizes.clear()
+
     for block_raw in blocks_raw:
         block = _require_str_object_map(block_raw, "PDF dict.blocks item")
         if block.get("type") != 0:
             continue
         lines_raw = _require_object_list(block.get("lines"), "PDF block.lines")
-        span_texts: list[str] = []
-        span_sizes: list[float] = []
         for line_raw in lines_raw:
             line = _require_str_object_map(line_raw, "PDF line")
             spans_raw = _require_object_list(line.get("spans"), "PDF line.spans")
@@ -1121,21 +1082,27 @@ def _pdf_structure_blocks(page: _PdfPage) -> list[ExtractBlock]:
                 text_raw = span.get("text")
                 if not isinstance(text_raw, str) or not text_raw.strip():
                     continue
+                table_index = _pdf_table_at(tables, span)
+                if table_index is not None:
+                    if table_index not in emitted:
+                        flush_text()
+                        sized.append((None, markdown_table(tables[table_index].extract())))
+                        emitted.add(table_index)
+                    continue
                 span_texts.append(text_raw.strip())
                 size_raw = span.get("size")
                 if isinstance(size_raw, (int, float)) and not isinstance(size_raw, bool):
                     span_sizes.append(float(size_raw))
-        if not span_texts:
-            continue
-        joined = " ".join(span_texts).strip()
-        avg_size = sum(span_sizes) / len(span_sizes) if span_sizes else 0.0
-        sized.append((avg_size, joined))
+        flush_text()
     if not sized:
         return []
-    sizes = [item[0] for item in sized if item[0] > 0]
+    sizes = [size for size, _ in sized if size is not None and size > 0]
     body_size = sorted(sizes)[len(sizes) // 2] if sizes else 0.0
     blocks: list[ExtractBlock] = []
     for avg_size, joined in sized:
+        if avg_size is None:
+            blocks.append(ExtractBlock(kind=ExtractBlockKind.TABLE, text=joined))
+            continue
         is_heading = body_size > 0 and avg_size >= body_size * 1.2 and avg_size >= body_size + 0.5
         if is_heading:
             blocks.append(ExtractBlock(kind=ExtractBlockKind.HEADING, text=joined, level=1))
@@ -1155,7 +1122,7 @@ def _pdf_image_to_read_asset(image: PdfPageImage, *, kind: ReadAssetKind) -> Rea
     )
 
 
-def _pdf_page_raster_png(page: _PdfPage, fitz_module: _FitzModule) -> PdfPageImage:
+def _pdf_page_raster_png(page: PdfPage, fitz_module: FitzModule) -> PdfPageImage:
     mat = fitz_module.Matrix(2, 2)
     pix = page.get_pixmap(matrix=mat)
     img_bytes = pix.tobytes("png")
@@ -1171,13 +1138,13 @@ def _pdf_page_raster_png(page: _PdfPage, fitz_module: _FitzModule) -> PdfPageIma
 _PDF_ENCRYPTED_WARNING = "PDF зашифрован; текст недоступен без пароля"
 
 
-def _pdf_is_locked(doc: _PdfDocument) -> bool:
+def _pdf_is_locked(doc: PdfDocument) -> bool:
     if not doc.needs_pass:
         return False
     return doc.authenticate("") == 0
 
 
-def _open_pdf(fitz: _FitzModule, raw: bytes) -> _PdfDocument:
+def _open_pdf(fitz: FitzModule, raw: bytes) -> PdfDocument:
     try:
         return fitz.open(stream=raw, filetype="pdf")
     except (RuntimeError, ValueError) as exc:
@@ -1185,7 +1152,7 @@ def _open_pdf(fitz: _FitzModule, raw: bytes) -> _PdfDocument:
 
 
 def pdf_page_count(raw: bytes) -> int:
-    fitz = module_sdk(pymupdf, _FitzModule)
+    fitz = renderer()
     doc = _open_pdf(fitz, raw)
     try:
         return doc.page_count
@@ -1208,7 +1175,7 @@ def _attachment(name: str, data: bytes, *, include_bytes: bool) -> ReadAsset:
     return asset
 
 
-def _pdf_attachments(doc: _PdfDocument) -> Iterable[ReadAsset]:
+def _pdf_attachments(doc: PdfDocument) -> Iterable[ReadAsset]:
     count = doc.embfile_count()
     limits = ArchiveBudget()
     limits.reserve(entries=count)
@@ -1236,7 +1203,7 @@ def iter_pdf_read_pages(
 ) -> Iterable[ReadPage]:
     """Внутренний PDF-reader: по одной ReadPage, без накопления всех картинок документа."""
     del file_name
-    fitz = module_sdk(pymupdf, _FitzModule)
+    fitz = renderer()
     doc = _open_pdf(fitz, raw)
     try:
         page_count = doc.page_count
@@ -1285,7 +1252,7 @@ def _read_pdf_sync(
     mime: str | None,
     opts: ReadOptions,
 ) -> FileReadResult:
-    fitz = module_sdk(pymupdf, _FitzModule)
+    fitz = renderer()
 
     warnings: list[str] = []
     doc = _open_pdf(fitz, raw)
@@ -1295,7 +1262,7 @@ def _read_pdf_sync(
         n = doc.page_count
         for i in range(n):
             skip_raster = False
-            page: _PdfPage | None = None
+            page: PdfPage | None = None
             try:
                 page = doc[i]
                 text = _pdf_page_text(page)
@@ -1524,15 +1491,10 @@ def _read_pptx_sync(
                     )
             if shape.has_table:
                 table = shape.table
-                table_rows: list[str] = []
-                for row in table.rows:
-                    cells = [cell.text.strip() for cell in row.cells]
-                    row_text = "\t".join(cells)
-                    table_rows.append(row_text)
-                    chunks.append(row_text)
-                table_text = "\n".join(table_rows)
-                if table_text.strip():
-                    blocks.append(ExtractBlock(kind=ExtractBlockKind.TABLE, text=table_text))
+                rows = [[cell.text.strip() for cell in row.cells] for row in table.rows]
+                chunks.extend("\t".join(row) for row in rows)
+                if any(any(row) for row in rows):
+                    blocks.append(ExtractBlock(kind=ExtractBlockKind.TABLE, text=markdown_table(rows)))
         body = "\n".join(c for c in chunks if c)
         pages.append(
             ReadPage(
@@ -1601,41 +1563,120 @@ def _read_rtf_sync(
     )
 
 
-def _read_odt_sync(
-    raw: bytes,
-    file_name: str,
-    mime: str | None,
-    opts: ReadOptions,
-) -> FileReadResult:
-    """OpenDocument Text .odt через odfpy (ZIP+XML)."""
-    del opts
-    teletype = module_sdk(odf_teletype, _OdfTeletypeModule)
-    odf_text_module = module_sdk(odf_text, _OdfTextModule)
-    opendocument = module_sdk(odf_opendocument, _OdfOpenDocumentModule)
+_ODF_TABLE = "{urn:oasis:names:tc:opendocument:xmlns:table:1.0}"
+_ODF_DRAW = "{urn:oasis:names:tc:opendocument:xmlns:drawing:1.0}"
+_ODF_TEXT = "{urn:oasis:names:tc:opendocument:xmlns:text:1.0}"
 
-    try:
-        doc = opendocument.load(BytesIO(raw))
-    except Exception as exc:
-        raise FileReadError(f"Failed to open ODT: {file_name}") from exc
+
+def _odf_repeat(element: ElementTree.Element, attr: str) -> int:
+    raw = element.get(attr, "1")
+    if not raw.isdecimal() or len(raw) > 7 or not 1 <= int(raw) <= 1_048_576:
+        raise FileReadError("Invalid OpenDocument repetition")
+    return int(raw)
+
+
+def _odf_text(unit: ElementTree.Element) -> str:
     parts: list[str] = []
-    for elem in doc.getElementsByType(odf_text_module.P):
-        s = teletype.extractText(elem)
-        if s.strip():
-            parts.append(s)
-    for elem in doc.getElementsByType(odf_text_module.H):
-        s = teletype.extractText(elem)
-        if s.strip():
-            parts.append(s)
-    body = "\n".join(parts)
-    if not body.strip():
-        raise FileReadError(f"ODT is empty: {file_name}")
+    for element in unit.iter():
+        if element.tag not in {_ODF_TEXT + "p", _ODF_TEXT + "h"}:
+            continue
+        parts.append("".join(element.itertext()))
+    return "\n".join(parts)
+
+
+def _odf_sheet(unit: ElementTree.Element) -> str:
+    rows: list[list[str]] = []
+    pending_rows = 0
+    remaining = 8_000_000
+    for row in unit.iter(_ODF_TABLE + "table-row"):
+        cells: list[str] = []
+        blanks = 0
+        repeats = _odf_repeat(row, _ODF_TABLE + "number-rows-repeated")
+        for cell in row:
+            if cell.tag not in {_ODF_TABLE + "table-cell", _ODF_TABLE + "covered-table-cell"}:
+                continue
+            count = _odf_repeat(cell, _ODF_TABLE + "number-columns-repeated")
+            value = _odf_text(cell) or cell.get("{urn:oasis:names:tc:opendocument:xmlns:office:1.0}value", "")
+            if not value:
+                blanks += count
+                continue
+            remaining -= (len(value) * count + blanks + count) * repeats
+            if remaining < 0 or len(cells) + blanks + count > 16_384:
+                raise FileReadError("OpenDocument table exceeds limit")
+            cells.extend([""] * blanks)
+            cells.extend([value] * count)
+            blanks = 0
+        if not cells:
+            pending_rows += repeats
+            continue
+        if (len(rows) + pending_rows + repeats) * len(cells) > 1_000_000:
+            raise FileReadError("OpenDocument table exceeds limit")
+        rows.extend(list[str]() for _ in range(pending_rows))
+        rows.extend([cells] * repeats)
+        pending_rows = 0
+    if len(rows) * max(map(len, rows), default=0) > 1_000_000:
+        raise FileReadError("OpenDocument table exceeds limit")
+    return markdown_table(rows)
+
+
+def _read_odf_sync(raw: bytes, name: str, mime: str | None, info: FileTypeInfo) -> FileReadResult:
+    pages: list[ReadPage] = []
+    sheet = info.detected_kind == FileReadKind.SPREADSHEET
+    units = opendocument_units(raw, info.extension)
+    spaces = 0
+    for index, unit in enumerate(units):
+        for element in unit.iter():
+            if element.tag == _ODF_TEXT + "s":
+                count = _odf_repeat(element, _ODF_TEXT + "c")
+                spaces += count
+                if spaces > 1_000_000:
+                    raise FileReadError("OpenDocument whitespace exceeds limit")
+                element.text = " " * count
+            elif element.tag == _ODF_TEXT + "tab":
+                element.text = "\t"
+            elif element.tag == _ODF_TEXT + "line-break":
+                element.text = "\n"
+        label = unit.get((_ODF_TABLE if sheet else _ODF_DRAW) + "name")
+        body = _odf_sheet(unit) if sheet else _odf_text(unit)
+        pages.append(ReadPage(index=index, label=label, text=body))
+    if info.extension == ".odt" and not pages[0].text.strip():
+        raise FileReadError(f"ODT is empty: {name}")
     return FileReadResult(
-        file_name=file_name,
-        content_type=mime or "application/vnd.oasis.opendocument.text",
+        file_name=name,
+        content_type=mime,
+        detected_kind=info.detected_kind,
+        page_count=len(pages),
+        pages=pages,
+        layout_kind=None if info.extension == ".odt" else PageLayoutKind.NATIVE,
+    )
+
+
+def _read_signature_sync(
+    raw: bytes, name: str, mime: str | None, opts: ReadOptions
+) -> FileReadResult:
+    """Expose the included certificates without asserting trust or signing identity."""
+    warning = "Подлинность подписи и доверие к сертификатам не проверены."
+    if raw.lower().startswith((b"mime-version:", b"content-type:")):
+        message = _read_eml_sync(raw, name, mime, opts)
+        message.warnings.append(warning)
+        return message
+    try:
+        certificates = (
+            pkcs7.load_pem_pkcs7_certificates(raw)
+            if raw.startswith(b"-----BEGIN PKCS7")
+            else pkcs7.load_der_pkcs7_certificates(raw)
+        )
+    except ValueError as exc:
+        raise FileReadError("Invalid or unsupported signature container") from exc
+    subjects = [cert.subject.rfc4514_string() for cert in certificates]
+    body = "\n".join(["PKCS#7", warning, *(f"- {subject}" for subject in subjects)])
+    return FileReadResult(
+        file_name=name,
+        content_type=mime,
         detected_kind=FileReadKind.OFFICE,
         page_count=1,
-        pages=[ReadPage(index=0, text=body, assets=[], label=None)],
-        warnings=[],
+        pages=[ReadPage(index=0, text=body)],
+        warnings=[warning],
     )
 
 
@@ -1835,6 +1876,8 @@ def _can_use_plain_text_handler_fallback(
     file_name: str,
     kind: FileReadKind,
 ) -> bool:
+    if _normalize_extension(file_name) in _SIGNATURE_EXTENSIONS or raw.startswith(b"PK\x03\x04"):
+        return False
     if kind == FileReadKind.UNKNOWN and not _normalize_extension(file_name):
         return False
     if kind in (
@@ -1885,8 +1928,10 @@ def _read_primary_sync(
         return _read_ppt_sync(raw, name, mime, opts)
     if info.detected_kind == FileReadKind.OFFICE and info.extension == ".rtf":
         return _read_rtf_sync(raw, name, mime, opts)
-    if info.detected_kind == FileReadKind.OFFICE and info.extension == ".odt":
-        return _read_odt_sync(raw, name, mime, opts)
+    if info.extension in {".odt", ".odp", ".ods"}:
+        return _read_odf_sync(raw, name, mime, info)
+    if info.extension in _SIGNATURE_EXTENSIONS:
+        return _read_signature_sync(raw, name, mime, opts)
     if info.detected_kind == FileReadKind.OFFICE and info.extension == ".epub":
         return _read_epub_sync(raw, name, mime, opts)
     if info.detected_kind == FileReadKind.OFFICE and info.extension == ".msg":
@@ -1932,48 +1977,70 @@ def _resolve_transcription_company_id(opts: ReadOptions) -> str:
     return company_id
 
 
-async def _read_audio_impl(
-    raw: bytes,
-    file_name: str,
-    mime: str,
-    opts: ReadOptions,
-) -> FileReadResult:
-    company_id = _resolve_transcription_company_id(opts)
-    transcriber = MediaTranscriber(company_id=company_id)
-    transcription = await transcriber.transcribe_audio(
-        audio_bytes=raw,
-        file_name=file_name,
-        content_type=mime,
-    )
-    page = ReadPage(index=0, text=transcription.text, assets=[], label=None)
-    return FileReadResult(
-        file_name=file_name,
-        content_type=mime,
-        detected_kind=FileReadKind.AUDIO,
-        page_count=1,
-        pages=[page],
-        warnings=[],
-    )
+async def media_layout(raw: bytes, file_name: str) -> tuple[PageLayout, MediaProbe]:
+    probe = await probe_media(raw, Path(file_name).suffix)
+    duration = probe.duration_ms
+    segment = get_settings().media_transcriber.chunk_duration_seconds * 1000
+    return PageLayout(
+        kind=PageLayoutKind.NATIVE, unit="segment", page_size=0, duration_ms=duration,
+        segment_ms=segment, pages_total=(duration + segment - 1) // segment,
+    ), probe
 
 
-async def _read_video_impl(
-    raw: bytes,
-    file_name: str,
-    mime: str,
-    opts: ReadOptions,
+def _timecode(ms: int) -> str:
+    minutes, remainder = divmod(ms, 60000)
+    seconds, millis = divmod(remainder, 1000)
+    return f"{minutes // 60:02}:{minutes % 60:02}:{seconds:02}.{millis:03}"
+
+
+async def _read_media(
+    raw: bytes, file_name: str, mime: str | None, kind: FileReadKind, opts: ReadOptions,
 ) -> FileReadResult:
-    company_id = _resolve_transcription_company_id(opts)
-    transcriber = MediaTranscriber(company_id=company_id)
-    transcription = await transcriber.transcribe_video(
-        video_bytes=raw,
-        file_name=file_name,
-    )
-    page = ReadPage(index=0, text=transcription.text, assets=[], label=None)
+    layout, probe = await media_layout(raw, file_name)
+    assert layout.duration_ms and layout.segment_ms
+    has_audio = any(stream.codec_type == "audio" for stream in probe.streams)
+    video = any(stream.codec_type == "video" for stream in probe.streams) and kind == FileReadKind.VIDEO
+    transcriber = MediaTranscriber(company_id=_resolve_transcription_company_id(opts)) if has_audio else None
+    pages: list[ReadPage] = []
+    warnings: list[str] = []
+    stop = layout.count if opts.page_end < 0 else min(layout.count, opts.page_end + 1)
+    with tempfile.TemporaryDirectory(prefix="media-window-") as directory:
+        source = Path(directory) / "input"
+        _ = await asyncio.to_thread(source.write_bytes, raw)
+        for index in range(opts.page_start, stop):
+            start = index * layout.segment_ms
+            end = min(start + layout.segment_ms, layout.duration_ms)
+            label = f"{_timecode(start)} – {_timecode(end)}"
+            assets: list[ReadAsset] = []
+            lines = [label]
+            if transcriber:
+                try:
+                    audio = await asyncio.to_thread(audio_clip, source, start_ms=start, length_ms=end - start)
+                except RuntimeError as exc:
+                    raise FileReadError("Unable to extract the selected audio interval") from exc
+                transcript = await transcriber.transcribe_audio(
+                    audio_bytes=audio, file_name=f"{Path(file_name).stem}-{index}.mp3", content_type="audio/mpeg",
+                )
+                lines.append(f"Речь — {transcript.text}")
+            else:
+                lines.append("Аудиодорожки нет.")
+            if video:
+                if opts.sample_frames:
+                    try:
+                        frame = await asyncio.to_thread(video_frame, source, start)
+                    except RuntimeError as exc:
+                        raise FileReadError("Unable to extract the selected video frame") from exc
+                    assets.append(ReadAsset.from_bytes(
+                        frame, content_type="image/png", kind=ReadAssetKind.PAGE_RASTER,
+                        include_bytes=opts.include_asset_bytes,
+                    ))
+                    lines.append("Кадр в начале интервала. Остальные кадры и титры не проверены.")
+                else:
+                    lines.append("Видеоряд и титры не проверены.")
+            pages.append(ReadPage(index=index, text="\n\n".join(lines), assets=assets, label=label))
+    if video:
+        warnings.append("Покрытие видеоряда неполное. Таймкоды обозначают границы интервалов записи.")
     return FileReadResult(
-        file_name=file_name,
-        content_type=mime,
-        detected_kind=FileReadKind.VIDEO,
-        page_count=1,
-        pages=[page],
-        warnings=[],
+        file_name=file_name, content_type=mime, detected_kind=kind,
+        page_count=len(pages), pages=pages, warnings=warnings, media_layout=layout,
     )

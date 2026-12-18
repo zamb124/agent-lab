@@ -58,10 +58,12 @@ MOCK_TAURI_JS = r"""
                     case 'logout':
                     case 'get_device_name':
                     case 'get_workspace':
+                    case 'revoke_workspace':
                     case 'workspace_repository':
                     case 'pick_workspace_folder':
                     case 'get_permission_mode':
                     case 'set_permission_mode':
+                    case 'cancel_local_tools':
                     case 'execute_local_tools':
                     case 'resolve_approval':
                     case 'list_agents':
@@ -246,9 +248,7 @@ class CoreDriver:
                 except Exception:
                     # An abandoned login/approval still owns the next line. Do not let
                     # another IPC request consume it or block teardown for two minutes.
-                    if self._process.returncode is None:
-                        self._process.terminate()
-                        _ = await self._process.wait()
+                    await self.terminate()
                     raise
                 if reply is not None:
                     self._write(reply)
@@ -263,6 +263,11 @@ class CoreDriver:
         тем же потоком — inline-ожидание было бы взаимной блокировкой.
         """
         self._write(payload)
+
+    async def terminate(self) -> None:
+        if self._process.returncode is None:
+            self._process.terminate()
+            _ = await self._process.wait()
 
     async def close(self) -> None:
         stdin = self._process.stdin
@@ -406,6 +411,12 @@ class DesktopBridge:
                 project = args.get("projectId")
                 folder = self.project_folders.get(str(project), self.workspace)
                 return await self.driver.call({"op": "set_workspace", "path": str(folder), "project_id": project})
+            case "revoke_workspace":
+                _ = await self.driver.call({
+                    "op": "revoke_workspace", "project_id": args.get("projectId"), "revision": args["revision"],
+                })
+                self.permission_mode = "ask"
+                return None
             case "workspace_repository":
                 return await self.driver.call({
                     "op": "workspace_repository", "project_id": args.get("projectId"),
@@ -416,14 +427,18 @@ class DesktopBridge:
             case "set_permission_mode":
                 self.permission_mode = str(args["mode"])
                 return None
+            case "cancel_local_tools":
+                self.driver.write_interaction({"cancel_lease": args["leaseId"]})
+                return None
             case "execute_local_tools":
                 if self.execution_offline:
                     self.execution_interrupted.set()
-                    await self.resume_ipc.wait()
+                    _ = await self.resume_ipc.wait()
                     raise CoreError("transport", "chaos: машина offline — исполнение невозможно")
                 async with self._wave_lock:
                     wave_call = {
                         "op": "wave",
+                        "lease": None if args.get("standalone") else [self.device_name, args["leaseId"]],
                         "project_id": args.get("projectId"),
                         "task_id": args.get("taskId"),
                         "flow_id": args["flowId"],

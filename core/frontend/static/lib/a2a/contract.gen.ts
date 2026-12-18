@@ -5,6 +5,8 @@
  */
 
 
+export const CLAIM_TTL_SECONDS = 600;
+
 export const CLIENT_TOOL_RESULTS_MEDIA_TYPE = "application/vnd.platform.client-tool-results+json";
 
 export const UNKNOWN_MIME_TYPE = "application/octet-stream";
@@ -21,6 +23,16 @@ export interface ClientToolCallSpec {
      * LLM-нода, инициировавшая вызов; клиент показывает её в индикаторе исполнения
      */
     "node_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * Каждый захват создаёт новый ID. Продление и освобождение используют тот же ID.
+ */
+export interface ClientToolLeasePayload {
+    "lease_id": string;
+    "task_id": string;
+    "device_name": string;
     [key: string]: unknown;
 }
 
@@ -50,6 +62,10 @@ export interface ClientToolResultItem {
  * Payload входящего Part ``application/vnd.platform.client-tool-results+json``.
  */
 export interface ClientToolResultsMessage {
+    /**
+     * Аренда для результатов Desktop. Для инструментов редактора отсутствует.
+     */
+    "lease"?: ClientToolLeasePayload | null | undefined;
     "results": ClientToolResultItem[];
     [key: string]: unknown;
 }
@@ -106,6 +122,7 @@ export interface FileRef {
     "is_public"?: boolean | null | undefined;
     "created_at"?: string | null | undefined;
     "capabilities"?: FileCapabilities | undefined;
+    "warnings"?: string[] | undefined;
     [key: string]: unknown;
 }
 

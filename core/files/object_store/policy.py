@@ -5,9 +5,10 @@ from __future__ import annotations
 from core.authz.models import AuthzObject, AuthzSubject
 from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation
+from core.context import require_active_company, require_context
 from core.errors.boundary import PlatformAccessDeniedError
 from core.files.create_spec import RUNTIME_FLOW_ID, FileSourceKind
-from core.files.models import FileRecord
+from core.files.models import FileRecord, FileStatus
 from core.files.object_store.principals import (
     AnonymousPrincipal,
     ExecutionPrincipal,
@@ -42,7 +43,16 @@ def _ref_str(ref: JsonObject, key: str) -> str | None:
     return None
 
 
+def _revision_parent(record: FileRecord) -> str:
+    parent = record.revision_parent_id
+    if parent is None:
+        raise PlatformAccessDeniedError("Invalid document revision")
+    return parent
+
+
 def _parent_authz_object(record: FileRecord) -> AuthzObject | None:
+    if record.source_kind == FileSourceKind.DOCUMENT_REVISION:
+        return AuthzObject.document_file(_revision_parent(record))
     kind = _source_kind(record)
     if kind is None:
         return None
@@ -106,12 +116,28 @@ def _is_own_flow_file(record: FileRecord, principal: ExecutionPrincipal) -> bool
     return owner_flow_id in (None, RUNTIME_FLOW_ID, flow_id)
 
 
+async def can_publish_file(
+    record: FileRecord, principal: SessionPrincipal, authz: AuthzService,
+) -> bool:
+    """Reading a file alone does not authorize publication."""
+    if record.company_id != principal.company_id or record.deleted_at is not None:
+        return False
+    if record.source_kind == FileSourceKind.DOCUMENT_REVISION:
+        return False
+    target = _parent_authz_object(record)
+    if target is None:
+        return record.uploaded_by == principal.user_id
+    return await authz.can_admin(target, user_id=principal.user_id)
+
+
 async def authorize_file_mutation(
     record: FileRecord,
     principal: ExecutionPrincipal,
     authz: AuthzService | None,
 ) -> None:
     """A public download or read grant never authorizes a write."""
+    if record.source_kind == FileSourceKind.DOCUMENT_REVISION:
+        raise PlatformAccessDeniedError("Document revisions are immutable")
     if record.company_id != principal.company_id:
         raise PlatformAccessDeniedError("file belongs to another company")
     if _source_kind(record) == FileSourceKind.FLOW_SESSION and _is_own_flow_file(record, principal):
@@ -133,6 +159,51 @@ async def authorize_file_mutation(
     await authz.require_can_edit(target, user_id=user_id)
 
 
+def _session_view_target(record: FileRecord, principal: SessionPrincipal) -> AuthzObject:
+    # A parent can grant cross-company access, e.g. membership in a shared channel.
+    target = _parent_authz_object(record)
+    if target is not None:
+        return target
+    if not record.company_id or principal.company_id != record.company_id:
+        raise PlatformAccessDeniedError("file belongs to another company")
+    return AuthzObject.company(record.company_id)
+
+
+async def _accessible_revisions(records: list[FileRecord]) -> set[str]:
+    parents = await FileRecord.get_many(sorted({_revision_parent(record) for record in records}))
+    return {
+        record.file_id for record in records
+        if (parent := parents.get(_revision_parent(record))) is not None
+        and parent.company_id == record.company_id and parent.deleted_at is None
+        and parent.source_kind != FileSourceKind.DOCUMENT_REVISION
+        and parent.status in (FileStatus.UPLOADED, FileStatus.READY) and not record.is_public
+    }
+
+
+async def visible_stored_files(records: dict[str, FileRecord], authz: AuthzService) -> dict[str, FileRecord]:
+    """Company-scoped selection of live files visible to the current user."""
+    principal = SessionPrincipal(
+        company_id=require_active_company().company_id, user_id=require_context().user.user_id
+    )
+    candidates = {
+        key: record for key, record in records.items()
+        if record.company_id == principal.company_id and record.deleted_at is None
+        and record.status in (FileStatus.UPLOADED, FileStatus.READY)
+    }
+    revisions = [r for r in candidates.values() if r.source_kind == FileSourceKind.DOCUMENT_REVISION]
+    if revisions:
+        available = await _accessible_revisions(revisions)
+        for revision in revisions:
+            if revision.file_id not in available:
+                _ = candidates.pop(revision.file_id)
+    targets = {
+        key: _session_view_target(record, principal)
+        for key, record in candidates.items() if not record.is_public
+    }
+    allowed = await authz.viewable_objects(list(targets.values()), user_id=principal.user_id)
+    return {key: record for key, record in candidates.items() if record.is_public or targets[key] in allowed}
+
+
 async def principal_can_view_file(
     record: FileRecord,
     principal: FilePrincipal,
@@ -151,6 +222,9 @@ async def authorize_file(
     principal: FilePrincipal,
     authz: AuthzService | None,
 ) -> None:
+    if record.source_kind == FileSourceKind.DOCUMENT_REVISION:
+        if isinstance(principal, SignedFileGrant) or not await _accessible_revisions([record]):
+            raise PlatformAccessDeniedError("Document revision is unavailable")
     if isinstance(principal, SignedFileGrant):
         if principal.file_id != record.file_id:
             raise PlatformAccessDeniedError("signed file grant does not match file_id")
@@ -166,18 +240,7 @@ async def authorize_file(
     if isinstance(principal, SessionPrincipal):
         if authz is None:
             raise ValueError("SessionPrincipal requires AuthzService")
-        target = _parent_authz_object(record)
-        if target is not None:
-            # FGA parent — единственный oracle доступа: кросс-компанейское
-            # членство в канале открывает вложения без tenant-совпадения.
-            await authz.require_can_view(target, user_id=principal.user_id)
-            return
-        if principal.company_id != record.company_id:
-            raise PlatformAccessDeniedError("file belongs to another company")
-        await authz.require_can_view(
-            AuthzObject.company(record.company_id),
-            user_id=principal.user_id,
-        )
+        await authz.require_can_view(_session_view_target(record, principal), user_id=principal.user_id)
         return
     if isinstance(principal, ExecutionPrincipal):
         target = _parent_authz_object(record)
@@ -219,4 +282,5 @@ async def authorize_file(
             target,
         )
         return
-    return
+    if principal.company_id != record.company_id:
+        raise PlatformAccessDeniedError("file belongs to another company")

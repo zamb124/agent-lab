@@ -31,7 +31,7 @@ alwaysApply: false
 8. `company_visible` меняет только `PATCH /pages/{id}/access/company-visible`; участники — только при `company_visible=false`, включение видимости удаляет участников; дочерняя страница копирует `company_visible` родителя при создании.
 9. Удаление страницы снимает все её tuples (`sync_pages_deleted`); корзина закрыта только `_scope`; восстановление пересобирает tuples по флагам.
 10. Публичный сайт: `link_token` на корне поддерева (в БД — SHA-256, сырой URL известен один раз, дальше — только перевыпуск); `find_published_link` читает корень по хешу токена при `link_enabled`, `is_published` и `deleted_at is None`: нет такой строки — `None`, повтор читает ту же; ветка обрезается на первом неопубликованном; URL — `{origin}/wiki/s/{raw_token}` от `build_service_base_url(request)`; `WikiLinkPermission` — `viewer`/`editor`, публичный API только читает.
-11. Медиа публичного ответа переписываются на `/wiki/api/v1/public/pages/{token}/files/{file_id}` (`public_media.py`) → `files.mdc` § Исключения.
+11. В публичном JSON и Markdown Wiki ссылки на файлы получают идентификатор, вычисленный из токена сайта и ID вложения. При каждом открытии оригинала, диапазона или варианта проверяются опубликованное поддерево, компания и право редактора публиковать исходник через can_publish_file. Перевыпуск ссылки меняет адреса вложений.
 12. RAG: общие страницы — namespace пространства, ограниченные — `wiki-restricted-{namespace}` (`kind=technical`, создаётся `NamespaceService.get_or_create` перед первой записью); смысловой поиск идёт в ограниченный namespace только при праве; до регистрации слоя wiki к нему не обращается; 404 при удалении индекса после успешного Check — штатный исход. Метаданные — `apps/wiki/services/rag_metadata.py`.
 
 ## Контракты

@@ -6,10 +6,13 @@ from __future__ import annotations
 
 from apps.flows.src.tools.decorator import tool
 from core.clients.rag_client import RagClient
-from core.clients.rag_models import RagAddTextArgs, RagCreateNamespaceArgs, RagSearchArgs
-from core.rag.models import RAGMetadata, RAGMetadataFilter
-from core.rag_indexing_schema import SearchChannelsDefaults
-from core.types import JsonObject, require_json_object
+from core.clients.rag_models import (
+    RagAddTextArgs,
+    RagCreateNamespaceArgs,
+    RagSearchArgs,
+)
+from core.rag.models import RAGMetadata
+from core.types import JsonObject, JsonValue, require_json_object
 
 _RAG_CREATE_NAMESPACE_DESCRIPTION = """
 Регистрирует новое пространство имён (namespace) для документов RAG в текущей компании.
@@ -51,7 +54,9 @@ _RAG_SEARCH_DESCRIPTION = """
 
 Параметры:
 - namespace_id (строка): имя namespace, зарегистрированного для компании.
-- collection_id (строка): обязательный тег подкорпуса; мерджится в filters.collection_id для ограничения выдачи документами этой коллекции.
+- Для поиска укажи коллекцию collection_id, список файлов refs или оба сразу. Вместе они сужают выборку.
+- В refs передай file_id, при наличии checksum и границы page_start, page_end. Нумерация начинается с нуля, обе границы включены. Вложения внутри файла отдельно не индексируются.
+- Чтобы проверить цитату, передай ref найденного фрагмента в read_file. Поиск использует готовый индекс и не загружает файлы заново.
 - query (строка): запрос естественным языком.
 - limit (целое, по умолчанию 5): максимум результатов (разумно 3–20).
 - filters (объект, опционально): дополнительные фильтры по metadata на стороне провайдера; collection_id вшивается поверх.
@@ -115,46 +120,10 @@ async def rag_add_text(
 
 @tool(
     name="rag_search",
+    codegen_capability="tools.rag_search",
     description=_RAG_SEARCH_DESCRIPTION,
     tags=["knowledge"],
     parameters_model=RagSearchArgs,
 )
-async def rag_search(
-    namespace_id: str,
-    collection_id: str,
-    query: str,
-    limit: int = 5,
-    filters: RAGMetadataFilter | None = None,
-    channels: SearchChannelsDefaults | None = None,
-    rrf_k: int | None = None,
-    per_channel_top_k: int | None = None,
-    rerank: bool | None = None,
-    rerank_max_candidates: int | None = None,
-    retrieval: bool | None = None,
-    freshness_weight: float | None = None,
-    provider: str | None = None,
-    freshness_half_life_days: float | None = None,
-    *,
-    rag_client: RagClient,
-) -> JsonObject:
-    merged_filters: RAGMetadataFilter = dict(filters) if filters is not None else {}
-    if "collection_id" in merged_filters and merged_filters["collection_id"] != collection_id:
-        raise ValueError(
-            "filters.collection_id does not match the collection_id argument",
-        )
-    merged_filters["collection_id"] = collection_id
-    return await rag_client.search(
-        namespace_id,
-        query,
-        limit=limit,
-        filters=merged_filters,
-        channels=channels,
-        rrf_k=rrf_k,
-        per_channel_top_k=per_channel_top_k,
-        rerank=rerank,
-        rerank_max_candidates=rerank_max_candidates,
-        retrieval=retrieval,
-        freshness_weight=freshness_weight,
-        freshness_half_life_days=freshness_half_life_days,
-        provider=provider,
-    )
+async def rag_search(*, rag_client: RagClient, **arguments: JsonValue) -> JsonObject:
+    return await rag_client.search_selected(RagSearchArgs.model_validate(arguments))

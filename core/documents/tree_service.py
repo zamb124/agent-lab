@@ -54,6 +54,8 @@ class DocumentTreeService:
         namespace: str,
         user_id: str,
     ) -> PlaceResult:
+        if record.source_kind == FileSourceKind.DOCUMENT_REVISION and source_kind != FileSourceKind.DOCUMENT_REVISION:
+            raise PlatformAccessDeniedError("A revision cannot be moved out of document history")
         if is_docs_placement_exempt(source_kind):
             if source_kind is FileSourceKind.OFFICE_DOCUMENT:
                 return await self._place_office(
@@ -80,7 +82,7 @@ class DocumentTreeService:
             anchor=anchor,
             managed=True,
             conflict="autorename",
-            dedupe_identical=True,
+            dedupe_identical=source_ref.delivery_id is None,
             start_catalog_id=None,
         )
 

@@ -93,6 +93,8 @@ features:
       - name: "отмена хода пользователем — A2A tasks/cancel, parked-волна умирает cancelled"
         l3:
           - tests/ui/desktop/test_companion_chat_contract.py::test_desktop_cancel_turn_interrupts_wave
+          - tests/ui/desktop/test_companion_chat_contract.py::test_stop_running_desktop_shell
+          - tests/ui/desktop/test_companion_approvals.py::test_stop_whole_task_from_local_approval
       - name: "перезагрузка окна во время хода — durable state восстановлен"
         l3:
           - tests/ui/desktop/test_companion_chat_contract.py::test_desktop_reload_during_wave_keeps_state
@@ -104,6 +106,7 @@ features:
     title: "Файловые операции — read/list/edit/write/shell, типы и границы"
     unit:
       - desktop/crates/linnex-core/src/local_tools.rs
+      - desktop/crates/linnex-core/src/file_transfer.rs
       - desktop/crates/linnex-core/src/workspace_jail.rs
     l3:
       - tests/ui/desktop/test_companion_scenarios.py::test_desktop_companion_local_execution
@@ -117,6 +120,10 @@ features:
       - name: "windows-1251 encoding, BOM, большой файл truncation"
         l3:
           - tests/ui/desktop/test_companion_workspace_files.py::test_desktop_workspace_encodings_and_truncation
+      - name: "Повторная доставка после остановки процесса сохраняет изменения пользователя"
+        l3:
+          - tests/ui/desktop/test_companion_workspace_files.py::test_restart_preserves_edits_after_a_partial_wave
+          - tests/ui/desktop/test_companion_workspace_files.py::test_interrupted_shell_never_repeats_effect
       - name: "symlink escape"
         unit: [desktop/crates/linnex-core/src/workspace_jail.rs]
 
@@ -146,10 +153,15 @@ features:
     title: "Подхват волн браузерных сессий фоном"
     unit:
       - desktop/crates/linnex-core/src/execution.rs
+      - desktop/crates/linnex-core/src/routing.rs
+      - desktop/crates/linnex-core/src/cancellation.rs
     l3:
       - tests/ui/desktop/test_companion_scenarios.py::test_desktop_companion_device_routing
       - tests/ui/desktop/test_companion_scenarios.py::test_desktop_companion_live_local_tool_roundtrip
     corners:
+      - name: "Окно не может записать файл без действующей аренды"
+        l3:
+          - tests/ui/desktop/test_companion_workspace_files.py::test_unassigned_window_cannot_start_a_write
       - name: "self-bound волна переживает гибель shell-driven исполнителя — pump crash recovery"
         l3:
           - tests/ui/desktop/test_companion_offline.py::test_desktop_self_bound_wave_recovers_after_executor_death[error]

@@ -55,7 +55,6 @@ from apps.flows.src.flow_ui.action import (
     validate_flow_ui_action,
 )
 from apps.flows.src.mapping import MappingResolver
-from apps.flows.src.models.client_tool_wave import ClientToolWave, ClientToolWaveCloseReason
 from apps.flows.src.models.enums import ChannelType
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.models.flow_dispatch import FlowDispatch, FlowRun
@@ -81,7 +80,6 @@ from apps.flows.src.state import (
     collect_flow_node_files,
 )
 from apps.flows.src.state.cancellation import (
-    CANCEL_KEY_TTL,
     CancellationToken,
     FlowCancelled,
     set_cancellation_token,
@@ -104,7 +102,7 @@ from core.a2a import (
     CLIENT_TOOL_RESULTS_MEDIA_TYPE,
     A2AApplicationError,
     A2AErrorCode,
-    ClientToolResultItem,
+    ClientToolResultsMessage,
     client_tool_results_from_message,
 )
 from core.ai.requirements import LLMSelection
@@ -155,6 +153,13 @@ _INPUT_MEDIA_TYPES: tuple[str, ...] = (
     FLOW_UI_ACTION_MEDIA_TYPE,
     CLIENT_TOOL_RESULTS_MEDIA_TYPE,
 )
+
+
+def _allows_bundle_upgrade(state: ExecutionState | None, *, is_resume: bool) -> bool:
+    return bool(
+        state and state.flow_config_version and not is_resume
+        and not state.interrupt and not state.breakpoint_hit and not state.remote_wait
+    )
 
 
 def effective_stream_task_id_for_session(
@@ -453,7 +458,7 @@ class BaseChannel(ABC):
         files_data: list[FileRef] | None = None,
         ui_action: FlowUIActionMessage | None = None,
         share_grant: FlowUIShareGrant | None = None,
-        client_tool_results: list[ClientToolResultItem] | None = None,
+        client_tool_results: ClientToolResultsMessage | None = None,
     ) -> PreparedTaskParams:
         """У хода одна пара идентификаторов из A2A Message, сессия авторизации независима."""
         task_id = message.task_id or str(uuid.uuid4())
@@ -542,7 +547,7 @@ class BaseChannel(ABC):
             # текстом хода становится Markdown-проекция полей.
             pinned_version = state.flow_config_version if state is not None else None
             flow_config = await self._flow_factory.get_flow_config_snapshot(
-                flow_id, pinned_version
+                flow_id, pinned_version, allow_bundle_upgrade=_allows_bundle_upgrade(state, is_resume=is_resume),
             )
             if flow_config is None:
                 raise ValueError(f"Flow not found: {self.flow_id}")
@@ -557,18 +562,15 @@ class BaseChannel(ABC):
             # client_tools-прерывание этой сессии и только для ожидаемых tool_call_id.
             interrupt_body = state.interrupt.body if state is not None and state.interrupt else None
             if not isinstance(interrupt_body, ClientToolsInterrupt):
-                # Гонка «коммит Desktop vs резюм sweeper'а дедлайна»: проигравший приходит,
-                # когда волна уже consumed. Строка закрывается идемпотентно — closing(deadline)
-                # не зависает в повторах тика, reason победившей стороны сохраняется.
-                _ = await ClientToolWave.close(
-                    task_id=task_id,
-                    reason=ClientToolWaveCloseReason.superseded,
-                )
                 raise ValueError(
                     "Unexpected client-tool-results: session has no active client_tools interrupt"
                 )
+            if message.task_id != task_id:
+                raise ValueError("client-tool-results: expected the active task")
+            if interrupt_body.requires_device != (client_tool_results.lease is not None):
+                raise ValueError("client-tool-results: desktop lease required only for local tools")
             expected_ids = {spec.tool_call_id for spec in interrupt_body.calls}
-            unknown_ids = [item.tool_call_id for item in client_tool_results if item.tool_call_id not in expected_ids]
+            unknown_ids = [item.tool_call_id for item in client_tool_results.results if item.tool_call_id not in expected_ids]
             if unknown_ids:
                 raise ValueError(
                     f"client-tool-results: unknown tool_call_id(s) {sorted(set(unknown_ids))!r} "
@@ -886,9 +888,16 @@ class BaseChannel(ABC):
                 params.branch_id,
                 config_version=pinned_version,
                 tool_registry=self._tool_registry,
+                allow_bundle_upgrade=_allows_bundle_upgrade(state, is_resume=params.is_resume),
             )
             if runtime_flow is None:
                 raise ValueError(f"Flow not found: {self.flow_id}")
+            version = (runtime_flow.config or {}).get("version")
+            if version and version != pinned_version:
+                if pinned_version:
+                    state.ui_slots.clear()
+                state.flow_config_version = str(version)
+
             # Значения input-блоков становятся полями state до durable commit хода:
             # ledger хранит ввод пользователя целиком, а не только текст.
             ui_action_files: list[FileRef] = []
@@ -1006,10 +1015,6 @@ class BaseChannel(ABC):
                         msg = f"metadata.triggers[{tid!r}] must be dict or TriggerRuntimeSnapshot"
                         raise TypeError(msg)
                 state.triggers = merged
-
-            cfg_ver = (runtime_flow.config or {}).get("version")
-            if cfg_ver and not state.flow_config_version:
-                state.flow_config_version = str(cfg_ver)
 
             # Обновляем breakpoints из metadata (для отладки)
             if breakpoints:
@@ -1404,9 +1409,7 @@ class BaseChannel(ABC):
             if child_state is not None:
                 # Кооперативная отмена in-flight child: без ключа runner child
                 # добегает до completed поверх canceled и терминальный аппенды сталкиваются.
-                _ = await self._redis_client.set(
-                    f"cancel:{child_state.task_id}", "1", ttl=CANCEL_KEY_TTL
-                )
+                await CancellationToken(child_state.task_id, self._redis_client).cancel()
                 await self._cancel_handoff_children(child_state, visited=seen)
                 # OCC повторяется с актуальной проекцией, как в _cancel_task_in_state:
                 # живой child конкурентно дописывает свой ledger, single-shot append

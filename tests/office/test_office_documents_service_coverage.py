@@ -656,7 +656,7 @@ async def test_onlyoffice_callback_invalid_context_token_401(office_client):
 
 @pytest.mark.asyncio
 async def test_onlyoffice_callback_requires_bearer_and_accepts_status_without_save(
-    office_client, auth_headers_system, unique_id
+    office_client, office_di, auth_headers_system, unique_id
 ):
     catalog_id = await _first_accessible_catalog_id(office_client, auth_headers_system)
     cr = await office_client.post(
@@ -682,16 +682,20 @@ async def test_onlyoffice_callback_requires_bearer_and_accepts_status_without_sa
     )
     assert no_auth.status_code == 401
 
-    bearer = jwt.encode({"payload": {"status": 1}}, integ.jwt_secret, algorithm="HS256")
+    record = await office_di.files_service.get(file_id)
+    assert record is not None
+    key = await office_di.onlyoffice_sessions.join(file_id, record.checksum)
+    payload = {"status": 1, "key": key}
+    bearer = jwt.encode({"payload": payload}, integ.jwt_secret, algorithm="HS256")
     ok = await office_client.post(
         f"/documents/api/v1/onlyoffice/callback?token={quote(ctx_tok, safe='')}",
         headers={"Authorization": f"Bearer {bearer}"},
-        json={"status": 1},
+        json=payload,
     )
     assert ok.status_code == 200
     assert ok.json()["error"] == 0
 
-    body_token = jwt.encode({"status": 1}, integ.jwt_secret, algorithm="HS256")
+    body_token = jwt.encode(payload, integ.jwt_secret, algorithm="HS256")
     ok_body_token = await office_client.post(
         f"/documents/api/v1/onlyoffice/callback?token={quote(ctx_tok, safe='')}",
         json={"token": body_token},

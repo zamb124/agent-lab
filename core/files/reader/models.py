@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import base64
 from enum import StrEnum
+from operator import is_none
 from typing import ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.file_ref import FileRef, file_id_from_download_url
+from core.files.selection import FileSelection
 from core.types import (
     JsonArray,
     JsonObject,
@@ -118,6 +120,8 @@ class PageLayout(BaseModel):
 
     kind: PageLayoutKind
     pages_total: int | None = Field(ge=0)
+    duration_ms: int | None = Field(default=None, gt=0, exclude_if=is_none)
+    segment_ms: int | None = Field(default=None, gt=0, exclude_if=is_none)
     unit: Literal["page", "slide", "sheet", "image", "entry", "segment"] = "page"
     page_size: int = Field(ge=0, description="Размер виртуальной страницы; 0 для нативных.")
 
@@ -168,6 +172,7 @@ class PageResult(BaseModel):
     label: str
     content_mode: ContentMode
     offset: int = Field(default=0, ge=0)
+    ocr_ref: FileSelection | None = Field(default=None, exclude_if=is_none)
     span_chars: int = Field(ge=0)
     truncated: bool = False
     result: str
@@ -185,25 +190,6 @@ class Continuation(BaseModel):
     next_page_start: int = Field(default=0, ge=0)
     has_more: bool = False
     next_actions: list[str] = Field(default_factory=list)
-
-
-class FileSelection(BaseModel):
-    """Ссылка на снимок и окно внутри файла. Индексы начинаются с нуля."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    file_id: str = Field(min_length=1)
-    checksum: str | None = None
-    path: list[str] = Field(default_factory=list, max_length=8)
-    page_start: int = Field(default=0, ge=0)
-    page_end: int = Field(default=-1, ge=-1)
-
-    @model_validator(mode="after")
-    def valid_window(self) -> Self:
-        if 0 <= self.page_end < self.page_start:
-            raise ValueError("page_end must be >= page_start")
-        if any(not part or len(part) > 48 for part in self.path):
-            raise ValueError("Invalid path")
-        return self
 
 
 class RecognitionOptions(BaseModel):
@@ -233,6 +219,11 @@ class RecognitionOptions(BaseModel):
 class ReadFileInput(RecognitionOptions):
     """Единые аргументы канонического FileReader.read (extract + render)."""
 
+    pin_ocr: bool = Field(
+        default=False,
+        description="Сохранить распознанный текст для точных цитат. При image_mode=ocr полные страницы получат ocr_ref. "
+        + "Передайте эту ссылку в refs для чтения без повторного распознавания.",
+    )
     allow_models: bool = Field(
         default=True,
         description="При false запрещены OCR, описание, транскрибация и сводки. Остаются текст и ссылки на вложения.",
@@ -309,6 +300,13 @@ class ReadFileInput(RecognitionOptions):
 
     @model_validator(mode="after")
     def validate_selection(self) -> Self:
+        if self.pin_ocr and (
+            self.image_mode != "ocr" or self.page_summarizations or self.mode != "content"
+            or self.max_depth or self.nested_mode == NestedMode.PARTS
+        ):
+            raise ValueError("Pin the OCR of an individual file or archive member without summaries")
+        if any(ref.ocr_id for ref in self.refs) and (self.image_mode != "refs" or self.max_depth):
+            raise ValueError("Read pinned text without new recognition or recursive expansion")
         if not self.allow_models and (
             self.page_summarizations or self.image_mode != "refs"
             or self.forced_lane not in (None, ReadLane.TEXT)
@@ -571,6 +569,7 @@ class ReadPage(BaseModel):
 
 
 class FileReadResult(BaseModel):
+    media_layout: PageLayout | None = None
     layout_kind: PageLayoutKind | None = None
     file_name: str
     content_type: str | None = None
@@ -586,6 +585,9 @@ class FileReadResult(BaseModel):
 
 
 class ReadOptions(BaseModel):
+    page_start: int = Field(default=0, ge=0)
+    page_end: int = Field(default=-1, ge=-1)
+    sample_frames: bool = False
     include_asset_bytes: bool = False
     source_file_id: str | None = None
     transcription_company_id: str | None = Field(

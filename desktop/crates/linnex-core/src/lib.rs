@@ -6,6 +6,7 @@
 
 pub mod auth_store;
 pub mod brand;
+pub mod cancellation;
 #[path = "contract.gen.rs"]
 pub mod contract;
 pub mod device;

@@ -25,7 +25,7 @@ async def get_tool_runtime_manifest(
     """Каждый platform tool как first-class capability ``tools.<tool_id>``."""
     allowed = (
         [item for item in allowed_capabilities.split(",") if item.strip()]
-        if allowed_capabilities
+        if allowed_capabilities is not None
         else None
     )
     return await op_flows_tool_runtime_manifest(

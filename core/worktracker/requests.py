@@ -20,10 +20,29 @@ from core.worktracker.models import (
     WorkItemPriority,
     WorkItemState,
     WorkQueueMember,
+    WorktrackerModel,
 )
 
 
-class WorkItemCreateRequest(StrictBaseModel):
+class WorkItemListRequest(WorktrackerModel):
+    before_work_item_id: str | None = Field(default=None, min_length=1, max_length=64)
+    work_item_id: str | None = Field(default=None, min_length=1, max_length=64)
+    board_id: str | None = None
+    namespace: str | None = None
+    kind: WorkItemKind | None = None
+    state: WorkItemState | None = None
+    work_queue_id: str | None = None
+    created_by_me: bool = False
+    assignee_user_id: str | None = None
+    assignee_flow_id: str | None = None
+    exclude_terminal: bool = False
+    queue_unclaimed_only: bool = False
+    work_queue_ids: list[str] | None = None
+    limit: int = Field(default=200, ge=1, le=1000)
+    offset: int = Field(default=0, ge=0)
+
+
+class WorkItemCreateRequest(WorktrackerModel):
     title: str = Field(..., min_length=1)
     description: str = ""
     kind: WorkItemKind = WorkItemKind.GENERIC
@@ -40,7 +59,7 @@ class WorkItemCreateRequest(StrictBaseModel):
     attachments: list[FileRef] = Field(default_factory=list)
 
 
-class WorkItemUpdateRequest(StrictBaseModel):
+class WorkItemUpdateRequest(WorktrackerModel):
     title: str | None = None
     description: str | None = None
     priority: WorkItemPriority | None = None
@@ -55,7 +74,7 @@ class WorkItemAssignRequest(StrictBaseModel):
     assignment: WorkItemAssignment
 
 
-class WorkItemMoveRequest(StrictBaseModel):
+class WorkItemMoveRequest(WorktrackerModel):
     board_column_id: str | None = None
     state: WorkItemState | None = None
 
@@ -65,7 +84,7 @@ class WorkItemCommentRequest(StrictBaseModel):
     files: list[FileRef] = Field(default_factory=list)
 
 
-class WorkItemCompleteRequest(StrictBaseModel):
+class WorkItemCompleteRequest(WorktrackerModel):
     resolution_text: str = ""
     resolution_files: list[FileRef] = Field(default_factory=list)
     terminal_state: WorkItemState = WorkItemState.DONE

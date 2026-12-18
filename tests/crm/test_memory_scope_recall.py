@@ -12,8 +12,9 @@ from __future__ import annotations
 import pytest
 
 from apps.crm.di import CrmDi
-from apps.crm.models.api import MemoryRecallRequest, NamespacesReflectRequest
+from apps.crm.models.api import MemoryRecallRequest
 from apps.flows.di import FlowsDi
+from core.clients.crm_models import CrmMemoryReflectArgs
 from core.context import clear_context, get_context, set_context
 from core.identity.company_membership import set_company_member_roles
 from core.models.context_models import Context
@@ -399,16 +400,16 @@ async def _reflect_names(
         current.session_id = session_id
     if initiator_user_id is not None:
         current.metadata = {**current.metadata, "initiator_user_id": initiator_user_id}
-    request = NamespacesReflectRequest(
+    request = CrmMemoryReflectArgs(
         namespace=namespace,
         query=query,
         budget="wide",
         max_tokens=4096,
     )
-    ranked = await crm_di.entity_service._reflect_retrieve_ranked(
+    _, ranked = await crm_di.entity_service._retrieve_memory_items(
         request, namespace, is_memory_bank=True
     )
-    return [entity.name for entity, _score, _mt in ranked]
+    return [item.name for item in ranked]
 
 
 async def test_reflect_session_scope_filters_evidence_like_recall(

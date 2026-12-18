@@ -51,7 +51,7 @@ async def _rag_index_status_by_file_id(
         if catalog is not None and catalog.rag_index_enabled:
             enabled_catalog_ids.add(catalog_id)
 
-    indexable_file_ids: list[str] = []
+    indexable: list[FileRecord] = []
     for record in records:
         if record.catalog_id is None or record.catalog_id not in enabled_catalog_ids:
             continue
@@ -67,14 +67,13 @@ async def _rag_index_status_by_file_id(
         ):
             status_by_file_id[record.file_id] = "absent"
             continue
-        indexable_file_ids.append(record.file_id)
+        indexable.append(record)
 
-    if not indexable_file_ids:
+    if not indexable:
         return status_by_file_id
 
-    buckets = await catalog_rag_index_service.batch_status_buckets(indexable_file_ids)
-    for file_id in indexable_file_ids:
-        bucket = buckets[file_id]
+    buckets = await catalog_rag_index_service.batch_status_buckets(indexable)
+    for file_id, bucket in buckets.items():
         status_by_file_id[file_id] = "pending" if bucket == "absent" else bucket
     return status_by_file_id
 

@@ -21,6 +21,7 @@ from apps.flows.src.state.interrupt import (
 )
 from core.ui_document.protocol import FlowUIActionMessage
 
+pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch]
 
 def _operator_interrupt(*, unique_id: str, task_id: str, context_id: str) -> InterruptData:
     return InterruptData(

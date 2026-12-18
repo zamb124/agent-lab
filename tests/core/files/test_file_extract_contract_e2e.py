@@ -305,7 +305,7 @@ _CASES: tuple[GoldenReadCase, ...] = (
         build=wav_corpus_bytes,
         kind=FileReadKind.AUDIO,
         read_lane=ReadLane.STT,
-        layout_kind=PageLayoutKind.VIRTUAL,
+        layout_kind=PageLayoutKind.NATIVE,
         marker_prefix="Тестовая транскрипция",
         required_block_kinds=frozenset({_PARAGRAPH}),
         expect_mock_vision=False,
@@ -349,6 +349,10 @@ async def _read_case(
         persist_assets_namespace=persist_assets_namespace,
         transcription_company_id=transcription_company_id,
     )
+    if case.stt:
+        assert extract.page_layout.unit == "segment"
+        assert extract.page_layout.duration_ms and extract.page_layout.segment_ms
+        assert extract.pages[0].label.startswith("00:00:00.000")
     return raw, extract
 
 

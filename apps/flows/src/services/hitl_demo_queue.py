@@ -10,7 +10,7 @@ from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation, AuthzSubjectKind
 from core.logging import get_logger
 from core.worktracker.models import UserActor, WorkQueue
-from core.worktracker.service import WorkItemService
+from core.worktracker.service import WorkItemService, WorkQueueNotFound
 
 EXAMPLE_HITL_SLUG = "example_hitl"
 
@@ -39,7 +39,7 @@ async def _existing_example_hitl_queue(
 ) -> WorkQueue | None:
     try:
         return await work_item_service.get_queue_by_slug(company_id, EXAMPLE_HITL_SLUG)
-    except ValueError:
+    except WorkQueueNotFound:
         return None
 
 

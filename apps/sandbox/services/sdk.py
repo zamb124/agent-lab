@@ -16,7 +16,7 @@ from apps.sandbox.services.syntax import (
     validate_go,
     validate_python_sandbox_ast,
 )
-from core.capabilities import CapabilityLanguage, CapabilityManifest
+from core.capabilities import CapabilityDefinition, CapabilityLanguage, CapabilityManifest
 
 _SDK = Path(__file__).resolve().parents[1] / "sdk"
 
@@ -34,14 +34,17 @@ def _runtime(language: Literal["python", "node", "go", "csharp"], debug: bool) -
     return source + "\n" + hook if debug else source
 
 
+def sdk_binding(capability: CapabilityDefinition) -> tuple[str, str]:
+    root, separator, leaf = capability.name.partition(".")
+    if not separator:
+        root, leaf = "capabilities", capability.name
+    return capability.sdk_namespace or root, capability.sdk_method or leaf
+
+
 def namespaces(manifest: CapabilityManifest) -> dict[str, dict[str, str]]:
     grouped: dict[str, dict[str, str]] = {}
     for capability in sorted(manifest.capabilities, key=lambda item: item.name):
-        root, separator, leaf = capability.name.partition(".")
-        if not separator:
-            continue
-        namespace = capability.sdk_namespace or root
-        method = capability.sdk_method or leaf
+        namespace, method = sdk_binding(capability)
         methods = grouped.setdefault(namespace, {})
         if method in methods:
             raise ValueError(f"duplicate SDK method {namespace}.{method}")
@@ -60,7 +63,7 @@ def go_user(code: str) -> str:
     return body + "\n"
 
 
-def _member_name(raw: str) -> str:
+def sdk_member_name(raw: str) -> str:
     parts: list[str] = []
     current: list[str] = []
     for ch in raw:
@@ -115,7 +118,7 @@ def go_sdk(manifest: CapabilityManifest) -> str:
         chunks.append("}")
         chunks.append("")
         for method, capability_name in sorted(grouped[namespace].items()):
-            go_method = _member_name(method)
+            go_method = sdk_member_name(method)
             chunks.append(f"func ({type_name}) {go_method}(kwargs map[string]any) (any, error) {{")
             chunks.append(f"    return Capability({json.dumps(capability_name)}, kwargs)")
             chunks.append("}")
@@ -153,7 +156,7 @@ def csharp_sdk(manifest: CapabilityManifest) -> str:
         property_name = _namespace_name(namespace)
         if property_name in {"class", "namespace", "event", "delegate", "operator", "params"}:
             property_name += "_"
-        type_name = f"{_member_name(namespace)}Namespace"
+        type_name = f"{sdk_member_name(namespace)}Namespace"
         properties.append(f"    public static {type_name} {property_name} {{ get; }} = new();")
         chunks.append(f"public sealed class {type_name} : CapabilityNamespaceBase")
         chunks.append("{")
@@ -179,7 +182,7 @@ def csharp_sdk(manifest: CapabilityManifest) -> str:
             chunks.append("    }")
         used_methods: set[str] = {"Call"} if namespace == "tools" else set()
         for method, capability_name in sorted(grouped[namespace].items()):
-            csharp_method = _member_name(method)
+            csharp_method = sdk_member_name(method)
             if csharp_method in used_methods:
                 csharp_method = f"{csharp_method}Capability"
             used_methods.add(csharp_method)

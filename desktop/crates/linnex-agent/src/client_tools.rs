@@ -4,17 +4,16 @@
 //! спросить пользователя IDE, как показать ход вызова и какие вызовы исполнит сама IDE.
 
 use std::cell::Cell;
-use std::sync::atomic::Ordering;
-use std::time::Duration;
 
 use agent_client_protocol as acp;
 use linnex_core::contract::{
-    ClientToolCallSpec, ClientToolLeasePayload, ClientToolOutcome, ClientToolPendingRecord,
-    ClientToolResultItem, LocalToolArgs,
+    ClientToolCallSpec, ClientToolOutcome, ClientToolPendingRecord, ClientToolResultItem,
+    LocalToolArgs,
 };
 use linnex_core::dispatch::Preview;
 use linnex_core::permission::PermissionMode;
-use linnex_core::platform_client::{CancelFlag, PlatformApi};
+use linnex_core::platform_client::PlatformApi;
+use linnex_core::routing::ClaimedWave;
 use linnex_core::wave::{Approval, ApprovalDecision, ApprovalRequest, WaveHost};
 use linnex_core::WorkspaceJail;
 
@@ -28,14 +27,12 @@ const REJECT_ONCE: &str = "reject_once";
 
 /// Вывод в карточке IDE: полный вывод уходит платформе, карточка — не терминал.
 const CARD_OUTPUT_CHARS: usize = 4000;
-const CANCEL_POLL: Duration = Duration::from_millis(30);
 
 pub struct AcpWaveHost<'a> {
     pub client: &'a dyn acp::Client,
     pub notifier: &'a Notifier,
     pub session_id: &'a acp::SessionId,
     pub mode: &'a Cell<PermissionMode>,
-    pub cancel: &'a CancelFlag,
     pub caps: ClientCaps,
 }
 
@@ -59,17 +56,15 @@ impl WaveHost for AcpWaveHost<'_> {
         let permission = acp::RequestPermissionRequest::new(
             self.session_id.clone(),
             tool_call,
-            permission_options(),
+            permission_options(request.one_time),
         );
         self.notifier.flush().await.map_err(|err| err.to_string())?;
-        tokio::select! {
-            answered = self.client.request_permission(permission) => {
-                let response = answered
-                    .map_err(|err| format!("session/request_permission: {err}"))?;
-                approval(response.outcome)
-            }
-            () = watch_cancel(self.cancel) => Ok(Approval::Cancelled),
-        }
+        let response = self
+            .client
+            .request_permission(permission)
+            .await
+            .map_err(|err| format!("session/request_permission: {err}"))?;
+        approval(response.outcome)
     }
 
     async fn delegate(
@@ -80,22 +75,14 @@ impl WaveHost for AcpWaveHost<'_> {
         let ide = IdeExecutor {
             client: self.client,
             session_id: self.session_id,
-            cancel: self.cancel,
         };
         match args {
             LocalToolArgs::LocalRead(read) if self.caps.fs_read => Some(ide.read(jail, read).await),
             LocalToolArgs::LocalWrite(write) if self.caps.fs_write => {
                 Some(ide.write(jail, write).await)
             }
-            LocalToolArgs::LocalShell(shell) if self.caps.terminal => {
-                Some(ide.shell(jail, shell).await)
-            }
             _ => None,
         }
-    }
-
-    fn is_cancelled(&self) -> bool {
-        self.cancel.load(Ordering::SeqCst)
     }
 
     async fn on_started(&self, call: &ClientToolCallSpec, preview: Option<&Preview>) {
@@ -153,24 +140,25 @@ impl WaveHost for AcpWaveHost<'_> {
     }
 }
 
-fn permission_options() -> Vec<acp::PermissionOption> {
-    vec![
-        acp::PermissionOption::new(
-            ALLOW_ONCE,
-            "Разрешить",
-            acp::PermissionOptionKind::AllowOnce,
-        ),
-        acp::PermissionOption::new(
+fn permission_options(one_time: bool) -> Vec<acp::PermissionOption> {
+    let mut options = vec![acp::PermissionOption::new(
+        ALLOW_ONCE,
+        "Разрешить",
+        acp::PermissionOptionKind::AllowOnce,
+    )];
+    if !one_time {
+        options.push(acp::PermissionOption::new(
             ALLOW_ALWAYS,
             "Разрешить всегда в этой сессии",
             acp::PermissionOptionKind::AllowAlways,
-        ),
-        acp::PermissionOption::new(
-            REJECT_ONCE,
-            "Отклонить",
-            acp::PermissionOptionKind::RejectOnce,
-        ),
-    ]
+        ));
+    }
+    options.push(acp::PermissionOption::new(
+        REJECT_ONCE,
+        "Отклонить",
+        acp::PermissionOptionKind::RejectOnce,
+    ));
+    options
 }
 
 fn approval(outcome: acp::RequestPermissionOutcome) -> Result<Approval, String> {
@@ -245,20 +233,13 @@ fn card_output(output: &str) -> String {
     }
 }
 
-/// Ожидание отмены хода: флаг выставляет session/cancel или перебивающий промпт.
-pub async fn watch_cancel(cancel: &CancelFlag) {
-    while !cancel.load(Ordering::SeqCst) {
-        tokio::time::sleep(CANCEL_POLL).await;
-    }
-}
-
 /// Волна разговора сессии, которую платформа отдала этому устройству (метка `device_name`
 /// хода). Claim атомарен: волну исполняет ровно один клиент.
 pub async fn claim_own_wave(
     api: &PlatformApi,
     context_id: &str,
     device_name: &str,
-) -> Result<Option<(ClientToolPendingRecord, ClientToolLeasePayload)>, String> {
+) -> Result<Option<(ClientToolPendingRecord, ClaimedWave)>, String> {
     let pending = api
         .client_tools_pending(device_name)
         .await
@@ -273,26 +254,18 @@ pub async fn claim_own_wave(
     else {
         return Ok(None);
     };
-    let lease = ClientToolLeasePayload::new(&record.task_id, device_name);
-    let claim = api
-        .client_tools_claim(&lease)
+    ClaimedWave::acquire(api, &record.task_id, device_name)
         .await
-        .map_err(|err| err.to_string())?;
-    if !claim.granted {
-        tracing::info!(
-            task_id = %record.task_id,
-            claimed_by = ?claim.claimed_by,
-            "own wave is already claimed by a previous turn"
-        );
-        return Ok(None);
-    }
-    Ok(Some((record, lease)))
+        .map(|claim| claim.map(|lease| (record, lease)))
+        .map_err(|err| err.to_string())
 }
 
 #[cfg(test)]
 mod tests {
+    use linnex_core::cancellation::CancelFlag;
     use std::cell::RefCell;
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     use super::*;
     use crate::notifier::Outgoing;
@@ -349,6 +322,7 @@ mod tests {
     fn write_request() -> ApprovalRequest {
         ApprovalRequest {
             approval_id: "approval".into(),
+            one_time: false,
             origin: None,
             tool_call_id: "tc-1".into(),
             name: "local_write".into(),
@@ -385,14 +359,19 @@ mod tests {
             notifier: &notifier,
             session_id: &session_id,
             mode: &mode,
-            cancel: &cancel,
             caps: ClientCaps::default(),
         };
         let mut decisions = Vec::new();
         while !ide.answers.borrow().is_empty() {
-            decisions.push(host.approve(&write_request()).await);
+            decisions.push(host.confirm(&write_request(), &cancel).await);
         }
         (decisions, ide.asked.into_inner())
+    }
+
+    #[test]
+    fn one_time_actions_never_offer_session_consent() {
+        assert_eq!(permission_options(true).len(), 2);
+        assert_eq!(permission_options(false).len(), 3);
     }
 
     #[tokio::test]
@@ -443,7 +422,7 @@ mod tests {
         let trigger = cancel.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(50)).await;
-            trigger.store(true, Ordering::SeqCst);
+            trigger.cancel();
         });
         let (decisions, _) = ask(vec![None], cancel).await;
         assert_eq!(decisions, vec![Ok(Approval::Cancelled)]);

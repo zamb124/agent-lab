@@ -9,6 +9,11 @@ site
 node_modules
 **/ui-dist
 *.tsbuildinfo
-apps/agent/desktop/vendor
 deploy/bin
 .docker
+
+# Local test outputs
+reports/
+artifacts/
+coverage/
+tests/ui/shots/out/

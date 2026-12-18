@@ -24,6 +24,7 @@ from apps.flows.src.durable_execution.models.contracts import ActivityStatus
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.state import ExecutionState
+from core.files.models import FileRecord
 from core.types import JsonObject, require_json_array, require_json_object
 from tests.flows.durable_runtime_harness import run_flow, workflow_state
 
@@ -334,6 +335,7 @@ async def test_map_cancel_restart_rehydrates_ledger_and_does_not_duplicate_compl
     app: FastAPI,
     sandbox_services: dict[str, str],
     unique_id: str,
+    system_user_id: str,
 ) -> None:
     """Crash-style cancel между items + холодный restart из persisted workflow head.
 
@@ -351,7 +353,11 @@ import uuid
 async def run(args, state):
     if args["index"] == 1:
         await asyncio.sleep(1)
-    return {"fingerprint": uuid.uuid4().hex, "index": args["index"]}
+    output = await files.create(
+        content="Report " + str(args["item"]),
+        original_name="part-" + str(args["index"]) + ".txt", delivery_id="part-" + str(args["index"]),
+    )
+    return {"fingerprint": uuid.uuid4().hex, "index": args["index"], "file_id": output["file_id"]}
 """
     di = _flows_di(app)
     flow_id = f"map_restart_{unique_id}"
@@ -365,25 +371,28 @@ async def run(args, state):
     state = workflow_state(
         flow_id=flow_id,
         unique_id=f"{unique_id}-restart",
+        user_id=system_user_id,
         content="run map",
         items=[7, 8],
     )
 
     runner = asyncio.create_task(run_flow(di=di, flow=flow, state=state))
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        if await _completed_map_attempt_count(state.session_id) == 1:
-            break
-        await asyncio.sleep(0.05)
-    else:
-        runner.cancel()
-        raise AssertionError("first map item did not complete before crash injection")
-
-    runner.cancel()
+    # Wait for the durable checkpoint, including a cold sandbox start. The module
+    # timeout bounds the run. Surface the actual runner failure instead of masking it.
     try:
-        await runner
-    except asyncio.CancelledError:
-        pass
+        while not runner.done():
+            if await _completed_map_attempt_count(state.session_id) == 1:
+                break
+            await asyncio.sleep(0.05)
+        else:
+            outcome = await runner
+            raise AssertionError(f"Map finished before crash injection: {outcome.terminal_task_error}")
+    finally:
+        runner.cancel()
+        try:
+            await runner
+        except asyncio.CancelledError:
+            pass
 
     rows_mid = await _map_activity_rows(state.session_id)
     completed_mid = await _completed_map_attempt_count(state.session_id)
@@ -439,6 +448,15 @@ async def run(args, state):
     first_fingerprint = results[0]["fingerprint"]
     second_fingerprint = results[1]["fingerprint"]
     assert first_fingerprint == first_fingerprint_before_restart
+    assert results[0]["file_id"] == completed_item_result["file_id"]
+    assert results[0]["file_id"] != results[1]["file_id"]
+    for item in results:
+        fid = item["file_id"]
+        assert isinstance(fid, str)
+        doc = await FileRecord.get(fid)
+        assert doc and doc.catalog_id
+        origin = require_json_object(doc.metadata["source_ref"])
+        assert origin["session_id"] == state.session_id
     assert isinstance(second_fingerprint, str) and second_fingerprint
     rows_final = await _map_activity_rows(state.session_id)
     assert len(rows_final) == 2

@@ -42,7 +42,8 @@ from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.types import JsonObject, require_json_object
 from tests.flows.durable_runtime_harness import ensure_workflow_started
-from tests.office.helpers import upload_office_file_bytes
+from tests.rag.helpers import wait_rag_document_status
+from tests.office.helpers import catalog_rag_namespace_id, upload_office_file_bytes
 
 _PEER_CLIENTS = (DocumentsClient(ServiceClient()), SandboxClient(ServiceClient()))
 
@@ -170,31 +171,6 @@ async def _enable_rag_index(
         headers=headers,
     )
     assert response.status_code == 200, response.text
-
-
-async def _wait_rag_document_completed(
-    rag_client,
-    headers: dict[str, str],
-    file_id: str,
-    *,
-    max_wait: float = 90.0,
-) -> None:
-    elapsed = 0.0
-    interval = 0.25
-    while elapsed < max_wait:
-        status_response = await rag_client.get(
-            f"/rag/api/v1/documents/{file_id}/status",
-            headers=headers,
-        )
-        assert status_response.status_code == 200, status_response.text
-        status_data = status_response.json()
-        if status_data["status"] == "completed":
-            return
-        if status_data["status"] == "failed":
-            pytest.fail(str(status_data.get("error_message")))
-        await asyncio.sleep(interval)
-        elapsed += interval
-    pytest.fail(f"RAG document {file_id} did not complete within {max_wait}s")
 
 
 async def _wait_catalog_index_ready(
@@ -408,7 +384,7 @@ async def test_documents_catalog_tools_deep_tree_all_modes(
     await _wait_catalog_index_ready(
         office_client_http, headers, l3, ready_count=1
     )
-    await _wait_rag_document_completed(rag_client, headers, leaf_file_id)
+    await wait_rag_document_status(rag_client, catalog_rag_namespace_id(l3), leaf_file_id, headers)
 
     semantic_ok = require_json_object(
         await documents_find.with_dependencies(_PEER_CLIENTS).run(

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 
 import pytest
@@ -15,7 +14,7 @@ from core.files.object_store.s3_client import S3ClientFactory
 from core.files.registry import default_retention_for_source
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
-from tests.rag.helpers import upload_rag_document_bytes
+from tests.rag.helpers import upload_rag_document_bytes, wait_rag_document_status
 
 pytestmark = [pytest.mark.real_taskiq, pytest.mark.timeout(120)]
 
@@ -57,31 +56,6 @@ async def _persist_test_file_record(
             _ = set_context(previous)
         else:
             clear_context()
-
-
-async def _wait_rag_document_completed(
-    rag_client,
-    document_id: str,
-    headers: dict[str, str],
-    *,
-    max_wait: float = 90.0,
-) -> dict[str, object]:
-    interval = 0.25
-    elapsed = 0.0
-    while elapsed < max_wait:
-        status_response = await rag_client.get(
-            f"/rag/api/v1/documents/{document_id}/status",
-            headers=headers,
-        )
-        assert status_response.status_code == 200
-        status_data = status_response.json()
-        if status_data["status"] == "completed":
-            return status_data
-        if status_data["status"] == "failed":
-            pytest.fail(status_data.get("error_message"))
-        await asyncio.sleep(interval)
-        elapsed += interval
-    pytest.fail(f"index-file did not complete within {max_wait}s")
 
 
 @pytest.mark.asyncio
@@ -174,8 +148,9 @@ async def test_index_file_processing_completes_and_searchable(
     assert upload_response.status_code == 202
     document_id = upload_response.json()["document_id"]
 
-    status_data = await _wait_rag_document_completed(
+    status_data = await wait_rag_document_status(
         rag_client,
+        namespace_id,
         document_id,
         auth_headers_system,
     )
@@ -227,7 +202,7 @@ async def test_index_only_delete_preserves_file_record(
     )
     assert index_response.status_code == 202
     document_id = index_response.json()["document_id"]
-    await _wait_rag_document_completed(rag_client, document_id, auth_headers_system)
+    await wait_rag_document_status(rag_client, namespace_id, document_id, auth_headers_system)
 
     delete_response = await rag_client.delete(
         f"/rag/api/v1/namespaces/{namespace_id}/documents/{document_id}/index",
@@ -241,7 +216,7 @@ async def test_index_only_delete_preserves_file_record(
     assert still_there.s3_key == file_record.s3_key
 
     status_response = await rag_client.get(
-        f"/rag/api/v1/documents/{document_id}/status",
+        f"/rag/api/v1/namespaces/{namespace_id}/documents/{document_id}/status",
         headers=auth_headers_system,
     )
     assert status_response.status_code == 404
@@ -281,7 +256,7 @@ async def test_index_file_reindex_replaces_chunks(
     )
     assert first_index.status_code == 202
     document_id = first_index.json()["document_id"]
-    await _wait_rag_document_completed(rag_client, document_id, auth_headers_system)
+    await wait_rag_document_status(rag_client, namespace_id, document_id, auth_headers_system)
 
     second_body = b"second version replaces chunks in vector index"
     updated = file_record.model_copy(
@@ -309,7 +284,7 @@ async def test_index_file_reindex_replaces_chunks(
         headers=auth_headers_system,
     )
     assert second_index.status_code == 202
-    await _wait_rag_document_completed(rag_client, document_id, auth_headers_system)
+    await wait_rag_document_status(rag_client, namespace_id, document_id, auth_headers_system)
 
     search_response = await rag_client.post(
         f"/rag/api/v1/namespaces/{namespace_id}/search",
@@ -389,7 +364,7 @@ async def test_full_delete_document_removes_file_record_but_index_only_does_not(
         headers=auth_headers_system,
     )
     document_id = index_response.json()["document_id"]
-    await _wait_rag_document_completed(rag_client, document_id, auth_headers_system)
+    await wait_rag_document_status(rag_client, namespace_id, document_id, auth_headers_system)
 
     index_only_delete = await rag_client.delete(
         f"/rag/api/v1/namespaces/{namespace_id}/documents/{document_id}/index",
@@ -405,7 +380,7 @@ async def test_full_delete_document_removes_file_record_but_index_only_does_not(
         headers=auth_headers_system,
     )
     assert reindex.status_code == 202
-    await _wait_rag_document_completed(rag_client, reindex.json()["document_id"], auth_headers_system)
+    await wait_rag_document_status(rag_client, namespace_id, reindex.json()["document_id"], auth_headers_system)
 
     rag_owned = await upload_rag_document_bytes(
         rag_client,

@@ -10,6 +10,8 @@ from httpx2 import AsyncClient
 
 from core.models.identity_models import Company
 
+pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch]
+
 
 @pytest.mark.asyncio
 class TestTeamAPI:

@@ -10,6 +10,7 @@ import {
     CoreEvents,
 } from '@platform/lib/events/index.js';
 import '@platform/lib/components/platform-modal-stack.js';
+import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 import '@platform/lib/components/platform-file-picker-modal.js';
 import { buildWikiPageFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js';
 import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
@@ -71,27 +72,6 @@ const searchOp = createAsyncOp({
     request: async () => ({ items: [] }),
 });
 
-const uploadOp = createAsyncOp({
-    name: 'test/picker_upload',
-    silent: true,
-    restMirror: { method: 'POST', path: '/frontend/api/v1/files/uploads' },
-    request: async ({ payload }: { payload: any }) => {
-        if (!payload || !(payload.file instanceof File)) {
-            throw new Error('test/picker_upload: file required');
-        }
-        if (typeof payload.spec !== 'string' || payload.spec.length === 0) {
-            throw new Error('test/picker_upload: spec required');
-        }
-        return {
-            file_id: 'uploaded-1',
-            original_name: payload.file.name,
-            content_type: payload.file.type || 'application/octet-stream',
-            file_size: payload.file.size,
-            is_public: true,
-        };
-    },
-});
-
 function jsonResponse(body: any, status = 200) {
     return new Response(JSON.stringify(body), {
         status,
@@ -101,10 +81,35 @@ function jsonResponse(body: any, status = 200) {
 
 function installFetchMock() {
     const previousFetch = window.fetch;
+    const transfers: string[] = [];
+    let onPart: (() => void) | undefined;
     window.fetch = async (rawUrl, init: any = {}) => {
         const method = (init.method || 'GET').toUpperCase();
         const url = new URL(String(rawUrl), window.location.href);
 
+        if (method === 'POST' && url.pathname.endsWith('/files/uploads')) {
+            const request = JSON.parse(init.body);
+            expect(request.spec.source_kind).to.equal('wiki_page');
+            expect(request.spec.source_ref.wiki_page_id).to.equal('page-1');
+            expect(request.original_name).to.equal('logo.png');
+            transfers.push('start');
+            return jsonResponse({ upload_id: 'sample', chunk_size_bytes: 2 });
+        }
+        if (method === 'PUT' && url.pathname.includes('/files/uploads/sample/parts/')) {
+            transfers.push(url.pathname.split('/').pop() + '=' + await init.body.text());
+            onPart?.();
+            return jsonResponse({});
+        }
+        if (method === 'DELETE' && url.pathname.endsWith('/files/uploads/sample')) {
+            transfers.push('abort');
+            return jsonResponse({});
+        }
+        if (method === 'POST' && url.pathname.endsWith('/files/uploads/sample/complete')) {
+            transfers.push('complete');
+            return jsonResponse({
+                file_id: 'uploaded-1', original_name: 'logo.png', content_type: 'image/png', file_size: 3, is_public: false,
+            });
+        }
         if (method === 'GET' && url.pathname.startsWith('/api/i18n/')) {
             return jsonResponse({
                 platform: {
@@ -119,6 +124,7 @@ function installFetchMock() {
                         drop_title: 'Drop a file here or click to upload',
                         drop_hint: 'The file will appear in Documents',
                         uploading: 'Uploading…',
+                        error_single_file: 'Choose a single file',
                         loading: 'Loading files…',
                         empty: 'No files in this folder',
                         cancel: 'Cancel',
@@ -137,6 +143,10 @@ function installFetchMock() {
         return previousFetch(rawUrl, init);
     };
     return {
+        transfers,
+        afterPart(callback: () => void) {
+            onPart = callback;
+        },
         uninstall() {
             window.fetch = previousFetch;
         },
@@ -147,7 +157,7 @@ function openPicker(props: any) {
     getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, {
         kind: 'platform.file_picker',
         props: {
-            uploadOpName: 'test/picker_upload',
+            uploadOpName: 'platform/file_create',
             uploadSpec: buildWikiPageFileCreateSpecJson({
                 wikiPageId: 'page-1',
                 namespaceId: 'knowledge',
@@ -161,12 +171,12 @@ function openPicker(props: any) {
 }
 
 describe('platform-file-picker-modal', () => {
-    let fetchMock: any;
+    let fetchMock: ReturnType<typeof installFetchMock>;
 
     beforeEach(() => {
         resetPlatformState();
         bootstrapTestBus({
-            factories: [catalogsOp, documentsOp, searchOp, uploadOp],
+            factories: [catalogsOp, documentsOp, searchOp, platformFileCreateOp],
         });
         fetchMock = installFetchMock();
     });
@@ -225,6 +235,7 @@ describe('platform-file-picker-modal', () => {
         qs(shadow(cards[0]!), '.card').click();
         await waitUntil(() => selected !== null, 'onSelect called');
         expect(selected!.file_id).to.equal('doc-image-1');
+        expect(fetchMock.transfers).to.deep.equal([]);
         expect(selected!.original_name).to.equal('cover.png');
 
         await waitUntil(
@@ -233,37 +244,55 @@ describe('platform-file-picker-modal', () => {
         );
     });
 
-    it('upload нового файла отдаёт результат в onSelect', async () => {
+    it('при закрытии после вставки удаляет незавершённую загрузку и не выбирает файл', async () => {
         const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
-        let selected: { file_id?: string; original_name?: string; content_type?: string; is_public?: boolean } | null = null;
-        openPicker({
-            acceptMimePrefix: '',
-            onSelect: (file: any) => {
-                selected = file;
-            },
-        });
+        let selected = false;
+        openPicker({ acceptMimePrefix: 'image/', onSelect: () => { selected = true; } });
         await elementUpdated(stack);
-
-        await waitUntil(
-            () => q(document!, 'platform-file-picker-modal') !== null,
-            'file picker mounted',
-        );
+        await waitUntil(() => q(document!, 'platform-file-picker-modal[open]') !== null, 'picker is open');
         const modal = qs(document!, 'platform-file-picker-modal');
-        expect(modal).to.exist;
         await elementUpdated(modal);
-
-        const input = qs(shadow(modal), 'input[type="file"]');
-        expect(input).to.exist;
-        const file = new File(['hello'], 'notes.txt', { type: 'text/plain' });
+        fetchMock.afterPart(() => qs(shadow(modal), 'platform-button[variant="ghost"]').click());
         const transfer = new DataTransfer();
-        transfer.items.add(file);
-        input.files = transfer.files;
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-
-        await waitUntil(() => selected !== null, 'upload onSelect called');
-        expect(selected!.file_id).to.equal('uploaded-1');
-        expect(selected!.original_name).to.equal('notes.txt');
-        expect(selected!.content_type).to.equal('text/plain');
-        expect(selected!.is_public).to.equal(true);
+        transfer.items.add(new File(['png'], 'logo.png', { type: 'image/png' }));
+        qs(shadow(modal), '.drop-zone').dispatchEvent(new ClipboardEvent('paste', {
+            bubbles: true, cancelable: true, clipboardData: transfer,
+        }));
+        await waitUntil(() => fetchMock.transfers.includes('abort'), 'upload aborted');
+        expect(fetchMock.transfers).to.deep.equal(['start', '1=pn', 'abort']);
+        expect(selected).to.equal(false);
     });
+
+    for (const source of ['input', 'paste', 'drop']) {
+        it(`загрузка через ${source} использует выбранное назначение`, async () => {
+            const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+            const selected: Array<{ file_id: string; original_name: string; content_type: string }> = [];
+            openPicker({ acceptMimePrefix: 'image/', onSelect: (file: any) => selected.push(file) });
+            await elementUpdated(stack);
+            await waitUntil(() => q(document!, 'platform-file-picker-modal[open]') !== null, 'picker is open');
+            const modal = qs(document!, 'platform-file-picker-modal');
+            await elementUpdated(modal);
+            const zone = qs(shadow(modal), '.drop-zone');
+            const transfer = new DataTransfer();
+            transfer.items.add(new File(['png'], 'logo.png', { type: 'image/png' }));
+            if (source === 'input') {
+                const input = qs<HTMLInputElement>(shadow(modal), 'input[type="file"]');
+                input.files = transfer.files;
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+            } else {
+                const options = { bubbles: true, cancelable: true };
+                const event = source === 'paste'
+                    ? new ClipboardEvent('paste', { ...options, clipboardData: transfer })
+                    : new DragEvent('drop', { ...options, dataTransfer: transfer });
+                zone.dispatchEvent(event);
+                expect(event.defaultPrevented).to.equal(true);
+            }
+            await waitUntil(() => selected.length > 0, 'upload onSelect called');
+            expect(selected).to.have.length(1);
+            expect(fetchMock.transfers).to.deep.equal(['start', '1=pn', '2=g', 'complete']);
+            expect(selected[0]!.file_id).to.equal('uploaded-1');
+            expect(selected[0]!.original_name).to.equal('logo.png');
+            expect(selected[0]!.content_type).to.equal('image/png');
+        });
+    }
 });

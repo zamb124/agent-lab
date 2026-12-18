@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, Never
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from httpx2 import HTTPError, HTTPStatusError
 from pydantic import Field
@@ -77,6 +77,7 @@ from apps.office.services.document_mutations import (
 )
 from apps.office.services.file_binding_metadata import document_title, resolve_binding_metadata
 from apps.office.services.minimal_ooxml import minimal_pptx_bytes, minimal_xlsx_bytes
+from apps.office.services.viewer_handlers._urls import office_signed_download_url
 from apps.office.services.viewer_service import integration_configured
 from core.authz.errors import AuthzDenied
 from core.authz.models import AuthzObject
@@ -92,7 +93,7 @@ from core.files.create_spec import FileCreateSpec, FilePostCreate, FileSourceKin
 from core.files.file_ref import stored_file_ref
 from core.files.models import FileRecord
 from core.files.object_store.gate import FileGate
-from core.files.object_store.principals import SystemPrincipal
+from core.files.object_store.principals import SessionPrincipal, SystemPrincipal
 from core.files.registry import default_retention_for_source
 from core.files.types import FileCategory
 from core.http import get_httpx_client
@@ -261,22 +262,6 @@ def raise_from_catalog_rag_value_error(exc: ValueError) -> Never:
     raise WsCommandError("ws_invalid_payload", message, error_code='ws_invalid_payload') from exc
 
 
-async def index_binding_if_catalog_enabled(
-    di: Di,
-    binding: FileRecord,
-    *,
-    scope_company_id: str | None = None,
-    scope_workspace_namespace: str | None = None,
-    scope_user_id: str | None = None,
-) -> None:
-    _ = await di.catalog_rag_index_service.index_binding(
-        binding,
-        scope_company_id=scope_company_id,
-        scope_workspace_namespace=scope_workspace_namespace,
-        scope_user_id=scope_user_id,
-    )
-
-
 async def index_binding_if_catalog_enabled_with_job_context(
     di: Di,
     binding: FileRecord,
@@ -321,13 +306,7 @@ async def index_binding_if_catalog_enabled_with_job_context(
     ).model_copy(update={"active_namespace": normalized_namespace})
     _ = set_context(job_context)
     try:
-        await index_binding_if_catalog_enabled(
-            di,
-            binding,
-            scope_company_id=normalized_company_id,
-            scope_workspace_namespace=normalized_namespace,
-            scope_user_id=normalized_user_id,
-        )
+        _ = await di.catalog_rag_index_service.index_binding(binding)
     finally:
         if previous_context is not None:
             _ = set_context(previous_context)
@@ -402,6 +381,13 @@ async def _require_catalog_share(
             AuthzObject.document_catalog(catalog_id),
             user_id=user_id,
         )
+    except AuthzDenied as exc:
+        raise_forbidden(exc)
+
+
+async def require_document_edit(di: Di, file_id: str) -> None:
+    try:
+        await di.authz_service.require_can_edit(AuthzObject.document_file(file_id))
     except AuthzDenied as exc:
         raise_forbidden(exc)
 
@@ -628,6 +614,60 @@ def _document_server_command_base_url() -> str:
     if settings.server.env in ("development", "test") and dev_upstream:
         return dev_upstream
     return settings.office.document_server_public_url.strip().rstrip("/")
+
+
+async def render_document_pdf(di: Di, file_id: str, checksum: str) -> bytes:
+    """Render a pinned original. A rebuilt Markdown document cannot preserve its pagination."""
+    scope = await namespace_scope(di)
+
+    async def source() -> FileRecord:
+        row = await load_binding(scope, file_id)
+        await require_binding_catalog_access(di, row, scope.user_id)
+        if row.checksum != checksum:
+            raise WsCommandError("conflict", "Source document changed", error_code="conflict")
+        return row
+
+    row = await source()
+    if not row.original_name.lower().endswith(".docx"):
+        raise_invalid(ValueError("Native PDF rendering requires a DOCX document"))
+    integ = get_office_settings().office
+    server = _document_server_command_base_url()
+    if not server or not integ.jwt_secret.strip() or not integ.callback_public_base_url.strip():
+        raise WsCommandError("unavailable", "Document conversion unavailable", error_code="unavailable")
+    payload: JsonObject = {
+        "async": False, "filetype": "docx", "outputtype": "pdf", "key": uuid.uuid4().hex,
+        "url": office_signed_download_url(
+            base_url=integ.callback_public_base_url, file_id=file_id, company_id=scope.company_id,
+            viewer_scope="catalog", secret=integ.jwt_secret, ttl_seconds=integ.download_token_ttl_seconds,
+            checksum=checksum,
+        ),
+    }
+    body: JsonObject = {"token": sign_onlyoffice_jwt_hs256(payload, integ.jwt_secret)}
+    try:
+        async with get_httpx_client(timeout=120.0, follow_redirects=False) as client:
+            response = await client.post(f"{server}/converter", json=body, headers={"Accept": "application/json"})
+            _ = response.raise_for_status()
+            result = parse_json_object(response.content, "OnlyOffice converter response")
+            url = result.get("fileUrl")
+            if result.get("endConvert") is not True or not isinstance(url, str):
+                raise ValueError("Incomplete conversion")
+            parsed = urlsplit(url)
+            if (parsed.scheme, parsed.netloc) != (urlsplit(server).scheme, urlsplit(server).netloc):
+                raise ValueError("Unexpected conversion origin")
+            limit = get_settings().files.max_upload_bytes
+            pdf = bytearray()
+            async with client.stream("GET", url) as download:
+                _ = download.raise_for_status()
+                async for chunk in download.aiter_bytes():
+                    if len(pdf) + len(chunk) > limit:
+                        raise ValueError("Converted PDF exceeds upload limit")
+                    pdf.extend(chunk)
+            if not pdf.startswith(b"%PDF-") or not pdf.rstrip().endswith(b"%%EOF"):
+                raise ValueError("Invalid conversion result")
+    except (HTTPError, ValueError) as exc:
+        raise WsCommandError("upstream", "Document conversion failed", error_code="upstream") from exc
+    _ = await source()
+    return bytes(pdf)
 
 
 async def post_onlyoffice_command(
@@ -1120,8 +1160,7 @@ async def op_catalogs_remove(
         if document_count > 0:
             raise ValueError("Catalog contains documents")
         for trashed in await FileRecord.trashed_in_catalog(payload.catalog_id):
-            _ = await di.files_service.delete(trashed.file_id)
-            await di.office_access_service.sync_document_deleted(trashed.file_id)
+            await _purge_document(di, trashed)
         child_count = await DocumentCatalog.count_children(
             payload.catalog_id,
         )
@@ -1491,7 +1530,7 @@ async def op_documents_create_from_file(
             namespace=scope.namespace,
         )
         try:
-            await index_binding_if_catalog_enabled(di, row)
+            _ = await di.catalog_rag_index_service.index_binding(row)
         except ServiceClientError as exc:
             raise_from_service_client("rag", exc)
         except ValueError as exc:
@@ -1522,7 +1561,7 @@ async def op_documents_create_from_file(
     if row.catalog_id is None:
         raise WsCommandError("internal", "document was not placed in a catalog", error_code="internal")
     try:
-        await index_binding_if_catalog_enabled(di, row)
+        _ = await di.catalog_rag_index_service.index_binding(row)
     except ServiceClientError as exc:
         raise_from_service_client("rag", exc)
     except ValueError as exc:
@@ -1557,8 +1596,11 @@ async def op_documents_rag_statuses(
         normalized_ids.append(file_id)
     if not normalized_ids:
         raise WsCommandError("ws_invalid_payload", "file_ids is required", error_code='ws_invalid_payload')
-    statuses = await di.catalog_rag_index_service.batch_status_buckets(normalized_ids)
-    return OfficeDocumentsRagIndexStatusesResponse(statuses=statuses)
+    records = await FileRecord.get_many(normalized_ids)
+    statuses = await di.catalog_rag_index_service.batch_status_buckets(list(records.values()))
+    return OfficeDocumentsRagIndexStatusesResponse(
+        statuses={fid: statuses.get(fid, "absent") for fid in normalized_ids},
+    )
 
 
 async def op_documents_empty(
@@ -1855,7 +1897,9 @@ async def op_documents_deleted_list(
 ) -> OfficeDocumentListResponse:
     _ = payload, user
     scope = await namespace_scope(di)
-    catalogs = await DocumentCatalog.list_by_title_key_in_namespace_asc(scope.company_id, scope.namespace)
+    catalogs = await di.office_access_service.accessible_catalogs(
+        company_id=scope.company_id, namespace=scope.namespace, user_id=scope.user_id, relation=AuthzRelation.CAN_VIEW,
+    )
     rows = await FileRecord.trashed_in_namespace_by_deleted_at_desc(
         scope.company_id,
         [catalog.catalog_id for catalog in catalogs],
@@ -1883,7 +1927,7 @@ async def op_documents_restore(
         payload={},
     )
     try:
-        await index_binding_if_catalog_enabled(di, row)
+        _ = await di.catalog_rag_index_service.index_binding(row)
     except ServiceClientError as exc:
         raise_from_service_client("rag", exc)
     except ValueError as exc:
@@ -1908,10 +1952,28 @@ async def op_documents_permanent_remove(
         raise_from_service_client("rag", exc)
     except ValueError as exc:
         raise_from_catalog_rag_value_error(exc)
-    deleted = await di.files_service.delete(payload.file_id)
-    if not deleted:
-        raise WsCommandError("not_found", "Binding not found", error_code='not_found')
-    await di.office_access_service.sync_document_deleted(payload.file_id)
+    await _purge_document(di, row)
+
+
+async def _document_snapshots(row: FileRecord, *, limit: int | None) -> list[OfficeDocumentRevision]:
+    revisions = await OfficeDocumentRevision.list_by_revision_number_desc(row.file_id, limit=limit)
+    if not revisions:
+        return []
+    files = await FileRecord.get_many([item.revision_file_id for item in revisions])
+    return [
+        item for item in revisions if (snapshot := files.get(item.revision_file_id)) is not None
+        and snapshot.company_id == row.company_id and snapshot.revision_parent_id == row.file_id
+    ]
+
+
+async def _purge_document(di: Di, row: FileRecord) -> None:
+    async with OfficeDocumentRevision.lock_document(row.file_id):
+        for revision in await _document_snapshots(row, limit=None):
+            _ = await di.files_service.delete(revision.revision_file_id)
+        await OfficeDocumentRevision.remove_for_document(row.file_id)
+        if not await di.files_service.delete(row.file_id):
+            raise WsCommandError("not_found", "Binding not found", error_code="not_found")
+    await di.office_access_service.sync_document_deleted(row.file_id)
 
 
 async def op_documents_move(
@@ -1950,7 +2012,7 @@ async def op_documents_move(
     )
     try:
         await unindex_binding_from_catalog(di, source_catalog_id, row.file_id)
-        await index_binding_if_catalog_enabled(di, moved)
+        _ = await di.catalog_rag_index_service.index_binding(moved)
     except ServiceClientError as exc:
         raise_from_service_client("rag", exc)
     except ValueError as exc:
@@ -2005,7 +2067,7 @@ async def op_documents_copy(
         payload={"source_file_id": payload.file_id},
     )
     try:
-        await index_binding_if_catalog_enabled(di, created)
+        _ = await di.catalog_rag_index_service.index_binding(created)
     except ServiceClientError as exc:
         raise_from_service_client("rag", exc)
     except ValueError as exc:
@@ -2036,7 +2098,9 @@ async def op_documents_search(
     if needle == "":
         rows = []
     else:
-        catalogs = await DocumentCatalog.list_by_title_key_in_namespace_asc(scope.company_id, scope.namespace)
+        catalogs = await di.office_access_service.accessible_catalogs(
+            company_id=scope.company_id, namespace=scope.namespace, user_id=scope.user_id, relation=AuthzRelation.CAN_VIEW,
+        )
         rows = await FileRecord.list_alive_matching_original_name_by_updated_at_desc(
             scope.company_id,
             [catalog.catalog_id for catalog in catalogs],
@@ -2209,8 +2273,7 @@ async def op_documents_revisions_list(
     scope = await namespace_scope(di)
     row = await load_binding(scope, payload.file_id)
     await require_binding_catalog_access(di, row, scope.user_id)
-    revisions = await OfficeDocumentRevision.list_by_revision_number_desc(payload.file_id, limit=10)
-    return ListResponse[OfficeDocumentRevision](items=revisions)
+    return ListResponse[OfficeDocumentRevision](items=await _document_snapshots(row, limit=10))
 
 
 async def op_documents_revision_create(
@@ -2223,19 +2286,27 @@ async def op_documents_revision_create(
     scope = await namespace_scope(di)
     row = await load_binding(scope, payload.file_id)
     await require_binding_catalog_access(di, row, scope.user_id)
-    revision = await OfficeDocumentRevision.append(
-        file_id=payload.file_id,
-        revision_file_id=row.file_id,
-        created_by_user_id=scope.user_id,
-    )
-    await OfficeDocumentEvent.append_new_event(
-        file_id=payload.file_id,
-        company_id=scope.company_id,
-        event_type="revision_created",
-        user_id=scope.user_id,
-        payload={"revision_id": revision.revision_id},
-    )
-    return revision
+    await require_document_edit(di, row.file_id)
+    snapshot: FileRecord | None = None
+    try:
+        async with OfficeDocumentRevision.lock_document(row.file_id):
+            source = await load_binding(scope, row.file_id)
+            handle = await FileGate(di.authz_service).open_record(
+                source, SessionPrincipal(user_id=scope.user_id, company_id=scope.company_id),
+            )
+            snapshot = await di.files_service.create_revision(handle)
+            revision = await OfficeDocumentRevision.append(
+                file_id=row.file_id, revision_file_id=snapshot.file_id, created_by_user_id=scope.user_id,
+            )
+            await OfficeDocumentEvent.append_new_event(
+                file_id=row.file_id, company_id=scope.company_id, event_type="revision_created",
+                user_id=scope.user_id, payload={"revision_id": revision.revision_id},
+            )
+            return revision
+    except Exception:
+        if snapshot is not None:
+            _ = await di.files_service.delete(snapshot.file_id)
+        raise
 
 
 async def op_documents_events_list(

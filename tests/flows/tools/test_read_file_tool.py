@@ -9,12 +9,10 @@ from apps.flows.tools.files.files import read_file
 from apps.frontend.di import FrontendDi
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
-from core.context import get_context, set_context
 from core.files.file_ref import FileRef
 from core.files.reader.models import ReadFileEnvelope
-from core.models.identity_models import User
 from core.types import require_json_array, require_json_object
-from tests.core.files.corpus.e2e_helpers import execution_state_for_files
+from tests.core.files.corpus.e2e_helpers import bind_persisted_user, execution_state_for_files
 from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
@@ -24,22 +22,6 @@ _PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 
 _TEXT = "fake-text.txt"
 _EMBEDDED_PDF = "pdf/embedded-images.pdf"
-
-
-def _bind_persisted_user(user_id: str) -> None:
-    """Gateway build_context грузит User из БД; tool conftest ставит ephemeral u1."""
-    context = get_context()
-    if context is None:
-        raise RuntimeError("test context missing")
-    user = User(user_id=user_id, name="System")
-    _ = set_context(
-        context.model_copy(
-            update={
-                "user": user,
-                "metadata": {**context.metadata, "user_id": user_id},
-            }
-        )
-    )
 
 
 def test_read_file_tool_metadata() -> None:
@@ -59,7 +41,7 @@ async def test_read_file_via_gateway_txt(
     system_user_id: str,
 ) -> None:
     require_s3_configured()
-    _bind_persisted_user(system_user_id)
+    bind_persisted_user(system_user_id)
     entry = next(e for e in POSITIVE if e.relative_path == _TEXT)
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     state = execution_state_for_files(files=[file_ref], user_id=system_user_id)
@@ -89,7 +71,7 @@ async def test_read_file_missing_name_error_in_envelope(
     system_user_id: str,
 ) -> None:
     require_s3_configured()
-    _bind_persisted_user(system_user_id)
+    bind_persisted_user(system_user_id)
     entry = next(e for e in POSITIVE if e.relative_path == _TEXT)
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     state = execution_state_for_files(files=[file_ref], user_id=system_user_id)
@@ -125,7 +107,7 @@ async def test_read_file_nested_refs_upsert_into_state(
     system_user_id: str,
 ) -> None:
     require_s3_configured()
-    _bind_persisted_user(system_user_id)
+    bind_persisted_user(system_user_id)
     entry = next(e for e in POSITIVE if e.relative_path == _EMBEDDED_PDF)
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     state = execution_state_for_files(files=[file_ref], user_id=system_user_id)

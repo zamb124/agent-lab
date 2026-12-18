@@ -109,15 +109,25 @@ def test_every_source_kind_is_placed_or_exempt() -> None:
         ),
         (
             FileSourceKind.CODE_AGENT_SOURCE,
-            FileSourceRef(flow_id="my_flow", node_id="n1"),
+            FileSourceRef(flow_id="my_flow", branch_id="default", node_id="n1"),
             ["Flows", "my-flow", "code_agent", "n1"],
         ),
         (
             FileSourceKind.CODE_AGENT_SOURCE,
-            FileSourceRef(flow_id="my_flow", node_id="n1", relative_dir="src/lib"),
+            FileSourceRef(flow_id="my_flow", branch_id="default", node_id="n1", relative_dir="src/lib"),
             ["Flows", "my-flow", "code_agent", "n1", "src", "lib"],
+        ),
+        (
+            FileSourceKind.CODE_AGENT_SOURCE,
+            FileSourceRef(flow_id="my_flow", branch_id="review", node_id="n1", relative_dir="src/lib"),
+            ["Flows", "my-flow", "branches", "review", "code_agent", "n1", "src", "lib"],
         ),
     ],
 )
 def test_source_catalog_path(kind: FileSourceKind, source_ref: FileSourceRef, expected: list[str]) -> None:
     assert source_catalog_path(kind, source_ref) == expected
+
+
+def test_code_agent_source_requires_explicit_branch() -> None:
+    with pytest.raises(ValueError, match="branch_id required"):
+        source_catalog_path(FileSourceKind.CODE_AGENT_SOURCE, FileSourceRef(flow_id="my_flow", node_id="n1"))

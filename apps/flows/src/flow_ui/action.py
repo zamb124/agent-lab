@@ -98,6 +98,8 @@ def validate_field_value(block: FlowUIWritableBlock, value: JsonValue) -> JsonVa
         if not isinstance(value, str):
             raise ValueError(f"{label}: expected string")
         return value
+    if isinstance(block, FlowUINumberInput) and value is None and not block.required:
+        return None  # Пустой number_input отправляет null при очистке значения.
     if isinstance(block, FlowUINumberInput | FlowUISlider):
         if isinstance(value, bool) or not isinstance(value, int | float):
             raise ValueError(f"{label}: expected number")

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from io import BytesIO
+from uuid import uuid4
 
 import pytest
 from docx import Document
@@ -44,7 +45,7 @@ def _signed_context(
         flow_id="capability_handlers_flow",
         branch_id="main",
         session_id="capability_handlers_flow:ctx",
-        task_id="capability-handlers-task",
+        task_id=f"capability-handlers-task-{uuid4()}",
         context_id="ctx",
         channel="a2a",
         allowed_capabilities=allowed,
@@ -414,6 +415,7 @@ async def test_sandbox_codegen_retries_on_runner_failure(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(300)
+@pytest.mark.parametrize("ready", [False, True], ids=["generate", "ready"])
 @pytest.mark.parametrize(
     "language,entrypoint,code",
     [
@@ -444,20 +446,20 @@ async def test_sandbox_codegen_executes_generated_code_per_language(
     sandbox_services,
     mock_llm_redis,
     system_user_id: str,
+    ready: bool,
     language: str,
     entrypoint: str,
     code: str,
 ) -> None:
-    """sandbox.codegen по каждому языку: LLM → реальный Sandbox."""
+    """Готовая и генерируемая функции проходят один путь публикации и исполнения."""
     _ = sandbox_services
-    await mock_llm_redis(
-        [{"type": "text", "content": json.dumps({"code": code})}]
-    )
+    if not ready:
+        await mock_llm_redis([{"type": "text", "content": json.dumps({"code": code})}])
     response = await sandbox_di.capability_registry.call(
         _request(
             "sandbox.codegen",
             {
-                "task": "echo x back",
+                **({"code": code} if ready else {"task": "echo x back"}),
                 "language": language,
                 "entrypoint": entrypoint,
                 "run_args": {"x": 5},

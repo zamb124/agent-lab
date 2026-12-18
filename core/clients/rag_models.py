@@ -5,8 +5,11 @@ from __future__ import annotations
 from pydantic import Field
 
 from core.models import StrictBaseModel
-from core.rag.models import RAGMetadata, RAGMetadataFilter
+from core.rag.models import RAGFileSelections, RAGMetadata, RAGMetadataFilter
 from core.rag_indexing_schema import SearchChannelsDefaults
+from core.scopes import combine_rag_filters
+
+RAG_STATUS_BATCH_SIZE = 500
 
 
 class RagEmptyArgs(StrictBaseModel):
@@ -50,9 +53,12 @@ class RagIndexFileArgs(StrictBaseModel):
     provider: str | None = None
 
 
-class RagNamespaceDocumentArgs(StrictBaseModel):
+class RagDocumentIdArgs(StrictBaseModel):
     namespace_id: str = Field(..., min_length=1)
     document_id: str = Field(..., min_length=1)
+
+
+class RagNamespaceDocumentArgs(RagDocumentIdArgs):
     provider: str | None = None
 
 
@@ -61,12 +67,9 @@ class RagDeleteNamespaceArgs(StrictBaseModel):
     provider: str | None = None
 
 
-class RagDocumentIdArgs(StrictBaseModel):
-    document_id: str = Field(..., min_length=1)
-
-
 class RagDocumentIdsArgs(StrictBaseModel):
-    document_ids: list[str] = Field(..., min_length=1)
+    namespace_id: str = Field(..., min_length=1)
+    document_ids: list[str] = Field(..., min_length=1, max_length=RAG_STATUS_BATCH_SIZE)
 
 
 class RagRetrievalOptions(StrictBaseModel):
@@ -106,16 +109,32 @@ class RagRetrievalOptions(StrictBaseModel):
     )
 
 
+def collection_search_filter(
+    filters: RAGMetadataFilter | None, collection_id: str | None, refs: RAGFileSelections | None
+) -> RAGMetadataFilter | None:
+    """Flows and the SDK must never silently widen a search to the whole namespace."""
+    if collection_id is None:
+        if not refs:
+            raise ValueError("Select a collection or files for search")
+        return filters
+    if filters and "collection_id" in filters and filters["collection_id"] != collection_id:
+        raise ValueError("filters.collection_id does not match the collection_id argument")
+    if filters and any(key.startswith("$") for key in filters):
+        return combine_rag_filters(filters, {"collection_id": collection_id})
+    return {**(filters or {}), "collection_id": collection_id}
+
+
 class RagSearchArgs(RagRetrievalOptions):
     namespace_id: str = Field(
         ...,
         min_length=1,
         description="Имя namespace, в который уже загружали документы (как при rag_create_namespace / rag_add_text).",
     )
-    collection_id: str = Field(
-        ...,
-        min_length=1,
-        description="Подкорпус; мерджится в filters.collection_id.",
+    collection_id: str | None = Field(
+        None, min_length=1, description="Коллекция для поиска. Можно пропустить, если выбраны файлы.",
+    )
+    refs: RAGFileSelections | None = Field(
+        None, description="Искать только в указанных файлах. Можно уточнить версию и диапазон страниц.",
     )
     query: str = Field(
         ...,
@@ -128,6 +147,7 @@ class RagSearchArgs(RagRetrievalOptions):
 
 
 class RagGlobalSearchArgs(RagRetrievalOptions):
+    refs: RAGFileSelections | None = None
     namespace_ids: list[str] = Field(..., min_length=1)
     query: str = Field(..., min_length=1)
     limit: int = Field(5, ge=1, le=100)

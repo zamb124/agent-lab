@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import pytest
 from httpx2 import AsyncClient
 
+from core.capabilities.cancellation import TaskCancellation
 from core.models.identity_models import Company
 from core.utils.tokens import get_token_service
 from tests.flows._a2a_v1 import A2A_HEADERS
@@ -488,7 +489,7 @@ async def test_embed_session_token_allows_tasks_cancel(
     di,
     unique_id,
 ):
-    auth_headers, flow_id, _, _ = embed_test_auth
+    auth_headers, flow_id, company_id, _ = embed_test_auth
     embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
     token_response = await frontend_client.post(
         f"/frontend/api/embed/configs/{embed_id}/session-token",
@@ -498,6 +499,7 @@ async def test_embed_session_token_allows_tasks_cancel(
     assert token_response.status_code == 200
     embed_token = token_response.json()["token"]
     task_id = f"missing-embed-cancel-{unique_id}"
+    marker = TaskCancellation(company_id, task_id, di.redis_client)
 
     try:
         cancel_response = await flows_client.post(
@@ -517,8 +519,9 @@ async def test_embed_session_token_allows_tasks_cancel(
         cancel_payload = cancel_response.json()
         assert cancel_payload["error"]["code"] == -32001
         assert cancel_payload["error"]["message"] == "TaskNotFoundError"
+        assert not await marker.is_cancelled()
     finally:
-        await di.redis_client.delete(f"cancel:{task_id}")
+        await di.redis_client.delete(marker.key)
 
     await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
 

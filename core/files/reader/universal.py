@@ -36,7 +36,7 @@ def read_lane_for_kind(kind: FileReadKind) -> ReadLane:
 
 def _is_natively_paginated(result: FileReadResult) -> bool:
     """True если reader уже отдал native units (страницы, листы, слайды, главы)."""
-    if result.detected_kind == FileReadKind.IMAGE:
+    if result.media_layout is not None or result.detected_kind == FileReadKind.IMAGE:
         return True
     if result.detected_kind in (FileReadKind.PDF, FileReadKind.SPREADSHEET):
         return True

@@ -174,6 +174,21 @@ async def load_flow_ui_state(session_id: str, di) -> ExecutionState:
     return state
 
 
+def completed_task_id(task: JsonObject) -> str:
+    status = require_json_object(task.get("status"), "task.status")
+    assert status["state"] == "TASK_STATE_COMPLETED", task
+    task_id = task.get("id")
+    assert isinstance(task_id, str) and task_id, task
+    return task_id
+
+
+async def start_text_session(client: AsyncClient, *, flow_id: str, context_id: str) -> None:
+    task = await a2a_send(
+        client, flow_id=flow_id, message=text_message(context_id=context_id, text="hello"),
+    )
+    _ = completed_task_id(task)
+
+
 def state_from_task(task: JsonObject) -> JsonObject:
     """Итоговый ``state`` Task: снимок плюс накопленные JSON Patch (SDK ``task_state``)."""
     return task_state(task)
@@ -221,10 +236,12 @@ __all__ = [
     "a2a_get_task",
     "a2a_send",
     "a2a_send_error",
+    "completed_task_id",
     "conversation_renders",
     "ensure_flow",
     "json_array",
     "load_flow_ui_state",
+    "start_text_session",
     "state_from_task",
     "status_text",
     "text_message",

@@ -4,6 +4,7 @@ from fastapi import APIRouter, Request
 from opentelemetry import context as otel_context
 from opentelemetry.propagate import extract as otel_extract
 
+from apps.sandbox.capability.services.execution_budget import ExecutionDeadlineExceeded
 from apps.sandbox.di import Di
 from core.capabilities import (
     CapabilityCallRequest,
@@ -12,10 +13,18 @@ from core.capabilities import (
     CapabilityLanguage,
     CapabilityManifest,
 )
+from core.capabilities.cancellation import ExecutionCancelled
 from core.clients.service_client import ServiceClientError
 from core.config.testing import is_testing
 from core.types import JsonObject
-from core.websocket import WsCommandError, raise_invalid, raise_not_found, raise_upstream
+from core.websocket import (
+    WsCommandError,
+    raise_conflict,
+    raise_forbidden,
+    raise_invalid,
+    raise_not_found,
+    raise_upstream,
+)
 
 router = APIRouter(prefix="/capabilities", tags=["capabilities"])
 
@@ -77,6 +86,10 @@ async def call_capability(
     otel_token = otel_context.attach(otel_extract(http_request.headers))
     try:
         return await di.capability_registry.call(request)
+    except (ExecutionCancelled, ExecutionDeadlineExceeded) as exc:
+        raise_conflict(exc)
+    except PermissionError as exc:
+        raise_forbidden(exc)
     except ValueError as exc:
         detail = str(exc)
         if not detail:

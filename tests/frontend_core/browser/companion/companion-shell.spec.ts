@@ -26,6 +26,12 @@ async function renderShell(): Promise<{ shell: CompanionShell; mock: TauriIpcMoc
     return { shell, mock };
 }
 
+const folderInfo = {
+    git_branch: 'main', workspace_folder: '/tmp/workspace', has_git: true,
+    revision: '6f7cd927-f23e-4b3d-b180-a743fde06d48', os_platform: 'macos',
+    default_shell: 'zsh', workspace_has_agents_md: false,
+};
+
 function enterChat(mock: TauriIpcMock): void {
     mock.respond('get_session', credentialsFixture());
     mock.respond('get_workspace', null);
@@ -166,7 +172,7 @@ describe('companion-shell', () => {
         expect(q(shell.renderRoot, 'platform-flow-ui')!.getAttribute('flow-id')).to.equal('workspace-agent');
     });
 
-    it('выбор рабочей папки обновляет подпись и полный путь в общей панели', async () => {
+    function serveProjectCatalog(): void {
         catalog = installFetchMock();
         catalog.respondJson('GET', (url: string) => url.includes('/interface'), {
             flow_id: 'lara', branch_id: 'default', flow_identity: { title: 'Lara', image_url: null },
@@ -181,6 +187,10 @@ describe('companion-shell', () => {
             projects: [{ project_id: 'garden', name: 'Garden' }], active_project_id: 'garden',
             sessions: { items: [], offset: 0, limit: 30, total: 0 },
         });
+    }
+
+    it('выбор рабочей папки обновляет подпись и полный путь в общей панели', async () => {
+        serveProjectCatalog();
         const { shell, mock } = await renderShell();
         enterChat(mock);
         // An incomplete binding after reload must not break chat or grant local access.
@@ -192,15 +202,7 @@ describe('companion-shell', () => {
         const currentChat = q(shell.renderRoot, 'platform-flow-ui') as PlatformFlowUI;
         expect(currentChat.clientToolsHandler?.workspaceRevision?.()).to.equal('unbound');
         expect(folder()?.getAttribute('aria-description')).to.have.length.greaterThan(0);
-        mock.respond('pick_workspace_folder', {
-            workspace_folder: '/tmp/workspace',
-            has_git: true,
-            revision: '6f7cd927-f23e-4b3d-b180-a743fde06d48',
-            os_platform: 'macos',
-            default_shell: 'zsh',
-            git_branch: null,
-            workspace_has_agents_md: false,
-        });
+        mock.respond('pick_workspace_folder', { ...folderInfo, git_branch: null });
         folder()?.click();
         await waitUntil(() => folder()?.title.startsWith('/tmp/workspace') === true, 'path did not update');
         expect(folder()?.textContent?.trim()).to.equal('workspace');
@@ -233,11 +235,6 @@ describe('companion-shell', () => {
         mock.respond('workspace_repository', new Error('git unavailable'));
         git.click();
         await waitUntil(() => !!review.querySelector('[role=alert]'), 'Git error');
-        const folderInfo = {
-            git_branch: 'main', workspace_folder: '/tmp/workspace', has_git: true,
-            revision: '6f7cd927-f23e-4b3d-b180-a743fde06d48', os_platform: 'macos',
-            default_shell: 'zsh', workspace_has_agents_md: false,
-        };
         const head = 'a'.repeat(40);
         const source = { workspace: folderInfo, status: ' M file.txt', head, alternate: null,
             truncated: false, base: head, checkpoint: null, published: null,
@@ -277,6 +274,53 @@ describe('companion-shell', () => {
         });
         review.close();
         await waitUntil(() => !review.querySelector('pre'), 'patch discarded');
+    });
+
+    it('отзыв сохраняет доступ при ошибке, очищает контекст после успеха и учитывает смену проекта', async () => {
+        serveProjectCatalog();
+        const { shell, mock } = await renderShell();
+        enterChat(mock);
+        mock.respond('get_workspace', folderInfo);
+        await waitUntil(() => !!q(shell.renderRoot, 'flow-ui-workspace'), 'workspace');
+        const panel = q(shell.renderRoot, 'flow-ui-workspace')!;
+        const chat = q(shell.renderRoot, 'platform-flow-ui') as PlatformFlowUI;
+        const select = (projectId: string) => panel.dispatchEvent(new CustomEvent('flow-ui-project-change', {
+            detail: { projectId },
+        }));
+        const root = panel.shadowRoot!;
+        const folder = () => root.querySelector<HTMLButtonElement>('.folder');
+        await waitUntil(() => !!root.querySelector('.access:enabled'), 'missing access');
+        mock.respond('revoke_workspace', new Error('failed'));
+        const revoke = () => {
+            root.querySelector<HTMLButtonElement>('.access')!.click();
+            root.querySelector<HTMLButtonElement>('.access-panel[open] .revoke')!.click();
+        };
+        revoke();
+        await waitUntil(() => shell.renderRoot.querySelector('.notice')?.textContent?.includes('failed') && !folder()?.disabled, 'failed revoke');
+        expect(chat.clientToolsHandler?.workspaceRevision?.()).to.equal(folderInfo.revision);
+        mock.respond('revoke_workspace', null);
+        revoke();
+        await waitUntil(() => !root.querySelector('.access') && !folder()?.disabled, 'access remained');
+        expect(mock.callsTo('revoke_workspace').at(-1)?.args).to.deep.equal({ projectId: 'garden', revision: folderInfo.revision });
+        expect(chat.clientToolsHandler?.workspaceRevision?.()).to.equal('unbound');
+        expect(chat.getExtraMetadataVariables?.()).to.equal(null);
+        expect(root.activeElement).to.equal(folder());
+        expect(root.querySelector('.repository')).to.equal(null);
+
+        select('first');
+        await waitUntil(() => !!root.querySelector('.access:enabled'), 'first project');
+        let complete!: () => void;
+        const pending = new Promise<void>(resolve => { complete = resolve; });
+        mock.respond('revoke_workspace', pending);
+        revoke();
+        await waitUntil(() => folder()?.disabled === true, 'revoke pending');
+        mock.respond('get_workspace', { ...folderInfo, revision: 'second', workspace_folder: '/tmp/second' });
+        select('second');
+        await waitUntil(() => chat.clientToolsHandler?.workspaceRevision?.() === 'second', 'second project');
+        complete();
+        await waitUntil(() => !folder()?.disabled, 'stale response pending');
+        expect(folder()?.title).to.contain('/tmp/second');
+        expect(mock.callsTo('revoke_workspace').at(-1)?.args.projectId).to.equal('first');
     });
 
     it('logout очищает состояние и возвращает экран входа', async () => {
@@ -361,7 +405,7 @@ describe('companion-shell', () => {
         mock.respond('resolve_approval', null);
         await waitUntil(() => q(shell.renderRoot, 'platform-flow-ui') !== null, 'chat did not open');
         mock.emit('desktop://approval-request', {
-            approval_id: 'decision-1',
+            approval_id: 'decision-1', one_time: true,
             origin: { project_id: 'project-a', folder: '/work/a', session_id: 'session-a', task_id: 'task-a' },
             tool_call_id: 'call-1',
             name: 'local_shell',
@@ -369,10 +413,13 @@ describe('companion-shell', () => {
             preview: null,
         });
         await waitUntil(() => q(shell.renderRoot, '.approval .card') !== null, 'approval card missing');
+        expect(q(shell.renderRoot, '.card .always')).to.equal(null);
+        expect(q(shell.renderRoot, '.card .allow')!.textContent).to.match(/один раз|once/i);
+        expect(q(shell.renderRoot, '.card .stop-task')).to.equal(null);
         const origin = q(shell.renderRoot, '.card .origin')!.textContent;
         for (const part of ['project-a', '/work/a', 'session-a', 'task-a']) expect(origin).to.contain(part);
         mock.emit('desktop://approval-request', {
-            approval_id: 'decision-2', tool_call_id: 'call-1', name: 'local_shell',
+            approval_id: 'decision-2', one_time: false, tool_call_id: 'call-1', name: 'local_shell',
             arguments: { command: 'pwd' }, preview: null,
             origin: { project_id: 'project-b', folder: '/work/b', session_id: 'session-b', task_id: 'task-b' },
         });
@@ -385,6 +432,7 @@ describe('companion-shell', () => {
         await waitUntil(() => !!q(shell.renderRoot, '.card .origin')?.textContent?.includes('project-b'), 'next card');
         expect((q(shell.renderRoot, '.origin details') as HTMLDetailsElement).open).to.equal(false);
         expect(q(shell.renderRoot, '.card .deny:focus')).to.exist;
+        expect(q(shell.renderRoot, '.card .always')).to.exist;
         mock.emit('desktop://approval-expired', 'decision-2');
         await waitUntil(() => q(shell.renderRoot, '.approval') === null, 'card did not close');
         const resolves = mock.callsTo('resolve_approval');
@@ -398,7 +446,7 @@ describe('companion-shell', () => {
         mock.respond('resolve_approval', null);
         await waitUntil(() => !!q(shell.renderRoot, 'platform-flow-ui'), 'chat did not open');
         mock.emit('desktop://approval-request', {
-            approval_id: 'recycle', tool_call_id: 'file', name: 'local_delete',
+            approval_id: 'recycle', one_time: true, tool_call_id: 'file', name: 'local_delete',
             arguments: { path: 'reports', recursive: true }, preview: null,
         });
         await waitUntil(() => !!q(shell.renderRoot, 'dialog[open]'), 'dialog did not open');
@@ -418,7 +466,7 @@ describe('companion-shell', () => {
         mock.respond('resolve_approval', null);
         await waitUntil(() => !!q(shell.renderRoot, 'platform-flow-ui'), 'chat did not open');
         mock.emit('desktop://approval-request', {
-            approval_id: 'upload-1', tool_call_id: 'file-1', name: 'local_upload_file',
+            approval_id: 'upload-1', one_time: true, tool_call_id: 'file-1', name: 'local_upload_file',
             arguments: { path: 'docs/report.pdf' }, preview: null,
             origin: { server: 'https://example.org', flow_id: 'lara', project_id: 'a',
                 folder: '/work/a', session_id: 'session-a', task_id: 't' },

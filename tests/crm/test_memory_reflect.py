@@ -15,7 +15,7 @@ import json
 import pytest
 
 from apps.crm.di import CrmDi
-from apps.crm.models.api import NamespacesReflectRequest
+from core.clients.crm_models import CrmMemoryReflectArgs
 from core.models.identity_models.contracts import (
     AgentMemoryDisposition,
 )
@@ -103,7 +103,7 @@ async def test_memory_reflect_validates_citations_and_layers(
     seen: list[JsonObject] = []
     async with crm_skill_endpoint(monkeypatch, scripted, seen):
         response = await crm_di.entity_service.reflect_namespace(
-            NamespacesReflectRequest(
+            CrmMemoryReflectArgs(
                 namespace=namespace,
                 query=f"что мы знаем о регламенте отчётности {token}?",
                 budget="wide",
@@ -208,7 +208,7 @@ async def test_reflect_generic_namespace_no_memory_fanout(
     seen: list[JsonObject] = []
     async with crm_skill_endpoint(monkeypatch, scripted, seen):
         response = await crm_di.entity_service.reflect_namespace(
-            NamespacesReflectRequest(
+            CrmMemoryReflectArgs(
                 namespace=namespace,
                 query=f"что мы знаем о клиенте Иване Петрове {token}?",
             )
@@ -262,7 +262,7 @@ async def test_reflect_insufficient_evidence_honest_empty(
     seen: list[JsonObject] = []
     async with crm_skill_endpoint(monkeypatch, scripted, seen):
         response = await crm_di.entity_service.reflect_namespace(
-            NamespacesReflectRequest(
+            CrmMemoryReflectArgs(
                 namespace=namespace,
                 query=f"абсолютно непокрытая тема {unique_id} zzqq",
             )
@@ -285,7 +285,7 @@ async def test_reflect_requires_existing_namespace(
     """Несуществующее пространство — boundary not_found, а не молчаливый пустой ответ."""
     with pytest.raises(Exception) as excinfo:
         await crm_di.entity_service.reflect_namespace(
-            NamespacesReflectRequest(
+            CrmMemoryReflectArgs(
                 namespace=f"no-such-ns-{unique_id}",
                 query="любой вопрос",
             )

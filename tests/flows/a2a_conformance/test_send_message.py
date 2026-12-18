@@ -214,6 +214,8 @@ async def test_list_tasks_empty_page_has_required_fields(client, unique_id: str)
         (SEND_STREAMING_MESSAGE, {}, -32602),
     ],
 )
+@pytest.mark.no_test_doubles
+@pytest.mark.no_service_client_patch
 async def test_stream_error_is_one_rpc_frame(client, unique_id, method, params, code):
     flow_id = f"a2a_error_{unique_id}"
     await create_echo_flow(client, flow_id)

@@ -49,6 +49,27 @@ export class FlowUIPage extends LitElement {
     declare fluid: boolean;
     declare selectedBlockId: string;
     private _unsubscribe: (() => void) | null;
+    private _fieldViewport?: ResizeObserver;
+
+    private _revealField() {
+        const input = this.shadowRoot?.activeElement;
+        if (!(input instanceof HTMLInputElement) || input.type !== 'number') return;
+        const field = input.closest('.fu-field');
+        const page = input.closest('.page');
+        if (!field || !page || page.scrollHeight <= page.clientHeight) return;
+        // Между полем и его действием может быть подсказка. Не перескакиваем через другие поля.
+        let next = field.closest('.fu-block')?.nextElementSibling;
+        while (next?.getAttribute('data-block-type') === 'text') next = next.nextElementSibling;
+        const action = next?.querySelector(':scope > button[data-variant="primary"]');
+        const viewport = page.getBoundingClientRect();
+        const bounds = field.getBoundingClientRect();
+        const bottom = action?.getBoundingClientRect().bottom ?? bounds.bottom;
+        const roomAbove = bounds.top - viewport.top - 8;
+        const clipped = bottom - viewport.bottom + 8;
+        // Если всё помещается, не двигаем страницу. В тесном окне сохраняем подпись поля.
+        const delta = Math.min(roomAbove, Math.max(0, clipped));
+        if (Math.abs(delta) >= 1) page.scrollTop += delta;
+    }
 
     static override properties = {
         host: { attribute: false },
@@ -114,6 +135,7 @@ export class FlowUIPage extends LitElement {
     }
 
     override disconnectedCallback() {
+        this._fieldViewport?.disconnect();
         super.disconnectedCallback();
         if (this._unsubscribe) this._unsubscribe();
         this._unsubscribe = null;
@@ -121,6 +143,13 @@ export class FlowUIPage extends LitElement {
 
     override updated(changed: PropertyValues<this>) {
         if (changed.has('host')) this._subscribe();
+        if (changed.has('page')) this._fieldViewport?.disconnect();
+    }
+
+    private _onFieldFocus(event: FocusEvent) {
+        if (this.editing || !(event.target instanceof HTMLInputElement) || event.target.type !== 'number') return;
+        this._fieldViewport ??= new ResizeObserver(() => this._revealField());
+        this._fieldViewport.observe(this);
     }
 
     _subscribe() {
@@ -134,7 +163,8 @@ export class FlowUIPage extends LitElement {
         const fill = pageFillsViewport(this.page);
         const pageTitle = blockText(ctx, this.page.title);
         const title = this.showTitle && this.page.show_title !== false ? (pageTitle === null ? '' : pageTitle) : '';
-        return html`<div class="page" data-page-id=${this.page.page_id} data-fill=${fill ? 'true' : 'false'}>
+        return html`<div class="page" data-page-id=${this.page.page_id} data-fill=${fill ? 'true' : 'false'}
+            @focusin=${this._onFieldFocus} @focusout=${() => this._fieldViewport?.disconnect()}>
             <div class="content" data-container-key="page">
                 ${title !== '' ? html`<h1 class="page-title">${title}</h1>` : ''}
                 ${renderBlocks(this.page.blocks, ctx)}

@@ -5,7 +5,6 @@
 """
 
 from datetime import UTC, datetime
-from typing import cast as type_cast
 
 from apps.crm.constants_graph import NOTE_ROOT_ENTITY_TYPE_ID
 from apps.crm.models.crm_entity import CRMEntity, index_crm_entity
@@ -17,7 +16,6 @@ from apps.crm.services.note_attachment_description import (
 from apps.crm.services.note_markdown_format_schedule import schedule_note_markdown_format
 from core.authz.service import AuthzService
 from core.clients.rag_client import RagClient
-from core.clients.service_client import ServiceClientError
 from core.context import get_context
 from core.files.models import FileRecord
 from core.files.object_store.gate import FileGate
@@ -25,7 +23,7 @@ from core.files.object_store.principals import SystemPrincipal
 from core.files.service import FilesService
 from core.logging import get_logger
 from core.rag import BaseRAGProvider
-from core.types import JsonObject, JsonValue, require_json_object
+from core.types import JsonObject
 
 logger = get_logger(__name__)
 
@@ -54,23 +52,6 @@ class AttachmentService:
         if not context or not context.active_company:
             raise ValueError("No active company")
         return context.active_company.company_id
-
-    @staticmethod
-    def _as_json_object(value: JsonValue, context: str) -> JsonObject:
-        return require_json_object(value, context)
-
-    @staticmethod
-    def _required_string(payload: JsonObject, key: str, context: str) -> str:
-        value = payload.get(key)
-        if not isinstance(value, str) or value.strip() == "":
-            raise ValueError(f"{context}.{key} must be a non-empty string")
-        return value
-
-    @staticmethod
-    def _optional_string(value: JsonValue) -> str | None:
-        if isinstance(value, str) and value.strip() != "":
-            return value.strip()
-        return None
 
     async def add_attachment(
         self,
@@ -111,17 +92,8 @@ class AttachmentService:
 
         document_id = record.file_id
 
-        index_response = self._as_json_object(
-            type_cast(
-                JsonValue,
-                await self._rag.index_file(
-                    namespace,
-                    document_id,
-                    metadata=metadata,
-                    document_name=filename,
-                ),
-            ),
-            "RAG index_file response",
+        index_response = await self._rag.index_file(
+            namespace, document_id, metadata=metadata, document_name=filename,
         )
 
         if document_id not in entity.attachment_ids:
@@ -222,7 +194,7 @@ class AttachmentService:
         namespace = entity.namespace.strip()
         if namespace == "":
             raise ValueError(f"Entity {entity_id} has empty namespace")
-        _ = await self._rag.delete_namespace_document(namespace, document_id)
+        _ = await self._rag.delete_document_index(namespace, document_id)
 
         entity.attachment_ids.remove(document_id)
         entity.updated_at = datetime.now(UTC)
@@ -256,81 +228,29 @@ class AttachmentService:
             return []
 
         attachments: list[JsonObject] = []
+        files = await FileRecord.get_many(entity.attachment_ids)
         for doc_id in entity.attachment_ids:
-            file_record = await FileRecord.get(doc_id)
-            if file_record is not None:
-                attachments.append(
-                    {
-                        "document_id": doc_id,
-                        "filename": file_record.original_name,
-                        "status": file_record.status.value,
-                        "metadata": self._as_json_object(
-                            type_cast(JsonValue, file_record.metadata),
-                            "file metadata",
-                        ),
-                        "size_bytes": file_record.file_size,
-                        "content_type": file_record.content_type,
-                        "download_url": file_record.url,
-                    }
-                )
-                continue
-
-            try:
-                response = await self._rag.get_document_processing_status(doc_id)
-            except (ServiceClientError, ValueError) as exc:
-                logger.warning(
-                    "crm.attachment.status.missing.file.storage",
-                    entity_id=entity_id,
-                    document_id=doc_id,
-                    error=str(exc),
-                )
-                attachments.append(
-                    {
-                        "document_id": doc_id,
-                        "filename": "missing",
-                        "status": "missing",
-                        "metadata": {"orphaned_attachment": True},
-                        "size_bytes": 0,
-                        "content_type": "",
-                        "download_url": "",
-                    }
-                )
-                continue
-            response = self._as_json_object(type_cast(JsonValue, response), "RAG status response")
-            display_name = response.get("filename") or response.get("document_name")
-            extra = response.get("extra_metadata")
-            extra_metadata: JsonObject = {}
-            if isinstance(extra, dict):
-                extra_metadata = self._as_json_object(
-                    type_cast(JsonValue, extra),
-                    "RAG status extra_metadata",
-                )
-            if not isinstance(display_name, str) or display_name.strip() == "":
-                display_name = self._optional_string(extra_metadata.get("filename"))
-            if display_name is None:
-                display_name = "unknown"
-            else:
-                display_name = display_name.strip()
-
-            size_bytes = response.get("size_bytes")
-            if not isinstance(size_bytes, int):
-                candidate_size = extra_metadata.get("size_bytes")
-                if isinstance(candidate_size, int):
-                    size_bytes = candidate_size
-
-            content_type = self._optional_string(extra_metadata.get("content_type"))
-
-            attachments.append(
-                {
+            record = files.get(doc_id)
+            if record is None or record.deleted_at is not None or record.company_id != entity.company_id:
+                attachments.append({
                     "document_id": doc_id,
-                    "filename": display_name,
-                    "status": response.get("status", "unknown"),
-                    "metadata": extra_metadata,
-                    "size_bytes": size_bytes if isinstance(size_bytes, int) else 0,
-                    "content_type": content_type or "",
-                    "download_url": RagClient.files_download_url_path(doc_id),
-                }
-            )
+                    "filename": "missing",
+                    "status": "missing",
+                    "metadata": {"orphaned_attachment": True},
+                    "size_bytes": 0,
+                    "content_type": "",
+                    "download_url": "",
+                })
+                continue
+            attachments.append({
+                "document_id": doc_id,
+                "filename": record.original_name,
+                "status": record.status.value,
+                "metadata": record.metadata,
+                "size_bytes": record.file_size,
+                "content_type": record.content_type,
+                "download_url": record.url,
+            })
 
         return attachments
 

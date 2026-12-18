@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Что видел генератор до изменений · Linnex</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f7f9;color:#162336;font:16px/1.5 system-ui,sans-serif}main{max-width:1100px;padding:30px 28px 60px;margin:auto}
+header,.row,.labels{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding-bottom:20px;border-bottom:1px solid #ced5df;font-size:14px}
+a{color:#185c67;text-underline-offset:3px}h1{font-size:clamp(30px,5vw,54px);line-height:1.08;letter-spacing:-.045em;margin:38px 0 12px}p{max-width:780px;margin:6px 0 20px;color:#455568}
+section{padding:26px;background:#14283a;color:#fff;border-radius:18px;margin:26px 0 32px;font-variant-numeric:tabular-nums}
+strong{font-size:clamp(32px,6vw,55px);letter-spacing:-.04em;line-height:1.1}section small{color:#c3d2e0}
+select,button,input{font:inherit;color:inherit;background:#fff;border:1px solid #b8c4ce;border-radius:8px;padding:9px 12px;max-width:100%}
+select,button{cursor:pointer}button:hover{border-color:#24796d;background:#edfbf7}section select,section button{background:#233b51;border-color:#64768b}section button:hover{background:#34546e}input[type=range]{display:block;padding:0;cursor:pointer;width:100%;margin:12px 0 0;accent-color:#71e4c5;min-height:28px}
+.track{background:#394f63;position:relative;overflow:hidden;height:20px;margin:18px 0 8px;border-radius:5px}.fill{height:100%;background:#71e4c5}
+.labels{font-size:14px;line-height:1.4;color:#b9cbd8}h2{margin:0 0 14px;letter-spacing:-.025em}
+.filters{display:flex;flex-wrap:wrap;gap:8px}input[type=search]{flex:1;min-width:170px}
+#summary{font-size:14px;margin:15px 0;color:#455568}.list{max-height:560px;overflow:auto;background:white;border:1px solid #d6dfe8;border-radius:12px}
+table{width:100%;text-align:left;border-collapse:separate;border-spacing:0;font-size:14px;font-variant-numeric:tabular-nums;table-layout:fixed}
+td,th{padding:12px;border-bottom:1px solid #e0e6ec;overflow-wrap:anywhere}th{position:sticky;top:0;background:#ebeff4}th:first-child{width:42%}th:last-child{width:23%}
+td:first-child{font:inherit;font-weight:550}td:last-child{color:#536277}td.full:last-child{color:#006754;font-weight:600}td.cut:last-child{color:#99400b;font-weight:600}footer{font-size:14px;margin-top:20px;color:#526074}button:focus-visible,input:focus-visible,select:focus-visible,.list:focus-visible{outline:3px solid #279ee6;outline-offset:2px}
+@media(max-width:650px){main{padding:20px 14px}section{padding:18px}td,th{padding:9px 6px;font-size:12px}th:first-child{width:47%}th:last-child{width:29%}table :is(td,th):nth-child(3){display:none}.filters>*{flex-grow:1}.row{align-items:start}section small{display:block}}
+</style>
+<main>
+<header><b>Linnex &nbsp; / &nbsp; Codegen</b><span>17 декабря 2026 &nbsp; · &nbsp; <a href="README.md">Исследование</a> &nbsp; · &nbsp; <a href="implementation.md">Внедрение</a></span></header>
+<h1>Что видел генератор до изменений</h1>
+<p>Исходный срез до внедрения. Модель получала начало справочника SDK. Проверьте, какие описания помещаются в подсказку. Название метода может остаться в оглавлении даже после обрезки его раздела.</p>
+<section aria-label="Модель обрезки справочника">
+<div class="row"><div><strong id="count"></strong><br><small>полных описаний методов</small></div>
+<label>Язык &nbsp;<select id="lang"><option>Python</option><option>JavaScript</option><option>TypeScript</option><option>Go</option><option>C#</option></select></label></div>
+<div class="track"><div id="fill" class="fill"></div></div>
+<div class="labels"><span id="ratio"></span><span id="total"></span></div><br>
+<div class="row"><label for="limit">Лимит &nbsp;<b id="amount"></b></label><button id="reset">Вернуть 120 000</button></div>
+<input id="limit" type="range" min="5000" max="500000" step="1000" value="120000">
+<small id="cut"></small>
+</section>
+<h2>Каталог методов</h2>
+<div class="filters"><input type="search" id="q" placeholder="Например, files.read" aria-label="Найти метод">
+<select id="group" aria-label="Группа"><option value="">Все группы</option></select>
+<select id="status" aria-label="Видимость"><option value="">Все описания</option><option value="full">Целиком</option><option value="cut">Частично</option><option value="out">За лимитом</option></select>
+<button id="all">Сбросить фильтры</button></div>
+<div id="summary" role="status"></div>
+<div class="list" tabindex="0" aria-label="Разделы справочника в порядке передачи модели">
+<table><thead><tr><th>Метод</th><th>Начало</th><th>Символов</th><th>Описание</th></tr></thead><tbody id="results"></tbody></table></div>
+<footer>Снимок без инструментов компаний. Начало раздела отсчитывается от нуля. Размер включает разделитель перед заголовком. Видимость описания не определяет права и возможность выполнить операцию. Фильтры меняют только таблицу. <a id="save" download="linnex-sdk-offsets.csv">Скачать данные CSV</a></footer>
+</main>
+<script id="data" type="text/plain">method,python,javascript,typescript,go,csharp
+channel.send,12802,11648,11648,11252,11217
+channel.send_with_buttons,14021,12883,12883,12497,12507
+crm.analyze_note_text,15494,14373,14373,13977,14047
+crm.apply_analysis_draft,17608,16503,16503,16021,16136
+crm.create_activity_task,18772,17683,17683,17205,17365
+crm.create_entity,22619,21546,21546,20871,21076
+crm.create_note,25834,24778,24778,23949,24202
+crm.create_note_and_analyze,27907,26868,26868,25976,26277
+crm.create_relationship,31031,30009,30009,28958,29307
+crm.daily_summary,33619,32615,32615,31448,31848
+crm.delete_entity,35270,34282,34282,33073,33518
+crm.delete_relationship,36401,35429,35429,34225,34715
+crm.discard_analysis_draft,37601,36645,36645,35440,35975
+crm.dismiss_suggest,38746,37806,37806,36605,37185
+crm.entity_related,40213,39289,39289,38065,38690
+crm.get_entity,42455,41547,41547,40248,40918
+crm.import_memory,43481,42589,42589,41295,42010
+crm.knowledge_import_status,47903,47028,47028,45674,46449
+crm.list_activity_tasks,49551,48691,48691,47294,48111
+crm.list_entity_types,51657,50812,50812,49339,50198
+crm.list_notes,52811,51981,51981,50500,51401
+crm.list_relationship_types,55704,54890,54890,53298,54244
+crm.list_relationships,56967,56168,56168,54560,55548
+crm.list_suggests,59278,58494,58494,56813,57843
+crm.merge_entities,61137,60368,60368,58630,59702
+crm.period_summary,62635,61883,61883,60117,61237
+crm.recall_memory,64620,63885,63885,62057,63225
+crm.resolve_suggest,67143,66425,66425,64524,65740
+crm.retain_memory,68609,67907,67907,65983,67244
+crm.search_entities,71561,70877,70877,68871,70183
+crm.shortest_path,74427,73759,73759,71657,73014
+crm.update_entity,76423,75772,75772,73602,75007
+db.execute,80130,79495,79495,77138,78588
+db.query,81884,81266,81266,78885,80383
+db.schema,83621,83020,83020,80615,82161
+documents.add_catalog_member,84683,84098,84098,81697,83288
+documents.append_text,86086,85518,85518,83103,84742
+documents.catalog_rag_disable,87752,87201,87201,84751,86438
+documents.catalog_rag_enable,88822,88287,88287,85838,87570
+documents.catalog_rag_rebuild,89902,89383,89383,86935,88712
+documents.catalog_rag_status,90976,90473,90473,88026,89848
+documents.copy,92048,91561,91561,89115,90982
+documents.create_catalog,93786,93316,93316,90839,92754
+documents.create_empty,95624,95170,95170,92640,94600
+documents.delete,98008,97571,97571,94976,96984
+documents.find,99063,98642,98642,96057,98110
+documents.from_file,103146,102741,102741,100074,102172
+documents.get_access,104937,104548,104548,101837,103980
+documents.get_link,106513,106141,106141,103414,105605
+documents.list_catalog,107971,107615,107615,104882,107118
+documents.list_catalog_members,109346,109005,109005,106266,108544
+documents.list_deleted,110429,110104,110104,107366,109689
+documents.move,111183,110873,110873,108155,110520
+documents.patch_access,112471,112178,112178,109452,111865
+documents.permanent_delete,116453,116177,116177,113288,115749
+documents.rename,117572,117312,117312,114430,116936
+documents.replace_text,118888,118645,118645,115760,118314
+documents.restore,121044,120818,120818,117858,120460
+documents.rotate_public_link,122115,121905,121905,118955,121602
+documents.update_catalog,123729,123536,123536,120567,123262
+documents.update_cells,125544,125367,125367,122345,125085
+files.compare,127924,127764,127764,124697,127502
+files.create,143394,143251,143251,140029,142882
+files.delete,160817,160690,160690,157127,160025
+files.edit,162147,162036,162036,158483,161426
+files.fill_docx_template,165673,165580,165580,161907,164901
+files.get_bytes,170116,170041,170041,166263,169325
+files.get_metadata,171658,171599,171599,167828,170935
+files.glob,173483,173440,173440,169676,172828
+files.grep,175843,175816,175816,172045,175242
+files.list,191530,191519,191519,187280,190522
+files.locate_image_regions,193958,193962,193962,189716,193000
+files.materialize_image_regions,197824,197845,197845,193484,196828
+files.read,200598,200635,200635,196206,199607
+files.replace,228553,228605,228605,223667,227110
+flow.ask_user,232870,232939,232939,227840,231331
+http.delete,234071,234156,234156,229063,232599
+http.get,236548,236649,236649,231478,235059
+http.head,239010,239127,239127,233878,237504
+http.patch,241477,241610,241610,236283,239954
+http.post,243949,244098,244098,238693,242409
+http.put,246416,246581,246581,241098,244859
+http.request,248878,249059,249059,243498,247304
+images.edit,251696,251894,251894,246241,250095
+images.generate,258678,258893,258893,252980,256894
+llm.complete,263975,264206,264206,258094,262053
+log.debug,265838,266085,266085,259903,263907
+log.error,267154,267417,267417,261228,265277
+log.info,268470,268749,268749,262553,266647
+log.warning,269781,270076,270076,263873,268012
+platform.request,271107,271418,271418,265208,269392
+rag.create_namespace,273478,273807,273807,267489,271724
+rag.delete_document_index,275267,275612,275612,269249,273529
+rag.delete_namespace,276793,277155,277155,270746,275074
+rag.delete_namespace_document,278048,278426,278426,271993,276366
+rag.get_document_processing_status,279560,279955,279955,273476,277897
+rag.get_documents_processing_statuses,280610,281021,281021,274539,279005
+rag.get_namespace_document_content,281751,282178,282178,275690,280213
+rag.get_search_defaults,283307,283751,283751,277214,281785
+rag.global_search,284052,284511,284511,277991,282604
+rag.index_file,291689,292165,292165,285256,289929
+rag.ingest_text,293685,294179,294179,287198,291939
+rag.search,297053,297565,297565,290441,295233
+sandbox.codegen,305920,306449,306449,298911,303751
+state.add_agent_message,311112,311660,311660,303952,308863
+state.add_user_message,312074,312638,312638,304934,309890
+state.extract_json,313031,313611,313611,305911,310912
+state.find_file,313926,314522,314522,306832,311878
+state.get_files,314868,315479,315479,307787,312875
+state.get_messages,315534,316160,316160,308488,313618
+state.get_nested,316189,316830,316830,309178,314350
+state.get_tool_result,317244,317901,317901,310244,315461
+state.get_user,318142,318815,318815,311160,316422
+state.merge,318815,319503,319503,311868,317172
+state.set_nested,319977,320681,320681,313070,318436
+sync.add_channel_member,321217,321938,321938,314327,319741
+sync.channel_notification_settings,322913,323651,323651,316013,321475
+sync.create_channel,324372,325127,325127,317462,322972
+sync.create_thread,327102,327873,327873,320114,325669
+sync.delete_message,328926,329714,329714,321913,327516
+sync.edit_message,330255,331060,331060,323245,328896
+sync.get_thread,331824,332647,332647,324806,330508
+sync.list_channel_members,332857,333696,333696,325860,331607
+sync.list_channels,333983,334838,334838,327003,332795
+sync.list_messages,335676,336546,336546,328671,334505
+sync.list_thread_messages,337961,338847,338847,330912,336791
+sync.list_threads,339735,340638,340638,332652,338579
+sync.mark_channel_read,341226,342145,342145,334128,340100
+sync.mark_message_read,342311,343246,343246,335230,341247
+sync.react_message,343647,344599,344599,336566,342631
+sync.send_message,345359,346328,346328,338258,344371
+sync.update_channel,348286,349272,349272,341089,347250
+tables.add_column,350049,351051,351051,342821,349027
+tables.create,351868,352889,352889,344599,350859
+tables.create_table,355459,356497,356497,348075,354383
+tables.delete_rows,357526,358582,358582,350125,356496
+tables.insert,358848,359922,359922,351436,357870
+tables.list,360251,361343,361343,352835,359332
+tables.query,361161,362269,362269,353771,360313
+tables.schema,362215,363340,363340,354841,361431
+tables.update,363103,364244,364244,355755,362390
+text.format_markdown,364577,365737,365737,357225,363931
+text.summarize,365739,366915,366915,358413,365164
+tools.agent_plan_get,367579,368771,368771,360196,366992
+tools.agent_plan_write,368285,369492,369492,360934,367772
+tools.ask_user,370761,371984,371984,363413,370308
+tools.browser_duckduckgo_links,371841,373080,373080,364515,371455
+tools.browser_duckduckgo_links_batch,373907,375162,375162,366556,373541
+tools.browser_page_markdown,375940,377211,377211,368557,375599
+tools.browser_page_snapshot,378660,379947,379947,371194,378281
+tools.calculator,381077,382380,382380,373528,380660
+tools.cancel_scheduled_task,382559,383878,383878,375033,382210
+tools.compare_files,383694,385029,385029,376179,383401
+tools.create_file,391929,393281,393281,384273,391543
+tools.create_viz,411851,413219,413219,403867,411182
+tools.crm_analyze_note_text,415771,417156,417156,407672,415035
+tools.crm_apply_analysis_draft,417946,419347,419347,409774,417182
+tools.crm_create_activity_task,419169,420586,420586,411014,418467
+tools.crm_create_entity,422890,424323,424323,414551,422049
+tools.crm_create_note,426010,427460,427460,417531,425077
+tools.crm_create_note_and_analyze,429498,430963,430963,420867,428455
+tools.crm_create_relationship,432542,434024,434024,423766,431402
+tools.crm_daily_summary,434919,436419,436419,426042,433729
+tools.crm_delete_entity,436519,438035,438035,427613,435345
+tools.crm_delete_relationship,437649,439181,439181,428761,436538
+tools.crm_discard_analysis_draft,438853,440401,440401,429977,437799
+tools.crm_dismiss_suggest,439985,441549,441549,431126,438993
+tools.crm_entity_related,441418,442998,442998,432549,440461
+tools.crm_get_entity,443571,445167,445167,434640,442597
+tools.crm_knowledge_import_status,444581,446193,446193,435668,443670
+tools.crm_list_activity_tasks,446220,447847,447847,437276,445320
+tools.crm_list_entity_types,448241,449883,449883,439233,447319
+tools.crm_list_notes,449346,451003,451003,440342,448470
+tools.crm_list_relationship_types,452125,453798,453798,443023,451196
+tools.crm_list_relationships,453365,455053,455053,444259,452474
+tools.crm_list_suggests,455607,457310,457310,446440,454697
+tools.crm_memory_import,457396,459114,459114,448184,456483
+tools.crm_memory_recall,462059,463794,463794,452801,461160
+tools.crm_memory_reflect,464711,466463,466463,455394,463801
+tools.crm_memory_retain,467198,468967,468967,457848,466303
+tools.crm_merge_entities,470032,471819,471819,460615,469121
+tools.crm_period_summary,471481,473285,473285,462050,470604
+tools.crm_resolve_suggest,473352,475173,475173,463873,472475
+tools.crm_search_entities,474794,476631,476631,465305,473952
+tools.crm_shortest_path,477626,479479,479479,468054,476746
+tools.crm_update_entity,479561,481431,481431,469935,478675
+tools.db_execute,483059,484945,484945,473259,482044
+tools.db_query,484764,486667,486667,474954,483787
+tools.db_schema,486441,488361,488361,476621,485502
+tools.delete_file,487518,489454,489454,477715,486641
+tools.docs_prepare_context,488528,490480,490480,478748,487719
+tools.docs_search,490426,492394,492394,480625,489641
+tools.documents_add_catalog_member,492637,494621,494621,482818,491879
+tools.documents_append_text,493999,496000,496000,484180,493289
+tools.documents_catalog_rag_disable,496782,498799,498799,486883,496037
+tools.documents_catalog_rag_enable,497892,499925,499925,488007,497206
+tools.documents_catalog_rag_rebuild,498999,501048,501048,489128,498372
+tools.documents_catalog_rag_status,500068,502133,502133,490211,499500
+tools.documents_copy,501161,503242,503242,491318,500652
+tools.documents_create_catalog,502832,504930,504930,492972,502354
+tools.documents_create_empty,504607,506721,506721,494707,504134
+tools.documents_delete,506965,509096,509096,497014,506489
+tools.documents_find,508030,510177,510177,498102,507622
+tools.documents_get_access,512166,514329,514329,502169,511734
+tools.documents_get_link,513731,515911,515911,503732,513345
+tools.documents_list_catalog,515156,517352,517352,505164,514822
+tools.documents_list_catalog_members,516557,518768,518768,506571,516271
+tools.documents_list_deleted,517628,519855,519855,507656,517401
+tools.documents_move,518392,520634,520634,508452,518239
+tools.documents_open_file,519658,521917,521917,509724,519559
+tools.documents_patch_access,522322,524596,524596,512319,522196
+tools.documents_permanent_delete,526217,528508,528508,516065,525990
+tools.documents_rename,527325,529632,529632,517193,527163
+tools.documents_replace_text,528599,530923,530923,518478,528496
+tools.documents_restore,531806,534146,534146,521565,531628
+tools.documents_rotate_public_link,532827,535183,535183,522609,532717
+tools.documents_update_catalog,534462,536835,536835,524239,534395
+tools.documents_update_cells,536194,538583,538583,525931,536132
+tools.edit_file,539681,542086,542086,529328,539591
+tools.export_viz,542308,544731,544731,531850,542164
+tools.files_locate_image_regions,543718,546157,546157,533268,543627
+tools.files_materialize_image_regions,547067,549523,549523,536516,546935
+tools.fill_docx_template,549417,551889,551889,538811,549287
+tools.final_answer,554651,557140,557140,543980,554521
+tools.finish,556699,559206,559206,545983,556575
+tools.flows_editor_focus_node,557680,560203,560203,546991,557628
+tools.flows_editor_get_selection,558929,561468,561468,548257,558939
+tools.flows_editor_highlight_dataflow,559852,562406,562406,549209,559933
+tools.flows_get_node,561140,563710,563710,550514,561283
+tools.flows_list_nodes,563446,566033,566033,552768,563585
+tools.flows_patch_flow,564917,567520,567520,554232,565094
+tools.flows_patch_node,568111,570729,570729,557326,568230
+tools.flows_read_context,572010,574643,574643,561073,572019
+tools.format_text_markdown,574063,576712,576712,563094,574085
+tools.gdocs_append_text,575150,577815,577815,564204,575240
+tools.gdocs_create_document,576415,579097,579097,565474,576558
+tools.gdocs_delete_range,578113,580811,580811,567169,578298
+tools.gdocs_find_replace,579749,582465,582465,568785,579965
+tools.gdocs_insert_text,581522,584256,584256,570527,581758
+tools.gdocs_read_document,583042,585794,585794,572039,583321
+tools.gdocs_share_document,584159,586927,586927,573172,584499
+tools.glob_files,586244,589028,589028,575217,586589
+tools.grep_files,587489,590289,590289,576468,587885
+tools.handback_to_parent,597739,600555,600555,586263,597725
+tools.handoff_to_flow,599427,602259,602259,587950,599457
+tools.hitl_operator_task,601883,604731,604731,590348,601900
+tools.images_edit,604110,606976,606976,592533,604136
+tools.images_generate,610300,613183,613183,598477,610140
+tools.index_search,614852,617751,617751,602843,614551
+tools.list_files,616447,619363,619363,604421,616189
+tools.list_scheduled_tasks,617653,620584,620584,605632,617442
+tools.load_agent_skill,618432,621378,621378,606443,618295
+tools.local_delete,619648,622610,622610,607672,619569
+tools.local_download_file,621092,624070,624070,609121,621063
+tools.local_edit,622513,625508,625508,610551,622541
+tools.local_glob,624515,627528,627528,612515,624556
+tools.local_grep,625848,628877,628877,613856,625942
+tools.local_list_dir,628373,631418,631418,616283,628414
+tools.local_mkdir,629920,632980,632980,617806,629979
+tools.local_move,631007,634083,634083,618919,631137
+tools.local_read,632319,635412,635412,620248,632514
+tools.local_shell,634025,637134,637134,621945,634256
+tools.local_upload_file,636310,639435,639435,624187,636543
+tools.local_write,637593,640734,640734,625493,637894
+tools.mail_add_member,638926,642084,642084,626838,639287
+tools.mail_connect_personal,640710,643885,643885,628604,641101
+tools.mail_create_mailbox,643780,646974,646974,631556,644107
+tools.mail_get_message,647739,650948,650948,635352,647945
+tools.mail_get_thread,649425,652651,652651,637020,649661
+tools.mail_healthcheck_binding,651021,654264,654264,638598,651287
+tools.mail_list_bindings,654280,657539,657539,641704,654438
+tools.mail_list_folders,655440,658714,658714,642896,655672
+tools.mail_list_members,656648,659938,659938,644113,656934
+tools.mail_list_messages,657806,661112,661112,645280,658146
+tools.mail_move_message,659952,663274,663274,647377,660288
+tools.mail_patch_binding,662524,665863,665863,649863,662822
+tools.mail_remove_member,666708,670063,670063,653806,666810
+tools.mail_save_draft,668028,671400,671400,655121,668173
+tools.mail_search_messages,671105,674493,674493,658034,671131
+tools.mail_send,673346,676751,676751,660211,673356
+tools.mail_set_default_binding,678901,682324,682324,665521,678729
+tools.mail_set_flags,680107,683546,683546,666733,679986
+tools.mail_sync_now,682319,685775,685775,668878,682179
+tools.pravo_catalog_search,683497,686969,686969,670065,683411
+tools.pravo_document_rag_search,685109,688597,688597,671681,685072
+tools.rag_add_text,688695,692202,692202,675186,688631
+tools.rag_create_namespace,692923,696448,696448,679286,692782
+tools.rag_search,695090,698631,698631,681421,694962
+tools.read_agent_skill_reference,704896,708454,708454,690827,704416
+tools.read_file,707123,710697,710697,693008,706642
+tools.reason,718325,721914,721914,703716,717392
+tools.replace_file,720368,723976,723976,705737,719467
+tools.runet_search,723576,727201,727201,708798,722576
+tools.sandbox_codegen,724754,728395,728395,709984,723807
+tools.schedule_cron_task,729146,732803,732803,714197,728065
+tools.schedule_interval_task,732403,736079,736079,717375,731297
+tools.schedule_one_time_task,735110,738804,738804,720005,733978
+tools.sheets_add_sheet,737888,741600,741600,722714,736738
+tools.sheets_append_rows,739131,742860,742860,723958,738030
+tools.sheets_batch_clear_values,742026,745773,745773,726738,740873
+tools.sheets_batch_get_values,743415,747179,747179,728122,742317
+tools.sheets_batch_update_values,745130,748911,748911,729802,744057
+tools.sheets_clear_values,747853,751651,751651,732478,746793
+tools.sheets_create_spreadsheet,749158,752973,752973,733784,748147
+tools.sheets_delete_sheet,750652,754483,754483,735263,749671
+tools.sheets_get_metadata,751948,755796,755796,736556,751012
+tools.sheets_get_values,753027,756891,756891,737648,752149
+tools.sheets_list_sheets,754701,758582,758582,739293,753842
+tools.sheets_rename_sheet,755736,759633,759633,740341,754935
+tools.sheets_share,757258,761173,761173,741848,756493
+tools.sheets_update_values,759060,762991,762991,743610,758300
+tools.state_set,761501,765450,765450,745965,760718
+tools.stock_barcode_resolve,762843,766809,766809,747318,762119
+tools.stock_locations_list,763844,767826,767826,748339,763185
+tools.stock_move_apply_decision,764879,768876,768876,749378,764266
+tools.stock_products_create,766121,770135,770135,750619,765555
+tools.stock_products_list,769403,773436,773436,753684,768674
+tools.stock_quants_list,770416,774464,774464,754696,769728
+tools.stock_transfers_assign,772011,776074,776074,756233,771307
+tools.stock_transfers_cancel,772962,777041,777041,757200,772319
+tools.stock_transfers_confirm,773866,777961,777961,758120,773284
+tools.stock_transfers_create,774782,778893,778893,759052,774261
+tools.stock_transfers_list,779405,783534,783534,763444,778716
+tools.stock_transfers_validate,781134,785278,785278,765110,780424
+tools.stock_valuation_layers_list,782126,786286,786286,766118,781477
+tools.stock_valuation_product_value,783759,787934,787934,767689,783090
+tools.stock_warehouse_pulse,784986,789177,789177,768900,784346
+tools.summarize_text,785987,790194,790194,769916,785407
+tools.sync_add_channel_member,788720,792943,792943,772561,788097
+tools.sync_channel_notification_settings,790365,794605,794605,774193,789777
+tools.sync_create_channel,791769,796026,796026,775584,791216
+tools.sync_create_thread,794425,798698,798698,778159,793836
+tools.sync_delete_message,796225,800515,800515,779931,795656
+tools.sync_edit_message,797554,801861,801861,781260,797033
+tools.sync_get_thread,799087,803412,803412,782782,798606
+tools.sync_list_channel_members,800103,804444,804444,783816,799685
+tools.sync_list_channels,801269,805626,805626,784996,800910
+tools.sync_list_messages,803006,807378,807378,786705,802661
+tools.sync_list_thread_messages,805459,809847,809847,789111,805112
+tools.sync_list_threads,807254,811659,811659,790869,806918
+tools.sync_mark_channel_read,808715,813136,813136,792312,808406
+tools.sync_mark_message_read,809830,814267,814267,793441,809580
+tools.sync_react_message,811158,815612,815612,794766,810953
+tools.sync_send_message,812844,817315,817315,796429,812664
+tools.sync_update_channel,815807,820295,820295,799293,815576
+tools.tables_create,817503,822007,822007,800955,817283
+tools.tables_delete_rows,820890,825411,825411,804273,820661
+tools.tables_insert,822389,826928,826928,805758,822209
+tools.tables_list,824003,828560,828560,807365,823879
+tools.tables_query,824995,829568,829568,808380,824939
+tools.tables_schema,826387,830977,830977,809785,826392
+tools.tables_update,829091,833697,833697,812439,829091
+tools.team_list_members,830781,835406,835406,814122,830845
+tools.team_resolve_user,831735,836375,836375,815108,831873
+tools.ui_navigate,833351,838007,838007,816729,833539
+tools.ui_render,834383,839055,839055,817784,834639
+tools.update_viz,972566,977255,977255,955115,972030
+tools.viz_open_file,975394,980099,980099,957873,974833
+tools.web_search,976988,981708,981708,959449,976451
+tools.wiki_create_comment,980239,984975,984975,962606,979653
+tools.wiki_create_page,982093,986846,986846,964398,981493
+tools.wiki_delete_comment,983882,988650,988650,966139,983276
+tools.wiki_delete_page,984911,989695,989695,967180,984362
+tools.wiki_get_access,985972,990772,990772,968256,985483
+tools.wiki_get_markdown,987055,991871,991871,969354,986626
+tools.wiki_get_page,988162,992994,992994,970476,987793
+tools.wiki_get_revision,989257,994105,994105,971586,988948
+tools.wiki_import_markdown,990298,995162,995162,972638,990045
+tools.wiki_list_backlinks,992537,997417,997417,974804,992256
+tools.wiki_list_comments,994282,999179,999179,976534,994034
+tools.wiki_list_deleted,995301,1000214,1000214,977568,995113
+tools.wiki_list_namespaces,995980,1000908,1000908,978279,995866
+tools.wiki_list_revisions,996742,1001685,1001685,979073,996702
+tools.wiki_list_tree,998042,1003001,1003001,980371,998045
+tools.wiki_move_page,998786,1003760,1003760,981147,998863
+tools.wiki_move_page_namespace,1000510,1005500,1005500,982827,1000588
+tools.wiki_parse_markdown,1002265,1007272,1007272,984539,1002348
+tools.wiki_remove_member,1003351,1008374,1008374,985644,1003498
+tools.wiki_resolve_comment,1004690,1009730,1009730,986984,1004886
+tools.wiki_restore_page,1005961,1011017,1011017,988247,1006194
+tools.wiki_restore_revision,1006980,1012052,1012052,989281,1007273
+tools.wiki_rotate_public_link,1008058,1013146,1013146,990370,1008407
+tools.wiki_search,1009767,1014872,1014872,992057,1010142
+tools.wiki_set_company_visible,1012761,1017882,1017882,994921,1013051
+tools.wiki_set_member,1014222,1019360,1019360,996371,1014549
+tools.wiki_update_markdown,1015880,1021035,1021035,998013,1016239
+tools.wiki_update_properties,1017770,1022942,1022942,999853,1018127
+tools.work_board_create,1021151,1026339,1026339,1003084,1021403
+tools.work_board_get,1024205,1029409,1029409,1006079,1024443
+tools.work_board_list,1025274,1030494,1030494,1007167,1025576
+tools.work_board_update,1026508,1031743,1031743,1008408,1026859
+tools.work_item_add_comment,1029320,1034571,1034571,1011175,1029671
+tools.work_item_assign,1030830,1036098,1036098,1012686,1031230
+tools.work_item_cancel,1033641,1038926,1038926,1015389,1033981
+tools.work_item_claim,1034750,1040051,1040051,1016513,1035150
+tools.work_item_complete,1035969,1041286,1041286,1017747,1036429
+tools.work_item_create,1038292,1043625,1043625,1019999,1038726
+tools.work_item_get,1045618,1050967,1050967,1026968,1045740
+tools.work_item_list,1046826,1052191,1052191,1028191,1047008
+tools.work_item_list_comments,1053030,1058410,1058410,1033999,1052858
+tools.work_item_list_mine,1054162,1059558,1059558,1035143,1054047
+tools.work_item_mine_summary,1056303,1061714,1061714,1037222,1056168
+tools.work_item_move,1057235,1062661,1062661,1038183,1057171
+tools.work_item_update,1059130,1064572,1064572,1040032,1059065
+tools.work_queue_add_member,1062119,1067577,1067577,1042903,1061981
+tools.work_queue_create,1063907,1069382,1069382,1044675,1063801
+tools.work_queue_get_by_slug,1065654,1071146,1071146,1046394,1065568
+tools.work_queue_list,1066909,1072417,1072417,1047655,1066874
+tools.work_queue_list_members,1067769,1073292,1073292,1048547,1067808
+tools.work_queue_remove_member,1069030,1074569,1074569,1049819,1069125
+tools.work_queue_update,1070366,1075922,1075922,1051152,1070506
+trace.event,1072100,1077672,1077672,1052849,1072248
+ui.navigate,1073486,1079074,1079074,1054237,1073681
+ui.render,1074373,1079977,1079977,1055150,1074639
+voice.synthesize_speech,1075582,1081203,1081203,1056373,1075922
+voice.transcribe_audio,1077889,1083526,1083526,1058590,1078184
+wiki.create_comment,1079661,1085314,1085314,1060331,1079970
+wiki.create_page,1081688,1087358,1087358,1062299,1081986
+wiki.delete_comment,1083564,1089249,1089249,1064130,1083859
+wiki.delete_page,1084682,1090383,1090383,1065263,1085037
+wiki.get_access,1085783,1091500,1091500,1066382,1086201
+wiki.get_markdown,1086896,1092629,1092629,1067513,1087377
+wiki.get_page,1088019,1093768,1093768,1068654,1088563
+wiki.get_revision,1089119,1094884,1094884,1069772,1089726
+wiki.import_markdown,1090222,1096003,1096003,1070889,1090888
+wiki.list_backlinks,1092566,1098363,1098363,1073163,1093207
+wiki.list_comments,1094372,1100186,1100186,1074957,1095049
+wiki.list_deleted,1095455,1101285,1101285,1076058,1096195
+wiki.list_namespaces,1096166,1102011,1102011,1076804,1096983
+wiki.list_revisions,1096894,1102754,1102754,1077567,1097788
+wiki.list_tree,1098275,1104151,1104151,1078949,1099215
+wiki.move_page,1099018,1104909,1104909,1079727,1100035
+wiki.move_to_namespace,1100869,1106776,1106776,1081537,1101890
+wiki.parse_markdown,1102697,1108621,1108621,1083325,1103726
+wiki.remove_member,1103791,1109731,1109731,1084441,1104887
+wiki.resolve_comment,1105167,1111124,1111124,1085821,1106315
+wiki.restore_page,1106546,1112519,1112519,1087195,1107734
+wiki.restore_revision,1107634,1113623,1113623,1088301,1108885
+wiki.rotate_public_link,1108742,1114747,1114747,1089423,1110052
+wiki.search,1110506,1116528,1116528,1091168,1111845
+wiki.set_company_visible,1113683,1119721,1119721,1094218,1114940
+wiki.set_member,1115139,1121194,1121194,1095666,1116436
+wiki.update_markdown,1116853,1122925,1122925,1097367,1118185
+wiki.update_properties,1118877,1124966,1124966,1099344,1120210
+worktracker.add_comment,1122422,1128527,1128527,1102742,1123653
+worktracker.add_queue_member,1127899,1134020,1134020,1108198,1129154
+worktracker.cancel,1130448,1136586,1136586,1110718,1131722
+worktracker.claim,1131430,1137584,1137584,1111721,1132770
+worktracker.complete,1132435,1138605,1138605,1112747,1133841
+worktracker.create_board,1138471,1144657,1144657,1118711,1139850
+worktracker.create_manual_task,1141095,1147297,1147297,1121284,1142468
+worktracker.create_queue,1160718,1166936,1166936,1140393,1161622
+worktracker.get,1162151,1168386,1168386,1141812,1163089
+worktracker.get_board,1163139,1169390,1169390,1142821,1164143
+worktracker.list,1164117,1170384,1170384,1143821,1165188
+worktracker.list_boards,1169457,1175739,1175739,1148765,1170174
+worktracker.list_comments,1170902,1177199,1177199,1150185,1171636
+worktracker.list_queue_members,1171922,1178235,1178235,1151223,1172719
+worktracker.list_queues,1172966,1179295,1179295,1152281,1173822
+worktracker.mine_summary,1173736,1180080,1180080,1153086,1174669
+worktracker.move,1174521,1180880,1180880,1153906,1175531
+worktracker.reassign,1176390,1182765,1182765,1155733,1177403
+worktracker.remove_queue_member,1179787,1186179,1186179,1159084,1180802
+worktracker.update,1182121,1188530,1188530,1161402,1183168
+worktracker.update_board,1199022,1205447,1205447,1177928,1199739
+worktracker.update_queue,1201630,1208071,1208071,1180499,1202355
+END,1203190,1209647,1209647,1182025,1203926</script>
+<script>
+const el=id=>document.getElementById(id), fmt=n=>n.toLocaleString('ru-RU');
+const csv=el('data').textContent.trim(),rows=csv.split('\n').slice(1).map(r=>r.split(','));
+const names=rows.slice(0,-1).map(r=>r[0]),group=n=>n.startsWith('tools.local_')?'tools.local_*':n.split('.')[0];
+el('save').href='data:text/csv;charset=utf-8,'+encodeURIComponent(csv);
+for(const g of new Set(names.map(group)))el('group').add(new Option(g,g));
+function draw(){
+ const col=1+el('lang').selectedIndex,limit=+el('limit').value,end=+rows.at(-1)[col];
+ const term=el('q').value.trim().toLowerCase(),scope=el('group').value,filter=el('status').value;
+ let full=0,cut='',visible=0,size=0;
+ const frag=document.createDocumentFragment();
+ names.forEach((name,i)=>{
+ const a=+rows[i][col],b=+rows[i+1][col],mode=b<=limit?'full':a<limit?'cut':'out';
+ if(mode==='full')full++;if(mode==='cut')cut=name;
+ if(!name.toLowerCase().includes(term)||(scope&&group(name)!==scope)||(filter&&mode!==filter))return;
+ visible++;size+=b-a;
+ const row=document.createElement('tr');
+ for(const v of [name,fmt(a),fmt(b-a),{full:'Целиком',cut:'Частично',out:'За лимитом'}[mode]]){
+ const cell=row.insertCell();cell.textContent=v;cell.className=mode}
+ frag.append(row)});
+ el('results').replaceChildren(frag);document.querySelector('.list').scrollTop=0;
+ el('count').textContent=full+' из '+names.length;el('amount').textContent=fmt(limit)+' символов';
+ el('ratio').textContent=(limit/end*100).toFixed(1).replace('.',',')+' % текста в подсказке';
+ el('total').textContent='Весь справочник · '+fmt(end)+' символов';el('fill').style.width=limit/end*100+'%';
+ el('cut').textContent=cut?'Обрезка внутри раздела '+cut:limit<=+rows[0][col]?'Обрезка во вступлении и оглавлении':'Обрезка между разделами';
+ el('summary').textContent=visible?'Найдено методов · '+visible+'     /     Объём полных разделов · '+fmt(size)+' симв.':'Совпадений нет. Измените запрос или сбросьте фильтры.'
+}
+for(const id of ['q','group','lang','status','limit'])el(id).oninput=draw;
+el('reset').onclick=()=>{el('limit').value=120000;draw()};
+el('all').onclick=()=>{for(const id of ['q','group','status'])el(id).value='';draw()};
+draw();
+</script></html>

@@ -76,7 +76,7 @@ entries:
     expected_kind: text
   empty.xlsx:
     expected_kind: spreadsheet
-    is_unsupported: true
+    allows_empty_text: true
   example-10k-1p.html:
     expected_kind: html
   example-10k-230p.html:
@@ -315,6 +315,8 @@ entries:
     expected_kind: pdf
   pdf/list-item-example.pdf:
     expected_kind: pdf
+  pdf/loremipsum-flat.pdf:
+    uses_vision_llm: true
   pdf/multi-column-2p.pdf:
     expected_kind: pdf
     expected_min_pages: 2
@@ -327,6 +329,8 @@ entries:
   pdf/single_table.pdf:
     allows_empty_text: true
     expected_kind: pdf
+    uses_vision_llm: true
+  pdf/table-multi-row-column-cells.pdf:
     uses_vision_llm: true
   picture.pptx:
     allows_empty_text: true

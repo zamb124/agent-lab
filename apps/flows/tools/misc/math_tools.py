@@ -33,6 +33,7 @@ class CalculatorArgs(BaseModel):
 
 @tool(
     name="calculator",
+    codegen_capability="tools.calculator",
     description="Вычисляет математические выражения. Поддерживает: +, -, *, /, **, %, sqrt, sin, cos, tan, log, exp, pi, e",
     tags=["misc"],
     parameters_model=CalculatorArgs,

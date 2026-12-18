@@ -13,6 +13,7 @@ patch ServiceClient на ASGI-приложения. В этом модуле н�
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from pydantic import TypeAdapter
@@ -20,6 +21,7 @@ from pydantic import TypeAdapter
 from apps.flows.di import FlowsDi
 from apps.flows.src.models import FlowConfig
 from apps.flows.src.runtime.flow import Flow
+from apps.flows.src.services.flows_loader import FlowsLoader
 from apps.flows.src.state import ExecutionState
 from core.clients.llm.mock import MockLLM, MockLLMQueuedResponse
 from core.context import require_context
@@ -102,6 +104,26 @@ async def test_universal_agent_loaded_in_database(di) -> None:
     assert config.flow_id == FLOW_ID
     assert "code_focus" in config.branches
     assert "with_rag" in config.branches
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("branch", ["default", "code_focus", "with_rag"])
+async def test_universal_agent_codegen_sources(di, branch: str) -> None:
+    # Materialize the source bundle. Existing company installations have independent revisions.
+    root = Path(__file__).resolve().parents[3] / "apps" / "flows"
+    loader = FlowsLoader(
+        bundles_dir=root / "bundles", registry_path=root / "registry.yaml",
+        flow_access_service=di.flow_access_service, files_service=di.files_service,
+    )
+    config = await loader.build_flow_bundle_config(FLOW_ID)
+    assert config is not None
+    nodes = config.nodes if branch == "default" else config.branches[branch].nodes
+    assert nodes is not None
+    main = nodes["main"]
+    tool_ids = _tool_ids_from_main_node_tools(main.get("tools"))
+    assert {"sandbox_codegen", "read_file", "web_search", "browser_page_markdown"} <= set(tool_ids)
+    assert len(tool_ids) == len(set(tool_ids))
+    assert "http.request" not in str(main["prompt"])
 
 
 @pytest.mark.asyncio

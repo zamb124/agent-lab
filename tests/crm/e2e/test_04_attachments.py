@@ -10,6 +10,7 @@ from typing import cast
 import pytest
 from httpx2 import AsyncClient, Response
 
+from core.files.models import FileRecord
 from tests.crm.e2e._json_helpers import json_object, object_list, object_str
 from tests.crm.e2e.attachment_upload_helpers import upload_and_attach_crm_file
 
@@ -208,7 +209,8 @@ class TestAttachments:
             f"/crm/api/v1/entities/{entity_id}/attachments/{document_id}",
             headers=auth_headers_system,
         )
-        assert delete_resp.status_code == 204
+        assert delete_resp.status_code == 204, delete_resp.text
+        assert await FileRecord.get(document_id) is not None
 
         get_resp = await crm_client.get(f"/crm/api/v1/entities/{entity_id}", headers=auth_headers_system)
         entity = _http_json(get_resp)

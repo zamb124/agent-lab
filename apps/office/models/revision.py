@@ -1,6 +1,8 @@
 """Таблицы platform_office."""
 
 import uuid
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import ClassVar, Self
 
@@ -32,14 +34,25 @@ class OfficeDocumentRevision(PlatformModel):
         ]
 
     @classmethod
-    async def list_by_revision_number_desc(cls, file_id: str, *, limit: int) -> list[Self]:
+    async def list_by_revision_number_desc(cls, file_id: str, *, limit: int | None) -> list[Self]:
         """Ревизии файла, ORDER BY revision_number DESC, не больше limit."""
-        return await (
-            cls.objects.filter(file_id=file_id)
-            .order_by("-revision_number")
-            .limit(limit)
-            .all()
-        )
+        query = cls.objects.filter(file_id=file_id).order_by("-revision_number")
+        if limit is not None:
+            query = query.limit(limit)
+        return await query.all()
+
+    @staticmethod
+    @asynccontextmanager
+    async def lock_document(file_id: str) -> AsyncGenerator[None]:
+        async with atomic(using="office"):
+            _ = await execute_raw(
+                "SELECT pg_advisory_xact_lock(hashtext($1))", [file_id], using="office",
+            )
+            yield
+
+    @classmethod
+    async def remove_for_document(cls, file_id: str) -> None:
+        _ = await cls.objects.filter(file_id=file_id).delete(using="office")
 
     @classmethod
     async def append(
@@ -50,12 +63,9 @@ class OfficeDocumentRevision(PlatformModel):
         created_by_user_id: str,
     ) -> Self:
         """Добавляет следующую ревизию file_id под блокировкой. Первая — номер 1."""
-        async with atomic(using="office"):
-            _ = await execute_raw(
-                "SELECT pg_advisory_xact_lock(hashtext($1))",
-                [file_id],
-                using="office",
-            )
+        if file_id == revision_file_id:
+            raise ValueError("Revision must have its own file ID")
+        async with cls.lock_document(file_id):
             revisions = await cls.list_by_revision_number_desc(file_id, limit=1)
             latest = revisions[0] if len(revisions) > 0 else None
             revision_number = 1 if latest is None else latest.revision_number + 1

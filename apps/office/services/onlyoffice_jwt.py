@@ -28,17 +28,19 @@ def encode_download_token(
     viewer_scope: Literal["catalog", "file"] = "catalog",
     secret: str,
     ttl_seconds: int,
+    checksum: str | None = None,
 ) -> str:
     now = int(time.time())
     payload = require_json_object(
         OnlyOfficeDownloadTokenClaims(
             typ="office_dl",
+            checksum=checksum,
             viewer_scope=viewer_scope,
             file_id=file_id,
             company_id=company_id,
             iat=now,
             exp=now + ttl_seconds,
-        ).model_dump(mode="json"),
+        ).model_dump(mode="json", exclude_none=True),
         "office_dl payload",
     )
     return sign_onlyoffice_jwt_hs256(payload, secret)

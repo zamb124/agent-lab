@@ -40,7 +40,9 @@ from apps.crm.tasks.task_names import (
     CRM_RUN_KNOWLEDGE_IMPORT,
     CRM_RUN_NAMESPACE_INTEGRATION_JOB,
 )
+from core.config.models import DatabaseConfig
 from core.context import get_context, reset_context, resolve_namespace_or_raise, set_context
+from core.db.advisory_lock import session_advisory_lock
 from core.errors.boundary import PlatformConflictError
 from core.files.models import FileRecord
 from core.logging import get_logger
@@ -151,7 +153,9 @@ class TaskService:
         entity_service: EntityService,
         import_texts: KnowledgeImportTextStore,
         namespace_template_service: NamespaceTemplateService,
+        database: DatabaseConfig,
     ) -> None:
+        self._crm_url: str | None = database.crm_url
         self._entity_service: EntityService = entity_service
         self._import_texts: KnowledgeImportTextStore = import_texts
         self._namespace_template_service: NamespaceTemplateService = namespace_template_service
@@ -416,6 +420,17 @@ class TaskService:
         if key == "":
             raise ValueError("idempotency_key is required")
 
+        if self._RETAIN_TASK_ATTRIBUTE in request.metadata or self._RETAIN_IDEMPOTENCY_ATTRIBUTE in request.metadata:
+            raise PlatformConflictError("Retain bookkeeping is assigned by CRM")
+        async with session_advisory_lock(
+            self._crm_url, "crm.memory.retain", f"{self._get_company_id()}:{namespace_name}:{key}",
+            wait_timeout=30.0,
+        ):
+            return await self._retain_locked(request, namespace_name, key)
+
+    async def _retain_locked(
+        self, request: MemoryRetainRequest, namespace_name: str, key: str,
+    ) -> MemoryRetainResponse:
         created = False
         note: CRMEntity | None = None
         for candidate in await CRMEntity.list_by_entity_type_and_attribute(
@@ -464,11 +479,13 @@ class TaskService:
                 extra_labels=mock_llm_side_effect_enqueue_labels(MOCK_LLM_SIDE_EFFECT_NOTE_ANALYZE),
             )
         except ActiveTaskExistsError:
-            return await self._retain_active_analysis_task_id(note.entity_id, namespace_name)
+            task_id = await self._retain_active_analysis_task_id(note.entity_id, namespace_name)
+        else:
+            task_id = task.task_id
         merged = dict(note.attributes or {})
-        merged[self._RETAIN_TASK_ATTRIBUTE] = task.task_id
+        merged[self._RETAIN_TASK_ATTRIBUTE] = task_id
         _ = await self._entity_service.update_entity(note.entity_id, {"attributes": merged})
-        return task.task_id
+        return task_id
 
     async def _retain_active_analysis_task_id(self, note_id: str, namespace_name: str) -> str:
         company_id = self._get_company_id()

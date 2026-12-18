@@ -9,8 +9,11 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index, atomic, execute_raw
 
+from core.errors.boundary import PlatformConflictError
 from core.logging import get_logger
 from core.models.platform_model import PlatformModel
+from core.rag.models.contracts import RAGDocument
+from core.rag.models.processing_status import DocumentProcessingStatus
 from core.types import JsonObject, JsonValue, require_json_object
 
 logger = get_logger(__name__)
@@ -98,12 +101,20 @@ class VectorDocument(PlatformModel):
             raise ValueError("replace_chunks requires at least one chunk")
         namespace_id = rows[0].namespace_id
         document_id = rows[0].document_id
-        async with atomic(using="rag"):
-            _ = await execute_raw(
-                "SELECT pg_advisory_xact_lock(hashtext($1))",
-                [f"{namespace_id}:{document_id}"],
-                using="rag",
-            )
+        task_id = rows[0].metadata.get("index_task_id")
+        if any(
+            row.document_id != document_id or row.namespace_id != namespace_id
+            or row.company_id != rows[0].company_id or row.metadata.get("index_task_id") != task_id
+            for row in rows
+        ):
+            raise ValueError("All chunks must belong to one document and indexing attempt")
+        async with DocumentProcessingStatus.index_transaction(namespace_id, document_id):
+            if task_id is not None:
+                if not isinstance(task_id, str) or not task_id:
+                    raise ValueError("Invalid index task ID")
+                attempt = await DocumentProcessingStatus.lock_attempt(document_id, task_id)
+                if attempt is None or attempt.namespace_id != namespace_id:
+                    raise PlatformConflictError("Index task was superseded")
             deleted_count = await cls.delete_by_namespace_and_document_id(namespace_id, document_id)
             for row in rows:
                 embedding = None if row.embedding is None else _vector_literal(row.embedding)
@@ -157,44 +168,26 @@ class VectorDocument(PlatformModel):
         return [_chunk_from_row(row) for row in rows]
 
     @classmethod
-    async def any_chunk_rows_by_document_id_asc(cls, namespace_id: str, *, limit: int) -> list[VectorDocument]:
-        """По одной строке чанка на document_id, ORDER BY document_id ASC, не больше limit. Какой чанк внутри документа, не задано."""
+    async def summaries_by_document_id_asc(
+        cls, namespace_id: str, *, after: str | None, filter_sql: str,
+        filter_params: list[str | int | float | bool | datetime | None], limit: int,
+    ) -> list[RAGDocument]:
+        cursor = len(filter_params) + 2
         rows = await execute_raw(
             f"""
-            SELECT DISTINCT ON (document_id) {_CHUNK_COLUMNS}
-            FROM vector_documents
-            WHERE namespace_id = $1
-            ORDER BY document_id
-            LIMIT $2
-            """,
-            [namespace_id, limit],
-            using="rag",
-        )
-        return [_chunk_from_row(row) for row in rows]
-
-    @classmethod
-    async def any_chunk_rows_by_document_id_where_asc(
-        cls,
-        namespace_id: str,
-        *,
-        filter_sql: str,
-        filter_params: list[str | int | float | bool | datetime | None],
-        limit: int,
-        limit_placeholder: int,
-    ) -> list[VectorDocument]:
-        """По одной строке чанка на document_id в namespace с filter_sql, ORDER BY document_id ASC, не больше limit. Какой чанк внутри документа, не задано. filter_sql дописывается к предикату namespace."""
-        rows = await execute_raw(
-            f"""
-            SELECT DISTINCT ON (document_id) {_CHUNK_COLUMNS}
+            SELECT DISTINCT ON (document_id) document_id, namespace_id AS namespace,
+                   COALESCE(document_name, '') AS name, 'completed' AS status,
+                   to_json(created_at) #>> '{{}}' AS created_at, total_chunks AS chunks_count,
+                   metadata - ARRAY['document_id','document_name','chunk_index','total_chunks'] AS metadata
             FROM vector_documents
             WHERE namespace_id = $1{filter_sql}
-            ORDER BY document_id
-            LIMIT ${limit_placeholder}
+              AND (${cursor}::text IS NULL OR document_id > ${cursor})
+            ORDER BY document_id, chunk_index
+            LIMIT ${cursor + 1}
             """,
-            [namespace_id, *filter_params, limit],
-            using="rag",
+            [namespace_id, *filter_params, after, limit], using="rag",
         )
-        return [_chunk_from_row(row) for row in rows]
+        return [RAGDocument.model_validate(row) for row in rows]
 
     @classmethod
     async def chunk_and_null_count_rows(

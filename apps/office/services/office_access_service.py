@@ -208,11 +208,18 @@ class OfficeAccessService:
         company_id: str,
         user_id: str,
     ) -> bool:
-        if record.company_id != company_id or record.catalog_id is None:
-            return False
-        if record.deleted_at is not None:
-            return False
-        return await self._authz.can_view(self._document_obj(record.file_id), user_id=user_id)
+        return bool(await self.viewable_documents({record.file_id: record}, company_id=company_id, user_id=user_id))
+
+    async def viewable_documents(
+        self, records: dict[str, FileRecord], *, company_id: str, user_id: str
+    ) -> dict[str, FileRecord]:
+        candidates = {
+            fid: record for fid, record in records.items()
+            if record.company_id == company_id and record.catalog_id is not None and record.deleted_at is None
+        }
+        targets = [self._document_obj(record.file_id) for record in candidates.values()]
+        visible = await self._authz.viewable_objects(targets, user_id=user_id)
+        return {fid: record for fid, record in candidates.items() if self._document_obj(record.file_id) in visible}
 
     async def user_can_manage_trashed_binding(
         self,
@@ -227,33 +234,31 @@ class OfficeAccessService:
             return False
         return await self._authz.can_view(self._document_obj(record.file_id), user_id=user_id)
 
-    async def list_accessible_catalogs_with_file_counts(
-        self,
-        *,
-        company_id: str,
-        namespace: str,
-        user_id: str,
-    ) -> list[tuple[DocumentCatalog, int]]:
+    async def accessible_catalogs(
+        self, *, company_id: str, namespace: str, user_id: str, relation: AuthzRelation,
+    ) -> list[DocumentCatalog]:
         candidates = await DocumentCatalog.list_by_title_key_in_namespace_asc(company_id, namespace)
         if not candidates:
             return []
         checks = [
             AuthzCheckItem(
                 subject=AuthzSubject.user(user_id),
-                relation=AuthzRelation.CAN_LIST,
+                relation=relation,
                 obj=self._catalog_obj(catalog.catalog_id),
                 correlation_id=catalog.catalog_id,
             )
             for catalog in candidates
         ]
         allowed = await self._authz.batch_check(checks)
-        result: list[tuple[DocumentCatalog, int]] = []
-        for catalog, is_allowed in zip(candidates, allowed, strict=True):
-            if not is_allowed:
-                continue
-            count = await FileRecord.count_in_catalog(catalog.catalog_id)
-            result.append((catalog, count))
-        return result
+        return [catalog for catalog, visible in zip(candidates, allowed, strict=True) if visible]
+
+    async def list_accessible_catalogs_with_file_counts(
+        self, *, company_id: str, namespace: str, user_id: str,
+    ) -> list[tuple[DocumentCatalog, int]]:
+        catalogs = await self.accessible_catalogs(
+            company_id=company_id, namespace=namespace, user_id=user_id, relation=AuthzRelation.CAN_LIST,
+        )
+        return [(catalog, await FileRecord.count_in_catalog(catalog.catalog_id)) for catalog in catalogs]
 
     async def binding_visible_in_public_catalog(
         self,

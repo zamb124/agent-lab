@@ -55,19 +55,12 @@ export function formControlValue(event: Event): string {
     return target.value;
 }
 
-/** Заголовок ассистента в шапке: атрибут хоста → look.assistant_title → flow identity → title страницы → бренд. */
-export function resolveFlowUIBrandTitle(options: {
-    assistantTitle: unknown;
-    interfaceRecord: FlowUiRecord | null;
-    pageTitle: string | null;
-    platformName: string | undefined;
-}): string {
-    const override = typeof options.assistantTitle === 'string' ? options.assistantTitle.trim() : '';
-    if (override !== '') return override;
-    const look = flowRecord(options.interfaceRecord === null ? undefined : options.interfaceRecord.look);
-    if (look && typeof look.assistant_title === 'string' && look.assistant_title.trim() !== '') return look.assistant_title;
-    const identity = flowRecord(options.interfaceRecord === null ? undefined : options.interfaceRecord.flow_identity);
-    if (identity && typeof identity.title === 'string' && identity.title.trim() !== '') return identity.title;
-    if (options.pageTitle !== null && options.pageTitle !== '') return options.pageTitle;
-    return options.platformName ?? 'AI';
+/** Имя ассистента одинаково в рабочей области и в автономном виджете. */
+export function resolveAssistantName(override: string | null, record: FlowUiRecord | null): string {
+    const name = override?.trim();
+    if (name) return name;
+    const title = flowRecord(record?.look)?.assistant_title;
+    if (typeof title === 'string' && title.trim()) return title.trim();
+    const identity = flowRecord(record?.flow_identity)?.title;
+    return typeof identity === 'string' ? identity.trim() : '';
 }

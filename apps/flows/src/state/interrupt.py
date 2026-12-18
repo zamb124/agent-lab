@@ -114,6 +114,16 @@ class ClientToolsInterrupt(StrictBaseModel):
     question: str = Field(..., min_length=1, description="Текст для UI конечного пользователя")
     calls: list[ClientToolCallSpec] = Field(..., min_length=1)
 
+    @model_validator(mode="after")
+    def one_executor(self) -> ClientToolsInterrupt:
+        if any(call.requires_device != self.requires_device for call in self.calls):
+            raise ValueError("client tools require one executor per wave")
+        return self
+
+    @property
+    def requires_device(self) -> bool:
+        return self.calls[0].requires_device
+
 
 InterruptBody = Annotated[
     UserMessageInterrupt

@@ -1,21 +1,8 @@
-"""
-Реестр отзыва членства в компании — мгновенная инвалидация доступа
-revoked-member'а во всех процессах платформы.
+"""Отзыв членства между чтением пользователя и выбором компании.
 
-Проблема: middleware кэширует проверку членства ``user.companies`` в
-process-local TTL cache (30s). После ``remove_company_membership`` revoked
-member сохраняет доступ к company-level операциям до истечения TTL в каждом
-процессе. Object-level доступ при этом закрыт мгновенно — FGA tuples удаляются
-в той же операции, а OpenFGA внешний и консистентный.
-
-Решение: revocation-факт пишется в Redis при снятии членства и читается
-resolver'ом при positive cache hit. Redis EXISTS — микросекунды, на порядок
-дешевле Postgres-запроса, от которого кэш изначально защищал. Окно отзыва
-схлопывается до нуля во всех процессах без event-bus инфраструктуры.
-
-Повторное добавление членства стирает revocation-факт внутри окна. Истечение
-ключа безопасно потому что roster остаётся источником правды, а positive cache
-entries имеют строго меньший TTL; re-add внутри окна не блокируется устаревшим фактом.
+Каждый запрос получает актуального пользователя из базы. Redis позволяет
+отклонить и запрос, который успел прочитать членство до его удаления.
+При повторном вступлении метка снимается.
 """
 from __future__ import annotations
 
@@ -27,11 +14,6 @@ logger = get_logger(__name__)
 
 REVOCATION_KEY_PREFIX = "identity:membership_revoked:"
 
-# Реестр не является ledger отзыва: roster ``user.companies`` и FGA tuples
-# остаются источниками правды. Ключ нужен только чтобы перекрыть positive
-# process-local membership-cache записи, чей TTL ограничен resolver'ом (30s).
-# 300s — десятикратный запас над этим окном; после истечения stale positive
-# cache entry уже не может существовать при текущей топологии.
 REVOCATION_TTL_SECONDS = 300
 
 
@@ -46,7 +28,7 @@ class MembershipRevocationRegistry:
         self._redis: RedisClient = redis_client
 
     async def revoke(self, user_id: str, company_id: str) -> None:
-        """Фиксирует отзыв членства на окно, перекрывающее positive cache staleness."""
+        """Фиксирует отзыв для запросов, уже находящихся в обработке."""
         wrote = await self._redis.set(_revocation_key(user_id, company_id), "1", ttl=REVOCATION_TTL_SECONDS)
         if wrote is not True:
             # Roster/FGA остаются источником правды; overlay degradation не скрываем.

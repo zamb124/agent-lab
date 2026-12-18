@@ -75,6 +75,17 @@ function blockIds(document: FlowUiDocument, pageId = 'main') {
 }
 
 describe('interface editor catalog', () => {
+    it('uses the server enum for the task card and produces a valid initial snapshot', () => {
+        const entry = catalogEntry(catalog, 'work_item_card');
+        const state = entry.properties.find(property => property.name === 'state');
+        const values = dig(schema, '$defs', 'WorkItemState', 'enum');
+        expect(state).toMatchObject({ kind: 'enum', enum: values });
+        const block = defaultBlock(entry, 'task_card', labels);
+        expect(block.work_item_id).toBe('task_card');
+        expect(block.state).toBe(state?.enum?.[0]);
+        expect(Number.isFinite(Date.parse(String(block.created_at)))).toBe(true);
+    });
+
     it('exposes every grammar block with group, icon and typed properties', () => {
         const types = catalog.map((entry) => entry.type);
         expect(new Set(types).size).toBe(types.length);

@@ -53,6 +53,14 @@ impl WaveHost for GuiHost {
         }
     }
 
+    fn dismiss_approval(&self, request: &ApprovalRequest) -> Result<(), String> {
+        let id = &request.approval_id;
+        lock(&self.app.state::<AppState>().approvals).remove(id);
+        self.app
+            .emit(APPROVAL_EXPIRED_EVENT, id)
+            .map_err(|err| format!("approval expiry: {err}"))
+    }
+
     async fn approve(&self, request: &ApprovalRequest) -> Result<Approval, String> {
         let (sender, receiver) = oneshot::channel();
         let state = self.app.state::<AppState>();
@@ -68,10 +76,7 @@ impl WaveHost for GuiHost {
             Ok(Ok(decision)) => Ok(Approval::Decided(decision)),
             Ok(Err(_)) => Err("approval card closed without a decision".into()),
             Err(_) => {
-                lock(&self.app.state::<AppState>().approvals).remove(id);
-                self.app
-                    .emit(APPROVAL_EXPIRED_EVENT, id)
-                    .map_err(|err| format!("approval expiry: {err}"))?;
+                self.dismiss_approval(request)?;
                 Ok(Approval::Cancelled)
             }
         }

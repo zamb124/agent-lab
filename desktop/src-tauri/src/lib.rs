@@ -14,6 +14,7 @@ use linnex_core::permission::PermissionMode;
 pub struct AppState {
     permission_modes: Mutex<std::collections::HashMap<String, PermissionMode>>,
     approvals: host::ApprovalRegistry,
+    local_waves: linnex_core::execution::LocalWaves,
 }
 
 pub fn run() -> Result<(), tauri::Error> {
@@ -51,6 +52,7 @@ pub fn run() -> Result<(), tauri::Error> {
         .manage(AppState {
             permission_modes: Mutex::default(),
             approvals: Mutex::default(),
+            local_waves: Default::default(),
         })
         .setup(|app| {
             #[cfg(feature = "e2e")]
@@ -64,11 +66,13 @@ pub fn run() -> Result<(), tauri::Error> {
             commands::logout,
             commands::get_device_name,
             commands::get_workspace,
+            commands::revoke_workspace,
             commands::workspace_repository,
             commands::pick_workspace_folder,
             commands::get_permission_mode,
             commands::set_permission_mode,
             commands::execute_local_tools,
+            commands::cancel_local_tools,
             commands::resolve_approval,
             commands::list_agents,
             commands::set_tray_labels,

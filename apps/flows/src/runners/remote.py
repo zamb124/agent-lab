@@ -17,9 +17,9 @@ from weakref import WeakValueDictionary
 from apps.flows.config import get_settings as get_flows_settings
 from apps.flows.src.flow_ui.effects import apply_capability_platform_effects
 from apps.flows.src.models.execution_limits import (
-    get_node_execution_wall_time_cap_seconds,
     get_remote_exec_http_timeout_seconds,
     get_remote_validate_http_timeout_seconds,
+    get_sandbox_wall_time_limit_seconds,
 )
 from apps.flows.src.runners.capability_context import capability_execution_context
 from apps.flows.src.runners.tool_context_view import build_tool_context_view
@@ -36,26 +36,23 @@ from apps.flows.src.state.mutation_policy import (
     should_skip_field_on_user_returned_state_copy,
 )
 from core.capabilities import (
-    CODE_SANDBOX_CPU_TIME_LIMIT_SECONDS,
-    CODE_SANDBOX_DEFAULT_WALL_TIME_LIMIT_SECONDS,
-    CODE_SANDBOX_FILESYSTEM_LIMIT_MB,
-    CODE_SANDBOX_MEMORY_LIMIT_MB,
-    CODE_SANDBOX_STDOUT_STDERR_LIMIT_BYTES,
     CapabilityExecutionContext,
     CapabilityLanguage,
     CapabilityManifest,
     CodeExecutionKind,
     CodeExecutionRequest,
     CodeExecutionResponse,
-    CodeSandboxPolicy,
     CodeValidationRequest,
     CodeValidationResponse,
     filter_capabilities_by_allowed,
-    locked_down_code_sandbox_policy,
     match_capability_language,
 )
 from core.capabilities.debug import DebugSession
-from core.capabilities.models import SANDBOX_EXEC_PATH, SANDBOX_VALIDATE_PATH
+from core.capabilities.models import (
+    SANDBOX_EXEC_PATH,
+    SANDBOX_VALIDATE_PATH,
+    function_sandbox_policy,
+)
 from core.capabilities.source_sanitize import reject_forbidden_platform_imports
 from core.capabilities.tokens import (
     CapabilityExecutionTokenClaims,
@@ -65,13 +62,13 @@ from core.capabilities.tokens import (
 )
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
+from core.clients.tool_runtime_client import load_tool_manifest
 from core.context import get_context
 from core.errors import CodeExecutionRuntimeError, FrozenStateFieldError
 from core.logging import get_log_context, get_logger
 from core.tracing.operation_span import traced_operation
 from core.types import JsonObject, JsonValue
 
-TOOL_RUNTIME_MANIFEST_PATH = "/flows/api/v1/tool-runtime/manifest"
 _GATEWAY_MANIFEST_TTL_SECONDS = 60.0
 
 logger = get_logger(__name__)
@@ -87,17 +84,6 @@ class _CachedManifest:
 
 
 active_debug: ContextVar[DebugSession | None] = ContextVar("active_debug", default=None)
-
-
-def _sandbox_wall_time_limit_seconds() -> int:
-    return min(
-        CODE_SANDBOX_DEFAULT_WALL_TIME_LIMIT_SECONDS,
-        get_node_execution_wall_time_cap_seconds(),
-    )
-
-
-def _sandbox_cpu_time_limit_seconds(wall_time_limit_seconds: int) -> int:
-    return min(CODE_SANDBOX_CPU_TIME_LIMIT_SECONDS, wall_time_limit_seconds)
 
 
 def _fresh_manifest(
@@ -152,17 +138,6 @@ def _merge_returned_state_fields(
         if should_skip_field_on_user_returned_state_copy(field_name):
             continue
         state[field_name] = field_value
-
-
-async def _load_tools_manifest(client: ServiceClient, timeout: float) -> CapabilityManifest:
-    # Tools-манифест не кэшируется: tool create/update/delete должен быть виден
-    # sandbox-исполнению немедленно — иначе свежесозданный tool невидим внутри TTL.
-    raw_tools = await client.get(
-        "flows",
-        TOOL_RUNTIME_MANIFEST_PATH,
-        timeout=timeout,
-    )
-    return CapabilityManifest.model_validate(raw_tools)
 
 
 def apply_runner_returned_state(
@@ -261,9 +236,11 @@ class RemoteSandboxRunner:
         # Gateway без AuthMiddleware: только platform caps + builtins.
         # Company tools — с текущего flows context (signed headers), иначе
         # sandbox не видит только что созданный tool_repository row.
-        manifest_timeout = float(_sandbox_wall_time_limit_seconds()) + 15.0
+        manifest_timeout = float(get_sandbox_wall_time_limit_seconds()) + 15.0
         gateway = await self._load_gateway_manifest(manifest_timeout)
-        tools = await _load_tools_manifest(self._http, manifest_timeout)
+        tools = await load_tool_manifest(
+            self._http, names=allowed_capabilities or None, timeout=manifest_timeout,
+        )
         by_name = {capability.name: capability for capability in gateway.capabilities}
         by_name.update({capability.name: capability for capability in tools.capabilities})
         manifest = CapabilityManifest(
@@ -297,13 +274,14 @@ class RemoteSandboxRunner:
         manifest = await self.manifest(
             allowed_capabilities=claims.allowed_capabilities
         )
+        wall_time = get_sandbox_wall_time_limit_seconds()
         return CodeValidationRequest(
             kind=kind,
             language=language,
             code=reject_forbidden_platform_imports(code),
             entrypoint=entrypoint,
-            wall_time_limit_seconds=_sandbox_wall_time_limit_seconds(),
-            sandbox=self._sandbox_policy(),
+            wall_time_limit_seconds=wall_time,
+            sandbox=function_sandbox_policy(wall_time),
             context=context,
             capability_manifest=manifest,
         )
@@ -379,7 +357,7 @@ class RemoteSandboxRunner:
         context = capability_execution_context(state)
         request = CodeExecutionRequest(
             debug=active_debug.get(), program_id=program_id, args=args, state=build_tool_context_view(state), context=context,
-            timeout_seconds=_sandbox_wall_time_limit_seconds(),
+            timeout_seconds=get_sandbox_wall_time_limit_seconds(),
         )
         frozen_snapshot = snapshot_frozen_fields(state)
         async with traced_operation(
@@ -418,16 +396,6 @@ class RemoteSandboxRunner:
         if response.status == "interrupted":
             self._raise_interrupted(response, known)
         return None if response.state_returned else response.result
-
-    def _sandbox_policy(self) -> CodeSandboxPolicy:
-        wall_time_limit_seconds = _sandbox_wall_time_limit_seconds()
-        return locked_down_code_sandbox_policy(
-            wall_time_limit_seconds=wall_time_limit_seconds,
-            cpu_time_limit_seconds=_sandbox_cpu_time_limit_seconds(wall_time_limit_seconds),
-            memory_limit_mb=CODE_SANDBOX_MEMORY_LIMIT_MB,
-            filesystem_limit_mb=CODE_SANDBOX_FILESYSTEM_LIMIT_MB,
-            stdout_stderr_limit_bytes=CODE_SANDBOX_STDOUT_STDERR_LIMIT_BYTES,
-        )
 
     def _validation_context(
         self,

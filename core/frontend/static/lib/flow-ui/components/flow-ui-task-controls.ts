@@ -10,12 +10,14 @@ export class FlowUITaskControls extends LitElement {
     declare waiting: boolean;
     declare active: boolean;
     declare canCancel: boolean;
+    declare cancelling: boolean;
     declare locale: string;
 
     static override properties = {
         waiting: { type: Boolean },
         active: { type: Boolean },
         canCancel: { type: Boolean, attribute: 'can-cancel' },
+        cancelling: { type: Boolean },
         locale: { type: String },
     };
 
@@ -39,14 +41,15 @@ export class FlowUITaskControls extends LitElement {
         this.waiting = false;
         this.active = false;
         this.canCancel = false;
+        this.cancelling = false;
         this.locale = 'auto';
     }
 
     override render() {
         if (!this.active || (this.waiting && !this.canCancel)) return nothing;
         const locale = resolveFlowUILocale(this.locale);
-        const label = flowUIText(locale, this.waiting ? 'cancel_waiting' : this.canCancel ? 'stop_task' : 'task_running');
-        return html`<button type="button" class="task-run-control" ?disabled=${!this.canCancel} aria-label=${label} title=${label} aria-busy=${this.waiting ? nothing : 'true'}
+        const label = flowUIText(locale, this.cancelling ? 'task_cancelling' : this.waiting ? 'cancel_waiting' : this.canCancel ? 'stop_task' : 'task_running');
+        return html`<button type="button" class="task-run-control" ?disabled=${!this.canCancel || this.cancelling} aria-label=${label} title=${label} aria-busy=${this.waiting ? nothing : 'true'}
             @click=${() => this.dispatchEvent(new CustomEvent('task-cancel', { bubbles: true, composed: true }))}>
             ${this.waiting ? nothing : html`<span class="ring" aria-hidden="true"></span>`}
             ${this.canCancel ? html`<span class="stop" aria-hidden="true"></span>` : nothing}

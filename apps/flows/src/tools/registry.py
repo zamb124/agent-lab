@@ -9,7 +9,6 @@ Zero-Guess Architecture:
 
 from __future__ import annotations
 
-import importlib
 from collections.abc import Sequence
 
 from apps.flows.src.contracts import FlowFactoryProtocol
@@ -24,7 +23,7 @@ from apps.flows.src.tools.decorator import FunctionTool
 from apps.flows.src.tools.materialize import ToolMaterializeInput
 from apps.flows.src.tools.mcp_wrapper import MCPTool
 from apps.flows.src.tools.node_wrapper import NodeAsToolWrapper
-from apps.flows.tools.builtin_specs import BUILTIN_TOOL_SPECS, builtin_tool_ids
+from apps.flows.tools.builtin_specs import builtin_tool_ids, builtin_tools
 from core.capabilities.source_sanitize import reject_forbidden_platform_imports
 from core.logging import get_logger
 from core.types import JsonObject, model_json_object
@@ -84,17 +83,10 @@ class ToolRegistry:
         if self._initialized:
             return
 
-        builtin_tools: list[BaseTool] = []
-        for module_name, attr_name in BUILTIN_TOOL_SPECS:
-            module = importlib.import_module(module_name)
-            raw_tool = module.__dict__.get(attr_name)
-            if not isinstance(raw_tool, BaseTool):
-                raise TypeError(
-                    f"Builtin tool {module_name}.{attr_name} must be a BaseTool instance"
-                )
-            builtin_tools.append(raw_tool)
-
-        for tool in builtin_tools:
+        catalog = builtin_tools()
+        for tool in catalog.values():
+            if not isinstance(tool, BaseTool):
+                raise TypeError(f"Builtin tool {tool.name} must be a BaseTool instance")
             registered = (
                 tool.with_dependencies(self._clients)
                 if isinstance(tool, FunctionTool) and self._clients
@@ -103,7 +95,7 @@ class ToolRegistry:
             self.register(registered)
 
         self._initialized = True
-        logger.info("flows.tool.builtins_registered", count=len(builtin_tools))
+        logger.info("flows.tool.builtins_registered", count=len(catalog))
 
     @staticmethod
     def _is_node_as_tool_payload(config: JsonObject) -> bool:

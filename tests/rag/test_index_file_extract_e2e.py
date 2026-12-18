@@ -24,16 +24,6 @@ pytestmark = [
 _DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
-async def _wait_completed(
-    rag_client: AsyncClient,
-    document_id: str,
-    headers: dict[str, str],
-) -> None:
-    payload = await wait_rag_document_status(rag_client, document_id, headers)
-    if payload["status"] != "completed":
-        pytest.fail(f"index-file {document_id}: {payload}")
-
-
 async def _search_hits(
     rag_client: AsyncClient,
     *,
@@ -76,7 +66,7 @@ async def _index_golden(
         content_type=content_type,
     )
     document_id = payload["document_id"]
-    await _wait_completed(rag_client, document_id, headers)
+    await wait_rag_document_status(rag_client, namespace_id, document_id, headers)
     return document_id
 
 

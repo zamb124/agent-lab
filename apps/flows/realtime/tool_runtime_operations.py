@@ -13,11 +13,16 @@ from pydantic import Field, ValidationError
 
 from apps.flows.di import Di
 from apps.flows.src.models.tool_reference import ToolReference
+from apps.flows.src.runners.capability_context import (
+    check_execution_identity,
+    inherit_execution_context,
+)
 from apps.flows.src.runners.tool_context_view import build_tool_context_view
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.runtime.tool_call_context import active_tool_call_context
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.base import tool_sdk_method_name
+from apps.flows.tools.builtin_specs import builtin_tool_ids
 from core.capabilities import (
     CAPABILITY_LANGUAGES,
     CapabilityCallResponse,
@@ -27,14 +32,15 @@ from core.capabilities import (
     CapabilityManifest,
     verify_execution_context,
 )
-from core.context import get_context, reset_context, set_context
-from core.context.job_context import build_job_context
+from core.capabilities.cancellation import ExecutionCancelled, TaskCancellation
+from core.capabilities.tokens import assert_capability_allowed
+from core.context import get_context
+from core.context.capability import capability_context
 from core.logging import get_logger
 from core.models import StrictBaseModel
-from core.models.context_models import Context
-from core.models.identity_models import Company, User
+from core.models.identity_models import User
 from core.types import JsonObject, require_json_object
-from core.websocket import raise_forbidden, raise_invalid
+from core.websocket import raise_conflict, raise_forbidden, raise_invalid
 
 logger = get_logger(__name__)
 
@@ -72,14 +78,20 @@ def _tool_capability_definition(
 
 
 async def collect_tool_runtime_capabilities(
-    di: Di,
+    di: Di, *, allowed_capabilities: list[str] | None = None,
 ) -> dict[str, CapabilityDefinition]:
     """Builtin docs tools + tool_repository текущей компании, если context есть."""
+    selected = None if allowed_capabilities is None else {
+        name.removeprefix("tools.") for item in allowed_capabilities
+        if (name := item.strip()).startswith("tools.") and name != "tools."
+    }
+    if selected is not None and not selected:
+        return {}
     registry = di.tool_registry
     registry.register_builtin_tools()
     capabilities: dict[str, CapabilityDefinition] = {}
     for tool_id, tool in registry.list_all().items():
-        if not tool.listed_in_platform_tool_docs:
+        if (selected is not None and tool_id not in selected) or not tool.listed_in_platform_tool_docs:
             continue
         capabilities[f"tools.{tool_id}"] = _tool_capability_definition(
             tool_id=tool_id,
@@ -90,8 +102,15 @@ async def collect_tool_runtime_capabilities(
         )
     context = get_context()
     if context is not None and context.active_company is not None:
-        for tool in await ToolReference.list_by_tool_id_asc(limit=10000):
-            if tool.parameters_schema is None:
+        # Calls by id resolve builtins first. A stored template must neither shadow
+        # the running contract nor republish a builtin hidden from the SDK.
+        builtin_ids = builtin_tool_ids()
+        if selected is None:
+            references = await ToolReference.list_by_tool_id_asc(limit=10000)
+        else:
+            references = list((await ToolReference.found_unique_by_tool_ids(sorted(selected - builtin_ids))).values())
+        for tool in references:
+            if tool.tool_id in builtin_ids or tool.parameters_schema is None:
                 continue
             capabilities[f"tools.{tool.tool_id}"] = _tool_capability_definition(
                 tool_id=tool.tool_id,
@@ -110,13 +129,8 @@ async def op_flows_tool_runtime_manifest(
     di: Di,
 ) -> CapabilityManifest:
     _ = user
-    capabilities = await collect_tool_runtime_capabilities(di)
+    capabilities = await collect_tool_runtime_capabilities(di, allowed_capabilities=payload.allowed_capabilities)
     capability_list = [capabilities[name] for name in sorted(capabilities)]
-    if payload.allowed_capabilities is not None:
-        allowed_names = {item.strip() for item in payload.allowed_capabilities if item.strip()}
-        capability_list = [
-            capability for capability in capability_list if capability.name in allowed_names
-        ]
     return CapabilityManifest(version="capabilities.v1", capabilities=capability_list)
 
 
@@ -128,46 +142,53 @@ async def op_flows_tool_runtime_call(
 ) -> CapabilityCallResponse:
     """Исполняет зарегистрированный platform tool по id под подписанным capability context."""
     _ = user
-    verify_execution_context(payload.context)
-    runtime_context = await _build_context(payload.context)
-    context_token = set_context(runtime_context)
+    claims = verify_execution_context(payload.context)
     try:
-        state = ExecutionState.model_validate(payload.state)
-        _attach_durable_context(state, payload.context)
-        tool = await di.tool_registry.materialize({"tool_id": payload.tool_id})
-        try:
-            with _active_tool_runtime_context(payload, state):
-                result = await tool.run(payload.arguments, state)
-        except FlowInterrupt as exc:
-            body = require_json_object(exc.body.model_dump(mode="json"), "FlowInterrupt.body")
-            raw_kind = body.get("kind")
-            if not isinstance(raw_kind, str):
-                raise ValueError("FlowInterrupt.body.kind must be a string") from exc
+        assert_capability_allowed(claims, f"tools.{payload.tool_id}")
+    except ValueError as exc:
+        raise_forbidden(PermissionError(str(exc)))
+    try:
+        async with capability_context(payload.context):
+            state = ExecutionState.model_validate({"branch_id": claims.branch_id, **payload.state})
+            check_execution_identity(state, payload.context)
+            _attach_durable_context(state, payload.context)
+            tool = await di.tool_registry.materialize({"tool_id": payload.tool_id})
+            await TaskCancellation(claims.company_id, claims.task_id, di.redis_client).check(user_id=claims.user_id)
+            try:
+                with inherit_execution_context(payload.context), _active_tool_runtime_context(payload, state):
+                    result = await tool.run(payload.arguments, state)
+            except FlowInterrupt as exc:
+                body = require_json_object(exc.body.model_dump(mode="json"), "FlowInterrupt.body")
+                raw_kind = body.get("kind")
+                if not isinstance(raw_kind, str):
+                    raise ValueError("FlowInterrupt.body.kind must be a string") from exc
+                return CapabilityCallResponse(
+                    status="interrupt",
+                    state=build_tool_context_view(state),
+                    interrupt=CapabilityInterruptEnvelope(
+                        kind=raw_kind,
+                        body=body,
+                        correlation_id=str(exc.correlation_id) if exc.correlation_id is not None else None,
+                    ),
+                )
+            except ValidationError as exc:
+                logger.info(
+                    "tool_runtime.arguments_invalid",
+                    tool_id=payload.tool_id,
+                    error_count=exc.error_count(),
+                )
+                raise_invalid(
+                    ValueError(f"Tool {payload.tool_id} arguments failed validation: {exc.errors()}")
+                )
             return CapabilityCallResponse(
-                status="interrupt",
+                status="ok",
+                result=result,
                 state=build_tool_context_view(state),
-                interrupt=CapabilityInterruptEnvelope(
-                    kind=raw_kind,
-                    body=body,
-                    correlation_id=str(exc.correlation_id) if exc.correlation_id is not None else None,
-                ),
             )
-        except ValidationError as exc:
-            logger.info(
-                "tool_runtime.arguments_invalid",
-                tool_id=payload.tool_id,
-                error_count=exc.error_count(),
-            )
-            raise_invalid(
-                ValueError(f"Tool {payload.tool_id} arguments failed validation: {exc.errors()}")
-            )
-        return CapabilityCallResponse(
-            status="ok",
-            result=result,
-            state=build_tool_context_view(state),
-        )
-    finally:
-        reset_context(context_token)
+    except ExecutionCancelled as exc:
+        raise_conflict(exc)
+    except PermissionError as exc:
+        raise_forbidden(exc)
 
 
 def _attach_durable_context(
@@ -202,40 +223,3 @@ def _active_tool_runtime_context(
         state=state,
     ):
         yield
-
-
-async def _build_context(
-    execution_context: CapabilityExecutionContext
-) -> Context:
-    if execution_context.user_id is None:
-        raise_forbidden(PermissionError("Capability context requires user_id"))
-    user = await User.get(execution_context.user_id)
-    if user is None:
-        raise_forbidden(PermissionError(f"User not found: {execution_context.user_id}"))
-    company = await Company.get(execution_context.company_id)
-    if company is None:
-        raise_forbidden(PermissionError(f"Company not found: {execution_context.company_id}"))
-    trace_id = execution_context.trace_id
-    if trace_id is None:
-        request_id = execution_context.request_id
-        if isinstance(request_id, str) and request_id.strip():
-            trace_id = request_id.strip()
-        else:
-            trace_id = f"tool-runtime:{execution_context.session_id}"
-    company_subdomain = company.subdomain
-    if company_subdomain is None or company_subdomain.strip() == "":
-        host = company.company_id
-    else:
-        host = company_subdomain.strip()
-    job_context = build_job_context(
-        company=company,
-        user=user,
-        host=host,
-        trace_id=trace_id,
-        session_id=execution_context.session_id,
-        channel=execution_context.channel,
-    )
-    updates: dict[str, object] = {"flow_id": execution_context.flow_id}
-    if execution_context.namespace is not None:
-        updates["active_namespace"] = execution_context.namespace
-    return job_context.model_copy(update=updates)

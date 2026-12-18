@@ -193,7 +193,8 @@ fn cmd_doctor() -> Result<(), String> {
         command: "echo sandbox-probe",
         cwd: &workspace,
         workspace_root: &workspace,
-        read_only: true,
+        read_only: !cfg!(windows),
+        cancel: None,
         timeout: SANDBOX_PROBE_TIMEOUT,
     })
     .map_err(|err| format!("shell sandbox: {err}"))?;

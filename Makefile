@@ -211,6 +211,10 @@ check-file-reader-canon:
 check-corpus-manifest:
 	@uv run python -m scripts.gates.files.corpus_manifest
 
+.PHONY: check-file-formats
+check-file-formats:
+	@uv run --offline --no-sync python -m scripts.gates.files.corpus_manifest --offline --report reports/files-acceptance/corpus-coverage.md
+
 sync-example-docs:
 	@uv run python -m scripts.generate.example_docs
 

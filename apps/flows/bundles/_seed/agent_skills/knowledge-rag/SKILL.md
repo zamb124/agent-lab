@@ -1,7 +1,7 @@
 ---
 name: knowledge-rag
 description: Search and write company knowledge (Documents) and platform documentation. Use when the user asks about internal knowledge, docs portal, or storing text in a vector namespace.
-allowed-tools: rag_search rag_add_text rag_create_namespace docs_search docs_prepare_context
+allowed-tools: rag_search read_file rag_add_text rag_create_namespace docs_search docs_prepare_context
 ---
 
 # Knowledge (Documents)
@@ -13,9 +13,9 @@ Retrieve grounded answers from company knowledge under Documents / platform docs
 ## Procedure
 
 1. Platform product docs — `docs_search`, then `docs_prepare_context` for a packed context block.
-2. Company knowledge — `rag_search` with the active namespace (ask user if unclear).
+2. For company knowledge, give `rag_search` the active `namespace_id`, a query and either a `collection_id` or selected file `refs`. If both are present, search their intersection. Preserve the scope on retries. For a Documents folder, use `documents-catalog` instead of guessing the index name.
 3. To add material — `rag_create_namespace` only if a new namespace is required, then `rag_add_text`.
-4. Cite sources from tool results; do not invent document ids.
+4. Verify a file quote with `read_file(refs=[hit.ref])`. Use the returned version and page bounds. Cite the source and display pages starting at one. If the version changed, repeat the search before citing it.
 
 ## Notes
 

@@ -36,6 +36,7 @@ export class OfficeCatalogSemanticSearchResults extends PlatformElement {
                 container-type: inline-size;
             }
             .results {
+                padding-block-start: var(--space-2);
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-4);
@@ -174,7 +175,9 @@ export class OfficeCatalogSemanticSearchResults extends PlatformElement {
                             </div>
                             <span class="result-score">${typeof item.line === 'number'
                                 ? this.t('semantic_search.location', {page: String(item.page), line: String(item.line)})
-                                : this._formatScore(item.score)}</span>
+                                : typeof item.page === 'number'
+                                    ? this.t('semantic_search.page', {page: String(item.page)})
+                                    : this._formatScore(item.score)}</span>
                         </div>
                         <div class="result-snippet">${this._snippet(item, query)}</div>
                     </article>

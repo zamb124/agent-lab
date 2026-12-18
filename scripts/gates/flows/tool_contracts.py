@@ -7,8 +7,11 @@ import ast
 import sys
 from importlib import import_module
 
+import yaml
+
 from apps.flows.src.tools.base import BaseTool
 from apps.flows.tools.builtin_specs import BUILTIN_TOOL_SPECS
+from apps.sandbox.capability.services.registry import files_read_input_schema
 from core.types import require_json_object
 from scripts.gates.kit import REPO_ROOT
 
@@ -67,9 +70,39 @@ FORBIDDEN_IMPORT_NAMES: frozenset[str] = frozenset(
 )
 
 
+def _bundle_call_errors(parameters: dict[str, set[str]]) -> list[str]:
+    """Check explicit Python call arguments against the same schemas exposed to agents."""
+    issues: list[str] = []
+    for manifest in (REPO_ROOT / "apps/flows/bundles").rglob("flow.yaml"):
+        text = manifest.read_text(encoding="utf-8")
+        if "tools." not in text and "files." not in text:
+            continue
+        bundle = yaml.safe_load(text)
+        for key, node in bundle.get("nodes", {}).items():
+            if node.get("node_type") != "code" or node.get("language", "python") != "python":
+                continue
+            source = node.get("code")
+            if not isinstance(source, str):
+                continue
+            location = f"{manifest.relative_to(REPO_ROOT)}:{key}"
+            for call in ast.walk(ast.parse(source, filename=location)):
+                if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
+                    continue
+                if not isinstance(call.func.value, ast.Name):
+                    continue
+                name = f"{call.func.value.id}.{call.func.attr}"
+                if name not in parameters:
+                    continue
+                for keyword in call.keywords:
+                    if keyword.arg and keyword.arg not in parameters[name]:
+                        issues.append(f"{location}:{call.lineno}: {name} has no parameter {keyword.arg!r}")
+    return issues
+
+
 def _collect_schema_errors() -> tuple[list[str], list[str]]:
     hard_errors: list[str] = []
     description_warnings: list[str] = []
+    calls = {"files.read": set(require_json_object(files_read_input_schema()["properties"], "files.read"))}
 
     for module_name, attr_name in BUILTIN_TOOL_SPECS:
         module = import_module(module_name)
@@ -102,6 +135,8 @@ def _collect_schema_errors() -> tuple[list[str], list[str]]:
             continue
 
         properties = require_json_object(raw_properties, f"{tool_id}.parameters.properties")
+        if schema.get("additionalProperties") is False:
+            calls[f"tools.{tool_id}"] = set(properties)
         for property_name, property_schema in properties.items():
             if not isinstance(property_schema, dict):
                 hard_errors.append(f"{tool_id}: property {property_name!r} must be object schema")
@@ -109,6 +144,7 @@ def _collect_schema_errors() -> tuple[list[str], list[str]]:
             if not property_schema.get("description"):
                 description_warnings.append(f"{tool_id}: property {property_name!r} missing description")
 
+    hard_errors.extend(_bundle_call_errors(calls))
     return hard_errors, description_warnings
 
 

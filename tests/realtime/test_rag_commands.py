@@ -21,7 +21,7 @@ from apps.rag.realtime.command_router import RAG_OPERATIONS
 from core.types import JsonObject, JsonValue, require_json_object
 from core.utils.tokens import get_token_service
 from tests.files.chunked_upload_helpers import chunked_upload_file
-from tests.rag.helpers import RAG_FILES_API_PREFIX, rag_document_upload_spec_json
+from tests.rag.helpers import RAG_FILES_API_PREFIX, rag_document_upload_spec_json, wait_rag_document_status
 from tests.realtime.centrifugo_ws import connect_centrifugo, rpc_platform_event
 
 _API = "/rag/api/v1"
@@ -167,20 +167,6 @@ async def _index_file(ctx: LiveCtx, namespace_id: str, file_id: str) -> JsonObje
     return await _expect_json(response, ok=(202,), label="index_file")
 
 
-async def _await_document_terminal(ctx: LiveCtx, document_id: str) -> None:
-    """Ждёт терминальный статус документа — индексация асинхронная, иначе WS/REST видят разные снапшоты."""
-    deadline = asyncio.get_running_loop().time() + 30.0
-    while asyncio.get_running_loop().time() < deadline:
-        response = await ctx.client.get(
-            f"{_API}/documents/{document_id}/status", headers=ctx.headers
-        )
-        body = await _expect_json(response, ok=(200,), label="poll_status")
-        if body.get("status") in {"completed", "failed"}:
-            return
-        await asyncio.sleep(0.25)
-    raise AssertionError(f"document {document_id} не дошёл до терминального статуса за 30s")
-
-
 async def _setup_namespaces_list(ctx: LiveCtx) -> JsonObject:
     _ = await _create_namespace(ctx, "list")
     return {"limit": 200, "offset": 0}
@@ -252,8 +238,8 @@ async def _setup_documents_status(ctx: LiveCtx) -> JsonObject:
     file_id = await _upload_file(ctx, namespace_id, "st")
     indexed = await _index_file(ctx, namespace_id, file_id)
     document_id = _str_field(indexed, "document_id")
-    await _await_document_terminal(ctx, document_id)
-    return {"document_id": document_id}
+    await wait_rag_document_status(ctx.client, namespace_id, document_id, ctx.headers)
+    return {"namespace_id": namespace_id, "document_id": document_id}
 
 
 async def _setup_documents_statuses(ctx: LiveCtx) -> JsonObject:
@@ -261,8 +247,8 @@ async def _setup_documents_statuses(ctx: LiveCtx) -> JsonObject:
     file_id = await _upload_file(ctx, namespace_id, "sts")
     indexed = await _index_file(ctx, namespace_id, file_id)
     document_id = _str_field(indexed, "document_id")
-    await _await_document_terminal(ctx, document_id)
-    return {"document_ids": [document_id]}
+    await wait_rag_document_status(ctx.client, namespace_id, document_id, ctx.headers)
+    return {"namespace_id": namespace_id, "document_ids": [document_id]}
 
 
 async def _setup_search_defaults(ctx: LiveCtx) -> JsonObject:
@@ -368,7 +354,7 @@ _CASES: dict[str, OpCase] = {
         "normalized",
     ),
     "rag/documents/status_requested": OpCase(
-        RestMirror("GET", f"{_API}/documents/{{document_id}}/status", "none"),
+        RestMirror("GET", f"{_API}/namespaces/{{namespace_id}}/documents/{{document_id}}/status", "none"),
         _setup_documents_status,
         True,
         "normalized",
@@ -588,7 +574,7 @@ async def test_rag_get_missing_failed_terminal(
         auth_token=auth_token_system,
         realtime_session_client=realtime_session_client,
         canonical_type="rag/documents/status_requested",
-        payload={"document_id": f"missing_{unique_id}"},
+        payload={"namespace_id": "default", "document_id": f"missing_{unique_id}"},
     )
     assert event["type"] == "rag/documents/status_failed"
     payload = _event_payload(event)

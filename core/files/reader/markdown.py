@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
 from urllib.parse import parse_qs, quote, unquote
 
 from core.files.reader.models import (
@@ -11,11 +12,28 @@ from core.files.reader.models import (
     ExtractBlockKind,
     FileExtract,
     FileReadKind,
-    FileSelection,
     NestedContent,
     PageLayoutKind,
     UniversalPage,
 )
+from core.files.selection import FileSelection
+
+
+def markdown_table(rows: Iterable[Iterable[str | None]]) -> str:
+    """Render a rectangular table without letting cell values split columns or rows."""
+    cells = [
+        [
+            (value or "").replace("\\", "\\\\").replace("|", "\\|")
+            .replace("\r\n", "\n").replace("\r", "\n").replace("\n", "<br>")
+            for value in row
+        ]
+        for row in rows
+    ]
+    width = max(map(len, cells), default=0)
+    if not width:
+        return ""
+    cells.insert(1, ["---"] * width)
+    return "\n".join("| " + " | ".join(row + [""] * (width - len(row))) + " |" for row in cells)
 
 
 def nested_anchor(*, page_index: int, nest_index: int) -> str:
@@ -141,6 +159,10 @@ def page_separator(extract: FileExtract) -> str:
     return "\n\n---\n\n"
 
 
+def image_reference(source: FileSelection | None) -> str:
+    return f"![image]({file_uri(source)})" if source else "[image]"
+
+
 def render_markdown_page(
     extract: FileExtract,
     page: UniversalPage,
@@ -150,10 +172,12 @@ def render_markdown_page(
     recursive_texts: dict[str, str] | None = None,
     omitted_anchors: set[str] | None = None,
 ) -> str:
+    if source and source.ocr_id:
+        return page.text
     if extract.kind == FileReadKind.IMAGE and not page.nested:
         if source is None and extract.file_id:
             source = FileSelection(file_id=extract.file_id, checksum=extract.source_checksum)
-        link = f"![image]({file_uri(source)})" if source else "[image]"
+        link = image_reference(source)
         if page.content_mode == ContentMode.VISION and page.text.strip():
             return link + "\n\n" + page.text
         return link
@@ -167,17 +191,23 @@ def render_markdown_page(
     )
 
 
+def markdown_pages(
+    extract: FileExtract, *, start: int = 0, end: int = -1,
+) -> Iterator[tuple[int, str]]:
+    """Physical page indexes are preserved even when a page has no text."""
+    for page in extract.pages:
+        if page.index >= start and (end < 0 or page.index <= end):
+            yield page.index, render_markdown_page(extract, page)
+
+
 def extract_markdown(extract: FileExtract, *, start: int = 0, end: int = -1) -> str:
     """The same Markdown and page boundaries as search, comparison and assembly."""
-    return page_separator(extract).join(
-        render_markdown_page(extract, page)
-        for page in extract.pages
-        if page.index >= start and (end < 0 or page.index <= end)
-    )
+    return page_separator(extract).join(text for _, text in markdown_pages(extract, start=start, end=end))
 
 
 __all__ = [
     "extract_markdown",
+    "markdown_pages",
     "bind_nested_locations",
     "selection_from_uri",
     "file_uri",

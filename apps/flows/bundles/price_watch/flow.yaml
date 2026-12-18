@@ -58,7 +58,7 @@ nodes:
           info = await files.get_metadata(file_id=fid)
           if not info["original_name"].lower().endswith(".docx") or info["file_size"] > 2000000:
               raise ValueError("Приложите один документ DOCX до 2 МБ.")
-          files_read = await files.read(file_ids=[fid], forced_lane="text", recursive=False)
+          files_read = await files.read(file_ids=[fid], forced_lane="text")
           latest = await files.get_metadata(file_id=fid)
           docs = files_read["files"]
           if (len(docs) != 1 or not docs[0]["success"] or docs[0]["truncated"] or not docs[0]["complete"]

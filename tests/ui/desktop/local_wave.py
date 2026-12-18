@@ -25,7 +25,10 @@ async def invoke(page: Page, command: str, args: JsonObject) -> JsonValue:
 
 
 def wave(calls: list[JsonObject]) -> JsonObject:
-    return {"flowId": "lara", "contextId": "files-context", "taskId": str(uuid4()), "calls": calls}
+    return {
+        "flowId": "lara", "contextId": "files-context", "taskId": str(uuid4()),
+        "standalone": True, "calls": calls,
+    }
 
 
 def call(tool_call_id: str, name: str, arguments: JsonObject) -> JsonObject:

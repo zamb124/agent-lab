@@ -22,7 +22,12 @@ from core.context import clear_context, get_context, set_context
 from core.context.job_context import build_job_context
 from core.models.identity_models import Company, User
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("worktracker_http_service")]
+pytestmark = [
+    pytest.mark.asyncio,
+    pytest.mark.usefixtures("worktracker_http_service"),
+    pytest.mark.no_test_doubles,
+    pytest.mark.no_service_client_patch,
+]
 
 
 @contextmanager
@@ -126,6 +131,15 @@ sandbox_di) -> None:
     assert isinstance(got, dict)
     assert got.get("work_item_id") == work_item_id
     assert got.get("title") == title
+    listed = await registry.call(
+        CapabilityCallRequest(context=context, name="worktracker.list", kwargs={"created_by_me": True, "work_item_id": work_item_id, "limit": 1})
+    )
+    assert listed.status == "ok", listed
+    assert isinstance(listed.result, dict)
+    items = listed.result["items"]
+    assert isinstance(items, list) and len(items) == 1
+    assert listed.result["total"] == 1
+    assert items[0] == created
 
 
 async def test_python_code_node_worktracker_create_and_get(

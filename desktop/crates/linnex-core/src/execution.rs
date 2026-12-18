@@ -1,18 +1,21 @@
 //! Один контекст локальной задачи для окна, фонового цикла и тестового драйвера.
 //! Результаты для повторной доставки хранит зашифрованный журнал устройства.
-use crate::contract::{ClientToolCallSpec, ClientToolResultItem};
+use crate::cancellation::{CancelFlag, WorkspaceGrant, CLAIM_TTL};
+use crate::contract::{ClientToolCallSpec, ClientToolLeasePayload, ClientToolResultItem};
 use crate::file_transfer::FileTransferClient;
 use crate::platform_client::PlatformConnection;
-use crate::prefs::{Binding, WorkspaceScope};
+use crate::prefs::WorkspaceScope;
 use crate::recovery::{Journal, Receipt};
+use crate::routing::ClaimedWave;
 use crate::sha256_hex;
 use crate::wave::{self, WaveHost};
 use crate::{auth_store, paths, CoreError, CoreResult, WorkspaceJail};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -25,13 +28,69 @@ pub struct ApprovalOrigin {
     pub folder: String,
 }
 
+/// IPC-команды могут прийти в обратном порядке. У каждой попытки своя аренда.
+/// Ранний сигнал сохраняем на срок аренды, без путей, аргументов и данных задачи.
+#[derive(Default)]
+pub struct LocalWaves(Mutex<HashMap<String, WaveState>>);
+
+enum WaveState {
+    Running(CancelFlag),
+    Stopped(Instant),
+}
+
+struct ActiveWave<'a> {
+    waves: &'a LocalWaves,
+    lease: &'a str,
+}
+
+impl LocalWaves {
+    fn states(&self) -> MutexGuard<'_, HashMap<String, WaveState>> {
+        let mut states = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        states.retain(
+            |_, state| !matches!(state, WaveState::Stopped(at) if at.elapsed() >= CLAIM_TTL),
+        );
+        states
+    }
+
+    pub fn cancel(&self, lease: &str) {
+        if lease.trim().is_empty() || lease.len() > 64 {
+            return;
+        }
+        let mut states = self.states();
+        if let Some(WaveState::Running(flag)) = states.get(lease) {
+            flag.cancel();
+        } else {
+            states.insert(lease.into(), WaveState::Stopped(Instant::now()));
+        }
+    }
+
+    fn register<'a>(&'a self, lease: &'a str, cancel: &CancelFlag) -> CoreResult<ActiveWave<'a>> {
+        let mut states = self.states();
+        if lease.trim().is_empty() || lease.len() > 64 || states.contains_key(lease) {
+            return Err(std::io::Error::other("invalid, cancelled or reused local lease").into());
+        }
+        states.insert(lease.into(), WaveState::Running(cancel.clone()));
+        Ok(ActiveWave { waves: self, lease })
+    }
+}
+
+impl Drop for ActiveWave<'_> {
+    fn drop(&mut self) {
+        // Отброшенный future не должен оставить spawn_blocking без сигнала.
+        let mut states = self.waves.states();
+        if let Some(WaveState::Running(flag)) = states.get_mut(self.lease) {
+            flag.cancel();
+        }
+        states.insert(self.lease.into(), WaveState::Stopped(Instant::now()));
+    }
+}
+
 pub struct Execution {
-    scope: WorkspaceScope,
-    binding: Option<Binding>,
+    grant: Arc<WorkspaceGrant>,
     journal: Journal,
     origin: ApprovalOrigin,
     transfer: FileTransferClient,
-    pub(crate) claim_lost: Arc<AtomicBool>,
+    pub(crate) cancel: CancelFlag,
 }
 
 impl Execution {
@@ -42,6 +101,7 @@ impl Execution {
         session_id: &str,
         task_id: &str,
     ) -> CoreResult<Self> {
+        let session = auth_store::session_generation();
         let credentials = auth_store::load()?.ok_or(CoreError::NotSignedIn)?;
         if PlatformConnection::from_credentials(&credentials) != *connection {
             return Err(CoreError::NotSignedIn);
@@ -73,13 +133,17 @@ impl Execution {
                 .unwrap_or_default(),
         };
         let transfer = FileTransferClient::new(connection.clone(), flow_id, session_id)?;
-        Ok(Self {
+        let grant = Arc::new(WorkspaceGrant {
             scope,
             binding,
+            session,
+        });
+        Ok(Self {
+            cancel: CancelFlag::for_workspace(grant.clone()),
+            grant,
             journal,
             origin,
             transfer,
-            claim_lost: Arc::default(),
         })
     }
 
@@ -88,7 +152,7 @@ impl Execution {
     }
 
     pub(crate) fn revision(&self) -> Option<&str> {
-        self.binding.as_ref().map(|b| b.revision.as_str())
+        self.grant.binding.as_ref().map(|b| b.revision.as_str())
     }
 
     pub(crate) fn verify_call(&self, call: &ClientToolCallSpec) -> CoreResult<()> {
@@ -107,14 +171,12 @@ impl Execution {
     }
 
     pub(crate) fn verify(&self) -> CoreResult<()> {
-        if self.claim_lost.load(Ordering::Acquire) {
+        if self.cancel.is_cancelled() {
             return Err(
                 std::io::Error::other("local task is no longer assigned to this device").into(),
             );
         }
-        if self.scope != WorkspaceScope::current(self.scope.project_id.as_deref())?
-            || self.scope.binding()? != self.binding
-        {
+        if self.grant.scope != WorkspaceScope::current(self.grant.scope.project_id.as_deref())? {
             return Err(stale());
         }
         fs::create_dir_all(&self.journal.dir)?;
@@ -140,16 +202,48 @@ impl Execution {
         self.journal.receipt(call)
     }
 
+    pub async fn run_claimed<H: WaveHost>(
+        self,
+        host: &H,
+        calls: &[ClientToolCallSpec],
+        waves: &LocalWaves,
+        lease: &str,
+        device: &str,
+    ) -> CoreResult<Vec<ClientToolResultItem>> {
+        let _active = waves.register(lease, &self.cancel)?;
+        let api = self.transfer.platform_api();
+        let payload = ClientToolLeasePayload {
+            lease_id: lease.into(),
+            device_name: device.into(),
+            task_id: self.origin.task_id.clone(),
+        };
+        let claim =
+            ClaimedWave::resume(api, payload, self.origin.project_id.clone(), &self.cancel).await?;
+        claim
+            .run(api, &self.cancel, self.run(host, calls))
+            .await
+            .ok_or_else(|| std::io::Error::other("local task lease lost").into())
+    }
+
     pub async fn run<H: WaveHost>(
         &self,
         host: &H,
         calls: &[ClientToolCallSpec],
     ) -> Vec<ClientToolResultItem> {
         let jail = self
+            .grant
             .binding
             .as_ref()
             .and_then(|b| WorkspaceJail::new(&b.folder).ok());
-        wave::execute_wave(host, jail.as_ref(), Some(&self.transfer), calls, Some(self)).await
+        wave::execute_wave(
+            host,
+            jail.as_ref(),
+            Some(&self.transfer),
+            calls,
+            Some(self),
+            &self.cancel,
+        )
+        .await
     }
 }
 
@@ -159,4 +253,55 @@ fn stale() -> CoreError {
         "workspace changed during task; confirm the folder and start a new task",
     )
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logout_cancels_the_old_task_even_if_the_same_user_returns() {
+        let _env = crate::test_env::guard();
+        let credentials = crate::test_env::login();
+        let connection = PlatformConnection::from_credentials(&credentials);
+        let dir = tempfile::tempdir().unwrap();
+        WorkspaceScope::current(None)
+            .unwrap()
+            .select(dir.path())
+            .unwrap();
+        let open = || Execution::open(&connection, None, "flow", "flow:chat", "task").unwrap();
+        let active = open();
+        assert!(!active.cancel.is_cancelled());
+        auth_store::clear().unwrap();
+        crate::test_env::login();
+        assert!(active.cancel.is_cancelled());
+        assert!(!open().cancel.is_cancelled());
+    }
+
+    #[test]
+    fn early_cancel_rejects_late_ipc_without_affecting_another_lease() {
+        let waves = LocalWaves::default();
+        let flag = CancelFlag::default();
+        waves.cancel("previous");
+        assert!(waves.register("previous", &flag).is_err());
+        let _current = waves.register("current", &flag).unwrap();
+        waves.cancel("previous");
+        assert!(!flag.is_cancelled());
+        waves.cancel("current");
+        assert!(flag.is_cancelled());
+    }
+
+    #[test]
+    fn duplicate_execution_cannot_replace_a_live_cancel_flag() {
+        let waves = LocalWaves::default();
+        let first = CancelFlag::default();
+        let other = CancelFlag::default();
+        let active = waves.register("lease", &first).unwrap();
+        assert!(waves.register("lease", &other).is_err());
+        assert!(!first.is_cancelled());
+        drop(active);
+        assert!(first.is_cancelled());
+        assert!(!other.is_cancelled());
+        assert!(waves.register("lease", &other).is_err());
+    }
 }

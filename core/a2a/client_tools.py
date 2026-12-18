@@ -81,9 +81,13 @@ class ClientToolCallSpec(StrictBaseModel):
     )
 
 
+    @property
+    def requires_device(self) -> bool:
+        return self.name.startswith("local_")
+
     def for_executor(self, *, device_name: str | None, workspace_revision: str | None) -> "ClientToolCallSpec":
         """Only an unaddressed Web turn may bind to the folder on the receiving device."""
-        if not self.name.startswith("local_"):
+        if not self.requires_device:
             return self
         binding = "on_device" if device_name is None and workspace_revision is None else workspace_revision
         return self.model_copy(update={"workspace_revision": binding})
@@ -114,9 +118,18 @@ class ClientToolResultItem(StrictBaseModel):
         return self
 
 
+class ClientToolLeasePayload(StrictBaseModel):
+    """Каждый захват создаёт новый ID. Продление и освобождение используют тот же ID."""
+
+    lease_id: str = Field(min_length=1, max_length=64, pattern=r"\S")
+    task_id: str = Field(..., min_length=1)
+    device_name: str = Field(..., min_length=1)
+
+
 class ClientToolResultsMessage(StrictBaseModel):
     """Payload входящего Part ``application/vnd.platform.client-tool-results+json``."""
 
+    lease: ClientToolLeasePayload | None = Field(default=None, description="Аренда для результатов Desktop. Для инструментов редактора отсутствует.")
     results: list[ClientToolResultItem] = Field(..., min_length=1)
 
 
@@ -164,6 +177,7 @@ __all__ = [
     "CLIENT_TOOL_USER_CANCELLED_CONTENT",
     "LINNEX_AGENT_WEBVIEW_ORIGINS",
     "ClientToolCallSpec",
+    "ClientToolLeasePayload",
     "ClientToolOutcome",
     "ClientToolResultItem",
     "ClientToolResultsMessage",

@@ -192,7 +192,7 @@ export class PlatformFilePickerModal extends PlatformModal {
         _documents: { state: true },
         _searchQuery: { state: true },
         _searchResults: { state: true },
-        _uploading: { state: true },
+        _transfer: { state: true },
         _dragOver: { state: true },
         _error: { state: true },
     }
@@ -208,7 +208,7 @@ export class PlatformFilePickerModal extends PlatformModal {
     declare _documents: FilePickerItem[];
     declare _searchQuery: string;
     declare _searchResults: FilePickerItem[] | null;
-    declare _uploading: boolean;
+    declare _transfer: AbortController | null;
     declare _dragOver: boolean;
     declare _error: string;
 
@@ -362,7 +362,7 @@ export class PlatformFilePickerModal extends PlatformModal {
         this._documents = [];
         this._searchQuery = '';
         this._searchResults = null;
-        this._uploading = false;
+        this._transfer = null;
         this._dragOver = false;
         this._error = '';
         this._catalogsOp = null;
@@ -389,6 +389,16 @@ export class PlatformFilePickerModal extends PlatformModal {
             throw new Error('platform-file-picker: i18n locale required');
         }
         return formatPlatformDateTime(iso, locale);
+    }
+
+    override requestPlatformClose(): Promise<void> {
+        this._transfer?.abort();
+        return super.requestPlatformClose();
+    }
+
+    override disconnectedCallback(): void {
+        this._transfer?.abort();
+        super.disconnectedCallback();
     }
 
     override willUpdate(changed: PropertyValues<this>): void {
@@ -463,23 +473,29 @@ export class PlatformFilePickerModal extends PlatformModal {
         if (this._catalogId === '' && this._catalogs.length > 0) {
             const first = this._catalogs[0];
             if (first && typeof first.catalog_id === 'string') {
-                await this._selectCatalog(first.catalog_id);
+                await this._selectCatalog(first.catalog_id, true);
             }
         }
     }
 
-    async _selectCatalog(catalogId: unknown): Promise<void> {
+    async _selectCatalog(catalogId: unknown, initial = false): Promise<void> {
         if (typeof catalogId !== 'string' || catalogId.length === 0) {
             throw new Error('platform-file-picker: catalogId required');
         }
         this._catalogId = catalogId;
-        this._searchResults = null;
-        this._error = '';
+        this._documents = [];
+        if (!initial) {
+            this._searchQuery = '';
+            this._searchResults = null;
+            this._error = '';
+        }
         const documentsOp = this._documentsOp;
         if (documentsOp === null) {
             throw new Error('platform-file-picker: documents op required');
         }
-        this._documents = requireItems(await documentsOp.run({ catalog_ids: [catalogId] }), 'documents', isFilePickerItem);
+        const result = await documentsOp.run({ catalog_ids: [catalogId] });
+        if (this._catalogId !== catalogId || !this.open) return;
+        this._documents = requireItems(result, 'documents', isFilePickerItem);
     }
 
     async _onSearchChange(event: CustomEvent<{ value?: unknown }>): Promise<void> {
@@ -487,6 +503,7 @@ export class PlatformFilePickerModal extends PlatformModal {
             ? event.detail.value
             : '';
         this._searchQuery = value;
+        this._error = '';
         if (value.trim() === '') {
             this._searchResults = null;
             return;
@@ -495,7 +512,14 @@ export class PlatformFilePickerModal extends PlatformModal {
         if (searchOp === null) {
             throw new Error('platform-file-picker: search op required');
         }
-        this._searchResults = requireItems(await searchOp.run({ q: value.trim() }), 'search', isFilePickerItem);
+        this._searchResults = [];
+        const result = await searchOp.run({ q: value.trim() });
+        if (this._searchQuery !== value || !this.open) return;
+        if (result === null && searchOp.error) {
+            this._error = searchOp.error;
+            return;
+        }
+        this._searchResults = requireItems(result, 'search', isFilePickerItem);
     }
 
     _visibleDocuments(): FilePickerItem[] {
@@ -522,6 +546,7 @@ export class PlatformFilePickerModal extends PlatformModal {
     }
 
     async _uploadFile(file: unknown): Promise<void> {
+        if (this._transfer !== null || !this.open) return;
         if (!(file instanceof File)) {
             throw new Error('platform-file-picker: File required');
         }
@@ -533,7 +558,8 @@ export class PlatformFilePickerModal extends PlatformModal {
             this._error = this.t('file_picker.error_not_data_table');
             return;
         }
-        this._uploading = true;
+        const transfer = new AbortController();
+        this._transfer = transfer;
         this._error = '';
         try {
             const uploadOp = this._uploadOp;
@@ -543,7 +569,13 @@ export class PlatformFilePickerModal extends PlatformModal {
             const result = await uploadOp.run({
                 file,
                 spec: this.uploadSpec,
+                signal: transfer.signal,
             });
+            if (transfer.signal.aborted || !this.open || !this.isConnected) return;
+            if (result === null && uploadOp.error) {
+                this._error = uploadOp.error;
+                return;
+            }
             if (result !== null && result !== undefined && !isPlainRecord(result)) {
                 throw new Error('platform-file-picker: upload result must be an object');
             }
@@ -555,7 +587,7 @@ export class PlatformFilePickerModal extends PlatformModal {
             onSelect(picked);
             this.close();
         } finally {
-            this._uploading = false;
+            this._transfer = null;
         }
     }
 
@@ -572,17 +604,22 @@ export class PlatformFilePickerModal extends PlatformModal {
         await this._uploadFile(file);
     }
 
-    _onDrop(event: DragEvent): void {
+    _onTransfer(event: DragEvent | ClipboardEvent): void {
+        const transfer = event instanceof DragEvent ? event.dataTransfer : event.clipboardData;
+        if (event instanceof DragEvent) this._dragOver = false;
+        if (!transfer || !transfer.files.length) return;
         event.preventDefault();
-        this._dragOver = false;
-        const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
-        if (!file) {
+        event.stopPropagation();
+        const [file] = Array.from(transfer.files);
+        if (!file || transfer.files.length !== 1) {
+            this._error = this.t('file_picker.error_single_file');
             return;
         }
         void this._uploadFile(file);
     }
 
     _selectDocument(item: FilePickerItem): void {
+        if (this._transfer !== null) return;
         if (!_fileMatchesAccept(item, this.acceptMimePrefix)) {
             this._error = this.t('file_picker.error_type_mismatch');
             return;
@@ -602,7 +639,7 @@ export class PlatformFilePickerModal extends PlatformModal {
         const searching = typeof this._searchQuery === 'string' && this._searchQuery.trim() !== '';
 
         return html`
-            <div class="layout">
+            <div class="layout" @paste=${(event: ClipboardEvent) => this._onTransfer(event)}>
                 <aside class="catalogs" aria-label=${this.t('file_picker.catalogs')}>
                     ${catalogs.length === 0
                         ? html`<div class="empty">${this.t('file_picker.no_catalogs')}</div>`
@@ -633,7 +670,7 @@ export class PlatformFilePickerModal extends PlatformModal {
                             class="upload-btn"
                             variant="secondary"
                             icon-only
-                            ?disabled=${this._uploading}
+                            ?disabled=${this._transfer !== null}
                             title=${this.t('file_picker.upload')}
                             aria-label=${this.t('file_picker.upload')}
                             @click=${this._pickLocalFile}
@@ -651,11 +688,11 @@ export class PlatformFilePickerModal extends PlatformModal {
                             this._dragOver = true;
                         }}
                         @dragleave=${() => { this._dragOver = false; }}
-                        @drop=${(event: DragEvent) => this._onDrop(event)}
+                        @drop=${(event: DragEvent) => this._onTransfer(event)}
                     >
                         <platform-icon name="upload" size="28"></platform-icon>
                         <div class="drop-title">
-                            ${this._uploading
+                            ${this._transfer !== null
                                 ? this.t('file_picker.uploading')
                                 : this.t('file_picker.drop_title')}
                         </div>
@@ -677,9 +714,7 @@ export class PlatformFilePickerModal extends PlatformModal {
                                 ${docs.map((item) => html`
                                     <platform-file-card
                                         .fileName=${item.title}
-                                        .mimeType=${item.file_category === IMAGE_CATEGORY
-                                            ? 'image/png'
-                                            : ''}
+                                        .mimeType=${_asNonEmptyString(item.content_type)}
                                         .fileSize=${item.file_size}
                                         .dateLabel=${this._formatDate(
                                             typeof item.updated_at === 'string' ? item.updated_at : '',

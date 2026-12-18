@@ -18,7 +18,6 @@ from apps.crm.models.api import (
     MemoryRecallRequest,
     MemoryRetainRequest,
     NamespaceCreateRequest,
-    NamespacesReflectRequest,
     NamespaceTemplateCreateRequest,
     PeriodSummaryRequest,
     RelationshipCreate,
@@ -123,6 +122,7 @@ from apps.crm.realtime.operations import (
     op_grants_list,
     op_grants_remove,
     op_memory_catalog,
+    op_memory_import,
     op_memory_policy,
     op_memory_policy_get,
     op_memory_publish,
@@ -179,6 +179,7 @@ from apps.crm.realtime.operations import (
     op_templates_update,
 )
 from apps.crm.services.entity_export import CrmEntitiesExportPayload
+from core.clients.crm_models import CrmMemoryImportArgs, CrmMemoryReflectArgs
 from core.websocket import EmptyPayload, Operation, RegisteredOperation
 
 CRM_OPERATIONS: dict[str, RegisteredOperation[CrmDi]] = {
@@ -326,6 +327,9 @@ CRM_OPERATIONS: dict[str, RegisteredOperation[CrmDi]] = {
     "crm/memory/read_requested": Operation(
         payload_model=PublicationRecallRequest, fn=op_memory_read
     ),
+    "crm/memory/import_requested": Operation(
+        payload_model=CrmMemoryImportArgs, fn=op_memory_import
+    ),
     "crm/memory/retain_requested": Operation(
         payload_model=MemoryRetainRequest, fn=op_memory_retain
     ),
@@ -333,7 +337,7 @@ CRM_OPERATIONS: dict[str, RegisteredOperation[CrmDi]] = {
         payload_model=MemoryRecallRequest, fn=op_memory_recall
     ),
     "crm/namespaces/reflect_requested": Operation(
-        payload_model=NamespacesReflectRequest, fn=op_namespaces_reflect
+        payload_model=CrmMemoryReflectArgs, fn=op_namespaces_reflect
     ),
     "crm/notes/analyze_requested": Operation(
         payload_model=StartNoteAnalyzeRequest, fn=op_notes_analyze

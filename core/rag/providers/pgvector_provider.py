@@ -5,6 +5,7 @@ RAG провайдер на базе pgvector (PostgreSQL).
 
 import math
 import uuid
+from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from typing import Literal, override
 
@@ -19,6 +20,7 @@ from core.config.llm_openai_compat import (
 from core.config.models import RAGProviderConfig, YandexLLMProviderConfig
 from core.config.testing import is_testing
 from core.files.file_ref import FileRef
+from core.files.object_store.gate import FileHandle
 from core.files.reader import FileReader, ReadFileArgs
 from core.files.reader.models import (
     ContentMode,
@@ -556,62 +558,23 @@ class PgVectorProvider(BaseRAGProvider):
     # — Загрузка документов —
 
     @override
-    async def upload_document_from_file(
+    async def index_file(
         self,
         namespace_id: str,
-        file_path: str,
-        document_name: str | None = None,
-        metadata: RAGMetadata | None = None,
-    ) -> RAGDocument:
-        stored = await self._upload_file_to_s3(file_path, namespace_id, public=False)
-        original_filename = stored.original_name
-
-        doc_name = document_name or original_filename
-
-        doc_metadata = dict(metadata) if metadata is not None else {}
-        document_id = _resolve_index_document_id(doc_metadata)
-        doc_metadata["document_id"] = document_id
-        read_args = ReadFileArgs(image_mode="ocr", persist_assets_namespace=namespace_id)
-        extract = await self._file_reader.read(
-            file_path,
-            read_args,
-            file_name=doc_name,
-            file_id=document_id,
-        )
-        doc_metadata["file_type"] = extract.kind.value
-        doc_metadata["file_id"] = stored.file_id
-        doc_metadata["original_filename"] = original_filename
-        if extract.source_checksum:
-            doc_metadata["source_checksum"] = extract.source_checksum
-
-        return await self._upload_file_extract_internal(
-            namespace_id=namespace_id,
-            extract=extract,
-            document_name=doc_name,
-            metadata=doc_metadata,
-        )
-
-    @override
-    async def upload_document_from_s3(
-        self,
-        namespace_id: str,
-        s3_key: str,
+        source: FileHandle,
         document_name: str | None = None,
         metadata: RAGMetadata | None = None,
         *,
         upload_profile: UploadProfileBinding | None = None,
     ) -> RAGDocument:
-        doc_metadata = dict(metadata) if metadata is not None else {}
-        bucket_key = doc_metadata.get("storage_id")
-        if bucket_key is not None and not isinstance(bucket_key, str):
-            raise ValueError("metadata.storage_id must be a string")
-        file_data, bucket_name, original_filename = await self._download_file_from_s3(
-            s3_key, bucket_config_key=bucket_key
-        )
-
-        filename = document_name or original_filename
-
-        doc_metadata = dict(metadata) if metadata is not None else {}
+        record = source.record
+        filename = document_name or record.original_name
+        doc_metadata = dict(metadata or {})
+        doc_metadata["file_id"] = record.file_id
+        expected_checksum = doc_metadata.get("source_checksum", record.checksum)
+        if expected_checksum != record.checksum:
+            raise ValueError("File version changed before indexing")
+        file_data = await source.read_bytes()
         document_id = _resolve_index_document_id(doc_metadata)
         doc_metadata["document_id"] = document_id
         read_args = ReadFileArgs(image_mode="ocr", persist_assets_namespace=namespace_id)
@@ -622,13 +585,12 @@ class PgVectorProvider(BaseRAGProvider):
             file_id=document_id,
         )
         doc_metadata["file_type"] = extract.kind.value
-        doc_metadata["s3_key"] = s3_key
-        doc_metadata["storage_id"] = bucket_name
-        doc_metadata["original_filename"] = original_filename
+        if expected_checksum is not None and expected_checksum != extract.source_checksum:
+            raise ValueError("File version changed before indexing")
+        doc_metadata["original_filename"] = record.original_name
         if extract.source_checksum:
             doc_metadata["source_checksum"] = extract.source_checksum
 
-        logger.info("rag.pgvector.s3_index_started", s3_key=s3_key)
         return await self._upload_file_extract_internal(
             namespace_id=namespace_id,
             extract=extract,
@@ -667,10 +629,7 @@ class PgVectorProvider(BaseRAGProvider):
     ) -> RAGDocument:
         """Chunk + embed из канонического FileExtract."""
         md = dict(metadata)
-        document_id_raw = md.get("document_id")
-        document_id = str(document_id_raw).strip() if document_id_raw else ""
-        if not document_id:
-            document_id = str(uuid.uuid4())
+        document_id = _resolve_index_document_id(md)
         md["document_id"] = document_id
 
         metadata = ensure_ttl_seconds_in_metadata(
@@ -869,65 +828,25 @@ class PgVectorProvider(BaseRAGProvider):
         )
 
     @override
-    async def list_documents(self, namespace_id: str, limit: int = 100) -> list[RAGDocument]:
-        rows = await VectorDocument.any_chunk_rows_by_document_id_asc(namespace_id, limit=limit)
-        docs: list[RAGDocument] = []
-        for row in rows:
-            meta = row.metadata
-            docs.append(
-                RAGDocument(
-                    document_id=row.document_id,
-                    name=row.document_name or "",
-                    namespace=namespace_id,
-                    status="completed",
-                    created_at=row.created_at.isoformat(),
-                    chunks_count=row.total_chunks,
-                    metadata={
-                        k: v
-                        for k, v in meta.items()
-                        if k not in ("document_id", "document_name", "chunk_index", "total_chunks")
-                    },
-                )
-            )
-        return docs
-
-    @override
-    async def list_documents_with_filters(
-        self, namespace_id: str, where: RAGMetadataFilter | None = None, limit: int = 100
-    ) -> list[RAGDocument]:
+    async def document_pages(
+        self, namespace_id: str, *, where: RAGMetadataFilter | None = None, batch_size: int = 100,
+    ) -> AsyncIterator[list[RAGDocument]]:
         binder = _Binder(1)
         filter_sql = ""
         if where is not None:
             validate_metadata_filters(where)
             filter_sql = " AND " + _metadata_filter_sql(binder, where)
-        loaded = await VectorDocument.any_chunk_rows_by_document_id_where_asc(
-            namespace_id,
-            filter_sql=filter_sql,
-            filter_params=binder.params,
-            limit=limit,
-            limit_placeholder=binder.next_index(),
-        )
-        docs: list[RAGDocument] = []
-        for row in loaded:
-            meta = row.metadata
-            docs.append(
-                RAGDocument(
-                    document_id=row.document_id,
-                    name=row.document_name or "",
-                    namespace=namespace_id,
-                    status="completed",
-                    created_at=row.created_at.isoformat(),
-                    chunks_count=row.total_chunks,
-                    metadata={
-                        key: value
-                        for key, value in meta.items()
-                        if key
-                        not in ("document_id", "document_name", "chunk_index", "total_chunks")
-                    },
-                )
+        after: str | None = None
+        while True:
+            rows = await VectorDocument.summaries_by_document_id_asc(
+                namespace_id, after=after, filter_sql=filter_sql, filter_params=binder.params, limit=batch_size,
             )
-        logger.info("rag.pgvector.documents_listed", namespace_id=namespace_id, count=len(docs))
-        return docs
+            if not rows:
+                break
+            yield rows
+            if len(rows) < batch_size:
+                break
+            after = rows[-1].document_id
 
     @override
     async def delete_document(self, namespace_id: str, document_id: str) -> bool:

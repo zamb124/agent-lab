@@ -15,7 +15,7 @@ Operate NetWorkle CRM from Lara. Prefer this skill when the entry focus is CRM; 
 1. Load `crm-entities` for entity CRUD, merge, types, summaries, activity-task create/list, embed blocks.
 2. Load `crm-notes` for note create/analyze/apply/discard and note listing.
 3. Load `crm-graph` for relationship list/delete/types and neighborhood/path.
-4. Load `crm-ops` for suggests and knowledge-import status.
+4. Load `crm-ops` for suggests, knowledge-import status and reviewing file references for private memory banks.
 5. Load `work-items` after creating a CRM activity task — work fields live on WorkItem.
 6. Load `document-workspace` for files/attachments; `team-directory` for assignees/members.
 7. Use session variables (`user_*`, `company_*`, `active_namespace`, `crm_lara_summary_json`) — do not re-ask for JWT identity.

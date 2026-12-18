@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from typing import ClassVar, Self
+from typing import ClassVar, Self, TypedDict, Unpack
 
 from oxyde import Field as DbField
 from oxyde import Index, execute_raw
@@ -13,6 +13,7 @@ from pydantic import field_validator
 from core.files.file_ref import FileRef
 from core.identity.flow_employee import flow_employee_user_id
 from core.models.platform_model import PlatformModel
+from core.pagination import OffsetPage
 from core.types import JsonValue, parse_json_object, require_json_object
 from core.variables.models import VariableMap
 from core.worktracker.models.types import (
@@ -43,6 +44,24 @@ from core.worktracker.models.types import (
     WorkItemState,
     WorkItemToWorkItemLink,
 )
+
+
+class WorkItemFilters(TypedDict, total=False):
+    """Одинаковые критерии выборки и подсчёта. Автор уже определён из контекста."""
+
+    before_work_item_id: str | None
+    work_item_id: str | None
+    board_id: str | None
+    namespace: str | None
+    kind: WorkItemKind | None
+    state: WorkItemState | None
+    work_queue_id: str | None
+    creator_user_id: str | None
+    assignee_user_id: str | None
+    assignee_flow_id: str | None
+    exclude_terminal: bool
+    queue_unclaimed_only: bool
+    work_queue_ids: list[str] | None
 
 
 class WorkItem(PlatformModel):
@@ -105,6 +124,7 @@ class WorkItem(PlatformModel):
             Index(["company_id", "state"]),
             Index(["company_id", "board_id"]),
             Index(["company_id", "namespace"]),
+            Index(["company_id", "created_by", "created_at", "work_item_id"]),
         ]
 
     def hooks_for(self, event: WorkItemHookEvent) -> list[WorkItemHook]:
@@ -147,84 +167,69 @@ class WorkItem(PlatformModel):
         cls,
         company_id: str,
         *,
-        board_id: str | None = None,
-        namespace: str | None = None,
-        kind: WorkItemKind | None = None,
-        state: WorkItemState | None = None,
-        work_queue_id: str | None = None,
-        assignee_user_id: str | None = None,
-        assignee_flow_id: str | None = None,
-        exclude_terminal: bool = False,
-        queue_unclaimed_only: bool = False,
-        work_queue_ids: list[str] | None = None,
         limit: int = 200,
         offset: int = 0,
+        **filters: Unpack[WorkItemFilters],
     ) -> list[WorkItem]:
-        """Окно задач компании, ORDER BY created_at DESC. None в фильтрах не сужает. Пустой work_queue_ids даёт пустой список. limit по умолчанию 200."""
-        sql = work_item_sql(
-            company_id,
-            board_id=board_id,
-            namespace=namespace,
-            kind=kind,
-            state=state,
-            work_queue_id=work_queue_id,
-            assignee_user_id=assignee_user_id,
-            assignee_flow_id=assignee_flow_id,
-            exclude_terminal=exclude_terminal,
-            queue_unclaimed_only=queue_unclaimed_only,
-            work_queue_ids=work_queue_ids,
-        )
-        sql.params.append(limit)
-        limit_placeholder = f"${len(sql.params)}"
-        sql.params.append(offset)
-        offset_placeholder = f"${len(sql.params)}"
+        """Окно задач компании, ORDER BY created_at DESC, work_item_id DESC. None в фильтрах не сужает. Пустой work_queue_ids даёт пустой список. limit по умолчанию 200."""
+        sql = work_item_sql(company_id, **filters)
         query = (
-            "SELECT row_to_json(work_items) AS item FROM work_items "
-            + f"WHERE {sql.where()} ORDER BY created_at DESC "
-            + f"LIMIT {limit_placeholder} OFFSET {offset_placeholder}"
+            f"SELECT row_to_json(work_items) AS item FROM work_items WHERE {sql.where()} "
+            + sql.window_by_created_desc(limit, offset)
         )
         rows = await execute_raw(query, sql.params, using="worktracker")
         return [_work_item_from_row(row) for row in rows]
 
     @classmethod
-    async def count_for_filters(
+    async def list_page_by_created_desc(
         cls,
         company_id: str,
         *,
-        board_id: str | None = None,
-        namespace: str | None = None,
-        kind: WorkItemKind | None = None,
-        state: WorkItemState | None = None,
-        work_queue_id: str | None = None,
-        assignee_user_id: str | None = None,
-        assignee_flow_id: str | None = None,
-        exclude_terminal: bool = False,
-        queue_unclaimed_only: bool = False,
-        work_queue_ids: list[str] | None = None,
+        limit: int,
+        offset: int,
+        **filters: Unpack[WorkItemFilters],
+    ) -> OffsetPage[WorkItem]:
+        """Один снимок PostgreSQL для страницы и остатка, включая offset за последней записью."""
+        if filters.get("work_item_id") is not None:
+            # Первичный ключ оставляет не более одной строки при любых фильтрах.
+            # Считаем её до применения offset, без повторного чтения и JOIN.
+            match = await cls.list_created_desc(company_id, limit=1, **filters)
+            return OffsetPage[WorkItem](items=match[offset:offset + limit], total=len(match), limit=limit, offset=offset)
+
+        sql = work_item_sql(company_id, **filters)
+        # Фильтруем один раз. Полные записи нужны только для ключей видимого окна.
+        # LEFT JOIN сохраняет total, даже когда окно пусто.
+        query = f"""
+            WITH matched AS MATERIALIZED (
+                SELECT work_item_id, created_at FROM work_items WHERE {sql.where()}
+            ), page AS (
+                SELECT * FROM matched {sql.window_by_created_desc(limit, offset)}
+            )
+            SELECT tally.total, row_to_json(item) AS item
+            FROM (SELECT count(*)::int AS total FROM matched) tally
+            LEFT JOIN page ON TRUE
+            LEFT JOIN work_items item ON item.work_item_id = page.work_item_id AND item.company_id = $1
+            ORDER BY page.created_at DESC, page.work_item_id DESC
+        """
+        rows = await execute_raw(query, sql.params, using="worktracker")
+        total = _work_item_count(rows[0])
+        items = [] if offset >= total else [_work_item_from_row(row) for row in rows]
+        return OffsetPage[WorkItem](items=items, total=total, limit=limit, offset=offset)
+
+    @classmethod
+    async def count_for_filters(
+        cls,
+        company_id: str,
+        **filters: Unpack[WorkItemFilters],
     ) -> int:
-        """Число задач компании с теми же фильтрами, что у list_created_desc, без окна. None не сужает. Пустой work_queue_ids — 0."""
-        sql = work_item_sql(
-            company_id,
-            board_id=board_id,
-            namespace=namespace,
-            kind=kind,
-            state=state,
-            work_queue_id=work_queue_id,
-            assignee_user_id=assignee_user_id,
-            assignee_flow_id=assignee_flow_id,
-            exclude_terminal=exclude_terminal,
-            queue_unclaimed_only=queue_unclaimed_only,
-            work_queue_ids=work_queue_ids,
-        )
+        """Число задач без окна для сводок."""
+        sql = work_item_sql(company_id, **filters)
         rows = await execute_raw(
             f"SELECT count(*)::int AS total FROM work_items WHERE {sql.where()}",
             sql.params,
             using="worktracker",
         )
-        total = require_json_object(rows[0], "work_item_count")["total"]
-        if isinstance(total, bool) or not isinstance(total, int):
-            raise TypeError("work_item count must be int")
-        return total
+        return _work_item_count(rows[0])
 
     @classmethod
     async def any_by_correlation_id(
@@ -278,29 +283,37 @@ class _WorkItemSql:
         self.clauses: list[str] = ["company_id = $1"]
         self.params: list[str | int] = [company_id]
 
-    def add(self, value: str) -> str:
+    def add(self, value: str | int) -> str:
         self.params.append(value)
         return f"${len(self.params)}"
 
     def where(self) -> str:
         return " AND ".join(self.clauses)
 
+    def window_by_created_desc(self, limit: int, offset: int) -> str:
+        return f"ORDER BY created_at DESC, work_item_id DESC LIMIT {self.add(limit)} OFFSET {self.add(offset)}"
+
 
 def work_item_sql(
     company_id: str,
     *,
-    board_id: str | None,
-    namespace: str | None,
-    kind: WorkItemKind | None,
-    state: WorkItemState | None,
-    work_queue_id: str | None,
-    assignee_user_id: str | None,
-    assignee_flow_id: str | None,
-    exclude_terminal: bool,
-    queue_unclaimed_only: bool,
-    work_queue_ids: list[str] | None,
+    before_work_item_id: str | None = None,
+    work_item_id: str | None = None,
+    board_id: str | None = None,
+    namespace: str | None = None,
+    kind: WorkItemKind | None = None,
+    state: WorkItemState | None = None,
+    work_queue_id: str | None = None,
+    creator_user_id: str | None = None,
+    assignee_user_id: str | None = None,
+    assignee_flow_id: str | None = None,
+    exclude_terminal: bool = False,
+    queue_unclaimed_only: bool = False,
+    work_queue_ids: list[str] | None = None,
 ) -> _WorkItemSql:
     sql = _WorkItemSql(company_id)
+    if work_item_id is not None:
+        sql.clauses.append(f"work_item_id = {sql.add(work_item_id)}")
     if board_id is not None:
         sql.clauses.append(f"board_id = {sql.add(board_id)}")
     if namespace is not None:
@@ -323,6 +336,9 @@ def work_item_sql(
         )
         user_ids_json = sql.add(json.dumps([flow_employee_user_id(assignee_flow_id)]))
         sql.clauses.append(f"assignment->'user_ids' @> {user_ids_json}::jsonb")
+    if creator_user_id is not None:
+        author = UserActor(user_id=creator_user_id)
+        sql.clauses.append(f"created_by = {sql.add(author.model_dump_json())}::jsonb")
     if assignee_user_id is not None:
         sql.clauses.append(
             f"assignment->>'assignee_kind' = {sql.add(AssigneeKind.USERS.value)}"
@@ -345,7 +361,19 @@ def work_item_sql(
             )
             sql.clauses.append(f"assignment->>'work_queue_id' IN ({placeholders})")
             sql.clauses.append("assignment->>'claimed_by_user_id' IS NULL")
+    if before_work_item_id is not None:
+        # Граница должна принадлежать той же выборке. Чужой ключ не раскрывает даже её размер.
+        anchor = sql.add(before_work_item_id)
+        boundary = f"SELECT created_at, work_item_id FROM work_items WHERE {sql.where()} AND work_item_id = {anchor}"
+        sql.clauses.append(f"(created_at, work_item_id) < ({boundary})")
     return sql
+
+
+def _work_item_count(row: JsonValue) -> int:
+    total = require_json_object(row, "work_item_count")["total"]
+    if isinstance(total, bool) or not isinstance(total, int):
+        raise TypeError("work_item count must be int")
+    return total
 
 
 def _work_item_from_row(row: JsonValue) -> WorkItem:

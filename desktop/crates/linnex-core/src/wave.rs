@@ -9,6 +9,7 @@ use std::future::Future;
 use serde::{Deserialize, Serialize};
 
 use crate::brand;
+use crate::cancellation::CancelFlag;
 use crate::contract::{ClientToolCallSpec, ClientToolOutcome, ClientToolResultItem, LocalToolArgs};
 use crate::dispatch::{self, Preview, ToolOutput};
 use crate::execution::{ApprovalOrigin, Execution};
@@ -39,6 +40,7 @@ pub enum Approval {
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ApprovalRequest {
     pub approval_id: String,
+    pub one_time: bool,
     pub origin: Option<ApprovalOrigin>,
     pub tool_call_id: String,
     pub name: String,
@@ -54,7 +56,7 @@ pub trait WaveHost {
 
     fn approve(&self, request: &ApprovalRequest) -> impl Future<Output = Result<Approval, String>>;
 
-    /// Вызов, который исполняет сам клиент (терминал и файлы IDE); `None` — исполняет ядро.
+    /// Вызов, который исполняет сам клиент (буферы файлов IDE); `None` — исполняет ядро.
     fn delegate(
         &self,
         _jail: &WorkspaceJail,
@@ -63,9 +65,28 @@ pub trait WaveHost {
         std::future::ready(None)
     }
 
-    /// Пользователь отменил ход: оставшиеся вызовы волны закрываются отменой.
-    fn is_cancelled(&self) -> bool {
-        false
+    /// Закрыть карточку при внешней отмене, не дожидаясь решения пользователя.
+    fn dismiss_approval(&self, _request: &ApprovalRequest) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn confirm(
+        &self,
+        request: &ApprovalRequest,
+        cancel: &CancelFlag,
+    ) -> impl Future<Output = Result<Approval, String>> {
+        async move {
+            if cancel.is_cancelled() {
+                return Ok(Approval::Cancelled);
+            }
+            tokio::select! {
+                result = self.approve(request) => result,
+                () = cancel.wait() => {
+                    self.dismiss_approval(request)?;
+                    Ok(Approval::Cancelled)
+                }
+            }
+        }
     }
 
     fn on_started(
@@ -92,15 +113,23 @@ pub async fn execute_wave<H: WaveHost>(
     transfer: Option<&FileTransferClient>,
     calls: &[ClientToolCallSpec],
     execution: Option<&Execution>,
+    cancel: &CancelFlag,
 ) -> Vec<ClientToolResultItem> {
     let mut results = Vec::with_capacity(calls.len());
     for (index, call) in calls.iter().enumerate() {
-        if host.is_cancelled() {
-            results.extend(calls[index..].iter().map(cancelled));
-            break;
+        let mut result = if cancel.is_cancelled() {
+            cancelled(call)
+        } else {
+            execute_call(host, workspace, transfer, call, execution, cancel).await
+        };
+        let stop = result.outcome == ClientToolOutcome::Cancelled || cancel.is_cancelled();
+        if cancel.revoked() {
+            result = error(
+                call,
+                "Workspace access changed. Stop and ask the user to choose the folder again."
+                    .into(),
+            );
         }
-        let result = execute_call(host, workspace, transfer, call, execution).await;
-        let stop = result.outcome == ClientToolOutcome::Cancelled;
         results.push(result);
         if stop {
             results.extend(calls[index + 1..].iter().map(cancelled));
@@ -116,16 +145,24 @@ async fn execute_call<H: WaveHost>(
     transfer: Option<&FileTransferClient>,
     call: &ClientToolCallSpec,
     execution: Option<&Execution>,
+    cancel: &CancelFlag,
 ) -> ClientToolResultItem {
     let receipt = match execution.map(|task| task.receipt(call)).transpose() {
         Ok(receipt) => receipt,
-        Err(err) => return error(call, err.to_string()),
+        Err(err) => {
+            cancel.cancel();
+            return error(call, err.to_string());
+        }
     };
     if let Some(ticket) = &receipt {
         match ticket.recover() {
             Ok(Some(previous)) => return previous,
             Ok(None) => {}
-            Err(err) => return error(call, err.to_string()),
+            Err(err) => {
+                // Не продолжаем зависимые действия после неподтверждённого результата.
+                cancel.cancel();
+                return error(call, err.to_string());
+            }
         }
     }
     let revision = execution.and_then(Execution::revision);
@@ -158,16 +195,19 @@ async fn execute_call<H: WaveHost>(
     } else {
         None
     };
-    let one_time = upload_hash.is_some() || matches!(args, LocalToolArgs::LocalDelete(_));
+    let one_time = upload_hash.is_some()
+        || matches!(args, LocalToolArgs::LocalDelete(_))
+        || (cfg!(windows) && matches!(args, LocalToolArgs::LocalShell(_)))
+        || dispatch::touches_sensitive(jail, &args);
     let needs_confirmation = one_time
         || permission::requires_confirmation(
             args.confirmation_floor(),
             host.permission_mode(revision),
-        )
-        || dispatch::touches_sensitive(jail, &args);
+        );
     let mut always = false;
     if needs_confirmation {
         let request = ApprovalRequest {
+            one_time,
             approval_id: uuid::Uuid::new_v4().to_string(),
             origin: execution.map(Execution::origin),
             tool_call_id: call.tool_call_id.clone(),
@@ -175,7 +215,7 @@ async fn execute_call<H: WaveHost>(
             arguments: call.arguments.clone(),
             preview: preview.clone(),
         };
-        match host.approve(&request).await {
+        match host.confirm(&request, cancel).await {
             Ok(Approval::Decided(ApprovalDecision::Approve)) => {}
             Ok(Approval::Decided(ApprovalDecision::ApproveAlways)) => {
                 always = !one_time;
@@ -188,6 +228,7 @@ async fn execute_call<H: WaveHost>(
                 };
                 if let Some(ticket) = receipt {
                     if let Err(err) = ticket.record_decision(&result) {
+                        cancel.cancel();
                         tracing::warn!(
                             kind = err.kind(),
                             "local approval outcome was not recorded"
@@ -200,7 +241,7 @@ async fn execute_call<H: WaveHost>(
         }
     }
 
-    if host.is_cancelled() {
+    if cancel.is_cancelled() {
         return cancelled(call);
     }
     if needs_confirmation && preview.is_some() {
@@ -221,6 +262,7 @@ async fn execute_call<H: WaveHost>(
     }
     if let Some(ticket) = &receipt {
         if let Err(err) = ticket.reserve() {
+            cancel.cancel();
             return error(call, err.to_string());
         }
     }
@@ -228,25 +270,31 @@ async fn execute_call<H: WaveHost>(
         host.set_permission_mode(revision, PermissionMode::AllowAll);
     }
     host.on_started(call, preview.as_ref()).await;
-    let executed = match host.delegate(jail, &args).await {
-        Some(delegated) => delegated.map(|output| ToolOutput {
-            output,
-            files: vec![],
-        }),
-        None => dispatch::execute(
-            jail,
-            transfer,
-            &args,
-            needs_confirmation,
-            upload_hash.as_deref(),
-        )
-        .await
-        .map_err(|err| err.to_string()),
-    };
-    // Отмена во время исполнения перекрывает исход: частичный вывод прерванной операции — шум для агента.
-    let result = if host.is_cancelled() {
-        cancelled(call)
-    } else {
+    let result = 'action: {
+        if cancel.is_cancelled() {
+            break 'action cancelled(call);
+        }
+        let executed = match host.delegate(jail, &args).await {
+            Some(delegated) => delegated.map(|output| ToolOutput {
+                output,
+                files: vec![],
+            }),
+            None if cancel.is_cancelled() => break 'action cancelled(call),
+            None => dispatch::execute(
+                jail,
+                transfer,
+                &args,
+                needs_confirmation,
+                upload_hash.as_deref(),
+                cancel.clone(),
+            )
+            .await
+            .map_err(|err| err.to_string()),
+        };
+        // Отмена во время исполнения перекрывает исход: частичный вывод прерванной операции — шум для агента.
+        if cancel.is_cancelled() {
+            break 'action cancelled(call);
+        }
         match executed {
             Ok(output) => ClientToolResultItem {
                 tool_call_id: call.tool_call_id.clone(),
@@ -259,6 +307,7 @@ async fn execute_call<H: WaveHost>(
     };
     if let Some(ticket) = receipt {
         if let Err(err) = ticket.finish(&result) {
+            cancel.cancel();
             tracing::warn!(kind = err.kind(), "local action outcome was not recorded");
         }
     }
@@ -303,8 +352,8 @@ mod tests {
         mode: Cell<PermissionMode>,
         answers: RefCell<Vec<Result<Approval, String>>>,
         asked: RefCell<Vec<ApprovalRequest>>,
-        cancelled: Cell<bool>,
         before_decision: Option<Box<dyn Fn()>>,
+        stop_on_start: Option<CancelFlag>,
     }
 
     impl ScriptedHost {
@@ -313,8 +362,8 @@ mod tests {
                 mode: Cell::new(mode),
                 answers: RefCell::new(answers),
                 asked: RefCell::new(vec![]),
-                cancelled: Cell::new(false),
                 before_decision: None,
+                stop_on_start: None,
             }
         }
     }
@@ -328,16 +377,18 @@ mod tests {
             self.mode.set(mode);
         }
 
+        async fn on_started(&self, _: &ClientToolCallSpec, _: Option<&Preview>) {
+            if let Some(cancel) = &self.stop_on_start {
+                cancel.cancel();
+            }
+        }
+
         async fn approve(&self, request: &ApprovalRequest) -> Result<Approval, String> {
             self.asked.borrow_mut().push(request.clone());
             if let Some(change) = &self.before_decision {
                 change();
             }
             self.answers.borrow_mut().remove(0)
-        }
-
-        fn is_cancelled(&self) -> bool {
-            self.cancelled.get()
         }
     }
 
@@ -367,8 +418,17 @@ mod tests {
                 vec![Ok(Approval::Decided(ApprovalDecision::Reject))],
             );
             let calls = [call("1", name, serde_json::json!({"path":"a.txt"}))];
-            let results = execute_wave(&host, Some(&jail), None, &calls, None).await;
+            let results = execute_wave(
+                &host,
+                Some(&jail),
+                None,
+                &calls,
+                None,
+                &CancelFlag::default(),
+            )
+            .await;
             assert_eq!(host.asked.borrow().len(), 1);
+            assert!(host.asked.borrow()[0].one_time);
             assert_eq!(results[0].outcome, rejected(&calls[0]).outcome);
             assert_eq!(
                 std::fs::read_to_string(dir.path().join("a.txt")).unwrap(),
@@ -393,7 +453,15 @@ mod tests {
             "local_write",
             serde_json::json!({"path":"a.txt","content":"new"}),
         )];
-        let result = execute_wave(&host, Some(&jail), None, &calls, None).await;
+        let result = execute_wave(
+            &host,
+            Some(&jail),
+            None,
+            &calls,
+            None,
+            &CancelFlag::default(),
+        )
+        .await;
         assert_eq!(result[0].outcome, ClientToolOutcome::Error);
         assert_eq!(host.mode.get(), PermissionMode::Ask);
         assert_eq!(
@@ -464,8 +532,10 @@ mod tests {
             // A crash between reservation and completion leaves an unknown outcome.
             let pending = write("pending");
             open().receipt(&pending).unwrap().reserve().unwrap();
-            let retry = open().run(&host, &[pending]).await;
+            let retry = open().run(&host, &[pending, write("dependent")]).await;
             assert_eq!(retry[0].outcome, ClientToolOutcome::Error);
+            assert!(retry[0].output.contains("already started"));
+            assert_eq!(retry[1].outcome, ClientToolOutcome::Cancelled);
             scope.select(b.path()).unwrap();
             let next = open().run(&host, &[write("2")]).await;
             assert_eq!(next[0].outcome, ClientToolOutcome::Error);
@@ -535,6 +605,117 @@ mod tests {
     }
 
     #[test]
+    fn revoke_stops_running_shell_and_dependent_write_even_after_reselection() {
+        let _env = crate::test_env::guard();
+        let credentials = crate::test_env::login();
+        let connection = crate::platform_client::PlatformConnection::from_credentials(&credentials);
+        let scope = crate::prefs::WorkspaceScope::current(Some("a")).unwrap();
+        let (dir, _) = workspace();
+        let selected = scope.select(dir.path()).unwrap();
+        let run = Execution::open(&connection, Some("a"), "flow", "flow:chat", "task").unwrap();
+        let host = ScriptedHost::new(
+            PermissionMode::AllowAll,
+            vec![Ok(Approval::Decided(ApprovalDecision::Approve))],
+        );
+        let pause = if cfg!(windows) {
+            "Start-Sleep -Seconds 12"
+        } else {
+            "sleep 12"
+        };
+        let calls = [
+            call(
+                "shell",
+                "local_shell",
+                serde_json::json!({
+                    "command": format!("echo running > started.txt; {pause}; echo late > late.txt"),
+                    "read_only":false, "timeout_seconds":30
+                }),
+            ),
+            call(
+                "next",
+                "local_mkdir",
+                serde_json::json!({"path":"dependent"}),
+            ),
+        ];
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                use tokio::time::{sleep, timeout, Duration};
+                let revoke = async {
+                    while !dir.path().join("started.txt").exists() {
+                        sleep(Duration::from_millis(20)).await;
+                    }
+                    scope.revoke(&selected.revision).unwrap();
+                    scope.select(dir.path()).unwrap();
+                };
+                let (results, _) = timeout(Duration::from_secs(10), async {
+                    tokio::join!(run.run(&host, &calls), revoke)
+                })
+                .await
+                .expect("shell did not start or respond to revocation");
+                assert_eq!(results[0].outcome, ClientToolOutcome::Error);
+                assert!(results[0].output.contains("access changed"));
+                assert_eq!(results[1].outcome, ClientToolOutcome::Cancelled);
+            });
+        assert!(!dir.path().join("late.txt").exists());
+        assert!(!dir.path().join("dependent").exists());
+    }
+
+    #[tokio::test]
+    async fn suspend_during_approval_blocks_write_and_remaining_calls() {
+        use crate::cancellation::LeaseClock;
+        let live = CancelFlag::default();
+        assert!(live.set_lease(Some(LeaseClock::start())));
+        let (dir, jail) = workspace();
+        let cancel = CancelFlag::default();
+        let flag = cancel.clone();
+        let mut host = ScriptedHost::new(
+            PermissionMode::Ask,
+            vec![Ok(Approval::Decided(ApprovalDecision::ApproveAlways))],
+        );
+        host.before_decision = Some(Box::new(move || {
+            flag.suspend_past_lease();
+        }));
+        let calls = [
+            call(
+                "write",
+                "local_write",
+                serde_json::json!({"path":"a.txt","content":"late"}),
+            ),
+            call(
+                "next",
+                "local_mkdir",
+                serde_json::json!({"path":"dependent"}),
+            ),
+        ];
+        let results = execute_wave(&host, Some(&jail), None, &calls, None, &cancel).await;
+        assert_eq!(host.asked.borrow().len(), 1);
+        assert_eq!(results.len(), 2);
+        assert!(results
+            .iter()
+            .all(|r| r.outcome == ClientToolOutcome::Cancelled));
+        assert!(!cancel.set_lease(Some(LeaseClock::start())));
+        assert_eq!(host.mode.get(), PermissionMode::Ask);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+            "one\n"
+        );
+        assert!(!dir.path().join("dependent").exists());
+
+        // Same suspend interval, but this independent lease is still valid.
+        let control = ScriptedHost::new(
+            PermissionMode::Ask,
+            vec![Ok(Approval::Decided(ApprovalDecision::Approve))],
+        );
+        let allowed = execute_wave(&control, Some(&jail), None, &calls[1..], None, &live).await;
+        assert_eq!(control.asked.borrow().len(), 1);
+        assert_eq!(allowed[0].outcome, ClientToolOutcome::Ok);
+        assert!(dir.path().join("dependent").is_dir());
+    }
+
+    #[test]
     fn switching_workspace_while_card_is_open_stops_the_effect() {
         let _env = crate::test_env::guard();
         let credentials = crate::test_env::login();
@@ -592,7 +773,15 @@ mod tests {
                 serde_json::json!({"path": "b.txt", "content": "new"}),
             ),
         ];
-        let results = execute_wave(&host, Some(&jail), None, &calls, None).await;
+        let results = execute_wave(
+            &host,
+            Some(&jail),
+            None,
+            &calls,
+            None,
+            &CancelFlag::default(),
+        )
+        .await;
         assert_eq!(results[0].outcome, ClientToolOutcome::Ok);
         assert_eq!(results[1].outcome, ClientToolOutcome::Ok);
         assert_eq!(host.asked.borrow().len(), 1);
@@ -618,7 +807,15 @@ mod tests {
             call("2", "local_mkdir", serde_json::json!({"path": "y"})),
             call("3", "local_mkdir", serde_json::json!({"path": "z"})),
         ];
-        let results = execute_wave(&host, Some(&jail), None, &calls, None).await;
+        let results = execute_wave(
+            &host,
+            Some(&jail),
+            None,
+            &calls,
+            None,
+            &CancelFlag::default(),
+        )
+        .await;
         let outcomes: Vec<_> = results.iter().map(|r| r.outcome).collect();
         assert_eq!(
             outcomes,
@@ -632,6 +829,32 @@ mod tests {
         assert_eq!(host.asked.borrow().len(), 2);
     }
 
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn shell_always_requires_a_single_decision_on_windows() {
+        let (_dir, jail) = workspace();
+        let host = ScriptedHost::new(
+            PermissionMode::AllowAll,
+            vec![Ok(Approval::Decided(ApprovalDecision::Reject))],
+        );
+        let calls = [call(
+            "1",
+            "local_shell",
+            serde_json::json!({"command":"pwd"}),
+        )];
+        let results = execute_wave(
+            &host,
+            Some(&jail),
+            None,
+            &calls,
+            None,
+            &CancelFlag::default(),
+        )
+        .await;
+        assert_eq!(results[0].outcome, ClientToolOutcome::Rejected);
+        assert!(host.asked.borrow()[0].one_time);
+    }
+
     #[tokio::test]
     async fn sensitive_read_asks_even_when_allow_all() {
         let (dir, jail) = workspace();
@@ -641,10 +864,35 @@ mod tests {
             vec![Ok(Approval::Decided(ApprovalDecision::Approve))],
         );
         let calls = vec![call("1", "local_read", serde_json::json!({"path": ".env"}))];
-        let results = execute_wave(&host, Some(&jail), None, &calls, None).await;
+        let results = execute_wave(
+            &host,
+            Some(&jail),
+            None,
+            &calls,
+            None,
+            &CancelFlag::default(),
+        )
+        .await;
         assert_eq!(results[0].outcome, ClientToolOutcome::Ok);
         assert!(results[0].output.contains("SECRET=1"));
+        assert!(host.asked.borrow()[0].one_time);
         assert_eq!(host.asked.borrow().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn cancellation_in_start_notification_prevents_write() {
+        let (dir, jail) = workspace();
+        let cancel = CancelFlag::default();
+        let mut host = ScriptedHost::new(PermissionMode::AllowAll, vec![]);
+        host.stop_on_start = Some(cancel.clone());
+        let write = call(
+            "1",
+            "local_write",
+            serde_json::json!({"path": "b.txt", "content": "x"}),
+        );
+        let results = execute_wave(&host, Some(&jail), None, &[write], None, &cancel).await;
+        assert_eq!(results[0].outcome, ClientToolOutcome::Cancelled);
+        assert!(!dir.path().join("b.txt").exists());
     }
 
     #[tokio::test]
@@ -659,7 +907,15 @@ mod tests {
             ),
             call("2", "local_read", serde_json::json!({"path": "a.txt"})),
         ];
-        let results = execute_wave(&host, Some(&jail), None, &calls, None).await;
+        let results = execute_wave(
+            &host,
+            Some(&jail),
+            None,
+            &calls,
+            None,
+            &CancelFlag::default(),
+        )
+        .await;
         assert!(results
             .iter()
             .all(|r| r.outcome == ClientToolOutcome::Cancelled && r.output.is_empty()));
@@ -673,7 +929,7 @@ mod tests {
             call("1", "local_read", serde_json::json!({"path": "a.txt"})),
             call("2", "local_nope", serde_json::json!({})),
         ];
-        let results = execute_wave(&host, None, None, &calls, None).await;
+        let results = execute_wave(&host, None, None, &calls, None, &CancelFlag::default()).await;
         assert_eq!(results[0].outcome, ClientToolOutcome::Error);
         assert!(results[0]
             .output

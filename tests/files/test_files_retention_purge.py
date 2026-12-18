@@ -15,7 +15,7 @@ import pytest
 
 from core.config import get_settings
 from core.config.models import FilesConfig, FilesRetentionConfig
-from core.files.backfill import FileRetentionBackfillService
+from core.files.backfill import FileRetentionBackfillService, _retention_for_backfill
 from core.files.create_spec import FileCreateSpec
 from core.files.models import FileRecord, FileStatus
 from core.files.purge import FilePurgeService
@@ -159,3 +159,29 @@ async def test_purge_skips_permanent_files(app, unique_id: str, frontend_di):
 
     loaded = await frontend_di.files_service.get(record.file_id)
     assert loaded.file_id == record.file_id
+
+
+@pytest.mark.asyncio
+async def test_backfill_cannot_guess_session_lifetime_or_overwrite_a_promotion(frontend_di, unique_id: str) -> None:
+    record = await frontend_di.files_service.create(
+        _platform_auxiliary_spec(), b"original", original_name=f"{unique_id}.txt", content_type="text/plain",
+    )
+    session = record.model_copy(update={
+        "source_kind": "flow_session", "metadata": {"source_kind": "flow_session"},
+        "retention_kind": None, "expires_at": None,
+    })
+    assert _retention_for_backfill(session) is None
+    assert _retention_for_backfill(session.model_copy(update={"metadata": {"source_kind": "work_item"}})) is None
+    assert _retention_for_backfill(session.model_copy(update={"source_kind": "", "metadata": {}})) is None
+    permanent = session.model_copy(update={"retention_kind": "permanent"})
+    explicit = _retention_for_backfill(permanent)
+    assert explicit is not None and explicit.kind == FileRetentionKind.PERMANENT
+
+    stale = record.model_copy(update={"retention_kind": None, "expires_at": None})
+    _ = await FileRecord.set(stale)
+    snapshot = await frontend_di.files_service.get(record.file_id)
+    _ = await FileRecord.set(record.model_copy(update={"retention_kind": "permanent", "expires_at": None}))
+    assert not await snapshot.fill_missing_retention(FileRetentionKind.FLOW_SESSION, datetime.now(UTC))
+    current = await frontend_di.files_service.get(record.file_id)
+    assert current.retention_kind == FileRetentionKind.PERMANENT and current.expires_at is None
+    assert current.checksum == record.checksum and current.catalog_id == record.catalog_id

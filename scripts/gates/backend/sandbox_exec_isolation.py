@@ -58,6 +58,22 @@ def collect_errors(root: Path = REPO_ROOT) -> list[str]:
     errors.extend(_process_boundary(root))
     errors.extend(_node_profile(root))
     errors.extend(_libraries(root))
+    errors.extend(_function_policy(root))
+    return errors
+
+
+def _function_policy(root: Path) -> list[str]:
+    """Both SDK publication paths must use the shared resource policy."""
+    errors: list[str] = []
+    for path in ("apps/flows/src/runners/remote.py", "apps/sandbox/capability/services/sandbox_codegen.py"):
+        for node in ast.walk(ast.parse((root / path).read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+                continue
+            if node.func.id == "CodeValidationRequest":
+                policy = next((kw.value for kw in node.keywords if kw.arg == "sandbox"), None)
+                if not (isinstance(policy, ast.Call) and isinstance(policy.func, ast.Name)
+                        and policy.func.id == "function_sandbox_policy"):
+                    errors.append(f"{path}:{node.lineno}: use function_sandbox_policy for SDK functions")
     return errors
 
 

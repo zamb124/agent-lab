@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import html
 import json
+import logging
 import re
 import shutil
 import subprocess
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.types import JsonValue, parse_json_object, parse_json_value
 from scripts.docs.scenario_taxonomy import (
     ScenarioTaxonomy,
     load_scenario_taxonomy,
@@ -50,7 +53,6 @@ SERVICE_LOGO_FILES: dict[str, str] = {
 RU_BUILD = Path("build/documentation-ru")
 EN_BUILD = Path("build/documentation-en")
 
-_CRM_BRAND_RE = re.compile(r"(?<![A-Za-z0-9])CRM(?![A-Za-z0-9])")
 _CRM_BRAND_TOKEN_RE = re.compile(r"(?<!Amo)CRM")
 
 
@@ -62,16 +64,9 @@ class ScenarioEntry:
     slug: str
 
 
-def _brand_display_text(value: str) -> str:
-    return _CRM_BRAND_RE.sub("NetWorkle", value)
-
-
-def _brand_openapi_json(value):
-    if isinstance(value, dict):
-        out = {}
-        for key, item in value.items():
-            out[_CRM_BRAND_TOKEN_RE.sub("NetWorkle", key)] = _brand_openapi_json(item)
-        return out
+def _brand_openapi_json(value: JsonValue) -> JsonValue:
+    if isinstance(value, Mapping):
+        return {_CRM_BRAND_TOKEN_RE.sub("NetWorkle", key): _brand_openapi_json(item) for key, item in value.items()}
     if isinstance(value, list):
         return [_brand_openapi_json(item) for item in value]
     if isinstance(value, str):
@@ -115,13 +110,13 @@ def _write_index_md_from_readme(readme: Path, out: Path) -> None:
     # само действие и способ проверить его результат.
     body = re.sub(
         r"^\*\*(?:Для чего:|Какие проблемы решает:|Purpose:|What for:|Problems it solves:|Problems solved:|"
-        r"Демонстрация результата\.|Result demonstration\.)\*\* +(.)",
+        + r"Демонстрация результата\.|Result demonstration\.)\*\* +(.)",
         lambda match: match[1].upper(),
         body,
         flags=re.MULTILINE,
     )
     body = re.sub(r"\n{3,}", "\n\n", body)
-    out.write_text(
+    _ = out.write_text(
         f"---\ntitle: {title_json}\ndescription: {json.dumps(description, ensure_ascii=False)}\n---\n\n{body}",
         encoding="utf-8",
     )
@@ -180,7 +175,7 @@ def _page_title(page_path: Path) -> str:
         if not raw_title:
             raise ValueError(f"страница: пустой title: {page_path}")
         if raw_title.startswith(("'", '"')):
-            loaded_title = json.loads(raw_title)
+            loaded_title = parse_json_value(raw_title)
             if not isinstance(loaded_title, str):
                 raise ValueError(f"страница: title должен быть строкой: {page_path}")
             if not loaded_title.strip():
@@ -216,7 +211,7 @@ def _collect_scenario_entries(scenarios_root: Path) -> dict[tuple[str, ...], Sce
                 if parts in out:
                     raise ValueError(
                         f"Коллизия пути сценариев в сборке: {Path(*parts)!s} — "
-                        f"{out[parts].src_dir} и {slug_dir}"
+                        + f"{out[parts].src_dir} и {slug_dir}"
                     )
                 out[parts] = ScenarioEntry(
                     src_dir=slug_dir,
@@ -329,9 +324,9 @@ def _write_scenario_hub_indices(
         f'---\ntitle: "{guides}"\ndescription: "{summary}"\n---',
         '<div class="docs-services">',
     ]
-    home_cards = []
+    home_cards: list[str] = []
     services = ['"scenarios/index.md"']
-    developer = []
+    developer: list[str] = []
     for service in taxonomy.service_order:
         service_entries = [entry for entry in entries.values() if entry.service == service]
         if not service_entries:
@@ -356,7 +351,7 @@ def _write_scenario_hub_indices(
             taxonomy, service, service_entries, scenarios_dst, language=language
         )
         for heading, links in sections:
-            children = []
+            children: list[str] = []
             for _, href in links:
                 slug = href.rstrip("/")
                 page = (
@@ -373,15 +368,15 @@ def _write_scenario_hub_indices(
             for label, href in links:
                 lines.append(
                     f'<a class="docs-link-card" href="{html.escape(href, quote=True)}">'
-                    f"<span>{html.escape(label)}</span></a>"
+                    + f"<span>{html.escape(label)}</span></a>"
                 )
             lines.extend(["</div>", ""])
         services.append(_nav_section(title, menu))
-        (scenarios_dst / service / "index.md").write_text("\n".join(lines), encoding="utf-8")
+        _ = (scenarios_dst / service / "index.md").write_text("\n".join(lines), encoding="utf-8")
     directory.append("</div>")
-    (scenarios_dst / "index.md").write_text("\n".join(directory), encoding="utf-8")
+    _ = (scenarios_dst / "index.md").write_text("\n".join(directory), encoding="utf-8")
     home = scenarios_dst.parent / "index.md"
-    home.write_text(
+    _ = home.write_text(
         home.read_text(encoding="utf-8").replace("<!-- services -->", "\n".join(home_cards)),
         encoding="utf-8",
     )
@@ -391,16 +386,22 @@ def _write_scenario_hub_indices(
 def _guide_links(language: str) -> dict[str, list[str]]:
     """Страницы продукта и инструкции ссылаются друг на друга из одного списка."""
     source = Path("core/i18n/translations") / language / "frontend_products.json"
-    products = json.loads(source.read_text(encoding="utf-8"))
+    products = parse_json_object(source.read_bytes())
     links: dict[str, list[str]] = {}
     prefix = "/en" if language == "en" else ""
     for slug, product in products.items():
-        if not isinstance(product, dict) or "guide1_path" not in product:
+        if not isinstance(product, Mapping) or "guide1_path" not in product:
             continue
         section = product["guide_section"]
-        title = html.escape(product["meta_title"].replace("{platformName}", platform_name()))
+        meta_title = product["meta_title"]
+        if not isinstance(section, str) or not isinstance(meta_title, str):
+            raise ValueError(f"{source}: неверный раздел или заголовок продукта {slug}")
+        title = html.escape(meta_title.replace("{platformName}", platform_name()))
         for key in ("guide1_path", "guide2_path"):
-            links.setdefault(product[key], []).append(
+            guide = product[key]
+            if not isinstance(guide, str):
+                raise ValueError(f"{source}: неверный путь {slug}.{key}")
+            links.setdefault(guide, []).append(
                 f'<a href="{prefix}/{section}/{html.escape(slug)}">{title}</a>'
             )
     return links
@@ -434,7 +435,7 @@ def _populate_scenario_index_tree(
         if related:
             heading = "Related products" if language == "en" else "Продукты и решения"
             with page_md.open("a", encoding="utf-8") as stream:
-                stream.write(f"\n\n## {heading}\n\n" + "\n".join(f"- {link}" for link in related) + "\n")
+                _ = stream.write(f"\n\n## {heading}\n\n" + "\n".join(f"- {link}" for link in related) + "\n")
         copy_scenario_images(entry.src_dir, svc_dir, slug=entry.slug)
     _publish_tag_hub_pages(scenarios_src, scenarios_dst, language=language)
     return _write_scenario_hub_indices(taxonomy, scenarios_dst, entries, language=language)
@@ -476,13 +477,13 @@ def _write_start_here_page(out: Path, taxonomy: ScenarioTaxonomy, *, language: s
             relative = Path(href).relative_to(page.parent.relative_to(out.parent), walk_up=True)
             back = Path("start-here").relative_to(page.parent.relative_to(out.parent), walk_up=True)
             with page.open("a", encoding="utf-8") as target:
-                target.write(
-                    f'\n\n<div class="docs-continue">\n'
-                    f'<a href="{back}/#{path.path_id}">{html.escape(label)} · {position}</a>\n'
-                    f'<a href="{relative}/">{html.escape(caption)}</a>\n</div>\n'
+                _ = target.write(
+                    '\n\n<div class="docs-continue">\n'
+                    + f'<a href="{back}/#{path.path_id}">{html.escape(label)} · {position}</a>\n'
+                    + f'<a href="{relative}/">{html.escape(caption)}</a>\n</div>\n'
                 )
         lines.extend(["</ol>", ""])
-    out.write_text("\n".join(lines), encoding="utf-8")
+    _ = out.write_text("\n".join(lines), encoding="utf-8")
 
 
 def _sync_platform_logo(docs_assets_dir: Path) -> None:
@@ -491,7 +492,7 @@ def _sync_platform_logo(docs_assets_dir: Path) -> None:
     if not logo_src.is_file():
         raise FileNotFoundError(f"Нет platform logo для документации: {logo_src}")
     docs_assets_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(logo_src, docs_assets_dir / "logo.svg")
+    _ = shutil.copy2(logo_src, docs_assets_dir / "logo.svg")
 
 
 def _sync_service_logos(docs_assets_dir: Path) -> None:
@@ -503,13 +504,13 @@ def _sync_service_logos(docs_assets_dir: Path) -> None:
         src = logos_src / logo_name
         if not src.is_file():
             raise FileNotFoundError(f"Нет логотипа сервиса для документации: {src}")
-        shutil.copy2(src, dst_dir / logo_name)
+        _ = shutil.copy2(src, dst_dir / logo_name)
 
 
 def _copy_optional_subdir(src_root: Path, name: str, dst_root: Path) -> None:
     src = src_root / name
     if src.is_dir():
-        shutil.copytree(
+        _ = shutil.copytree(
             src,
             dst_root / name,
             dirs_exist_ok=False,
@@ -535,7 +536,7 @@ def _transpile_docs_javascripts(dst_root: Path) -> None:
         raise FileNotFoundError(f"Нет esbuild для docs javascripts: {esbuild}; нужен npm install")
     out = dst_root / DOCS_SHELL_OUT
     out.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
+    _ = subprocess.run(
         [str(esbuild), str(src), "--format=iife", f"--outfile={out}"],
         check=True,
         capture_output=True,
@@ -553,33 +554,34 @@ def _copy_openapi_subdir(src_root: Path, dst_root: Path) -> None:
     for item in src.iterdir():
         target = dst / item.name
         if item.is_dir():
-            shutil.copytree(item, target, dirs_exist_ok=False)
+            _ = shutil.copytree(item, target, dirs_exist_ok=False)
             continue
         if item.suffix == ".json":
             try:
-                payload = json.loads(item.read_text(encoding="utf-8"))
-            except json.JSONDecodeError:
-                shutil.copy2(item, target)
+                payload = parse_json_object(item.read_bytes())
+            except ValueError:
+                _ = shutil.copy2(item, target)
                 continue
-            target.write_text(
+            _ = target.write_text(
                 json.dumps(_brand_openapi_json(payload), ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
         else:
-            shutil.copy2(item, target)
+            _ = shutil.copy2(item, target)
 
 
 def _copy_root_markdown_pages(src_root: Path, dst_root: Path) -> None:
     for page in ROOT_MARKDOWN_PAGES:
         src = src_root / page
         if src.is_file():
-            shutil.copy2(src, dst_root / page)
+            _ = shutil.copy2(src, dst_root / page)
 
 
-def _remove_legacy_en_scenarios_mirror(docs_dir: Path) -> None:
-    legacy = docs_dir / "en" / SCENARIOS_ROOT
-    if legacy.is_dir():
-        shutil.rmtree(legacy)
+def _prepare_assets(docs_dir: Path, build_dir: Path) -> None:
+    _copy_optional_subdir(docs_dir, "assets", build_dir)
+    _sync_platform_logo(build_dir / "assets")
+    _sync_service_logos(build_dir / "assets")
+    _transpile_docs_javascripts(build_dir)
 
 
 def _prepare_ru_build_tree(docs_dir: Path, ru_dir: Path, taxonomy: ScenarioTaxonomy) -> list[str]:
@@ -590,7 +592,7 @@ def _prepare_ru_build_tree(docs_dir: Path, ru_dir: Path, taxonomy: ScenarioTaxon
     index_src = docs_dir / "index.md"
     if not index_src.is_file():
         raise FileNotFoundError(f"Нет корневой страницы документации: {index_src}")
-    shutil.copy2(index_src, ru_dir / "index.md")
+    _ = shutil.copy2(index_src, ru_dir / "index.md")
     _copy_root_markdown_pages(docs_dir, ru_dir)
 
     scenarios_src = docs_dir / SCENARIOS_ROOT
@@ -598,10 +600,7 @@ def _prepare_ru_build_tree(docs_dir: Path, ru_dir: Path, taxonomy: ScenarioTaxon
     nav = _populate_scenario_index_tree(taxonomy, scenarios_src, scenarios_dst, language="ru")
 
     _copy_openapi_subdir(docs_dir, ru_dir)
-    _sync_platform_logo(docs_dir / "assets")
-    _sync_service_logos(docs_dir / "assets")
-    _copy_optional_subdir(docs_dir, "assets", ru_dir)
-    _transpile_docs_javascripts(ru_dir)
+    _prepare_assets(docs_dir, ru_dir)
     return nav
 
 
@@ -614,14 +613,11 @@ def _prepare_en_build_tree(docs_dir: Path, en_dir: Path, taxonomy: ScenarioTaxon
     en_index = en_src / "index.md"
     if not en_index.is_file():
         raise FileNotFoundError(f"Нет английской корневой страницы: {en_index}")
-    shutil.copy2(en_index, en_dir / "index.md")
+    _ = shutil.copy2(en_index, en_dir / "index.md")
     _copy_root_markdown_pages(en_src, en_dir)
 
     _copy_openapi_subdir(docs_dir, en_dir)
-    _sync_platform_logo(docs_dir / "assets")
-    _sync_service_logos(docs_dir / "assets")
-    _copy_optional_subdir(docs_dir, "assets", en_dir)
-    _transpile_docs_javascripts(en_dir)
+    _prepare_assets(docs_dir, en_dir)
 
     scenarios_src = docs_dir / SCENARIOS_ROOT
     scenarios_dst = en_dir / SCENARIOS_ROOT
@@ -661,13 +657,13 @@ def _copy_service_screenshots(scenarios_src: Path, scenarios_dst: Path) -> None:
         dst_shots = dst_service_dir / "screenshots"
         if dst_shots.exists():
             shutil.rmtree(dst_shots)
-        shutil.copytree(shots, dst_shots)
+        _ = shutil.copytree(shots, dst_shots)
 
 
-def _generate_api_docs(ru_dir: Path, en_dir: Path) -> None:
+def _generate_api_docs() -> None:
     from scripts.docs.openapi_to_markdown import main as generate_markdown
 
-    logger = __import__("logging").getLogger(__name__)
+    logger = logging.getLogger(__name__)
     logger.info("Генерация документации API из OpenAPI схем...")
 
     try:
@@ -696,8 +692,8 @@ def _title_from_markdown(path: Path) -> str:
                 if stripped.startswith("title:"):
                     raw = stripped.split(":", 1)[1].strip()
                     try:
-                        return str(json.loads(raw))[:200]
-                    except json.JSONDecodeError:
+                        return str(parse_json_value(raw))[:200]
+                    except ValueError:
                         return raw.strip("'\"")[:200]
 
     for line in text.splitlines():
@@ -732,7 +728,7 @@ def _page_url_for_markdown(path: Path, docs_root: Path, base_url: str) -> str:
 
 
 def _iter_llms_pages(docs_root: Path) -> list[Path]:
-    pages = []
+    pages: list[Path] = []
     for path in sorted(docs_root.rglob("*.md")):
         rel_parts = path.relative_to(docs_root).parts
         if any(part.startswith(".") for part in rel_parts):
@@ -848,7 +844,6 @@ def main() -> None:
     if not docs_dir.is_dir():
         raise FileNotFoundError(f"Нет каталога документации: {docs_dir}")
 
-    _remove_legacy_en_scenarios_mirror(docs_dir)
     taxonomy = load_scenario_taxonomy(root)
 
     ru_path = root / RU_BUILD
@@ -856,7 +851,7 @@ def main() -> None:
     ru_nav = _prepare_ru_build_tree(docs_dir, ru_path, taxonomy)
     en_nav = _prepare_en_build_tree(docs_dir, en_path, taxonomy)
 
-    _generate_api_docs(ru_path, en_path)
+    _generate_api_docs()
     _write_start_here_page(ru_path / "start-here.md", taxonomy, language="ru")
     _write_start_here_page(en_path / "start-here.md", taxonomy, language="en")
     base = seo_base_url()

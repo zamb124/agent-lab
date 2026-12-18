@@ -12,13 +12,11 @@ Fill a `.docx` template (docxtpl / Jinja2) attached in `state.files` and return 
 
 ## Procedure
 
-1. Load only after `document-workspace` (this skill is its depends_on child).
-2. Confirm a `.docx` template is in `state.files` (user attachment or prior download).
-3. Call `fill_docx_template` with:
-   - `context` — mapping of placeholder values
-   - `output_original_name` — result name ending with `.docx`
-   - optional `file_name` — template `original_name` if several docx files exist
-4. Return the new file to the user; open via `documents_open_file` if they want to edit further.
+1. Locate the Word template in `state.files`. If several templates are available, select the requested one by its original name.
+2. Call `fill_docx_template` with `file_name`, `variables` and `output_original_name`. The result name must end with `.docx`. Use `strict=true` when every top-level placeholder must be supplied and extra fields should be rejected.
+3. For a series, call the tool once per row. Pass a stable, non-sensitive `row_key` such as `batch-7/row-12`. Give different rows different keys even when the values match. Reuse the original key, template, filename, settings and variables on retry. A new template version produces a separate document.
+4. Keep results in source order. Report failed rows separately and retry only those that need correction. If a successful row must change, assign a new revision key.
+5. Return the saved files. Use `documents_open_file` for further editing.
 
 ## Notes
 

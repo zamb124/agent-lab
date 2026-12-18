@@ -62,8 +62,8 @@ alwaysApply: false
 
 ### Live membership
 
-1. Граница отзыва членства — middleware/context creation. `require_company` читает уже построенный контекст и не является вторым PDP.
-2. External requests: `CompanyResolver` — process-lifetime; membership cache positive-only. Negative не кэшируется, поэтому invite acceptance/addition виден на следующем запросе без addition-invalidation канала. Positive cache hit проверяется против Redis revocation registry; `remove_company_membership` пишет revocation, `set_company_member_roles` стирает его. Ключ revocation — cache-invalidation overlay с bounded TTL, не ledger; источники правды — roster и FGA tuples.
+1. Граница отзыва членства — middleware/context creation. Проверяй членство до смены активной компании при выборе по поддомену, заголовку `X-Company-Id` и токену `SESSION` или `API`. Исключения для приёма приглашения и чтения профиля привязаны к поддомену. `require_company` читает уже построенный контекст и не является вторым PDP.
+2. Для внешнего запроса передавай в `CompanyResolver` пользователя, прочитанного при аутентификации. Кэшируй только компанию и поддомен. При наличии членства сверяй отзыв с Redis, в том числе для запроса, который начался до исключения. `remove_company_membership` ставит временную метку, `set_company_member_roles` снимает её. Источники прав — состав команды и отношения в OpenFGA.
 3. Internal signed platform context читает `User`/`Company` fresh на каждый вызов и отвергает non-member; исключение — явная `runtime_identity` для внутренних runtime-акторов. Flow employees — настоящие roster members, не bypass.
 
 ### Bootstrap и стенды

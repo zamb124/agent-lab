@@ -20,12 +20,22 @@ from apps.office.models.api import (
     OfficeCatalogSemanticSearchResponse,
 )
 from apps.office.services.callback_token import encode_callback_context_token
-from apps.office.services.catalog_rag_index_service import OFFICE_CATALOG_RAG_NAMESPACE_PREFIX
 from core.config import get_settings
 from core.files.models import FileRecord
 from core.rag.search_options_resolver import resolve_platform_search_options
 from tests.fixtures.aiohttp_ephemeral import tcp_site_assigned_port
-from tests.office.helpers import upload_office_file_bytes
+from tests.rag.helpers import wait_rag_document_status
+from tests.office.helpers import (
+    catalog_rag_namespace_id as _rag_namespace_id,
+)
+from tests.rag.helpers import wait_rag_document_status
+from tests.office.helpers import (
+    enable_catalog_rag_index as _enable_rag_index,
+)
+from tests.rag.helpers import wait_rag_document_status
+from tests.office.helpers import (
+    upload_office_file_bytes,
+)
 
 pytestmark = [pytest.mark.real_taskiq, pytest.mark.timeout(120)]
 
@@ -69,21 +79,6 @@ async def _create_catalog(
     return response.json()["catalog_id"]
 
 
-def _rag_namespace_id(catalog_id: str) -> str:
-    return f"{OFFICE_CATALOG_RAG_NAMESPACE_PREFIX}{catalog_id}"
-
-
-async def _enable_rag_index(office_client, catalog_id: str, headers: dict[str, str]) -> dict[str, object]:
-    response = await office_client.post(
-        f"/documents/api/v1/catalogs/{catalog_id}/rag-index/enable",
-        headers=headers,
-    )
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["rag_namespace_id"] == _rag_namespace_id(catalog_id)
-    return payload
-
-
 async def _rag_index_status(office_client, catalog_id: str, headers: dict[str, str]) -> dict[str, object]:
     response = await office_client.get(
         f"/documents/api/v1/catalogs/{catalog_id}/rag-index/status",
@@ -91,31 +86,6 @@ async def _rag_index_status(office_client, catalog_id: str, headers: dict[str, s
     )
     assert response.status_code == 200
     return response.json()
-
-
-async def _wait_rag_document_completed(
-    rag_client,
-    file_id: str,
-    headers: dict[str, str],
-    *,
-    max_wait: float = 90.0,
-) -> dict[str, object]:
-    interval = 0.25
-    elapsed = 0.0
-    while elapsed < max_wait:
-        status_response = await rag_client.get(
-            f"/rag/api/v1/documents/{file_id}/status",
-            headers=headers,
-        )
-        assert status_response.status_code == 200
-        status_data = status_response.json()
-        if status_data["status"] == "completed":
-            return status_data
-        if status_data["status"] == "failed":
-            pytest.fail(status_data.get("error_message"))
-        await asyncio.sleep(interval)
-        elapsed += interval
-    pytest.fail(f"RAG document {file_id} did not complete within {max_wait}s")
 
 
 async def _wait_catalog_index_ready(
@@ -308,7 +278,7 @@ async def test_documents_rag_index_statuses_batch_endpoint(
         auth_headers_system,
         ready_count=1,
     )
-    await _wait_rag_document_completed(rag_client, file_id, auth_headers_system)
+    await wait_rag_document_status(rag_client, _rag_namespace_id(catalog_id), file_id, auth_headers_system)
 
     missing_id = f"missing-file-{unique_id}"
     response = await office_client.post(
@@ -373,7 +343,7 @@ async def test_list_documents_includes_rag_index_status(
         auth_headers_system,
         ready_count=1,
     )
-    await _wait_rag_document_completed(rag_client, file_id, auth_headers_system)
+    await wait_rag_document_status(rag_client, _rag_namespace_id(catalog_id), file_id, auth_headers_system)
 
     list_ready = await office_client.get(
         f"/documents/api/v1/documents?catalog_id={catalog_id}",
@@ -477,8 +447,9 @@ async def test_upload_indexes_document_to_completed_and_searchable(
         auth_headers_system,
         ready_count=1,
     )
-    status_data = await _wait_rag_document_completed(
+    status_data = await wait_rag_document_status(
         rag_client,
+        _rag_namespace_id(catalog_id),
         file_id,
         auth_headers_system,
     )
@@ -541,7 +512,7 @@ async def test_literal_search_without_index_stays_in_catalog(
         assert [hit.file_id for hit in scoped.items] == expected
         assert scoped.complete is complete
         assert scoped.searched == len(expected)
-    for mode, invalid in [("literal", []), ("literal", [" "]), ("semantic", [file_id])]:
+    for mode, invalid in [("literal", []), ("literal", [" "]), ("semantic", []), ("semantic", [" "])]:
         rejected = await office_client.post(
             f"/documents/api/v1/catalogs/{catalog_id}/rag-index/search",
             headers=auth_headers_system,
@@ -583,7 +554,7 @@ async def test_upload_skips_index_when_catalog_rag_disabled(
     }
 
     status_response = await rag_client.get(
-        f"/rag/api/v1/documents/{file_id}/status",
+        f"/rag/api/v1/namespaces/{_rag_namespace_id(catalog_id)}/documents/{file_id}/status",
         headers=auth_headers_system,
     )
     assert status_response.status_code == 404
@@ -641,7 +612,7 @@ async def test_from_file_indexes_when_catalog_rag_enabled(
         auth_headers_system,
         ready_count=1,
     )
-    await _wait_rag_document_completed(rag_client, file_id, auth_headers_system)
+    await wait_rag_document_status(rag_client, _rag_namespace_id(catalog_id), file_id, auth_headers_system)
     await _assert_namespace_searchable(
         rag_client,
         _rag_namespace_id(catalog_id),
@@ -696,7 +667,7 @@ async def test_soft_delete_unindexes_document(
     }
 
     index_status = await rag_client.get(
-        f"/rag/api/v1/documents/{file_id}/status",
+        f"/rag/api/v1/namespaces/{_rag_namespace_id(catalog_id)}/documents/{file_id}/status",
         headers=auth_headers_system,
     )
     assert index_status.status_code == 404
@@ -759,7 +730,7 @@ async def test_restore_reindexes_document(
         auth_headers_system,
         ready_count=1,
     )
-    await _wait_rag_document_completed(rag_client, file_id, auth_headers_system)
+    await wait_rag_document_status(rag_client, _rag_namespace_id(catalog_id), file_id, auth_headers_system)
     await _assert_namespace_searchable(
         rag_client,
         _rag_namespace_id(catalog_id),
@@ -812,7 +783,7 @@ async def test_permanent_delete_unindexes_document(
     assert permanent_delete.status_code == 204
 
     index_status = await rag_client.get(
-        f"/rag/api/v1/documents/{file_id}/status",
+        f"/rag/api/v1/namespaces/{_rag_namespace_id(catalog_id)}/documents/{file_id}/status",
         headers=auth_headers_system,
     )
     assert index_status.status_code == 404
@@ -878,7 +849,7 @@ async def test_move_between_enabled_catalogs_reindexes_in_target_namespace(
         auth_headers_system,
         ready_count=1,
     )
-    await _wait_rag_document_completed(rag_client, file_id, auth_headers_system)
+    await wait_rag_document_status(rag_client, _rag_namespace_id(target_catalog_id), file_id, auth_headers_system)
 
     await _assert_namespace_search_misses_file(
         rag_client,
@@ -961,7 +932,7 @@ async def test_move_to_disabled_catalog_unindexes_only(
     assert disabled_totals.absent == 0
 
     index_status = await rag_client.get(
-        f"/rag/api/v1/documents/{file_id}/status",
+        f"/rag/api/v1/namespaces/{_rag_namespace_id(enabled_catalog_id)}/documents/{file_id}/status",
         headers=auth_headers_system,
     )
     assert index_status.status_code == 404
@@ -1021,7 +992,7 @@ async def test_copy_to_enabled_catalog_indexes_new_file(
         auth_headers_system,
         ready_count=1,
     )
-    await _wait_rag_document_completed(rag_client, copied_file_id, auth_headers_system)
+    await wait_rag_document_status(rag_client, _rag_namespace_id(target_catalog_id), copied_file_id, auth_headers_system)
     await _assert_namespace_searchable(
         rag_client,
         _rag_namespace_id(target_catalog_id),
@@ -1189,8 +1160,8 @@ async def test_rebuild_reindexes_all_bindings(
         auth_headers_system,
         ready_count=2,
     )
-    await _wait_rag_document_completed(rag_client, file_a, auth_headers_system)
-    await _wait_rag_document_completed(rag_client, file_b, auth_headers_system)
+    await wait_rag_document_status(rag_client, _rag_namespace_id(catalog_id), file_a, auth_headers_system)
+    await wait_rag_document_status(rag_client, _rag_namespace_id(catalog_id), file_b, auth_headers_system)
 
     rag_namespace_id = _rag_namespace_id(catalog_id)
     await _assert_namespace_searchable(
@@ -1241,7 +1212,7 @@ async def test_signature_sidecar_skipped_from_catalog_rag_index(
     auth_headers_system,
     unique_id,
 ):
-    """CryptoPro .sig sidecar не ставится в rag_index_document_s3; totals.failed=0."""
+    """CryptoPro .sig sidecar не ставится в rag_index_file; totals.failed=0."""
     _ = rag_service, rag_worker
     catalog_id = await _create_catalog(
         office_client,
@@ -1296,11 +1267,11 @@ async def test_signature_sidecar_skipped_from_catalog_rag_index(
     )
 
     sig_status = await rag_client.get(
-        f"/rag/api/v1/documents/{file_sig}/status",
+        f"/rag/api/v1/namespaces/{_rag_namespace_id(catalog_id)}/documents/{file_sig}/status",
         headers=auth_headers_system,
     )
     assert sig_status.status_code == 404
-    await _wait_rag_document_completed(rag_client, file_csv, auth_headers_system)
+    await wait_rag_document_status(rag_client, _rag_namespace_id(catalog_id), file_csv, auth_headers_system)
 
     rebuild_response = await office_client.post(
         f"/documents/api/v1/catalogs/{catalog_id}/rag-index/rebuild",
@@ -1397,7 +1368,7 @@ async def test_onlyoffice_callback_save_reindexes_document(
         auth_headers_system,
         ready_count=1,
     )
-    await _wait_rag_document_completed(rag_client, file_id, auth_headers_system)
+    await wait_rag_document_status(rag_client, _rag_namespace_id(catalog_id), file_id, auth_headers_system)
     await _assert_namespace_searchable(
         rag_client,
         _rag_namespace_id(catalog_id),
@@ -1545,58 +1516,37 @@ async def test_patch_rag_settings_persists_search_options(
 
 @pytest.mark.asyncio
 async def test_catalog_semantic_search_applies_catalog_search_options(
-    office_client,
-    office_di,
-    auth_headers_system,
-    unique_id,
-    monkeypatch,
+    office_client, rag_client, rag_service, rag_worker, auth_headers_system, unique_id,
 ):
-    catalog_id = await _create_catalog(
-        office_client,
-        auth_headers_system,
-        f"rag-search-merge-{unique_id}",
+    headers = auth_headers_system
+    catalog_id = await _create_catalog(office_client, headers, f"rag-search-merge-{unique_id}")
+    await _enable_rag_index(office_client, catalog_id, headers)
+    fid, needle = await _upload_searchable_csv(
+        office_client, headers, catalog_id, unique_id, title_suffix="merge"
     )
-    await _enable_rag_index(office_client, catalog_id, auth_headers_system)
-    await office_client.patch(
-        f"/documents/api/v1/catalogs/{catalog_id}/rag-index/settings",
-        headers=auth_headers_system,
-        json={"rrf_k": 55, "freshness_weight": 0.15},
+    await wait_rag_document_status(rag_client, _rag_namespace_id(catalog_id), fid, headers)
+    options = {
+        "channels": {"semantic": True, "lexical": True},
+        "rrf_k": 55, "freshness_weight": 0.15, "freshness_half_life_days": 30, "rerank": False,
+    }
+    settings = await office_client.patch(
+        f"/documents/api/v1/catalogs/{catalog_id}/rag-index/settings", headers=headers, json=options,
     )
-
-    captured: dict[str, object] = {}
-
-    async def _capture_search(
-        namespace_id: str,
-        query: str,
-        *,
-        limit: int,
-        channels=None,
-        rrf_k=None,
-        per_channel_top_k=None,
-        rerank=None,
-        rerank_max_candidates=None,
-        retrieval=None,
-        freshness_weight=None,
-        freshness_half_life_days=None,
-    ) -> dict[str, object]:
-        captured["namespace_id"] = namespace_id
-        captured["query"] = query
-        captured["limit"] = limit
-        captured["rrf_k"] = rrf_k
-        captured["freshness_weight"] = freshness_weight
-        return {"results": []}
-
-    monkeypatch.setattr(office_di.catalog_rag_index_service._rag_client, "search", _capture_search)
-
-    search_response = await office_client.post(
-        f"/documents/api/v1/catalogs/{catalog_id}/rag-index/search",
-        headers=auth_headers_system,
-        json={"query": "needle", "limit": 10},
-    )
-    assert search_response.status_code == 200
-    assert captured["rrf_k"] == 55
-    assert captured["freshness_weight"] == 0.15
-    assert captured["namespace_id"] == _rag_namespace_id(catalog_id)
+    assert settings.status_code == 200, settings.text
+    for overrides in ({}, {"rrf_k": 20}):
+        direct = await rag_client.post(
+            f"/rag/api/v1/namespaces/{_rag_namespace_id(catalog_id)}/search",
+            headers=headers, json={"query": needle, **options, **overrides},
+        )
+        assert direct.status_code == 200, direct.text
+        response = await office_client.post(
+            f"/documents/api/v1/catalogs/{catalog_id}/rag-index/search",
+            headers=headers, json={"query": needle, "file_ids": [fid], **overrides},
+        )
+        assert response.status_code == 200, response.text
+        hit, = response.json()["items"]
+        assert hit["file_id"] == fid
+        assert hit["score"] == pytest.approx(direct.json()["results"][0]["score"], rel=1e-4)
 
 
 @pytest.mark.asyncio
@@ -1636,7 +1586,7 @@ async def test_nested_catalog_semantic_search_respects_include_subcatalogs(
         auth_headers_system,
         ready_count=1,
     )
-    await _wait_rag_document_completed(rag_client, file_id, auth_headers_system)
+    await wait_rag_document_status(rag_client, _rag_namespace_id(child_catalog_id), file_id, auth_headers_system)
 
     scoped_search = await _catalog_semantic_search(
         office_client,

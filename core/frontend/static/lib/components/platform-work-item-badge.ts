@@ -5,13 +5,13 @@
  * Hover preview — `<platform-work-item-preview>` (если `show-preview`).
  */
 
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import type { OpController } from '../base/use-resource.js';
 import type { SelectController } from '../events/select-controller.js';
 import { openWorkItemDetail } from '../utils/work-item-deeplink.js';
-import { isPlainRecord } from '../events/payload.js';
+import { isIsoDateLike, isLoadedWorkItem, isWorkItemState, workItemAssigneeUserId, type WorkItemLite } from '../utils/work-item-display.js';
 import { formatPlatformDate } from '../utils/format-platform-date.js';
 import './platform-icon.js';
 import './platform-user-chip.js';
@@ -19,48 +19,6 @@ import './platform-work-item-preview.js';
 
 const ALLOWED_SIZES = new Set(['sm', 'md']);
 const ALLOWED_VARIANTS = new Set(['chip', 'row', 'card']);
-
-export interface WorkItemLike {
-    work_item_id?: string;
-    title?: string;
-    state?: string;
-    priority?: string;
-    kind?: string;
-    due_date?: string;
-    assignment?: {
-        assignee_kind?: string;
-        user_ids?: unknown[];
-        claimed_by_user_id?: unknown;
-    };
-}
-
-function isWorkItem(value: unknown): value is WorkItemLike {
-    if (!isPlainRecord(value)) return false;
-    return typeof value.work_item_id === 'string' && value.work_item_id.length > 0;
-}
-
-function _assigneeUserId(item: WorkItemLike | null | undefined): string {
-    const assignment = item && item.assignment;
-    if (!assignment || typeof assignment !== 'object') {
-        return '';
-    }
-    if (assignment.assignee_kind === 'users') {
-        if (!Array.isArray(assignment.user_ids) || assignment.user_ids.length === 0) {
-            return '';
-        }
-        const userId = assignment.user_ids[0];
-        return typeof userId === 'string' ? userId : '';
-    }
-    if (assignment.assignee_kind === 'queue') {
-        const claimed = assignment.claimed_by_user_id;
-        return typeof claimed === 'string' ? claimed : '';
-    }
-    return '';
-}
-
-function _isIsoDateLike(value: unknown): value is string {
-    return typeof value === 'string' && value.length >= 10 && /^\d{4}-\d{2}-\d{2}/.test(value);
-}
 
 export class PlatformWorkItemBadge extends PlatformElement {
     static i18nNamespace = 'platform';
@@ -79,7 +37,7 @@ export class PlatformWorkItemBadge extends PlatformElement {
         _loadedItem: { state: true },
     };
     declare workItemId: string;
-    declare item: WorkItemLike | null;
+    declare item: WorkItemLite | null;
     declare size: string;
     declare variant: string;
     declare interactive: boolean;
@@ -88,7 +46,7 @@ export class PlatformWorkItemBadge extends PlatformElement {
     declare _previewOpen: boolean;
     declare _previewAnchorRect: DOMRect | { top: number; left: number; right: number; bottom: number; width: number; height: number } | null;
     declare _previewPinned: boolean;
-    declare _loadedItem: WorkItemLike | null;
+    declare _loadedItem: WorkItemLite | null;
 
     private _previewCloseTimer: number | null;
     private _getOp: OpController;
@@ -337,17 +295,17 @@ export class PlatformWorkItemBadge extends PlatformElement {
         }
     }
 
-    _resolvedItem(): WorkItemLike | null {
+    _resolvedItem(): WorkItemLite | null {
         if (this.item && typeof this.item === 'object') {
             return this.item;
         }
         const mine = this._loadedItem;
         const id = this._effectiveWorkItemId();
-        if (isWorkItem(mine) && mine.work_item_id === id) {
+        if (isLoadedWorkItem(mine) && mine.work_item_id === id) {
             return mine;
         }
         const result = this._getOp.lastResult;
-        if (isWorkItem(result) && result.work_item_id === id) {
+        if (isLoadedWorkItem(result) && result.work_item_id === id) {
             return result;
         }
         return null;
@@ -361,11 +319,11 @@ export class PlatformWorkItemBadge extends PlatformElement {
             return;
         }
         const mine = this._loadedItem;
-        if (isWorkItem(mine) && mine.work_item_id === id) {
+        if (isLoadedWorkItem(mine) && mine.work_item_id === id) {
             return;
         }
         const result = await this._getOp.run({ work_item_id: id });
-        if (isWorkItem(result) && result.work_item_id === id) {
+        if (isLoadedWorkItem(result) && result.work_item_id === id) {
             this._loadedItem = result;
         }
     }
@@ -378,7 +336,7 @@ export class PlatformWorkItemBadge extends PlatformElement {
     }
 
     _formatDue(value: unknown): string {
-        if (!_isIsoDateLike(value)) {
+        if (!isIsoDateLike(value)) {
             return '';
         }
         const parsed = new Date(value);
@@ -460,16 +418,17 @@ export class PlatformWorkItemBadge extends PlatformElement {
         openWorkItemDetail(id, this.bus, { mode: 'page' });
     }
 
-    _renderMeta(item: WorkItemLike) {
+    _renderMeta(item: WorkItemLite) {
         const priority = typeof item.priority === 'string' ? item.priority : 'normal';
-        const state = typeof item.state === 'string' ? item.state : 'open';
         const kind = typeof item.kind === 'string' ? item.kind : 'generic';
         const due = this._formatDue(item.due_date);
-        const assigneeUserId = _assigneeUserId(item);
+        const assigneeUserId = workItemAssigneeUserId(item);
         const showPriority = priority === 'high' || priority === 'urgent';
         return html`
             <div class="meta">
-                <span class="pill" data-state=${state}>${this.t(`work_item_badge.state.${state}`)}</span>
+                ${isWorkItemState(item.state) ? html`<span class="pill" data-state=${item.state}>
+                    ${this.t(`work_item_badge.state.${item.state}`)}
+                </span>` : nothing}
                 <span class="pill kind">${this.t(`work_item_badge.kind.${kind}`)}</span>
                 ${showPriority ? html`
                     <span
@@ -493,13 +452,14 @@ export class PlatformWorkItemBadge extends PlatformElement {
         }
         const item = this._resolvedItem();
         const loading = item === null && this._getOp.busy;
-        const state = item && typeof item.state === 'string' ? item.state : 'open';
+        const state = isWorkItemState(item?.state) ? item.state : nothing;
+        const dot = state === nothing ? nothing : html`<span class="state-dot" data-state=${state}></span>`;
         const title = item && typeof item.title === 'string' ? item.title : id;
         const interactiveClass = this.interactive ? 'interactive' : '';
         const body = this.variant === 'card'
             ? html`
                 <div class="card-top">
-                    <span class="state-dot" data-state=${state}></span>
+                    ${dot}
                     <div class="main">
                         <div class="title-row"><span class="title">${title}</span></div>
                         ${item ? this._renderMeta(item) : null}
@@ -507,9 +467,9 @@ export class PlatformWorkItemBadge extends PlatformElement {
                 </div>
             `
             : html`
-                <span class="state-dot" data-state=${state}></span>
+                ${dot}
                 <div class="main">
-                    <div class="title-row"><span class="title">${loading ? this.t('work_item_badge.loading') : title}</span></div>
+                    <div class="title-row"><span class="title"><slot name="label">${loading ? this.t('work_item_badge.loading') : title}</slot></span></div>
                     ${this.variant !== 'chip' && item ? this._renderMeta(item) : null}
                 </div>
             `;

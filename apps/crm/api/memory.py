@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from apps.crm.di import Di
 from apps.crm.models.api import (
+    MemoryImportResponse,
     MemoryRecallRequest,
     MemoryRecallResponse,
     MemoryRetainRequest,
@@ -20,6 +21,7 @@ from apps.crm.models.memory_contracts import (
 )
 from apps.crm.realtime.operations import (
     op_memory_catalog,
+    op_memory_import,
     op_memory_policy,
     op_memory_policy_get,
     op_memory_publish,
@@ -28,10 +30,16 @@ from apps.crm.realtime.operations import (
     op_memory_retain,
     op_memory_withdraw,
 )
+from core.clients.crm_models import CrmMemoryImportArgs
 from core.context import require_context
 from core.websocket import EmptyPayload
 
 router = APIRouter(prefix="/memory", tags=["CRM Agent Memory"])
+
+
+@router.post("/import", response_model=MemoryImportResponse)
+async def import_memory(body: CrmMemoryImportArgs, di: Di) -> MemoryImportResponse:
+    return await op_memory_import(body, user=require_context().user, di=di)
 
 
 @router.post("/retain", response_model=MemoryRetainResponse, status_code=202)

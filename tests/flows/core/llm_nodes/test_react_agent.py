@@ -6,6 +6,7 @@ Tools - реальные.
 State и messages - A2A типы.
 """
 import asyncio
+import json
 
 import pytest
 
@@ -16,8 +17,9 @@ from apps.flows.src.state import ExecutionState
 from apps.flows.src.streaming.memory import InMemoryEmitter
 from apps.flows.src.tools.base import BaseTool
 from apps.flows.tools.misc.math_tools import calculator
+from apps.flows.tools.misc.sandbox_codegen import sandbox_codegen
 from core.clients.llm import LLMToolCall, MockLLM
-from core.config import get_settings
+from tests.core.files.corpus.e2e_helpers import bind_persisted_user
 from tests.flows.durable_runtime_harness import ensure_workflow_started, workflow_state
 
 
@@ -60,7 +62,7 @@ def runner(di) -> LlmNodeRunner:
         tools=[calculator],
         llm=None,
         prompt="Calculate",
-        workflow_runtime=services.workflow_runtime,
+        workflow_runtime=di.workflow_runtime,
         crm_client=services.crm_client,
         text_transform_service=services.text_transform_service,
         emitter_factory=services.emitter_factory,
@@ -68,7 +70,7 @@ def runner(di) -> LlmNodeRunner:
         tool_registry=di.tool_registry,
         llm_runtime=services.llm_runtime,
         llm_models_service=services.llm_models_service,
-        image_gen=get_settings().image_gen,
+        image_gen=services.image_gen,
     )
 
 
@@ -209,3 +211,25 @@ class TestToolExecution:
         )
         with pytest.raises(Exception):
             await calculator.run({"expression": "invalid_func()"}, state=state)
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(180)
+async def test_codegen_wave_calls_attached_calculator(
+    runner: LlmNodeRunner, di, unique_id: str, system_user_id: str, mock_llm_redis, sandbox_service,
+) -> None:
+    _ = sandbox_service
+    bind_persisted_user(system_user_id)
+    state = workflow_state(flow_id="agent", unique_id=unique_id, user_id=system_user_id)
+    await ensure_workflow_started(di=di, state=state, flow_id="agent", branch_id=state.branch_id)
+    runner.tools = await di.tool_registry.materialize_many([
+        {"tool_id": sandbox_codegen.name}, {"tool_id": calculator.name},
+    ])
+    await mock_llm_redis([{"type": "text", "content": json.dumps({
+        "code": 'async def run(args, state):\n    return await tools.calculator(expression="6 * 7")',
+    })}])
+    result, = await runner._execute_tools_parallel([
+        LLMToolCall(name=sandbox_codegen.name, arguments={"task": "Use tools.calculator", "max_iterations": 1}, id="sum"),
+    ], state)
+    assert "42" in result["content"]
+    assert calculator.name not in state.tool_results

@@ -137,22 +137,23 @@ async def op_company_settings_update(
     )
 
 
-async def _require_member(company: Company, user_id: str) -> User:
-    if user_id not in company.members:
+async def _require_member(di: Di, user_id: str) -> tuple[Company, User]:
+    scope = await require_company_admin(di.authz_service)
+    # Состав команды мог измениться в другом процессе после заполнения кэша middleware.
+    company = await Company.get(scope.company_id)
+    if company is None or user_id not in company.members:
         raise PlatformNotFoundError("Member not found", error_code='not_found')
     target_user = await User.get(user_id)
     if target_user is None:
         raise PlatformNotFoundError("User not found", error_code='not_found')
-    return target_user
+    return company, target_user
 
 
 async def op_team_member_roles_update(
     payload: TeamMemberRolesUpdatePayload, *, user: User, di: Di
 ) -> TeamMemberRoleUpdateResponse:
     _ = user
-    _ = await require_company_admin(di.authz_service)
-    company = require_active_company()
-    target_user = await _require_member(company, payload.user_id)
+    company, target_user = await _require_member(di, payload.user_id)
     if payload.user_id == company.owner_user_id and "owner" not in payload.roles:
         raise_invalid(ValueError("cannot remove owner role from the company owner"))
     for role in payload.roles:
@@ -172,9 +173,7 @@ async def op_team_member_remove(
     payload: TeamMemberIdPayload, *, user: User, di: Di
 ) -> TeamMemberRemoveResponse:
     _ = user
-    _ = await require_company_admin(di.authz_service)
-    company = require_active_company()
-    target_user = await _require_member(company, payload.user_id)
+    company, target_user = await _require_member(di, payload.user_id)
     if payload.user_id == company.owner_user_id:
         raise_invalid(ValueError("cannot remove the company owner"))
     await remove_company_membership(

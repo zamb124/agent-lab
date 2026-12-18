@@ -12,6 +12,7 @@ from core.context import require_active_company, require_context
 from core.models import StrictBaseModel
 from core.types import JsonObject
 from core.worktracker.models import UserActor, WorkActor
+from core.worktracker.service import WorkQueueNotFound
 
 if TYPE_CHECKING:
     from apps.flows.src.state import ExecutionState
@@ -128,7 +129,7 @@ async def work_queue_list(
     description=(
         "Resolves a WorkQueue by work_queue_slug. "
         "Use when the user names a queue slug before create/assign/claim. "
-        "Returns work_queue_id, name, work_queue_slug, description."
+        "Returns work_queue_id, name, work_queue_slug, description or found=false if absent."
     ),
     tags=_TAGS,
     parameters_model=WorkQueueGetBySlugArgs,
@@ -141,10 +142,13 @@ async def work_queue_get_by_slug(
 ) -> JsonObject:
     _ = state
     args = WorkQueueGetBySlugArgs(work_queue_slug=work_queue_slug)
-    queue = await worktracker_client.get_queue_by_slug(
-        require_active_company().company_id,
-        args.work_queue_slug,
-    )
+    try:
+        queue = await worktracker_client.get_queue_by_slug(
+            require_active_company().company_id,
+            args.work_queue_slug,
+        )
+    except WorkQueueNotFound:
+        return {"found": False}
     return _queue_brief(
         queue.work_queue_id, queue.name, queue.work_queue_slug, queue.description
     )

@@ -59,7 +59,6 @@ from apps.flows.src.services.flow_ui_share_service import FlowUIShareService
 from apps.flows.src.services.handoff_orchestrator_service import HandoffOrchestratorService
 from apps.flows.src.services.hitl_conversation_service import HitlConversationService
 from apps.flows.src.state import ExecutionState
-from apps.flows.src.state.cancellation import CANCEL_KEY_TTL
 from apps.flows.src.state.interrupt import OperatorTaskInterrupt
 from apps.flows.src.streaming import Emitter
 from apps.flows.src.streaming.base import StreamEvent, canceled_status
@@ -76,11 +75,14 @@ from core.a2a.client_tools import client_tool_results_from_message
 from core.a2a.pending_call import PlatformA2APendingCall
 from core.a2a.remote_headers import open_remote_headers
 from core.authz.service import AuthzService
+from core.capabilities.cancellation import TaskCancellation
 from core.clients.a2a_client import A2AClient, A2AClientError
 from core.clients.redis_client import RedisClient
 from core.context import require_context
 from core.files.create_spec import FileCreateSpec, FilePostCreate, FileSourceKind, FileSourceRef
 from core.files.file_ref import FileRef, file_id_from_download_url, stored_file_ref
+from core.files.object_store.policy import authorize_file
+from core.files.object_store.principals import SessionPrincipal
 from core.files.registry import default_retention_for_source
 from core.files.service import FilesService
 from core.logging import get_logger
@@ -449,7 +451,8 @@ class A2AChannel(BaseChannel):
             raise ValueError("A2A Part.raw/url requires message.context_id for FLOW_SESSION")
         session_id = f"{self.flow_id}:{context_id}"
 
-        for inc in incoming:
+        actor = SessionPrincipal(user_id=self.context.user.user_id, company_id=company_id)
+        for part_index, inc in enumerate(incoming):
             data = inc.data
             content_type = inc.content_type
             if data is None:
@@ -458,21 +461,10 @@ class A2AChannel(BaseChannel):
                 linked_file_id = file_id_from_download_url(inc.uri)
                 if linked_file_id:
                     record = await self._files_service.get_optional(linked_file_id)
-                    if record is None:
-                        raise ValueError(f"Part.url with unknown file_id: {linked_file_id}")
-                    if record.company_id != company_id:
-                        raise ValueError("Part.url file_id does not belong to the active company")
-                    files_data.append(
-                        FileRef(
-                            file_id=record.file_id,
-                            original_name=record.original_name,
-                            url=record.download_url if record.download_url is not None else inc.uri,
-                            content_type=record.content_type,
-                            file_size=record.file_size,
-                            checksum=record.checksum,
-                            is_public=record.is_public,
-                        )
-                    )
+                    if record is None or record.deleted_at is not None or record.company_id != company_id:
+                        raise ValueError("Part.url file is unavailable")
+                    await authorize_file(record, actor, self._authz_service)
+                    files_data.append(stored_file_ref(record))
                     continue
                 # External URL: SSRF-safe fetch in channel persist path.
                 data, fetched_ct = await fetch_public_url_bytes(inc.uri)
@@ -486,6 +478,8 @@ class A2AChannel(BaseChannel):
                 source_ref=FileSourceRef(
                     session_id=session_id,
                     flow_id=self.flow_id,
+                    message_id=message.message_id or None,
+                    delivery_id=f"a2a:{part_index}" if message.message_id else None,
                 ),
                 retention=default_retention_for_source(FileSourceKind.FLOW_SESSION),
                 post_create=FilePostCreate(is_public=False),
@@ -496,6 +490,7 @@ class A2AChannel(BaseChannel):
                 original_name=inc.original_name,
                 content_type=content_type.strip(),
             )
+            await authorize_file(record, actor, self._authz_service)
             files_data.append(stored_file_ref(record))
 
         return files_data, format_a2a_files_content(files_data)
@@ -540,9 +535,7 @@ class A2AChannel(BaseChannel):
             files_data=files_data if files is None else [*files_data, *files],
             ui_action=ui_action,
             share_grant=share_grant,
-            client_tool_results=(
-                client_tool_results_msg.results if client_tool_results_msg is not None else None
-            ),
+            client_tool_results=client_tool_results_msg,
         )
 
     async def _register_push_from_send_configuration(
@@ -656,7 +649,7 @@ class A2AChannel(BaseChannel):
         session_id = await A2ATaskProjection.require_session_id(
             company_id=company_id, task_id=cancel_task_id,
         )
-        _ = await self._redis_client.set(f"cancel:{cancel_task_id}", "1", ttl=CANCEL_KEY_TTL)
+        await TaskCancellation(company_id, cancel_task_id, self._redis_client).cancel()
         await self._cancel_task_in_state(session_id=session_id, task_id=cancel_task_id)
 
         # Propagate cancel к припаркованным remote A2A-детям (RemoteFlowNode,

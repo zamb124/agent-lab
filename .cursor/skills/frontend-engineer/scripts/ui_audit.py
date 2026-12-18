@@ -221,6 +221,9 @@ def section_pipeline() -> dict[str, bool]:
     lint_mk = require_file(REPO / "mk/lint.mk")
     lint_ts = require_block(lint_mk, r"^lint-ts:.*?(?=^\S|\Z)", "mk/lint.mk")
     lint_file = require_block(lint_mk, r"^lint-file:.*?(?=^\S|\Z)", "mk/lint.mk")
+    test_up = require_block(require_file(REPO / "mk/test.mk"), r"^test-up:.*?(?=^\S|\Z)", "mk/test.mk")
+    stack = require_file(REPO / "scripts/testing/stack.py")
+    stack_up = require_block(stack, r"^def cmd_up\(.*?(?=^\S|\Z)", "scripts/testing/stack.py")
     ui_builder = require_block(require_file(REPO / "Dockerfile"), r"AS ui-builder.*?(?=^FROM |\Z)", "Dockerfile")
     serve = require_block(require_file(REPO / "core/app/spa.py"), r"^def resolve_ui_static_dir\(.*?(?=^def |\Z)", "core/app/spa.py")
     run_py = require_file(REPO / "scripts/dev/run.py")
@@ -233,7 +236,11 @@ def section_pipeline() -> dict[str, bool]:
         ),
         "make app собирает UI (mk/app.mk)": make_target_needs(require_file(REPO / "mk/app.mk"), "app", "ui-build"),
         "esbuild watch в make app (mprocs.yaml)": bool(re.search(r"watch:ui|ui_watch", require_file(REPO / "mprocs.yaml"))),
-        "make test-up собирает UI (mk/test.mk)": make_target_needs(require_file(REPO / "mk/test.mk"), "test-up", "ui-build"),
+        "make test-up собирает UI (mk/test.mk)": (
+            "scripts.testing.stack up --infra" in test_up
+            and "return cmd_up(infra=args.infra)" in stack
+            and 'subprocess.run(["make", "--no-print-directory", "ui-build"], check=True)' in stack_up
+        ),
         "make doc собирает UI (импортирует приложения)": make_target_needs(require_file(REPO / "Makefile"), "doc", "ui-build"),
         "make lint <file>.ts": "*.ts)" in lint_file,
         "раздача без ui-dist падает (resolve_ui_static_dir)": "raise" in serve and "return ui_dir" not in serve,

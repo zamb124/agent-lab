@@ -130,3 +130,31 @@ async def test_desktop_approve_always_stops_asking(desktop: DesktopBridge, uniqu
     assert (desktop.workspace / "первый.txt").read_text(encoding="utf-8") == "1"
     assert (desktop.workspace / "второй.txt").read_text(encoding="utf-8") == "2"
     assert not await card.is_visible(), "после approve_always карточка появилась повторно"
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(150)
+async def test_stop_whole_task_from_local_approval(desktop: DesktopBridge, unique_id: str) -> None:
+    """Отмена всей задачи из диалога не должна продолжать ход ответом «отклонено»."""
+    await queue_responses([
+        WORKSPACE_SKILL,
+        {"type": "tool_call", "tool": "local_write", "args": {"path": "not-approved.txt", "content": "x"}},
+        {"type": "text", "content": "do-not-resume-this-task"},
+    ])
+    shell, chat, composer = await open_signed_in_chat(desktop)
+    await composer.fill("Создай файл")
+    await composer.press("Enter")
+    dialog = shell.locator("dialog.approval")
+    await expect(dialog).to_be_visible(timeout=45_000)
+    await expect(dialog.locator("button.deny")).to_be_focused()
+    await dialog.locator("button.stop-task").press("Enter")
+    await expect(dialog).not_to_be_visible(timeout=5_000)
+    await expect(chat.locator("flow-ui-task-controls button.task-run-control")).not_to_be_visible(timeout=10_000)
+    assert not (desktop.workspace / "not-approved.txt").exists()
+    answer = f"after-stop-{unique_id}"
+    await queue_responses([{"type": "text", "content": answer}])
+    await composer.fill("Начнём заново")
+    await composer.press("Enter")
+    await assert_turn_completes(desktop.page, chat, answer, timeout_seconds=60)
+    await expect(chat).not_to_contain_text("do-not-resume-this-task")

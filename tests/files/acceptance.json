@@ -1,5 +1,107 @@
 {
-  "A01": [],
+  "A01": [
+    "tests.core.files.test_registry_corpus::test_registered_format[.3gp]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.7z]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.aac]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.amr]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.avi]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.bash]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.bmp]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.c]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.cpp]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.css]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.csv]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.db]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.doc]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.docx]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.eml]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.epub]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.flac]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.flv]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.gif]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.go]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.gz]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.h]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.heic]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.heif]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.hpp]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.htm]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.html]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.ini]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.java]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.jpeg]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.jpg]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.js]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.json]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.jsx]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.kt]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.log]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.lua]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.m4a]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.m4v]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.md]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.mkv]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.mov]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.mp3]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.mp4]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.msg]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.ndjson]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.odp]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.ods]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.odt]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.ogg]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.opus]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.org]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.p7s]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.pdf]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.php]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.pl]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.png]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.ppt]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.pptx]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.py]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.r]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.rar]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.rb]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.rs]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.rst]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.rtf]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.scala]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.sgn]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.sh]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.sig]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.sql]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.sqlite]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.svg]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.swift]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.tar]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.tif]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.tiff]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.toml]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.ts]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.tsv]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.tsx]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.txt]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.viz]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.wav]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.webm]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.webp]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.wma]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.wmv]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.xls]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.xlsx]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.xml]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.xsl]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.yaml]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.yml]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.zip]",
+    "tests.core.files.test_registry_corpus::test_registered_format[.zsh]",
+    "tests.core.files.test_file_operations::test_locked_corrupt_misnamed_and_blank_pdf",
+    "tests.core.files.test_file_operations::test_archive_link_cycle_and_unsafe_paths_rejected",
+    "tests.core.files.test_file_operations::test_gzip_respects_shared_expansion_limit",
+    "tests.core.files.test_file_operations::test_packed_member_respects_shared_limit[.7z]",
+    "tests.core.files.test_file_operations::test_packed_member_respects_shared_limit[.rar]"
+  ],
   "A02": [
     "tests.core.files.test_file_windows::test_resume_inside_page_restores_both_complete_versions[docx]"
   ],
@@ -26,19 +128,38 @@
     "tests.core.files.test_file_operations::test_archive_shared_budget",
     "tests.core.files.test_file_operations::test_gzip_respects_shared_expansion_limit"
   ],
-  "A09": [],
-  "A10": [],
-  "B01": [],
+  "A09": [
+    "tests.core.files.test_recognized_pages::test_video_frame_caption_reports_unsampled_intervals[local]",
+    "tests.core.files.test_recognized_pages::test_video_frame_caption_reports_unsampled_intervals[live]",
+    "tests.core.files.test_file_windows::test_audio_window_timecode_matches_source",
+    "tests.core.files.test_media_transcriber.TestFileReaderAudioVideo::test_read_mp4_returns_transcription"
+  ],
+  "A10": [
+    "tests.office.test_catalog_file_selection::test_same_passage_in_preview_rag_chat_and_memory"
+  ],
+  "B01": [
+    "tests.capabilities.test_files_read_capability::test_two_pdf_tables_assemble_as_editable_word_in_source_order"
+  ],
   "B02": [
     "tests.capabilities.test_files_read_capability::test_folder_assembly_and_complete_search_export_without_model"
   ],
-  "B03": [],
+  "B03": [
+    "tests.capabilities.test_files_read_capability::test_page_window_and_repeated_markdown_section"
+  ],
   "B04": [
     "tests.core.files.test_file_writer::test_table_export_roundtrip[True]",
     "tests.core.files.test_file_writer::test_table_export_roundtrip[False]"
   ],
-  "B05": [],
-  "B06": [],
+  "B05": [
+    "tests.wiki.test_wiki_markdown_roundtrip::test_footnote_reference_and_definition_pair_up",
+    "tests.core.files.test_file_writer::test_portable_image_and_footnote_exports_drop_private_destinations",
+    "tests.core.files.test_file_writer::test_platform_image_roundtrip_and_fenced_examples"
+  ],
+  "B06": [
+    "tests.capabilities.test_files_read_capability::test_word_layout_render_via_documents",
+    "tests.core.files.test_recognized_pages::test_archive_scan_memory_proof_reopens_and_revokes[local]",
+    "tests.core.files.test_recognized_pages::test_archive_scan_memory_proof_reopens_and_revokes[live]"
+  ],
   "B07": [
     "tests.office.test_document_mutations::test_reject_word_review_layers_before_rewriting"
   ],
@@ -49,8 +170,16 @@
     "tests.core.files.test_file_operations::test_addressed_edit_preserves_whitespace_and_first_image",
     "tests.capabilities.test_files_read_capability::test_file_operations_preserve_session_and_versions"
   ],
-  "B10": [],
-  "C01": [],
+  "B10": [
+    "tests.capabilities.test_files_read_capability::test_template_row_replay_keeps_source_version_and_only_renders_missing",
+    "tests.flows.tools.test_capability_routed_tools::test_fill_docx_template_via_gateway",
+    "tests.flows.tools.test_docx_template_tool::test_fill_docx_template_metadata"
+  ],
+  "C01": [
+    "tests.core.files.test_file_operations::test_join_lines_preserves_phrase_addresses_across_document_blocks",
+    "tests.core.files.test_file_operations::test_phrase_addresses_independent_of_virtual_window_size",
+    "tests.core.files.live.test_file_reader_vision_live::test_live_search_across_scanned_lines"
+  ],
   "C02": [
     "tests.core.files.test_file_operations::test_grep_targets_separate_name_visible_text_and_markup"
   ],
@@ -78,54 +207,134 @@
   "C09": [
     "tests.capabilities.test_files_read_capability::test_comparison_distinguishes_bytes_images_and_review_layers"
   ],
-  "D01": [],
-  "D02": [],
-  "D03": [],
-  "D04": [],
+  "D01": [
+    "tests.rag.test_file_selection::test_three_versions_before_top_k_in_thousand",
+    "tests.rag.test_file_selection::test_search_opens_only_cited_page_in_read_file",
+    "tests.rag.test_agentset_selection::test_agentset_sends_version_pairs_before_top_k",
+    "tests.rag.integration.test_embedding_live::test_semantic_paraphrases_with_real_embeddings"
+  ],
+  "D02": [
+    "tests.office.test_catalog_file_selection::test_selected_files_reuse_catalog_index"
+  ],
+  "D03": [
+    "tests.crm.test_memory_file_evidence::test_import_resume_and_concurrent_retry",
+    "tests.crm.test_memory_file_evidence::test_import_tool_sdk_and_read_only_policy"
+  ],
+  "D04": [
+    "tests.crm.test_memory_file_evidence::test_correction_preserves_independent_support",
+    "tests.crm.test_memory_file_evidence::test_source_version_requires_review"
+  ],
   "D05": [
     "tests.crm.test_memory_publications::test_publication_lifecycle",
     "tests.crm.test_memory_publications::test_policy_blocks_retain",
     "tests.flows.unit.test_agent_memory_resource::test_published_memory_cannot_define_local_writes",
     "tests.flows.integration.test_agent_memory_reflect_tool::test_read_only_publication_does_not_enable_reflect"
   ],
-  "D06": [],
-  "E01": [],
+  "D06": [
+    "tests.crm.test_memory_file_evidence::test_source_revocation_keeps_bank_but_hides_quotes",
+    "tests.rag.test_file_selection::test_revoked_document_disappears_from_shared_index"
+  ],
+  "E01": [
+    "tests.flows.e2e.llm_context.test_file_assembly::test_assembly_with_references_keeps_source_out_of_chat"
+  ],
   "E02": [
     "tests.capabilities.test_files_read_capability::test_no_models_on_native_and_scanned_sources"
   ],
-  "E03": [],
-  "E04": [],
+  "E03": [
+    "tests.flows.integration.test_map_node::test_map_cancel_restart_rehydrates_ledger_and_does_not_duplicate_completed_items",
+    "tests.capabilities.test_files_read_capability::test_session_publication_after_long_conversion[canceled]",
+    "tests.capabilities.test_files_read_capability::test_session_publication_after_long_conversion[completed]",
+    "tests.files.test_files_service::test_redelivery_recovers_one_document[before-put]",
+    "tests.files.test_files_service::test_redelivery_recovers_one_document[after-put]",
+    "tests.files.test_files_service::test_redelivery_recovers_one_document[after-record]",
+    "tests.files.test_files_service::test_redelivery_recovers_one_document[before-ack]"
+  ],
+  "E04": [
+    "tests.core.files.live.test_file_reader_vision_live::test_live_replaced_scan_invalidates_cursor_and_search",
+    "tests.rag.test_file_selection::test_delayed_worker_cannot_replace_new_file_version",
+    "tests.crm.test_memory_file_evidence::test_source_version_requires_review",
+    "tests.office.test_document_revision_append::test_revisions_keep_bytes_and_follow_document_access"
+  ],
   "E05": [
     "tests.capabilities.test_files_read_capability::test_private_session_denies_other_users_and_tenants_across_file_operations"
   ],
-  "E06": [],
-  "E07": [],
-  "E08": [],
-  "E09": [],
+  "E06": [
+    "tests.capabilities.test_files_read_capability::test_combining_public_and_private_sources_keeps_outputs_private"
+  ],
+  "E07": [
+    "tests.capabilities.test_files_read_capability::test_file_instructions_and_external_media_are_inert"
+  ],
+  "E08": [
+    "tests.capabilities.test_files_read_capability::test_revoked_during_conversion_never_publishes_result"
+  ],
+  "E09": [
+    "tests.files.test_file_load::test_native_pdf_coverage_under_load[10]",
+    "tests.files.test_file_load::test_native_pdf_coverage_under_load[100]",
+    "tests.files.test_file_load::test_native_pdf_coverage_under_load[1000]",
+    "tests.files.test_file_load::test_upload_at_configured_limit"
+  ],
   "F01": [
     "tests.core.files.test_file_writer::test_word_internal_picture_preserves_order_and_relationship",
     "tests.capabilities.test_files_read_capability::test_nested_image_export_by_reference"
   ],
-  "F02": [],
-  "F03": [],
+  "F02": [
+    "tests.ui.e2e.test_wiki_workspace::test_wiki_cover_picker_reuses_documents_and_uploads_images",
+    "tests.files.test_chunked_upload_api::test_chunked_upload_round_trip",
+    "tests.files.test_chunked_upload_api::test_chunked_upload_abort",
+    "tests.office.test_office_access_authenticated::test_private_catalog_protects_text_search_and_versioned_metadata"
+  ],
+  "F03": [
+    "tests.core.files.test_file_writer::test_resize_and_replace_only_second_picture",
+    "tests.core.files.test_file_operations::test_addressed_edit_preserves_whitespace_and_first_image"
+  ],
   "F04": [
     "tests.capabilities.test_files_read_capability::test_embedded_picture_in_permanent_word_survives_session_purge"
   ],
-  "F05": [],
-  "F06": [],
-  "F07": [],
-  "F08": [],
-  "F09": [],
+  "F05": [
+    "tests.capabilities.test_files_read_capability::test_pinned_image_identity_survives_move_and_rejects_substitution",
+    "tests.capabilities.test_files_read_capability::test_embedded_picture_in_permanent_word_survives_session_purge"
+  ],
+  "F06": [
+    "tests.wiki.test_wiki_public_site_api::test_image_of_published_page_is_served_by_token",
+    "tests.wiki.test_wiki_public_site_api::test_file_outside_site_content_is_not_served",
+    "tests.wiki.test_wiki_public_site_api::test_image_becomes_unavailable_when_page_is_unpublished"
+  ],
+  "F07": [
+    "tests.capabilities.test_files_read_capability::test_offline_bundle_reimports_after_source_replacement",
+    "tests.core.files.test_file_operations::test_bundle_rewrites_only_inline_image_destinations"
+  ],
+  "F08": [
+    "tests.core.files.test_file_writer::test_table_picture_stays_in_cell_with_caption_and_text_fallback"
+  ],
+  "F09": [
+    "tests.files.test_object_storage_scenarios::test_platform_migration_preserves_illustrations_and_tenant_boundaries",
+    "tests.files.test_object_storage_scenarios::test_migration_resumes_and_delete_follows_remaining_files",
+    "tests.files.test_object_storage_scenarios::test_chunked_upload_stays_on_the_session_storage",
+    "tests.files.test_file_access_policy::test_system_principal_cannot_cross_company[co_b]"
+  ],
   "F10": [
     "tests.files.test_concurrent_replace::test_duplicate_write_preserves_winning_object",
     "tests.files.test_files_service::test_missing_catalog_compensates_uploaded_object_and_retry"
   ],
-  "F11": [],
+  "F11": [
+    "tests.wiki.test_wiki_public_site_api::test_shared_image_survives_removal_purge_and_restore"
+  ],
   "F12": [
     "tests.core.files.test_file_operations::test_inline_mail_part_by_content_id_without_external_fetch"
   ],
-  "F13": [],
-  "F14": [],
+  "F13": [
+    "tests.core.files.test_file_writer::test_static_and_animated_images_are_portable_and_offline",
+    "tests.core.files.test_read_file_vision_resilience::test_svg_refuses_external_images[https]",
+    "tests.core.files.test_read_file_vision_resilience::test_svg_refuses_external_images[file]",
+    "tests.core.files.test_read_file_vision_resilience::test_transcode_svg_behavior"
+  ],
+  "F14": [
+    "tests.ui.e2e.test_wiki_workspace::test_wiki_public_link",
+    "tests.wiki.test_wiki_public_site_api::test_editor_cannot_publish_another_users_private_image",
+    "tests.wiki.test_wiki_public_site_api::test_image_of_published_page_is_served_by_token",
+    "tests.wiki.test_wiki_public_site_api::test_image_becomes_unavailable_when_page_is_unpublished",
+    "tests.wiki.test_wiki_public_site_api::test_sync_screenshot_publication_is_scoped_and_revocable"
+  ],
   "G01": [
     "tests.capabilities.test_files_read_capability::test_search_report_preserves_all_locations_without_returning_text"
   ],
@@ -173,7 +382,9 @@
   "G13": [
     "tests.capabilities.test_files_read_capability::test_search_report_preserves_all_locations_without_returning_text"
   ],
-  "G14": [],
+  "G14": [
+    "tests.core.files.test_desktop_search::test_device_search_matches_selected_files_without_upload"
+  ],
   "H01": [
     "tests.core.files.test_file_operations::test_word_only_selected_image_reaches_vision"
   ],
@@ -194,8 +405,10 @@
     "tests.core.files.test_file_operations::test_container_directory_and_open_member[.tar]",
     "tests.core.files.test_file_operations::test_container_directory_and_open_member[.tar.gz]",
     "tests.core.files.test_file_operations::test_container_directory_and_open_member[.txt.gz]",
-    "tests.core.files.test_file_operations::test_container_unreadable_is_not_empty[sample-7z]",
-    "tests.core.files.test_file_operations::test_container_unreadable_is_not_empty[sample-rar]"
+    "tests.core.files.test_file_operations::test_container_directory_and_open_member[.7z]",
+    "tests.core.files.test_file_operations::test_container_unreadable_is_not_empty[broken-7z]",
+    "tests.core.files.test_file_operations::test_container_directory_and_open_member[.rar]",
+    "tests.core.files.test_file_operations::test_container_unreadable_is_not_empty[broken-rar]"
   ],
   "H07": [
     "tests.core.files.test_file_operations::test_archive_word_duplicate_picture_references_and_expansion",
@@ -222,8 +435,15 @@
   "H13": [
     "tests.core.files.test_file_operations::test_mixed_archive_errors_are_local_and_search_is_partial"
   ],
-  "H14": [],
-  "H15": [],
+  "H14": [
+    "tests.capabilities.test_files_read_capability::test_archive_cursor_debits_expansion_before_resuming",
+    "tests.core.files.test_file_operations::test_archive_shared_budget",
+    "tests.core.files.test_file_operations::test_repeated_nested_selection_cannot_reset_budget",
+    "tests.core.files.test_file_operations::test_archive_link_cycle_and_unsafe_paths_rejected"
+  ],
+  "H15": [
+    "tests.capabilities.test_files_read_capability::test_extract_and_replace_duplicate_member_in_nested_zip"
+  ],
   "H16": [
     "tests.capabilities.test_files_read_capability::test_nested_archive_comparison_preserves_picture_address"
   ],
@@ -235,33 +455,63 @@
     "tests.capabilities.test_files_read_capability::test_read_cursor_and_link_survive_short_budget_in_picture_description",
     "tests.core.files.test_file_windows::test_file_link_is_not_split_and_small_budget_preserves_offset"
   ],
-  "J01": [],
-  "J02": [],
-  "J03": [],
+  "J01": [
+    "tests.worktracker.integration.test_mail_document_handoff::test_comment_shares_one_attachment_without_the_mailbox"
+  ],
+  "J02": [
+    "tests.wiki.test_wiki_public_site_api::test_sync_screenshot_publication_is_scoped_and_revocable",
+    "tests.wiki.test_wiki_public_site_api::test_image_of_published_page_is_served_by_token"
+  ],
+  "J03": [
+    "tests.capabilities.test_files_read_capability::test_selected_pdf_picture_to_word_and_slides"
+  ],
   "J04": [
     "tests.capabilities.test_files_read_capability::test_search_spreadsheet_keeps_literal_text_and_reopens_version"
   ],
-  "J05": [],
-  "J06": [],
-  "K01": [],
-  "K02": [],
+  "J05": [
+    "tests.core.files.test_recognized_pages::test_archive_scan_memory_proof_reopens_and_revokes[local]",
+    "tests.core.files.test_recognized_pages::test_archive_scan_memory_proof_reopens_and_revokes[live]"
+  ],
+  "J06": [
+    "tests.rag.test_file_selection::test_parallel_namespace_indexes_keep_distinct_status_and_lifetime",
+    "tests.rag.test_file_selection::test_transfer_selection_rechecks_each_source_in_destination"
+  ],
+  "K01": [
+    "tests.ui.e2e.test_flows_session_files::test_same_filename_in_two_sessions"
+  ],
+  "K02": [
+    "tests.flows.api.test_a2a_files::test_concurrent_delivery_conflict_does_not_replace_first_document",
+    "tests.flows.api.test_a2a_files::test_raw_delivery_retry_and_new_message"
+  ],
   "K03": [
     "tests.capabilities.test_files_read_capability::test_template_and_comparison_stay_in_the_originating_documents_session",
     "tests.capabilities.test_files_read_capability::test_file_operations_preserve_session_and_versions"
   ],
-  "K04": [],
-  "K05": [],
+  "K04": [
+    "tests.flows.api.test_a2a_files::test_two_chats_reuse_catalog_document_and_honor_revocation"
+  ],
+  "K05": [
+    "tests.capabilities.test_files_read_capability::test_session_publication_after_long_conversion[completed]",
+    "tests.capabilities.test_files_read_capability::test_session_publication_after_long_conversion[missing-context]",
+    "tests.capabilities.test_files_read_capability::test_revoked_during_conversion_never_publishes_result"
+  ],
   "K06": [
     "tests.capabilities.test_files_read_capability::test_embedded_picture_in_permanent_word_survives_session_purge"
   ],
-  "K07": [],
+  "K07": [
+    "tests.flows.api.test_a2a_files::test_two_chats_reuse_catalog_document_and_honor_revocation"
+  ],
   "K08": [
     "tests.capabilities.test_files_read_capability::test_private_session_denies_other_users_and_tenants_across_file_operations"
   ],
   "K09": [
     "tests.files.test_files_service::test_missing_catalog_compensates_uploaded_object_and_retry"
   ],
-  "K10": [],
+  "K10": [
+    "tests.flows.api.test_a2a_files::test_two_chats_reuse_catalog_document_and_honor_revocation",
+    "tests.files.test_files_retention_purge::test_backfill_cannot_guess_session_lifetime_or_overwrite_a_promotion",
+    "tests.idle.test_idle_worker_tasks::test_file_retention_backfill_tick_updates_record_missing_retention"
+  ],
   "P01": [
     "tests.core.files.test_file_windows::test_pdf_overview_and_zero_budget"
   ],
@@ -284,7 +534,11 @@
     "tests.core.files.test_file_windows::test_resume_inside_page_restores_both_complete_versions[txt]",
     "tests.core.files.test_file_windows::test_resume_inside_page_restores_both_complete_versions[docx]"
   ],
-  "P08": [],
+  "P08": [
+    "tests.core.files.test_file_windows::test_office_overview_preserves_physical_index[.pptx-slide]",
+    "tests.core.files.test_file_windows::test_office_overview_preserves_physical_index[.xlsx-sheet]",
+    "tests.core.files.test_file_windows::test_audio_window_timecode_matches_source"
+  ],
   "P09": [
     "tests.core.files.test_file_windows::test_nested_page_coordinate_independent_of_archive_position"
   ],

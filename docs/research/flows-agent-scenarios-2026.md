@@ -2,7 +2,7 @@
 
 **13 декабря 2026 · выбор сценариев · первая итерация**
 
-[UX-план Flows](flows-ux-plan.md) · [Паттерны для Lara](../../apps/flows/bundles/_seed/agent_skills/flows-platform/references/flows-agent-patterns.md) · [Примеры и источники](#cases) · [Возможности и пробелы](#fit) · [Путь с Lara](#lara) · [Приёмка](#acceptance)
+[Паттерны для Lara](../../apps/flows/bundles/_seed/agent_skills/flows-platform/references/flows-agent-patterns.md) · [Примеры и источники](#cases) · [Возможности и пробелы](#fit) · [Путь с Lara](#lara) · [Приёмка](#acceptance)
 
 **Обязательное условие для всех 14 сценариев.** [Web и Linnex Desktop, открытие и редактирование файлов, отчёты и пустая канва](flows-web-desktop.md). Каждый агент должен запускаться в обоих клиентах. В обоих направлениях проверяем продолжение работы с тем же результатом. В пилот S03 входят интерактивный график, проверяемая таблица, редактируемая записка и изменение выбранного фрагмента через Lara.
 

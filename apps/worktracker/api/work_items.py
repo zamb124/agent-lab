@@ -13,7 +13,6 @@ from apps.worktracker.realtime.operations import (
     WorkItemCompletePayload,
     WorkItemIdPayload,
     WorkItemMovePayload,
-    WorkItemsListPayload,
     WorkItemsMineSummaryPayload,
     WorkItemUpdatePayload,
     op_work_items_assign,
@@ -31,13 +30,14 @@ from apps.worktracker.realtime.operations import (
 )
 from core.context import require_context
 from core.pagination import OffsetPage
-from core.worktracker.models import WorkItem, WorkItemComment, WorkItemKind, WorkItemState
+from core.worktracker.models import WorkItem, WorkItemComment
 from core.worktracker.requests import (
     WorkItemAssignRequest,
     WorkItemCommentRequest,
     WorkItemCommentsList,
     WorkItemCompleteRequest,
     WorkItemCreateRequest,
+    WorkItemListRequest,
     WorkItemMoveRequest,
     WorkItemUpdateRequest,
 )
@@ -49,37 +49,9 @@ router = APIRouter(prefix="/work-items", tags=["work-items"])
 @router.get("", response_model=OffsetPage[WorkItem])
 async def list_work_items(
     di: Di,
-    board_id: Annotated[str | None, Query()] = None,
-    namespace: Annotated[str | None, Query()] = None,
-    kind: Annotated[WorkItemKind | None, Query()] = None,
-    state: Annotated[WorkItemState | None, Query()] = None,
-    work_queue_id: Annotated[str | None, Query()] = None,
-    assignee_user_id: Annotated[str | None, Query()] = None,
-    assignee_flow_id: Annotated[str | None, Query()] = None,
-    exclude_terminal: Annotated[bool, Query()] = False,
-    queue_unclaimed_only: Annotated[bool, Query()] = False,
-    work_queue_ids: Annotated[list[str] | None, Query()] = None,
-    limit: Annotated[int, Query(ge=1, le=1000)] = 200,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    payload: Annotated[WorkItemListRequest, Query()],
 ) -> OffsetPage[WorkItem]:
-    return await op_work_items_list(
-        WorkItemsListPayload(
-            board_id=board_id,
-            namespace=namespace,
-            kind=kind,
-            state=state,
-            work_queue_id=work_queue_id,
-            assignee_user_id=assignee_user_id,
-            assignee_flow_id=assignee_flow_id,
-            exclude_terminal=exclude_terminal,
-            queue_unclaimed_only=queue_unclaimed_only,
-            work_queue_ids=work_queue_ids,
-            limit=limit,
-            offset=offset,
-        ),
-        user=require_context().user,
-        di=di,
-    )
+    return await op_work_items_list(payload, user=require_context().user, di=di)
 
 
 @router.get("/mine/summary", response_model=WorkItemMineSummary)

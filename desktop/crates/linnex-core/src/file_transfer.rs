@@ -8,9 +8,10 @@ use std::path::Path;
 use crate::sha256_hex;
 use serde::{Deserialize, Serialize};
 
+use crate::cancellation::CancelFlag;
 use crate::contract::{ext_to_mime, FileRef};
 use crate::http;
-use crate::platform_client::{PlatformConnection, FILES_API};
+use crate::platform_client::{PlatformApi, PlatformConnection, FILES_API};
 use crate::workspace_jail::{JailError, WorkspaceJail};
 
 #[derive(Debug, thiserror::Error)]
@@ -36,10 +37,9 @@ impl From<TransferError> for crate::local_tools::ToolError {
 /// Клиент Files API в контексте сессии flow: загруженный файл виден агенту этой сессии.
 #[derive(Debug, Clone)]
 pub struct FileTransferClient {
-    conn: PlatformConnection,
+    api: PlatformApi,
     flow_id: String,
     session_id: String,
-    http: reqwest::Client,
 }
 
 #[derive(Debug, Serialize)]
@@ -112,15 +112,18 @@ impl FileTransferClient {
         http: reqwest::Client,
     ) -> Self {
         Self {
-            conn,
+            api: PlatformApi::with_http_client(conn, http),
             flow_id: flow_id.into(),
             session_id: session_id.into(),
-            http,
         }
     }
 
+    pub(crate) fn platform_api(&self) -> &PlatformApi {
+        &self.api
+    }
+
     fn url(&self, path: &str) -> String {
-        self.conn.url(&format!("{FILES_API}/{path}"))
+        self.api.connection().url(&format!("{FILES_API}/{path}"))
     }
 
     async fn send(
@@ -129,7 +132,10 @@ impl FileTransferClient {
         operation: &str,
     ) -> Result<reqwest::Response, TransferError> {
         let response = request
-            .header("Authorization", format!("Bearer {}", self.conn.api_key))
+            .header(
+                "Authorization",
+                format!("Bearer {}", self.api.connection().api_key),
+            )
             .send()
             .await
             .map_err(|err| TransferError::Platform(format!("{operation}: {err}")))?;
@@ -141,6 +147,23 @@ impl FileTransferClient {
             .map_err(|err| TransferError::Platform(err.to_string()))
     }
 
+    async fn upload_command<T: serde::de::DeserializeOwned>(
+        &self,
+        request: reqwest::RequestBuilder,
+        operation: &str,
+        cancel: &CancelFlag,
+    ) -> Result<T, TransferError> {
+        cancel
+            .interruptible(async {
+                self.send(request, operation)
+                    .await?
+                    .json()
+                    .await
+                    .map_err(|err| TransferError::Platform(format!("{operation}: {err}")))
+            })
+            .await
+    }
+
     /// Загружает файл рабочей папки в платформу и возвращает его `FileRef`.
     pub async fn upload_file(
         &self,
@@ -148,6 +171,7 @@ impl FileTransferClient {
         path: &str,
         sensitive_confirmed: bool,
         approved_hash: &str,
+        cancel: &CancelFlag,
     ) -> Result<FileRef, TransferError> {
         let resolved = jail.check_file_access(path, true, sensitive_confirmed)?;
         if !resolved.is_file() {
@@ -167,54 +191,65 @@ impl FileTransferClient {
             ));
         }
         let init: InitUploadResult = self
-            .send(
-                self.http.post(self.url("uploads")).json(&InitUploadBody {
-                    spec: flow_session_spec(&self.flow_id, &self.session_id),
-                    original_name,
-                    content_type: content_type(&resolved),
-                    file_size: bytes.len() as u64,
-                    content_sha256_hex,
-                }),
+            .upload_command(
+                self.api
+                    .http()
+                    .post(self.url("uploads"))
+                    .json(&InitUploadBody {
+                        spec: flow_session_spec(&self.flow_id, &self.session_id),
+                        original_name,
+                        content_type: content_type(&resolved),
+                        file_size: bytes.len() as u64,
+                        content_sha256_hex,
+                    }),
                 "files upload init",
+                cancel,
             )
-            .await?
-            .json()
-            .await
-            .map_err(|err| TransferError::Platform(format!("files upload init: {err}")))?;
-        for (part, offset, length) in chunk_plan(bytes.len() as u64, init.chunk_size_bytes)? {
-            let start = usize::try_from(offset)
-                .map_err(|_| TransferError::Platform("upload offset out of range".into()))?;
-            let end = usize::try_from(offset + length)
-                .map_err(|_| TransferError::Platform("upload length out of range".into()))?;
-            let uploaded = self
-                .send(
-                    self.http
+            .await?;
+        let parts = async {
+            for (part, offset, length) in chunk_plan(bytes.len() as u64, init.chunk_size_bytes)? {
+                cancel.check()?;
+                let start = usize::try_from(offset)
+                    .map_err(|_| TransferError::Platform("upload offset out of range".into()))?;
+                let end = usize::try_from(offset + length)
+                    .map_err(|_| TransferError::Platform("upload length out of range".into()))?;
+                self.send(
+                    self.api
+                        .http()
                         .put(self.url(&format!("uploads/{}/parts/{part}", init.upload_id)))
                         .header("Content-Type", "application/octet-stream")
                         .body(bytes[start..end].to_vec()),
                     "files upload part",
                 )
-                .await;
-            if let Err(err) = uploaded {
-                // Незавершённая multipart-сессия не должна копиться на сервере.
-                self.send(
-                    self.http
-                        .delete(self.url(&format!("uploads/{}", init.upload_id))),
-                    "files upload abort",
-                )
                 .await?;
-                return Err(err);
             }
+            cancel.check()?;
+            Ok(())
+        };
+        if let Err(err) = cancel.interruptible(parts).await {
+            let cleanup = self.send(
+                self.api
+                    .http()
+                    .delete(self.url(&format!("uploads/{}", init.upload_id))),
+                "files upload abort",
+            );
+            if !matches!(
+                tokio::time::timeout(std::time::Duration::from_secs(10), cleanup).await,
+                Ok(Ok(_))
+            ) {
+                tracing::warn!("unfinished upload could not be removed");
+            }
+            return Err(err);
         }
-        self.send(
-            self.http
+        // После отправки complete исход может остаться неизвестным. Не повторяем запрос.
+        self.upload_command(
+            self.api
+                .http()
                 .post(self.url(&format!("uploads/{}/complete", init.upload_id))),
             "files upload complete",
+            cancel,
         )
-        .await?
-        .json()
         .await
-        .map_err(|err| TransferError::Platform(format!("files upload complete: {err}")))
     }
 
     /// Скачивает файл платформы в рабочую папку.
@@ -224,25 +259,35 @@ impl FileTransferClient {
         file_id: &str,
         path: &str,
         sensitive_confirmed: bool,
+        cancel: &CancelFlag,
     ) -> Result<(), TransferError> {
         let target = jail.check_file_access(path, false, sensitive_confirmed)?;
-        let bytes = self
-            .send(
-                self.http.get(self.url(&format!("download/{file_id}"))),
-                "files download",
-            )
-            .await?
-            .bytes()
-            .await
-            .map_err(|err| TransferError::Platform(format!("files download: {err}")))?;
+        let bytes = cancel
+            .interruptible(async {
+                self.send(
+                    self.api
+                        .http()
+                        .get(self.url(&format!("download/{file_id}"))),
+                    "files download",
+                )
+                .await?
+                .bytes()
+                .await
+                .map_err(|err| TransferError::Platform(format!("files download: {err}")))
+            })
+            .await?;
+        cancel.check()?;
         if let Some(parent) = target.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
+        let cancel = cancel.clone();
         tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+            cancel.check()?;
             let parent = target.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
             let mut staged = tempfile::NamedTempFile::new_in(parent)?;
             staged.write_all(&bytes)?;
             staged.as_file().sync_all()?;
+            cancel.check()?;
             staged.persist_noclobber(target).map_err(|err| err.error)?;
             Ok(())
         })
@@ -293,7 +338,7 @@ mod tests {
         received: ReceivedRequests,
     }
 
-    fn start_mock(fail_parts: bool) -> MockFiles {
+    fn start_mock(fail_parts: bool, mut stop: Option<Box<dyn FnOnce() + Send>>) -> MockFiles {
         use tiny_http::{Header, Response, StatusCode};
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let port = server.server_addr().to_ip().unwrap().port();
@@ -335,7 +380,14 @@ mod tests {
                 } else {
                     json(404, r#"{"detail":"no route"}"#)
                 };
-                request.respond(response).unwrap();
+                let interrupt = line.starts_with("PUT ") || line.starts_with("GET ");
+                let stop_now = interrupt && stop.is_some();
+                if stop_now {
+                    stop.take().unwrap()();
+                }
+                if let Err(err) = request.respond(response) {
+                    assert!(stop_now, "{err}");
+                }
             }
         });
         MockFiles {
@@ -361,11 +413,17 @@ mod tests {
 
     #[tokio::test]
     async fn changed_upload_is_rejected_before_network() {
-        let mock = start_mock(false);
+        let mock = start_mock(false, None);
         let (_dir, jail) = workspace();
         std::fs::write(jail.root().join("hello.txt"), b"new bytes").unwrap();
         let error = client(&mock.base)
-            .upload_file(&jail, "hello.txt", true, &sha256_hex(b"old bytes"))
+            .upload_file(
+                &jail,
+                "hello.txt",
+                true,
+                &sha256_hex(b"old bytes"),
+                &CancelFlag::default(),
+            )
             .await
             .unwrap_err();
         assert!(error.to_string().contains("file changed"));
@@ -374,11 +432,17 @@ mod tests {
 
     #[tokio::test]
     async fn upload_sends_init_parts_complete() {
-        let mock = start_mock(false);
+        let mock = start_mock(false, None);
         let (_dir, jail) = workspace();
         std::fs::write(jail.root().join("hello.txt"), b"0123456789").unwrap();
         let file_ref = client(&mock.base)
-            .upload_file(&jail, "hello.txt", false, &sha256_hex(b"0123456789"))
+            .upload_file(
+                &jail,
+                "hello.txt",
+                false,
+                &sha256_hex(b"0123456789"),
+                &CancelFlag::default(),
+            )
             .await
             .unwrap();
         assert_eq!(file_ref.file_id.as_deref(), Some("file-1"));
@@ -396,12 +460,125 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cancelling_a_stalled_upload_init_finishes_without_sending_bytes() {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let transfer = client(&format!("http://{}", server.server_addr()));
+        let cancel = CancelFlag::default();
+        let trigger = cancel.clone();
+        let (_dir, jail) = workspace();
+        let bytes = b"private bytes";
+        std::fs::write(jail.root().join("hello.txt"), bytes).unwrap();
+        let stalled = std::thread::spawn(move || {
+            let mut request = server
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap()
+                .unwrap();
+            assert!(request.url().ends_with("/uploads"));
+            let mut body = String::new();
+            request.as_reader().read_to_string(&mut body).unwrap();
+            assert!(!body.contains("private bytes"));
+            trigger.cancel();
+            (server, request)
+        });
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            transfer.upload_file(&jail, "hello.txt", true, &sha256_hex(bytes), &cancel),
+        )
+        .await
+        .unwrap();
+        let (_server, _pending) = stalled.join().unwrap();
+        assert!(
+            matches!(result, Err(TransferError::Io(e)) if e.kind() == std::io::ErrorKind::Interrupted)
+        );
+    }
+
+    #[test]
+    fn revoking_during_first_part_aborts_without_another_part_or_commit() {
+        let _env = crate::test_env::guard();
+        let credentials = crate::test_env::login();
+        let scope = crate::prefs::WorkspaceScope::current(None).unwrap();
+        let (_dir, jail) = workspace();
+        let selected = scope.select(jail.root()).unwrap();
+        let mock = start_mock(
+            false,
+            Some(Box::new(move || scope.revoke(&selected.revision).unwrap())),
+        );
+        let connection = PlatformConnection::from_credentials(&credentials);
+        let run = crate::execution::Execution::open(&connection, None, "flow", "flow:chat", "task")
+            .unwrap();
+        check_interrupted_upload(&mock, &jail, &run.cancel);
+        assert!(run.cancel.revoked());
+    }
+
+    #[test]
+    fn suspend_during_first_part_aborts_upload() {
+        let (_dir, jail) = workspace();
+        let cancel = CancelFlag::default();
+        let trigger = cancel.clone();
+        let (done, observed) = std::sync::mpsc::channel();
+        let mock = start_mock(
+            false,
+            Some(Box::new(move || {
+                trigger.suspend_past_lease();
+                done.send(()).unwrap();
+            })),
+        );
+        check_interrupted_upload(&mock, &jail, &cancel);
+        observed
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+    }
+
+    fn check_interrupted_upload(mock: &MockFiles, jail: &WorkspaceJail, cancel: &CancelFlag) {
+        let bytes = b"0123456789";
+        std::fs::write(jail.root().join("hello.txt"), bytes).unwrap();
+        let err = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(client(&mock.base).upload_file(
+                jail,
+                "hello.txt",
+                false,
+                &sha256_hex(bytes),
+                cancel,
+            ))
+            .unwrap_err();
+        assert!(matches!(err, TransferError::Io(e) if e.kind() == std::io::ErrorKind::Interrupted));
+        let calls = mock.received.lock().unwrap();
+        assert_eq!(calls.len(), 3);
+        assert!(calls[1].0.ends_with("/parts/1"));
+        assert_eq!(calls[2].0, "DELETE /flows/api/v1/files/uploads/up-1");
+    }
+
+    #[tokio::test]
+    async fn cancellation_before_download_response_keeps_the_workspace_untouched() {
+        let cancel = CancelFlag::default();
+        let trigger = cancel.clone();
+        let mock = start_mock(false, Some(Box::new(move || trigger.cancel())));
+        let (_dir, jail) = workspace();
+        let err = client(&mock.base)
+            .download_file(&jail, "file-1", "out/result.bin", false, &cancel)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, TransferError::Io(e) if e.kind() == std::io::ErrorKind::Interrupted));
+        assert!(!jail.root().join("out").exists());
+        assert_eq!(mock.received.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
     async fn failed_part_aborts_upload() {
-        let mock = start_mock(true);
+        let mock = start_mock(true, None);
         let (_dir, jail) = workspace();
         std::fs::write(jail.root().join("hello.txt"), b"0123456789").unwrap();
         let err = client(&mock.base)
-            .upload_file(&jail, "hello.txt", false, &sha256_hex(b"0123456789"))
+            .upload_file(
+                &jail,
+                "hello.txt",
+                false,
+                &sha256_hex(b"0123456789"),
+                &CancelFlag::default(),
+            )
             .await
             .unwrap_err();
         assert!(err.to_string().contains("500"), "{err}");
@@ -415,11 +592,17 @@ mod tests {
 
     #[tokio::test]
     async fn download_writes_into_workspace_and_rejects_escape() {
-        let mock = start_mock(false);
+        let mock = start_mock(false, None);
         let (_dir, jail) = workspace();
         let transfer = client(&mock.base);
         transfer
-            .download_file(&jail, "file-1", "out/result.bin", false)
+            .download_file(
+                &jail,
+                "file-1",
+                "out/result.bin",
+                false,
+                &CancelFlag::default(),
+            )
             .await
             .unwrap();
         assert_eq!(
@@ -429,7 +612,13 @@ mod tests {
         let path = jail.root().join("out/result.bin");
         std::fs::write(&path, b"user changes").unwrap();
         let conflict = transfer
-            .download_file(&jail, "file-1", "out/result.bin", false)
+            .download_file(
+                &jail,
+                "file-1",
+                "out/result.bin",
+                false,
+                &CancelFlag::default(),
+            )
             .await;
         assert!(
             matches!(conflict, Err(TransferError::Io(err)) if err.kind() == std::io::ErrorKind::AlreadyExists)
@@ -440,11 +629,17 @@ mod tests {
             1
         );
         assert!(transfer
-            .download_file(&jail, "file-1", "../evil.bin", false)
+            .download_file(
+                &jail,
+                "file-1",
+                "../evil.bin",
+                false,
+                &CancelFlag::default()
+            )
             .await
             .is_err());
         assert!(transfer
-            .upload_file(&jail, "../etc/passwd", false, "")
+            .upload_file(&jail, "../etc/passwd", false, "", &CancelFlag::default())
             .await
             .is_err());
     }

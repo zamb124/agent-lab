@@ -7,10 +7,12 @@ import os
 import re
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlparse
 
 import httpx2
+from docx import Document
 from playwright.async_api import Locator, Page, expect
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from sqlalchemy import text
@@ -698,6 +700,16 @@ FLOW_UI_READ_ONLY_STATUS_PATTERN = re.compile(r"Live read-only view|Просмо
 
 def flows_chat_composer(page: Page, chat_selector: str = "flows-chat-page platform-flow-ui") -> Locator:
     return page.locator(chat_selector).first.locator(FLOW_UI_COMPOSER_SELECTOR).first
+
+
+async def flows_upload_policy(page: Page, path: Path, days: int) -> None:
+    doc = Document()
+    _ = doc.add_heading("Регламент магазина", level=1)
+    _ = doc.add_paragraph(f"Пункт 3. Срок возврата товара — {days} дней со дня покупки.")
+    _ = doc.add_paragraph("Пункт 4. Обмен возможен при наличии чека.")
+    doc.save(str(path))
+    await page.locator("flow-ui-conversation input[type=file]").set_input_files(path)
+    await flows_chat_send_message(page, "срок ВОЗВРАТА")
 
 
 async def flows_chat_send_message(

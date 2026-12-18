@@ -131,18 +131,46 @@ impl WorkspaceScope {
         self.bind(folder, None)
     }
 
+    // Блокируем соседний файл: сама привязка заменяется атомарно. Окно и
+    // другой процесс не могут поменять ревизию между проверкой и удалением.
+    fn lock_binding(&self) -> CoreResult<std::fs::File> {
+        let path = self.path()?;
+        std::fs::create_dir_all(
+            path.parent()
+                .ok_or_else(|| std::io::Error::other("missing workspace config directory"))?,
+        )?;
+        let lock = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(path.with_extension("lock"))?;
+        lock.lock()?;
+        if Self::current(self.project_id.as_deref())? != *self {
+            return Err(CoreError::NotSignedIn);
+        }
+        Ok(lock)
+    }
+
+    /// Отозвать только показанный пользователю доступ, не затрагивая содержимое папки.
+    pub fn revoke(&self, revision: &str) -> CoreResult<()> {
+        let _guard = self.lock_binding()?;
+        if !self
+            .binding()?
+            .is_some_and(|binding| binding.revision == revision)
+        {
+            return Err(std::io::Error::other("project folder changed").into());
+        }
+        std::fs::remove_file(self.path()?)?;
+        Ok(())
+    }
+
     pub(crate) fn bind(
         &self,
         folder: &Path,
         previous: Option<&Binding>,
     ) -> CoreResult<WorkspaceInfo> {
-        static WRITE: Mutex<()> = Mutex::new(());
-        let _guard = WRITE
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if Self::current(self.project_id.as_deref())? != *self {
-            return Err(CoreError::NotSignedIn);
-        }
+        let _guard = self.lock_binding()?;
         if let Some(original) = previous {
             if self.binding()?.as_ref() != Some(original) {
                 return Err(std::io::Error::other("project folder changed").into());
@@ -230,6 +258,29 @@ mod tests {
         drop(a);
         assert!(current(Some("a")).info().unwrap().is_none());
         assert!(current(None).info().unwrap().is_some());
+    }
+
+    #[test]
+    fn revocation_is_scoped_and_stale_windows_cannot_remove_a_new_grant() {
+        let _env = crate::test_env::guard();
+        crate::test_env::login();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("report.txt");
+        std::fs::write(&file, "keep").unwrap();
+        let scope = WorkspaceScope::current(Some("a")).unwrap();
+        let other = WorkspaceScope::current(Some("b")).unwrap();
+        let previous = scope.select(dir.path()).unwrap();
+        let current = scope.select(dir.path()).unwrap();
+        let unrelated = other.select(dir.path()).unwrap();
+        assert!(scope.revoke(&previous.revision).is_err());
+        assert!(other.revoke(&current.revision).is_err());
+        scope.revoke(&current.revision).unwrap();
+        assert!(scope.binding().unwrap().is_none());
+        assert_eq!(
+            other.binding().unwrap().unwrap().revision,
+            unrelated.revision
+        );
+        assert_eq!(std::fs::read_to_string(file).unwrap(), "keep");
     }
 
     #[test]

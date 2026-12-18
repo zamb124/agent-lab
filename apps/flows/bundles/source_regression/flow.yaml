@@ -31,7 +31,7 @@ nodes:
               raise ValueError("Приложите DOCX с текстом до 2 МБ.")
           if checksum and info["checksum"] != checksum:
               raise ValueError("Документ изменился. Подготовьте примеры заново.")
-          data = await files.read(file_ids=[fid], forced_lane="text", recursive=False)
+          data = await files.read(file_ids=[fid], forced_lane="text")
           latest = await files.get_metadata(file_id=fid)
           docs = data["files"]
           if (len(docs) != 1 or not docs[0]["success"] or not docs[0]["complete"] or docs[0]["truncated"]

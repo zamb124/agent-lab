@@ -318,9 +318,11 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         if (!catalogId || query.length === 0) return;
         if (this._searchTimer !== undefined) return;
         const selected = stringList(state.selectedFileIds);
-        const catalogOptions = state.searchMode === 'literal'
-            ? { match_mode: 'literal', ...(selected.length ? { file_ids: selected } : {}) }
-            : this._activeCatalogSearchOptions();
+        const catalogOptions = {
+            ...(state.searchMode === 'semantic' ? this._activeCatalogSearchOptions() : {}),
+            match_mode: state.searchMode,
+            ...(selected.length ? { file_ids: selected } : {}),
+        };
         const key = `${catalogId}|${query}|${JSON.stringify(catalogOptions)}`;
         if (key === this._lastContentSearchKey) return;
         this._lastContentSearchKey = key;
@@ -1301,7 +1303,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         if (selectedCount === 0) return '';
         const state = this._documents.state;
         const inCatalog = state.explorerView === 'catalog' && this._activeCatalogId();
-        const scoped = inCatalog && state.searchMode === 'literal';
+        const scoped = inCatalog && state.searchMode !== 'files';
         if (this._showContentResults() && !scoped) return '';
         return html`
             <div class="bulk-bar">
@@ -1386,7 +1388,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                                 page-title=${this._pageTitle()}
                                 search-query=${state.searchQuery}
                                 search-mode=${state.searchMode}
-                                ?selection-search=${selectedCount > 0 && state.searchMode === 'literal'}
+                                ?selection-search=${selectedCount > 0 && state.searchMode !== 'files'}
                                 ?content-search-available=${state.explorerView === 'catalog' && !atRoot}
                                 ?semantic-search-available=${semanticSearchAvailable}
                                 view-mode=${state.viewMode}

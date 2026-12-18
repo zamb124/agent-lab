@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+use crate::cancellation::CancelFlag;
 use crate::contract::{FileRef, LocalShellArgs, LocalToolArgs};
 use crate::file_transfer::FileTransferClient;
 use crate::local_tools::{self, GrepQuery, ToolError};
@@ -60,6 +61,11 @@ pub fn preview(jail: &WorkspaceJail, args: &LocalToolArgs) -> Result<Option<Prev
                 new_text: plan.final_text,
             }))
         }
+        LocalToolArgs::LocalShell(shell) => {
+            os_sandbox::check_shell_mode(shell.read_only)
+                .map_err(|err| ToolError::Message(err.to_string()))?;
+            Ok(None)
+        }
         _ => Ok(None),
     }
 }
@@ -93,6 +99,7 @@ pub async fn execute(
     args: &LocalToolArgs,
     confirmed: bool,
     upload_hash: Option<&str>,
+    cancel: CancelFlag,
 ) -> Result<ToolOutput, ToolError> {
     match args {
         LocalToolArgs::LocalUploadFile(upload) => {
@@ -104,6 +111,7 @@ pub async fn execute(
                     upload_hash.ok_or_else(|| {
                         ToolError::Message("upload requires file approval".into())
                     })?,
+                    &cancel,
                 )
                 .await?;
             let file_id = file_ref.file_id.clone().ok_or_else(|| {
@@ -116,7 +124,7 @@ pub async fn execute(
         }
         LocalToolArgs::LocalDownloadFile(download) => {
             require_transfer(transfer)?
-                .download_file(jail, &download.file_id, &download.path, confirmed)
+                .download_file(jail, &download.file_id, &download.path, confirmed, &cancel)
                 .await?;
             Ok(ToolOutput {
                 output: format!("downloaded {} → {}", download.file_id, download.path),
@@ -126,10 +134,11 @@ pub async fn execute(
         _ => {
             let jail = jail.clone();
             let args = args.clone();
-            let output =
-                tokio::task::spawn_blocking(move || execute_blocking(&jail, &args, confirmed))
-                    .await
-                    .map_err(|err| ToolError::Message(format!("tool task failed: {err}")))??;
+            let output = tokio::task::spawn_blocking(move || {
+                execute_blocking(&jail, &args, confirmed, &cancel)
+            })
+            .await
+            .map_err(|err| ToolError::Message(format!("tool task failed: {err}")))??;
             Ok(ToolOutput {
                 output,
                 files: vec![],
@@ -149,7 +158,9 @@ fn execute_blocking(
     jail: &WorkspaceJail,
     args: &LocalToolArgs,
     confirmed: bool,
+    cancel: &CancelFlag,
 ) -> Result<String, ToolError> {
+    cancel.check()?;
     match args {
         LocalToolArgs::LocalRead(read) => {
             local_tools::execute_read(jail, &read.path, read.offset, read.limit, confirmed)
@@ -189,14 +200,18 @@ fn execute_blocking(
             local_tools::execute_delete(jail, &delete.path, delete.recursive, confirmed)
         }
         LocalToolArgs::LocalMkdir(mkdir) => local_tools::execute_mkdir(jail, &mkdir.path),
-        LocalToolArgs::LocalShell(shell) => execute_shell(jail, shell),
+        LocalToolArgs::LocalShell(shell) => execute_shell(jail, shell, cancel),
         LocalToolArgs::LocalUploadFile(_) | LocalToolArgs::LocalDownloadFile(_) => Err(
             ToolError::Message("file transfer runs on the async path".into()),
         ),
     }
 }
 
-fn execute_shell(jail: &WorkspaceJail, shell: &LocalShellArgs) -> Result<String, ToolError> {
+fn execute_shell(
+    jail: &WorkspaceJail,
+    shell: &LocalShellArgs,
+    cancel: &CancelFlag,
+) -> Result<String, ToolError> {
     let cwd = jail.resolve(&shell.workdir, true)?;
     if !cwd.is_dir() {
         return Err(ToolError::Message(format!(
@@ -210,6 +225,7 @@ fn execute_shell(jail: &WorkspaceJail, shell: &LocalShellArgs) -> Result<String,
         cwd: &cwd,
         workspace_root: jail.root(),
         read_only: shell.read_only,
+        cancel: Some(cancel),
         timeout,
     })
     .map_err(|err| ToolError::Message(err.to_string()))?;
@@ -253,15 +269,18 @@ mod tests {
             &args("local_read", serde_json::json!({"path": "a.txt"})),
             false,
             None,
+            CancelFlag::default(),
         )
         .await
         .unwrap();
         assert!(read.output.contains("hello"));
         let shell = args(
             "local_shell",
-            serde_json::json!({"command": "echo dispatch-ok", "read_only": true}),
+            serde_json::json!({"command": "echo dispatch-ok", "read_only": !cfg!(windows)}),
         );
-        let out = execute(&jail, None, &shell, true, None).await.unwrap();
+        let out = execute(&jail, None, &shell, true, None, CancelFlag::default())
+            .await
+            .unwrap();
         assert!(out.output.contains("dispatch-ok"), "{}", out.output);
         assert!(out.output.contains("[exit 0]"));
     }
@@ -271,7 +290,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let jail = WorkspaceJail::new(dir.path()).unwrap();
         let upload = args("local_upload_file", serde_json::json!({"path": "a.txt"}));
-        assert!(execute(&jail, None, &upload, true, None).await.is_err());
+        assert!(
+            execute(&jail, None, &upload, true, None, CancelFlag::default())
+                .await
+                .is_err()
+        );
     }
 
     #[test]

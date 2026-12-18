@@ -26,7 +26,7 @@ from apps.flows.src.tools.base import (
     ToolResult,
 )
 from apps.flows.src.tools.json_schema_parameters import pydantic_model_to_parameters_schema
-from core.types import JsonObject, require_json_object, require_json_value
+from core.types import JsonObject, JsonValue, require_json_object, require_json_value
 
 if TYPE_CHECKING:
     from apps.flows.src.tools.builtin_dependencies import BuiltinToolClient
@@ -73,8 +73,11 @@ class FunctionTool(BaseTool):
         idempotency: str = "none",
         argument_sources: dict[str, str] | None = None,
         clients: Sequence[BuiltinToolClient] = (),
+        codegen_capability: str | None = None,
     ):
-        self._defaults: dict[str, str] = {}
+        self._codegen_capability: str | None = codegen_capability
+        self._defaults: JsonObject = {}
+        self._conditions: JsonObject = {}
         self._func: ToolFunction = func
         self._clients: tuple[BuiltinToolClient, ...] = tuple(clients)
         self.name: str = name
@@ -102,19 +105,45 @@ class FunctionTool(BaseTool):
             raise RuntimeError(f"Tool '{self.name}' requires parameters_model")
         return pydantic_model_to_parameters_schema(self.parameters_model)
 
+    @property
+    def codegen_capability(self) -> str | None:
+        """Only reviewed, unconfigured tools can be materialized again by the SDK."""
+        if (
+            self._defaults or self._conditions or not self.listed_in_platform_tool_docs
+            or self.confirmation_floor != "none" or set(self.effects) - {"read"}
+        ):
+            return None
+        return self._codegen_capability
+
     def with_defaults(self, params: JsonObject) -> FunctionTool:
         """Bind editor settings to this reference without mutating the shared tool."""
         properties = require_json_object(self.parameters.get("properties"), "tool.properties")
-        defaults: dict[str, str] = {}
+        defaults: JsonObject = {}
+        conditions: JsonObject = {}
+
+        def setting_value(path: str, label: JsonValue, candidate: JsonValue) -> str:
+            if not isinstance(label, str) or not label:
+                raise ValueError(f"{self.name}: {path} is not a configurable tool setting")
+            if not isinstance(candidate, str) or not candidate.strip():
+                raise ValueError(f"{self.name}: {path} requires non-empty text")
+            return candidate.strip()
+
         for key, value in params.items():
             schema = properties.get(key)
-            if not isinstance(schema, dict) or not schema.get("x-tool-setting"):
-                raise ValueError(f"{self.name}: {key} is not a configurable tool setting")
-            if not isinstance(value, str) or not value.strip():
-                raise ValueError(f"{self.name}: {key} requires non-empty text")
-            defaults[key] = value.strip()
+            setting = schema.get("x-tool-setting") if isinstance(schema, dict) else None
+            if isinstance(setting, dict) and isinstance(fields := setting.get("fields"), dict):
+                profile = require_json_object(value, f"{self.name}.{key}")
+                if profile:
+                    defaults[key] = {
+                        name: setting_value(f"{key}.{name}", fields.get(name), entry)
+                        for name, entry in profile.items()
+                    }
+                    conditions[key] = setting.get("when")
+            else:
+                defaults[key] = setting_value(key, setting, value)
         bound = copy(self)
         bound._defaults = defaults
+        bound._conditions = conditions
         return bound
 
     def effective_arguments(self, args: ToolArguments) -> ToolArguments:
@@ -122,8 +151,27 @@ class FunctionTool(BaseTool):
             return args
         merged = args.copy()
         for key, value in self._defaults.items():
-            if merged.get(key) in (None, ""):
-                merged[key] = value
+            supplied = args.get(key)
+            if not isinstance(value, dict):
+                if supplied in (None, ""):
+                    merged[key] = value
+                continue
+            # Settings cannot turn on an optional operation. Fill an explicit
+            # profile, or a profile already selected by a declared discriminator.
+            condition = self._conditions.get(key)
+            if supplied is None:
+                if not isinstance(condition, dict) or not condition or not all(
+                    isinstance(choices, list) and args.get(name) in choices
+                    for name, choices in condition.items()
+                ):
+                    continue
+                supplied = {}
+            if isinstance(supplied, dict):
+                profile = supplied.copy()
+                for name, default in value.items():
+                    if profile.get(name) in (None, ""):
+                        profile[name] = default
+                merged[key] = profile
         return merged
 
     @override
@@ -203,8 +251,10 @@ class FunctionTool(BaseTool):
             idempotency=self.idempotency,
             argument_sources=dict(self.argument_sources),
             clients=tuple(by_type.values()),
+            codegen_capability=self._codegen_capability,
         )
         bound._defaults = self._defaults.copy()
+        bound._conditions = self._conditions.copy()
         return bound
 
     @property
@@ -254,6 +304,7 @@ def tool(
     confirmation_floor: str = "none",
     idempotency: str = "none",
     argument_sources: dict[str, str] | None = None,
+    codegen_capability: str | None = None,
 ) -> Callable[[F], FunctionTool]:
     """
     Декоратор для создания tool из функции.
@@ -263,6 +314,7 @@ def tool(
         description: Описание для LLM (обязательный)
         tags: Теги/категории (обязательный)
         permission: Группа с доступом к tool
+        codegen_capability: Имя метода SDK, разрешённого генератору при подключении этого builtin.
         react_role: Роль в ReAct (standard, reason, exit)
         cost: Стоимость использования tool (для биллинга)
         billing_name: Имя для биллинга (по умолчанию = name)
@@ -312,6 +364,7 @@ def tool(
             confirmation_floor=confirmation_floor,
             idempotency=idempotency,
             argument_sources=argument_sources,
+            codegen_capability=codegen_capability,
         )
 
     return decorator
