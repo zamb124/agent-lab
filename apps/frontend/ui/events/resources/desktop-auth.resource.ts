@@ -1,6 +1,6 @@
 /**
- * Подтверждение входа устройства через браузер — команда
- * `frontend/desktop_auth/approve_requested` (REST-зеркало `apps/frontend/api/desktop_auth.py`).
+ * Подтверждение устройства идёт по HTTP в рамках сессии входа.
+ * Оно не зависит от подключения к персональному каналу компании.
  *
  * Успех уводит браузер на loopback redirect клиента из ответа сервера
  * (`http://127.0.0.1:{callback_port}/auth/callback`): state сверяет и код
@@ -8,6 +8,8 @@
  */
 
 import { createAsyncOp } from '@platform/lib/events/index.js';
+import { httpRequest, HttpError } from '@platform/lib/events/http.js';
+import { formatPlatformError } from '@platform/lib/utils/platform-error-message.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 function redirectUrlOf(result: unknown): string {
@@ -24,10 +26,23 @@ function redirectUrlOf(result: unknown): string {
 export const desktopAuthApproveOp = createAsyncOp({
     name: 'frontend/desktop_auth_approve',
     silent: true,
-    transport: 'ws',
-    wsTimeoutMs: 8_000,
-    commandType: 'frontend/desktop_auth/approve_requested',
+    transport: 'http',
     restMirror: { method: 'POST', path: '/frontend/api/desktop-auth/approve' },
+    request: async ({ payload }) => {
+        try {
+            return await httpRequest({
+                method: 'POST',
+                url: '/frontend/api/desktop-auth/approve',
+                body: payload,
+                signal: AbortSignal.timeout(30_000),
+            });
+        } catch (error) {
+            if (error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError')) {
+                throw new HttpError(formatPlatformError('unavailable'), 0, null);
+            }
+            throw error;
+        }
+    },
     onSuccess: (_ctx, result) => {
         window.location.assign(redirectUrlOf(result));
     },

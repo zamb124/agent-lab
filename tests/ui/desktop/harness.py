@@ -30,7 +30,6 @@ from core.config import get_settings
 from core.types import JsonObject, JsonValue, require_json_object
 from tests.ui.desktop.evidence import CoreTrafficLogger
 from tests.ui.e2e_worker import ui_e2e_test_scope
-from tests.ui.harness import ui_wait_ws_open
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DESKTOP = REPO_ROOT / "desktop"
@@ -645,8 +644,6 @@ def browser_login_approver(page: Page) -> Callable[[str], Awaitable[None]]:
         auth_page = await page.context.new_page()
         try:
             _ = await auth_page.goto(url, wait_until="domcontentloaded")
-            # Approval is a WS command. A rendered button alone does not imply the channel is ready.
-            await ui_wait_ws_open(auth_page)
             await auth_page.locator("desktop-auth-page platform-button button").click()
             await auth_page.wait_for_url("http://127.0.0.1:*/**", timeout=30_000)
         finally:

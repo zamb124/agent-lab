@@ -1,5 +1,5 @@
 /**
- * Вход Linnex Agent через браузер: ссылка клиента без параметра — ошибка ссылки,
+ * Вход Linnex Desktop: ссылка клиента без параметра — ошибка ссылки,
  * без сессии — приглашение войти, сотрудник подтверждает вход командой с device_name;
  * кнопка в работе гаснет общей непрозрачностью, отказ сервера показывает причину на месте.
  */
@@ -8,9 +8,14 @@ import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
+import '@platform/lib/components/platform-modal-stack.js';
+import '@platform/lib/components/company-modal.js';
+import '@platform/lib/components/auth-modal.js';
+import { CoreAuthEvents } from '@platform/lib/events/effects/auth.effect.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import type { PlatformEvent } from '@platform/lib/events/contract.js';
-import { _resetPlatformWsForTests } from '@platform/lib/events/effects/ws.effect.js';
+import { _resetPlatformWsForTests, platformWs } from '@platform/lib/events/effects/ws.effect.js';
+import { waitForPlatformMotion } from '@platform/lib/utils/motion.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { desktopAuthApproveOp } from '../../../../apps/frontend/ui/events/resources/desktop-auth.resource.js';
 import frontendEn from '../../../../core/i18n/translations/en/frontend.json' with { type: 'json' };
@@ -114,6 +119,7 @@ async function mountPage(): Promise<TestEl> {
 
 describe('desktop auth page', function () {
     this.timeout(20_000);
+    const realFetch = window.fetch;
     const startUrl = window.location.pathname + window.location.search;
 
     beforeEach(async () => {
@@ -128,8 +134,10 @@ describe('desktop auth page', function () {
     });
 
     afterEach(() => {
+        window.fetch = realFetch;
         _resetPlatformWsForTests();
         history.replaceState(null, '', startUrl);
+        document.querySelectorAll('auth-modal, company-modal').forEach(el => el.remove());
         fixtureCleanup();
     });
 
@@ -164,9 +172,104 @@ describe('desktop auth page', function () {
         await shoot(cardOf(root), LOGIN_SHOT);
     });
 
+    it('Desktop сразу открывает выбор провайдера с исходным запросом входа', async () => {
+        await setViewport({ width: 520, height: 700 });
+        window.fetch = async (input, init) => {
+            if (String(input).endsWith('/api/auth/providers')) {
+                return Response.json({ providers: [{ name: 'yandex' }, { name: 'google' }, { name: 'github' }] });
+            }
+            if (String(input).endsWith('/api/auth/demo/status')) return Response.json({ enabled: false });
+            return realFetch(input, init);
+        };
+        const search = LINK + '&client=desktop';
+        openLink(search);
+        getPlatformBus().dispatch(CoreEvents.AUTH_ASSUMED_ANONYMOUS, null, { source: 'system' });
+        await mountPage();
+        await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+        const stack = getPlatformBus().getState().modals.stack;
+        expect(stack.map(({ kind, props }) => ({ kind, props }))).to.deep.equal([
+            { kind: 'auth.login', props: { returnPath: `/desktop-auth${search}`, embedded: true } },
+        ]);
+        const login = document.querySelector('auth-modal');
+        if (!(login instanceof HTMLElement)) throw new Error('auth modal required');
+        await waitUntil(() => shadow(login).querySelector('platform-icon[name="yandex"]') !== null, 'providers');
+        expect(shadow(login).querySelector('platform-icon[name="google"]')).to.not.equal(null);
+        expect(shadow(login).querySelectorAll('platform-icon[name="external-link"]').length).to.equal(2);
+        expect(shadow(login).querySelector('platform-icon[name="github"]')).to.not.equal(null);
+        await waitForPlatformMotion(shadow(login).querySelector('.modal'));
+        await executeServerCommand('review-screenshot', { path: '/tmp/linnex-signin-providers.png' });
+        getPlatformBus().dispatch(CoreAuthEvents.OAUTH_REDIRECTED, { provider: 'yandex', auth_url: 'https://oauth.yandex.ru/authorize' }, { source: 'http' });
+        await elementUpdated(login);
+        expect(shadow(login).querySelector('[role="status"]')).to.equal(null);
+        getPlatformBus().dispatch(CoreAuthEvents.OAUTH_REDIRECTED, { provider: 'google', auth_url: 'https://accounts.google.com/o/oauth2/auth' }, { source: 'http' });
+        await elementUpdated(login);
+        expect(shadow(login).querySelector('[role="status"]')).to.not.equal(null);
+    });
+
+    for (const firstLogin of [true, false]) {
+        it(firstLogin ? 'новый аккаунт сразу создаёт компанию' : 'участник без активной компании выбирает её', async () => {
+            await setViewport({ width: 520, height: 700 });
+            openLink(LINK + '&client=desktop');
+            const bus = getPlatformBus();
+            const requests: string[] = [];
+            const creation = new EventTarget();
+            bus.dispatch(CoreEvents.AUTH_VALIDATED, { user: { user_id: 'u-1', company_id: '' } }, { source: 'system' });
+            window.fetch = async (input, init) => {
+                if (String(input).endsWith('/api/companies/check-slug')) {
+                    return Response.json({ slug: 'lab', available: true });
+                }
+                if (String(input).endsWith('/api/companies')) {
+                    requests.push(String(init?.body));
+                    await new Promise<void>(resolve => creation.addEventListener('release', () => resolve(), { once: true }));
+                    return Response.json({ company_id: 'c-1', name: 'Lab', redirect_url: '#dashboard' });
+                }
+                if (String(input).endsWith('/api/companies/me')) {
+                    return Response.json({ items: firstLogin ? [] : [{ company_id: 'c-1', name: 'Lab' }] });
+                }
+                return realFetch(input, init);
+            };
+            const root = await mountPage();
+            const picker = shadow(root).querySelector('select-company-page');
+            if (!(picker instanceof HTMLElement)) throw new Error('company picker required');
+            await waitUntil(() => !bus.getState().companies.loading, 'companies loaded');
+            expect(shadow(root).querySelector('platform-button')).to.equal(null);
+            if (firstLogin) {
+                await waitUntil(() => bus.getState().modals.stack.length > 0, 'create company');
+                const modal = bus.getState().modals.stack[0];
+                expect(modal?.kind).to.equal('platform.company_create');
+                expect(modal?.props).to.deep.equal({ resumeOnCreate: true });
+                await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+                const create = document.querySelector('company-modal');
+                if (!(create instanceof HTMLElement)) throw new Error('company modal required');
+                const form = shadow(create);
+                await waitForPlatformMotion(form.querySelector('.modal'));
+                const name = form.querySelector('platform-field');
+                const submit = form.querySelector('button.btn-primary');
+                if (!name || !(submit instanceof HTMLButtonElement)) throw new Error('company form required');
+                name.dispatchEvent(new CustomEvent('change', { detail: { value: 'Lab' } }));
+                await waitUntil(() => !submit.disabled, 'generated company address checked');
+                await executeServerCommand('review-screenshot', { path: '/tmp/linnex-signin-create.png' });
+                submit.click();
+                await waitUntil(() => requests.length === 1 && submit.disabled, 'pending creation');
+                submit.click();
+                expect(requests.map(body => JSON.parse(body))).to.deep.equal([{ name: 'Lab', slug: 'lab' }]);
+                creation.dispatchEvent(new Event('release'));
+                await waitUntil(() => bus.getState().auth.activeCompanyId === 'c-1', 'new session loaded');
+                expect(location.hash).to.equal('');
+            } else {
+                await waitUntil(() => shadow(picker).querySelector('.company-card') !== null, 'company choice');
+                expect(bus.getState().modals.stack).to.have.length(0);
+                bus.dispatch(CoreEvents.AUTH_VALIDATED, { user: { user_id: 'u-1', company_id: 'c-1' } }, { source: 'system' });
+            }
+            await elementUpdated(root);
+            expect(ctaHost(root).textContent?.trim()).to.equal(frontendEn.desktop_auth.approve);
+            expect(location.search).to.equal(LINK + '&client=desktop');
+        });
+    }
+
     it('подтверждение шлёт payload ссылки с device_name, кнопка в работе гаснет, отказ показывает причину', async () => {
         openLink(LINK);
-        getPlatformBus().dispatch(CoreEvents.AUTH_VALIDATED, { user: { user_id: 'u-1' } }, { source: 'system' });
+        getPlatformBus().dispatch(CoreEvents.AUTH_VALIDATED, { user: { user_id: 'u-1', company_id: 'c-1' } }, { source: 'system' });
         const root = await mountPage();
         const muted = document.querySelector('#muted');
         if (!(muted instanceof HTMLElement)) throw new Error('desktop auth opacity probe required');
@@ -176,17 +279,26 @@ describe('desktop auth page', function () {
         expect(getComputedStyle(ctaButton(root)).opacity).to.equal('1');
         await shoot(cardOf(root), READY_SHOT);
 
-        const requested: PlatformEvent[] = [];
-        const unsubscribe = getPlatformBus().subscribeType(
-            desktopAuthApproveOp.events.REQUESTED,
-            (event) => requested.push(event),
-        );
+        expect(platformWs.isOpen()).to.equal(false);
+        const pending = new EventTarget();
+        const calls: RequestInit[] = [];
+        window.fetch = async (input, init) => {
+            if (String(input) !== '/frontend/api/desktop-auth/approve' || !init) return realFetch(input, init);
+            calls.push(init);
+            if (calls.length === 1) {
+                await new Promise<void>(resolve => pending.addEventListener('release', () => resolve(), { once: true }));
+                return Response.json({ detail: 'Access denied' }, { status: 403 });
+            }
+            if (calls.length === 2) throw new TypeError('Offline');
+            return Response.json({ redirect_url: '#desktop-callback' });
+        };
         ctaButton(root).click();
-        unsubscribe();
-        await waitUntil(() => ctaButton(root).disabled, 'desktop auth busy', { timeout: 3000 });
-        expect(requested.map((event) => event.payload)).to.deep.equal([
-            { code_challenge: 'chal-1', handoff_state: 'st-1', callback_port: 9, device_name: 'Linnex Agent · box' },
-        ]);
+        await waitUntil(() => ctaButton(root).disabled && calls.length === 1, 'desktop auth busy', { timeout: 3000 });
+        expect(calls[0]?.method).to.equal('POST');
+        expect(calls[0]?.credentials).to.equal('include');
+        expect(JSON.parse(String(calls[0]?.body))).to.deep.equal({
+            code_challenge: 'chal-1', handoff_state: 'st-1', callback_port: 9, device_name: 'Linnex Agent · box',
+        });
         expect(ctaHost(root).textContent?.trim()).to.equal(frontendEn.desktop_auth.busy);
         // platform-button анимирует opacity: ждём конец перехода, а не промежуточный кадр.
         await waitUntil(
@@ -196,13 +308,7 @@ describe('desktop auth page', function () {
         );
         await shoot(cardOf(root), BUSY_SHOT);
 
-        const [approveRequest] = requested;
-        if (approveRequest === undefined) throw new Error('desktop auth request required');
-        getPlatformBus().dispatch(
-            desktopAuthApproveOp.events.FAILED,
-            { message: 'Access denied', code: 'forbidden' },
-            { causation_id: approveRequest.id, source: 'ws' },
-        );
+        pending.dispatchEvent(new Event('release'));
         await waitUntil(() => !ctaButton(root).disabled, 'desktop auth rejected', { timeout: 3000 });
         expect(textOf(root, 'p.error')).to.equal(
             frontendEn.desktop_auth.approval_failed.replace('{{detail}}', 'Access denied'),
@@ -214,5 +320,12 @@ describe('desktop auth page', function () {
             { timeout: 3000 },
         );
         await shoot(cardOf(root), ERROR_SHOT);
+        expect(calls).to.have.length(1);
+        ctaButton(root).click();
+        await waitUntil(() => calls.length === 2 && !ctaButton(root).disabled && shadow(root).querySelector('p.error') !== null,
+            'network failure allows retry');
+        ctaButton(root).click();
+        await waitUntil(() => location.hash === '#desktop-callback', 'redirect only after successful HTTP approval');
+        expect(calls).to.have.length(3);
     });
 });

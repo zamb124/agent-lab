@@ -686,6 +686,7 @@
     "service_info": "About the product"
   },
   "select_company": {
+    "retry": "Try again",
     "title": "Choose a company",
     "empty_text": "Create your first company to get started",
     "create_action": "Create company"
