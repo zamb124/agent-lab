@@ -10,7 +10,7 @@
  * (см. ScheduledTaskStatus в core/scheduler/models.py).
  */
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
-import { statusChip } from '../styles/frontend-shared.styles.js';
+import { statusTagStyles } from '../styles/frontend-shared.styles.js';
 import { html, css } from 'lit';
 
 function displayText(value: unknown): string {
@@ -77,6 +77,7 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
         responsiveTableStyles,
+        statusTagStyles,
         css`
             :host { display: block; container-type: inline-size; }
 
@@ -101,12 +102,6 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
             td.schedule-task-id { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-tertiary); }
             td code { font-family: var(--font-mono); font-size: var(--text-xs); background: var(--glass-solid-subtle); padding: 2px 6px; border-radius: var(--radius-sm); }
 
-            .status-tag { ${statusChip} justify-self: start; }
-            .status-tag.pending { background: var(--accent); color: var(--text-on-accent); }
-            .status-tag.paused { background: var(--warning); color: white; }
-            .status-tag.executed { background: var(--success); color: white; }
-            .status-tag.cancelled { background: var(--text-tertiary); color: white; }
-            .status-tag.failed { background: var(--error); color: white; }
             .schedule-feedback td {
                 padding-top: 0;
                 font-size: var(--text-xs);

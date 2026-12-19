@@ -1168,7 +1168,7 @@ export class PublicSearchPage extends PlatformPage {
                     ${guard([
                         this._search.state, this._sourceDescribe.state, this._serpMore.busy, this._serpLoadBlocked,
                         this._answerExpanded, this._answerOverflow, this._citation, this._citedOnly,
-                        this._mode, this._editing, this._trail, this._locale.value,
+                        this._mode, this._editing, this._trail, this._locale.value, this._i18nSelectController?.value,
                     ], () => this._renderBody(stream))}
                 </div>
                 <landing-footer></landing-footer>

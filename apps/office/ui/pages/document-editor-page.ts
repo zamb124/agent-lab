@@ -7,6 +7,7 @@
  */
 
 import { html, css, nothing } from 'lit';
+import { documentLoading, documentLoadingStyles } from '@platform/lib/components/document-loading.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -48,6 +49,7 @@ export class OfficeDocumentEditorPage extends PlatformPage {
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        documentLoadingStyles,
         css`
             :host {
                 display: flex;
@@ -189,48 +191,6 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                 color: var(--text-secondary);
                 padding: var(--space-3);
                 font-size: var(--text-sm);
-            }
-            .loading-shell {
-                flex: 1;
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-3);
-                padding: var(--space-10) var(--space-8);
-                border-radius: var(--documents-stage-host-radius);
-                background: var(--documents-stage-host-bg);
-                box-shadow: var(--documents-stage-host-shadow);
-            }
-            .skeleton-line {
-                height: var(--space-3);
-                border-radius: var(--radius-full);
-                background: var(--documents-stage-skeleton);
-                background-size: 200% 100%;
-                animation: skeleton-shimmer 1.2s ease-in-out infinite;
-            }
-            .skeleton-line.w60 { width: 60%; }
-            .skeleton-line.w80 { width: 80%; }
-            .skeleton-line.w40 { width: 40%; }
-            .skeleton-page {
-                flex: 1;
-                margin-top: var(--space-4);
-                border-radius: var(--radius-sm);
-                background: var(--documents-stage-paper);
-                box-shadow: var(--documents-stage-host-shadow);
-                position: relative;
-                overflow: hidden;
-            }
-            .skeleton-page::after {
-                content: '';
-                position: absolute;
-                inset: 0;
-                background: var(--documents-stage-skeleton);
-                background-size: 200% 100%;
-                animation: skeleton-shimmer 1.2s ease-in-out infinite;
-                opacity: 0.55;
-            }
-            @keyframes skeleton-shimmer {
-                0% { background-position: 100% 0; }
-                100% { background-position: -100% 0; }
             }
         `,
     ];
@@ -463,17 +423,6 @@ export class OfficeDocumentEditorPage extends PlatformPage {
         `;
     }
 
-    private _renderPaperSkeleton() {
-        return html`
-            <div class="loading-shell" role="status" aria-live="polite">
-                <div class="skeleton-line w60"></div>
-                <div class="skeleton-line w80"></div>
-                <div class="skeleton-line w40"></div>
-                <div class="skeleton-page"></div>
-            </div>
-        `;
-    }
-
     override render(): TemplateResult {
         if (!this.fileId) {
             return html`<div class="error">${this.t('editor.errNoId')}</div>`;
@@ -494,7 +443,7 @@ export class OfficeDocumentEditorPage extends PlatformPage {
             ${this.embedded ? nothing : this._renderStageBar()}
             <div class="editor-area">
                 ${showLoading
-                    ? this._renderPaperSkeleton()
+                    ? documentLoading
                     : (openConfig
                         ? html`<platform-document-viewer-host
                                 .fileId=${this.fileId}

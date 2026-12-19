@@ -4,7 +4,7 @@
  * Колонки: name, embed_id, flow, branch, status, usage. Действия: get_code,
  * edit, delete. Edit открывает create-embed-modal с переданным embedConfig.
  */
-import { statusChip } from '../styles/frontend-shared.styles.js';
+import { statusTagStyles } from '../styles/frontend-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
@@ -19,6 +19,7 @@ import type { EmbedConfig } from '@platform/lib/events/wire/frontend.gen.js';
 export class FrontendEmbedConfigsPage extends PlatformPage {
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        statusTagStyles,
         css`
             :host { display: block; }
 
@@ -39,9 +40,6 @@ export class FrontendEmbedConfigsPage extends PlatformPage {
             td.actions button + button { margin-left: var(--space-2); }
             td.embed-id { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-tertiary); }
 
-            .status-tag { ${statusChip} }
-            .status-tag.active { background: var(--success); color: white; }
-            .status-tag.disabled { background: var(--warning); color: white; }
             platform-empty-state { margin-top: var(--space-4); }
 
             .info-banner {

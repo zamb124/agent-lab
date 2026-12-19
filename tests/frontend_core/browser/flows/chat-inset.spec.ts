@@ -93,10 +93,10 @@ describe('flow chat inset', function () {
     it('полоса чата начинается с того же края, что и заголовок острова', async () => {
         const stage = await fixture<TestEl>(html`
             <div style="display:flex;gap:var(--space-4);padding:var(--space-6);align-items:flex-start;">
-                <platform-island id="ref" style="display:block;width:520px;height:180px;">
+                <platform-island id="ref" style="display:block;flex:none;width:520px;height:180px;">
                     <page-header id="ref-header" title=${TITLE} subtitle="Остров"></page-header>
                 </platform-island>
-                <platform-island id="chat-island" padding="none" style="display:block;width:920px;height:200px;">
+                <platform-island id="chat-island" padding="none" style="display:block;flex:none;width:920px;height:200px;">
                     <flows-chat-page flow-id="lara" style="display:block;height:100%;"></flows-chat-page>
                 </platform-island>
             </div>

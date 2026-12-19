@@ -10,6 +10,8 @@ import { CoreEvents } from '../contract.js';
 import type { PlatformEvent, EffectCtx } from '../contract.js';
 import { payloadFields, stringField } from '../payload.js';
 import type { CompanyRecord } from '../reducers/companies.js';
+import { mobileChatEntry } from '../../utils/mobile-chat.js';
+import { mobileShell } from '../../utils/mobile-shell.js';
 import { buildCompanySubdomainUrl } from '../../utils/company-url.js';
 import { platformStorageKey } from '../../utils/storage-keys.js';
 import { storageSet } from '../../utils/platform-storage.js';
@@ -58,8 +60,19 @@ export function createAuthCompanyNavigationEffect(): (event: PlatformEvent, ctx:
         const payload = `${Date.now()}|${company.company_id}|${subdomain}`;
         storageSet(COMPANY_SWITCH_STORAGE_KEY, payload);
 
+        const notification = stringField(payloadFields(event).notification_path);
+        if (notification) {
+            window.location.replace(buildCompanySubdomainUrl(subdomain, notification));
+            return;
+        }
         const pathname =
             typeof window.location.pathname === 'string' ? window.location.pathname : '';
+        // A session URL, search and fragment belong to the previous company.
+        // Resolve the destination only after the new origin has authenticated.
+        if (pathname === '/flows' || pathname.startsWith('/flows/')) {
+            window.location.replace(buildCompanySubdomainUrl(subdomain, mobileShell ? mobileChatEntry : '/flows/'));
+            return;
+        }
         const search = typeof window.location.search === 'string' ? window.location.search : '';
         const hash = typeof window.location.hash === 'string' ? window.location.hash : '';
         let targetPath: string;

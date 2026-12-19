@@ -50,7 +50,7 @@ export class ChatPage extends PlatformPage {
     static override styles: CSSResultGroup = [PlatformPage.styles, css`
         :host { flex: 1; min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
         .chat-topbar {
-            padding: var(--space-1) var(--island-page-inset) 0;
+            padding: var(--space-4) var(--island-page-inset) var(--space-2);
             margin-bottom: var(--space-1);
         }
         .agent-switch { justify-content: center; }
@@ -69,7 +69,6 @@ export class ChatPage extends PlatformPage {
         .label platform-icon { flex: none; margin-inline-start: var(--space-1); color: var(--text-secondary); }
         .utilities { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--space-1); }
         platform-flow-ui[compact-tools]::part(tools) { display: none; }
-        platform-flow-ui { flex: 1 1 0; min-height: 0; }
     `];
     private _flows: ControllerFor<'flows/flows'>;
     private _companyId: SelectController<string>;
@@ -91,7 +90,9 @@ export class ChatPage extends PlatformPage {
             return id;
         });
         this._companyId = this.select((state) => {
-            const companyId = state.auth.activeCompanyId;
+            // The switch event changes the selection before the old document unloads.
+            // Never rebind a mounted session or its draft to the incoming company.
+            const companyId = state.auth.user?.company_id;
             if (typeof companyId !== 'string' || companyId.trim() === '') {
                 throw new Error('chat-page: active company_id is required');
             }
@@ -304,6 +305,12 @@ export class ChatPage extends PlatformPage {
                 <platform-icon name="more-vertical" size="20"></platform-icon>
             </platform-button>
             ${this._toolsOpen ? html`<div class="utilities" slot="utilities">
+                <platform-button class="profile" density="touch" variant="ghost" @click=${() => {
+                    this._toolsOpen = false;
+                    this.openBottomSheet('platform.service_switcher');
+                }}>
+                    <platform-icon name="user" size="18"></platform-icon>${this.t('bottom_nav.profile')}
+                </platform-button>
                 <platform-button density="touch" variant="ghost" ?disabled=${!this._contextId} @click=${() => this._openHistory()}>
                     <platform-icon name="trace-timeline" size="18"></platform-icon>${this.t('platform_chat.btn_history')}
                 </platform-button>

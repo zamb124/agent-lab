@@ -1034,7 +1034,6 @@ export class LandingHeader extends PlatformElement {
         super.connectedCallback();
         this._handleOutsideClick = this._handleOutsideClick.bind(this);
         this._handleKeydown = this._handleKeydown.bind(this);
-        this._syncLandingHeaderHeight = this._syncLandingHeaderHeight.bind(this);
         this.useDomEvent(document, 'click', this._handleOutsideClick);
         this.useDomEvent(document, 'keydown', this._handleKeydown);
         this.useDomEvent(window, 'resize', () => {
@@ -1063,9 +1062,8 @@ export class LandingHeader extends PlatformElement {
 
     _syncLandingHeaderHeight() {
         const headerHeightPx = Math.ceil(this.getBoundingClientRect().height);
-        if (headerHeightPx <= 0) {
-            throw new Error('landing-header: header height must be positive');
-        }
+        // Во время смены страницы слот ещё скрыт. ResizeObserver повторит замер после показа.
+        if (!this.isConnected || headerHeightPx <= 0) return;
         document.documentElement.style.setProperty('--marketing-header-height', `${headerHeightPx}px`);
     }
 

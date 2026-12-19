@@ -103,6 +103,12 @@ class FcmPushService:
             await client.aclose()
             self._http_client = None
 
+    async def check_authorization(self) -> None:
+        """Проверить обмен с Google без отправки сообщения или возврата токена."""
+        if self._token_uri != "https://oauth2.googleapis.com/token":
+            raise ValueError("Unexpected Google token endpoint")
+        _ = await self._ensure_access_token()
+
     async def _ensure_access_token(self) -> str:
         now = time.time()
         if self._access_token and now < self._access_token_expires_at - 60:
@@ -135,9 +141,8 @@ class FcmPushService:
             headers={"content-type": "application/x-www-form-urlencoded"},
         )
         if response.status_code != 200:
-            raise ValueError(
-                f"FCM: failed to obtain access_token status={response.status_code} body={response.text[:300]}"
-            )
+            # Не выводим в журналы тело ответа OAuth.
+            raise ValueError(f"FCM: failed to obtain access_token status={response.status_code}")
         token_data = FcmAccessTokenResponse.model_validate_json(response.text)
         self._access_token = token_data.access_token
         self._access_token_expires_at = now + token_data.expires_in
@@ -151,7 +156,7 @@ class FcmPushService:
                 "priority": "high" if message.urgent else "normal",
                 "notification": {"sound": "default", "tag": message.event_id},
             },
-            "data": message.metadata(),
+            "data": message.native_metadata(),
         }
         access_token = await self._ensure_access_token()
         response = await self._get_http_client().post(

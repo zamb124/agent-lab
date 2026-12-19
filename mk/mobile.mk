@@ -1,11 +1,13 @@
 # Общая точка входа для mobile/scripts. Без параметров — только справка.
-.PHONY: mobile mobile-test mobile-ios-resume mobile-android-resume mobile-ios-files mobile-android-files mobile-push-check mobile-check mobile-build mobile-internal mobile-rustore-apk
+.PHONY: mobile mobile-test mobile-ios-resume mobile-android-resume mobile-ios-files mobile-android-files mobile-ios-company mobile-android-company mobile-ios-notification mobile-push-check mobile-check mobile-build mobile-internal mobile-rustore-apk
 
 mobile:
 	@echo "Сборки · .cursor/skills/mobile-engineer/SKILL.md"
 	@echo "  make mobile-test    — проверить все варианты без ключей и сети"
 	@echo "  make mobile-{ios,android}-resume — проверить перезапуск после make test-up"
 	@echo "  make mobile-{ios,android}-files — проверить системный выбор файла и восстановление"
+	@echo "  make mobile-{ios,android}-company — смена компании с диалогом и документом"
+	@echo "  make mobile-ios-notification — смена компании из баннера iOS Simulator (по умолчанию simctl)"
 	@echo "  make mobile-push-check [PRODUCT=...] — проверить настройки Web Push, APNs и Firebase без отправки"
 	@echo "  make mobile-check   — проверить инструменты, подпись и номера в Play internal [PLATFORM=ios|android]"
 	@echo "  make mobile-build PRODUCT=agents PLATFORM=ios VERSION=1.0.1 BUILD=3"
@@ -18,8 +20,11 @@ mobile:
 mobile-test:
 	@node --test mobile/scripts/prepare.test.ts mobile/scripts/discovery.test.ts
 
-mobile-ios-resume mobile-android-resume mobile-ios-files mobile-android-files:
-	@LINNEX_SIM_FILES=$(if $(filter %-files,$@),1,0) bash mobile/scripts/native-resume.sh $(word 2,$(subst -, ,$@))
+mobile-ios-resume mobile-android-resume mobile-ios-files mobile-android-files mobile-ios-company mobile-android-company:
+	@LINNEX_SIM_COMPANY=$(if $(filter %-company,$@),1,0) LINNEX_SIM_FILES=$(if $(filter %-files %-company,$@),1,0) bash mobile/scripts/native-resume.sh $(word 2,$(subst -, ,$@))
+
+mobile-ios-notification:
+	@LINNEX_SIM_COMPANY=1 LINNEX_SIM_FILES=1 LINNEX_SIM_PUSH=$${LINNEX_SIM_PUSH:-simctl} bash mobile/scripts/native-resume.sh ios
 
 mobile-push-check:
 	@uv run python -m mobile.scripts.check_push

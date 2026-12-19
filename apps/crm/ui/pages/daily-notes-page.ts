@@ -286,17 +286,17 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                 font-size: 12px;
                 line-height: 15px;
                 border-radius: 14px;
-                color: color-mix(in srgb, var(--text-primary) 95%, transparent);
-                font-weight: 400;
+                color: var(--text-primary);
+                font-weight: var(--font-medium);
                 border: none;
                 cursor: pointer;
                 transition: filter var(--motion-duration-micro);
                 white-space: nowrap;
                 flex: 0 0 auto;
             }
-            .note-tag.primary { background: var(--accent); }
-            .note-tag.secondary { background: var(--accent-quaternary); }
-            .note-tag.accent { background: var(--accent-secondary); }
+            .note-tag.primary { background: var(--accent-subtle); }
+            .note-tag.secondary { background: color-mix(in srgb, var(--accent-quaternary) 20%, transparent); }
+            .note-tag.accent { background: color-mix(in srgb, var(--accent-secondary) 20%, transparent); }
 
             .note-title {
                 font-size: 20px;
@@ -454,19 +454,16 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
             .summary-title-text {
                 flex: 1 1 auto;
                 min-width: 0;
-                font-size: 20px;
-                font-weight: 700;
-                line-height: 26px;
-                background: var(--crm-summary-title-gradient);
-                -webkit-background-clip: text;
-                background-clip: text;
-                -webkit-text-fill-color: transparent;
+                font-size: var(--text-xl);
+                font-weight: var(--font-bold);
+                line-height: var(--leading-tight);
+                color: var(--text-primary);
             }
             .summary-title-icon {
                 width: 20px;
                 height: 20px;
                 flex-shrink: 0;
-                background: var(--crm-summary-title-gradient);
+                background: var(--accent);
                 -webkit-mask: var(--crm-summary-spark-mask) center / contain no-repeat;
                 mask: var(--crm-summary-spark-mask) center / contain no-repeat;
             }
@@ -488,7 +485,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                 width: 18px;
                 height: 18px;
                 display: block;
-                background: var(--crm-summary-title-gradient);
+                background: var(--accent);
                 -webkit-mask: var(--crm-summary-refresh-mask) center / contain no-repeat;
                 mask: var(--crm-summary-refresh-mask) center / contain no-repeat;
             }
@@ -499,7 +496,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
             @keyframes summary-spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
 
             .summary-meta {
-                color: var(--crm-summary-meta);
+                color: var(--text-secondary);
                 font-size: 12px;
                 line-height: 15px;
                 margin-bottom: var(--space-4);

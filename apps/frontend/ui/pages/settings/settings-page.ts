@@ -361,7 +361,7 @@ export class FrontendSettingsPage extends PlatformPage {
                 display: grid;
                 place-items: center;
                 font-weight: var(--font-semibold);
-                color: white;
+                color: var(--text-on-accent);
                 letter-spacing: 0;
                 box-shadow: inset 0 0 0 1px var(--glass-tint-strong);
             }

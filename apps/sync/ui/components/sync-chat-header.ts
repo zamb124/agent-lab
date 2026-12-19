@@ -60,7 +60,7 @@ export class SyncChatHeader extends PlatformElement {
             align-items: center;
             gap: var(--space-3);
             padding: var(--space-3) var(--island-page-inset);
-            border-bottom: 1px solid var(--glass-border-medium);
+            border-bottom: 1px solid var(--border-default);
             min-height: 72px;
             flex-shrink: 0;
             position: relative;
@@ -99,7 +99,7 @@ export class SyncChatHeader extends PlatformElement {
             position: relative;
             overflow: hidden;
             background: var(--accent-subtle);
-            box-shadow: 0 1px 4px var(--glass-shadow-subtle), inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 8%, transparent);
+            box-shadow: var(--glass-shadow-subtle), inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 8%, transparent);
             cursor: pointer;
             transition: transform var(--motion-duration-micro);
         }
@@ -174,7 +174,7 @@ export class SyncChatHeader extends PlatformElement {
             margin: 0 var(--space-1);
         }
         .icon-btn {
-            background: color-mix(in srgb, var(--glass-tint-medium) 35%, transparent);
+            background: var(--glass-tint-medium);
             border: none;
             color: var(--text-tertiary);
             padding: 10px;
@@ -225,7 +225,7 @@ export class SyncChatHeader extends PlatformElement {
             background: var(--glass-solid-medium);
             border: 1px solid var(--glass-border-medium);
             border-radius: var(--radius-md);
-            box-shadow: 0 8px 24px var(--glass-shadow-medium);
+            box-shadow: var(--glass-shadow-medium);
             padding: var(--space-1) 0;
             z-index: 30;
         }

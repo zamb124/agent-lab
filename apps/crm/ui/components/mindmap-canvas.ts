@@ -27,7 +27,7 @@
  * двойной клик — `node-dblclick`; ПКМ — `node-contextmenu` { node, screenX, screenY }.
  */
 
-import { html, svg, css, unsafeCSS } from 'lit';
+import { html, svg, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import '@platform/lib/components/platform-icon.js';
@@ -45,8 +45,6 @@ const V_GAP_SIBLINGS = 36;
 const ROOT_CENTER_FILL = 'var(--text-tertiary)';
 const ICON_SLOT = 34;
 const NODE_H = 44;
-/** Скругление ноды в user space SVG и в CSS foreignObject; обводка рисуется отдельным inset-rect. */
-const MM_NODE_CORNER_RX = 12;
 
 function mindmapNeighbors(lists: Map<string, string[]>, id: string): string[] {
     const list = lists.get(id);
@@ -493,6 +491,33 @@ export class CRMMindmapCanvas extends PlatformElement {
             .node-hit:active {
                 cursor: grabbing;
             }
+            /* The browser outlines the bounding box of <g>, including the foreignObject. */
+            .node-hit:focus {
+                outline: none;
+            }
+            .node-hit > rect {
+                rx: var(--radius-md);
+            }
+            .node-ring {
+                fill: none;
+                pointer-events: none;
+            }
+            /* Both strokes follow the same curve. Only the outer 2px of the ring show. */
+            .node-hit:is([aria-pressed="true"], :focus-visible) > rect {
+                vector-effect: non-scaling-stroke;
+            }
+            .node-hit:is([aria-pressed="true"], :focus-visible) > .node-ring {
+                stroke: var(--accent);
+                stroke-width: 8px;
+            }
+            .node-hit:is([aria-pressed="true"], :focus-visible) > .node-face {
+                stroke: var(--bg-surface);
+                stroke-width: 4px;
+                paint-order: stroke fill;
+            }
+            .node-hit[aria-pressed="false"]:focus-visible > .node-ring {
+                stroke-dasharray: 5 3;
+            }
             foreignObject.mm-fo {
                 overflow: visible;
             }
@@ -503,7 +528,6 @@ export class CRMMindmapCanvas extends PlatformElement {
                 height: 100%;
                 padding: 0 12px 0 8px;
                 box-sizing: border-box;
-                border-radius: ${unsafeCSS(`${MM_NODE_CORNER_RX}px`)};
                 font-family: var(--font-sans);
                 font-size: 13px;
                 font-weight: 600;
@@ -1074,6 +1098,8 @@ export class CRMMindmapCanvas extends PlatformElement {
             }
         }
 
+        const selectedId = this.selectedNodeId?.trim();
+        const highlightedIds = new Set(this.highlightNodeIds);
         const nodeEls = [];
         for (const id of portrait ? positions.keys() : reachable) {
             const p = positions.get(id);
@@ -1089,22 +1115,6 @@ export class CRMMindmapCanvas extends PlatformElement {
             const iconName = this._typeIcon(entityType, access);
             const displayLabel = label.length > 46 ? `${label.slice(0, 44)}…` : label;
             const innerCls = isRoot ? 'mm-node-inner mm-root-text' : 'mm-node-inner';
-            const sel = typeof this.selectedNodeId === 'string' ? this.selectedNodeId.trim() : '';
-            const hlList = Array.isArray(this.highlightNodeIds) ? this.highlightNodeIds : [];
-            const isSel = sel.length > 0 && id === sel;
-            const isHl = hlList.includes(id);
-            let ringStroke = accent;
-            if (isSel) {
-                ringStroke = 'var(--text-primary)';
-            } else if (isHl) {
-                ringStroke = 'var(--accent-quaternary)';
-            }
-            const sw = isSel ? 3 : 2;
-            const inset = sw / 2;
-            const innerW = p.w - sw;
-            const innerH = p.h - sw;
-            const rxStroke =
-                innerW > 0 && innerH > 0 ? Math.max(0, MM_NODE_CORNER_RX - inset) : 0;
             const fillBg = isRoot ? accent : 'var(--crm-surface)';
             const fo = html`
                 <div xmlns="http://www.w3.org/1999/xhtml" class=${innerCls}>
@@ -1118,6 +1128,7 @@ export class CRMMindmapCanvas extends PlatformElement {
                     transform="translate(${p.x - p.w / 2} ${p.y - p.h / 2})"
                     role="button"
                     aria-label=${label}
+                    aria-pressed=${String(id === selectedId)}
                     tabindex="0"
                     @keydown=${(event: KeyboardEvent) => {
                         if (event.key === 'Enter' || event.key === ' ') {
@@ -1144,30 +1155,16 @@ export class CRMMindmapCanvas extends PlatformElement {
                         });
                     }}
                 >
+                    <rect class="node-ring" width=${p.w} height=${p.h} />
                     <rect
-                        width="${p.w}"
-                        height="${p.h}"
-                        rx="${MM_NODE_CORNER_RX}"
-                        ry="${MM_NODE_CORNER_RX}"
+                        class="node-face"
+                        width=${p.w}
+                        height=${p.h}
                         fill=${fillBg}
-                        fill-opacity="${isRoot ? 1 : 0.94}"
+                        fill-opacity=${isRoot ? 1 : 0.94}
+                        stroke=${highlightedIds.has(id) ? 'var(--accent-quaternary)' : accent}
+                        stroke-width="2"
                     />
-                    ${innerW > 0 && innerH > 0
-                        ? svg`
-                            <rect
-                                x="${inset}"
-                                y="${inset}"
-                                width="${innerW}"
-                                height="${innerH}"
-                                rx="${rxStroke}"
-                                ry="${rxStroke}"
-                                fill="none"
-                                stroke=${ringStroke}
-                                stroke-width="${sw}"
-                                stroke-linejoin="round"
-                            />
-                        `
-                        : null}
                     <foreignObject class="mm-fo" x="0" y="0" width="${p.w}" height="${p.h}">
                         ${fo}
                     </foreignObject>

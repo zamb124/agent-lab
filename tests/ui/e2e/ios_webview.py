@@ -7,6 +7,8 @@ import json
 import plistlib
 import shutil
 import uuid
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from aiohttp import ClientSession
@@ -138,6 +140,7 @@ class IOSDevice:
         self.device: str = device
         self.bundle: str = bundle
         self.socket: str = ""
+        self.foreground_pid: str = ""
 
     async def launch(self) -> str:
         if not self.socket:
@@ -162,45 +165,94 @@ class IOSDevice:
 
     async def choose(self, name: str) -> None:
         """XCTest taps the actual Files sheet. Resolve coordinates from the live accessibility tree."""
+        await self.tap("Прикрепить файлы", "Attach files")
+        await self.tap("Choose Files", "Choose File", "Выбрать файлы", "Выбрать файл")
+        stem = Path(name).stem
+        await self.tap(stem + ", docx", stem, name, browse=True)
+        await self.tap("Open", "Открыть")
+
+    @asynccontextmanager
+    async def _session(self) -> AsyncGenerator[tuple[ClientSession, str]]:
         async with ClientSession("http://127.0.0.1:18106", raise_for_status=True) as client:
-            async with client.post("/session", json={"capabilities": {"alwaysMatch": {"shouldWaitForQuiescence": False}}}) as result:
+            options = {"shouldWaitForQuiescence": False, "waitForIdleTimeout": 0}
+            async with client.post("/session", json={"capabilities": {"alwaysMatch": options}}) as result:
                 session = parse_json_object(await result.read())["sessionId"]
             assert isinstance(session, str)
-            root = "/session/" + session
+            yield client, "/session/" + session
 
-            async def tap(*labels: str, browse: bool = False) -> None:
-                waiting = 0
-                async with asyncio.timeout(65):
+    @asynccontextmanager
+    async def banner(self, screenshot: Path, on_tap: Callable[[], None]) -> AsyncGenerator[None]:
+        """SpringBoard's banner disappears faster than a full XCTest snapshot under load."""
+        async with self._session() as (client, root):
+            stream = await asyncio.create_subprocess_exec(
+                "xcrun", "simctl", "spawn", self.device, "log", "stream", "--style", "compact",
+                "--predicate", 'process == "SpringBoard" AND eventMessage CONTAINS "did appear as banner"',
+                stdout=asyncio.subprocess.PIPE,
+            )
+            try:
+                assert stream.stdout is not None
+                async with client.post("/wda/homescreen", json={}) as response:
+                    _ = await response.read()
+                yield
+                async with asyncio.timeout(60):
+                    while line := await stream.stdout.readline():
+                        if b"Presentable did appear as banner:" in line:
+                            break
+                    else:
+                        raise AssertionError("SpringBoard did not present a notification")
+                # Center of the iPhone 17 banner in points. Verify the foreground bundle,
+                # the exact destination and the switch request independently of the tap.
+                await self.screenshot(screenshot)
+                on_tap()
+                async with client.post(root + "/wda/tap", json={"x": 195, "y": 93}) as clicked:
+                    _ = await clicked.read()
+                async with asyncio.timeout(30):
                     while True:
-                        async with client.get(root + "/source?format=json") as response:
-                            tree = _Element.model_validate(parse_json_object(await response.read())["value"])
-                        elements = tree.controls()
-                        target = next((c for c in elements if c.label in labels or c.rawIdentifier in labels), None)
-                        control = target
-                        if browse and not target:
-                            # Files remembers the last folder. Let its listing settle before
-                            # navigating, and never treat a title or the Back button as a row.
-                            waiting += 1
-                            if waiting >= 3:
-                                cells = [c for c in elements if c.type == "Cell" and c.label]
-                                control = next((c for c in cells if (c.label or "").split(",")[0].replace("\xa0", " ")
-                                                in (tree.label, "На iPhone", "On My iPhone")), None)
-                                if not control:
-                                    control = next((c for c in elements if c.rawIdentifier == "BackButton"), None)
-                                if not control:
-                                    control = next((c for c in elements if c.type == "Button" and c.label in ("Обзор", "Browse")), None)
-                                waiting = 0
-                        if control:
-                            rect = control.rect
-                            coords = {a: round(rect[a] + rect[b] / 2) for a, b in (("x", "width"), ("y", "height"))}
-                            async with client.post(root + "/wda/tap", json=coords) as clicked:
-                                _ = await clicked.read()
-                            if target:
-                                return
-                        await asyncio.sleep(.5)
+                        async with client.get("/wda/activeAppInfo") as info:
+                            foreground = require_json_object(parse_json_object(await info.read())["value"])
+                        if foreground["bundleId"] == self.bundle:
+                            self.foreground_pid = str(foreground["pid"])
+                            assert self.foreground_pid.isdecimal()
+                            break
+                        await asyncio.sleep(.25)
+            finally:
+                if stream.returncode is None:
+                    stream.terminate()
+                _ = await stream.wait()
 
-            await tap("Прикрепить файлы", "Attach files")
-            await tap("Choose Files", "Choose File", "Выбрать файлы", "Выбрать файл")
-            stem = Path(name).stem
-            await tap(stem + ", docx", stem, name, browse=True)
-            await tap("Open", "Открыть")
+    async def tap(self, *labels: str, browse: bool = False) -> None:
+        async with self._session() as (client, root):
+            waiting = 0
+            async with asyncio.timeout(65):
+                while True:
+                    async with client.get(root + "/source?format=json") as response:
+                        tree = _Element.model_validate(parse_json_object(await response.read())["value"])
+                    elements = tree.controls()
+                    target = next((c for c in elements if c.label in labels or c.rawIdentifier in labels), None)
+                    if browse:
+                        # Files appends the date and size to the cell's accessibility label.
+                        # Tap the file icon, not its editable caption.
+                        target = next((c for c in elements if c.type == "Cell"
+                                       and (c.label or "").startswith(labels[0] + ",")), target)
+                    control = target
+                    if browse and not target:
+                        # Files remembers the last folder. Let its listing settle before
+                        # navigating, and never treat a title or the Back button as a row.
+                        waiting += 1
+                        if waiting >= 3:
+                            cells = [c for c in elements if c.type == "Cell" and c.label]
+                            control = next((c for c in cells if (c.label or "").split(",")[0].replace("\xa0", " ")
+                                            in (tree.label, "На iPhone", "On My iPhone")), None)
+                            if not control:
+                                control = next((c for c in elements if c.rawIdentifier == "BackButton"), None)
+                            if not control:
+                                control = next((c for c in elements if c.type == "Button" and c.label in ("Обзор", "Browse")), None)
+                            waiting = 0
+                    if control:
+                        rect = control.rect
+                        coords = {a: round(rect[a] + rect[b] / 2) for a, b in (("x", "width"), ("y", "height"))}
+                        async with client.post(root + "/wda/tap", json=coords) as clicked:
+                            _ = await clicked.read()
+                        if target:
+                            return
+                    await asyncio.sleep(.5)

@@ -61,6 +61,13 @@ describe('flows-chat-page Flow UI mount', () => {
         expect(surface!.getAttribute('profile')).to.equal('spa');
         expect(surface!.getAttribute('flow-id')).to.equal('demo-flow');
         expect(surface!.getAttribute('company-id')).to.equal('cmp-chat');
+        // The outgoing document must never load this session under the next company's ID.
+        getPlatformBus().dispatch(CoreEvents.AUTH_COMPANY_SWITCHED, { company_id: 'cmp-next' });
+        await elementUpdated(el);
+        await nextFrame();
+        expect(getPlatformBus().getState().auth.activeCompanyId).to.equal('cmp-next');
+        expect(q(shadow(el), 'platform-flow-ui')).to.equal(surface);
+        expect(surface!.getAttribute('company-id')).to.equal('cmp-chat');
     });
 
     it('shows the full support title without growing the phone toolbar', async () => {
@@ -88,6 +95,21 @@ describe('flows-chat-page Flow UI mount', () => {
                 expect(header.scrollWidth).to.be.at.most(header.clientWidth);
                 expect(header.getBoundingClientRect().height).to.be.at.most(54);
                 expect(button.getBoundingClientRect().height).to.be.at.least(44);
+            }
+            qs(shadow(page), 'platform-button.tools').click();
+            await elementUpdated(page);
+            await nextFrame();
+            const utilities = qs(shadow(page), '.utilities');
+            const profile = qs(utilities, 'platform-button.profile');
+            expect(utilities.scrollWidth).to.be.at.most(utilities.clientWidth);
+            expect(profile.getBoundingClientRect().height).to.be.at.least(44);
+            const opened: unknown[] = [];
+            const stop = getPlatformBus().subscribeType(CoreEvents.UI_BOTTOM_SHEET_OPEN_REQUESTED, event => opened.push(event.payload));
+            try {
+                profile.click();
+                expect(opened).to.deep.equal([{ kind: 'platform.service_switcher', props: null }]);
+            } finally {
+                stop();
             }
         } finally {
             await setViewport(initial);

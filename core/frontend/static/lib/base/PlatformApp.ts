@@ -1,5 +1,6 @@
 import type { ClientToolsHandler } from '../flow-ui/runtime/flow-ui-client.js';
-import { reportRenderedRoute } from '../utils/mobile-shell.js';
+import { prepareChatStorage } from '../utils/platform-storage.js';
+import { mobileShell, reportRenderedRoute } from '../utils/mobile-shell.js';
 /**
  * PlatformApp — канонический Event Sourcing корень приложения.
  *
@@ -242,7 +243,7 @@ export class PlatformApp extends PlatformElement {
                 width: var(--app-vw, 100vw);
                 height: var(--app-vh, 100vh);
                 overflow: hidden;
-                background: var(--bg-gradient);
+                background: var(--workspace-bg);
             }
             /* Встроенный ассистент остаётся под диалогами и нижними панелями.
                Внешний виджет сохраняет собственный слой на чужих сайтах. */
@@ -504,6 +505,15 @@ export class PlatformApp extends PlatformElement {
         this._ensureRouteMotionSubscription();
         if (this._userLoadDispatched) return;
         this._userLoadDispatched = true;
+        if (mobileShell && window.Capacitor?.getPlatform?.() === 'android') {
+            try {
+                await prepareChatStorage();
+            } catch (error) {
+                this._fatalShell = 'server-error';
+                completeBootstrap();
+                throw error;
+            }
+        }
         if (this.shouldRequestUserLoadOnConnect()) {
             this.dispatch(CoreAuthEvents.USER_LOAD_REQUESTED, null);
         } else {
@@ -513,9 +523,12 @@ export class PlatformApp extends PlatformElement {
             this.dispatch(CoreEvents.AUTH_ASSUMED_ANONYMOUS, null);
             this.dispatch(CoreAuthEvents.USER_SILENT_PROBE_REQUESTED, null);
         }
-        // Публичный OAuth/demo-конфиг — до открытия auth-modal, без скачка высоты.
-        this.dispatch(CoreAuthEvents.PROVIDERS_LOAD_REQUESTED, null);
-        this.dispatch(CoreAuthEvents.DEMO_STATUS_REQUESTED, null);
+        // Native launch can leave this document as soon as /me returns.
+        // The login modal already loads its own configuration when needed.
+        if (!mobileShell) {
+            this.dispatch(CoreAuthEvents.PROVIDERS_LOAD_REQUESTED, null);
+            this.dispatch(CoreAuthEvents.DEMO_STATUS_REQUESTED, null);
+        }
         completeBootstrap();
     }
 
@@ -528,7 +541,10 @@ export class PlatformApp extends PlatformElement {
     _ensureRouteMotionSubscription(): void {
         if (this._routeMotionSubscribed) return;
         this._routeMotionSubscribed = true;
-        this.useEvent(CoreEvents.ROUTER_ROUTE_CHANGED, () => {
+        this.useEvent(CoreEvents.ROUTER_ROUTE_CHANGED, event => {
+            // Resolving a native entry to its session replaces a temporary route.
+            // Animating that placeholder can stall first paint in a busy WebView.
+            if (mobileShell && isPlainRecord(event.payload) && event.payload.replace === true) return;
             this._startRouteMotion();
         });
     }
@@ -537,6 +553,9 @@ export class PlatformApp extends PlatformElement {
         if (readAppCtor(this.constructor).routeMotionEnabled === false) return;
         if (prefersReducedMotion()) return;
         if (typeof document === 'undefined') return;
+        // The native launch panel owns the first frame. Avoid a second transition
+        // holding up the initial route while the WebView is still hidden.
+        if (mobileShell && !document.documentElement.dataset.linnexFrame) return;
         if (typeof document.startViewTransition !== 'function') return;
         if (this._activeRouteTransition) return;
 

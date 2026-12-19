@@ -48,6 +48,7 @@ describe('PlatformApp service island', () => {
         const island = qs(root, 'platform-island');
         const surface = qs(shadow(island), '.island-surface');
         const content = qs(shadow(island), '.island-content');
+        const frame = qs(shadow(island), '.island');
         const title = qs(shadow(qs(root, 'page-header')), 'h1');
         const palette = new Set<string>();
         const bounds = () => {
@@ -60,6 +61,11 @@ describe('PlatformApp service island', () => {
             expect(bounds()).to.deep.equal([336, 16, 16, 16]);
             expect(getComputedStyle(surface).borderRadius).to.equal('24px');
             const color = getComputedStyle(surface).backgroundColor;
+            const edge = getComputedStyle(frame, '::after');
+            expect(edge.boxShadow).to.contain('inset');
+            expect(Number(edge.zIndex)).to.be.greaterThan(Number(getComputedStyle(content).zIndex));
+            expect(edge.pointerEvents).to.equal('none');
+            expect(getComputedStyle(app).backgroundColor).not.to.equal(color);
             palette.add(color);
             expect(color).to.equal(theme === 'dark' ? 'rgb(35, 37, 43)' : 'rgb(255, 255, 255)');
             expect(title.getBoundingClientRect().left - island.getBoundingClientRect().left).to.equal(24);
@@ -75,6 +81,7 @@ describe('PlatformApp service island', () => {
         await setViewport({ width: 390, height: 844 });
         expect(bounds()).to.deep.equal([0, 0, 0, 0]);
         expect(getComputedStyle(surface).borderRadius).to.equal('0px');
+        expect(getComputedStyle(frame, '::after').boxShadow).to.equal('none');
         expect(getComputedStyle(surface).backgroundColor).to.equal(getComputedStyle(app).backgroundColor);
     });
 });

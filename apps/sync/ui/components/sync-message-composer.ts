@@ -88,16 +88,13 @@ export class SyncMessageComposer extends PlatformElement {
         :host {
             display: flex;
             flex-direction: column;
+            container: message-composer / inline-size;
             /* --platform-launcher-inline-end-inset: полоса Lara launcher у
                нижней правой кромки — send не должен оказаться под ней. */
             padding: var(--space-4)
-                calc(var(--space-6) + var(--platform-launcher-inline-end-inset, 0px))
-                var(--space-4) var(--space-6);
+                calc(var(--island-page-inset) + var(--platform-launcher-inline-end-inset, 0px))
+                var(--space-4) var(--island-page-inset);
             gap: var(--space-2);
-            background: var(--sync-composer-host-bg, var(--glass-solid-subtle));
-            backdrop-filter: blur(8px);
-            -webkit-backdrop-filter: blur(8px);
-            border-top: 1px solid var(--glass-border-subtle);
         }
         @media (max-width: 767px) {
             :host {
@@ -132,19 +129,20 @@ export class SyncMessageComposer extends PlatformElement {
         .mode-bar .cancel:hover { background: var(--glass-tint-medium); color: var(--text-primary); }
         .mode-bar .cancel:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
         .pill {
+            position: relative;
             display: flex;
             align-items: center;
             gap: var(--space-1);
             padding: 6px 8px;
-            background: var(--bg-surface);
-            border: 1px solid var(--control-border);
-            border-radius: 24px;
-            box-shadow: var(--glass-shadow-subtle);
+            background: var(--island-composer-bg);
+            border: 1px solid var(--island-border);
+            border-radius: var(--radius-2xl);
+            box-shadow: var(--glass-shadow-medium);
             transition: border-color var(--motion-duration-micro), box-shadow var(--motion-duration-micro);
         }
         .pill:focus-within {
             border-color: var(--accent);
-            box-shadow: 0 0 0 4px var(--accent-subtle), var(--glass-shadow-subtle);
+            box-shadow: var(--focus-ring), var(--glass-shadow-medium);
         }
         /* Высота textarea подгоняется под одну строку (24px) и совпадает с
            высотой иконок 40px (height = 24 + 16 padding = 40). При вводе
@@ -299,14 +297,16 @@ export class SyncMessageComposer extends PlatformElement {
         .mention-popup {
             position: absolute;
             bottom: 100%;
-            left: var(--space-6);
+            left: 0;
             background: var(--glass-solid-medium);
             border: 1px solid var(--glass-border-medium);
             border-radius: var(--radius-lg);
-            min-width: 220px;
+            min-width: min(220px, 100%);
+            max-width: 100%;
+            overflow-wrap: anywhere;
             max-height: 240px;
             overflow-y: auto;
-            box-shadow: 0 8px 24px var(--glass-shadow-medium);
+            box-shadow: var(--glass-shadow-medium);
             z-index: 10;
         }
         .mention-popup .item {
@@ -328,15 +328,20 @@ export class SyncMessageComposer extends PlatformElement {
             background: var(--glass-solid-strong);
             border: 1px solid var(--glass-border-medium);
             border-radius: var(--radius-lg);
-            min-width: 240px;
+            width: min(240px, 100cqi);
             padding: var(--space-2);
             display: grid;
-            grid-template-columns: repeat(6, 1fr);
+            grid-template-columns: repeat(auto-fit, minmax(32px, 1fr));
             gap: 4px;
-            box-shadow: 0 8px 24px var(--glass-shadow-medium);
+            box-shadow: var(--glass-shadow-medium);
             z-index: 10;
             box-sizing: border-box;
-            max-width: calc(100dvw - var(--platform-safe-left) - var(--platform-safe-right) - 16px);
+        }
+        /* Account for the launcher and split panes, even on wide viewports. */
+        @container message-composer (max-width: 359px) {
+            .pill { flex-wrap: wrap; row-gap: 0; }
+            .pill textarea { flex: 0 0 100%; order: -1; font-size: 1rem; }
+            .emoji-anchor { position: static; margin-inline-start: auto; }
         }
         .warn { color: var(--error); font-size: var(--text-xs); padding: 0 var(--space-3); }
         .edit-error {
@@ -890,7 +895,7 @@ export class SyncMessageComposer extends PlatformElement {
                     })}
                 </div>
             ` : ''}
-            <div class="pill" style="position: relative;" @drop=${this._onDrop} @dragover=${(e: Event) => e.preventDefault()}>
+            <div class="pill" @drop=${this._onDrop} @dragover=${(e: Event) => e.preventDefault()}>
                 ${memberSuggestions.length > 0 ? html`
                     <div class="mention-popup">
                         ${memberSuggestions.map((m: Record<string, unknown>, i: number) => html`

@@ -19,6 +19,7 @@ import asyncio
 import errno
 import logging
 import os
+import ssl
 import threading
 from contextlib import suppress
 
@@ -100,12 +101,23 @@ def _maybe_health_response(
     return None
 
 
-def _thread_main(upstream_url: str) -> None:
-    """Тело daemon-потока прокси: свой event loop, независимый от воркера."""
-    global _proxy_loop, _proxy_server, _bind_error
+async def centrifugo_proxy(tls: ssl.SSLContext | None = None) -> Server:
+    """Same frame relay for browser WS and native WebView WSS."""
+    upstream_url = os.environ.get("CENTRIFUGO_WS_URL", _DEFAULT_UPSTREAM_URL)
 
-    async def _handle(client: ServerConnection) -> None:
+    async def handle(client: ServerConnection) -> None:
         await _proxy_connection(client, upstream_url)
+
+    return await serve(
+        handle, "127.0.0.1", _LISTEN_PORT, ssl=tls,
+        select_subprotocol=lambda _conn, offered: offered[0] if offered else None,
+        process_request=_maybe_health_response,
+        ping_interval=None, max_size=None,
+    )
+
+
+def _thread_main() -> None:
+    """Тело daemon-потока прокси: свой event loop, независимый от воркера."""
 
     async def _main() -> None:
         global _proxy_loop, _proxy_server, _bind_error
@@ -115,20 +127,12 @@ def _thread_main(upstream_url: str) -> None:
             # фрагментируется по семьям (::1 одному, 127.0.0.1 другому) —
             # проигравший raise-ит и закрывает свой частичный bind.
             # Браузер по Happy Eyeballs сам перебирает ::1 → 127.0.0.1.
-            _proxy_server = await serve(
-                _handle,
-                "127.0.0.1",
-                _LISTEN_PORT,
-                select_subprotocol=lambda _conn, offered: offered[0] if offered else None,
-                process_request=_maybe_health_response,
-                ping_interval=None,
-                max_size=None,
-            )
+            _proxy_server = await centrifugo_proxy()
         except OSError as exc:
             _bind_error = exc
             _bind_done.set()
             return
-        logger.info("ui e2e ws proxy: localhost:%s → %s", _LISTEN_PORT, upstream_url)
+        logger.info("ui e2e ws proxy: localhost:%s", _LISTEN_PORT)
         _bind_done.set()
         await _proxy_server.serve_forever()
 
@@ -190,12 +194,10 @@ async def ensure_centrifugo_ws_proxy() -> None:
         _proxy_foreign_owned = False
     if _proxy_thread is not None and _proxy_thread.is_alive():
         return
-    upstream_url = os.environ.get("CENTRIFUGO_WS_URL", _DEFAULT_UPSTREAM_URL)
     _bind_done.clear()
     _bind_error = None
     _proxy_thread = threading.Thread(
         target=_thread_main,
-        args=(upstream_url,),
         daemon=True,
         name="ui-e2e-centrifugo-ws-proxy",
     )

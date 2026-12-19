@@ -2,7 +2,7 @@
  * sync-channel-row — строка канала / DM в sidebar.
  *
  * Источники:
- *   select syncChannels — выбранный канал, для подсветки.
+ *   select router — открытый канал, для подсветки.
  *   select syncPresence                — typing preview.
  *   useResource('sync/company_members') — online-dot DM.
  *   select syncCallUi.activeCallChannels — pill «Войти» (как баннер свёрнутого звонка).
@@ -12,7 +12,7 @@
  * группы — sync.channel_edit, личные — platform.user_info.
  */
 
-import type { SyncCallUiSlice, SyncChannelsSlice, SyncPresenceSlice } from '../events/sync.types.js';
+import type { SyncCallUiSlice, SyncPresenceSlice } from '../events/sync.types.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
@@ -39,10 +39,6 @@ function isSyncCallUiSlice(value: unknown): value is SyncCallUiSlice {
     return isPlainRecord(value);
 }
 
-function isSyncChannelsSlice(value: unknown): value is SyncChannelsSlice {
-    return isPlainRecord(value);
-}
-
 export class SyncChannelRow extends PlatformElement {
     static override properties: PropertyDeclarations = {
         channel: { type: Object },
@@ -64,26 +60,16 @@ export class SyncChannelRow extends PlatformElement {
             cursor: pointer;
             position: relative;
             box-sizing: border-box;
-            background: var(--sync-channel-row-bg, var(--glass-solid-medium));
-            border: 1px solid var(--sync-channel-row-border, var(--glass-border-subtle));
-            box-shadow: 0 1px 3px color-mix(in srgb, var(--text-primary) 8%, transparent);
-            transition: background var(--motion-duration-micro), box-shadow var(--motion-duration-micro), border-color var(--motion-duration-micro);
+            border: 1px solid transparent;
+            transition: background var(--motion-duration-micro), border-color var(--motion-duration-micro);
         }
-        :host(:hover) {
-            background: var(--sync-channel-row-bg-hover, var(--glass-solid-strong));
-            border-color: var(--accent);
-            box-shadow: 0 2px 10px color-mix(in srgb, var(--text-primary) 10%, transparent);
-        }
+        :host(:hover) { background: var(--glass-tint-medium); }
         :host([data-selected]) {
-            background: var(--accent);
-            border-color: transparent;
-            box-shadow: 0 4px 12px var(--accent-subtle);
+            background: var(--accent-subtle);
+            border-color: var(--accent);
         }
         :host([data-selected]) .title,
-        :host([data-selected]) .time,
-        :host([data-selected]) .preview { color: var(--text-inverse); }
-        :host([data-selected]) .preview.typing { color: var(--text-inverse); font-weight: var(--font-medium); }
-        :host([data-mention]:not([data-selected])) .title { color: var(--accent); font-weight: var(--font-semibold); }
+        :host([data-mention]) .title { color: var(--accent); font-weight: var(--font-semibold); }
 
         .row-body {
             flex: 1;
@@ -108,19 +94,11 @@ export class SyncChannelRow extends PlatformElement {
             background: var(--accent-subtle);
             box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 10%, transparent);
         }
-        :host([data-selected]) .avatar:not(.pastel-initials) {
-            background: color-mix(in srgb, var(--text-on-accent) 22%, transparent);
-            box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-on-accent) 28%, transparent);
-        }
         .avatar.pastel-initials {
             --sync-avatar-h: 0;
             background: hsl(var(--sync-avatar-h), var(--sync-pastel-avatar-s-bg), var(--sync-pastel-avatar-l-bg));
             color: hsl(var(--sync-avatar-h), var(--sync-pastel-avatar-s-fg), var(--sync-pastel-avatar-l-fg));
             box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 8%, transparent);
-        }
-        :host([data-selected]) .avatar.pastel-initials {
-            background: color-mix(in srgb, var(--text-on-accent) 28%, transparent);
-            color: var(--text-inverse);
         }
         .avatar img {
             width: 100%;
@@ -138,7 +116,6 @@ export class SyncChannelRow extends PlatformElement {
             background: var(--success);
             border: 2px solid var(--bg-elevated);
         }
-        :host([data-selected]) .presence-dot { border-color: var(--accent); }
 
         .text {
             flex: 1;
@@ -205,9 +182,6 @@ export class SyncChannelRow extends PlatformElement {
         .kind-icon-wrap--group {
             color: var(--text-secondary);
         }
-        :host([data-selected]) .kind-icon-wrap {
-            color: var(--text-on-accent);
-        }
 
         .badges {
             display: inline-flex;
@@ -227,14 +201,9 @@ export class SyncChannelRow extends PlatformElement {
             align-items: center;
             justify-content: center;
             font-weight: var(--font-bold);
-            box-shadow: 0 1px 3px var(--glass-shadow-subtle);
-        }
-        :host([data-selected]) .badge {
-            background: var(--text-inverse);
-            color: var(--accent);
+            box-shadow: var(--glass-shadow-subtle);
         }
         .badge.mention { background: var(--error); }
-        :host([data-selected]) .badge.mention { background: var(--text-inverse); color: var(--error); }
 
         .call-pill {
             display: inline-flex;
@@ -257,9 +226,6 @@ export class SyncChannelRow extends PlatformElement {
             outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent);
             outline-offset: 2px;
         }
-        :host([data-selected]) .call-pill {
-            box-shadow: 0 2px 8px var(--glass-shadow-medium);
-        }
 
         .gear {
             opacity: 0;
@@ -273,7 +239,6 @@ export class SyncChannelRow extends PlatformElement {
         }
         :host(:hover) .gear { opacity: 1; }
         .gear:hover { background: var(--glass-tint-medium); color: var(--text-primary); }
-        :host([data-selected]) .gear { color: var(--text-inverse); }
 
         @media (min-width: 768px) {
             :host-context(platform-service-sidebar[collapsed]) {
@@ -306,7 +271,7 @@ export class SyncChannelRow extends PlatformElement {
     private _callUiSel: SelectController<SyncCallUiSlice | undefined>;
     private _callUi: ControllerFor<'sync/call_ui'>;
     private _modalsSel: SelectController<readonly ModalStackItem[]>;
-    private _channelsSel: SelectController<SyncChannelsSlice | undefined>;
+    private _openChannel: SelectController<string | undefined>;
     private _authSel: SelectController<AuthUser | null>;
     private _members: ResourceController;
     private _avatarRowSig: string;
@@ -321,7 +286,7 @@ export class SyncChannelRow extends PlatformElement {
         this._callUiSel = this.select((s) => isSyncCallUiSlice(s.syncCallUi) ? s.syncCallUi : undefined);
         this._callUi = this.useSlice('sync/call_ui');
         this._modalsSel = this.select((s) => s.modals.stack);
-        this._channelsSel = this.select((s) => isSyncChannelsSlice(s.syncChannels) ? s.syncChannels : undefined);
+        this._openChannel = this.select(({ router }) => router.routeKey === 'channel' ? router.params.channelId : undefined);
         this._authSel = this.select((s) => s.auth.user);
         this._members = this.useResource('sync/company_members');
     }
@@ -344,9 +309,8 @@ export class SyncChannelRow extends PlatformElement {
                 this._avatarImgFailed = false;
             }
         }
-        const slice = this._channelsSel.value;
-        const selected = slice && slice.selectedChannelId === (this.channel && this.channel.channel_id);
-        this.toggleAttribute('data-selected', Boolean(selected));
+        const selected = !this.pickMode && this.channel !== null && this._openChannel.value === this.channel.channel_id;
+        this.toggleAttribute('data-selected', selected);
         const mention = !!(this.channel && typeof this.channel.mention_unread_count === 'number'
             && this.channel.mention_unread_count > 0);
         this.toggleAttribute('data-mention', mention);

@@ -125,6 +125,26 @@ describe('composer opacity', function () {
         fixtureCleanup();
     });
 
+    it('на узком экране оставляет место для текста и палитры эмодзи рядом с ассистентом', async () => {
+        await setViewport({ width: 320, height: 720 });
+        await fixture(html`
+            <sync-message-composer channel-id="ch-yard" style="--platform-launcher-inline-end-inset:80px"></sync-message-composer>
+        `);
+        const root = composer();
+        const field = shadow(root).querySelector('textarea');
+        if (!field) throw new Error('composer textarea required');
+        expect(field.getBoundingClientRect().bottom).to.be.at.most(sendButton(root).getBoundingClientRect().top);
+        expect(field.scrollHeight).to.be.at.most(field.clientHeight);
+        const toggle = shadow(root).querySelector<HTMLButtonElement>('.emoji-anchor button');
+        if (!toggle) throw new Error('emoji toggle required');
+        toggle.click();
+        await elementUpdated(root);
+        const popup = shadow(root).querySelector('.emoji-popup');
+        if (!popup) throw new Error('emoji popup required');
+        expect(popup.getBoundingClientRect().left).to.be.at.least(0);
+        expect(popup.scrollWidth).to.be.at.most(popup.clientWidth);
+    });
+
     it('слишком длинный текст гасит отправку общей непрозрачностью', async () => {
         let sends = 0;
         platformWs.request = (opts) => {

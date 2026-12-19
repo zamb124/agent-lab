@@ -7,7 +7,7 @@ dir=${LINNEX_SIM_DIR:?}
 device=$(cat "$dir/udid")
 "$(brew --prefix openssl@3)/bin/openssl" req -x509 -newkey rsa:2048 -nodes -keyout "$dir/key.pem" \
     -out "$dir/cert.pem" -days 1 -subj '/CN=ui-gw0.lvh.me' \
-    -addext 'subjectAltName=DNS:ui-gw0.lvh.me' -addext 'extendedKeyUsage=serverAuth'
+    -addext 'subjectAltName=DNS:lvh.me,DNS:ui-gw0.lvh.me,DNS:ui-gw0-c2.lvh.me' -addext 'extendedKeyUsage=serverAuth'
 if [[ $platform == ios ]]; then
     xcrun simctl keychain "$device" add-root-cert "$dir/cert.pem"
 fi
@@ -19,11 +19,13 @@ for product in linnex agents; do
         node --input-type=module - "$platform" <<'JS'
 import fs from 'node:fs';
 const config = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
-const origin = new URL('https://ui-gw0.lvh.me:19483');
+const company = process.env.LINNEX_SIM_COMPANY === '1';
+const origin = new URL(company ? 'https://lvh.me:19483' : 'https://ui-gw0.lvh.me:19483');
 const shell = config.plugins.LinnexShell;
-config.server.allowNavigation.push(origin.hostname);
+const hosts = company ? [origin.hostname, 'ui-gw0.lvh.me', 'ui-gw0-c2.lvh.me'] : [origin.hostname];
+config.server.allowNavigation.push(...hosts);
 if (process.argv[2] === 'android') {
-    config.server.allowNavigation.push(origin.host);
+    config.server.allowNavigation.push(...hosts.map(host => host + ':' + origin.port));
     config.android.webContentsDebuggingEnabled = true;
     const manifest = 'android/app/src/main/AndroidManifest.xml';
     fs.writeFileSync(manifest, fs.readFileSync(manifest, 'utf8').replace('<application', '<application android:networkSecurityConfig="@xml/test_network"'));
@@ -43,7 +45,13 @@ JS
             fi
             npm run cap:ios:sync
             xcodebuild -quiet -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -jobs 4 \
-                -sdk iphonesimulator -destination "id=$device" -derivedDataPath "$work/build" CODE_SIGNING_ALLOWED=NO build
+                -sdk iphonesimulator -destination "id=$device" -derivedDataPath "$work/build" build
+            # Simulator builds need Xcode's simulated entitlements to register with sandbox APNs.
+            entitlements="$work/build/Build/Intermediates.noindex/App.build/Debug-iphonesimulator/App.build/App.app-Simulated.xcent"
+            if [[ $(plutil -extract aps-environment raw -o - "$entitlements") != development ]]; then
+                echo "Missing sandbox APNs entitlement for $product" >&2
+                exit 1
+            fi
             xcrun simctl install "$device" "$work/build/Build/Products/Debug-iphonesimulator/App.app"
         else
             mkdir -p android/app/src/main/res/raw
@@ -51,7 +59,9 @@ JS
             cat > android/app/src/main/res/xml/test_network.xml <<'XML'
 <network-security-config>
     <domain-config>
+        <domain>lvh.me</domain>
         <domain>ui-gw0.lvh.me</domain>
+        <domain>ui-gw0-c2.lvh.me</domain>
         <trust-anchors><certificates src="@raw/test_root"/></trust-anchors>
     </domain-config>
 </network-security-config>

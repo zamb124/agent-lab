@@ -16,17 +16,22 @@ function errorMessage(err: unknown): string {
 /** Создание и check-slug — только frontend API; GET /me — на baseUrl сервиса (core router). */
 const FRONTEND_COMPANIES_API_PREFIX = '/frontend/api/companies';
 
+export async function loadMyCompanies(base: string): Promise<unknown[]> {
+    const data = await httpRequest({ method: 'GET', url: `${base}/api/companies/me` });
+    if (!isPlainRecord(data) || !Array.isArray(data.items)) {
+        throw new Error('companies.effect: bad response shape');
+    }
+    return data.items;
+}
+
 export function createCompaniesEffect({ baseUrl }: { baseUrl?: string }): (event: PlatformEvent, ctx: EffectCtx) => Promise<void> {
     const base = typeof baseUrl === 'string' ? baseUrl : '';
     return async function companiesEffect(event: PlatformEvent, ctx: EffectCtx): Promise<void> {
         switch (event.type) {
             case COMPANIES_EVENTS.LOAD_REQUESTED: {
                 try {
-                    const data = await httpRequest({ method: 'GET', url: `${base}/api/companies/me` });
-                    if (!isPlainRecord(data) || !Array.isArray(data.items)) {
-                        throw new Error('companies.effect: bad response shape');
-                    }
-                    ctx.dispatch(COMPANIES_EVENTS.LOADED, { items: data.items }, { causation_id: event.id, source: 'http' });
+                    const items = await loadMyCompanies(base);
+                    ctx.dispatch(COMPANIES_EVENTS.LOADED, { items }, { causation_id: event.id, source: 'http' });
                 } catch (err) {
                     ctx.dispatch(COMPANIES_EVENTS.LOAD_FAILED, { message: errorMessage(err) }, { causation_id: event.id, source: 'http' });
                 }

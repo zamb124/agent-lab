@@ -184,7 +184,7 @@ import {
     buildLaraFlowsContext,
     flattenLaraFlowsContext,
 } from '../_helpers/lara-node-helper.js';
-import { applyCompanyHostRedirectIfNeeded, type CompanyListEntry } from '@platform/lib/utils/company-host-guard.js';
+import { applyCompanyHostRedirectIfNeeded, companyListEntries } from '@platform/lib/utils/company-host-guard.js';
 import { COMPANIES_EVENTS } from '@platform/lib/events/reducers/companies.js';
 import '../components/flows-catalog-list.js';
 import '../components/flows-sidebar.js';
@@ -239,22 +239,6 @@ const FLOWS_BOTTOM_NAV_HIDE_ON_ROUTES = [
     'flow_evaluation',
     'flow_evaluation_branch',
 ];
-
-function companyListEntries(companies: readonly CompanyRecord[]): CompanyListEntry[] {
-    const entries: CompanyListEntry[] = [];
-    for (const company of companies) {
-        const companyId = company.company_id;
-        if (typeof companyId !== 'string' || companyId === '') {
-            throw new Error('flows-app: company_id required');
-        }
-        const entry: CompanyListEntry = { company_id: companyId };
-        if (typeof company.subdomain === 'string' && company.subdomain !== '') {
-            entry.subdomain = company.subdomain;
-        }
-        entries.push(entry);
-    }
-    return entries;
-}
 
 export class FlowsApp extends PlatformApp {
     static defaultI18nNamespace = 'flows';

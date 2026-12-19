@@ -143,6 +143,16 @@ describe('Публичный поиск', () => {
         expect(thumb.parentElement?.clientHeight).to.be.at.least(64);
     });
 
+    it('обновляет текст выдачи при догрузке переводов без смены языка', async () => {
+        const root = shadow(await fixture(html`<public-search-page></public-search-page>`));
+        const label = () => qs(root, '.sources-panel').getAttribute('aria-label');
+        expect(label()).to.equal(landing.search_page.sources_label);
+        const updated = { ...landing, search_page: { ...landing.search_page, sources_label: 'Источники ответа' } };
+        dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale: 'ru', bundle: { landing: updated } });
+        await nextFrame();
+        expect(label()).to.equal(updated.search_page.sources_label);
+    });
+
     it('переключает тему из шапки, сохраняет выбор и оставляет черновик', async () => {
         const original = initialPlatformTheme().mode;
         const root = shadow(await fixture(html`<public-search-page></public-search-page>`));

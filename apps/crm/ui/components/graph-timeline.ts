@@ -117,7 +117,7 @@ export class CRMGraphTimeline extends PlatformElement {
                 cursor: pointer;
                 border: 2px solid var(--glass-border-strong);
                 margin-top: -6px;
-                box-shadow: 0 1px 4px var(--glass-shadow-medium);
+                box-shadow: var(--glass-shadow-medium);
             }
 
             .slider.start { z-index: 2; }

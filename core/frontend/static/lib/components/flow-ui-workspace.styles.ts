@@ -5,7 +5,7 @@ export const workspaceStyles = css`
         position: relative; display: flex; flex: 1 1 0; min-height: 0; min-width: 0; height: 100%;
         color: var(--text-primary); font: var(--text-ui)/1.45 var(--font-sans);
         font-feature-settings: var(--font-feature-sans); letter-spacing: var(--tracking-normal);
-        background: var(--bg-primary); overflow: hidden;
+        overflow: hidden;
     }
     * { box-sizing: border-box; }
     aside, section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -44,8 +44,8 @@ export const workspaceStyles = css`
         .workspace-document header :is(a,button) { min-width: 44px; min-height: 44px; }
     }
     aside {
-        width: clamp(284px, 26%, 332px); background: var(--bg-secondary);
-        padding: 0 var(--space-3) var(--space-3); border-inline-end: 1px solid var(--border-subtle);
+        width: clamp(252px, 28%, 320px); background: var(--island-panel-bg);
+        padding: 0 var(--space-3) var(--space-3); border-inline-end: 1px solid var(--island-border);
     }
     .overlay {
         position: absolute; inset: 0 auto 0 0; z-index: 12; width: min(340px, 91%);
@@ -64,7 +64,14 @@ export const workspaceStyles = css`
         justify-content: center;
     }
     ::slotted([slot=toolbar]) { flex: 1; min-width: 0; }
-    ::slotted(platform-flow-ui) { flex: 1 1 0; min-height: 0; }
+    ::slotted(platform-flow-ui) {
+        flex: 1 1 0; min-height: 0;
+        background: transparent;
+        --flow-ui-page-background: var(--island-bg);
+        --flow-ui-composer-bg: var(--island-composer-bg);
+        --flow-ui-composer-shadow: var(--glass-shadow-medium);
+        --flow-ui-border: var(--island-border);
+    }
     h2, h3 { margin: 0; font-weight: var(--font-semibold); }
     h2 { flex: 1; font-size: var(--text-base); letter-spacing: -.02em; }
     h3 { padding: var(--space-5) var(--space-2) var(--space-2); font-size: var(--text-xs); color: var(--text-tertiary); }
@@ -101,13 +108,13 @@ export const workspaceStyles = css`
         .entry:not(:hover, :focus-within) .options[aria-expanded=false] { opacity: 0; }
     }
     .project { width: 100%; text-align: start; gap: var(--space-3); min-height: 38px; }
-    .project[aria-pressed=true] { color: var(--text-primary); background: var(--bg-tertiary); font-weight: var(--font-medium); }
+    .project[aria-pressed=true] { color: var(--accent); background: var(--accent-subtle); font-weight: var(--font-medium); }
     .dot { background: var(--accent); border-radius: 50%; width: 6px; height: 6px; margin-inline: auto var(--space-1); flex: none; }
     .count { margin: var(--space-4) var(--space-2) 0; color: var(--text-secondary); font-size: var(--text-sm); }
     .session { display: grid; grid-template-columns: minmax(0, 1fr) auto; width: 100%; min-height: 38px; text-align: start; color: var(--text-primary); }
     .resume-session {
         align-self: center; max-width: min(92%, 560px); min-height: 40px;
-        padding: var(--space-2) var(--space-3); background: var(--bg-secondary);
+        padding: var(--space-2) var(--space-3); background: var(--island-panel-bg);
         border: 1px solid var(--border-subtle); border-radius: var(--radius-full);
         font-size: var(--text-sm);
     }

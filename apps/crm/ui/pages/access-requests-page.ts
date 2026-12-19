@@ -172,7 +172,7 @@ export class CRMAccessRequestsPage extends PlatformPage {
             }
             .btn-approve:hover:not(:disabled) {
                 background: var(--success);
-                color: white;
+                color: var(--text-on-accent);
                 border-color: var(--success);
             }
             .btn-reject {
@@ -182,7 +182,7 @@ export class CRMAccessRequestsPage extends PlatformPage {
             }
             .btn-reject:hover:not(:disabled) {
                 background: var(--error);
-                color: white;
+                color: var(--text-on-accent);
                 border-color: var(--error);
             }
         `,

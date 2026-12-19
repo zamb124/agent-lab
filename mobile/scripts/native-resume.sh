@@ -38,30 +38,33 @@ elif [[ $platform == android ]]; then
     export PATH="$ANDROID_HOME/platform-tools:$PATH"
     export JAVA_HOME=${JAVA_HOME:-"/Applications/Android Studio.app/Contents/jbr/Contents/Home"}
     export ANDROID_AVD_HOME="$dir/avd"
+    api=${LINNEX_ANDROID_API:-35}
+    [[ $api == 35 || $api == 36 ]] || { echo "Use Android API 35 or 36" >&2; exit 1; }
+    image="system-images/android-$api/default/arm64-v8a"
     sdk=${LINNEX_EMULATOR_SDK:-$ANDROID_HOME}
-    if [[ -z ${LINNEX_EMULATOR_SDK:-} && ! -f "$sdk/system-images/android-36/default/arm64-v8a/system.img" ]]; then
-        sdk="$HOME/Library/Caches/Linnex/android-sdk-36"
+    if [[ -z ${LINNEX_EMULATOR_SDK:-} && ! -f "$sdk/$image/system.img" ]]; then
+        sdk="$HOME/Library/Caches/Linnex/android-sdk"
     fi
-    if [[ ! -x "$sdk/emulator/emulator" || ! -f "$sdk/system-images/android-36/default/arm64-v8a/system.img" ]]; then
-        echo "Set LINNEX_EMULATOR_SDK to the SDK with emulator and system-images;android-36;default;arm64-v8a" >&2
+    if [[ ! -x "$sdk/emulator/emulator" || ! -f "$sdk/$image/system.img" ]]; then
+        echo "Set LINNEX_EMULATOR_SDK to the SDK with emulator and system-images;android-$api;default;arm64-v8a" >&2
         exit 1
     fi
     device=emulator-5586
     if adb devices | grep -q "^$device"; then echo "$device is busy" >&2; exit 1; fi
     mkdir -p "$ANDROID_AVD_HOME/LinnexQA.avd"
-    printf 'path=%s/LinnexQA.avd\ntarget=android-36\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/LinnexQA.ini"
-    cat > "$ANDROID_AVD_HOME/LinnexQA.avd/config.ini" <<'AVD'
+    printf 'path=%s/LinnexQA.avd\ntarget=android-%s\n' "$ANDROID_AVD_HOME" "$api" > "$ANDROID_AVD_HOME/LinnexQA.ini"
+    cat > "$ANDROID_AVD_HOME/LinnexQA.avd/config.ini" <<AVD
 abi.type=arm64-v8a
 hw.cpu.arch=arm64
 hw.cpu.ncore=4
 hw.ramSize=3072
-hw.lcd.width=1080
-hw.lcd.height=2400
-hw.lcd.density=420
+hw.lcd.width=720
+hw.lcd.height=1600
+hw.lcd.density=280
 hw.keyboard=yes
 hw.mainKeys=no
 disk.dataPartition.size=4096M
-image.sysdir.1=system-images/android-36/default/arm64-v8a/
+image.sysdir.1=$image/
 tag.id=default
 AVD
     ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk" "$sdk/emulator/emulator" -avd LinnexQA -port 5586 \
@@ -79,6 +82,7 @@ if [[ $platform == android ]]; then
         sleep 1
     done
     adb -s "$device" reverse tcp:19483 tcp:19483
+    adb -s "$device" reverse tcp:8000 tcp:8000
     for product in linnex agents; do adb -s "$device" install "$dir/$product.apk"; done
 elif [[ -n $runner ]]; then
     until curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:18106/status >/dev/null 2>&1; do
@@ -92,4 +96,6 @@ elif [[ -n $runner ]]; then
         sleep 1
     done
 fi
-uv run pytest --wait-for-stack -n0 --reruns 0 -q tests/ui/e2e/native_resume.py
+suite=native_resume
+if [[ ${LINNEX_SIM_COMPANY:-0} == 1 ]]; then suite=native_company; fi
+uv run pytest --wait-for-stack -n0 --reruns 0 -q "tests/ui/e2e/$suite.py"

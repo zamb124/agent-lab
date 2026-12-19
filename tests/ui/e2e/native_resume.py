@@ -8,6 +8,7 @@ import os
 import ssl
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
@@ -18,13 +19,13 @@ from aiohttp import (
     WSServerHandshakeError,
     web,
 )
-from playwright.async_api import Page
 
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from tests.ui.browser_auth import AUTH_TOKEN_COOKIE
+from tests.ui.centrifugo_ws_proxy import centrifugo_proxy
 from tests.ui.desktop.native_chat import FIND
 from tests.ui.desktop.proxy import TcpProxy
-from tests.ui.e2e.android_webview import AndroidDevice
+from tests.ui.e2e.android_webview import AndroidDevice, AndroidView
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_delete_flow,
     flows_doc_flow_id,
@@ -32,19 +33,83 @@ from tests.ui.e2e.flows_e2e_helpers import (
 )
 from tests.ui.e2e.ios_webview import IOSDevice
 from tests.ui.e2e.native_device import Device, PageView
-from tests.ui.e2e_worker import ui_e2e_scope_headers, ui_e2e_subdomain
+from tests.ui.e2e_worker import ui_e2e_scope_headers, ui_e2e_subdomain, ui_e2e_subdomain_company2
 from tests.ui.harness import AppUI
 
 PORT = 19483
 ORIGIN = f"https://{ui_e2e_subdomain()}.lvh.me:{PORT}"
-PENDING = """Object.keys(localStorage)
-    .filter(key => key.startsWith('platform:core:flow_ui.delivery:'))
-    .map(key => JSON.parse(localStorage.getItem(key)).messageId)"""
+SECOND_ORIGIN = f"https://{ui_e2e_subdomain_company2()}.lvh.me:{PORT}"
+SHELL_ORIGIN = f"https://lvh.me:{PORT}"
+
+
+def native_device(directory: Path, product: str, *origins: str) -> Device:
+    serial = (directory / "udid").read_text().strip()
+    platform = "android" if serial.startswith("emulator-") else "ios"
+    catalog = parse_json_object(Path("mobile/config/products.json").read_bytes())
+    bundle = require_json_object(catalog[product])[platform]
+    assert isinstance(bundle, str)
+    return AndroidDevice(serial, bundle, ORIGIN, *origins) if platform == "android" else IOSDevice(serial, bundle)
+
+
+async def state(view: PageView) -> JsonObject:
+    """Read the actual persisted data independently of the running app's store."""
+    source = """Object.fromEntries(Object.keys(localStorage)
+        .filter(k => k.startsWith('platform:core:flow_ui.')).map(k => [k,localStorage.getItem(k)]))"""
+    if isinstance(view, AndroidView):
+        source = """new Promise((resolve, reject) => {
+            const request = indexedDB.open('platform:core:flow_ui.recovery');
+            request.onupgradeneeded = () => request.transaction.abort();
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+                const db = request.result;
+                const rows = db.transaction('records').objectStore('records').getAll();
+                rows.onsuccess = () => resolve(Object.fromEntries(rows.result.map(row => [row.key,row.value])));
+                rows.onerror = () => reject(rows.error);
+                db.close();
+            };
+        })"""
+    return require_json_object(await view.evaluate(source))
+
+
+async def pending(view: PageView) -> list[object]:
+    return [parse_json_object(str(value))["messageId"] for key, value in (await state(view)).items()
+            if key.startswith("platform:core:flow_ui.delivery:")]
+
+
+@dataclass
+class Traffic:
+    commands: list[JsonObject] = field(default_factory=list)
+    launches: list[str] = field(default_factory=list)
+    attempted: list[str] = field(default_factory=list)
+    uploaded: list[str] = field(default_factory=list)
+
+    def observe(self, request: web.Request, flow_id: str, body: bytes) -> None:
+        path = request.path
+        if path == f"/flows/api/v1/{flow_id}" and request.method == "POST":
+            self.commands.append(parse_json_object(body))
+        if path.startswith("/flows/api/v1/files/uploads"):
+            self.attempted.append(request.method + " " + path)
+        if path in ("/login", "/dashboard", "/flows/", f"/flows/{flow_id}", "/frontend/api/companies/me") or (
+            path.startswith(("/frontend/api/auth/", "/flows/api/auth/"))
+        ):
+            self.launches.append(path)
+
+    def verify(self, flow_id: str, files: bool) -> None:
+        # First login actually needs both pieces of configuration, in either order.
+        assert self.launches[:2] == ["/login", "/frontend/api/auth/me"]
+        assert sorted(self.launches[2:4]) == ["/frontend/api/auth/demo/status", "/frontend/api/auth/providers"]
+        initial = [f"/flows/{flow_id}", "/flows/api/auth/me"]
+        resume = ["/login", "/frontend/api/auth/me", "/flows/", "/flows/api/auth/me"]
+        assert self.launches[4:] == initial + resume * (4 if files else 2)
+        assert [r["method"] for r in self.commands if r["method"] in ("SendMessage", "SendStreamingMessage")] == ["SendStreamingMessage"]
+        # Only the deliberate interruption before forwarding the first POST may be unmatched.
+        assert self.attempted == (["POST /flows/api/v1/files/uploads", *self.uploaded] if files else [])
+        assert len(self.uploaded) == (3 if files else 0)
 
 
 @asynccontextmanager
 async def gateway(
-    directory: Path, frontend: AppUI, flows: AppUI, flow_id: str, requests: list[JsonObject], uploads: list[str],
+    directory: Path, frontend: AppUI, flows: AppUI, flow_id: str, traffic: Traffic,
 ) -> AsyncGenerator[TcpProxy]:
     """Loopback TLS for the native WebViews. Forward bytes and credentials to the real services."""
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -53,12 +118,11 @@ async def gateway(
     _ = await proxy.start("127.0.0.1", flows.spec.port)
     async with ClientSession(cookie_jar=DummyCookieJar(), auto_decompress=False) as client:
         async def forward(request: web.Request) -> web.StreamResponse:
-            if request.host != ORIGIN.split("//")[1]:
+            if "https://" + request.host not in (ORIGIN, SECOND_ORIGIN, SHELL_ORIGIN):
                 raise web.HTTPForbidden()
             port = proxy.port if request.path.startswith(("/flows", "/static/flows/")) else frontend.spec.port
             body = await request.read()
-            if request.path == f"/flows/api/v1/{flow_id}" and request.method == "POST":
-                requests.append(parse_json_object(body))
+            traffic.observe(request, flow_id, body)
             headers = {k: v for k, v in request.headers.items() if k.lower() not in {"connection", "transfer-encoding", "content-length"}}
             headers.update(ui_e2e_scope_headers())
             headers["X-Forwarded-Proto"] = "https"
@@ -66,7 +130,7 @@ async def gateway(
                 request.method, f"http://127.0.0.1:{port}{request.raw_path}", headers=headers, data=body, allow_redirects=False,
             ) as upstream:
                 if request.path.startswith("/flows/api/v1/files/uploads") and 200 <= upstream.status < 300:
-                    uploads.append(request.method + " " + request.path)
+                    traffic.uploaded.append(request.method + " " + request.path)
                 response = web.StreamResponse(status=upstream.status)
                 for name, value in upstream.headers.items():
                     if name.lower() not in {"connection", "transfer-encoding", "keep-alive"}:
@@ -82,15 +146,16 @@ async def gateway(
         await runner.setup()
         try:
             await web.TCPSite(runner, "127.0.0.1", PORT, ssl_context=ctx).start()
-            yield proxy
+            async with await centrifugo_proxy(ctx):
+                yield proxy
         finally:
             await proxy.close()
             await runner.cleanup()
 
 
-async def open_view(device: Device, pid: str, ready: str, view: PageView | None = None) -> PageView:
+async def open_view(device: Device, pid: str, ready: str, view: PageView | None = None, *, origin: str = ORIGIN) -> PageView:
     """A navigation can replace the initial capacitor:// inspector target."""
-    condition = ("(()=>{" + FIND + "return location.origin===" + json.dumps(ORIGIN)
+    condition = ("(()=>{" + FIND + "return location.origin===" + json.dumps(origin)
                  + " && window.Capacitor?.isPluginAvailable?.('LinnexShell') && (" + ready + ")})()")
     async with asyncio.timeout(75):
         while True:
@@ -117,14 +182,24 @@ async def wait_for(view: PageView, condition: str, timeout: int = 30) -> None:
             await asyncio.sleep(.25)
 
 
-async def send(view: PageView, proxy: TcpProxy) -> None:
+async def compose(view: PageView, text: str) -> None:
+    assert await view.evaluate("(()=>{" + FIND + """
+        const field = find(document,'textarea[data-canon=composer]');
+        field.value = """ + json.dumps(text) + """;
+        field.dispatchEvent(new InputEvent('input', {bubbles: true, composed: true}));
+        return true;
+    })()""")
+
+
+async def send(view: PageView, proxy: TcpProxy | None = None) -> None:
     assert await view.evaluate("(()=>{" + FIND + """
         const button = find(document,'.composer button.send');
         if (!button || button.disabled) return false;
         button.click();
         return true;
     })()""")
-    _ = await asyncio.wait_for(proxy.intercepted.wait(), 50)
+    if proxy:
+        _ = await asyncio.wait_for(proxy.intercepted.wait(), 50)
 
 
 async def attach_document(device: Device, view: PageView, document: Path) -> None:
@@ -134,14 +209,14 @@ async def attach_document(device: Device, view: PageView, document: Path) -> Non
             return true;
         })()""")
     await device.choose(document.name)
-    await wait_for(view, "!!find(document,'.composer-file-chip')")
+    await wait_for(view, "!!find(document,'.composer .composer-file-chip')")
     assert await view.evaluate("(()=>{" + FIND + """
         const root = find(document, 'flow-ui-conversation').shadowRoot;
-        const files = root.querySelectorAll('.composer-file-chip');
+        const files = root.querySelectorAll('.composer .composer-file-chip');
         return files.length === 1 && files[0].textContent.includes(""" + json.dumps(document.name) + """)
             && !root.querySelector('#missing-files') && !root.querySelector('.send').disabled;
     })()""")
-    saved = await view.evaluate("localStorage.getItem('platform:core:flow_ui.mobile_drafts')")
+    saved = (await state(view)).get("platform:core:flow_ui.mobile_drafts")
     assert isinstance(saved, str) and document.name not in saved
     (draft,) = parse_json_object(saved).values()
     record = require_json_object(draft)
@@ -159,7 +234,7 @@ async def recover_draft(
                 proxy.hold_next_stream(b"POST /flows/api/v1/files/uploads HTTP", at="before-request")
                 await send(view, proxy)
                 assert proxy.matched_requests == 1
-            assert await view.evaluate(PENDING) == []
+            assert await pending(view) == []
             await device.terminate()
         finally:
             if during_upload:
@@ -176,7 +251,7 @@ async def recover_draft(
             const field = root.querySelector('textarea[data-canon=composer]');
             field.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true}));
             return field.value === 'срок ВОЗВРАТА' && root.querySelector('.send').disabled
-                && !root.querySelector('.composer-file-chip') && root.querySelector('#missing-files').textContent.includes('1');
+                && !root.querySelector('.composer .composer-file-chip') && root.querySelector('#missing-files').textContent.includes('1');
         })()""")
         if not during_upload:
             await device.screenshot(document.with_suffix(".png"))
@@ -184,13 +259,25 @@ async def recover_draft(
     return view, pid
 
 
+async def wait_for_frame(view: PageView) -> None:
+    if isinstance(view, AndroidView):
+        # WebView can expose the DOM before the compositor has shown the result.
+        _ = await view.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+
+
 async def verify_document(view: PageView, uploads: list[str]) -> str:
     await wait_for(view, "!!find(document,'.cards a.fu-file') && !!find(document,'.task-feed .fu-alert')", 190)
+    await wait_for_frame(view)
     file_id = await view.evaluate("(()=>{" + FIND + """
         const root = find(document,'flow-ui-conversation').shadowRoot;
         const cards = root.querySelectorAll('.cards a.fu-file');
         const results = root.querySelectorAll('.task-feed .fu-alert');
         if (cards.length !== 1 || results.length !== 1 || !results[0].textContent.includes('29 дней')) return null;
+        for (const element of [cards[0], results[0]]) {
+            const box = element.getBoundingClientRect();
+            if (!element.checkVisibility({opacityProperty: true, visibilityProperty: true})
+                || box.width <= 0 || box.height <= 0 || box.top < 0 || box.bottom > innerHeight) return null;
+        }
         return cards[0].getAttribute('data-file-id');
     })()""")
     assert isinstance(file_id, str) and file_id
@@ -198,44 +285,44 @@ async def verify_document(view: PageView, uploads: list[str]) -> str:
     assert init == "POST /flows/api/v1/files/uploads"
     assert part.startswith("PUT /flows/api/v1/files/uploads/") and part.endswith("/parts/1")
     assert complete == "POST " + part[4:].removesuffix("/parts/1") + "/complete"
-    assert await view.evaluate("localStorage.getItem('platform:core:flow_ui.mobile_drafts') === null")
+    assert "platform:core:flow_ui.mobile_drafts" not in await state(view)
     return file_id
 
 
-async def restart(
-    device: Device, flow_id: str, token: str, proxy: TcpProxy,
-    requests: list[JsonObject], screenshot: Path, document: Path | None, uploads: list[str],
-) -> str | None:
+async def open_session(device: Device, flow_id: str, token: str, *, entry: str = ORIGIN) -> tuple[str, PageView]:
     pid = await device.launch()
-    login = await open_view(device, pid, "location.pathname==='/login' && document.readyState==='complete'")
+    login = await open_view(device, pid, "location.pathname==='/login' && document.readyState==='complete' && !!find(document,'auth-modal')", origin=entry)
     try:
         # Seed the test owner's cookie once. The relaunched process has no injected state.
-        cookie = json.dumps(f"{AUTH_TOKEN_COOKIE}={token}; Path=/; Secure; SameSite=Lax; Max-Age=1800")
+        cookie = json.dumps(f"{AUTH_TOKEN_COOKIE}={token}; Domain=lvh.me; Path=/; Secure; SameSite=Lax; Max-Age=1800")
         assert await login.evaluate(
-            "(()=>{if(location.origin!==" + json.dumps(ORIGIN) + ")return false;document.cookie=" + cookie
-            + ";setTimeout(()=>location.replace(" + json.dumps("/flows/" + flow_id) + "),0);return true})()"
+            "(()=>{if(location.origin!==" + json.dumps(entry) + ")return false;document.cookie=" + cookie
+            + ";setTimeout(()=>location.replace(" + json.dumps(ORIGIN + "/flows/" + flow_id) + "),0);return true})()"
         )
     except BaseException:
         await login.close()
         raise
     session = await open_view(device, pid, "location.pathname.startsWith(" + json.dumps("/flows/" + flow_id + "/session/")
                               + ") && !!find(document,'textarea[data-canon=composer]')", login)
+    return pid, session
+
+
+async def restart(
+    device: Device, flow_id: str, token: str, proxy: TcpProxy,
+    traffic: Traffic, screenshot: Path, document: Path | None,
+) -> str | None:
+    pid, session = await open_session(device, flow_id, token)
     try:
         address = await session.evaluate("location.href")
         assert isinstance(address, str)
-        assert await session.evaluate("(()=>{" + FIND + """
-            const field = find(document,'textarea[data-canon=composer]');
-            field.value = """ + json.dumps("срок ВОЗВРАТА" if document else "When can I expect a reply?") + """;
-            field.dispatchEvent(new InputEvent('input', {bubbles: true, composed: true}));
-            return true;
-        })()""")
-        assert await session.evaluate(PENDING) == []
+        await compose(session, "срок ВОЗВРАТА" if document else "When can I expect a reply?")
+        assert await pending(session) == []
         if document:
             session, pid = await recover_draft(device, session, pid, document, address, proxy)
-            assert uploads == []
+            assert traffic.uploaded == []
         proxy.hold_next_stream(b'"SendStreamingMessage"', at="before-first-event")
         await send(session, proxy)
-        (command,) = [r for r in requests if r["method"] == "SendStreamingMessage"]
+        (command,) = [r for r in traffic.commands if r["method"] == "SendStreamingMessage"]
         sent = require_json_object(require_json_object(command["params"])["message"])
         if document:
             text, attachment = [require_json_object(part) for part in require_json_array(sent["parts"])]
@@ -246,13 +333,13 @@ async def restart(
         assert (task["id"], task["contextId"]) == (sent["taskId"], sent["contextId"])
         history = [require_json_object(t) for t in require_json_array(task["history"])]
         assert [t["messageId"] for t in history if t["role"] == "ROLE_USER"] == [sent["messageId"]]
-        assert await session.evaluate(PENDING) == [sent["messageId"]]
+        assert await pending(session) == [sent["messageId"]]
         await device.terminate()
     finally:
         proxy.break_network()
         proxy.heal_network()
         await session.close()
-    before = len(requests)
+    before = len(traffic.commands)
     relaunched_pid = await device.launch()
     assert pid != relaunched_pid
     # History can be restored while the submitted task is still running on a worker.
@@ -267,28 +354,58 @@ async def restart(
             + json.dumps(sent["taskId"]) + ").history.filter(m=>m.role==='ROLE_USER').map(m=>m.messageId)})()"
         )
         assert await restored.evaluate(history_ids) == [sent["messageId"]]
-        assert await restored.evaluate(PENDING) == []
-        assert "ListTasks" in [r["method"] for r in requests[before:]]
+        assert await pending(restored) == []
+        assert "ListTasks" in [r["method"] for r in traffic.commands[before:]]
         assert proxy.matched_requests == 1
         file_id = None
         if document:
-            file_id = await verify_document(restored, uploads)
+            file_id = await verify_document(restored, traffic.uploaded)
         else:
-            await wait_for(restored, "!!find(document,'platform-work-item-picker') && !!find(document,'flow-ui-turn-toasts')", 190)
+            await wait_for(restored, """
+                !!find(document,'platform-work-item-picker')?.shadowRoot?.querySelector('h3.heading')
+                && !!find(document,'flow-ui-turn-toasts')
+            """.strip(), 190)
+            await wait_for_frame(restored)
             assert await restored.evaluate("(()=>{" + FIND + """
                 const root = find(document, 'platform-flow-ui').shadowRoot;
                 const feedback = root.querySelector('flow-ui-turn-toasts').getBoundingClientRect();
                 const status = root.querySelector('.statusbar').getBoundingClientRect();
-                return feedback.height > 0 && status.height > 0 && feedback.bottom <= status.top;
+                const heading = find(document, 'platform-work-item-picker').shadowRoot.querySelector('h3.heading');
+                const title = heading.getBoundingClientRect();
+                return heading.checkVisibility({opacityProperty: true, visibilityProperty: true})
+                    && title.width > 0 && title.height > 0 && title.top >= 0 && title.bottom < feedback.top
+                    && feedback.height > 0 && status.height > 0 && feedback.bottom <= status.top;
             })()""")
         await device.screenshot(screenshot)
         assert await restored.evaluate(history_ids) == [sent["messageId"]]
-        assert [r["method"] for r in requests if r["method"] in ("SendMessage", "SendStreamingMessage")] == ["SendStreamingMessage"]
         assert proxy.matched_requests == 1
         return file_id
     finally:
         await restored.close()
         await device.terminate()
+
+
+@asynccontextmanager
+async def native_flow(
+    device: Device, origin: str, flow_id: str, token: str, document: Path | None,
+) -> AsyncGenerator[ClientSession]:
+    bundle = ({"bundle_id": "policy_reader", "name": "Чтение правил"} if document else
+              {"bundle_id": "return_support", "name": "Поддержка по возвратам"})
+    async with ClientSession(origin, cookies={AUTH_TOKEN_COOKIE: token}, headers=ui_e2e_scope_headers()) as client:
+        try:
+            async with client.post(f"/flows/api/v1/flows/{flow_id}/reload-from-bundle", json=bundle, allow_redirects=False) as response:
+                assert response.status == 200
+                _ = await response.read()
+            yield client
+        finally:
+            if isinstance(device, AndroidDevice) and device.port:
+                await device.terminate()
+            await flows_api_delete_flow(origin, token, flow_id)
+
+
+async def verify_download(client: ClientSession, file_id: str, document: Path) -> None:
+    async with client.get("/flows/api/v1/files/download/" + file_id, allow_redirects=False) as response:
+        assert response.status == 200 and await response.read() == document.read_bytes()
 
 
 @pytest.mark.asyncio
@@ -299,49 +416,36 @@ async def restart(
 @pytest.mark.timeout(360)
 @pytest.mark.parametrize("product", ["linnex", "agents"])
 async def test_resume(
-    flows_ui: AppUI, frontend_ui: AppUI, ui_page_system: Page, unique_id: str, auth_token_system: str,
+    flows_ui: AppUI, frontend_ui: AppUI, unique_id: str, auth_token_system: str,
     product: str, tmp_path: Path,
 ) -> None:
     directory = Path(os.environ["LINNEX_SIM_DIR"])
-    serial = (directory / "udid").read_text().strip()
-    platform = "android" if serial.startswith("emulator-") else "ios"
+    device = native_device(directory, product)
     files = os.environ.get("LINNEX_SIM_FILES") == "1"
     document = tmp_path / f"Policy-{unique_id}.docx" if files else None
     if document:
         write_policy_document(document, 29)
-    catalog = parse_json_object(Path("mobile/config/products.json").read_bytes())
-    bundle = require_json_object(catalog[product])[platform]
-    assert isinstance(bundle, str)
-    device: Device = AndroidDevice(serial, bundle) if platform == "android" else IOSDevice(serial, bundle)
     flow_id = flows_doc_flow_id("native", unique_id)
-    response = await ui_page_system.request.post(
-        f"{flows_ui.origin}/flows/api/v1/flows/{flow_id}/reload-from-bundle",
-        data={"bundle_id": "policy_reader", "name": "Чтение правил"} if document else {"bundle_id": "return_support", "name": "Поддержка по возвратам"},
-    )
-    assert response.ok, response.status
-    requests: list[JsonObject] = []
-    uploads: list[str] = []
-    async with gateway(directory, frontend_ui, flows_ui, flow_id, requests, uploads) as proxy:
-        try:
-            file_id = await restart(device, flow_id, auth_token_system, proxy, requests, tmp_path / f"{product}.png", document, uploads)
+    traffic = Traffic()
+    async with gateway(directory, frontend_ui, flows_ui, flow_id, traffic) as proxy:
+        async with native_flow(device, flows_ui.origin, flow_id, auth_token_system, document) as client:
+            file_id = await restart(device, flow_id, auth_token_system, proxy, traffic, tmp_path / f"{product}.png", document)
             if document:
                 assert file_id
-                original = await ui_page_system.request.get(f"{flows_ui.origin}/flows/api/v1/files/download/{file_id}")
-                assert original.ok and await original.body() == document.read_bytes()
-        finally:
-            if isinstance(device, AndroidDevice) and device.port:
-                await device.terminate()
-            await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
+                await verify_download(client, file_id, document)
 
         # A stale bookmark must not trap the user on a blank screen on every launch.
         pid = await device.launch()
         try:
             picker = await open_view(device, pid, "!!find(document,'flows-catalog-list[mode=picker]')")
             try:
-                assert await picker.evaluate("localStorage.getItem('platform:core:flow_ui.mobile_chat') === null")
-                assert await picker.evaluate(PENDING) == []
+                assert "platform:core:flow_ui.mobile_chat" not in await state(picker)
+                assert await pending(picker) == []
                 assert proxy.matched_requests == 1
             finally:
                 await picker.close()
         finally:
             await device.terminate()
+    if isinstance(device, AndroidDevice):
+        await device.verify_stops()
+    traffic.verify(flow_id, files)

@@ -25,6 +25,7 @@ async def test_mobile_service_switcher(ui_mobile_page: Page, service: str, path:
     await page.goto(f"{CO}:{path}", wait_until="domcontentloaded")
     profile = page.locator("platform-bottom-nav button").last
     await expect(profile).to_be_visible(timeout=20_000)
+    await expect(profile).to_be_in_viewport(ratio=1)
     route = page.url
     await profile.tap(timeout=5_000)
     sheet = page.locator("platform-service-switcher-sheet")

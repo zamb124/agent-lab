@@ -11,14 +11,13 @@
  */
 
 import type { SelectController } from '@platform/lib/events/select-controller.js';
-import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
+import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 import type { PlatformEvent } from '@platform/lib/events/contract.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
-import '@platform/lib/components/platform-spinner.js';
 import '../components/sync-chat-header.js';
 import '../components/sync-pin-strip.js';
 import '../components/sync-selection-bar.js';
@@ -56,19 +55,12 @@ export class SyncChannelPage extends PlatformPage {
             display: flex;
             flex-direction: column;
         }
-        .read-status,
         .read-error {
             margin: 0;
             padding: 6px var(--space-4);
             font-size: var(--text-xs);
             line-height: 1.35;
             text-align: center;
-        }
-        .read-status {
-            color: var(--text-tertiary);
-            background: var(--glass-tint-subtle);
-        }
-        .read-error {
             color: var(--error);
             background: color-mix(in srgb, var(--error) 14%, transparent);
         }
@@ -185,10 +177,8 @@ export class SyncChannelPage extends PlatformPage {
         const channelType = channel && typeof channel.type === 'string' ? channel.type : '';
         const myUserId = this._resolveMyUserId();
         const failure = this._markReadFailure();
-        const marking = this._markRead.busy && this._markReadChannelId() === this.channelId;
         return html`
             <sync-chat-header .channelId=${this.channelId}></sync-chat-header>
-            ${marking ? html`<p class="read-status" role="status">${this.t('channel_page.read_pending')}</p>` : ''}
             ${failure !== null ? html`<p class="read-error" role="alert">${this.t('channel_page.read_failed', { error: failure })}</p>` : ''}
             <sync-pin-strip .channelId=${this.channelId}></sync-pin-strip>
             <sync-selection-bar .channelId=${this.channelId}></sync-selection-bar>

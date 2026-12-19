@@ -1,10 +1,10 @@
 /** A native launch resumes a route, never a request or a serialized WebView. */
 import { isPlainRecord } from '../events/payload.js';
 import { storageGet, storageRemove, storageSetJson } from './platform-storage.js';
-import { platformStorageKey } from './storage-keys.js';
+import { mobileChatKey as key } from './chat-storage.js';
 
 export const mobileResumeHash = '#linnex-resume';
-const key = platformStorageKey('core', 'flow_ui.mobile_chat');
+export const mobileChatEntry = '/flows/' + mobileResumeHash;
 
 interface MobileChat {
     userId: string;

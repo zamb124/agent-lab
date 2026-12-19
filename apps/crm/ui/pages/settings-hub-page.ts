@@ -77,7 +77,7 @@ export class CRMSettingsHubPage extends PlatformPage {
                 border-color: var(--accent);
                 background: var(--glass-solid-medium);
                 transform: translateY(-2px);
-                box-shadow: 0 4px 16px var(--glass-shadow-subtle);
+                box-shadow: var(--glass-shadow-subtle);
             }
 
             .card:focus-visible {

@@ -10,6 +10,7 @@
  *   - кнопка «Top up» открывает FrontendTopupModal
  *   - кнопки «Change plan» (free/basic/premium/enterprise) — billingPlanChangeOp
  */
+import { statusTagStyles } from '../../styles/frontend-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
@@ -109,6 +110,7 @@ export class FrontendBillingPage extends PlatformPage {
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        statusTagStyles,
         css`
             :host { display: block; }
             .grid {
@@ -163,16 +165,6 @@ export class FrontendBillingPage extends PlatformPage {
             td { color: var(--text-primary); }
             td.num { text-align: right; font-variant-numeric: tabular-nums; }
 
-            .status-tag {
-                padding: 2px 8px;
-                border-radius: var(--radius-full);
-                font-size: var(--text-xs);
-            }
-            .status-tag.success, .status-tag.completed { background: var(--success); color: white; }
-            .status-tag.pending { background: var(--accent); color: var(--text-on-accent); }
-            .status-tag.failed, .status-tag.error { background: var(--error); color: white; }
-            .status-tag.cancelled { background: var(--text-tertiary); color: white; }
-            .status-tag.refunded { background: var(--warning); color: white; }
 
         `,
     ];

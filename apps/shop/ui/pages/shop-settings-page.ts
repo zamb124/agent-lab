@@ -463,7 +463,7 @@ export class ShopSettingsPage extends PlatformPage {
                 border-radius: var(--radius-lg);
                 background: var(--bg-elevated);
                 padding: var(--space-3) var(--space-4);
-                box-shadow: 0 4px 16px var(--glass-shadow-subtle);
+                box-shadow: var(--glass-shadow-subtle);
             }
             .savebar-text { flex: 1; font-size: var(--text-sm); color: var(--text-secondary); }
             @media (max-width: 767px) {

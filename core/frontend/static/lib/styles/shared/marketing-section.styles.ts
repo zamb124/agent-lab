@@ -804,6 +804,16 @@ export const marketingContentStyles = css`
         --text-secondary: color-mix(in srgb, var(--text-primary) 65%, var(--marketing-cosmic-muted));
     }
 
+    .marketing-prose pre {
+        box-sizing: border-box;
+        max-width: 100%;
+        overflow-x: auto;
+        padding: var(--space-4);
+        border-radius: var(--radius-md);
+        background: var(--glass-tint-medium);
+        line-height: var(--leading-relaxed);
+    }
+
     .marketing-prose h2 {
         font-size: var(--text-xl);
         font-weight: var(--font-semibold);

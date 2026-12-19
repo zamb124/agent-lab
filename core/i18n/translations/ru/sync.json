@@ -19,7 +19,7 @@
         "create_sync_title": "Создать Sync: служебный канал и звонок",
         "create_sync_label": "Создать Sync",
         "direct_section": "Личные",
-        "direct_search_placeholder": "Поиск по имени или id...",
+        "direct_search_placeholder": "Имя или ID…",
         "direct_search_aria": "Поиск участников компании",
         "search_scope_groups_title": "Искать среди групп и каналов",
         "search_scope_direct_title": "Искать среди личных чатов",
@@ -181,7 +181,6 @@
         "unread_jump_title": "{count} новых сообщений — листать вниз"
     },
     "channel_page": {
-        "read_pending": "Отмечаем прочитанным…",
         "read_failed": "Не удалось отметить прочитанным: {error}"
     },
     "bubble": {

@@ -19,7 +19,7 @@
         "create_sync_title": "Create Sync: service channel and call",
         "create_sync_label": "Create Sync",
         "direct_section": "Direct",
-        "direct_search_placeholder": "Search by name or id...",
+        "direct_search_placeholder": "Name or ID…",
         "direct_search_aria": "Search company members",
         "search_scope_groups_title": "Search in groups and channels",
         "search_scope_direct_title": "Search in direct messages",
@@ -181,7 +181,6 @@
         "unread_jump_title": "{count} new — scroll to bottom"
     },
     "channel_page": {
-        "read_pending": "Marking as read…",
         "read_failed": "Could not mark as read: {error}"
     },
     "bubble": {

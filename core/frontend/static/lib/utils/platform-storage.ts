@@ -10,6 +10,19 @@
  * пользовательских предпочтений (layout, view-mode, dismissed).
  */
 
+import { ChatStorage } from './chat-storage.js';
+
+let chatStorage: ChatStorage | undefined;
+let opening: Promise<void> | undefined;
+
+export function prepareChatStorage(): Promise<void> {
+    return opening ??= ChatStorage.open(globalThis.localStorage).then(storage => { chatStorage = storage; });
+}
+
+export function flushChatStorage(): Promise<void> | undefined {
+    return chatStorage?.flush();
+}
+
 const _CANON_PREFIX = 'platform:';
 
 function _assertKey(key: string): void {
@@ -23,25 +36,27 @@ function _assertKey(key: string): void {
 /** Прочитать строковое значение; null если ключа нет. */
 export function storageGet(key: string): string | null {
     _assertKey(key);
-    return globalThis.localStorage.getItem(key);
+    return chatStorage?.owns(key) ? chatStorage.get(key) : globalThis.localStorage.getItem(key);
 }
 
 /** Записать строковое значение. */
 export function storageSet(key: string, value: string): void {
     _assertKey(key);
-    globalThis.localStorage.setItem(key, value);
+    if (chatStorage?.owns(key)) chatStorage.set(key, value);
+    else globalThis.localStorage.setItem(key, value);
 }
 
 /** Удалить ключ. */
 export function storageRemove(key: string): void {
     _assertKey(key);
-    globalThis.localStorage.removeItem(key);
+    if (chatStorage?.owns(key)) chatStorage.set(key, null);
+    else globalThis.localStorage.removeItem(key);
 }
 
 /** Snapshot before deleting members so removal never skips the next key. */
 export function storageGroupKeys(group: string): string[] {
     _assertKey(group);
-    return Object.keys(globalThis.localStorage).filter(key => key.startsWith(group + ':'));
+    return chatStorage?.keys(group) ?? Object.keys(globalThis.localStorage).filter(key => key.startsWith(group + ':'));
 }
 
 function thrownMessage(err: unknown): string {

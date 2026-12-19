@@ -1,5 +1,6 @@
 import { isInternalProductNavigationUrl } from '../../utils/native-app-shell.js';
-import { forgetMobileChat } from '../../utils/mobile-chat.js';
+import { mobileSessionRedirect } from '../../utils/auth-redirect.js';
+import { forgetMobileChat, mobileResumeHash } from '../../utils/mobile-chat.js';
 import { clearMobileDrafts } from '../../utils/mobile-drafts.js';
 import { clearDeliveries } from '../../a2a/a2a-delivery.js';
 import { mobileShell, openMobileLogin, prepareMobileLogin } from '../../utils/mobile-shell.js';
@@ -23,7 +24,11 @@ import { mobileShell, openMobileLogin, prepareMobileLogin } from '../../utils/mo
 import { forgetPushSubscription, pushSubscriptionId } from '../../pwa/push-registration.js';
 import { CoreEvents } from '../contract.js';
 import { httpRequest, HttpError } from '../http.js';
-import { getPlatformApexOriginUrl } from '../../utils/company-url.js';
+import { notificationPath } from '../../pwa/notification-url.js';
+import { COMPANIES_EVENTS } from '../reducers/companies.js';
+import { loadMyCompanies } from './companies.effect.js';
+import { companyListEntries, extractSubdomainFromHostname, resolveActiveCompanySubdomain } from '../../utils/company-host-guard.js';
+import { buildCompanySubdomainUrl, getPlatformApexOriginUrl } from '../../utils/company-url.js';
 import type { PlatformEvent, EffectCtx } from '../contract.js';
 import { isPlainRecord, payloadFields, stringField } from '../payload.js';
 import type { AuthUser } from '../reducers/auth.js';
@@ -147,6 +152,24 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
             case CoreAuthEvents.USER_LOAD_REQUESTED: {
                 try {
                     const user = await fetchCurrentUser();
+                    // A document we are leaving must not start authenticated effects
+                    // (socket, push, company resources) just before WebView cancels them.
+                    if (mobileShell) {
+                        const next = mobileSessionRedirect(new URL(location.href), user.user_id, user.company_id);
+                        if (next) {
+                            // The apex has no company storage. Resolve the authenticated
+                            // tenant before the server redirects an unscoped dashboard to the picker.
+                            if (location.pathname === '/login' && next.endsWith(mobileResumeHash)
+                                && !extractSubdomainFromHostname(location.hostname)) {
+                                const companies = companyListEntries(await loadMyCompanies(base));
+                                const active = resolveActiveCompanySubdomain(user, companies);
+                                location.replace(active ? buildCompanySubdomainUrl(active, next) : '/select-company');
+                                return;
+                            }
+                            location.replace(next);
+                            return;
+                        }
+                    }
                     ctx.dispatch(CoreEvents.AUTH_USER_LOADED, { user }, { causation_id: event.id, source: 'http' });
                 } catch (err) {
                     if (err instanceof HttpError && err.status === 401) {
@@ -201,8 +224,19 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
             case CoreEvents.AUTH_COMPANY_SWITCH_REQUESTED: {
                 const companyId = stringField(payloadFields(event).company_id);
                 if (companyId === null) throw new Error('auth.effect: company_id required');
+                const meta = { causation_id: event.id, source: 'http' as const };
+                const path = payloadFields(event).notification_path;
+                const result: { company_id: string; notification_path?: string } = { company_id: companyId };
+                if (path !== undefined) {
+                    const safePath = notificationPath(path, location.origin);
+                    if (!safePath) return;
+                    const items = await loadMyCompanies(base);
+                    if (!resolveActiveCompanySubdomain(result, companyListEntries(items))) return;
+                    ctx.dispatch(COMPANIES_EVENTS.LOADED, { items }, meta);
+                    result.notification_path = safePath;
+                }
                 await httpRequest({ method: 'POST', url: `${base}/api/auth/switch-company`, body: { company_id: companyId } });
-                ctx.dispatch(CoreEvents.AUTH_COMPANY_SWITCHED, { company_id: companyId }, { causation_id: event.id, source: 'http' });
+                ctx.dispatch(CoreEvents.AUTH_COMPANY_SWITCHED, result, meta);
                 return;
             }
 

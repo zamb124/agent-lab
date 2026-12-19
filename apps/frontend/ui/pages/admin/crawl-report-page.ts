@@ -1,6 +1,7 @@
 /**
  * Crawl report — мониторинг platform crawl pipeline (system company).
  */
+import { statusTagStyles } from '../../styles/frontend-shared.styles.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -106,6 +107,7 @@ export class FrontendCrawlReportPage extends PlatformPage {
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
         responsiveTableStyles,
+        statusTagStyles,
         css`
             :host { display: block; container: crawl-report / inline-size; }
 
@@ -282,19 +284,6 @@ export class FrontendCrawlReportPage extends PlatformPage {
                 flex-wrap: wrap;
                 gap: var(--space-2);
             }
-            .status-tag {
-                display: inline-block;
-                padding: 2px 8px;
-                border-radius: var(--radius-full);
-                font-size: var(--text-xs);
-                background: var(--glass-solid-medium);
-                color: var(--text-secondary);
-            }
-            .status-tag.running { background: var(--accent); color: var(--text-on-accent); }
-            .status-tag.error, .status-tag.failed { background: var(--error); color: white; }
-            .status-tag.indexed, .status-tag.completed { background: var(--success); color: white; }
-            .status-tag.fetching, .status-tag.pending { background: var(--warning); color: white; }
-            .status-tag.http { background: var(--glass-solid-medium); color: var(--text-secondary); }
             .status-tag.browser { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
             .status-tag.category {
                 background: color-mix(in srgb, var(--text-tertiary) 12%, transparent);

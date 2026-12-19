@@ -9,7 +9,7 @@
  * вручную с пустым baseUrl.
  */
 
-import { mobileChatFor, mobileResumeHash } from '@platform/lib/utils/mobile-chat.js';
+import { mobileResumeHash } from '@platform/lib/utils/mobile-chat.js';
 import { mobileShell } from '@platform/lib/utils/mobile-shell.js';
 import { html, css } from 'lit';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -33,20 +33,6 @@ function requireCookieConsent(value: unknown): FrontendCookieConsentState {
     };
 }
 
-function companyListEntries(list: readonly CompanyRecord[]): CompanyListEntry[] {
-    const entries: CompanyListEntry[] = [];
-    for (const company of list) {
-        if (typeof company.company_id !== 'string' || company.company_id.length === 0) {
-            throw new Error('FrontendApp: company_id required');
-        }
-        const entry: CompanyListEntry = { company_id: company.company_id };
-        if (typeof company.subdomain === 'string') {
-            entry.subdomain = company.subdomain;
-        }
-        entries.push(entry);
-    }
-    return entries;
-}
 import { PlatformApp } from '@platform/lib/base/PlatformApp.js';
 import { mobileBrowser, mobilePage } from '@platform/lib/utils/mobile-product.js';
 import { isStandaloneOrNativeAppShell } from '@platform/lib/utils/native-app-shell.js';
@@ -54,7 +40,7 @@ import { createRouterEffect } from '@platform/lib/events/effects/router.effect.j
 import { CoreAuthEvents } from '@platform/lib/events/effects/auth.effect.js';
 import type { CompanyRecord } from '@platform/lib/events/reducers/companies.js';
 import { FRONTEND_ROUTES, LANDING_ROUTE_KEYS, PUBLIC_ROUTE_KEYS } from './frontend-routes.js';
-import { applyCompanyHostRedirectIfNeeded, type CompanyListEntry } from '@platform/lib/utils/company-host-guard.js';
+import { applyCompanyHostRedirectIfNeeded, companyListEntries } from '@platform/lib/utils/company-host-guard.js';
 import { COMPANIES_EVENTS } from '@platform/lib/events/reducers/companies.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 
@@ -418,7 +404,7 @@ export class FrontendApp extends PlatformApp {
     static override styles: CSSResultGroup = [
         PlatformApp.styles,
         css`
-            :host {
+            :host(:not([workspace])) {
                 display: block;
                 height: auto;
                 overflow: visible;
@@ -431,14 +417,13 @@ export class FrontendApp extends PlatformApp {
             landing-page:has(~ cookie-consent-banner[visible]) {
                 --landing-consent-space: min(15rem, 46dvh);
             }
+            /* Публичные страницы и баннер согласия остаются в потоке документа и после входа. */
+            :host(:not([workspace])) .route-frame,
+            :host(:not([workspace])) .route-frame > .route-body {
+                display: contents;
+            }
             .route-frame:has(cookie-consent-banner[visible]) > pwa-install-banner {
                 display: none;
-            }
-            .console {
-                display: flex;
-                width: 100%;
-                height: var(--app-vh, 100vh);
-                overflow: hidden;
             }
         `,
     ];
@@ -500,9 +485,11 @@ export class FrontendApp extends PlatformApp {
         }
 
         const landingPublic = !!routeKey && LANDING_ROUTE_KEYS.has(routeKey);
+        const workspace = !!routeKey && !PUBLIC_ROUTE_KEYS.has(routeKey);
+        this.toggleAttribute('workspace', workspace);
         this.toggleAttribute('landing', landingPublic);
         if (typeof document !== 'undefined' && document.documentElement) {
-            document.body.classList.toggle('platform-shell', !!routeKey && !PUBLIC_ROUTE_KEYS.has(routeKey));
+            document.body.classList.toggle('platform-shell', workspace);
         }
 
         if (
@@ -529,10 +516,6 @@ export class FrontendApp extends PlatformApp {
             });
             if (mobileShell && host === 'ok' && routeKey === 'dashboard' && location.hash === mobileResumeHash) {
                 history.replaceState(history.state, '', location.pathname + location.search);
-                if (mobileChatFor(auth.user?.user_id, auth.activeCompanyId)) {
-                    location.replace('/flows/' + mobileResumeHash);
-                    return;
-                }
             }
         }
 
@@ -753,11 +736,7 @@ export class FrontendApp extends PlatformApp {
             case 'platform-billing':  content = html`<frontend-billing-admin-page></frontend-billing-admin-page>`; break;
             default:                  content = html`<dashboard-page></dashboard-page>`; break;
         }
-        return html`
-            <div class="console">
-                ${this.renderIsland(content, { sidebar: html`<frontend-sidebar></frontend-sidebar>` })}
-            </div>
-        `;
+        return this.renderIsland(content, { sidebar: html`<frontend-sidebar></frontend-sidebar>` });
     }
 }
 

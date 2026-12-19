@@ -510,7 +510,7 @@ export class CRMNoteCardView extends PlatformElement {
                 align-items: center;
                 justify-content: center;
                 cursor: pointer;
-                box-shadow: 0 1px 2px var(--glass-shadow-subtle);
+                box-shadow: var(--glass-shadow-subtle);
                 transition: background var(--motion-duration-micro), filter var(--motion-duration-micro);
             }
             .note-markdown-format-btn:hover:not(:disabled) {
@@ -728,13 +728,6 @@ export class CRMNoteCardView extends PlatformElement {
             }
             .summary-card .card-title {
                 color: var(--text-primary);
-            }
-            .summary-card .summary-title-text {
-                background: var(--crm-note-summary-title-gradient);
-                -webkit-background-clip: text;
-                background-clip: text;
-                -webkit-text-fill-color: transparent;
-                color: transparent;
             }
             .summary-title-icon {
                 width: 20px;

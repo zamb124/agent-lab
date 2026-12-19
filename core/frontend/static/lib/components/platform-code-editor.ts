@@ -4,18 +4,10 @@
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
-import type { SelectController } from '../events/select-controller.js';
+import { EditorThemeController } from '../codemirror/editor-theme.js';
 import type { CmCompartmentLike, CmEditorViewLike, CmModule } from '../codemirror/variable-extensions.js';
-import { requireCmModule } from '../codemirror/variable-extensions.js';
+import { loadCodeMirror } from '../codemirror/load.js';
 import './platform-icon.js';
-
-let _cmPromise: Promise<CmModule> | null = null;
-function loadCodeMirror(): Promise<CmModule> {
-    if (!_cmPromise) {
-        _cmPromise = import('../codemirror/codemirror-lazy.js').then(requireCmModule);
-    }
-    return _cmPromise;
-}
 
 export class PlatformCodeEditor extends PlatformElement {
     static i18nNamespace = 'platform';
@@ -44,12 +36,9 @@ export class PlatformCodeEditor extends PlatformElement {
     private _editorView: CmEditorViewLike | null;
     private _readonlyCompartment: CmCompartmentLike | null;
     private _languageCompartment: CmCompartmentLike | null;
-    private _themeCompartment: CmCompartmentLike | null;
     private _wrappingCompartment: CmCompartmentLike | null;
     private _initInFlight: Promise<void> | null;
-    private _themeSel: SelectController<string>;
-    private _lastTheme: string | undefined;
-    private _themeObserver: MutationObserver | null;
+    private readonly _editorTheme = new EditorThemeController(this, () => this._editorView);
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -143,23 +132,12 @@ export class PlatformCodeEditor extends PlatformElement {
         this._editorView = null;
         this._readonlyCompartment = null;
         this._languageCompartment = null;
-        this._themeCompartment = null;
         this._wrappingCompartment = null;
         this._initInFlight = null;
-        this._themeSel = this.select((s) => s.theme.mode);
-        this._lastTheme = undefined;
-        this._themeObserver = null;
     }
 
     override connectedCallback(): void {
         super.connectedCallback();
-        if (typeof MutationObserver !== 'undefined') {
-            this._themeObserver = new MutationObserver(() => this._syncEditorTheme());
-            this._themeObserver.observe(document.documentElement, {
-                attributes: true,
-                attributeFilter: ['data-theme', 'data-platform-theme-lock'],
-            });
-        }
         this.updateComplete.then(() => {
             if (this.isConnected) {
                 void this._ensureEditorMounted();
@@ -168,10 +146,6 @@ export class PlatformCodeEditor extends PlatformElement {
     }
 
     override disconnectedCallback(): void {
-        if (this._themeObserver) {
-            this._themeObserver.disconnect();
-            this._themeObserver = null;
-        }
         if (this._editorView) {
             this._editorView.destroy();
             this._editorView = null;
@@ -212,7 +186,6 @@ export class PlatformCodeEditor extends PlatformElement {
                 effects: this._wrappingCompartment.reconfigure(this._buildWrappingExtension()),
             });
         }
-        this._syncEditorTheme();
     }
 
     async _ensureEditorMounted(): Promise<void> {
@@ -264,9 +237,7 @@ export class PlatformCodeEditor extends PlatformElement {
         this._cm = cm;
         this._readonlyCompartment = new cm.Compartment();
         this._languageCompartment = new cm.Compartment();
-        this._themeCompartment = new cm.Compartment();
         this._wrappingCompartment = new cm.Compartment();
-        this._lastTheme = this._themeSignature();
         const keymap = [
             {
                 key: 'Tab',
@@ -299,7 +270,7 @@ export class PlatformCodeEditor extends PlatformElement {
                     this._readonlyCompartment.of(cm.EditorState.readOnly.of(this.readonly)),
                     this._languageCompartment.of(this._buildLanguageExtension()),
                     this._wrappingCompartment.of(this._buildWrappingExtension()),
-                    this._themeCompartment.of(this._buildThemeExtension()),
+                    this._editorTheme.extension(cm),
                     ...(typeof this.extensionsFactory === 'function' ? this.extensionsFactory(cm) : []),
                     cm.keymap.of(keymap),
                     cm.EditorView.updateListener.of((update: { docChanged: boolean; state: { doc: { toString(): string } } }) => {
@@ -313,91 +284,6 @@ export class PlatformCodeEditor extends PlatformElement {
                 ],
             }),
             parent: host,
-        });
-    }
-
-    _buildThemeExtension(): unknown[] {
-        if (!this._cm) return [];
-        const isLight = this._resolvedThemeMode() === 'light';
-        const platformTheme = this._cm.EditorView.theme({
-            '&': {
-                color: isLight ? '#1f2937' : 'var(--text-primary)',
-                backgroundColor: isLight ? '#f8fafc' : 'var(--bg-primary)',
-            },
-            '.cm-editor': {
-                backgroundColor: isLight ? '#f8fafc' : 'var(--bg-primary)',
-            },
-            '.cm-scroller': {
-                backgroundColor: isLight ? '#f8fafc' : 'var(--bg-primary)',
-            },
-            '.cm-content': {
-                color: isLight ? '#1f2937' : 'var(--text-primary)',
-                caretColor: 'var(--accent)',
-            },
-            '.cm-line': {
-                color: isLight ? '#1f2937' : 'var(--text-primary)',
-            },
-            '.cm-gutters': {
-                color: 'var(--text-tertiary)',
-                backgroundColor: isLight
-                    ? 'color-mix(in srgb, #e2e8f0 80%, #f8fafc)'
-                    : 'var(--glass-solid-medium)',
-                borderRight: '1px solid var(--glass-border-subtle)',
-            },
-            '.cm-activeLine': {
-                backgroundColor: 'color-mix(in srgb, var(--accent) 8%, transparent)',
-            },
-            '.cm-activeLineGutter': {
-                color: 'var(--text-primary)',
-                backgroundColor: 'color-mix(in srgb, var(--accent) 10%, transparent)',
-            },
-            '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {
-                backgroundColor: 'color-mix(in srgb, var(--accent) 28%, transparent)',
-            },
-            '.cm-cursor': {
-                borderLeftColor: 'var(--accent)',
-            },
-        }, { dark: !isLight });
-
-        if (isLight) {
-            return [
-                this._cm.syntaxHighlighting(this._cm.defaultHighlightStyle, { fallback: true }),
-                platformTheme,
-            ];
-        }
-        if (this._cm.oneDark) {
-            return [this._cm.oneDark, platformTheme];
-        }
-        return [
-            this._cm.syntaxHighlighting(this._cm.defaultHighlightStyle, { fallback: true }),
-            platformTheme,
-        ];
-    }
-
-    _resolvedThemeMode(): 'light' | 'dark' {
-        const domTheme = document.documentElement.getAttribute('data-theme');
-        if (domTheme === 'light' || domTheme === 'dark') {
-            return domTheme;
-        }
-        const selected = this._themeSel.value;
-        return selected === 'light' ? 'light' : 'dark';
-    }
-
-    _themeSignature(): string {
-        return this._resolvedThemeMode();
-    }
-
-    _syncEditorTheme() {
-        if (!this._editorView || !this._cm || !this._themeCompartment) {
-            return;
-        }
-        const nextTheme = this._themeSignature();
-        if (this._lastTheme === nextTheme) {
-            return;
-        }
-        this._lastTheme = nextTheme;
-        this._editorView.dispatch({
-            effects: this._themeCompartment.reconfigure(this._buildThemeExtension()),
         });
     }
 

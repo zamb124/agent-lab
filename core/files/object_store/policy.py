@@ -237,6 +237,12 @@ async def authorize_file(
         raise PlatformAccessDeniedError("anonymous access requires a public file")
     if record.company_id is None or record.company_id == "":
         raise PlatformAccessDeniedError("file has no company")
+    # Membership in both companies can satisfy the parent flow's FGA check.
+    # Private conversation attachments still belong to the active tenant.
+    if principal.company_id != record.company_id and (
+        record.source_kind == FileSourceKind.FLOW_SESSION or _source_kind(record) is FileSourceKind.FLOW_SESSION
+    ):
+        raise PlatformAccessDeniedError("file belongs to another company")
     if isinstance(principal, SessionPrincipal):
         if authz is None:
             raise ValueError("SessionPrincipal requires AuthzService")

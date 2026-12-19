@@ -1,9 +1,8 @@
 import type { ConversationDraft } from '../flow-ui/runtime/conversation.js';
 import { isPlainRecord } from '../events/payload.js';
 import { storageGetJson, storageRemove, storageSetJson } from './platform-storage.js';
-import { platformStorageKey } from './storage-keys.js';
+import { mobileDraftsKey as key } from './chat-storage.js';
 
-const key = platformStorageKey('core', 'flow_ui.mobile_drafts');
 const limit = 24;
 
 type SavedDraft = string | { text: string; count: number; selection: string };

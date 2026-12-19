@@ -103,7 +103,16 @@ final class ShellController: CAPBridgeViewController, ASWebAuthenticationPresent
             $0.retry.isHidden = false
             UIAccessibility.post(notification: .screenChanged, argument: $0.message)
         }
-        after(Double(config.getInt("timeoutMs", 0)) / 1000) { $0.failed() }
+        // A slow response is not a navigation failure. Keep waiting for the
+        // current document and leave retry available, as on Android.
+        after(Double(config.getInt("timeoutMs", 0)) / 1000) { host in
+            if host.offline {
+                host.failed()
+                return
+            }
+            host.message.text = "Загрузка продолжается. Проверьте подключение к интернету."
+            UIAccessibility.post(notification: .announcement, argument: host.message.text)
+        }
     }
 
     func failed() {

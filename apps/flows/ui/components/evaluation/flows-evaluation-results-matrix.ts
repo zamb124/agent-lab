@@ -105,7 +105,7 @@ export class FlowsEvaluationResultsMatrix extends PlatformElement {
         PlatformElement.styles,
         panelShellStyles,
         css`
-            :host { ${evaluationLayout} }
+            :host { ${evaluationLayout} container-type: inline-size; }
 
             .content-panel {
                 background:
@@ -446,7 +446,9 @@ export class FlowsEvaluationResultsMatrix extends PlatformElement {
                 flex: 1;
                 min-height: 0;
                 display: grid;
-                grid-template-columns: minmax(220px, 0.95fr) minmax(320px, 1.4fr);
+                grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.4fr);
+                overflow: auto;
+                overflow-wrap: anywhere;
                 gap: var(--space-4);
                 padding: var(--space-5);
                 box-sizing: border-box;
@@ -495,7 +497,7 @@ export class FlowsEvaluationResultsMatrix extends PlatformElement {
             .pipeline {
                 min-width: 0;
                 display: grid;
-                grid-template-columns: 1fr 1fr;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
                 gap: var(--space-3);
                 align-content: center;
             }
@@ -535,18 +537,14 @@ export class FlowsEvaluationResultsMatrix extends PlatformElement {
                 font-size: var(--text-xs);
             }
 
-            @media (max-width: 900px) {
-                .cockpit {
-                    grid-template-columns: 1fr;
-                }
-
-                .empty-flow {
-                    grid-template-columns: 1fr 1fr;
-                }
-
-                .cockpit-title {
-                    font-size: 24px;
-                }
+            @container (max-width: 620px) {
+                .cockpit { padding: var(--space-3); gap: var(--space-3); }
+                .cockpit-title { font-size: var(--text-2xl); }
+                .pipeline-card { padding: var(--space-3); min-height: 0; }
+                .empty-flow { grid-template-columns: 1fr 1fr; }
+            }
+            @container (max-width: 480px) {
+                .cockpit { grid-template-columns: minmax(0, 1fr); }
             }
         `,
     ];

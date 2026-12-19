@@ -41,6 +41,21 @@ describe('page-header', () => {
         }
     });
 
+    it('moves tools below the title and actions on medium islands', async () => {
+        await ensureTokensLoaded();
+        const header = await fixture<TestEl>(html`
+            <page-header style="width:880px" title="Ежедневник">
+                <div slot="tools" style="height:36px">Поиск</div>
+                <button slot="actions" style="width:400px">Добавить запись</button>
+            </page-header>
+        `);
+        const title = qs(shadow(header), '.title').getBoundingClientRect();
+        const tools = qs(header, '[slot="tools"]').getBoundingClientRect();
+        expect(tools.top).to.be.at.least(title.bottom);
+        expect(tools.left).to.be.closeTo(title.left, 1);
+        expect(header.scrollWidth).to.be.at.most(header.clientWidth);
+    });
+
     it('uses the same island for an edge-to-edge phone view and an inset desktop view', async () => {
         await ensureTokensLoaded();
         const viewport = { width: innerWidth, height: innerHeight };

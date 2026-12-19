@@ -1,10 +1,9 @@
 /** Delivery references only. The server owns the messages, files and effects. */
 import { isPlainRecord } from '../events/payload.js';
 import { storageGetJson, storageGroupKeys, storageRemove, storageSetJson } from '../utils/platform-storage.js';
-import { platformStorageKey } from '../utils/storage-keys.js';
+import { deliveryGroup as group } from '../utils/chat-storage.js';
 import type { A2aUserMessage } from './a2a-codec.js';
 
-const group = platformStorageKey('core', 'flow_ui.delivery');
 let session = 0;
 
 export interface DeliveryReference {

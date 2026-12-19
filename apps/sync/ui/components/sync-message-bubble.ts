@@ -218,7 +218,7 @@ export class SyncMessageBubble extends PlatformElement {
             position: relative;
             overflow: visible;
             color: var(--text-primary);
-            box-shadow: 0 1px 2px var(--glass-shadow-subtle);
+            box-shadow: var(--glass-shadow-subtle);
             transition: background var(--motion-duration-micro);
         }
         :host([data-own]) .bubble {
@@ -359,7 +359,7 @@ export class SyncMessageBubble extends PlatformElement {
         }
         :host([data-own]) .mention {
             background: color-mix(in srgb, var(--text-on-accent) 22%, transparent);
-            color: white;
+            color: var(--text-on-accent);
         }
         pre {
             background: var(--bg-secondary);
@@ -479,7 +479,7 @@ export class SyncMessageBubble extends PlatformElement {
             font-size: var(--text-xs);
             border: 1px solid transparent;
         }
-        :host([data-own]) .reaction { background: color-mix(in srgb, var(--text-on-accent) 20%, transparent); color: white; }
+        :host([data-own]) .reaction { background: color-mix(in srgb, var(--text-on-accent) 20%, transparent); color: var(--text-on-accent); }
         .reaction.mine { border-color: var(--accent); }
         .file {
             display: grid;
@@ -580,7 +580,7 @@ export class SyncMessageBubble extends PlatformElement {
             border-radius: var(--radius-lg);
             display: block;
             cursor: zoom-in;
-            box-shadow: 0 1px 3px var(--glass-shadow-subtle);
+            box-shadow: var(--glass-shadow-subtle);
             transition: opacity var(--motion-duration-micro);
         }
         .image-wrap img:hover { opacity: 0.95; }
@@ -728,7 +728,7 @@ export class SyncMessageBubble extends PlatformElement {
             border-radius: 999px;
             padding: 2px 6px;
             gap: 2px;
-            box-shadow: 0 4px 12px var(--glass-shadow-medium);
+            box-shadow: var(--glass-shadow-medium);
             z-index: 10;
             pointer-events: none;
         }

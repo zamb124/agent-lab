@@ -10,7 +10,7 @@ from xml.etree import ElementTree
 
 from aiohttp import ClientSession, ClientWebSocketResponse, WSMessageTypeError
 
-from core.types import parse_json_array, parse_json_object, require_json_object
+from core.types import JsonObject, parse_json_array, parse_json_object, require_json_object
 from tests.ui.e2e.native_device import execute
 
 
@@ -21,13 +21,15 @@ class AndroidView:
         self.sequence: int = 0
 
     async def close(self) -> None:
-        _ = await self.connection.close()
-        await self.client.close()
+        try:
+            _ = await self.connection.close()
+        finally:
+            await self.client.close()
 
     async def evaluate(self, expression: str) -> object:
         self.sequence += 1
         await self.connection.send_json({"method": "Runtime.evaluate", "id": self.sequence,
-                                         "params": {"expression": expression, "returnByValue": True, "userGesture": True}})
+                                         "params": {"expression": expression, "returnByValue": True, "userGesture": True, "awaitPromise": True}})
         async with asyncio.timeout(15):
             while True:
                 try:
@@ -45,21 +47,50 @@ class AndroidView:
 
 
 class AndroidDevice:
-    def __init__(self, serial: str, bundle: str):
+    def __init__(self, serial: str, bundle: str, *origins: str):
         if not re.fullmatch(r"emulator-\d+", serial):
             raise ValueError("A disposable emulator is required")
+        self.origins: tuple[str, ...] = tuple(origin + "/" for origin in origins)
         self.serial: str = serial
         self.bundle: str = bundle
         self.port: str = ""
+        self._launched: set[str] = set()
+        self.first_route_ms: int = 0
 
     async def adb(self, *args: str) -> str:
         return await execute("adb", "-s", self.serial, *args)
+
+    async def _window(self) -> ElementTree.Element:
+        path = "/data/local/tmp/window.xml"
+        # A transitioning window has no idle accessibility tree. Never read a prior dump.
+        async with asyncio.timeout(30):
+            while True:
+                data = await self.adb("shell", f"rm -f {path}; uiautomator dump {path} >/dev/null; if test -s {path}; then cat {path}; fi")
+                if data:
+                    return ElementTree.fromstring(data)
+                await asyncio.sleep(.25)
+
+    async def _require_running(self, pid: str) -> None:
+        if await self.adb("shell", "pidof", "-s", self.bundle, "||", "true") != pid:
+            raise RuntimeError("Android process exited or was replaced")
 
     async def launch(self) -> str:
         _ = await self.adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN", "-c",
                            "android.intent.category.LAUNCHER", "-n", self.bundle + "/io.linnex.app.MainActivity")
         pid = await self.adb("shell", "pidof", "-s", self.bundle)
-        assert pid.isdecimal()
+        assert pid.isdecimal() and pid not in self._launched
+        self._launched.add(pid)
+        # LaunchPanel.ready reports this after hiding the overlay and calling
+        # reportFullyDrawn. An HTML progress indicator can outlive that panel.
+        # Only the newly launched process may signal readiness.
+        async with asyncio.timeout(75):
+            while True:
+                await self._require_running(pid)
+                log = await self.adb("logcat", "-d", "-b", "main", "--pid=" + pid, "-v", "raw", "Linnex:I", "*:S")
+                if match := re.search(r"^first_route_ms=(\d+)$", log, re.MULTILINE):
+                    self.first_route_ms = int(match.group(1))
+                    break
+                await asyncio.sleep(.25)
         self.port = await self.adb("forward", "tcp:0", "localabstract:webview_devtools_remote_" + pid)
         return pid
 
@@ -69,20 +100,42 @@ class AndroidDevice:
             _ = await self.adb("forward", "--remove", "tcp:" + self.port)
             self.port = ""
 
+    async def verify_stops(self) -> None:
+        """Every process observed by this test must have exited by our force-stop."""
+        pattern = rf"\bpid=(\d+)[^\n]*\n\s*process={re.escape(self.bundle)} (reason=[^\n]+)"
+        async with asyncio.timeout(10):
+            while True:
+                report = await self.adb("shell", "dumpsys", "activity", "exit-info", self.bundle)
+                exits = dict(re.findall(pattern, report))
+                if self._launched.issubset(exits):
+                    break
+                await asyncio.sleep(.25)
+        for pid in self._launched:
+            assert "(FORCE STOP)" in exits[pid] and "status=0" in exits[pid], (pid, exits[pid])
+
     async def attach(self, pid: str) -> AndroidView:
-        if await self.adb("shell", "pidof", "-s", self.bundle) != pid:
-            raise RuntimeError("Android process was replaced")
+        await self._require_running(pid)
         client = ClientSession()
         host = "127.0.0.1:" + self.port
         try:
             async with client.get("http://" + host + "/json/list") as response:
                 targets = parse_json_array(await response.read())
-            pages = [page for target in targets if (page := require_json_object(target)).get("type") == "page"]
-            if not pages:
-                raise ConnectionError("WebView not ready for " + pid)
+            # During a cold navigation Chromium can expose the outgoing launcher
+            # alongside the product. Never evaluate in a hidden or unrelated page.
+            pages: list[JsonObject] = []
+            for target in targets:
+                item = require_json_object(target)
+                if item.get("type") != "page" or not str(item.get("url")).startswith(self.origins):
+                    continue
+                description = item.get("description")
+                if isinstance(description, str) and description.startswith("{"):
+                    info = parse_json_object(description)
+                    if info.get("visible") is False or info.get("attached") is False:
+                        continue
+                pages.append(item)
+            if len(pages) != 1:
+                raise ConnectionError("Waiting for one visible WebView in " + pid)
             (page,) = pages
-            if urlsplit(str(page["url"])).hostname != "ui-gw0.lvh.me":
-                raise ConnectionError("Still loading the local launcher")
             path = urlsplit(str(page["webSocketDebuggerUrl"])).path
             assert path.startswith("/devtools/page/")
             return AndroidView(await client.ws_connect("ws://" + host + path), client)
@@ -104,8 +157,7 @@ class AndroidDevice:
     async def choose(self, name: str) -> None:
         async with asyncio.timeout(55):
             while True:
-                _ = await self.adb("shell", "uiautomator", "dump", "/data/local/tmp/picker.xml")
-                root = ElementTree.fromstring(await self.adb("shell", "cat", "/data/local/tmp/picker.xml"))
+                root = await self._window()
                 rows = [n for n in root.iter("node") if n.get("package", "").endswith(".documentsui")]
                 for label in (name, "Downloads", "Show roots"):
                     for node in rows:

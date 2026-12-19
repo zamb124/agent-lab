@@ -11,6 +11,7 @@ from core.push.channels import build_push_channels
 from core.push.message import PushMessage
 from core.push.models import PushSubscription
 from core.push.products import MobileProduct, ProductCatalog, ProductPush, product_catalog
+from core.websocket.publisher import Notification, NotificationType
 
 MESSAGE = PushMessage("e1", "t", "m", "/flows/", "normal", "flows", "task_completed")
 
@@ -36,10 +37,12 @@ UNKNOWN = _device("unknown", "fcm", "io.linnex-agents.app")
     ("crm", ("agents",), {"agents"}),
     ("crm", ("agents", "web"), {"agents", "web"}),
     ("flows", ("*",), {"web", "ios", "agents", "android", "legacy"}),
-    ("flows", (), set()),
-    ("flows", ("missing",), set()),
+    ("flows", (), set[str]()),
+    ("flows", ("missing",), set[str]()),
 ])
-def test_product_selection_by_transport(service, products, expected):
+def test_product_selection_by_transport(
+    service: str, products: tuple[str, ...] | None, expected: set[str],
+) -> None:
     devices = [WEB, IOS, AGENTS, ANDROID, LEGACY, UNKNOWN]
     message = replace(MESSAGE, service=service, products=products)
     selected = product_catalog().select(message, devices, "linnex")
@@ -56,7 +59,7 @@ def test_new_product_routes_only_its_kind_without_changing_the_engine():
     assert catalog.select(MESSAGE, [IOS, tasks], None) == [tasks]
     assert catalog.select(replace(MESSAGE, kind="system"), [IOS, tasks], None) == [IOS]
     with pytest.raises(ValueError, match="Duplicate apns"):
-        ProductCatalog({"new": product, "other": product})
+        _ = ProductCatalog({"new": product, "other": product})
 
 
 def test_separate_provider_uses_own_topics_and_never_inherits_default_key():
@@ -70,7 +73,7 @@ def test_separate_provider_uses_own_topics_and_never_inherits_default_key():
         apns_bundle_id="io.linnex.app",
     )
     with pytest.raises(ValueError, match="native_providers.other"):
-        build_push_channels(BaseSettings(push=push), catalog)
+        _ = build_push_channels(BaseSettings(push=push), catalog)
     push.native_providers["other"] = NativePushProvider(
         apns_team_id="second", apns_key_id="second", apns_private_key="second",
     )
@@ -85,3 +88,22 @@ def test_separate_provider_uses_own_topics_and_never_inherits_default_key():
     assert other.topic_for(device) == "io.test.other"
     assert other.topic_for(AGENTS) is None
     assert channels.channel_for(UNKNOWN) is None
+
+
+def test_notification_binds_the_native_route_to_the_delivery_recipient() -> None:
+    path = "/flows/returns/session/42?tab=log#result"
+    notification = Notification(
+        type=NotificationType.TASK_COMPLETED, service="flows", title="Готово", message="Открыть", action_url=path,
+        data={"company_id": "wrong", "recipient_id": "other", "secret": "private"},
+    )
+    for recipient in ("alice", "bob"):
+        message = PushMessage.from_notification("evt", notification, company_id="shop", recipient_id=recipient)
+        expected = {
+            "event_id": "evt", "tag": "evt", "url": path, "priority": "normal", "service": "flows",
+            "kind": NotificationType.TASK_COMPLETED.value, "company_id": "shop", "recipient_id": recipient,
+        }
+        assert message.native_metadata() == expected
+        assert message.apns_payload() == {
+            **expected, "aps": {"alert": {"title": "Готово", "body": "Открыть"}, "sound": "default"},
+        }
+        assert not {"company_id", "recipient_id", "secret"}.intersection(message.web_payload())

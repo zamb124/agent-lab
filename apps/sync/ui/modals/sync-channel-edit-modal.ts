@@ -236,7 +236,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
                 background: color-mix(in srgb, var(--text-primary) 55%, transparent);
                 color: var(--text-primary);
                 cursor: pointer;
-                box-shadow: 0 1px 2px var(--glass-shadow-medium);
+                box-shadow: var(--glass-shadow-medium);
                 transition: background var(--motion-duration-micro), transform var(--motion-duration-micro);
             }
             .avatar-overlay-btn:hover:not(:disabled) {

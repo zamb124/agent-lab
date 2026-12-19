@@ -43,6 +43,7 @@ import {
 import { STATE_ARTIFACT_ID } from '../../a2a/constants.js';
 import type { A2aAccumulatedTask } from '../../a2a/a2a-task-accumulator.js';
 import { contextTasks, acceptedTask, confirmsTurn } from '../../a2a/a2a-task-queries.js';
+import { flushChatStorage } from '../../utils/platform-storage.js';
 import { A2aDeliveries, type DeliveryReference } from '../../a2a/a2a-delivery.js';
 import { FlowUIStore, type ApplyFrameResult, type FlowUiDocument, type FlowUiInterfaceResponse, type FlowUiRecord } from './flow-ui-store.js';
 import { frameArtifactId, requireFrame, statusState } from './frame-readers.js';
@@ -366,7 +367,12 @@ export class FlowUIClient {
             if (signal.aborted || this.disposed) return;
             const headers = await this._headers();
             if (signal.aborted || this.disposed) return;
-            if (this.store.pending?.messageId === message.messageId) reference = this._deliveries?.begin(message);
+            if (this.store.pending?.messageId === message.messageId && this._deliveries) {
+                reference = this._deliveries.begin(message);
+                const persisted = flushChatStorage();
+                if (persisted) await persisted;
+                if (signal.aborted || this.disposed) return;
+            }
             await consumeA2AStream(
                 { url: this.endpoint, body, headers, credentials: this.credentials, signal },
                 (frame: unknown) => {

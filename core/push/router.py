@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from core.context import get_context
 from core.logging import get_logger
+from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.push.channels import get_push_channels
 from core.push.delivery import PushReport, deliver_push
 from core.push.message import PushMessage
@@ -113,6 +114,8 @@ async def test_send_push(
             service="test",
             kind="system",
             products=("*",),
+            recipient_id=user_id,
+            company_id=SYSTEM_COMPANY_ID,
         ),
     )
     if report == PushReport():

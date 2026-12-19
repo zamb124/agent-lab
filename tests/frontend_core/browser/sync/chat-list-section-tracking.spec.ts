@@ -115,7 +115,8 @@ function seedLists(channels: typeof CHANNELS, members: typeof MEMBERS) {
     const bus = getPlatformBus();
     bus.dispatch(channelsResource.events.LIST_LOADED, { items: channels }, { source: 'local' });
     bus.dispatch(companyMembersResource.events.LIST_LOADED, { items: members }, { source: 'local' });
-    bus.dispatch('sync/channels/channel_selected', { channelId: 'ch-support' }, { source: 'local' });
+    bus.dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, { routeKey: 'channel', params: { channelId: 'ch-support' } });
+    bus.dispatch('sync/channels/channel_selected', { channelId: 'ch-anna' }, { source: 'local' });
 }
 
 function list(): HTMLElement {
@@ -276,6 +277,7 @@ describe('sync chat list section tracking', function () {
         expect(rowText[1]).to.contain('Анна Соколова');
         expect(rowText[2]).to.contain(LONG_CHANNEL);
         expect(rows[0]?.hasAttribute('data-selected')).to.equal(true);
+        expect(rows[1]?.hasAttribute('data-selected')).to.equal(false);
         const longTitle = rows[2]?.shadowRoot?.querySelector('.title');
         if (!(longTitle instanceof HTMLElement)) throw new Error('long channel title required');
         expect(getComputedStyle(longTitle).textOverflow).to.equal('ellipsis');

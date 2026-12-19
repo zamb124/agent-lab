@@ -1,3 +1,29 @@
+import { mobileChatEntry, mobileChatFor, mobileResumeHash } from './mobile-chat.js';
+
+/** The login modal and the restored session must agree on the same local destination. */
+export function loginReturnPath(page: URL): string | null {
+    const raw = page.searchParams.get('redirect_uri');
+    if (!raw || !URL.canParse(raw)) return null;
+    const target = new URL(raw);
+    if (target.origin !== page.origin || target.username || target.password
+        || !target.pathname.startsWith('/') || target.pathname.startsWith('//') || target.pathname === '/login') return null;
+    return target.pathname + target.search;
+}
+
+/** Only a launcher entry may resume a chat. Explicit links always take precedence. */
+export function mobileSessionRedirect(page: URL, userId: unknown, companyId: unknown): string | null {
+    const resume = page.hash === mobileResumeHash;
+    // The company guard can move the dashboard to a different origin with its own storage.
+    if (page.pathname === '/dashboard' && !page.search && resume) {
+        return mobileChatFor(userId, companyId) ? mobileChatEntry : null;
+    }
+    if (page.pathname !== '/login') return null;
+    const target = loginReturnPath(page);
+    if (!resume) return target ?? '/dashboard';
+    if (page.search) return target === '/flows/' ? mobileChatEntry : target ?? '/dashboard';
+    return mobileChatFor(userId, companyId) ? mobileChatEntry : '/dashboard' + mobileResumeHash;
+}
+
 /**
  * Редирект на страницу входа (общий для PlatformApp и обработки 401).
  */

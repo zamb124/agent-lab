@@ -475,7 +475,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
             }
             .bulk-action-btn:hover {
                 transform: scale(1.1);
-                box-shadow: 0 2px 8px var(--glass-shadow-medium);
+                box-shadow: var(--glass-shadow-medium);
             }
             .bulk-action-btn:disabled {
                 opacity: 0.5;

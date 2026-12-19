@@ -23,37 +23,13 @@ export function getCompanyHostContext(): CompanyHostContext {
     const rawPort = window.location.port;
     const protocol = window.location.protocol.replace(':', '');
 
-    const devPortSuffix = () => {
-        if (rawPort && rawPort !== '80' && rawPort !== '443') {
-            return `:${rawPort}`;
-        }
-        return ':8002';
-    };
-
-    if (hostname === 'localhost' || hostname.endsWith('.localhost')) {
+    if (hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '127.0.0.1'
+        || hostname === 'lvh.me' || hostname.endsWith('.lvh.me')) {
         return {
             isProduction: false,
-            baseDomain: 'localhost',
-            portSuffix: devPortSuffix(),
-            protocol: 'http',
-        };
-    }
-
-    if (hostname === 'lvh.me' || hostname.endsWith('.lvh.me')) {
-        return {
-            isProduction: false,
-            baseDomain: 'lvh.me',
-            portSuffix: devPortSuffix(),
-            protocol: 'http',
-        };
-    }
-
-    if (hostname === '127.0.0.1') {
-        return {
-            isProduction: false,
-            baseDomain: '127.0.0.1',
-            portSuffix: devPortSuffix(),
-            protocol: 'http',
+            baseDomain: extractBaseDomainFromHostname(hostname),
+            portSuffix: rawPort ? `:${rawPort}` : ':8002',
+            protocol,
         };
     }
 

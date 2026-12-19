@@ -177,6 +177,7 @@ export function createRouterEffect({ baseUrl, routes }: { baseUrl?: string; rout
                         params,
                         pathname: fullPath,
                         search,
+                        replace,
                     },
                     { causation_id: event.id, source: 'router' },
                 );

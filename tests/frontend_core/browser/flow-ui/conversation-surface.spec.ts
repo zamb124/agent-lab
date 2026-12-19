@@ -124,7 +124,29 @@ describe('flow-ui conversation surface', () => {
         expect(conversation!.scrollHeight).to.be.at.most(conversation!.clientHeight + 2);
     });
 
-    it('does not fill the viewport when a conversation page has an html sibling', async () => {
+    it('keeps a tall auto-sized result above a visible chat and scrolls the result independently', async () => {
+        const [identity, conversation] = CHAT_DOCUMENT.pages[0]!.blocks;
+        const page = {
+            ...CHAT_DOCUMENT.pages[0]!,
+            blocks: [
+                identity,
+                { block_id: 'result', type: 'html', visible_when: null, source: '<div style="height:1200px">Results</div>', height: 'auto', fields: [], field: 'result' },
+                conversation,
+            ],
+        };
+        const host = await fixture<TestEl>(html`<platform-flow-ui editing locale="en" .initialDocument=${CHAT_DOCUMENT}></platform-flow-ui>`);
+        await waitUntil(() => conversationEl(host) !== null, 'chat did not load');
+        const live = await fixture<TestEl>(html`<flow-ui-page style="height:600px" .host=${host} .page=${page}></flow-ui-page>`);
+        const root = shadow(live);
+        const result = qs(root, '[data-block-type="html"]');
+        await waitUntil(() => result.scrollHeight > 1000, 'results did not resize');
+        expect(qs(root, '.page').getAttribute('data-fill')).to.equal('true');
+        expect(getComputedStyle(result).overflowY).to.equal('auto');
+        expect(result.clientHeight).to.be.within(1, 240);
+        expect(qs(root, '[data-block-type="conversation"]').clientHeight).to.be.greaterThan(300);
+    });
+
+    it('does not fill the viewport when an html block follows the conversation', async () => {
         const document = {
             ...CHAT_DOCUMENT,
             pages: [{

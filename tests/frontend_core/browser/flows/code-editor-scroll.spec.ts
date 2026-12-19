@@ -6,10 +6,12 @@ import { fixture, fixtureCleanup, html, expect, waitUntil, elementUpdated } from
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { collectFactories, registerFactory, getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import '@platform/lib/components/platform-modal-stack.js';
+import '@platform/lib/components/platform-code-editor.js';
+import '@platform/lib/components/platform-json-editor.js';
 import { codeDebugOp, codeLspSessionOp } from '../../../../apps/flows/ui/events/resources/code.resource.js';
 import '../../../../apps/flows/ui/components/editors/flows-code-editor.js';
 import '../../../../apps/flows/ui/modals/flows-raw-json-modal.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import { ensureTokensLoaded, q, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 function bootstrap() {
     registerFactory(codeDebugOp);
@@ -42,6 +44,35 @@ describe('flows-code-editor scroll sizing', () => {
         expect(cm.LSPClient).to.be.a('function');
         expect(cm.languageServerExtensions).to.be.a('function');
         expect(cm.languageServerExtensions()).not.to.be.empty;
+    });
+
+    it('переключает фон и нумерацию строк всех редакторов вместе с темой страницы', async () => {
+        await ensureTokensLoaded();
+        const root = document.documentElement;
+        const original = root.dataset.theme;
+        try {
+            root.dataset.theme = 'light';
+            const host = await fixture<TestEl>(html`
+                <div>
+                    <span style="background:var(--island-panel-bg)"></span>
+                    <flows-code-editor language="json" .disableLsp=${true}></flows-code-editor>
+                    <platform-code-editor language="json"></platform-code-editor>
+                    <platform-json-editor></platform-json-editor>
+                </div>
+            `);
+            const editors = Array.from(host.children).slice(1);
+            const sample = qs(host, 'span');
+            await waitUntil(() => editors.every(el => q(shadow(el), '.cm-gutters')));
+            for (const theme of ['light', 'dark', 'light']) {
+                root.dataset.theme = theme;
+                await waitUntil(() => editors.every(el =>
+                    getComputedStyle(qs(shadow(el), '.cm-gutters')).backgroundColor === getComputedStyle(sample).backgroundColor,
+                ));
+            }
+        } finally {
+            if (original === undefined) delete root.dataset.theme;
+            else root.dataset.theme = original;
+        }
     });
 
     it('не раздувает ширину контейнера на длинной JSON-строке и даёт вертикальный скролл', async () => {

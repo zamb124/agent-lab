@@ -21,6 +21,7 @@
  */
 
 import { html, css, nothing } from 'lit';
+import { documentLoading, documentLoadingStyles } from './document-loading.js';
 import { guard } from 'lit/directives/guard.js';
 import { PlatformElement } from '../platform-element/index.js';
 import { isPlainRecord } from '../events/payload.js';
@@ -152,6 +153,7 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        documentLoadingStyles,
         css`
             :host {
                 display: flex;
@@ -188,49 +190,8 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
                 z-index: 50;
                 display: flex;
                 flex-direction: column;
-                align-items: stretch;
-                justify-content: flex-start;
-                gap: 0.75rem;
-                padding: 2.5rem 2rem;
                 background: var(--documents-stage-host-bg);
                 pointer-events: none;
-                transition: opacity 220ms ease;
-            }
-            .editor-loading-overlay .paper-line {
-                height: 0.75rem;
-                border-radius: 999px;
-                background: var(--documents-stage-skeleton);
-                background-size: 200% 100%;
-                animation: oo-paper-shimmer 1.2s ease-in-out infinite;
-            }
-            .editor-loading-overlay .paper-line.w60 { width: 60%; }
-            .editor-loading-overlay .paper-line.w80 { width: 80%; }
-            .editor-loading-overlay .paper-line.w45 { width: 45%; }
-            .editor-loading-overlay .paper-sheet {
-                flex: 1;
-                margin-top: 0.75rem;
-                border-radius: 4px;
-                background: var(--documents-stage-paper);
-                box-shadow: var(--documents-stage-host-shadow);
-                position: relative;
-                overflow: hidden;
-            }
-            .editor-loading-overlay .paper-sheet::after {
-                content: '';
-                position: absolute;
-                inset: 0;
-                background: var(--documents-stage-skeleton);
-                background-size: 200% 100%;
-                animation: oo-paper-shimmer 1.2s ease-in-out infinite;
-                opacity: 0.55;
-            }
-            @keyframes oo-paper-shimmer {
-                0% { background-position: 100% 0; }
-                100% { background-position: -100% 0; }
-            }
-            @media (prefers-reduced-motion: reduce) {
-                .editor-loading-overlay .paper-line,
-                .editor-loading-overlay .paper-sheet::after { animation: none; }
             }
             .oo-doc-root {
                 flex: 1;
@@ -734,13 +695,8 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
                     () => html`<div id="oo-editor-target" class="oo-doc-root" style="width:100%;height:100%;"></div>`,
                 )}
                 ${this._initializing
-                    ? html`<div class="editor-loading-overlay" role="status" aria-live="polite">
-                            <slot name="loading">
-                                <div class="paper-line w60"></div>
-                                <div class="paper-line w80"></div>
-                                <div class="paper-line w45"></div>
-                                <div class="paper-sheet"></div>
-                            </slot>
+                    ? html`<div class="editor-loading-overlay">
+                            <slot name="loading">${documentLoading}</slot>
                         </div>`
                     : nothing}
             </div>

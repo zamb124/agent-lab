@@ -3,6 +3,7 @@
  * Используется, чтобы не держать консоль и сервисы на apex без субдомена компании.
  */
 
+import { isPlainRecord } from '../events/payload.js';
 import { extractBaseDomainFromHostname } from './platform-brand.js';
 import {
     getCompanyHostContext,
@@ -39,6 +40,17 @@ export function extractSubdomainFromHostname(hostname: string): string | null {
 export interface CompanyListEntry {
     company_id: string;
     subdomain?: string;
+}
+
+export function companyListEntries(companies: readonly unknown[]): CompanyListEntry[] {
+    return companies.map(company => {
+        if (!isPlainRecord(company) || typeof company.company_id !== 'string' || !company.company_id) {
+            throw new Error('companyListEntries: company_id required');
+        }
+        const entry: CompanyListEntry = { company_id: company.company_id };
+        if (typeof company.subdomain === 'string' && company.subdomain) entry.subdomain = company.subdomain;
+        return entry;
+    });
 }
 
 export interface CompanyHostUser {

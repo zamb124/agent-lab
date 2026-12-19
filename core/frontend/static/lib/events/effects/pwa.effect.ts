@@ -14,6 +14,7 @@
  */
 
 import { listenForPushActions, nativePushAvailable, pushDisabled, registerNativePush, subscribePush, unsubscribePush } from '../../pwa/push-registration.js';
+import type { AuthState } from '../reducers/auth.js';
 import { CoreEvents } from '../contract.js';
 import type { PlatformEvent, EffectCtx } from '../contract.js';
 import { httpRequest } from '../http.js';
@@ -137,10 +138,13 @@ async function _registerWebPush(base: string) {
     // привязана к user_id, а юзер мог смениться между сессиями.
     const json = subscription.toJSON();
     const keys = json.keys === undefined ? {} : json.keys;
-    return subscribePush(base, 'web_vapid', 'web', {
-        p256dh: keys.p256dh || _arrayBufferToBase64(pushKey(subscription, 'p256dh')),
-        auth: keys.auth || _arrayBufferToBase64(pushKey(subscription, 'auth')),
-    }, subscription.endpoint);
+    return subscribePush(base, {
+        transport: 'web_vapid', platform: 'web', endpoint: subscription.endpoint,
+        keys: {
+            p256dh: keys.p256dh || _arrayBufferToBase64(pushKey(subscription, 'p256dh')),
+            auth: keys.auth || _arrayBufferToBase64(pushKey(subscription, 'auth')),
+        },
+    });
 }
 
 async function _deleteLinnexCaches() {
@@ -280,6 +284,7 @@ export function createPwaEffect({ baseUrl, suppressHostIntegrations }: { baseUrl
     const base = typeof baseUrl === 'string' ? baseUrl : '';
     const suppressHost = Boolean(suppressHostIntegrations);
     let attached = false;
+    let listening = false;
     let registering = false;
     let versionTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -299,13 +304,7 @@ export function createPwaEffect({ baseUrl, suppressHostIntegrations }: { baseUrl
                 }
                 if (!attached) {
                     attached = true;
-                    if (_isCapacitorNative()) {
-                        if (nativePushAvailable(_capacitorPlatform())) {
-                            void listenForPushActions().catch((err: unknown) => {
-                                ctx.dispatch(PWA_EVENTS.PUSH_SUBSCRIBE_FAILED, { message: errorMessage(err) }, { source: 'system' });
-                            });
-                        }
-                    } else if (typeof Notification !== 'undefined' && Notification.permission) {
+                    if (!_isCapacitorNative() && typeof Notification !== 'undefined' && Notification.permission) {
                         ctx.dispatch(CoreEvents.PWA_PUSH_PERMISSION_REQUESTED, { permission: Notification.permission }, { source: 'system' });
                     }
                     window.addEventListener('beforeinstallprompt', (e) => {
@@ -353,16 +352,27 @@ export function createPwaEffect({ baseUrl, suppressHostIntegrations }: { baseUrl
             case PWA_EVENTS.PUSH_PERMISSION_REQUEST_REQUESTED:
             case CoreEvents.AUTH_USER_LOADED: {
                 const prompt = event.type === PWA_EVENTS.PUSH_PERMISSION_REQUEST_REQUESTED;
-                if (!prompt && pushDisabled()) return;
+
                 const meta = { causation_id: event.id, source: 'system' as const };
                 try {
                     if (_isCapacitorNative()) {
                         if (!nativePushAvailable(_capacitorPlatform())) return;
+                        // Capacitor retains the tap. Consume it only after the launcher
+                        // and the company guard have finished redirecting the WebView.
+                        if (!suppressHost && !listening && !prompt) {
+                            listening = true;
+                            await listenForPushActions(
+                                () => (ctx.getState() as { auth?: AuthState }).auth,
+                                (company_id, notification_path) => ctx.dispatch(CoreEvents.AUTH_COMPANY_SWITCH_REQUESTED,
+                                    { company_id, notification_path }, meta),
+                            ).catch((error: unknown) => { listening = false; throw error; });
+                        }
+                        if (!prompt && pushDisabled()) return;
                         const { PushNotifications } = await import('@capacitor/push-notifications');
                         const result = prompt ? await PushNotifications.requestPermissions() : await PushNotifications.checkPermissions();
                         const permission = result.receive === 'granted' || result.receive === 'denied' ? result.receive : 'default';
                         ctx.dispatch(CoreEvents.PWA_PUSH_PERMISSION_REQUESTED, { permission }, meta);
-                    } else if (typeof Notification !== 'undefined') {
+                    } else if ((prompt || !pushDisabled()) && typeof Notification !== 'undefined') {
                         if (prompt) {
                             ctx.dispatch(CoreEvents.PWA_PUSH_PERMISSION_REQUESTED, { permission: await Notification.requestPermission() }, meta);
                         } else if (Notification.permission === 'granted') {

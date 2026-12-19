@@ -1,0 +1,17 @@
+date_msk,scenario,package,pid,first_frame_msk,first_route_ms,exit_msk,exit_reason,status
+2026-12-18,docx,io.linnex.app,7990,22:13:12.800,1499,22:13:17.918,FORCE STOP,0
+2026-12-18,docx,io.linnex.app,8162,22:13:19.872,1409,22:13:23.350,FORCE STOP,0
+2026-12-18,docx,io.linnex.app,8334,22:13:25.427,1526,22:13:31.087,FORCE STOP,0
+2026-12-18,docx,io.linnex.app,8525,22:13:32.986,1355,22:13:39.091,FORCE STOP,0
+2026-12-18,docx,io.linnex.app,8678,22:13:41.105,1391,22:13:42.213,FORCE STOP,0
+2026-12-18,docx,io.linnex.agents.app,8825,22:13:46.906,1245,22:13:51.933,FORCE STOP,0
+2026-12-18,docx,io.linnex.agents.app,8997,22:13:53.756,1276,22:13:58.201,FORCE STOP,0
+2026-12-18,docx,io.linnex.agents.app,9169,22:14:00.051,1325,22:14:04.789,FORCE STOP,0
+2026-12-18,docx,io.linnex.agents.app,9333,22:14:06.796,1475,22:14:12.360,FORCE STOP,0
+2026-12-18,docx,io.linnex.agents.app,9506,22:14:14.186,1232,22:14:21.221,FORCE STOP,0
+2026-12-18,text,io.linnex.app,9682,22:14:40.350,1169,22:14:47.993,FORCE STOP,0
+2026-12-18,text,io.linnex.app,9819,22:14:49.778,1250,22:14:55.973,FORCE STOP,0
+2026-12-18,text,io.linnex.app,9961,22:14:57.841,1285,22:15:04.903,FORCE STOP,0
+2026-12-18,text,io.linnex.agents.app,10101,22:15:09.634,1530,22:15:13.369,FORCE STOP,0
+2026-12-18,text,io.linnex.agents.app,10244,22:15:15.284,1392,22:15:20.715,FORCE STOP,0
+2026-12-18,text,io.linnex.agents.app,10393,22:15:22.554,1261,22:15:24.606,FORCE STOP,0

@@ -109,8 +109,7 @@ final class LaunchPanel extends LinearLayout {
                 failed();
                 return;
             }
-            progress.setVisibility(GONE);
-            message.setText("Приложение пока не открылось. Проверьте подключение к интернету и повторите попытку.");
+            message.setText("Загрузка продолжается. Проверьте подключение к интернету.");
         }, config.getInt("timeoutMs", 0));
     }
 

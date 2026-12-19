@@ -1,4 +1,4 @@
-import { mobileResumeHash } from '@platform/lib/utils/mobile-chat.js';
+import { loginReturnPath, mobileSessionRedirect } from '@platform/lib/utils/auth-redirect.js';
 import { mobileShell } from '@platform/lib/utils/mobile-shell.js';
 /**
  * Страница login — public-маршрут /login.
@@ -25,16 +25,17 @@ export class LoginPage extends PlatformPage {
         `,
     ];
 
-    private readonly authenticated = this.select(state => state.auth.status === 'authenticated');
+    private readonly session = this.select(state => state.auth);
     private leaving = false;
 
     override updated(): void {
         // A restored session may already be loaded when the login page mounts.
-        if (!mobileShell || !this.authenticated.value || this.leaving) return;
+        const auth = this.session.value;
+        if (!mobileShell || auth.status !== 'authenticated' || this.leaving) return;
+        const next = mobileSessionRedirect(new URL(location.href), auth.user?.user_id, auth.activeCompanyId);
+        if (!next) return;
         this.leaving = true;
-        const target = this._loginReturnPathFromAddress();
-        const resume = location.hash === mobileResumeHash && (target === null || target === '/flows/');
-        window.location.replace((target ?? '/dashboard') + (resume ? mobileResumeHash : ''));
+        location.replace(next);
     }
 
     constructor() {
@@ -47,37 +48,10 @@ export class LoginPage extends PlatformPage {
         });
     }
 
-    /**
-     * Путь для OAuth return_path из ?redirect_uri= (тот же origin, только path+search).
-     * @returns {string|null}
-     */
-    _loginReturnPathFromAddress() {
-        if (typeof window === 'undefined') {
-            return null;
-        }
-        const pageUrl = new URL(window.location.href);
-        const raw = pageUrl.searchParams.get('redirect_uri');
-        if (raw === null || raw === '') {
-            return null;
-        }
-        if (!URL.canParse(raw)) {
-            return null;
-        }
-        const target = new URL(raw);
-        if (target.origin !== window.location.origin) {
-            return null;
-        }
-        const path = `${target.pathname}${target.search}`;
-        if (!path.startsWith('/')) {
-            return null;
-        }
-        return path;
-    }
-
     override connectedCallback(): void {
         super.connectedCallback();
-        if (mobileShell && this.authenticated.value) return;
-        const returnPath = this._loginReturnPathFromAddress();
+        if (mobileShell && this.session.value.status === 'authenticated') return;
+        const returnPath = loginReturnPath(new URL(location.href));
         if (returnPath !== null) {
             this.openModal('auth.login', { returnPath });
             return;

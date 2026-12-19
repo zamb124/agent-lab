@@ -265,7 +265,11 @@
     --service-sidebar-width: 320px;
     --service-sidebar-collapsed-width: 72px;
     --island-gutter: var(--space-4);
+    --workspace-bg: var(--bg-gradient);
     --island-bg: var(--glass-solid-medium);
+    --island-border: var(--glass-border-medium);
+    --island-panel-bg: var(--glass-solid-subtle);
+    --island-composer-bg: var(--glass-solid-strong);
     --island-header-glow: linear-gradient(180deg, rgb(255 255 255 / 8%), rgb(255 255 255 / 2%) 50%, transparent);
     /* Внутренний край документа на острове: и padding="md", и собственные .wrap страниц. */
     --island-page-inset: clamp(var(--space-4), 2.5vw, var(--space-6));
@@ -609,10 +613,8 @@
     --crm-main-gradient: var(--accent-gradient);
     --crm-summary-bg: rgba(95, 101, 150, 0.26);
     --crm-summary-stroke: rgba(136, 145, 204, 0.42);
-    --crm-summary-title-gradient: var(--crm-main-gradient);
     --crm-summary-spark-mask: url('/static/core/assets/icons/sparkle.svg');
     --crm-summary-refresh-mask: url('/static/core/assets/icons/refresh.svg');
-    --crm-summary-meta: rgba(255, 255, 255, 0.58);
     --crm-summary-chip-blue-bg: rgba(126, 142, 255, 0.25);
     --crm-summary-chip-cyan-bg: rgba(117, 219, 246, 0.28);
     --crm-summary-chip-orange-bg: rgba(255, 171, 120, 0.3);
@@ -639,7 +641,6 @@
     --crm-note-input-bg: rgba(255, 255, 255, 0.05);
     --crm-note-text-muted: var(--text-tertiary);
     --crm-note-text-strikethrough: rgba(255, 255, 255, 0.25);
-    --crm-note-summary-title-gradient: linear-gradient(80.46deg, #FAD17A 9.08%, #FF9A76 44.12%, #99A6F9 85.61%);
     --crm-note-icon-gradient: linear-gradient(80.46deg, #FAD17A 9.08%, #FF9A76 44.12%, #99A6F9 85.61%);
     --crm-note-related-icon-gradient: linear-gradient(312.35deg, #FAD17A 18.71%, #FF9A76 82.25%, #99A6F9 157.48%);
     --crm-note-summary-spark-mask: var(--crm-summary-spark-mask);
@@ -733,7 +734,6 @@
     --sync-bubble-radius: var(--radius-md);
     --sync-bubble-radius-grouped: 6px;
     --sync-header-blur: var(--glass-blur-strong);
-    --sync-composer-bg: var(--glass-solid-subtle);
     --sync-video-radius: var(--radius-lg);
     --sync-active-row-bg: linear-gradient(135deg, rgba(153, 166, 249, 0.14) 0%, rgba(255, 136, 92, 0.08) 100%);
 
@@ -765,17 +765,10 @@
     --documents-stage-chip-bg: rgba(255, 255, 255, 0.08);
     --documents-stage-chip-dirty: rgba(251, 188, 4, 0.18);
     --documents-stage-chip-dirty-text: #fdd663;
-    --documents-stage-host-bg: #f0f4f9;
-    --documents-stage-paper: #ffffff;
-    --documents-stage-host-radius: 12px;
+    --documents-stage-host-bg: var(--island-panel-bg);
+    --documents-stage-host-radius: var(--radius-lg);
     --documents-stage-host-shadow: 0 1px 2px rgba(0, 0, 0, 0.24),
         0 12px 40px rgba(0, 0, 0, 0.28);
-    --documents-stage-skeleton: linear-gradient(
-        90deg,
-        rgba(255, 255, 255, 0.04) 0%,
-        rgba(255, 255, 255, 0.1) 50%,
-        rgba(255, 255, 255, 0.04) 100%
-    );
 
     /* ========== WIKI (dark defaults) ========== */
     --wiki-gradient: linear-gradient(105deg, #8b5cf6 0%, #22d3ee 100%);
@@ -1007,6 +1000,9 @@
 /* ========== СВЕТЛАЯ ТЕМА ========== */
 
 [data-theme="light"] {
+    --workspace-bg: color-mix(in srgb, var(--bg-secondary) 96%, var(--accent));
+    --island-border: color-mix(in srgb, var(--glass-border-medium) 55%, var(--glass-border-strong));
+    --island-panel-bg: color-mix(in srgb, var(--island-bg) 96%, var(--accent));
     --island-header-glow: linear-gradient(180deg, rgb(255 255 255 / 80%), transparent);
     --warning: #805000;
     --success: #176749;
@@ -1147,7 +1143,6 @@
     --sync-bubble-own-border: rgba(135, 148, 240, 0.25);
     --sync-bubble-other-bg: linear-gradient(135deg, rgba(219, 234, 254, 0.85) 0%, rgba(191, 219, 254, 0.65) 100%);
     --sync-bubble-other-border: rgba(59, 130, 246, 0.22);
-    --sync-composer-bg: rgba(255, 255, 255, 0.85);
     --sync-active-row-bg: linear-gradient(135deg, rgba(153, 166, 249, 0.15) 0%, rgba(135, 148, 240, 0.08) 100%);
 
     /* Shimmer для светлой темы */
@@ -1208,10 +1203,8 @@
     --crm-main-gradient: var(--accent-gradient);
     --crm-summary-bg: rgba(174, 180, 224, 0.28);
     --crm-summary-stroke: rgba(141, 149, 205, 0.45);
-    --crm-summary-title-gradient: var(--crm-main-gradient);
     --crm-summary-spark-mask: url('/static/core/assets/icons/sparkle.svg');
     --crm-summary-refresh-mask: url('/static/core/assets/icons/refresh.svg');
-    --crm-summary-meta: rgba(15, 23, 42, 0.45);
     --crm-summary-chip-blue-bg: rgba(126, 142, 255, 0.25);
     --crm-summary-chip-cyan-bg: rgba(117, 219, 246, 0.32);
     --crm-summary-chip-orange-bg: rgba(255, 171, 120, 0.35);
@@ -1261,17 +1254,8 @@
     --documents-stage-chip-bg: rgba(60, 64, 67, 0.06);
     --documents-stage-chip-dirty: rgba(251, 188, 4, 0.22);
     --documents-stage-chip-dirty-text: #b06000;
-    --documents-stage-host-bg: #f0f4f9;
-    --documents-stage-paper: #ffffff;
-    --documents-stage-host-radius: 12px;
     --documents-stage-host-shadow: 0 1px 2px rgba(60, 64, 67, 0.08),
         0 12px 32px rgba(60, 64, 67, 0.12);
-    --documents-stage-skeleton: linear-gradient(
-        90deg,
-        rgba(60, 64, 67, 0.04) 0%,
-        rgba(60, 64, 67, 0.1) 50%,
-        rgba(60, 64, 67, 0.04) 100%
-    );
 
     /* ========== WIKI (light) ========== */
     --wiki-accent: #7c3aed;

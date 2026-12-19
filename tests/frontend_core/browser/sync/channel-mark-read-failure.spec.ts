@@ -1,6 +1,5 @@
 /**
- * Открытие канала: отказ отметить прочитанным виден полосой под шапкой.
- * Сообщение в ленте остаётся.
+ * Отметка прочтения не сдвигает ленту. Под шапкой видна только ошибка.
  */
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
@@ -10,6 +9,7 @@ import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { SYNC_MESSAGE_CREATED } from '../../../../apps/sync/ui/events/types.js';
 import { channelMarkReadOp, channelTypingOp, channelsResource } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
 import { chatUiResource } from '../../../../apps/sync/ui/events/resources/chat-ui.resource.js';
 import { companyMembersResource } from '../../../../apps/sync/ui/events/resources/members.resource.js';
@@ -31,7 +31,7 @@ import {
 } from '../../../../apps/sync/ui/events/resources/messages.resource.js';
 import syncEn from '../../../../core/i18n/translations/en/sync.json' with { type: 'json' };
 import '../../../../apps/sync/ui/pages/sync-channel-page.js';
-import { ensureTokensLoaded, q, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, q, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 const SHOT_PENDING = '/tmp/sync-mark-read-pending.png';
 const SHOT_FAILED = '/tmp/sync-mark-read-failed.png';
@@ -101,14 +101,18 @@ function seedSyncTranslations() {
     );
 }
 
-describe('sync channel mark read failure', () => {
+describe('sync channel mark read', () => {
+    let confirmRead: () => void;
+    let rejectRead: () => void;
+
     beforeEach(async () => {
         resetPlatformState();
         setDefaultI18nNamespace('sync');
         platformWs.request = (opts) => {
             if (opts.type === 'sync/channels/mark_read_requested') {
-                return new Promise((_resolve, reject) => {
-                    setTimeout(() => reject(new WsTransportError(FAILURE, 'unavailable')), 400);
+                return new Promise((resolve, reject) => {
+                    confirmRead = () => resolve({});
+                    rejectRead = () => reject(new WsTransportError(FAILURE, 'unavailable'));
                 });
             }
             if (opts.type === 'sync/messages/list_requested') {
@@ -135,21 +139,44 @@ describe('sync channel mark read failure', () => {
         fixtureCleanup();
     });
 
-    it('отказ виден под шапкой, сообщение остаётся в ленте', async () => {
+    it('при открытии и новом сообщении лента не сдвигается, при отказе видна ошибка', async () => {
         const stage = await fixture<TestEl>(html`
             <div id="read-stage" style="box-sizing:border-box;width:480px;height:560px;display:flex;flex-direction:column;background:var(--bg-primary);">
                 <sync-channel-page .channelId=${CHANNEL_ID} style="flex:1;min-height:0;"></sync-channel-page>
             </div>
         `);
         await elementUpdated(stage);
-        const page = stage.querySelector('sync-channel-page');
-        if (page === null) throw new Error('channel page required');
+        const page = qs(stage, 'sync-channel-page');
         const root = shadow(page);
         seedSyncTranslations();
-        await waitUntil(() => {
-            const status = q(root, '[role="status"]');
-            return status !== null && (status.textContent ?? '').includes('Marking as read…');
-        });
+        const list = qs(root, 'sync-message-list');
+        const composer = qs(root, 'sync-message-composer');
+        const bus = getPlatformBus();
+        const marking = () => channelMarkReadOp.selectors.busy(bus.getState());
+        const layout = () => {
+            const { top, height } = list.getBoundingClientRect();
+            return { top, height, composerTop: composer.getBoundingClientRect().top };
+        };
+        await waitUntil(() => marking() && q(shadow(list), 'sync-message-bubble') !== null);
+        await elementUpdated(page);
+        expect(q(root, '[role="status"]')).to.equal(null);
+        const initial = layout();
+        expect(initial.height).to.be.greaterThan(0);
+        confirmRead();
+        await waitUntil(() => !marking());
+        await elementUpdated(page);
+        expect(layout()).to.deep.equal(initial);
+
+        bus.dispatch(SYNC_MESSAGE_CREATED, {
+            ...MESSAGE,
+            message_id: 'm-sent',
+            sender: { user_id: 'user-me', display_name: 'Я' },
+            contents: [{ type: 'text/plain', data: { body: 'Смотрю' }, order: 0 }],
+        }, { source: 'ws' });
+        await waitUntil(marking);
+        await elementUpdated(page);
+        expect(q(root, '[role="status"]')).to.equal(null);
+        expect(layout()).to.deep.equal(initial);
         const pendingBox = stage.getBoundingClientRect();
         await executeServerCommand('review-screenshot', {
             path: SHOT_PENDING,
@@ -158,14 +185,12 @@ describe('sync channel mark read failure', () => {
             width: pendingBox.width,
             height: pendingBox.height,
         });
+        rejectRead();
         await waitUntil(() => {
             const alert = q(root, '[role="alert"]');
             return alert !== null && (alert.textContent ?? '').includes('Could not mark as read: read cursor rejected');
         });
-        const list = q(root, 'sync-message-list');
-        if (list === null) throw new Error('message list required');
-        const bubble = q(shadow(list), 'sync-message-bubble');
-        if (bubble === null) throw new Error('message required');
+        const bubble = qs(shadow(list), 'sync-message-bubble');
         expect(shadow(bubble).textContent).to.include('Нужно посмотреть');
         const failedBox = stage.getBoundingClientRect();
         await executeServerCommand('review-screenshot', {

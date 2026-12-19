@@ -66,13 +66,12 @@ export class SyncMessageList extends PlatformElement {
             overflow-y: auto;
             overscroll-behavior: contain;
             touch-action: pan-y;
-            padding: var(--space-6) var(--space-8);
+            padding: var(--island-page-inset);
             display: flex;
             flex-direction: column;
             justify-content: flex-start;
             align-items: stretch;
             gap: var(--space-3);
-            background: var(--bg-primary);
         }
         .scroll > sync-message-bubble {
             flex: 0 0 auto;

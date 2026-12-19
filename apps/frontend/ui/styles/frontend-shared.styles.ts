@@ -8,6 +8,19 @@ export const statusChip = css`
     color: var(--text-secondary);
 `;
 
+export const statusTagStyles = css`
+    .status-tag {
+        ${statusChip}
+        display: inline-block;
+        justify-self: start;
+    }
+    .status-tag:is(.running, .pending) { background: var(--accent); color: var(--text-on-accent); }
+    .status-tag:is(.active, .success, .completed, .executed, .indexed) { background: var(--success); color: var(--text-on-accent); }
+    .status-tag:is(.failed, .error) { background: var(--error); color: var(--text-on-accent); }
+    .status-tag:is(.paused, .refunded, .disabled, .fetching) { background: var(--warning); color: var(--text-on-accent); }
+    .status-tag.cancelled { background: var(--glass-solid-subtle); }
+`;
+
 export const marketingHeading = css`
     font-family: var(--font-sans);
     letter-spacing: var(--tracking-tight);

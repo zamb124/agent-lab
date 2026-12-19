@@ -11,21 +11,15 @@
     /* Sync: FAB слева (launcherPosition bottom-left); bottom на случай override позиции. */
     --flow-ui-drawer-fab-bottom: 24px;
     --sync-typing-color: var(--text-secondary);
-    --sync-composer-host-bg: color-mix(in srgb, var(--glass-solid-subtle) 92%, var(--text-primary) 8%);
     --sync-pastel-avatar-s-bg: 42%;
     --sync-pastel-avatar-l-bg: 88%;
     --sync-pastel-avatar-s-fg: 36%;
     --sync-pastel-avatar-l-fg: 22%;
-    --sync-channel-row-bg: var(--glass-solid-medium);
-    --sync-channel-row-bg-hover: var(--glass-solid-strong);
-    --sync-channel-row-border: color-mix(in srgb, var(--glass-border-subtle) 65%, var(--text-primary) 35%);
 }
 
 [data-theme="dark"] {
-    --sync-composer-host-bg: color-mix(in srgb, var(--glass-solid-subtle) 88%, transparent);
     --sync-pastel-avatar-l-bg: 30%;
     --sync-pastel-avatar-l-fg: 92%;
-    --sync-channel-row-border: color-mix(in srgb, var(--glass-border-subtle) 55%, var(--text-primary) 45%);
 }
 
 [data-call-overlay-expanded="true"] platform-shell-page,

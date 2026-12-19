@@ -33,16 +33,27 @@ export const islandStyles = css`
         isolation: isolate;
     }
 
+    /* Keep the frame above full-bleed canvases, without taking space from the content. */
+    @media (min-width: 768px) {
+        .island { box-shadow: var(--glass-shadow-medium); }
+        .island::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            z-index: 2;
+            pointer-events: none;
+            border-radius: inherit;
+            box-shadow: inset 0 0 0 1px var(--island-border), var(--glass-inner-glow-subtle);
+        }
+    }
+
     .island-surface {
         position: absolute;
         inset: 0;
         z-index: 0;
         pointer-events: none;
         background: var(--island-bg);
-        border: 1px solid var(--glass-border-medium);
         border-radius: inherit;
-        box-shadow: var(--glass-shadow-medium), var(--glass-inner-glow-subtle);
-        background-clip: padding-box;
         transform: translate3d(0, 0, 0);
         backface-visibility: hidden;
         contain: strict;
@@ -81,11 +92,6 @@ export const islandStyles = css`
     @media (max-width: 767px) {
         .island {
             border-radius: 0;
-        }
-
-        .island-surface {
-            border: none;
-            box-shadow: none;
         }
 
         .island-header-glow {

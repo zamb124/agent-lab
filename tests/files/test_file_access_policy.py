@@ -108,6 +108,22 @@ async def test_flow_session_does_not_grant_other_guest_sessions() -> None:
             await authorize_file(record, other, None)
 
 
+@pytest.mark.parametrize("principal", [
+    SessionPrincipal(user_id="member", company_id="other"),
+    ExecutionPrincipal(company_id="other", flow_id="flow", user_id="member", session_id="a"),
+])
+async def test_private_chat_file_checks_active_company_before_parent_permissions(
+    principal: SessionPrincipal | ExecutionPrincipal,
+) -> None:
+    record = _record(company_id="co", is_public=False)
+    record.metadata = {
+        "source_kind": "flow_session",
+        "source_ref": {"flow_id": "flow", "session_id": "a"},
+    }
+    with pytest.raises(PlatformAccessDeniedError, match="belongs to another company"):
+        await authorize_file(record, principal, None)
+
+
 async def test_public_download_is_not_a_write_grant() -> None:
     record = _record(company_id="co", is_public=True)
     record.metadata = {

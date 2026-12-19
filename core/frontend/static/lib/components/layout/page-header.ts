@@ -99,6 +99,7 @@ export class PageHeader extends PlatformElement {
             }
             .actions {
                 grid-area: 1 / 3 / 3;
+                --action-share: 0.55;
                 display: flex;
                 align-items: center;
                 gap: var(--space-2);
@@ -131,6 +132,14 @@ export class PageHeader extends PlatformElement {
                 padding: var(--space-2);
             }
             .overflow ::slotted(*) { max-width: 100%; }
+            /* На среднем острове поиск получает свою строку, оставляя заголовку место рядом с действиями. */
+            @container page-header (min-width: 768px) and (max-width: 1023px) {
+                ::slotted([slot="tools"]) {
+                    grid-area: 3 / 1 / 4 / -1;
+                    width: auto;
+                    margin: var(--space-2) 0 0;
+                }
+            }
             @container page-header (max-width: 767px) {
                 .header {
                     grid-template-columns: minmax(0, 1fr) fit-content(50%);

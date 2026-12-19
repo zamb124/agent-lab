@@ -15,10 +15,10 @@
  * не имеет отдельной визуализации — она работает по тем же принципам.
  */
 
-import { fixture, fixtureCleanup, html, expect } from '../helpers/render.js';
+import { elementUpdated, fixture, fixtureCleanup, html, expect } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { executeServerCommand, sendKeys, sendMouse, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded } from '../helpers/dom.js';
 import crmEn from '../../../../core/i18n/translations/en/crm.json' with { type: 'json' };
 import '../../../../apps/crm/ui/components/mindmap-canvas.js';
@@ -104,6 +104,66 @@ describe('crm mindmap — agent memory graph', () => {
 
     afterEach(() => {
         fixtureCleanup();
+    });
+
+    async function singleNodeMap() {
+        const node = { entity_id: 'company', name: '0749d7b6-7067-462c-8717-4f4c3105247c', entity_type: 'company' };
+        const canvas = await fixture<HTMLElement>(html`
+            <crm-mindmap-canvas data-theme="light" style="width: 960px; height: 350px; background: var(--bg-primary)"
+                .graphNodes=${[node]} .rootEntityId=${node.entity_id}
+                @node-click=${(event: CustomEvent<{ node: { id: string } }>) => canvas.setAttribute('selected-node-id', event.detail.node.id)}
+            ></crm-mindmap-canvas>
+        `);
+        const hit = canvas.shadowRoot!.querySelector<SVGGElement>('.node-hit')!;
+        const ring = hit.querySelector<SVGRectElement>('.node-ring')!;
+        const face = hit.querySelector<SVGRectElement>('.node-face')!;
+        return { canvas, hit, ring, face };
+    }
+
+    it('keeps a single rounded selection with a constant gap and weight when zooming', async () => {
+        const { canvas, hit, ring, face } = await singleNodeMap();
+        const bounds = hit.getBoundingClientRect();
+        await sendMouse({ type: 'click', position: [Math.round(bounds.x + bounds.width / 2), Math.round(bounds.y + bounds.height / 2)] });
+        await elementUpdated(canvas);
+        expect(hit.getAttribute('aria-pressed')).to.equal('true');
+        expect(getComputedStyle(hit).outlineStyle).to.equal('none');
+        const checkSelection = () => {
+            expect(ring.getBoundingClientRect().toJSON()).to.deep.equal(face.getBoundingClientRect().toJSON());
+            expect(getComputedStyle(ring).getPropertyValue('rx')).to.equal(getComputedStyle(face).getPropertyValue('rx'));
+            expect(parseFloat(getComputedStyle(ring).getPropertyValue('rx'))).to.be.greaterThan(0);
+            expect(getComputedStyle(ring).vectorEffect).to.equal('non-scaling-stroke');
+            expect(getComputedStyle(face).vectorEffect).to.equal('non-scaling-stroke');
+            const outer = parseFloat(getComputedStyle(ring).strokeWidth);
+            const gap = parseFloat(getComputedStyle(face).strokeWidth);
+            expect((outer - gap) / 2).to.equal(2);
+            expect(gap / 2).to.equal(2);
+        };
+        checkSelection();
+        for (let step = 0; step < 8; step++) {
+            hit.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true }));
+        }
+        await elementUpdated(canvas);
+        const zoomed = hit.getBoundingClientRect();
+        expect(zoomed.width).to.be.greaterThan(bounds.width * 1.5);
+        checkSelection();
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/crm-mindmap-selection.png',
+            x: Math.floor(zoomed.x) - 32, y: Math.floor(zoomed.y) - 32,
+            width: Math.ceil(zoomed.width) + 64, height: Math.ceil(zoomed.height) + 64,
+        });
+    });
+
+    it('shows keyboard focus on the node and switches to a solid ring on selection', async () => {
+        const { canvas, hit, ring } = await singleNodeMap();
+        await sendKeys({ press: 'Tab' });
+        expect(hit.matches(':focus-visible')).to.equal(true);
+        expect(getComputedStyle(hit).outlineStyle).to.equal('none');
+        expect(getComputedStyle(ring).stroke).to.not.equal('none');
+        expect(getComputedStyle(ring).strokeDasharray).to.not.equal('none');
+        await sendKeys({ press: 'Enter' });
+        await elementUpdated(canvas);
+        expect(hit.getAttribute('aria-pressed')).to.equal('true');
+        expect(getComputedStyle(ring).strokeDasharray).to.equal('none');
     });
 
     it('граф памяти показывает факты, наблюдения и ментальную модель человеческими именами с иконками типов', async () => {

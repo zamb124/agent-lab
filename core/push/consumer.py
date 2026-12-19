@@ -24,9 +24,11 @@ class PushConsumer:
 
         payload = require_json_object(event.payload, "notify payload")
         notification = Notification.model_validate({**payload, "type": payload["kind"]})
-        message = PushMessage.from_notification(event.event_id, notification)
         failed = 0
         for user_id in dict.fromkeys(event.delivery.user_ids):
+            message = PushMessage.from_notification(
+                event.event_id, notification, company_id=event.company_id, recipient_id=user_id,
+            )
             report = await deliver_push(user_id, message, redis=self._redis)
             failed += report.failed
         if failed:

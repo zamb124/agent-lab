@@ -33,12 +33,15 @@ function pageBlockList(blocks: unknown): FlowUiBlock[] | null {
     return list;
 }
 
-/** Чат на весь экран только если на странице нет других блоков: иначе overflow:hidden их срезает. */
+/** Чат может иметь прокручиваемую выдачу над лентой. Формы и блоки после чата остаются в потоке документа. */
 export function pageFillsViewport(page: { blocks?: unknown }): boolean {
     const blocks = pageBlockList(page.blocks);
     if (blocks === null) return false;
-    return blocks.some((block) => block.type === 'conversation')
-        && blocks.every((block) => block.type === 'conversation' || block.type === 'agent_identity');
+    const content = blocks.filter((block) => block.type !== 'agent_identity');
+    if (content.length === 2 && content[0]?.type === 'html' && content[0].height === 'auto') {
+        return content[1]?.type === 'conversation';
+    }
+    return content.length > 0 && content.every((block) => block.type === 'conversation');
 }
 
 export class FlowUIPage extends LitElement {
@@ -92,6 +95,10 @@ export class FlowUIPage extends LitElement {
             padding: 12px max(16px, min(96px, 12vw)) 8px;
             background: color-mix(in srgb, var(--flow-ui-page-background, transparent) 88%, transparent);
             backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+        }
+        :host(:not([editing], [fluid])) .page[data-fill='true'] > .content > .fu-block[data-block-type='html'] {
+            flex: 0 1 auto; min-height: 0; max-height: 40%; overflow: auto;
+            width: min(100% - 24px, var(--flow-ui-feed-width)); align-self: center;
         }
         .page[data-fill='true'] .fu-identity { justify-content: center; }
         /* Пустая лента уже показывает mark в hero — полоса identity не дублирует логотип. */

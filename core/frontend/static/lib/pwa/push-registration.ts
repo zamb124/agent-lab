@@ -2,7 +2,8 @@ import { platformStorageKey } from '../utils/storage-keys.js';
 import { isPlainRecord } from '../events/payload.js';
 import { httpRequest } from '../events/http.js';
 import { navigateIfChanged } from '../utils/platform-deeplink-paths.js';
-import { notificationUrl } from './notification-url.js';
+import type { AuthState } from '../events/reducers/auth.js';
+import { notificationPath } from './notification-url.js';
 
 const KEY = platformStorageKey('core', 'push_subscription_id');
 const DISABLED = platformStorageKey('core', 'push_disabled');
@@ -19,20 +20,31 @@ export function forgetPushSubscription(): void {
     globalThis.window?.localStorage?.removeItem(KEY);
 }
 
-type Transport = 'ios_apns' | 'android_fcm' | 'web_vapid';
+type DeviceKeys = { device_token: string; app_id: string };
+type Subscription =
+    | { transport: 'ios_apns'; platform: 'ios_native'; keys: DeviceKeys; endpoint: '' }
+    | { transport: 'android_fcm'; platform: 'android_native'; keys: DeviceKeys; endpoint: '' }
+    | { transport: 'web_vapid'; platform: 'web'; keys: { p256dh: string; auth: string }; endpoint: string };
 
-export async function subscribePush(base: string, transport: Transport, platform: string,
-    keys: Record<string, string>, endpoint = '') {
+export function nativeSubscription(platform: string, appId: string, token: string): Subscription {
+    if (!appId.trim() || !token.trim()) throw new Error('push: missing device identity');
+    const keys = { device_token: token, app_id: appId };
+    if (platform === 'ios') return { transport: 'ios_apns', platform: 'ios_native', keys, endpoint: '' };
+    if (platform === 'android') return { transport: 'android_fcm', platform: 'android_native', keys, endpoint: '' };
+    throw new Error('push: unsupported platform');
+}
+
+export async function subscribePush(base: string, body: Subscription) {
     const response = await httpRequest({
         method: 'POST', url: `${base}/api/push/subscribe`,
-        body: { transport, endpoint, keys, platform },
+        body,
     });
     if (!isPlainRecord(response) || typeof response.subscription_id !== 'string' || !response.subscription_id) {
         throw new Error('push: missing subscription_id');
     }
     window.localStorage?.setItem(KEY, response.subscription_id);
     window.localStorage?.removeItem(DISABLED);
-    return { transport, subscription_id: response.subscription_id };
+    return { transport: body.transport, subscription_id: response.subscription_id };
 }
 
 export async function unsubscribePush(base: string, native: boolean) {
@@ -56,15 +68,32 @@ export function nativePushAvailable(platform: string): boolean {
     return platform === 'ios' || (platform === 'android' && navigator.userAgent.includes('LinnexFCM/1'));
 }
 
-export function openNotification(data: unknown): void {
-    const url = isPlainRecord(data) ? data.url : null;
-    navigateIfChanged(notificationUrl(url, window.location.origin));
+export function notificationTarget(data: unknown, auth: AuthState | undefined) {
+    if (auth?.status !== 'authenticated' || !isPlainRecord(data)
+        || typeof data.recipient_id !== 'string' || !data.recipient_id
+        || data.recipient_id !== auth.user?.user_id
+        || typeof data.company_id !== 'string' || !data.company_id.trim()) return null;
+    const path = notificationPath(data.url, window.location.origin);
+    if (!path) return null;
+    const company = data.company_id === 'system' ? auth.activeCompanyId : data.company_id;
+    return { path, company };
 }
 
-export async function listenForPushActions() {
+export async function listenForPushActions(
+    session: () => AuthState | undefined,
+    switchCompany: (company: string, path: string) => void,
+) {
     const { PushNotifications } = await import('@capacitor/push-notifications');
-    await PushNotifications.addListener('pushNotificationActionPerformed', ({ notification }) => {
-        openNotification(notification.data);
+    await PushNotifications.addListener('pushNotificationActionPerformed', ({ actionId, notification }) => {
+        if (actionId !== 'tap') return;
+        const auth = session();
+        const target = notificationTarget(notification.data, auth);
+        if (!target) return;
+        if (target.company && target.company !== auth?.activeCompanyId) {
+            switchCompany(target.company, target.path);
+        } else {
+            navigateIfChanged(target.path);
+        }
     });
 }
 
@@ -82,8 +111,7 @@ export async function registerNativePush(base: string, platform: string) {
         handles.push(await PushNotifications.addListener('registrationError', () => fail(new Error('push registration failed'))));
         timer = setTimeout(() => fail(new Error('push registration timeout')), 20_000);
         void PushNotifications.register().catch(() => fail(new Error('push registration failed')));
-        return await subscribePush(base, platform === 'ios' ? 'ios_apns' : 'android_fcm',
-            platform + '_native', { device_token: await token, app_id: app.id });
+        return await subscribePush(base, nativeSubscription(platform, app.id, await token));
     } finally {
         clearTimeout(timer);
         await Promise.all(handles.map((handle) => handle.remove()));

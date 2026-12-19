@@ -13,7 +13,6 @@ from jwt import PyJWTError
 from core.logging import get_logger
 from core.push.message import PushMessage, PushOutcome
 from core.push.models import PushSubscription
-from core.types import JsonObject
 
 logger = get_logger(__name__)
 
@@ -93,13 +92,6 @@ class ApnsPushService:
             logger.warning("push.apns.unknown_topic")
             return PushOutcome.SKIPPED
         token = subscription.endpoint.removeprefix("apns:")
-        payload: JsonObject = {
-            **message.metadata(),
-            "aps": {
-                "alert": {"title": message.title, "body": message.message},
-                "sound": "default",
-            },
-        }
         bearer = self._ensure_jwt()
         response = await self._get_http_client().post(
             f"{self._base_url}/3/device/{token}",
@@ -110,7 +102,7 @@ class ApnsPushService:
                 "apns-priority": "10" if message.urgent else "5",
                 "content-type": "application/json",
             },
-            json=payload,
+            json=message.apns_payload(),
         )
         if response.status_code == 200:
             return PushOutcome.ACCEPTED

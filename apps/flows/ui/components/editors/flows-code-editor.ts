@@ -27,7 +27,7 @@
 
 import { randomUuid } from '@platform/lib/a2a/a2a-codec.js';
 import type { DebugSession, DebugPause, DebugAction } from '@platform/lib/events/wire/flows.gen.js';
-import type { SelectController } from '@platform/lib/events/select-controller.js';
+import { EditorThemeController } from '@platform/lib/codemirror/editor-theme.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -470,12 +470,11 @@ export class FlowsCodeEditor extends PlatformElement {
         `,
     ];
     private _lspSessionOp: OpController;
-    private _themeSel: SelectController<'dark' | 'light'>;
+    private readonly _editorTheme = new EditorThemeController(this, () => this._editorView);
     private _editorView: CodeMirrorEditorView | null;
     private _cm: CodeMirrorModule | null;
     private _readonlyCompartment: CodeMirrorCompartment | null;
     private _languageCompartment: CodeMirrorCompartment | null;
-    private _themeCompartment: CodeMirrorCompartment | null;
     private _wrappingCompartment: CodeMirrorCompartment | null;
     private _gutter: CodeMirrorCompartment | null = null;
     private _debugOp: OpController;
@@ -487,7 +486,6 @@ export class FlowsCodeEditor extends PlatformElement {
     private _lspRestartTimer: number;
     /** Fingerprint language + schema + variable_keys активной LSP-сессии; рестарт только при смене содержимого. */
     private _lspSessionFingerprint: string;
-    private _lastTheme: 'dark' | 'light' | undefined;
     private _initInFlight: Promise<void> | null;
     private _onWindowKeydown: (event: KeyboardEvent) => void;
 
@@ -515,7 +513,6 @@ export class FlowsCodeEditor extends PlatformElement {
         this._cm = null;
         this._readonlyCompartment = null;
         this._languageCompartment = null;
-        this._themeCompartment = null;
         this._wrappingCompartment = null;
         this._lspCompartment = null;
         this._lspSessionOp = this.useOp('flows/code_lsp_session');
@@ -524,8 +521,6 @@ export class FlowsCodeEditor extends PlatformElement {
         this._lspGeneration = 0;
         this._lspRestartTimer = 0;
         this._lspSessionFingerprint = '';
-        this._themeSel = this.select((state) => state.theme.mode);
-        this._lastTheme = undefined;
         this._initInFlight = null;
         this._onWindowKeydown = (e: KeyboardEvent) => {
             if (e.key === 'Escape' && this.fullscreen) {
@@ -580,15 +575,6 @@ export class FlowsCodeEditor extends PlatformElement {
                     this._editorView.requestMeasure();
                 }
             });
-        }
-        if (this._editorView && this._cm && this._themeCompartment) {
-            const next = this._themeSel.value;
-            if (this._lastTheme !== next) {
-                this._lastTheme = next;
-                this._editorView.dispatch({
-                    effects: this._themeCompartment.reconfigure(this._buildThemeExtension()),
-                });
-            }
         }
         if (!this._editorView || !this._cm) {
             return;
@@ -704,11 +690,9 @@ export class FlowsCodeEditor extends PlatformElement {
         this._cm = cm;
         this._readonlyCompartment = new cm.Compartment();
         this._languageCompartment = new cm.Compartment();
-        this._themeCompartment = new cm.Compartment();
         this._wrappingCompartment = new cm.Compartment();
         this._gutter = new cm.Compartment();
         this._lspCompartment = new cm.Compartment();
-        this._lastTheme = this._themeSel.value;
         const fourSpaces = '    ';
         const keymapForTab = [
             {
@@ -741,7 +725,7 @@ export class FlowsCodeEditor extends PlatformElement {
             cm.tooltips({ parent: ensureFlowsCmTooltipMount(), position: 'absolute' }),
             this._readonlyCompartment.of(cm.EditorState.readOnly.of(this.readonly)),
             this._languageCompartment.of(this._buildLanguageExtension()),
-            this._themeCompartment.of(this._buildThemeExtension()),
+            this._editorTheme.extension(cm),
             this._wrappingCompartment.of(this._buildWrappingExtension()),
             this._lspCompartment.of([]),
             cm.EditorState.tabSize.of(4),
@@ -807,17 +791,6 @@ export class FlowsCodeEditor extends PlatformElement {
             return this._cm.json();
         }
         return [];
-    }
-
-    _buildThemeExtension() {
-        if (!this._cm) {
-            return [];
-        }
-        const isDark = this._themeSel.value !== 'light';
-        if (isDark) {
-            return this._cm.oneDark ? this._cm.oneDark : [];
-        }
-        return this._cm.syntaxHighlighting(this._cm.defaultHighlightStyle, { fallback: true });
     }
 
     _buildWrappingExtension() {
