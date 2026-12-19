@@ -117,15 +117,16 @@ async def test_desktop_companion_first_run(
         screenshot_name="01-login-screen",
         label_en="Sign-in screen",
         details=(
-            "После установки окно Linnex Desktop открывается само. Нажмите «Войти через браузер»: "
-            "откроется страница платформы, где вход подтверждается одним кликом, после чего "
-            "приложение подключится само. Закрытие окна прячет приложение в трей — оно продолжает "
-            "работать и снова открывается кликом по значку."
+            "Нажмите «Войти» и выберите способ входа в окне Linnex Desktop. "
+            "Яндекс откроется здесь, остальные провайдеры — в браузере. Если у вас ещё нет "
+            "компании, укажите её название и проверьте предложенный адрес. Нажмите «Создать», "
+            "затем «Разрешить вход». Если компания уже выбрана, достаточно разрешить вход."
         ),
         details_en=(
-            "After installation the Linnex Desktop window opens by itself. Click “Sign in with browser”: "
-            "the platform page opens, you confirm with one click, and the app connects on its own. "
-            "Closing the window hides the app to the tray — it keeps working and reopens from the icon."
+            "Click “Sign in” and choose a sign-in method in Linnex Desktop. "
+            "Yandex opens here. Other providers open in your browser. If this is your first "
+            "company, enter its name, check the suggested address and click “Create”. "
+            "If a company is already selected, go straight to “Allow sign-in”."
         ),
         focus=shell.locator("button.cta"),
     )

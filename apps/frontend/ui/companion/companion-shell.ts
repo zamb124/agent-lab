@@ -369,6 +369,7 @@ export class CompanionShell extends PlatformElement {
                 this._expelToLogin();
                 return;
             }
+            if (desktopErrorKind(error) === 'login_cancelled') return;
             this._notice = desktopErrorKind(error) === 'login' ? this._text('login_retry') : desktopErrorText(error);
         }
     }
@@ -402,6 +403,7 @@ export class CompanionShell extends PlatformElement {
     }
 
     private async _login() {
+        if (this._loginBusy) return;
         this._loginBusy = true;
         await this._act(async () => {
             this._credentials = await desktopIpc.login();

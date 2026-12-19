@@ -81,10 +81,12 @@ async fn probe_host_reachable(host: &str) -> Result<(), LoginError> {
 
 /// Вход с системным браузером и именем этого устройства.
 pub async fn browser_login(host: &str, timeout: Duration) -> Result<Credentials, LoginError> {
-    browser_login_with_opener(host, &device::device_name(), timeout, |url| {
-        webbrowser::open(url).map_err(|err| LoginError::Browser(err.to_string()))
-    })
-    .await
+    browser_login_with_opener(host, &device::device_name(), timeout, open_browser).await
+}
+
+/// Системный браузер для CLI и провайдеров, требующих внешний вход.
+pub fn open_browser(url: &str) -> Result<(), LoginError> {
+    webbrowser::open(url).map_err(|err| LoginError::Browser(err.to_string()))
 }
 
 /// Цикл входа с внедрённым открытием браузера: тесты играют роль пользователя.
@@ -166,16 +168,16 @@ async fn accept_callback(
     let parsed = parse_callback(&head, expected_state);
     let page = match &parsed {
         Ok(_) => callback_page(
-            "Вход выполнен · Signed in",
+            "Возвращаемся в приложение · Returning to the app",
             &format!(
-                "Вкладку можно закрыть — {product} подключён. You can close this tab.",
+                "Завершите вход в {product}. Вкладку можно закрыть. You can close this tab.",
                 product = brand::PRODUCT_NAME
             ),
         ),
         Err(err) => callback_page("Вход не выполнен · Sign-in failed", &err.to_string()),
     };
     let response = format!(
-        "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{page}",
+        "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=utf-8\r\ncache-control: no-store\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{page}",
         page.len()
     );
     socket.write_all(response.as_bytes()).await?;
