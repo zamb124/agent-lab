@@ -68,6 +68,7 @@ from tests.sandbox.tool_vm import PROGRAMS, ToolVm
 from tests.sync.api._helpers import seed_namespace_via_repo
 
 pytestmark = [
+    pytest.mark.parametrize("language", CAPABILITY_LANGUAGES, scope="module"),
     pytest.mark.asyncio,
     pytest.mark.no_test_doubles,
     pytest.mark.timeout(450, func_only=True),
@@ -103,7 +104,6 @@ def vm(published_vm: ToolVm, request: FunctionRequest) -> Iterator[ToolVm]:
 
 
 @pytest.mark.parametrize("tool", sorted(CLIENT_CALLS))
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_guest_client_handoff(
     language: CapabilityLanguage,
     tool: str,
@@ -142,7 +142,6 @@ async def test_guest_client_handoff(
 
 
 @pytest.mark.parametrize("tool", sorted(GOOGLE_CALLS))
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_guest_workspace_auth(
     language: CapabilityLanguage,
     tool: str,
@@ -183,7 +182,6 @@ async def test_guest_workspace_auth(
     assert redirect.hostname and redirect.path.endswith("/integrations/oauth/callback")
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize(
     "tool,arguments,expected",
     [
@@ -220,7 +218,6 @@ async def test_guest_result(
     assert reply.result == expected
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize(
     "tool,arguments,expected,kind",
     [
@@ -268,7 +265,6 @@ async def test_guest_ui_effect(
     assert state.drain_ui_events() == [envelope.effect]
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_guest_ask_user(
     language: CapabilityLanguage,
     sandbox_client: SandboxClient,
@@ -288,7 +284,6 @@ async def test_guest_ask_user(
     assert reply.interrupt.kind == "user_message" and reply.interrupt.body["question"] == unique_id
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize(
     "tool,field",
     [
@@ -378,7 +373,6 @@ def call(
     return ToolSession(vm, sandbox_client, language, system_user_id, unique_id)
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.no_test_doubles(allow_mock_llm=True)
 @pytest.mark.real_taskiq
 @lifecycle_timeout
@@ -418,7 +412,6 @@ async def test_guest_assistant(
         _ = deleted.raise_for_status()
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.no_test_doubles(allow_mock_llm=True)
 @pytest.mark.parametrize("tool,field", [("format_text_markdown", "markdown"), ("summarize_text", "summary")])
 async def test_guest_text_transform(
@@ -434,7 +427,6 @@ async def test_guest_text_transform(
     assert source in str(request["messages"])
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_handoff(call: ToolSession) -> None:
     transfer: JsonObject = {
@@ -451,7 +443,6 @@ async def test_guest_handoff(call: ToolSession) -> None:
         assert reply.interrupt.body[key] == expected
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_guest_handback(call: ToolSession) -> None:
     reply = await call.vm.invoke(
         call.client, call.language, call.user_id, "handback_to_parent",
@@ -463,7 +454,6 @@ async def test_guest_handback(call: ToolSession) -> None:
     assert reply.state["variables"] == {"existing": 1, "order": call.key}
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_datasource(call: ToolSession, customer_datasource: CustomerDatasource) -> None:
     db = customer_datasource
@@ -482,7 +472,6 @@ async def test_guest_datasource(call: ToolSession, customer_datasource: Customer
         assert rows["rows"] == [row]
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_team_lookup(call: ToolSession) -> None:
     members = (await call("team_list_members", {}))["items"]
@@ -498,7 +487,6 @@ async def test_guest_team_lookup(call: ToolSession) -> None:
     assert any(isinstance(row, dict) and row["user_id"] == call.user_id for row in matches)
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_documentation(call: ToolSession) -> None:
     client = RagClient(ServiceClient())
@@ -530,17 +518,17 @@ async def test_guest_documentation(call: ToolSession) -> None:
 
 
 @pytest.mark.network
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize("tool,field", [("browser_page_markdown", "markdown"), ("browser_page_snapshot", "text")])
 async def test_guest_browser_page(call: ToolSession, tool: str, field: str) -> None:
     result = await call(tool, {"url": "https://example.com/", "max_markdown_chars": 4096})
+    if field == "markdown":
+        assert result["success"] is True, result.get("error")
     content = result[field]
     assert isinstance(content, str) and "Example Domain" in content
     assert result["truncated"] is False and result["original_chars"] == len(content)
 
 
 @pytest.mark.network
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize("tool,search", [
     ("browser_duckduckgo_links", {"query": "Python documentation"}),
     ("browser_duckduckgo_links_batch", {"queries": ["Python documentation", "Go documentation"]}),
@@ -556,7 +544,6 @@ async def test_guest_browser_links(call: ToolSession, tool: str, search: JsonObj
         assert parsed.scheme in ("http", "https") and parsed.hostname
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize("tool,options", [
     ("runet_search", {}),
     ("web_search", {"providers": ["runet"]}),
@@ -589,7 +576,6 @@ async def test_guest_runet(call: ToolSession, tool: str, options: JsonObject) ->
 
 
 @pytest.mark.network
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_legal_search(call: ToolSession) -> None:
     catalog = await call("pravo_catalog_search", {"keyword": "образование", "page": 1})
@@ -612,7 +598,6 @@ async def test_guest_legal_search(call: ToolSession) -> None:
         assert results[0]["content"]
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_knowledge_search(call: ToolSession) -> None:
     name = f"sdk_{call.key}"
@@ -630,7 +615,6 @@ async def test_guest_knowledge_search(call: ToolSession) -> None:
     assert marker in str(rows[0]["content"])
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_flow_inspection(
     call: ToolSession, flows_client_http: AsyncClient, auth_headers_system: dict[str, str]
@@ -682,7 +666,6 @@ async def test_guest_flow_inspection(
     assert parse_json_object(unchanged.content)["version"] == version
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize(
     "tool,settings,expected",
     [
@@ -721,7 +704,6 @@ async def test_guest_schedule(
         assert cancelled == {"schedule_task_id": task_id, "cancelled": True}
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_guest_calendar_window(call: ToolSession) -> None:
     schedule = await call(
         "calendar_list",
@@ -736,7 +718,6 @@ async def test_guest_calendar_window(call: ToolSession) -> None:
         assert set(meeting) == {"start_at", "end_at", "status", "all_day"}
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_file_lifecycle(call: ToolSession, unique_id: str) -> None:
     """Check persisted bytes across different VMs. Each VM can call only its own tool."""
@@ -777,7 +758,6 @@ async def test_guest_file_lifecycle(call: ToolSession, unique_id: str) -> None:
         assert deleted["deleted"] is True
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 @pytest.mark.no_test_doubles(allow_mock_llm=True)
 async def test_guest_pdf_crop(
@@ -838,7 +818,6 @@ async def test_guest_pdf_crop(
     assert "Zoom in" in str(edit["messages"]) and "image/jpeg" in str(edit["messages"])
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_comparison(call: ToolSession) -> None:
     ids: list[str] = []
@@ -870,7 +849,6 @@ async def test_guest_comparison(call: ToolSession) -> None:
             assert (await call("delete_file", {"file_id": file_id}))["deleted"] is True
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_wiki_lifecycle(call: ToolSession, unique_id: str, frontend_di: PlatformDi) -> None:
     """Each read observes the previous VM's write through the Wiki service."""
@@ -926,7 +904,6 @@ async def test_guest_wiki_lifecycle(call: ToolSession, unique_id: str, frontend_
         assert (await call("wiki_delete_page", page))["deleted"] is True
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_visualization(call: ToolSession) -> None:
     title = f"Order {call.key}"
@@ -965,7 +942,6 @@ async def test_guest_visualization(call: ToolSession) -> None:
             assert (await call("delete_file", {"file_id": file_id}))["deleted"] is True
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_table_rows(call: ToolSession) -> None:
     table = await call("tables_create", {
@@ -990,7 +966,6 @@ async def test_guest_table_rows(call: ToolSession) -> None:
         assert (await call("delete_file", ref))["deleted"] is True
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_work_queue(call: ToolSession, system_user2_id: str) -> None:
     slug = f"vm_{call.key}"
@@ -1014,7 +989,6 @@ async def test_guest_work_queue(call: ToolSession, system_user2_id: str) -> None
     assert (await call("work_queue_list_members", ref))["items"] == [owner]
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_operator_task(call: ToolSession) -> None:
     slug = f"operator_{call.key}"
@@ -1040,7 +1014,6 @@ async def test_guest_operator_task(call: ToolSession) -> None:
         assert (await call("work_item_cancel", item))["state"] == "cancelled"
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_work_assignment(call: ToolSession) -> None:
     slug = f"assignment_{call.key}"
@@ -1066,7 +1039,6 @@ async def test_guest_work_assignment(call: ToolSession) -> None:
         assert (await call("work_item_cancel", item))["state"] == "cancelled"
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_board_and_item(call: ToolSession) -> None:
     title = f"Sandbox {call.key}"
@@ -1092,7 +1064,6 @@ async def test_guest_board_and_item(call: ToolSession) -> None:
     assert (await call("work_item_list", {**item, "exclude_terminal": True}))["items"] == []
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_catalog_access(call: ToolSession, system_user2_id: str) -> None:
     catalog = await call("documents_create_catalog", {"title": call.key, "company_visible": False})
@@ -1116,7 +1087,6 @@ async def test_guest_catalog_access(call: ToolSession, system_user2_id: str) -> 
     assert (await call("documents_get_access", access))["link_enabled"] is False
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_catalog_index(call: ToolSession) -> None:
     catalog = await call("documents_create_catalog", {"title": call.key, "company_visible": False})
@@ -1133,7 +1103,6 @@ async def test_guest_catalog_index(call: ToolSession) -> None:
     assert (await call("documents_catalog_rag_status", folder))["enabled"] is False
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize("extension", ["docx", "xlsx"])
 @pytest.mark.usefixtures("frontend_service")
 @lifecycle_timeout
@@ -1190,7 +1159,6 @@ async def test_guest_office_edits(
         _ = await call("documents_permanent_delete", ref)
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_document_versions(call: ToolSession) -> None:
     title = f"Sandbox {call.key}"
@@ -1229,7 +1197,6 @@ async def test_guest_document_versions(call: ToolSession) -> None:
     assert file_id not in str(await call("documents_list_deleted", {}))
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_sync_thread(call: ToolSession, system_user2_id: str) -> None:
     name = f"Sandbox {call.key}"
@@ -1264,7 +1231,6 @@ async def test_guest_sync_thread(call: ToolSession, system_user2_id: str) -> Non
         _ = await call("sync_delete_message", message)
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_stock_receipt(call: ToolSession, stock_di: StockDi) -> None:
     company = require_active_company().company_id
@@ -1326,7 +1292,6 @@ async def memory_bank(call: ToolSession, crm_client_http: AsyncClient, auth_head
     return ns
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_crm_summaries(call: ToolSession, memory_bank: str) -> None:
     day = "2024-02-29"
@@ -1342,7 +1307,6 @@ async def test_guest_crm_summaries(call: ToolSession, memory_bank: str) -> None:
         assert period[key] == value
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_crm_suggestions(
     call: ToolSession, memory_bank: str, crm_di: CrmDi, crm_client_http: AsyncClient,
@@ -1371,7 +1335,6 @@ async def test_guest_crm_suggestions(
         assert stored is not None and stored.status == expected
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 @pytest.mark.real_taskiq
 @pytest.mark.no_test_doubles(allow_mock_llm=True)
@@ -1413,7 +1376,6 @@ async def test_guest_crm_memory(
     assert any(text in str(request["messages"]) for request in await mock_llm_capture())
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.real_taskiq
 @pytest.mark.no_test_doubles(allow_mock_llm=True)
 @lifecycle_timeout
@@ -1450,7 +1412,6 @@ async def test_guest_crm_analysis(
         assert (await call("crm_delete_entity", ref))["entity_id"] == note_id
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_crm_retain(call: ToolSession, memory_bank: str) -> None:
     args: JsonObject = {"namespace": memory_bank, "content": f"Order {call.key} confirmed", "idempotency_key": call.key}
@@ -1461,7 +1422,6 @@ async def test_guest_crm_retain(call: ToolSession, memory_bank: str) -> None:
         assert first[key] and first[key] == again[key]
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_crm_note(call: ToolSession) -> None:
     day = utcnow().date().isoformat()
@@ -1482,7 +1442,6 @@ async def test_guest_crm_note(call: ToolSession) -> None:
         assert (await call("crm_delete_entity", {"entity_id": note_id}))["entity_id"] == note_id
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_crm_activity(call: ToolSession) -> None:
     title = f"Activity {call.key}"
@@ -1497,7 +1456,6 @@ async def test_guest_crm_activity(call: ToolSession) -> None:
         assert closed["newly_terminal"] is True
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_crm_graph(call: ToolSession) -> None:
     kinds = (await call("crm_list_relationship_types", {}))["items"]
@@ -1543,7 +1501,6 @@ async def test_guest_crm_graph(call: ToolSession) -> None:
             assert deleted["entity_id"] == entity_id
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_wiki_access_and_restore(call: ToolSession, system_user2_id: str) -> None:
     title = f"Private {call.key}"
@@ -1574,7 +1531,6 @@ async def test_guest_wiki_access_and_restore(call: ToolSession, system_user2_id:
         _ = await call("wiki_delete_page", ref)
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_guest_agent_plan(call: ToolSession) -> None:
     steps: JsonValue = [{"id": "1", "title": call.key, "status": "in_progress"}]
     written = await call("agent_plan_write", {"steps": steps})
@@ -1584,7 +1540,6 @@ async def test_guest_agent_plan(call: ToolSession) -> None:
     assert read["agent_plan_id"] == written["agent_plan_id"]
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_guest_mail_connection_required(call: ToolSession) -> None:
     company = require_active_company().company_id
     assert await CompanyMailConnection.for_company(company) is None
@@ -1598,7 +1553,6 @@ async def test_guest_mail_connection_required(call: ToolSession) -> None:
     call.vm.confirm_rejection(call.language, "mail_create_mailbox", "missing_connection")
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_guest_personal_mail_requires_password(call: ToolSession) -> None:
     address = f"{call.key}@example.invalid"
     result = await call.vm.invoke(
@@ -1615,7 +1569,6 @@ async def test_guest_personal_mail_requires_password(call: ToolSession) -> None:
     call.vm.confirm_rejection(call.language, "mail_connect_personal", "missing_credentials")
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize("tool", sorted(MAIL_CALLS))
 async def test_guest_mail_authorization(call: ToolSession, tool: str) -> None:
     binding_id = f"missing-{call.key}"
@@ -1631,7 +1584,6 @@ async def test_guest_mail_authorization(call: ToolSession, tool: str) -> None:
 
 
 @pytest.mark.parametrize("tool", sorted(builtin_tool_ids()))
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_guest_tool_boundary(
     language: CapabilityLanguage,
     tool: str,

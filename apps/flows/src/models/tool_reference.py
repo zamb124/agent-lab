@@ -74,7 +74,7 @@ class ToolReference(CompanyScopedModel):
     entrypoint: str | None = DbField(
         db_type="TEXT",
         default=None,
-        description="Имя entrypoint-функции code tool; None = первая функция в source",
+        description="Имя точки входа обязательно, если в коде несколько функций верхнего уровня",
     )
     code: ProgramSource | None = DbField(default=None, db_type="TEXT", description="Код инструмента")
     permission: list[str] = Field(

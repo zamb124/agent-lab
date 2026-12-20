@@ -618,7 +618,7 @@ class FlowsLoader:
                     "structured_output": raw_node.get("structured_output", False),
                     "output_schema": raw_node.get("output_schema"),
                     "react": raw_node.get("react"),
-                    "code": raw_node.get("code"),
+                    **{key: raw_node[key] for key in ("code", "language", "entrypoint") if key in raw_node},
                     "parameters_schema": raw_node.get("parameters_schema"),
                     "files": raw_node.get("files", []),
                     "local_variables": raw_node.get("variables", {}),
@@ -849,8 +849,9 @@ class FlowsLoader:
                 if cached_node.llm
                 else {}
             ),
-            "code": cached_node.code,
         }
+        if cached_node.node_type == "code":
+            merged.update(cached_node.model_dump(mode="json", include={"code", "language", "entrypoint"}, exclude_none=True))
 
         # Tools из cached_node (exclude_none, чтобы не было code=None)
         if cached_node.tools:

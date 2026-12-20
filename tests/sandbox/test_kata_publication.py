@@ -225,6 +225,26 @@ public sealed partial class UserCode
         assert result.status == "completed" and result.result == token, result.error
 
 
+async def test_explicit_entrypoint_with_helpers(
+    sandbox_client: SandboxClient, system_user_id: str, unique_id: str
+) -> None:
+    _, context = signed_invocation(system_user_id, unique_id, [])
+    request = CodeValidationRequest(
+        kind="node", language="python", context=context,
+        code="def _require_string(value): return str(value)\nasync def run(args, state): return _require_string(args['key'])",
+        wall_time_limit_seconds=90, sandbox=function_sandbox_policy(90),
+        capability_manifest=await sandbox_client.manifest(),
+    )
+    ambiguous = await sandbox_client.validate(request, timeout=245)
+    assert not ambiguous.valid and not ambiguous.program_id and ambiguous.error
+    assert "entrypoint" in ambiguous.error.message
+    publication = await sandbox_client.validate(request.model_copy(update={"entrypoint": "run"}), timeout=245)
+    assert publication.valid and publication.program_id, publication.error
+    call = publication.invocation(args={"key": unique_id}, state={}, context=context, timeout_seconds=120)
+    result = await sandbox_client.execute(call, timeout=125)
+    assert result.status == "completed" and result.result == unique_id, result.error
+
+
 async def test_publication_and_isolation(
     sandbox_client: SandboxClient, system_user_id: str, unique_id: str
 ) -> None:

@@ -468,8 +468,8 @@ async def run(args, state):
         assert "ValueError" in data["error"] or "Intentional error" in data["error"]
 
     @pytest.mark.asyncio
-    async def test_function_finds_first_function(self, client, app):
-        """auto_find находит первую функцию если нет run()."""
+    async def test_function_accepts_single_named_function(self, client, app):
+        """Единственная функция может называться произвольно."""
         code = "def other_function(args, state):\n    return state"
 
         response = await client.post(

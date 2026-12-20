@@ -78,7 +78,7 @@ class CodegenParameters(BaseModel):
     )
     entrypoint: str | None = Field(
         None,
-        description="Function/export name to execute. None means the first function in source.",
+        description="Name the entrypoint when the source declares multiple top-level functions.",
     )
     run_args: JsonObject | None = Field(
         None,

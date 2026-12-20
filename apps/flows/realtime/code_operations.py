@@ -490,74 +490,66 @@ def _json_default_from_ast(node: ast.expr) -> JsonValue:
     raise ValueError("default expression is not a JSON literal")
 
 
-def _parse_function_signature(code: str, func_name: str | None = None) -> ParsedFunctionSignature:
+def parse_function_signature(code: str, func_name: str | None = None) -> ParsedFunctionSignature:
     """
     Парсит сигнатуру функции из Python кода.
     """
     tree = ast.parse(code)
-    top_level_funcs: list[ast.FunctionDef | ast.AsyncFunctionDef] = [
-        node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    candidates = [
+        node for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and (func_name is None or node.name == func_name)
     ]
-    if func_name:
-        candidates = [node for node in top_level_funcs if node.name == func_name]
-    else:
-        by_name = {node.name: node for node in top_level_funcs}
-        candidates: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
-        node = by_name.get("run")
-        if node is not None:
-            candidates.append(node)
-        if not candidates and top_level_funcs:
-            candidates.append(top_level_funcs[0])
+    if not candidates:
+        raise ValueError("Укажите существующую функцию верхнего уровня")
+    if len(candidates) > 1:
+        raise ValueError("В коде несколько функций. Укажите уникальное имя точки входа")
+    (node,) = candidates
+    params: dict[str, ParsedFunctionParameter] = {}
+    args = node.args
 
-    for node in candidates:
-        params: dict[str, ParsedFunctionParameter] = {}
-        args = node.args
+    num_args = len(args.args)
+    num_defaults = len(args.defaults)
+    first_default_idx = num_args - num_defaults
 
-        num_args = len(args.args)
-        num_defaults = len(args.defaults)
-        first_default_idx = num_args - num_defaults
+    for i, arg in enumerate(args.args):
+        param_name = arg.arg
 
-        for i, arg in enumerate(args.args):
-            param_name = arg.arg
+        if param_name in ("self", "cls", "state", "args"):
+            continue
 
-            if param_name in ("self", "cls", "state", "args"):
-                continue
+        type_str = "string"
+        if arg.annotation:
+            type_str = ast.unparse(arg.annotation)
 
-            type_str = "string"
-            if arg.annotation:
-                type_str = ast.unparse(arg.annotation)
+        has_default = i >= first_default_idx
+        default_value: JsonValue = None
+        has_json_default = False
+        if has_default:
+            default_idx = i - first_default_idx
+            default_node = args.defaults[default_idx]
+            try:
+                default_value = _json_default_from_ast(default_node)
+                has_json_default = True
+            except ValueError:
+                has_json_default = False
 
-            has_default = i >= first_default_idx
-            default_value: JsonValue = None
-            has_json_default = False
-            if has_default:
-                default_idx = i - first_default_idx
-                default_node = args.defaults[default_idx]
-                try:
-                    default_value = _json_default_from_ast(default_node)
-                    has_json_default = True
-                except ValueError:
-                    has_json_default = False
+        json_type = _python_type_to_json_type(type_str)
 
-            json_type = _python_type_to_json_type(type_str)
-
-            params[param_name] = {
-                "type": json_type,
-                "python_type": type_str,
-                "required": not has_default,
-                "has_default": has_default,
-                "has_json_default": has_json_default,
-                "default": default_value,
-            }
-
-        return {
-            "func_name": node.name,
-            "parameters": params,
-            "is_async": isinstance(node, ast.AsyncFunctionDef),
+        params[param_name] = {
+            "type": json_type,
+            "python_type": type_str,
+            "required": not has_default,
+            "has_default": has_default,
+            "has_json_default": has_json_default,
+            "default": default_value,
         }
 
-    target = func_name or "run/first top-level function"
-    raise ValueError(f"Function not found: {target}")
+    return {
+        "func_name": node.name,
+        "parameters": params,
+        "is_async": isinstance(node, ast.AsyncFunctionDef),
+    }
 
 
 async def op_flows_code_parse_signature(
@@ -573,7 +565,7 @@ async def op_flows_code_parse_signature(
         return ParseSignatureResponse(success=False, error="Код пустой")
 
     try:
-        result = _parse_function_signature(request.code, request.func_name)
+        result = parse_function_signature(request.code, request.func_name)
 
         properties: JsonObject = {}
         required: list[JsonValue] = []
