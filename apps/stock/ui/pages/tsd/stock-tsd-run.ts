@@ -20,6 +20,7 @@ import type {
     ScanLineDraft,
     ScanFlow,
     StockOperationCode,
+    StockScanStepResponse,
     StockPutawaySuggestionItem,
 } from '@platform/lib/events/wire/stock.gen.js';
 import {
@@ -33,7 +34,9 @@ import type {
 } from '../../events/resources/stock-tsd.resource.js';
 import { formatPlatformError } from '@platform/lib/utils/platform-error-message.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
-import { tsdOpRetry, tsdScanTransition } from './scan/tsd-scan-lock.js';
+import { stepNumber } from '@platform/lib/utils/step-number.js';
+import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { tsdOpRetry, tsdScanTransition, type TsdOperation } from './scan/tsd-scan-lock.js';
 import {
     tsdFormatQty,
     tsdLocationName,
@@ -78,12 +81,9 @@ export class StockTsdRun extends PlatformElement {
     private _commit: ControllerFor<'stock/scan_commit'>;
     private _countCommit: ControllerFor<'stock/scan_count_commit'>;
     private _adhocCommit: ControllerFor<'stock/scan_adhoc_commit'>;
-    private _slideX = 0;
-    private _slideMax = 0;
-    private _slideStart = 0;
-    private _slidePointer: number | null = null;
-    private _sliding = false;
-    private _slideArmed = false;
+    private _drag: { track: HTMLElement; id: number; start: number; range: number; context: ScanContext } | null = null;
+    private _pending = false;
+    private _failure: { context: ScanContext; message: string } | null = null;
     private _containerMove: ControllerFor<'stock/container_move'>;
     private _release: ControllerFor<'stock/move_lines_release'>;
     private _putawaySuggest: ControllerFor<'stock/putaway_suggest'>;
@@ -496,7 +496,9 @@ export class StockTsdRun extends PlatformElement {
             .commit-btn.busy { opacity: var(--opacity-disabled); cursor: not-allowed; }
             .commit-fill {
                 position: absolute;
-                inset: 0 auto 0 0;
+                inset: 0;
+                transform-origin: left;
+                transform: scaleX(var(--slide-ratio, 0));
                 background: color-mix(in srgb, white 18%, transparent);
             }
             .commit-hint {
@@ -537,11 +539,17 @@ export class StockTsdRun extends PlatformElement {
                 background: var(--text-inverse);
                 color: var(--tsd-ok);
                 box-shadow: 0 4px 14px color-mix(in srgb, black 28%, transparent);
-                transition: transform 0.18s ease-out;
+                transform: translateX(var(--slide-offset, 0px));
+            }
+            .commit-thumb, .commit-fill {
+                transition: var(--motion-transition-interactive);
             }
             .commit-btn.sliding .commit-thumb,
             .commit-btn.sliding .commit-fill { transition: none; }
-            .commit-btn.armed .commit-thumb { color: var(--text-inverse); background: var(--tsd-ok); }
+            .commit-btn.sliding .commit-thumb { box-shadow: var(--platform-btn-edge-pressed); }
+            @media (prefers-reduced-motion: reduce) {
+                .commit-thumb, .commit-fill { transition: none; }
+            }
         `,
     ];
 
@@ -566,11 +574,18 @@ export class StockTsdRun extends PlatformElement {
 
     override connectedCallback(): void {
         super.connectedCallback();
+        this.useDomEvent(window, 'blur', () => this._cancelSlide());
+        this.useDomEvent(window, 'resize', () => this._cancelSlide());
         this._products.load({ limit: 500 });
         const warehouseId = this._contextSel.value.warehouse_id;
         if (warehouseId !== '') {
             this._locations.load({ warehouse_id: warehouseId, include_virtual: true });
         }
+    }
+
+    override disconnectedCallback(): void {
+        this._cancelSlide();
+        super.disconnectedCallback();
     }
 
     private _productName(productId: string): string {
@@ -668,12 +683,12 @@ export class StockTsdRun extends PlatformElement {
         if (value < 0 || (value === 0 && context.flow !== 'count')) return;
         // Установка количества — драфтовая мутация: повтор ставит то же
         // значение в тот же шаг, двойного эффекта нет.
-        void tsdOpRetry(() => this._quantity.run({
+        void tsdOpRetry(this._quantity, {
             warehouse_id: this._warehouseId(),
             context,
             quantity: value,
             move_id: session.move_id === '' ? null : session.move_id,
-        })).then((response) => {
+        }).then((response) => {
             if (response === null) throw new Error('stock/scan_quantity: empty response');
             this._session.stepApplied({
                 context: response.context,
@@ -777,14 +792,14 @@ export class StockTsdRun extends PlatformElement {
         // без терминала, оставив op висеть в busy.
         if (context === null || name === '' || this._lotOp.busy) return;
         // Драфтовая мутация контекста: повтор ставит те же значения.
-        void tsdOpRetry(() => this._lotOp.run({
+        void tsdOpRetry(this._lotOp, {
             warehouse_id: this._warehouseId(),
             context,
             lot_name: isSerial ? null : name,
             serial: isSerial ? name : null,
             expiration_date: !isSerial && this._lotExp !== '' ? this._lotExp : null,
             move_id: session.move_id === '' ? null : session.move_id,
-        })).then((response) => {
+        }).then((response) => {
             if (response === null) throw new Error('stock/scan_lot: empty response');
             this._session.stepApplied({
                 context: response.context,
@@ -842,7 +857,8 @@ export class StockTsdRun extends PlatformElement {
                     ${dest !== '' ? html`<span class="line-loc">${dest}</span>` : ''}
                 </span>
                 <span class="line-qty">×${tsdFormatQty(line.quantity)}</span>
-                <button class="line-del" @click=${() => this._session.lineRemoved({ index })}
+                <button class="line-del" ?disabled=${this._busy()}
+                    @click=${() => { if (!this._busy()) this._session.lineRemoved({ index }); }}
                     aria-label=${this.t('run.line_remove')}>
                     <platform-icon name="trash" size="17"></platform-icon>
                 </button>
@@ -852,9 +868,8 @@ export class StockTsdRun extends PlatformElement {
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
-        if (this._slideArmed && !this._commitBusy()) {
-            this._slideArmed = false;
-            this._slideX = 0;
+        if (this._drag !== null && (this._drag.context !== this._sessionSel.value.context || this._busy())) {
+            this._cancelSlide();
         }
         const context = this._sessionSel.value.context;
         const wantsHint = context !== null
@@ -870,13 +885,13 @@ export class StockTsdRun extends PlatformElement {
             return;
         }
         // Чтение подсказки — идемпотентно, таймаут повторяем прозрачно.
-        void tsdOpRetry(() => this._putawaySuggest.run({
+        void tsdOpRetry(this._putawaySuggest, {
             warehouse_id: this._warehouseId(),
             product_id: context.product_id,
             product_qty: null,
             location_dest_id: null,
             limit: 3,
-        })).then((response) => {
+        }).then((response) => {
             this._suggestItems = (response?.items ?? []).filter((item) => item.allowed);
             this.requestUpdate();
         });
@@ -927,7 +942,7 @@ export class StockTsdRun extends PlatformElement {
         session: StockTsdSessionState,
         context: ScanContext,
         warehouseId: string,
-    ): { op: string; ctl: { run(p?: unknown): Promise<unknown> }; payload: Record<string, unknown> } | null {
+    ): { op: string; ctl: TsdOperation<unknown>; payload: Record<string, unknown> } | null {
         const key = this._sessionKey();
         if (context.flow === 'count') {
             return {
@@ -978,8 +993,9 @@ export class StockTsdRun extends PlatformElement {
     private _commitRun(): void {
         const session = this._sessionSel.value;
         const context = session.context;
-        if (context === null) return;
-        const plan = this._commitPlan(session, context, this._warehouseId());
+        if (context?.step !== 'review' || this._busy()) return;
+        const warehouseId = this._warehouseId();
+        const plan = this._commitPlan(session, context, warehouseId);
         if (plan === null) return;
         const enqueue = () => {
             this._outbox.enqueued(tsdOutboxItem(plan.op, plan.payload));
@@ -994,15 +1010,17 @@ export class StockTsdRun extends PlatformElement {
         }
         // Коммиты идемпотентны по idempotency_key — таймаут первой
         // попытки повторяем тем же ключом, двойной проводки не будет.
-        void tsdScanTransition(() => tsdOpRetry(() => plan.ctl.run(plan.payload))).then((result) => {
+        this._transition(async () => {
+            const result = await tsdOpRetry(plan.ctl, plan.payload);
+            if (!this._current(context, warehouseId)) return;
             if (result !== null) {
-                this.toast('run.commit_done', { type: 'success' });
                 const nextLineId = _commitNextLineId(result);
                 if (session.move_id !== '' && nextLineId !== null) {
-                    void this._continueDoc(nextLineId);
+                    await this._continueDoc(nextLineId, context, warehouseId);
                     return;
                 }
                 this._session.sessionCleared(null);
+                this.toast('run.commit_done', { type: 'success' });
                 return;
             }
             // Отказ при офлайне — в outbox с тем же ключом: доехавшая,
@@ -1011,25 +1029,31 @@ export class StockTsdRun extends PlatformElement {
                 enqueue();
                 return;
             }
-            this.toast('run.commit_failed', { type: 'error' });
+            this._failure = { context, message: this.t('run.commit_failed') };
         });
+    }
+
+    private _current(context: ScanContext, warehouseId: string): boolean {
+        return this.isConnected && this._sessionSel.value.context === context
+            && this._contextSel.value.warehouse_id === warehouseId;
     }
 
     /** Коммит по документу, у которого осталась работа: backend
      *  подсказал следующую исполнимую строку — переоткрываем сессию
      *  на ней (захват + контекст через канонический scan_open), не
      *  выбрасывая оператора в общую очередь между ячейками. */
-    private async _continueDoc(moveLineId: string): Promise<void> {
+    private async _continueDoc(moveLineId: string, context: ScanContext, warehouseId: string): Promise<void> {
         try {
             // Следующая строка документа может жить в другом move
             // (строки разворачиваются по продукту) — строка сама
             // определяет move, подсказанный id не нужен.
-            const opened = await tsdScanTransition(() => tsdOpRetry(() => this._scanOpen.run({
-                warehouse_id: this._warehouseId(),
+            const opened = await tsdOpRetry(this._scanOpen, {
+                warehouse_id: warehouseId,
                 move_id: null,
                 transfer_id: null,
                 move_line_id: moveLineId,
-            })));
+            });
+            if (!this._current(context, warehouseId)) return;
             if (opened === null) throw new Error('stock/scan_open: empty response');
             this._session.runOpened({
                 context: opened.context,
@@ -1040,7 +1064,7 @@ export class StockTsdRun extends PlatformElement {
             // Продолжение не открылось (строку перехватил коллега или
             // документ закрылся между коммитом и open) — честный выход
             // в очередь: захваченное backend на open-отказе отпускает.
-            this._session.sessionCleared(null);
+            if (this._current(context, warehouseId)) this._session.sessionCleared(null);
         }
     }
 
@@ -1051,11 +1075,11 @@ export class StockTsdRun extends PlatformElement {
         const lineId = session.expected?.move_line_id;
         const warehouseId = this._contextSel.value.warehouse_id;
         if (session.move_id !== '' && lineId !== null && lineId !== undefined && warehouseId !== '') {
-            const released = await tsdOpRetry(() => this._release.run({
+            const released = await tsdOpRetry(this._release, {
                 warehouse_id: warehouseId,
                 move_line_ids: [lineId],
                 idempotency_key: null,
-            }));
+            });
             if (released === null) {
                 if (this._releaseExitError() === null) {
                     throw new Error('stock-tsd-run: release failure message required');
@@ -1081,6 +1105,7 @@ export class StockTsdRun extends PlatformElement {
     }
 
     private _reportProblem(session: StockTsdSessionState): void {
+        if (this._busy()) return;
         const expected = session.expected;
         if (expected === null) return;
         const moveLineId = expected.move_line_id;
@@ -1092,56 +1117,87 @@ export class StockTsdRun extends PlatformElement {
         });
     }
 
-    /** Slide-to-commit: бегунок довели до ~80% трека — проводка; отпустили
-     *  раньше — пружинит назад. Порог защищает от случайного тапа на ходу. */
     private _slideDown(e: PointerEvent): void {
-        if (this._commitBusy() || this._slidePointer !== null) return;
+        const context = this._sessionSel.value.context;
+        if (!e.isPrimary || e.button !== 0 || this._busy() || this._drag || context?.step !== 'review') return;
         const track = e.currentTarget as HTMLElement;
+        const thumb = track.querySelector<HTMLElement>('.commit-thumb');
+        if (!thumb) return;
+        const range = track.clientWidth - thumb.offsetWidth - 2 * thumb.offsetLeft;
+        if (range <= 0) return;
         track.setPointerCapture(e.pointerId);
-        this._slidePointer = e.pointerId;
-        this._slideMax = Math.max(0, track.clientWidth - 92);
-        this._slideStart = e.clientX - this._slideX;
-        this._sliding = true;
-        this.requestUpdate();
+        this._drag = { track, id: e.pointerId, start: e.clientX, range, context };
+        track.classList.add('sliding');
     }
 
     private _slideMove(e: PointerEvent): void {
-        if (e.pointerId !== this._slidePointer) return;
-        this._slideX = Math.min(Math.max(0, e.clientX - this._slideStart), this._slideMax);
-        this.requestUpdate();
+        const drag = this._drag;
+        if (drag === null || drag.id !== e.pointerId) return;
+        const offset = Math.min(Math.max(0, e.clientX - drag.start), drag.range);
+        const ratio = offset / drag.range;
+        drag.track.style.setProperty('--slide-offset', `${offset}px`);
+        drag.track.style.setProperty('--slide-ratio', String(ratio));
+        drag.track.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
+    }
+
+    private _cancelSlide(e?: PointerEvent): void {
+        const drag = this._drag;
+        if (drag === null || (e && e.pointerId !== drag.id)) return;
+        this._drag = null;
+        const { track, id } = drag;
+        if (track.hasPointerCapture(id)) track.releasePointerCapture(id);
+        track.classList.remove('sliding');
+        track.style.removeProperty('--slide-offset');
+        track.style.removeProperty('--slide-ratio');
+        track.setAttribute('aria-valuenow', '0');
     }
 
     private _slideEnd(e: PointerEvent): void {
-        if (e.pointerId !== this._slidePointer) return;
-        this._slidePointer = null;
-        this._sliding = false;
-        if (this._slideX >= this._slideMax * 0.8 && this._slideMax > 0) {
-            this._slideX = this._slideMax;
-            this._slideArmed = true;
-            this.requestUpdate();
+        const drag = this._drag;
+        if (drag === null || drag.id !== e.pointerId) return;
+        this._cancelSlide();
+        // Только отпускание на той же строке. Последний move может отстать от up.
+        if (e.clientX - drag.start >= drag.range * 0.8 && drag.context === this._sessionSel.value.context) {
             this._commitRun();
-            return;
         }
-        this._slideX = 0;
-        this.requestUpdate();
     }
 
-    private _slideKey(e: KeyboardEvent, busy: boolean): void {
-        if (busy || (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'ArrowRight')) return;
+    private _slideKey(e: KeyboardEvent): void {
+        if (e.key === 'Escape') this._cancelSlide();
+        if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'ArrowRight') return;
         e.preventDefault();
+        if (e.repeat || e.isComposing || this._drag || e.altKey || e.metaKey || e.ctrlKey) return;
         this._commitRun();
     }
 
-    private _commitBusy(): boolean {
-        return this._commit.busy || this._countCommit.busy
+    private _busy(): boolean {
+        return this._pending || this._release.busy || this._scanOpen.busy || this._quantity.busy
+            || this._lotOp.busy || this._commit.busy || this._countCommit.busy
             || this._adhocCommit.busy || this._containerMove.busy;
+    }
+
+    /** Один переход включает и применение ответа, и открытие следующей строки. */
+    private _transition(work: () => Promise<void>): void {
+        if (this._busy()) return;
+        this._pending = true;
+        this._failure = null;
+        this._cancelSlide();
+        this.requestUpdate();
+        void tsdScanTransition(async () => {
+            try {
+                await work();
+            } finally {
+                this._pending = false;
+                this.requestUpdate();
+            }
+        });
     }
 
     private _renderReview(session: StockTsdSessionState): TemplateResult | string {
         const context = session.context;
         if (context === null || context.step !== 'review') return '';
         const lines = context.lines ?? [];
-        const busy = this._commitBusy();
+        const busy = this._busy();
         return html`
             ${lines.length === 0 ? '' : html`
                 <div class="lines">
@@ -1149,17 +1205,18 @@ export class StockTsdRun extends PlatformElement {
                 </div>
             `}
             <div class="commit-dock">
-                <div class="commit-btn ${busy ? 'busy' : ''} ${this._sliding ? 'sliding' : ''} ${this._slideArmed ? 'armed' : ''}"
+                <div class="commit-btn ${busy ? 'busy' : ''}"
                 role="slider" tabindex="${busy ? -1 : 0}"
                 aria-label=${this.t('run.commit_slide')}
                 aria-valuemin="0" aria-valuemax="100"
-                aria-valuenow=${this._slideMax > 0 ? Math.round(this._slideX / this._slideMax * 100) : 0}
+                aria-valuenow="0" aria-disabled=${String(busy)} aria-busy=${String(busy)}
                 @pointerdown=${this._slideDown}
                 @pointermove=${this._slideMove}
                 @pointerup=${this._slideEnd}
-                @pointercancel=${this._slideEnd}
-                @keydown=${(e: KeyboardEvent) => this._slideKey(e, busy)}>
-                <div class="commit-fill" style="width: ${this._slideMax > 0 ? Math.round(this._slideX / this._slideMax * 100) : 0}%"></div>
+                @pointercancel=${this._cancelSlide}
+                @lostpointercapture=${this._cancelSlide}
+                @keydown=${this._slideKey}>
+                <div class="commit-fill"></div>
                 <div class="commit-hint">
                     ${busy
                         ? html`<span>${this.t('run.commit_plain')}</span>`
@@ -1168,10 +1225,10 @@ export class StockTsdRun extends PlatformElement {
                                <platform-icon name="arrow-right" size="22"></platform-icon>
                                <span>${this.t('run.commit_slide')}${lines.length > 0 ? html` · ${lines.length}` : ''}</span>`}
                 </div>
-                <div class="commit-thumb" style="transform: translateX(${this._slideX}px)">
+                <div class="commit-thumb">
                     ${busy
                         ? html`<platform-spinner size="20"></platform-spinner>`
-                        : html`<platform-icon name=${this._slideArmed ? 'check' : 'arrow-right'} size="30"></platform-icon>`}
+                        : html`<platform-icon name="arrow-right" size="30"></platform-icon>`}
                 </div>
                 </div>
             </div>
@@ -1197,13 +1254,13 @@ export class StockTsdRun extends PlatformElement {
                     <div class="run-actions">
                         ${session.expected !== null && session.expected.move_line_id !== null && session.expected.move_line_id !== undefined && flow !== 'count'
                             ? html`
-                                <button class="run-close problem" data-action="report-problem"
+                                <button class="run-close problem" data-action="report-problem" ?disabled=${this._busy()}
                                     @click=${() => this._reportProblem(session)}
                                     aria-label=${this.t('run.problem')}>
                                     <platform-icon name="alert-triangle" size="22"></platform-icon>
                                 </button>
                             ` : ''}
-                        <button class="run-close" ?disabled=${this._release.busy} @click=${() => { void this._exitRun(); }}
+                        <button class="run-close" ?disabled=${this._busy()} @click=${() => this._transition(() => this._exitRun())}
                             aria-label=${this.t('run.exit')}
                             aria-busy=${this._release.busy ? 'true' : 'false'}>
                             ${this._release.busy
@@ -1228,6 +1285,8 @@ export class StockTsdRun extends PlatformElement {
                 </div>
                 ${this._renderSlots(context)}
                 ${this._renderPutawayHint(context)}
+                ${this._failure?.context === context
+                    ? html`<div class="release-error" role="alert">${this._failure.message}</div>` : ''}
                 ${this._renderQuantity(session)}
                 ${this._renderReview(session)}
             </div>

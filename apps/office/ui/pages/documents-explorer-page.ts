@@ -8,7 +8,7 @@ import { deepFindFocusable } from '@platform/lib/components/fields/platform-fiel
 import { html, nothing } from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
-import type { OfficeDocumentItem } from '../events/documents.types.js';
+import type { EditorOrigin, OfficeDocumentItem } from '../events/documents.types.js';
 import { buildDocumentsListPayload, isOfficeDocumentItem } from '../events/documents.types.js';
 
 function documentFileId(doc: OfficeDocumentItem): string {
@@ -143,12 +143,23 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
     private _deepLinkApplied: string;
     private _deepLinkMissing: string;
     private _searchTimer: number | undefined;
+    private origin: EditorOrigin | null = null;
+    private area: HTMLElement | null = null;
+    private anchor: { id: string; offset: number } | null = null;
+    private readonly resize = new ResizeObserver(() => this.alignEntry());
+    private frame = 0;
 
 
     override connectedCallback(): void {
         super.connectedCallback();
         if (!this._integration.lastResult && !this._integration.busy) {
             this._integration.run(null);
+        }
+        const origin = this._documents.state.editorOrigin;
+        if (origin) {
+            if (origin.companyId === this._companyId() && origin.namespace === getActivePlatformNamespaceName(origin.companyId)
+                && origin.routeKey === this.getCurrentRouteKey()) this.origin = origin;
+            this._documents.consumeEditorOrigin(null);
         }
         this._restoreViewMode();
         if (this.initialExplorerView === 'recent') {
@@ -160,7 +171,71 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
     override disconnectedCallback(): void {
         window.clearTimeout(this._searchTimer);
         this._searchTimer = undefined;
+        this.resize.disconnect();
+        this.area = null;
+        this.anchor = null;
+        this.origin = null;
+        cancelAnimationFrame(this.frame);
         super.disconnectedCallback();
+    }
+
+    protected override updated(changed: PropertyValues<this>) {
+        super.updated(changed);
+        const area = this.renderRoot.querySelector<HTMLElement>('.files-area');
+        if (area !== this.area) {
+            this.resize.disconnect();
+            this.area = area;
+            if (area) this.resize.observe(area);
+        }
+        cancelAnimationFrame(this.frame);
+        this.frame = requestAnimationFrame(() => this.alignEntry());
+    }
+
+    private fileEntry(id: string) {
+        return this.area?.querySelector<HTMLElement>(`[item-key="${CSS.escape(id)}"]`);
+    }
+
+    private readonly rememberScroll = () => {
+        const id = this._documents.state.selectedFileId;
+        const entry = id && this.fileEntry(id);
+        if (!this.area || !entry) {
+            this.anchor = null;
+            return;
+        }
+        const offset = entry.getBoundingClientRect().top - this.area.getBoundingClientRect().top;
+        this.anchor = offset >= 0 && offset < this.area.clientHeight ? { id, offset } : null;
+    };
+
+    /** Keep the same file in view across list refresh, column changes and rotation. */
+    private alignEntry() {
+        const area = this.area;
+        if (!area || !area.isConnected) return;
+        const state = this._documents.state;
+        const id = state.selectedFileId;
+        if (this.origin && (this.origin.fileId !== id || this.origin.companyId !== this._companyId()
+            || this.origin.namespace !== getActivePlatformNamespaceName(this.origin.companyId))) this.origin = null;
+        if (!id || this.anchor?.id !== id) this.anchor = null;
+        if (!id || (this.origin && state.busy)) return;
+        const entry = this.fileEntry(id);
+        if (!entry) {
+            this.origin = null;
+            this.anchor = null;
+            return;
+        }
+        const point = this.origin ?? this.anchor;
+        if (!point) {
+            this.rememberScroll();
+            return;
+        }
+        const rect = entry.getBoundingClientRect();
+        const offset = Math.max(0, Math.min(point.offset, area.clientHeight - rect.height));
+        const delta = rect.top - area.getBoundingClientRect().top - offset;
+        if (Math.abs(delta) > 1) area.scrollTop += delta;
+        if (this.origin && document.activeElement === document.body) {
+            entry.shadowRoot?.querySelector<HTMLElement>('.file-name')?.focus({ preventScroll: true });
+        }
+        this.origin = null;
+        this.anchor = { id, offset };
     }
 
     private _restoreViewMode() {
@@ -252,7 +327,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         for (const ancestor of this._catalogAncestorChain(query.catalogId)) {
             this._documents.setCatalogExpanded({ catalogId: ancestor.catalog_id, expanded: true });
         }
-        this._documents.clearFileSelection(null);
+        if (this.origin?.catalogId !== query.catalogId) this._documents.clearFileSelection(null);
         this._lastLoadKey = '';
     }
 
@@ -793,7 +868,13 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
             this.toast(this.t('list.fileMissingOpenBlocked'), { type: 'warning' });
             return;
         }
-        this._documents.recordRecentOpen({ fileId });
+        const entry = this.fileEntry(fileId);
+        const companyId = this._companyId();
+        const offset = entry && this.area ? entry.getBoundingClientRect().top - this.area.getBoundingClientRect().top : 0;
+        this._documents.recordRecentOpen({
+            fileId, offset, companyId, namespace: getActivePlatformNamespaceName(companyId),
+            routeKey: this.getCurrentRouteKey() === 'documents_recent' ? 'documents_recent' : 'documents_list',
+        });
         this.navigate('document_editor', { fileId });
     }
 
@@ -1321,7 +1402,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                         <div class="main-content">
                             ${this._renderBulkBar(selectedCount)}
                             <div class="content-row">
-                                <div class="files-area ${showEmpty ? 'dropzone-empty' : ''}">
+                                <div @scroll=${this.rememberScroll} class="files-area ${showEmpty ? 'dropzone-empty' : ''}">
                                     ${showContentResults ? html`
                                         <office-catalog-semantic-search-results
                                             .items=${this._contentSearchItems()}

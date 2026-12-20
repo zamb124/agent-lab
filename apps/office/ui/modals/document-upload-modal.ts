@@ -17,6 +17,7 @@ interface UploadEntry {
     key: number;
     file: File;
     fileId?: string;
+    registrationDenied?: boolean;
     percent: number;
     status: 'pending' | 'uploading' | 'registering' | 'done' | 'failed' | 'stopped' | 'unconfirmed';
 }
@@ -193,6 +194,7 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
         const document = await this.register.run({
             file_id: entry.fileId, catalog_id: this.catalogId, namespace: this.namespace,
         });
+        entry.registrationDenied = document === null && this.register.failureStatus === 403;
         entry.status = document === null ? 'failed' : 'done';
     }
 
@@ -272,8 +274,9 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
             case 'registering': return this.t('document_upload_modal.registering');
             case 'done': return this.t('document_upload_modal.status_done');
             case 'unconfirmed': return this.t('document_upload_modal.unconfirmed');
-            case 'failed': return entry.fileId ? this.t('document_upload_modal.binding_failed')
-                : this.t('document_upload_modal.status_failed');
+            case 'failed':
+                if (entry.registrationDenied) return this.t('document_upload_modal.registration_denied');
+                return entry.fileId ? this.t('document_upload_modal.binding_failed') : this.t('document_upload_modal.status_failed');
         }
     }
 

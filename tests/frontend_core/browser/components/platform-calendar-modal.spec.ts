@@ -79,6 +79,22 @@ describe('platform-calendar-modal', () => {
         }
     });
 
+    it('resolves a whole date when local clocks skip midnight, and rejects the missing minute', async () => {
+        modal._openCreateEventDialog();
+        modal._onEventFormChange('timezone', 'America/Santiago');
+        modal._onEventFormChange('start_at', '2024-09-08T00:00');
+        modal._onEventFormChange('end_at', '2024-09-08T00:00');
+        modal._onEventFormChange('all_day', true);
+        await elementUpdated(modal);
+        expect(modal._resolveTime('start_at').value).to.equal('2024-09-08T04:00:00Z');
+        expect(modal._resolveTime('end_at').value).to.equal('2024-09-09T03:00:00Z');
+        expect(shadow(modal).querySelector('.clock-notice')).to.equal(null);
+        modal._onEventFormChange('all_day', false);
+        await elementUpdated(modal);
+        expect(modal._resolveTime('start_at').value).to.equal(null);
+        expect(shadow(modal).querySelector('.clock-notice [role=alert]')).to.exist;
+    });
+
     it('opens the calendar date of a saved all-day event across the date line', async () => {
         modal._eventRequestId = 'date-line';
         const event = {

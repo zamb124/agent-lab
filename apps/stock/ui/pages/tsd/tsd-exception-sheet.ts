@@ -336,14 +336,14 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
             this._requestClose();
             return;
         }
-        const result = await tsdOpRetry(() => this._exception.run({
+        const result = await tsdOpRetry(this._exception, {
             warehouse_id: warehouseId,
             move_line_id: this.move_line_id,
             shortage: this._qty,
             reason: this._reason,
             file_ids: fileIds,
             idempotency_key: this._reportKey,
-        }));
+        });
         if (result === null) return;
         for (const photo of this._photos) URL.revokeObjectURL(photo.preview);
         this._session.sessionCleared(null);

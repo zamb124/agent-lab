@@ -157,10 +157,21 @@ impl Interval {
                 "sandbox.node_id":self.actor.get("source_node_id").or_else(||self.actor.get("node_id"))});
             let status = if success { "OK" } else { "ERROR" };
             let namespace = self.actor["namespace"].as_str().unwrap_or("default");
-            self.tracing.execute("INSERT INTO spans (span_id,trace_id,operation_name,event_type,kind,service_name,status,company_id,user_id,namespace,start_time,end_time,duration_ms,attributes,events)
-             VALUES ($1,$2,'sandbox.compute','sandbox.compute','INTERNAL','sandbox',$3,$4,$5,$6,
-             (now() AT TIME ZONE 'UTC')-($7::bigint * INTERVAL '1 microsecond'),now() AT TIME ZONE 'UTC',$7::bigint/1000,$8,'[]'::jsonb)",
-             &[&&id[..16],&trace,&status,&company,&self.user,&namespace,&us,&attrs]).await?;
+            self.tracing
+                .execute(
+                    include_str!("record_compute.sql"),
+                    &[
+                        &&id[..16],
+                        &trace,
+                        &status,
+                        &company,
+                        &self.user,
+                        &namespace,
+                        &us,
+                        &attrs,
+                    ],
+                )
+                .await?;
             Ok(())
         }
     }

@@ -10,6 +10,7 @@
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
+import { surfacePressStyles } from '../styles/shared/button.styles.js';
 import './platform-icon.js';
 
 const SEGMENT_TONES = Object.freeze([
@@ -207,52 +208,19 @@ export class PlatformSegmentedControl extends PlatformElement {
                 .segment:enabled:hover:not([data-active='true'], [data-tone]) { color: var(--text-primary); }
                 .segment:enabled:hover:not(:active)[data-active='true'] { background-image: linear-gradient(var(--glass-tint-medium), var(--glass-tint-medium)); }
             }
+            .segment[data-tone='success'] { color: var(--success); --_fill: var(--success-bg); --_line: var(--success-border); }
+            .segment[data-tone='warning'] { color: var(--warning); --_fill: var(--warning-bg); --_line: var(--warning-border); }
+            .segment[data-tone='error'] { color: var(--error); --_fill: var(--error-bg); --_line: var(--error-border); }
+            .segment[data-tone='info'] { color: var(--text-blue); --_fill: var(--info-bg); --_line: var(--info-border); }
+            .segment[data-tone='accent-secondary'] { color: var(--accent-secondary); --_fill: var(--accent-secondary-subtle); }
+            .segment[data-tone='accent-tertiary'] { color: var(--accent-tertiary); --_fill: var(--accent-tertiary-subtle); }
+            .segment:is([data-tone='accent-secondary'], [data-tone='accent-tertiary']) {
+                --_line: color-mix(in srgb, currentColor 35%, transparent);
+            }
+            .segment[data-tone='accent'], .segment[data-active='true']:not([data-tone]) { color: var(--accent); }
             .segment[data-active='true'] {
-                background: var(--accent-subtle);
-                color: var(--accent);
-                box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
-            }
-            .segment[data-tone='success'] { color: var(--success); }
-            .segment[data-tone='warning'] { color: var(--warning); }
-            .segment[data-tone='error'] { color: var(--error); }
-            .segment[data-tone='info'] { color: var(--text-blue); }
-            .segment[data-tone='accent'] { color: var(--accent); }
-            .segment[data-tone='accent-secondary'] { color: var(--accent-secondary); }
-            .segment[data-tone='accent-tertiary'] { color: var(--accent-tertiary); }
-            .segment[data-active='true'][data-tone='success'] {
-                background: var(--success-bg);
-                color: var(--success);
-                box-shadow: inset 0 0 0 1px var(--success-border);
-            }
-            .segment[data-active='true'][data-tone='warning'] {
-                background: var(--warning-bg);
-                color: var(--warning);
-                box-shadow: inset 0 0 0 1px var(--warning-border);
-            }
-            .segment[data-active='true'][data-tone='error'] {
-                background: var(--error-bg);
-                color: var(--error);
-                box-shadow: inset 0 0 0 1px var(--error-border);
-            }
-            .segment[data-active='true'][data-tone='info'] {
-                background: var(--info-bg);
-                color: var(--text-blue);
-                box-shadow: inset 0 0 0 1px var(--info-border);
-            }
-            .segment[data-active='true'][data-tone='accent'] {
-                background: var(--accent-subtle);
-                color: var(--accent);
-                box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
-            }
-            .segment[data-active='true'][data-tone='accent-secondary'] {
-                background: var(--accent-secondary-subtle);
-                color: var(--accent-secondary);
-                box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-secondary) 35%, transparent);
-            }
-            .segment[data-active='true'][data-tone='accent-tertiary'] {
-                background: var(--accent-tertiary-subtle);
-                color: var(--accent-tertiary);
-                box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-tertiary) 35%, transparent);
+                background-color: var(--_fill, var(--accent-subtle));
+                box-shadow: inset 0 0 0 1px var(--_line, color-mix(in srgb, var(--accent) 24%, transparent)), var(--platform-btn-edge);
             }
             .segment:disabled {
                 opacity: var(--opacity-disabled);
@@ -293,9 +261,7 @@ export class PlatformSegmentedControl extends PlatformElement {
                 .segment-wrap .segment-close:hover { color: var(--error); }
             }
             .segment-wrap :is(.segment, .segment-close):enabled:active {
-                background-image: linear-gradient(var(--glass-tint-strong), var(--glass-tint-strong));
-                box-shadow: var(--platform-btn-edge-pressed);
-                transition: none;
+                ${surfacePressStyles}
             }
             :is(.segment, .segment-close) { -webkit-tap-highlight-color: transparent; }
             :is(.segment, .segment-close):focus-visible {

@@ -17,6 +17,16 @@ export function isOfficeDocumentItem(value: unknown): value is OfficeDocumentIte
         && typeof value.title === 'string';
 }
 
+/** Transient view state. Never persist it with the recent file IDs. */
+export interface EditorOrigin {
+    fileId: string;
+    companyId: string;
+    namespace: string;
+    catalogId: string | null;
+    routeKey: 'documents_list' | 'documents_recent';
+    offset: number;
+}
+
 export interface DocumentsSlice extends AsyncOpSlice {
     items?: OfficeDocumentItem[] | undefined;
     loadedCatalogIds?: string[] | undefined;
@@ -25,6 +35,7 @@ export interface DocumentsSlice extends AsyncOpSlice {
     selectedFileId?: string | null | undefined;
     selectedCatalogId?: string | null | undefined;
     selectedFileIds: string[];
+    editorOrigin: EditorOrigin | null;
     expandedCatalogIds?: string[] | undefined;
     recentFileIds?: string[] | undefined;
     starredFileIds?: string[] | undefined;

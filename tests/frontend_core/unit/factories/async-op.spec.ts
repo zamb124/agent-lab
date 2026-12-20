@@ -19,6 +19,31 @@ beforeEach(() => resetFactories());
 afterEach(() => resetFactories());
 
 describe('createAsyncOp: contract', () => {
+    it('guards the current read before running its domain reducer and accepts uncorrelated updates', () => {
+        let commits = 0;
+        const op = createAsyncOp({
+            name: 'svc/current', silent: true, latestResultOnly: true, request: async () => ({}),
+            extraReducer: (state, event, events) => {
+                if (event.type === events.SUCCEEDED) commits++;
+                return state;
+            },
+        });
+        const event = (type: string, id: string, source: string | null): PlatformEvent => ({
+            id, type, payload: { result: id, message: 'failed' },
+            meta: { ts: 0, source: 'local', causation_id: source, correlation_id: null, trace_id: null },
+        });
+        const first = op.reducer(op.slice.initial, event(op.events.REQUESTED, 'one', null));
+        const next = op.reducer(first, event(op.events.REQUESTED, 'two', null));
+        expect(op.reducer(next, event(op.events.FAILED, 'late', 'one'))).toBe(next);
+        expect(next.busy).toBe(true);
+        const ready = op.reducer(next, event(op.events.SUCCEEDED, 'current', 'two'));
+        expect(op.reducer(ready, event(op.events.SUCCEEDED, 'old', 'one'))).toBe(ready);
+        expect(op.reducer(ready, event(op.events.FAILED, 'failed', 'one'))).toBe(ready);
+        expect(ready.lastResult).toBe('current');
+        expect(commits).toBe(1);
+        expect(op.reducer(ready, event(op.events.SUCCEEDED, 'external', null)).lastResult).toBe('external');
+    });
+
     it('options object обязателен', () => {
         expect(() => Reflect.apply(createAsyncOp, null, [null])).toThrow(/options/);
         expect(() => Reflect.apply(createAsyncOp, null, [])).toThrow();

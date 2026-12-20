@@ -17,7 +17,7 @@
  * submitEvent → `documentRenameOp.events.REQUESTED`.
  */
 
-import { createAsyncOp, createForm } from '@platform/lib/events/index.js';
+import { CoreEvents, createAsyncOp, createForm } from '@platform/lib/events/index.js';
 import type { PlatformEvent, EffectCtx } from '@platform/lib/events/contract.js';
 import type { DocumentsSlice, OfficeDocumentItem } from '../documents.types.js';
 import { buildDocumentsListPayload, isOfficeDocumentItem, normalizeCatalogIds } from '../documents.types.js';
@@ -204,11 +204,13 @@ const DOCUMENTS_ACTIONS = {
     setExplorerView: 'set_explorer_view',
     toggleStarred: 'toggle_starred',
     recordRecentOpen: 'record_recent_open',
+    consumeEditorOrigin: 'consume_editor_origin',
     patchRagIndexStatuses: 'patch_rag_index_statuses',
 } as const;
 
 export const documentsOp = createAsyncOp<'office/documents/list_requested', DocumentsSlice, typeof DOCUMENTS_ACTIONS>({
     name: 'office/documents',
+    latestResultOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,
@@ -227,6 +229,7 @@ export const documentsOp = createAsyncOp<'office/documents/list_requested', Docu
         selectedFileId: null,
         selectedCatalogId: null,
         selectedFileIds: [],
+        editorOrigin: null,
         explorerView: 'catalog',
         recentFileIds: _readStoredIds(RECENT_STORAGE_KEY),
         starredFileIds: _readStoredIds(STARRED_STORAGE_KEY),
@@ -248,12 +251,18 @@ export const documentsOp = createAsyncOp<'office/documents/list_requested', Docu
         SET_EXPLORER_VIEW:   'set_explorer_view',
         TOGGLE_STARRED:      'toggle_starred',
         RECORD_RECENT_OPEN:  'record_recent_open',
+        CONSUME_EDITOR_ORIGIN: 'consume_editor_origin',
         PATCH_RAG_INDEX_STATUSES: 'patch_rag_index_statuses',
     },
     actions: DOCUMENTS_ACTIONS,
     extraReducer: (state: DocumentsSlice, event, events) => {
         const docState = state;
         const payload = isJsonObject(event.payload) ? event.payload : null;
+        if (event.type === CoreEvents.AUTH_LOGGED_OUT || event.type === CoreEvents.AUTH_COMPANY_SWITCHED
+            || event.type === CoreEvents.UI_DOCUMENTS_RELOAD_REQUESTED) {
+            return { ...state, editorOrigin: null, selectedFileId: null, selectedFileIds: [], selectedCatalogId: null };
+        }
+        if (event.type === events.CONSUME_EDITOR_ORIGIN) return { ...state, editorOrigin: null };
         if (event.type === documentRemoveOp.events.SUCCEEDED || event.type === documentPermanentDeleteOp.events.SUCCEEDED
             || event.type === documentRestoreOp.events.SUCCEEDED) {
             // Moving a file in or out of trash is acknowledged by its request ID, even for a null result.
@@ -470,7 +479,7 @@ export const documentsOp = createAsyncOp<'office/documents/list_requested', Docu
             return { ...state, selectedFileIds: ids };
         }
         if (event.type === events.CLEAR_FILE_SELECTION) {
-            return { ...state, selectedFileIds: [], selectedFileId: null, selectedCatalogId: null };
+            return { ...state, selectedFileIds: [], selectedFileId: null, selectedCatalogId: null, editorOrigin: null };
         }
         if (event.type === events.SET_EXPLORER_VIEW) {
             const explorerView = payload && payload.explorerView;
@@ -516,7 +525,19 @@ export const documentsOp = createAsyncOp<'office/documents/list_requested', Docu
                     .filter((id) => id !== fileId),
             ].slice(0, RECENT_LIMIT);
             _writeStoredIds(RECENT_STORAGE_KEY, recent);
-            return { ...state, recentFileIds: recent };
+            if (!payload || typeof payload.offset !== 'number' || !Number.isFinite(payload.offset)
+                || typeof payload.companyId !== 'string' || typeof payload.namespace !== 'string'
+                || (payload.routeKey !== 'documents_list' && payload.routeKey !== 'documents_recent')) {
+                throw new Error('office/documents: invalid editor origin');
+            }
+            const catalogId = state.explorerView === 'catalog' && state.activeCatalogId ? state.activeCatalogId : null;
+            return {
+                ...state, recentFileIds: recent, selectedFileId: fileId, selectedCatalogId: null,
+                editorOrigin: {
+                    fileId, catalogId, offset: payload.offset, routeKey: payload.routeKey,
+                    companyId: payload.companyId, namespace: payload.namespace,
+                },
+            };
         }
         return state;
     },

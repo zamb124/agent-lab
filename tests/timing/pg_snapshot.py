@@ -6,19 +6,18 @@ import asyncio
 import os
 from collections.abc import Mapping
 from decimal import Decimal
-from pathlib import Path
 from typing import TypedDict
 from urllib.parse import urlparse
 
-import asyncpg
+from core.db.migration_manifest import load_migration_manifest
+from core.db.postgres_service_databases import open_postgres_connection
 
-from core.types import parse_json_object
-
-# Имена баз совпадают с scripts/testing/db_profile.py: снимок должен видеть те же БД.
-
-# 201-я строка только чтобы увидеть, что снимок обрезан, и не тащить весь pg_locks.
+# Оба представления видят весь кластер. Один снимок на все сервисы с пределом строк на базу.
 _LOCK_SQL = """
+SELECT * FROM (
 SELECT
+    a.datname AS database,
+    row_number() OVER (PARTITION BY a.datname ORDER BY l.granted, a.pid) AS position_in_db,
     a.pid,
     a.state,
     a.wait_event_type,
@@ -30,7 +29,7 @@ SELECT
     l.granted
 FROM pg_stat_activity AS a
 LEFT JOIN pg_locks AS l ON l.pid = a.pid
-WHERE a.datname = current_database()
+WHERE a.datname = ANY($1::text[])
   AND a.pid <> pg_backend_pid()
   AND (
     a.wait_event_type IS NOT NULL
@@ -40,13 +39,12 @@ WHERE a.datname = current_database()
       AND EXTRACT(EPOCH FROM (clock_timestamp() - a.xact_start)) > 1
     )
   )
-LIMIT 201
+) AS activity
+WHERE position_in_db <= $2
 """
 _ROW_LIMIT = 200
 _TEST_POSTGRES_PORT = 54322
 _TEST_POSTGRES_HOSTS = frozenset({"localhost", "127.0.0.1"})
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_MANIFEST_PATH = _REPO_ROOT / "migrations" / "services.json"
 
 
 class LockRow(TypedDict):
@@ -110,34 +108,22 @@ def waiting_rows(rows: list[LockRow]) -> list[LockRow]:
 
 async def _read_locks(*, taken_wall: float) -> LockSnapshot:
     base_dsn = require_test_base_dsn()
+    names = [db for db in load_migration_manifest().postgres.databases if db != "openfga"]
+    connection = await open_postgres_connection(base_dsn, command_timeout=10)
+    try:
+        records = await connection.fetch(_LOCK_SQL, names, _ROW_LIMIT + 1)
+    finally:
+        await connection.close()
     rows: list[LockRow] = []
     truncated = False
-    for database_name in _service_database_names():
-        connection = await _open_database(database_name, base_dsn)
-        try:
-            records = await connection.fetch(_LOCK_SQL)
-        finally:
-            await connection.close()
-        if len(records) > _ROW_LIMIT:
+    for record in records:
+        position, database = record["position_in_db"], record["database"]
+        if not isinstance(position, int) or not isinstance(database, str):
+            raise RuntimeError("Invalid PostgreSQL lock snapshot")
+        if position > _ROW_LIMIT:
             truncated = True
-            records = records[:_ROW_LIMIT]
-        for record in records:
-            rows.append(
-                parse_lock_row(
-                    database_name,
-                    {
-                        "pid": record["pid"],
-                        "state": record["state"],
-                        "wait_event_type": record["wait_event_type"],
-                        "wait_event": record["wait_event"],
-                        "xact_seconds": record["xact_seconds"],
-                        "query_preview": record["query_preview"],
-                        "locktype": record["locktype"],
-                        "mode": record["mode"],
-                        "granted": record["granted"],
-                    },
-                )
-            )
+            continue
+        rows.append(parse_lock_row(database, dict(record)))
     return LockSnapshot(taken_wall=taken_wall, truncated=truncated, rows=rows)
 
 
@@ -151,57 +137,6 @@ def _assert_test_postgres(dsn: str) -> None:
         raise RuntimeError(
             f"timing lock snapshot refuses port {parsed.port}; only {_TEST_POSTGRES_PORT}"
         )
-
-
-def _service_database_names() -> list[str]:
-    manifest = parse_json_object(_MANIFEST_PATH.read_text(encoding="utf-8"), "services.json")
-    services = manifest.get("services")
-    if not isinstance(services, list) or not services:
-        raise RuntimeError("migrations/services.json has no services")
-    names: list[str] = []
-    seen: set[str] = set()
-    for service in services:
-        if not isinstance(service, dict):
-            raise RuntimeError("migrations/services.json service entry must be an object")
-        service_name = service.get("name")
-        if not isinstance(service_name, str) or not service_name:
-            raise RuntimeError("migrations/services.json service is missing name")
-        database_name = _database_name(service_name)
-        if database_name in seen:
-            continue
-        seen.add(database_name)
-        names.append(database_name)
-    if not names:
-        raise RuntimeError("migrations/services.json produced no databases")
-    return names
-
-
-def _database_name(service_name: str) -> str:
-    if service_name == "shared":
-        return "platform_shared"
-    if service_name == "flows":
-        return "platform_agents"
-    return f"platform_{service_name}"
-
-
-async def _open_database(database_name: str, base_dsn: str):
-    parsed = urlparse(base_dsn)
-    host = parsed.hostname
-    port = parsed.port
-    user = parsed.username
-    password = parsed.password
-    if host is None or port is None or user is None or password is None:
-        raise RuntimeError("test Postgres URL is incomplete")
-    return await asyncpg.connect(
-        host=host,
-        port=port,
-        user=user,
-        password=password,
-        database=database_name,
-        ssl="disable",
-        timeout=10,
-        command_timeout=10,
-    )
 
 
 def _require_pid(value: object) -> int:

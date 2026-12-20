@@ -7,6 +7,7 @@ import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { tsdTokens } from '../../../../apps/stock/ui/pages/tsd/tsd-tokens.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
@@ -78,20 +79,7 @@ function mountTsdTokens(): void {
     if (previous !== null) previous.remove();
     const style = document.createElement('style');
     style.id = TSD_STYLE_ID;
-    style.textContent = `
-        :root {
-            --tsd-touch-min: 56px;
-            --tsd-touch-xl: 88px;
-            --tsd-text-body: var(--text-lg);
-            --tsd-text-title: var(--text-2xl);
-            --tsd-ok: var(--success);
-            --tsd-ok-subtle: var(--success-bg);
-            --tsd-warn: var(--warning);
-            --tsd-warn-subtle: var(--warning-bg);
-            --tsd-error: var(--error);
-            --tsd-error-subtle: var(--error-bg);
-        }
-    `;
+    style.textContent = tsdTokens.cssText.replace(':host', ':root');
     document.head.appendChild(style);
 }
 
@@ -296,6 +284,48 @@ describe('tsd commit opacity', function () {
         const style = document.getElementById(TSD_STYLE_ID);
         if (style !== null) style.remove();
         fixtureCleanup();
+    });
+
+    for (const cancel of ['pointercancel', 'lostpointercapture', 'blur', 'Escape', 'return']) {
+        it(`${cancel} после порога отменяет проводку и освобождает следующий жест`, async () => {
+            openReview();
+            const run = await fixture<TestEl>(html`<stock-tsd-run></stock-tsd-run>`);
+            const track = slider(run);
+            track.setPointerCapture = () => {};
+            const pointer = (type: string, x: number) => track.dispatchEvent(new PointerEvent(type, {
+                pointerId: 17, isPrimary: true, clientX: x, bubbles: true,
+            }));
+            const end = track.clientWidth;
+            expect(end).to.be.greaterThan(100);
+            pointer('pointerdown', 10);
+            pointer('pointermove', end);
+            await elementUpdated(run);
+            expect(track.getAttribute('aria-valuenow')).to.equal('100');
+            if (cancel === 'blur') window.dispatchEvent(new Event('blur'));
+            else if (cancel === 'Escape') track.dispatchEvent(new KeyboardEvent('keydown', { key: cancel }));
+            else if (cancel !== 'return') pointer(cancel, end);
+            pointer('pointerup', cancel === 'return' ? 10 : end);
+            await elementUpdated(run);
+            expect(commits).to.deep.equal([]);
+            expect(track.getAttribute('aria-valuenow')).to.equal('0');
+            pointer('pointerdown', 10);
+            pointer('pointerup', end);
+            await waitUntil(() => commits.length > 0);
+            expect(commits).to.deep.equal(['move-hull']);
+        });
+    }
+
+    it('автоповтор не проводит строку, два нажатия до отрисовки дают одну команду', async () => {
+        openReview();
+        const run = await fixture<TestEl>(html`<stock-tsd-run></stock-tsd-run>`);
+        const track = slider(run);
+        track.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true }));
+        await elementUpdated(run);
+        expect(commits).to.deep.equal([]);
+        for (const key of ['Enter', ' ']) track.dispatchEvent(new KeyboardEvent('keydown', { key }));
+        await elementUpdated(run);
+        expect(commits).to.deep.equal(['move-hull']);
+        expect(track.getAttribute('aria-disabled')).to.equal('true');
     });
 
     it('проводка гасит бегунок общей непрозрачностью', async () => {

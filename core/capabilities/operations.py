@@ -26,6 +26,8 @@ from core.capabilities.tokens import assert_capability_allowed, execution_identi
 from core.clients.redis_client import RedisClient
 from core.clients.service_client import ServiceClientError
 from core.errors.boundary import InvalidOperationArguments, PlatformUnavailableError
+from core.mail.exceptions import MailError
+from core.mail.http_errors import raise_http_for_mail_error
 from core.models import StrictBaseModel
 from core.tracing import attributes as tracing_attr
 from core.tracing.context import (
@@ -181,6 +183,8 @@ async def invoke_operation(
         if exc.status_code is not None and 400 <= exc.status_code < 500:
             raise HTTPException(status_code=exc.status_code, detail=exc.http_detail()) from exc
         raise PlatformUnavailableError("Capability service unavailable") from exc
+    except MailError as exc:
+        raise_http_for_mail_error(exc)
     except InvalidOperationArguments as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ValidationError as exc:

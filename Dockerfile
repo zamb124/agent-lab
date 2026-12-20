@@ -83,8 +83,11 @@ FROM linnex.cr.cloud.ru/library/node:26-bookworm-slim AS ui-builder
 ARG NPM_REGISTRY=https://npm-mirror.gitverse.ru
 WORKDIR /app
 COPY package.json package-lock.json ./
-# Зеркало иногда рвёт соединение посреди ci.
-RUN n=0; until npm ci --registry "${NPM_REGISTRY}" --replace-registry-host=npmjs; do \
+# Зеркало иногда рвёт соединение посреди ci. Обрыв скачивания optional native-пакета
+# npm пропускает молча (ci завершается нулём), поэтому успех — не только код выхода ci,
+# но и наличие всех linux-x64 native-зависимостей из lockfile на диске.
+RUN n=0; until npm ci --registry "${NPM_REGISTRY}" --replace-registry-host=npmjs \
+      && node -e 'const fs=require("fs");const lock=require("./package-lock.json");const missing=Object.keys(lock.packages).filter(k=>k.endsWith("linux-x64")||k.endsWith("linux-x64-gnu")).filter(k=>!fs.existsSync(k));if(missing.length){console.error("native optional deps missing after npm ci:",missing.join(", "));process.exit(1)}'; do \
       n=$((n + 1)); \
       if [ "$n" -ge 5 ]; then exit 1; fi; \
       sleep $((n * 15)); \

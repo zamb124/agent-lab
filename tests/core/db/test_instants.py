@@ -30,7 +30,14 @@ from core.push.message import PushMessage
 from core.push.presentation import PushPresentation
 from core.ui_document.document import FlowUIDateTimeInput
 from core.utils.ical_time import ical_instant
-from core.utils.time import Instant, format_instant, parse_instant, resolve_local
+from core.utils.time import (
+    Instant,
+    UTCInput,
+    day_start,
+    format_instant,
+    parse_instant,
+    resolve_local,
+)
 from core.websocket.publisher import Notification, NotificationType
 from core.worktracker.requests import WorkItemUpdateRequest
 from scripts.gates.backend.instants import violations
@@ -48,7 +55,51 @@ class LocalMinute:
     instants: list[str]
 
 
+@dataclass(frozen=True)
+class CalendarDay:
+    zone: str
+    day: date
+    start: str | None
+
+
+@dataclass(frozen=True)
+class WireExamples:
+    valid: list[tuple[str, str]]
+    invalid: list[str]
+
+
 class TestInstants(unittest.TestCase):
+    def test_shared_day_start(self) -> None:
+        path = Path(__file__).parents[2] / "fixtures/calendar_days.json"
+        for case in TypeAdapter(list[CalendarDay]).validate_json(path.read_bytes()):
+            with self.subTest(day=case.day, zone=case.zone):
+                if case.start is None:
+                    with self.assertRaises(ValueError):
+                        _ = day_start(case.day, case.zone)
+                else:
+                    self.assertEqual(format_instant(day_start(case.day, case.zone)), case.start)
+                with self.assertRaises(ValueError):
+                    _ = resolve_local(datetime.combine(case.day, datetime.min.time()), case.zone)
+
+    def test_shared_wire(self) -> None:
+        path = Path(__file__).parents[2] / "fixtures/instant_wire.json"
+        examples = TypeAdapter(WireExamples).validate_json(path.read_bytes())
+        external, ui = TypeAdapter(Instant), TypeAdapter(UTCInput)
+        for wire, expected in examples.valid:
+            with self.subTest(wire=wire):
+                value = external.validate_python(wire)
+                self.assertEqual(format_instant(value), expected)
+                self.assertEqual(ui.validate_json(external.dump_json(value)), value)
+                if wire.endswith(("Z", "+00:00")):
+                    self.assertEqual(ui.validate_python(wire), value)
+                else:
+                    with self.assertRaises(ValidationError):
+                        _ = ui.validate_python(wire)
+        for wire in examples.invalid:
+            for adapter in (external, ui):
+                with self.subTest(wire=wire), self.assertRaises(ValidationError):
+                    _ = adapter.validate_python(wire)
+
     def test_contract(self) -> None:
         adapter = TypeAdapter(Instant)
         for value in (
@@ -57,18 +108,6 @@ class TestInstants(unittest.TestCase):
             0,
             1.5,
             None,
-            "1700000000",
-            "2026-10-25",
-            FOLD,
-            FOLD + "-00:00",
-            FOLD + "+00:60",
-            FOLD + "7Z",
-            FOLD + "+24:00",
-            "2026-01-01 10:00:00Z",
-            "2026-02-29T10:00:00Z",
-            "2026-10-25T10:00Z",
-            "2026-10-25T10:00:60Z",
-            "0001-01-01T00:00:00+01:00",
             datetime(2026, 10, 25, 2, 30),
         ):
             with self.subTest(value=value), self.assertRaises(ValidationError):
@@ -79,9 +118,6 @@ class TestInstants(unittest.TestCase):
         self.assertIsNone(TypeAdapter(Instant | None).validate_json("null"))
         self.assertEqual(
             adapter.dump_json(adapter.validate_python(FIRST)), b'"2026-10-25T00:30:00.123456Z"'
-        )
-        self.assertEqual(
-            format_instant(parse_instant("2026-12-20T00:10:00+05:45")), "2026-12-19T18:25:00Z"
         )
 
     def _meeting(self) -> CalendarEvent:

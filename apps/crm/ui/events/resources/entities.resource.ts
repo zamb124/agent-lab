@@ -103,6 +103,7 @@ const RELATIONSHIP_CHANGED_EVENTS = new Set([
  */
 export const entityCardOp = createAsyncOp({
     name: 'crm/entity_card',
+    latestResultOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,
@@ -373,6 +374,7 @@ export const entityCreateForm = createForm({
 
 export const entityEditForm = createForm({
     name: 'crm/entity_edit_form',
+    submittingClearOnEventTypes: [entityUpdateOp.events.SUCCEEDED, entityUpdateOp.events.FAILED],
     schema: {
         entity_id: {
             required: true,

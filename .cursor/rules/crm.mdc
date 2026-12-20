@@ -105,6 +105,8 @@ Experience — `fact` с `attributes.kind=experience` о собственных 
 
 ## Контракты
 
+Страница CRM владеет загрузкой `crm/entity_card` и командами в `page-header`. Редактор `crm-entity-card` получает `cardBundle` для текущего `entityId`. Повторная выдача той же карточки сохраняет правки и ошибки полей. Смена записи изолирует черновик. За повторное чтение после записи отвечает `entityUpdateOp`. `[без гейта]`
+
 - Команды — `CRM_OPERATIONS` (`apps/crm/realtime/command_router.py`); REST-зеркало — `apps/crm/api/**` под `/crm/api/v1/` → `architecture.mdc § REST-зеркало`.
 - HTTP-фабрики CRM из `COMMAND_WS_HTTP_ALLOWLIST` (`scripts/gates/backend/command_rest_mirror.py`): `crm/entities_list`, `crm/notes_list`, `crm/relationships_list`, `crm/attachment_upload`.
 - `crm/namespaces/list_requested` — собственный `op_namespaces_list` с `integration_badges` из `IntegrationRegistry` → `architecture.mdc` § Операция op_*.

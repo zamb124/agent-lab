@@ -2,18 +2,65 @@
  * platform-segmented-control — selection, keyboard focus and independent close commands.
  */
 
-import { sendKeys } from '@web/test-runner-commands';
+import { sendKeys, sendMouse, emulateMedia } from '@web/test-runner-commands';
 
 import { fixture, html, expect, oneEvent } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/platform-segmented-control.js';
-import { qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 describe('platform-segmented-control', () => {
     beforeEach(() => {
         resetPlatformState();
         bootstrapTestBus();
     });
+
+    for (const theme of ['light', 'dark']) {
+        it(`${theme} uses the shared raised and pressed edge without a layout shift`, async () => {
+            await ensureTokensLoaded();
+            const root = document.documentElement;
+            const previous = root.getAttribute('data-theme');
+            try {
+                root.dataset.theme = theme;
+                await emulateMedia({ reducedMotion: 'reduce' });
+                const host = await fixture<TestEl>(html`
+                    <platform-segmented-control value="a" .items=${[
+                        { value: 'a', label: 'Preview' }, { value: 'b', label: 'Source', tone: 'success' },
+                    ]}></platform-segmented-control>
+                `);
+                await document.fonts.ready;
+                const chosen = qs(shadow(host), '.segment');
+                const bounds = chosen.getBoundingClientRect();
+                const style = getComputedStyle(chosen);
+                const raised = style.boxShadow;
+                expect(raised).to.include('inset');
+                expect(style.transitionDuration).to.equal('0s');
+                await sendMouse({ type: 'move', position: [Math.round(bounds.x + 12), Math.round(bounds.y + 12)] });
+                expect(style.backgroundImage).not.to.equal('none');
+                await sendMouse({ type: 'down' });
+                try {
+                    expect(style.boxShadow).to.include('inset');
+                    expect(style.boxShadow).not.to.equal(raised);
+                    expect(chosen.getBoundingClientRect().toJSON()).to.deep.equal(bounds.toJSON());
+                } finally {
+                    await sendMouse({ type: 'up' });
+                }
+                expect(style.boxShadow).to.equal(raised);
+                const next = qs(shadow(host), '[data-tone="success"]');
+                const color = getComputedStyle(next).color;
+                next.click();
+                await host.updateComplete;
+                expect(getComputedStyle(next).color).to.equal(color);
+                expect(getComputedStyle(next).boxShadow).to.include('inset');
+                expect(style.boxShadow).to.equal('none');
+            } finally {
+                if (previous === null) root.removeAttribute('data-theme');
+                else root.dataset.theme = previous;
+                await sendMouse({ type: 'move', position: [0, 0] });
+                await emulateMedia({ reducedMotion: 'no-preference' });
+            }
+        });
+    }
 
     for (const orientation of ['horizontal', 'vertical']) {
         it(`${orientation} arrows skip disabled items and keep focus on the selected action`, async () => {

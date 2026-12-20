@@ -42,6 +42,7 @@
 
 import { formatPlatformDate } from '../utils/format-platform-date.js';
 import { isPlainRecord } from '../events/payload.js';
+import './platform-account-deletion.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformFormModal } from './glass-form-modal.js';
@@ -753,6 +754,7 @@ export class PlatformUserInfoModal extends PlatformFormModal {
                     </select>
                 </div>
             </form>
+            <platform-account-deletion .email=${user.email ?? ''}></platform-account-deletion>
         `;
     }
 

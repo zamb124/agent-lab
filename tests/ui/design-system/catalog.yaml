@@ -1,4 +1,8 @@
 components:
+- component: platform-account-deletion
+  doc_slug: platform-account-deletion
+  status: production
+  tier: T0
 - component: platform-agent-plan
   doc_slug: platform-agent-plan
   status: backlog

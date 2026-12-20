@@ -1,6 +1,8 @@
+import days from '../../../fixtures/calendar_days.json';
+import examples from '../../../fixtures/instant_wire.json';
 import samples from '../../../fixtures/local_minutes.json';
 import { describe, expect, it } from 'vitest';
-import { before, calendarDay, dayBoundary, dayLimitUTC, lastCalendarDay, localMinute, moveInterval, parseDateInputLocal, readInstantMilliseconds, resolveMinute } from '../../../../core/frontend/static/lib/utils/instant.js';
+import { before, calendarDay, dayBoundary, dayLimitUTC, lastCalendarDay, localMinute, moveInterval, parseDateInputLocal, readInstantMilliseconds, resolveMinute, utcInstant } from '../../../../core/frontend/static/lib/utils/instant.js';
 
 describe('calendar instants', () => {
     const zone = 'Europe/Berlin';
@@ -37,19 +39,33 @@ describe('calendar instants', () => {
         expect(resolveMinute(fold, 'Mars/Base').value).toBeNull();
         expect(resolveMinute('2026-02-29T10:15', zone).value).toBeNull();
     });
-    it.each(['', fold, fold + ':00', fold + ':00-00:00', fold + ':00.1234567Z', fold + ':60Z',
-        fold + ':00+25:00', '1700000000', '0001-01-01T00:00:00+01:00',
-        '9999-12-31T23:59:59-01:00'])('rejects invalid wire value %s', (wire) => {
+    it.each(examples.valid)('normalizes %s for the API', (wire, expected) => {
+        expect(utcInstant(wire)).toBe(expected);
+    });
+    it.each(examples.invalid)('rejects invalid wire value %s', (wire) => {
+        expect(() => utcInstant(wire)).toThrow(RangeError);
         expect(() => localMinute(wire, zone)).toThrow(RangeError);
     });
 });
 
 describe('calendar date ranges', () => {
     const berlin = 'Europe/Berlin';
+    it.each(days)('uses the first instant of $day in $zone', ({ day, zone, start }) => {
+        expect(dayBoundary(day, zone, false).value).toBe(start);
+        const end = dayBoundary(day, zone, true).value;
+        if (start === null) {
+            expect(end).toBeNull();
+            return;
+        }
+        if (!end) throw new Error('Missing exclusive end');
+        expect(lastCalendarDay(end, zone)).toBe(day);
+        expect(dayLimitUTC(day, zone, 'first')).toBe(start);
+        expect(moveInterval(start, end, zone, true, day)).toEqual({ start, end });
+    });
     it('keeps a one-day event as one date even across a 23 or 25 hour day', () => {
         const spring = '2026-03-29';
-        const start = resolveMinute(dayBoundary(spring, false), berlin).value;
-        const end = resolveMinute(dayBoundary(spring, true), berlin).value;
+        const start = dayBoundary(spring, berlin, false).value;
+        const end = dayBoundary(spring, berlin, true).value;
         if (!start || !end) throw new Error('Expected both boundaries');
         expect(start).toBe('2026-03-28T23:00:00Z');
         expect(end).toBe('2026-03-29T22:00:00Z');

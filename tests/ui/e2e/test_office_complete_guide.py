@@ -109,7 +109,7 @@ async def test_office_complete_service_guide(
         details_en="An empty Word document is created and placed in the catalog. It opens in a full-featured editor right in the browser — nothing to install.",
         focus=None,
     )
-    back = ui_page_system.locator("office-document-editor-page button.stage-back").first
+    back = ui_page_system.locator("office-document-editor-page platform-button.stage-back button").first
     await back.click()
     await office_e2e_expect_explorer(ui_page_system)
     png_path = tmp_path / upload_title

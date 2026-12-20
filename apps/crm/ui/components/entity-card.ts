@@ -12,10 +12,11 @@
  *     области карточки и popover, как у заметки);
  *     в боковой панели `detailSummary` ограничивает блоки без дубля с другими вкладками.
  *   - compact-stack — принудительно одна колонка (аватар сверху), для узкой панели быстрого просмотра
- *   - cardBundle — опционально { entity, relationships, related_entities, attachments }
+ *   - cardBundle — { entity, relationships, related_entities, attachments } от страницы, обязателен для edit
  *   - prefillEntityType / prefillNamespace — для create
  */
 
+import '@platform/lib/components/platform-button.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { emptyHint, scoreBar } from '../styles/crm-shared.styles.js';
 import { attachmentAction, attachmentMenu, attachmentMeta, attachmentName, attachmentRow } from '../styles/attachments.styles.js';
@@ -118,10 +119,7 @@ export class CRMEntityCard extends PlatformElement {
         /** Вертикальная схема (аватар сверху), как на узкой ширине — для панели быстрого просмотра */
         compactStack: { type: Boolean, attribute: 'compact-stack' },
         /** Тулбар редактирования рендерит родитель (entity-detail-page) */
-        hostToolbar: { type: Boolean, attribute: 'host-toolbar' },
         _step: { state: true },
-        _loadingCard: { state: true },
-        _loadError: { state: true },
         _entityData: { state: true },
         _relationshipsData: { state: true },
         _relatedById: { state: true },
@@ -138,7 +136,6 @@ export class CRMEntityCard extends PlatformElement {
         _uploading: { state: true },
         _grantsExpanded: { state: true },
         _relatedExpanded: { state: true },
-        _isDirty: { state: true },
         _attachmentsPopoverOpen: { state: true },
         _attachmentsPopoverMode: { state: true },
     };
@@ -152,10 +149,7 @@ export class CRMEntityCard extends PlatformElement {
     declare prefillNamespace: string;
     declare showEntityActions: boolean;
     declare compactStack: boolean;
-    declare hostToolbar: boolean;
     declare _step: string;
-    declare _loadingCard: boolean;
-    declare _loadError: string | null;
     declare _entityData: Record<string, unknown> | null;
     declare _relationshipsData: Record<string, unknown>[];
     declare _relatedById: Record<string, Record<string, unknown>>;
@@ -172,7 +166,6 @@ export class CRMEntityCard extends PlatformElement {
     declare _uploading: boolean;
     declare _grantsExpanded: boolean;
     declare _relatedExpanded: boolean;
-    declare _isDirty: boolean;
     declare _attachmentsPopoverOpen: boolean;
     declare _attachmentsPopoverMode: string;
 
@@ -211,98 +204,6 @@ export class CRMEntityCard extends PlatformElement {
                 width: 100%;
                 padding-bottom: var(--space-6);
             }
-            .edit-page-toolbar {
-                display: flex;
-                flex-direction: row;
-                flex-wrap: wrap;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-3);
-            }
-            .edit-page-title {
-                margin: 0;
-                font-size: 1.375rem;
-                font-weight: 700;
-                color: var(--text-primary);
-                line-height: 1.2;
-            }
-            .edit-page-toolbar-right {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: var(--space-2);
-            }
-            .edit-template-box {
-                display: flex;
-                flex-direction: column;
-                gap: 2px;
-                min-width: 140px;
-                padding: 10px 16px;
-                background: var(--crm-surface-tint-strong);
-                border-radius: 16px;
-                border: 1px solid var(--crm-stroke);
-            }
-            .edit-template-label {
-                font-size: 11px;
-                font-weight: 600;
-                text-transform: uppercase;
-                letter-spacing: 0.03em;
-                color: var(--text-tertiary);
-            }
-            .edit-template-value {
-                font-size: 15px;
-                font-weight: 600;
-                color: var(--text-primary);
-            }
-            .btn-circle-danger {
-                width: 44px;
-                height: 44px;
-                border: none;
-                border-radius: 14px;
-                background: var(--crm-danger-bg);
-                color: var(--error);
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-            }
-            .btn-circle-danger:hover {
-                background: color-mix(in srgb, var(--error) 28%, transparent);
-            }
-            .btn-pill-primary {
-                min-height: 44px;
-                padding: 0 24px;
-                border: none;
-                border-radius: 22px;
-                background: var(--crm-button-primary-bg);
-                color: var(--crm-button-primary-text);
-                font-size: 15px;
-                font-weight: 600;
-                cursor: pointer;
-            }
-            .btn-pill-primary:hover:not(:disabled) {
-                background: var(--crm-button-primary-hover);
-            }
-            .btn-pill-primary:disabled {
-                opacity: 0.5;
-                cursor: not-allowed;
-            }
-            .btn-pill-ghost {
-                min-height: 44px;
-                padding: 0 18px;
-                border: none;
-                border-radius: 22px;
-                background: var(--crm-surface-tint-strong);
-                color: var(--text-secondary);
-                font-size: 14px;
-                font-weight: 500;
-                cursor: pointer;
-            }
-            .btn-pill-ghost:hover {
-                background: var(--glass-tint-strong);
-                color: var(--text-primary);
-            }
-
             .entity-card-layout-container {
                 container-type: inline-size;
                 container-name: entity-card-sheet;
@@ -310,17 +211,12 @@ export class CRMEntityCard extends PlatformElement {
 
             .edit-two-col {
                 display: grid;
-                grid-template-columns: minmax(160px, 220px) 1fr;
+                grid-template-columns: clamp(96px, 20cqi, 220px) minmax(0, 1fr);
                 gap: var(--space-6);
                 align-items: start;
             }
-            @container entity-card-sheet (max-width: 480px) {
-                .edit-two-col {
-                    grid-template-columns: 1fr;
-                }
-            }
             .entity-card-layout-container--force-stack .edit-two-col {
-                grid-template-columns: 1fr;
+                grid-template-columns: minmax(0, 1fr);
             }
             .edit-aside {
                 display: flex;
@@ -343,6 +239,16 @@ export class CRMEntityCard extends PlatformElement {
                 );
                 color: color-mix(in srgb, var(--edit-type-color, var(--accent)) 75%, var(--text-primary));
                 box-shadow: var(--glass-shadow-subtle);
+            }
+            @container entity-card-sheet (max-width: 480px) {
+                .edit-two-col {
+                    grid-template-columns: minmax(0, 1fr);
+                    gap: var(--space-3);
+                }
+                .edit-avatar-wrap {
+                    max-width: 72px;
+                    border-radius: var(--radius-xl);
+                }
             }
             .edit-avatar-wrap platform-icon {
                 width: min(140px, 64%);
@@ -978,8 +884,8 @@ export class CRMEntityCard extends PlatformElement {
     private _entityTypes: ResourceController;
     private _relationships: ResourceController;
     private _relationshipTypes: ResourceController;
-    private _cardOp: OpController;
     private _updateOp: OpController;
+    private saveRequestId: string | null = null;
     private _attachmentsListOp: OpController;
     private _attachmentUploadOp: OpController;
     private _attachmentDeleteOp: OpController;
@@ -1006,11 +912,8 @@ export class CRMEntityCard extends PlatformElement {
         this.prefillNamespace = '';
         this.showEntityActions = true;
         this.compactStack = false;
-        this.hostToolbar = false;
 
         this._step = 'form';
-        this._loadingCard = false;
-        this._loadError = null;
         this._entityData = null;
         this._relationshipsData = [];
         this._relatedById = {};
@@ -1027,7 +930,6 @@ export class CRMEntityCard extends PlatformElement {
         this._uploading = false;
         this._grantsExpanded = false;
         this._relatedExpanded = false;
-        this._isDirty = false;
         this._attachmentsPopoverOpen = false;
         this._attachmentsPopoverMode = '';
         this._attachmentsPopoverCloseTimer = null;
@@ -1040,7 +942,6 @@ export class CRMEntityCard extends PlatformElement {
         this._relationships = this.useResource(RELATIONSHIPS_NAME);
         this._relationshipTypes = this.useResource(RELATIONSHIP_TYPES_NAME);
 
-        this._cardOp = this.useOp('crm/entity_card');
         this._updateOp = this.useOp('crm/entity_update');
         this._attachmentsListOp = this.useOp('crm/attachments_list');
         this._attachmentUploadOp = this.useOp('crm/attachment_upload');
@@ -1079,7 +980,6 @@ export class CRMEntityCard extends PlatformElement {
         if (this.panelMode === MODE_CREATE) {
             this._initCreateDraft();
             this.useEvent(this._entities.resource.events.CREATED, (event) => this._onCreated(event));
-            this.useEvent(this._entities.resource.events.CREATE_FAILED, () => this._onCreateFailed());
             return;
         }
 
@@ -1087,21 +987,19 @@ export class CRMEntityCard extends PlatformElement {
         if (this.surface !== 'page') this._relationshipTypes.load(null);
 
         if (this.panelMode === MODE_EDIT) {
-            this._editForm.openForm({
-                entity_id: this._effectiveEntityId(),
-                entity_type: '',
-                entity_subtype: '',
-                name: '',
-                description: '',
-                status: '',
-                attributes: {},
-                tags: [],
+            this.useEvent(this._updateOp.op.events.REQUESTED, event => {
+                if (this._editForm.submitting && isPlainRecord(event.payload) && event.payload.entity_id === this.entityId) {
+                    this.saveRequestId = event.id;
+                }
             });
-            this.useEvent(this._cardOp.op.events.SUCCEEDED, (event) => this._onCardLoaded(event));
-            this.useEvent(this._cardOp.op.events.FAILED, (event) => this._onCardFailed(event));
-            this.useEvent(this._updateOp.op.events.SUCCEEDED, () => this._onUpdateSucceeded());
+            this.useEvent(this._updateOp.op.events.SUCCEEDED, event => {
+                if (!this.saveRequestId || event.meta.causation_id !== this.saveRequestId) return;
+                const result = isPlainRecord(event.payload) ? event.payload.result : null;
+                if (isPlainRecord(result) && result.entity_id === this.entityId) {
+                    this.emit('entity-saved', { entity_id: this.entityId });
+                }
+            });
             this.useEvent(this._attachmentsListOp.op.events.SUCCEEDED, (event) => this._onAttachmentsLoaded(event));
-            if (!this.cardBundle) this._loadCard();
             return;
         }
 
@@ -1137,32 +1035,47 @@ export class CRMEntityCard extends PlatformElement {
         return '';
     }
 
-    _hydrateFromBundle(bundle: Record<string, unknown>): void {
-        const card = bundle;
-        if (!isPlainRecord(card.entity)) {
-            throw new Error('CRMEntityCard: cardBundle.entity required');
+    private editValues(entity: Record<string, unknown>): Record<string, unknown> {
+        return {
+            entity_id: entity.entity_id,
+            entity_type: typeof entity.entity_type === 'string' ? entity.entity_type : '',
+            entity_subtype: typeof entity.entity_subtype === 'string' ? entity.entity_subtype : '',
+            name: typeof entity.name === 'string' ? entity.name : '',
+            description: typeof entity.description === 'string' ? entity.description : '',
+            status: typeof entity.status === 'string' ? entity.status : 'active',
+            attributes: isPlainRecord(entity.attributes) ? { ...entity.attributes } : {},
+            tags: Array.isArray(entity.tags) ? [...entity.tags] : [],
+        };
+    }
+
+    private applyEditBundle(): void {
+        const card = this.cardBundle;
+        const previous = this._entityData;
+        if (previous?.entity_id !== this.entityId) this.saveRequestId = null;
+        if (!card || !isPlainRecord(card.entity) || card.entity.entity_id !== this.entityId) {
+            if (previous && previous.entity_id !== this.entityId) {
+                this._entityData = null;
+                this._editForm.close();
+                this._applyRelatedAttachmentsFromBundle({});
+            }
+            return;
         }
-        this._loadingCard = false;
-        this._loadError = null;
-        this._entityData = card.entity;
         this._applyRelatedAttachmentsFromBundle(card);
-        if (!isPlainRecord(this._entityData)) {
-            throw new Error('CRMEntityCard: cardBundle.entity required');
+        const form = this._editForm;
+        const next = this.editValues(card.entity);
+        if (!previous || previous.entity_id !== this.entityId || !form.open) {
+            form.openForm(next);
+        } else {
+            // Refresh untouched fields without resetting validation, focus or an in-flight submit.
+            const baseline = this.editValues(previous);
+            for (const [field, value] of Object.entries(next)) {
+                const original = JSON.stringify(baseline[field]);
+                if (JSON.stringify(form.draft[field]) === original && JSON.stringify(value) !== original) {
+                    form.setField(field, value);
+                }
+            }
         }
-        const entityData = this._entityData;
-        this._editForm.openForm({
-            entity_id: this._effectiveEntityId(),
-            entity_type: typeof entityData.entity_type === 'string' ? entityData.entity_type : '',
-            entity_subtype: typeof entityData.entity_subtype === 'string' ? entityData.entity_subtype : '',
-            name: typeof entityData.name === 'string' ? entityData.name : '',
-            description: typeof entityData.description === 'string' ? entityData.description : '',
-            status: typeof entityData.status === 'string' ? entityData.status : 'active',
-            attributes: entityData.attributes && typeof entityData.attributes === 'object'
-                ? { ...entityData.attributes }
-                : {},
-            tags: Array.isArray(entityData.tags) ? [...entityData.tags] : [],
-        });
-        this._isDirty = false;
+        this._entityData = card.entity;
     }
 
     _applyRelatedAttachmentsFromBundle(card: Record<string, unknown>): void {
@@ -1194,8 +1107,8 @@ export class CRMEntityCard extends PlatformElement {
                 this._reloadAttachments();
             }
         }
-        if (changed.has('cardBundle') && this.panelMode === MODE_EDIT && this.cardBundle) {
-            this._hydrateFromBundle(this.cardBundle);
+        if (this.panelMode === MODE_EDIT && (changed.has('entityId') || changed.has('cardBundle'))) {
+            this.applyEditBundle();
         }
         if (changed.has('cardBundle') && this.panelMode === MODE_VIEW && this.surface === 'page') {
             if (this.cardBundle && typeof this.cardBundle === 'object') {
@@ -1206,8 +1119,6 @@ export class CRMEntityCard extends PlatformElement {
                 this._attachmentsData = [];
             }
         }
-
-        this._syncDirty();
 
         if (this.panelMode === MODE_VIEW || (this.panelMode === MODE_EDIT && this.surface !== 'page')) {
             const ent = this.panelMode === MODE_VIEW ? this._resolveEntity() : this._entityData;
@@ -1236,13 +1147,13 @@ export class CRMEntityCard extends PlatformElement {
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
-        if (this.surface !== 'page' || !this.hostToolbar) return;
+        if (this.surface !== 'page') return;
         if (this.panelMode === MODE_EDIT) {
             const form = this._editForm;
             const draft = form.draft;
             const has_name = typeof draft.name === 'string' && draft.name.trim().length > 0;
             this.emit('crm-entity-card-toolbar-state', {
-                saveDisabled: this._loadingCard || form.submitting || !has_name,
+                saveDisabled: !this._entityData || form.submitting || !has_name,
                 submitting: form.submitting,
             });
             this.emit('crm-entity-card-storage-type-draft', {
@@ -1259,44 +1170,6 @@ export class CRMEntityCard extends PlatformElement {
                 submitting: form.submitting,
             });
         }
-    }
-
-    _syncDirty() {
-        if (this.panelMode === MODE_CREATE) {
-            const draft = this._createForm.draft;
-            const dirty = (typeof draft.name === 'string' && draft.name.trim().length > 0)
-                || (typeof draft.description === 'string' && draft.description.trim().length > 0)
-                || (isPlainRecord(draft.attributes) && Object.keys(draft.attributes).length > 0)
-                || (Array.isArray(draft.tags) && draft.tags.length > 0);
-            this._isDirty = dirty;
-            return;
-        }
-        if (this.panelMode !== MODE_EDIT || !this._entityData) {
-            this._isDirty = false;
-            return;
-        }
-        const draft = this._editForm.draft;
-        const origDescription = typeof this._entityData.description === 'string' ? this._entityData.description : '';
-        const origStatus = typeof this._entityData.status === 'string' && this._entityData.status.length > 0
-            ? this._entityData.status
-            : 'active';
-        const origAttributes = this._entityData.attributes && typeof this._entityData.attributes === 'object'
-            ? this._entityData.attributes
-            : {};
-        const origTags = Array.isArray(this._entityData.tags) ? this._entityData.tags : [];
-        const origEt = typeof this._entityData.entity_type === 'string' ? this._entityData.entity_type : '';
-        const origSt = typeof this._entityData.entity_subtype === 'string' ? this._entityData.entity_subtype : '';
-        const draftDescription = typeof draft.description === 'string' ? draft.description : '';
-        const draftStatus = typeof draft.status === 'string' && draft.status.length > 0 ? draft.status : 'active';
-        const draftEt = typeof draft.entity_type === 'string' ? draft.entity_type : '';
-        const draftSt = typeof draft.entity_subtype === 'string' ? draft.entity_subtype : '';
-        this._isDirty = (draft.name !== this._entityData.name)
-            || (draftDescription !== origDescription)
-            || (draftStatus !== origStatus)
-            || (draftEt !== origEt)
-            || (draftSt !== origSt)
-            || (JSON.stringify(draft.attributes) !== JSON.stringify(origAttributes))
-            || (JSON.stringify(draft.tags) !== JSON.stringify(origTags));
     }
 
     _activeForm() {
@@ -1362,79 +1235,11 @@ export class CRMEntityCard extends PlatformElement {
         this.emit('entity-created', { entity_id: item.entity_id });
     }
 
-    _onCreateFailed() {
-        this._createForm.openForm(this._createForm.draft);
-    }
-
-    _onUpdateSucceeded() {
-        this.emit('entity-saved', { entity_id: this._effectiveEntityId() });
-    }
-
-    _loadCard() {
-        const id = this._effectiveEntityId();
-        if (typeof id !== 'string' || id.length === 0) return;
-        this._loadingCard = true;
-        this._loadError = null;
-        this._cardOp.run({ entity_id: id });
-    }
-
     _reloadAttachments() {
         const id = this._effectiveEntityId();
         if (typeof id !== 'string' || id.length === 0) return;
         this._loadingAttachments = true;
         this._attachmentsListOp.run({ entity_id: id });
-    }
-
-    _onCardLoaded(event: PlatformEvent) {
-        if (this._cardOp.isStaleResult(event)) {
-            return;
-        }
-        this._loadingCard = false;
-        const payload = isPlainRecord(event.payload) ? event.payload : null;
-        const card = payload !== null && isPlainRecord(payload.result) ? payload.result : null;
-        if (card === null || !isPlainRecord(card.entity)) {
-            throw new Error('CRMEntityCard: invalid card response (missing entity)');
-        }
-        this._entityData = card.entity;
-        const relationships = Array.isArray(card.relationships) ? card.relationships : [];
-        const related = Array.isArray(card.related_entities) ? card.related_entities : [];
-        const relatedMap: Record<string, Record<string, unknown>> = {};
-        for (const raw of related) {
-            if (!isPlainRecord(raw) || typeof raw.entity_id !== 'string') continue;
-            relatedMap[raw.entity_id] = raw;
-        }
-        this._relationshipsData = relationships;
-        this._relatedById = relatedMap;
-        this._attachmentsData = Array.isArray(card.attachments) ? card.attachments : [];
-        if (!isPlainRecord(this._entityData)) {
-            throw new Error('CRMEntityCard: invalid card response (missing entity)');
-        }
-        const loadedEntity = this._entityData;
-        this._editForm.openForm({
-            entity_id: this._effectiveEntityId(),
-            entity_type: typeof loadedEntity.entity_type === 'string' ? loadedEntity.entity_type : '',
-            entity_subtype: typeof loadedEntity.entity_subtype === 'string' ? loadedEntity.entity_subtype : '',
-            name: typeof loadedEntity.name === 'string' ? loadedEntity.name : '',
-            description: typeof loadedEntity.description === 'string' ? loadedEntity.description : '',
-            status: typeof loadedEntity.status === 'string' ? loadedEntity.status : 'active',
-            attributes: loadedEntity.attributes && typeof loadedEntity.attributes === 'object'
-                ? { ...loadedEntity.attributes }
-                : {},
-            tags: Array.isArray(loadedEntity.tags) ? [...loadedEntity.tags] : [],
-        });
-        this._isDirty = false;
-    }
-
-    _onCardFailed(event: PlatformEvent) {
-        if (this._cardOp.isStaleResult(event)) {
-            return;
-        }
-        this._loadingCard = false;
-        const failedPayload = isPlainRecord(event.payload) ? event.payload : null;
-        const message = failedPayload !== null && typeof failedPayload.message === 'string'
-            ? failedPayload.message
-            : this.t('entity_modal.load_failed');
-        this._loadError = message;
     }
 
     _onAttachmentsLoaded(event: PlatformEvent) {
@@ -1563,7 +1368,9 @@ export class CRMEntityCard extends PlatformElement {
     }
 
     _performSave() {
-        this._activeForm().submit();
+        const form = this._activeForm();
+        if (form.submitting || (this.panelMode === MODE_EDIT && !this._entityData)) return;
+        form.submit();
     }
 
     triggerSave() {
@@ -2863,13 +2670,6 @@ export class CRMEntityCard extends PlatformElement {
         if (this._step === 'type') {
             return html`
                 <div class="scroll">${this._renderTypeStep()}</div>
-                ${this.hostToolbar ? nothing : html`
-                    <div class="footer-actions">
-                        <button type="button" class="btn btn-secondary" @click=${() => this.emit('create-cancelled', {})}>
-                            ${this.t('entity_modal.action_cancel')}
-                        </button>
-                    </div>
-                `}
             `;
         }
         const type = this._selectedType();
@@ -2879,33 +2679,9 @@ export class CRMEntityCard extends PlatformElement {
         const form = this._createForm;
         const draft = form.draft;
         const typeIcon = typeof type.icon === 'string' && type.icon.length > 0 ? type.icon : 'folder';
-        const has_name = typeof draft.name === 'string' && draft.name.trim().length > 0;
-        const disabled = form.submitting || !has_name;
         return html`
             <form class="scroll" @submit=${(e: Event) => { e.preventDefault(); this._performSave(); }}>
                 <div class="edit-page-sheet">
-                    ${this.hostToolbar ? nothing : html`
-                        <div class="edit-page-toolbar">
-                            <h1 class="edit-page-title">${this.t('entity_detail_page.create_title')}</h1>
-                            <div class="edit-page-toolbar-right">
-                                <div class="edit-template-box">
-                                    <span class="edit-template-label">${this.t('entity_card.object_template_label')}</span>
-                                    <span class="edit-template-value">${type.name}</span>
-                                </div>
-                                <button type="button" class="change-link" @click=${this._onChangeType}>
-                                    ${this.t('entity_modal.change_type')}
-                                </button>
-                                <button type="button" class="btn-pill-ghost" @click=${() => this.emit('create-cancelled', {})}>
-                                    ${this.t('entity_modal.action_cancel')}
-                                </button>
-                                <button type="submit" class="btn-pill-primary" ?disabled=${disabled}>
-                                    ${form.submitting
-                                        ? this.t('entity_modal.action_saving')
-                                        : this.t('entity_modal.action_create')}
-                                </button>
-                            </div>
-                        </div>
-                    `}
                     <div class="entity-card-layout-container ${this.compactStack ? 'entity-card-layout-container--force-stack' : ''}">
                     <div class="edit-two-col">
                         <aside class="edit-aside">
@@ -2993,46 +2769,11 @@ export class CRMEntityCard extends PlatformElement {
             throw new Error('CRMEntityCard: entity not loaded');
         }
         const type = this._selectedType();
-        const templateName = type && typeof type.name === 'string' && type.name.length > 0
-            ? type.name
-            : entity.entity_type;
         const typeIcon = type && typeof type.icon === 'string' && type.icon.length > 0 ? type.icon : 'folder';
-        const form = this._editForm;
-        const has_name = typeof draft.name === 'string' && draft.name.trim().length > 0;
-        const disabled = this._loadingCard || form.submitting || !has_name;
         return html`
             <form class="scroll" @submit=${(e: Event) => { e.preventDefault(); this._performSave(); }}>
                 ${this._renderSemanticIndexRibbon(entity)}
                 <div class="edit-page-sheet">
-                    ${this.hostToolbar
-                        ? nothing
-                        : html`
-                        <div class="edit-page-toolbar">
-                            <h1 class="edit-page-title">${this.t('entity_card.edit_object_title')}</h1>
-                            <div class="edit-page-toolbar-right">
-                                <div class="edit-template-box">
-                                    <span class="edit-template-label">${this.t('entity_card.object_template_label')}</span>
-                                    <span class="edit-template-value">${templateName}</span>
-                                </div>
-                                <button
-                                    type="button"
-                                    class="btn-circle-danger"
-                                    title=${this.t('entity_card.delete_object_tooltip')}
-                                    @click=${() => this._onEditDelete()}
-                                >
-                                    <platform-icon name="trash" size="18"></platform-icon>
-                                </button>
-                                <button type="button" class="btn-pill-ghost" @click=${() => this._onFooterCancel()}>
-                                    ${this.t('entity_modal.action_cancel')}
-                                </button>
-                                <button type="submit" class="btn-pill-primary" ?disabled=${disabled}>
-                                    ${form.submitting
-                                        ? this.t('entity_modal.action_saving')
-                                        : this.t('entity_modal.action_save')}
-                                </button>
-                            </div>
-                        </div>
-                    `}
                     <div class="entity-card-layout-container ${this.compactStack ? 'entity-card-layout-container--force-stack' : ''}">
                     <div class="edit-two-col">
                         <aside class="edit-aside">
@@ -3098,12 +2839,6 @@ export class CRMEntityCard extends PlatformElement {
     }
 
     _renderEditBody() {
-        if (this._loadingCard && !this._entityData) {
-            return html`<platform-empty-state loading></platform-empty-state>`;
-        }
-        if (this._loadError && !this._entityData) {
-            return html`<platform-empty-state icon="error" title=${this._loadError}></platform-empty-state>`;
-        }
         if (!this._entityData) {
             return html`<platform-empty-state loading></platform-empty-state>`;
         }
@@ -3143,56 +2878,25 @@ export class CRMEntityCard extends PlatformElement {
     }
 
     _renderFooter() {
-        if (this.panelMode === MODE_VIEW) return nothing;
-        if (this.panelMode === MODE_EDIT && this.surface === 'page') {
-            return nothing;
-        }
-        if (this.panelMode === MODE_CREATE && this.surface === 'page') {
-            return nothing;
-        }
-        if (this.panelMode === MODE_CREATE && this._step === 'type') {
-            return html`
-                <div class="footer-actions">
-                    <button type="button" class="btn btn-secondary" @click=${() => this.emit('create-cancelled', {})}>
-                        ${this.t('entity_modal.action_cancel')}
-                    </button>
-                </div>
-            `;
-        }
+        if (this.panelMode === MODE_VIEW || this.surface === 'page') return nothing;
         const form = this._activeForm();
-        const draft = form.draft;
-        const has_name = typeof draft.name === 'string' && draft.name.trim().length > 0;
-        const disabled = (this.panelMode === MODE_CREATE ? false : this._loadingCard) || form.submitting || !has_name;
-        const submitting = form.submitting;
+        const creating = this.panelMode === MODE_CREATE;
+        const name = form.draft.name;
+        const disabled = (!creating && !this._entityData) || typeof name !== 'string' || !name.trim();
         return html`
             <div class="footer-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this._onFooterCancel()}>
+                <platform-button variant="ghost" @click=${this._onFooterCancel}>
                     ${this.t('entity_modal.action_cancel')}
-                </button>
-                <button
-                    type="button"
-                    class="btn btn-primary"
-                    ?disabled=${disabled}
-                    @click=${() => this._performSave()}
-                >
-                    ${submitting
-                        ? this.t('entity_modal.action_saving')
-                        : this.panelMode === MODE_CREATE
-                            ? this.t('entity_modal.action_create')
-                            : this.t('entity_modal.action_save')}
-                </button>
+                </platform-button>
+                ${creating && this._step === 'type' ? nothing : html`
+                    <platform-button variant="primary" ?disabled=${disabled} ?loading=${form.submitting}
+                        @click=${this._performSave}>
+                        ${form.submitting ? this.t('entity_modal.action_saving') : creating
+                            ? this.t('entity_modal.action_create') : this.t('entity_modal.action_save')}
+                    </platform-button>
+                `}
             </div>
         `;
-    }
-
-    _onEditDelete() {
-        if (!this._entityData || typeof this._entityData.entity_id !== 'string') {
-            throw new Error('CRMEntityCard._onEditDelete: entity not loaded');
-        }
-        this.openModal('crm.entity_delete', {
-            entityId: this._entityData.entity_id,
-            redirectRoute: 'entities',
-        });
     }
 
     _onFooterCancel() {
@@ -3214,6 +2918,9 @@ export class CRMEntityCard extends PlatformElement {
             `;
         }
         return html`
+            ${this.saveRequestId && this.saveRequestId === this._updateOp.lastRequestId && this._updateOp.error
+                ? html`<div class="form-error" role="alert">${this.t('entity_modal.retry_save')}</div>`
+                : nothing}
             ${this._renderEditBody()}
             ${this._renderFooter()}
         `;

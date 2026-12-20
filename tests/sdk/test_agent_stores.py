@@ -1,5 +1,6 @@
 """Exercise the release CLI and a real, isolated bare Git marketplace."""
 
+import base64
 import json
 import os
 import shutil
@@ -9,6 +10,7 @@ import zipfile
 from pathlib import Path
 from typing import cast
 
+import httpx
 import pytest
 
 from deploy.scripts import agent_stores as stores
@@ -46,17 +48,22 @@ def test_store_release(tmp_path: Path) -> None:
     assert "MCP Registry disabled" in initial and "Git marketplace disabled" in initial
     (first,) = (root / ".cache/agent-stores").iterdir()
     assert run(*script, "release") == initial
-    manifest = cast(dict[str, object], json.loads((first / "server.json").read_bytes()))
+    manifest = cast(dict[str, object], json.loads((first / "marketplace/server.json").read_bytes()))
     assert manifest["remotes"] == [{"type": "streamable-http", "url": stores.RESOURCE}]
     gemini = cast(
         dict[str, object], json.loads((first / "marketplace/gemini-extension.json").read_bytes())
     )
     assert gemini["mcpServers"] == {"linnex": {"type": "http", "url": stores.RESOURCE}}
-    for channel in ("codex", "claude", "cursor"):
+    for channel in ("portable", "claude", "cursor"):
         with zipfile.ZipFile(first / (channel + ".zip")) as archive:
-            path = "mcp.json" if channel == "cursor" else ".mcp.json"
+            path = ".mcp.json" if channel == "claude" else "mcp.json"
             config = cast(dict[str, dict[str, dict[str, object]]], json.loads(archive.read(path)))
             server = config["mcpServers"]["linnex"]
+            assert b"https://linnex.io" in archive.read("README.md")
+            if channel == "portable":
+                assert server["type"] == "streamable-http"
+                assert "plugin.json" in archive.namelist()
+                assert ".mcp.json" not in archive.namelist()
             assert server["url"] == stores.RESOURCE
             assert server.keys() <= {"type", "url", "extensions"}
             assert all(
@@ -64,21 +71,36 @@ def test_store_release(tmp_path: Path) -> None:
                 for f in archive.namelist()
             )
 
+    with zipfile.ZipFile(first / "openai.zip") as upload:
+        with zipfile.ZipFile(first / "portable.zip") as portable:
+            assert set(upload.namelist()) == set(portable.namelist())
+            assert [
+                name for name in upload.namelist() if upload.read(name) != portable.read(name)
+            ] == ["mcp.json"]
+            assert b"registrationUrl" in upload.read("mcp.json")
+            assert b"extensions" not in portable.read("mcp.json")
     repo = tmp_path / "plugins.git"
     _ = run("git", "init", "--bare", "-b", "main", str(repo))
     stores.publish_marketplace(first / "marketplace", str(repo))
     stores.publish_marketplace(first / "marketplace", str(repo))
     history = ("git", "-C", str(repo), "rev-list", "--count", "main")
     assert run(*history).strip() == "1"
+    tags = ("git", "-C", str(repo), "tag", "--list")
+    first_tag = run(*tags).strip()
+    assert first_tag == f"v1.0.{stores.versions(False)['portable']['patch']}"
     # Packaging-only edit. It must never trigger a registry version bump.
     with (root / "LICENSE").open("a") as license_file:
         _ = license_file.write("\n")
     assert "agent-stores-update" in run(*script, "check", ok=False)
     _ = run(*script, "update")
     (second,) = set(first.parent.iterdir()) - {first}
-    assert (second / "server.json").read_bytes() == (first / "server.json").read_bytes()
+    assert (second / "marketplace/server.json").read_bytes() == (
+        first / "marketplace/server.json"
+    ).read_bytes()
     stores.publish_marketplace(second / "marketplace", str(repo))
     assert run(*history).strip() == "2"
+    assert first_tag in run(*tags).splitlines()
+    assert len(run(*tags).splitlines()) == 2
     with pytest.raises(SystemExit, match="stale release"):
         stores.publish_marketplace(first / "marketplace", str(repo))
     assert run(*history).strip() == "2"
@@ -87,3 +109,23 @@ def test_store_release(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match="same versions"):
         stores.publish_marketplace(second / "marketplace", str(repo))
     assert run(*history).strip() == "2"
+
+
+@pytest.mark.asyncio
+async def test_registry_proof(frontend_client: httpx.AsyncClient) -> None:
+    from core.platform_brand import resolve_brand
+
+    path = "/.well-known/mcp-registry-auth"
+    record = resolve_brand(stores.HOST).mcp_registry_auth
+    assert record
+    proof = await frontend_client.get(stores.ORIGIN + path, follow_redirects=False)
+    assert proof.status_code == 200
+    assert proof.headers["content-type"].startswith("text/plain")
+    assert proof.text == f"{record}\n"
+    prefix = "v=MCPv1; k=ed25519; p="
+    assert record.startswith(prefix)
+    assert len(base64.b64decode(record.removeprefix(prefix), validate=True)) == 32
+    other = await frontend_client.get(
+        f"https://company.{stores.HOST}{path}", follow_redirects=False
+    )
+    assert other.status_code == 404

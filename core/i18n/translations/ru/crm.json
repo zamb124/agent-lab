@@ -106,6 +106,7 @@
     "action_create": "Создать",
     "action_save": "Сохранить",
     "action_saving": "Сохраняем…",
+    "retry_save": "Изменения остались в форме. Проверьте доступ и повторите сохранение.",
     "load_failed": "Не удалось загрузить карточку",
     "section_relationships": "Связи",
     "relationships_empty": "Связей нет",

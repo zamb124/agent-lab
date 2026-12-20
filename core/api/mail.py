@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, NoReturn
+from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -18,20 +18,8 @@ from core.mail.enqueue import (
     enqueue_mail_star,
     enqueue_mail_trash,
 )
-from core.mail.exceptions import (
-    MailBindingNotFoundError,
-    MailConfigError,
-    MailConnectionNotFoundError,
-    MailDeleteDeniedError,
-    MailError,
-    MailFolderCreateError,
-    MailMailboxNotFoundError,
-    MailMessageNotFoundError,
-    MailPermissionError,
-    MailProvisionUnsupportedError,
-    MailSecretMissingError,
-    MailSystemConnectionReadOnlyError,
-)
+from core.mail.exceptions import MailConfigError
+from core.mail.http_errors import raise_http_for_mail_error
 from core.mail.models import (
     CompanyMailConnection,
     CompanyMailConnectionUpsertPayload,
@@ -77,45 +65,13 @@ from core.pagination import ListResponse
 router = APIRouter(tags=["mail"])
 
 
-def _raise_http_for_mail_error(error: Exception) -> NoReturn:
-    if isinstance(error, MailConnectionNotFoundError):
-        raise HTTPException(status_code=404, detail=str(error)) from error
-    if isinstance(
-        error, (MailBindingNotFoundError, MailMessageNotFoundError, MailMailboxNotFoundError)
-    ):
-        raise HTTPException(status_code=404, detail=str(error)) from error
-    if isinstance(
-        error,
-        (
-            MailSystemConnectionReadOnlyError,
-            MailDeleteDeniedError,
-            MailPermissionError,
-        ),
-    ):
-        raise HTTPException(status_code=403, detail=str(error)) from error
-    if isinstance(
-        error,
-        (
-            MailConfigError,
-            MailProvisionUnsupportedError,
-            MailSecretMissingError,
-            MailFolderCreateError,
-            ValueError,
-        ),
-    ):
-        raise HTTPException(status_code=400, detail=str(error)) from error
-    if isinstance(error, MailError):
-        raise HTTPException(status_code=502, detail=str(error)) from error
-    raise error
-
-
 @router.get("/connection", response_model=CompanyMailConnection)
 async def get_mail_connection(di: Di) -> CompanyMailConnection:
     try:
         company_id = _require_company_context()
         connection = await di.mail_service.get_connection(company_id)
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
     if connection is None:
         raise HTTPException(status_code=404, detail="CompanyMailConnection not found")
     return connection
@@ -131,7 +87,7 @@ async def put_mail_connection(
         await di.mail_service.require_company_admin(company_id)
         connection = await di.mail_service.upsert_connection(payload, company_id=company_id)
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
     return connection
 
 
@@ -143,7 +99,7 @@ async def list_mail_bindings(di: Di) -> ListResponse[MailboxBinding]:
         bindings = await di.mail_service.list_bindings(company_id)
         items = [await di.mail_service.public_binding(item) for item in bindings]
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
     return ListResponse(items=items)
 
 
@@ -157,7 +113,7 @@ async def list_my_mail_bindings(
         items = [await di.mail_service.public_binding(item) for item in bindings]
         can_admin = await di.mail_service.check_company_admin(company_id)
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
     return MailboxBindingsMeResponse(items=items, can_admin=can_admin)
 
 
@@ -171,7 +127,7 @@ async def create_mail_binding(
         await di.mail_service.require_company_admin(company_id)
         binding = await di.mail_service.bind_mailbox(payload, company_id=company_id)
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
     return await di.mail_service.public_binding(binding)
 
 
@@ -184,7 +140,7 @@ async def connect_personal_mail_binding(
         company_id = _require_company_context()
         binding = await di.mail_service.connect_personal_mailbox(payload, company_id=company_id)
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
     return await di.mail_service.public_binding(binding)
 
 
@@ -196,7 +152,7 @@ async def healthcheck_personal_mail_binding(
     try:
         return await di.mail_service.healthcheck_personal_credentials(payload)
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.post(
@@ -214,7 +170,7 @@ async def healthcheck_mail_binding(
             mailbox_binding_id, payload, company_id=company_id
         )
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.patch("/bindings/{mailbox_binding_id}", response_model=MailboxBinding)
@@ -229,7 +185,7 @@ async def patch_mail_binding(
             mailbox_binding_id, payload, company_id=company_id
         )
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
     return await di.mail_service.public_binding(binding)
 
 
@@ -244,7 +200,7 @@ async def set_default_mail_binding(
             mailbox_binding_id, company_id=company_id
         )
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
     return await di.mail_service.public_binding(binding)
 
 
@@ -257,7 +213,7 @@ async def delete_mail_binding(
         company_id = _require_company_context()
         await di.mail_service.unbind_mailbox(mailbox_binding_id, company_id=company_id)
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.post(
@@ -274,7 +230,7 @@ async def autolink_mail_binding_calendar(
             mailbox_binding_id, company_id=company_id
         )
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
     return await di.mail_service.public_binding(binding)
 
 
@@ -292,7 +248,7 @@ async def unlink_mail_binding_calendar(
             mailbox_binding_id, company_id=company_id
         )
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
     return await di.mail_service.public_binding(binding)
 
 
@@ -305,7 +261,7 @@ async def list_mail_folders(
         company_id = _require_company_context()
         return await di.mail_service.list_folders(mailbox_binding_id, company_id=company_id)
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.post("/folders/ensure", response_model=MailFolderListResult)
@@ -319,7 +275,7 @@ async def ensure_mail_folders(
             payload.mailbox_binding_id, company_id=company_id
         )
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.put("/folders/order", response_model=MailFolderListResult)
@@ -331,7 +287,7 @@ async def reorder_mail_folders(
         company_id = _require_company_context()
         return await di.mail_service.reorder_folders(payload, company_id=company_id)
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.post("/messages/list", response_model=MailMessageListResult)
@@ -343,7 +299,7 @@ async def list_mail_messages(
         company_id = _require_company_context()
         return await di.mail_service.list_messages(payload, company_id=company_id)
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.post("/messages/search", response_model=MailMessageListResult)
@@ -355,7 +311,7 @@ async def search_mail_messages(
         company_id = _require_company_context()
         return await di.mail_service.search_messages(payload, company_id=company_id)
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.post("/sync", response_model=MailSyncNowResult)
@@ -367,7 +323,7 @@ async def sync_mail_now(
         company_id = _require_company_context()
         return await di.mail_service.request_sync_now(payload, company_id=company_id)
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.post("/messages/thread", response_model=MailThreadResult)
@@ -390,7 +346,7 @@ async def get_mail_thread(
             )
         return result
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.get("/messages/{uid}", response_model=InboundMailMessage)
@@ -420,7 +376,7 @@ async def get_mail_message(
         )
         return result
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.post("/messages/mark_unseen", response_model=MailMessageFlagResult)
@@ -442,7 +398,7 @@ async def mark_mail_message_unseen(
         )
         return result
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.post("/messages/mark_seen", response_model=MailMessageFlagResult)
@@ -464,7 +420,7 @@ async def mark_mail_message_seen(
         )
         return result
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.post("/messages/send", response_model=MailSendResult)
@@ -488,7 +444,7 @@ async def send_mail_message(
         )
         return result
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 def _require_company_context() -> str:
@@ -512,7 +468,7 @@ async def move_mail_message(
         )
         return result
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.post("/messages/trash", response_model=MailMessageMoveResult)
@@ -540,7 +496,7 @@ async def trash_mail_message(
         )
         return result
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.post("/messages/archive", response_model=MailMessageMoveResult)
@@ -568,7 +524,7 @@ async def archive_mail_message(
         )
         return result
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.post("/messages/delete", response_model=MailMessageFlagResult)
@@ -585,7 +541,7 @@ async def delete_mail_message(
         )
         return result
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.post("/messages/star", response_model=MailMessageStarResult)
@@ -602,7 +558,7 @@ async def star_mail_message(
         )
         return result
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.post("/messages/rag-index", response_model=MailMessageRagIndexResult)
@@ -614,7 +570,7 @@ async def rag_index_mail_message(
         company_id = _require_company_context()
         return await di.mail_service.request_rag_index(payload, company_id=company_id)
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.post("/messages/drafts", response_model=MailDraftSaveResult)
@@ -626,7 +582,7 @@ async def save_mail_draft(
         company_id = _require_company_context()
         return await di.mail_service.save_draft(payload, company_id=company_id)
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.get(
@@ -644,7 +600,7 @@ async def list_mail_binding_members(
         )
         return ListResponse(items=items)
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.post(
@@ -662,7 +618,7 @@ async def add_mail_binding_member(
             mailbox_binding_id, payload, company_id=company_id
         )
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.delete("/bindings/{mailbox_binding_id}/members/{user_id}", status_code=204)
@@ -677,7 +633,7 @@ async def remove_mail_binding_member(
             mailbox_binding_id, user_id, company_id=company_id
         )
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.post("/connection/healthcheck", response_model=MailServerHealth)
@@ -687,7 +643,7 @@ async def mail_connection_healthcheck(di: Di) -> MailServerHealth:
         await di.mail_service.require_company_admin(company_id)
         return await di.mail_service.healthcheck(company_id)
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)
 
 
 @router.post("/system/reconcile", response_model=MailReconcileResult)
@@ -701,4 +657,4 @@ async def mail_system_reconcile(di: Di) -> MailReconcileResult:
         await di.mail_service.require_company_admin(SYSTEM_COMPANY_ID)
         return await di.mail_service.reconcile_system()
     except Exception as exc:
-        _raise_http_for_mail_error(exc)
+        raise_http_for_mail_error(exc)

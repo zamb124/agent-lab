@@ -506,11 +506,11 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
         // Возврат — факт, а не заявка: обратная накладная создаётся и
         // проводится одной полосой, исполнимых строк на ней нет.
         // Оператору остаётся подтверждение с номером документа.
-        const created = await tsdOpRetry(() => this._transferReturn.run({
+        const created = await tsdOpRetry(this._transferReturn, {
             transfer_id: this._entityId,
             move_quantities: null,
             idempotency_key: null,
-        }));
+        });
         if (!isPlainRecord(created) || typeof created.transfer_id !== 'string') return;
         this._requestClose();
     }
@@ -520,11 +520,11 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
         // Открытие документа переписывает session — скан посреди open
         // обязан ждать (барьер), а таймаут повторяем: claim идемпотентен.
         const opened: StockScanOpenResponse | null = await tsdScanTransition(
-            () => tsdOpRetry(() => this._scanOpen.run({
+            () => tsdOpRetry(this._scanOpen, {
                 warehouse_id: warehouseId,
                 move_id: null,
                 transfer_id: this._entityId,
-            })),
+            }),
         );
         if (opened === null) return;
         this._session.runOpened({
@@ -537,12 +537,12 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
 
     private async _bindResource(): Promise<void> {
         const warehouseId = this._contextSel.value.warehouse_id;
-        const resource = await tsdOpRetry(() => this._resourceLogin.run({
+        const resource = await tsdOpRetry(this._resourceLogin, {
             warehouse_id: warehouseId,
             barcode: this._barcode,
             resource_id: null,
             idempotency_key: null,
-        }));
+        });
         if (resource === null) return;
         this._resource = resource;
         this._context.setResource({ resource_id: resource.resource_id, resource_code: resource.code });

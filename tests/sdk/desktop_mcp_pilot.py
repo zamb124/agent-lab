@@ -103,14 +103,27 @@ async def test_one_click_registers_client(
                                 const root = document.querySelector('companion-shell')?.shadowRoot;
                                 const button = root?.querySelector(arguments[0]);
                                 if (!button?.offsetWidth) return false;
-                                button.click();
+                                const row = root.querySelector('.connections');
+                                const controls = [...row.querySelectorAll('button')];
+                                if (!controls.every(control => {
+                                    const icon = control.querySelector('img');
+                                    return icon?.complete && icon.naturalWidth > 0;
+                                })) return false;
+                                if (!controls.every(control => control.getAttribute('aria-label') &&
+                                    control.offsetHeight >= 32 && control.querySelector('img').alt === '')) {
+                                    throw new Error('Missing client label, icon or hit target');
+                                }
+                                if (row.scrollWidth > row.clientWidth || !row.querySelector('[data-action="manage-mcp"]')) {
+                                    throw new Error('Incomplete connection toolbar');
+                                }
+                                button.querySelector('img').click();
                                 return true;
                                 """,
                                 [selector],
                             ):
                                 await asyncio.sleep(0.25)
 
-                    async def wait_for_notice():
+                    async def wait_for_notice() -> str:
                         window.bring_to_front()
                         while True:
                             notice = await window.driver.execute(
@@ -122,7 +135,7 @@ async def test_one_click_registers_client(
                                 """,
                                 [selector],
                             )
-                            if notice:
+                            if isinstance(notice, str) and notice:
                                 break
                             await asyncio.sleep(0.25)
                         assert client in notice and "linnex_help" in notice

@@ -6,6 +6,7 @@
 
 | Инструмент | Команда или вход | Шаг цикла |
 |---|---|---|
+| Каталоги агентов | `make agent-stores` и [agent-distribution](../../agent-distribution/SKILL.md) | Сверка описаний, ссылок и маршрута подачи без отправки |
 | ASO Linnex | [Витрина из сборки](../../../../mobile/docs/ASO.md), `index.html` | Проверка текстов и снимков RU/EN без публикации |
 | Веб-поиск и чтение страниц | WebSearch, WebFetch (Cursor) | статус, `refresh`, мониторинг, подборки |
 | Индекс рунета Linnex | `platform search "<запрос>" --provider runet --limit 20`; провайдеры — `platform search-providers` (`search.mdc`) | мониторинг, поиск подборок и упоминаний |

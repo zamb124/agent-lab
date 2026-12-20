@@ -123,6 +123,7 @@ function installOfficeFetch() {
 }
 
 function installOfficeWs() {
+    const files = [FLOWS_DOC, { ...FLOWS_DOC, file_id: 'second', title: 'Estimate.sqlite' }];
     const calls: any[] = [];
     const original = platformWs.request;
     platformWs.request = async (opts) => {
@@ -163,13 +164,13 @@ function installOfficeWs() {
             if (ids.length === 0) {
                 throw new Error('documents list without catalog_ids');
             }
-            const items = ids.includes('cat-flows') ? [FLOWS_DOC, { ...FLOWS_DOC, file_id: 'second', title: 'Estimate.sqlite' }] : [];
+            const items = ids.includes('cat-flows') ? files.slice() : [];
             return { items };
         }
         throw new Error(`unexpected ws: ${opts.type}`);
     };
     return {
-        calls,
+        calls, files,
         uninstall() {
             platformWs.request = original;
         },
@@ -329,6 +330,50 @@ describe('office documents explorer root', () => {
         await waitUntil(() => q(shadow(page), 'platform-file-row[item-key="second"]'), 'catalog files');
         return page;
     }
+
+    it('returns to the opened file after reordering and keeps it visible on resize', async function () {
+        this.timeout(20000);
+        const files: typeof FLOWS_DOC[] = wsMock.files;
+        files.push(...Array.from({ length: 40 }, (_, i) => ({ ...FLOWS_DOC, file_id: 'item-' + i, title: 'Sheet ' + i })));
+        const page = await openFlows();
+        page.style.cssText = 'width:1050px;height:580px';
+        const target = '[item-key="item-24"]';
+        const row = qs(shadow(page), target);
+        const title = qs(shadow(row), '.file-name');
+        qs(shadow(row), 'input').click();
+        title.click();
+        await elementUpdated(page);
+        await document.fonts.ready;
+        title.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const offset = (host: TestEl) => qs(shadow(host), target).getBoundingClientRect().top
+            - qs(shadow(host), '.files-area').getBoundingClientRect().top;
+        const previous = offset(page);
+        expect(previous).to.be.greaterThan(5);
+        row.dispatchEvent(new CustomEvent('activate'));
+        page.remove();
+        files.reverse();
+        const returned = await openFlows();
+        returned.style.cssText = 'width:1050px;height:580px';
+        const area = qs(shadow(returned), '.files-area');
+        const visible = () => offset(returned) >= -1
+            && offset(returned) + qs(shadow(returned), target).offsetHeight <= area.clientHeight + 1;
+        await waitUntil(() => returned._documents.state.items[0].file_id === 'item-39', 'refreshed order');
+        expect(returned._documents.state.selectedFileId).to.equal('item-24');
+        expect(returned._documents.state.selectedFileIds).to.deep.equal(['item-24']);
+        await waitUntil(() => visible() && Math.abs(offset(returned) - previous) <= 2, 'restored file offset');
+        expect(shadow(qs(shadow(returned), target)).activeElement).to.equal(qs(shadow(qs(shadow(returned), target)), '.file-name'));
+        returned._documents.setViewMode({ viewMode: 'grid' });
+        await elementUpdated(returned);
+        await waitUntil(visible, 'same file visible in grid');
+        returned.style.cssText = 'width:390px;height:680px';
+        await waitUntil(visible, 'same card in narrow layout');
+        area.scrollTop = 0;
+        await waitUntil(() => !visible(), 'manual scroll');
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        returned.style.width = '440px';
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        expect(area.scrollTop).to.equal(0);
+    });
 
     it('sends external drops through the upload dialog only in a writable catalog', async () => {
         const page = await openFlows();

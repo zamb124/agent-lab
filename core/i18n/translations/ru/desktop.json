@@ -1,5 +1,5 @@
 {
-  "mcp_manage": "Доступ и другие клиенты",
+  "mcp_manage": "Все подключения",
   "mcp_other": "Свой агент или IDE",
   "mcp_group": "Подключить",
   "mcp_connect": "Подключить {client}",

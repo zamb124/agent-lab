@@ -876,13 +876,13 @@ export class StockTsdHomePage extends PlatformPage {
     private async _giveWork(): Promise<void> {
         const context = this._contextSel.value;
         try {
-            const response = await tsdOpRetry(() => this._next.run({
+            const response = await tsdOpRetry(this._next, {
                 warehouse_id: context.warehouse_id,
                 resource_id: context.resource_id === '' ? undefined : context.resource_id,
                 zone_location_id: context.zone_location_id === '' ? undefined : context.zone_location_id,
                 wave_id: context.wave_id === '' ? undefined : context.wave_id,
                 claim: true,
-            }));
+            });
             if (response === null) {
                 throw new Error('stock/move_lines_next: empty response');
             }
@@ -901,12 +901,12 @@ export class StockTsdHomePage extends PlatformPage {
     private async _openLine(line: StockMoveLine): Promise<void> {
         const context = this._contextSel.value;
         try {
-            const opened = await tsdScanTransition(() => tsdOpRetry(() => this._scanOpen.run({
+            const opened = await tsdScanTransition(() => tsdOpRetry(this._scanOpen, {
                 warehouse_id: context.warehouse_id,
                 move_id: line.move_id,
                 transfer_id: null,
                 move_line_id: line.move_line_id,
-            })));
+            }));
             if (opened === null) {
                 throw new Error('stock/scan_open: empty response');
             }
@@ -953,11 +953,11 @@ export class StockTsdHomePage extends PlatformPage {
 
     private async _releaseLine(line: StockMoveLine): Promise<void> {
         const context = this._contextSel.value;
-        const released = await tsdOpRetry(() => this._release.run({
+        const released = await tsdOpRetry(this._release, {
             warehouse_id: context.warehouse_id,
             move_line_ids: [line.move_line_id],
             idempotency_key: null,
-        }));
+        });
         if (released === null) {
             if (this._releaseError(line.move_line_id) === null) {
                 throw new Error('stock-tsd-home: release failure message required');
@@ -1041,12 +1041,12 @@ export class StockTsdHomePage extends PlatformPage {
         try {
             // scan_step — чистая функция контекста без записей на
             // backend: повтор после таймаута даёт тот же исход.
-            const response = await tsdOpRetry(() => this._scanStep.run({
+            const response = await tsdOpRetry(this._scanStep, {
                 warehouse_id: warehouseId,
                 context,
                 barcode: code,
                 move_id: session.move_id === '' ? null : session.move_id,
-            }));
+            });
             if (response === null) {
                 throw new Error('stock/scan_step: empty response');
             }
@@ -1098,12 +1098,12 @@ export class StockTsdHomePage extends PlatformPage {
 
     private async _bindResource(code: string, warehouseId: string): Promise<void> {
         try {
-            const resource = await tsdOpRetry(() => this._resourceLogin.run({
+            const resource = await tsdOpRetry(this._resourceLogin, {
                 warehouse_id: warehouseId,
                 barcode: code,
                 resource_id: null,
                 idempotency_key: null,
-            }));
+            });
             if (resource === null) {
                 throw new Error('stock/resource_login: empty response');
             }
@@ -1247,10 +1247,10 @@ export class StockTsdHomePage extends PlatformPage {
         // подтверждённого logout: иначе ресурс остался бы занят,
         // а оператор видел бы его свободным.
         try {
-            await tsdOpRetry(() => this._resourceLogout.run({
+            await tsdOpRetry(this._resourceLogout, {
                 warehouse_id: this._contextSel.value.warehouse_id,
                 idempotency_key: null,
-            }));
+            });
             this._context.clearBinding({ kind: 'resource' });
         } catch {
             this._session.scanRejected({ barcode: '', hint: this.t('home.resource_unbind_failed') });

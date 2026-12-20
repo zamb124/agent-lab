@@ -125,16 +125,32 @@ export function resolveMinute(local: string, zone: string, offset?: string, orig
     }
 }
 
-/** Включительные границы фильтра с точностью PostgreSQL. Локальные сутки могут длиться не 24 часа. */
-export function dayLimitUTC(day: string, zone: string, limit: 'first' | 'last'): string {
+function dayEdge(day: string, zone: string, exclusiveEnd: boolean): Temporal.ZonedDateTime {
     const date = plainDay(day);
     if (!date) throw new RangeError('Expected ISO calendar date');
     const start = date.toZonedDateTime(namedZone(zone));
     if (!start.toPlainDate().equals(date)) throw new RangeError('Skipped calendar date');
-    const value = limit === 'first' ? start.toInstant()
-        : date.add({ days: 1 }).toZonedDateTime(zone).toInstant().subtract({ microseconds: 1 });
+    return exclusiveEnd ? date.add({ days: 1 }).toZonedDateTime(zone) : start;
+}
+
+/** Включительные границы фильтра с точностью PostgreSQL. */
+export function dayLimitUTC(day: string, zone: string, limit: 'first' | 'last'): string {
+    const edge = dayEdge(day, zone, limit === 'last').toInstant();
+    const value = limit === 'first' ? edge : edge.subtract({ microseconds: 1 });
     if (!inRange(value)) throw new RangeError('Timestamp outside UTC range');
     return value.toString();
+}
+
+/** У даты одно начало. При переводе часов оно может отличаться от 00:00. */
+export function dayBoundary(day: string, zone: string, exclusiveEnd: boolean): MinuteResolution {
+    try {
+        const edge = dayEdge(day, zone, exclusiveEnd);
+        const value = edge.toInstant();
+        if (inRange(value)) return { value: value.toString(), offsets: [edge.offset] };
+    } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+    }
+    return { value: null, offsets: [] };
 }
 
 /** Местная дата на шкале миллисекунд для календарной арифметики. */
@@ -144,11 +160,6 @@ export function dateAt(millis: number, zone: string): Temporal.PlainDate {
 
 export function calendarDay(value: string, zone: string): string {
     return dateAt(instantMilliseconds(value), zone).toString();
-}
-
-export function dayBoundary(day: string, exclusiveEnd: boolean): string {
-    if (!day) return '';
-    return Temporal.PlainDate.from(day).add({ days: exclusiveEnd ? 1 : 0 }).toString() + 'T00:00';
 }
 
 export function lastCalendarDay(value: string, zone: string): string {
@@ -169,8 +180,8 @@ export function moveInterval(
         if (allDay) {
             const last = Temporal.PlainDate.from(lastCalendarDay(end, zone));
             const shifted = target.add(source.toPlainDate().until(last));
-            const a = resolveMinute(dayBoundary(day, false), zone).value;
-            const b = resolveMinute(dayBoundary(shifted.toString(), true), zone).value;
+            const a = dayBoundary(day, zone, false).value;
+            const b = dayBoundary(shifted.toString(), zone, true).value;
             return a && b ? { start: a, end: b } : null;
         }
         const original = source.toPlainTime();

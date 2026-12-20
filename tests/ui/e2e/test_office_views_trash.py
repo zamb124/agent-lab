@@ -76,7 +76,7 @@ async def test_office_views_and_trash(
     details = explorer.locator("office-file-details-panel")
     await details.get_by_role("button", name="Открыть").click()
     await expect(ui_page_system.locator("office-document-editor-page")).to_be_visible(timeout=5000)
-    await ui_page_system.locator("office-document-editor-page button.stage-back").click()
+    await ui_page_system.locator("office-document-editor-page platform-button.stage-back button").click()
     await expect(explorer).to_be_visible(timeout=5000)
     await scenario.step(
         "Документ в недавних",

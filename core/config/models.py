@@ -2679,6 +2679,9 @@ class GeocodingConfig(BaseModel):
 class PlatformBrandConfig(BaseModel):
     """Бренд платформы на одном registrable apex-домене (linnex.io, linnex.io, …)."""
 
+    mcp_registry_auth: str | None = Field(
+        default=None, pattern=r"^v=MCPv1; k=ed25519; p=[A-Za-z0-9+/]{43}=$"
+    )
     platform_name: str
     support_email: str
     models_product_name: str

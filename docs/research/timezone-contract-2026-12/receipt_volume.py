@@ -11,6 +11,7 @@ from recovery import port, postgres
 from rehearse import connect
 
 DIRECTORY = "migrations/shared"
+TARGET = "0031_calendar_receipt"
 
 
 async def measure(url: str) -> None:
@@ -41,7 +42,7 @@ async def measure(url: str) -> None:
             _ = await c.execute("LOCK TABLE calendar_events IN ACCESS SHARE MODE")
             start = monotonic()
             try:
-                _ = await apply_migrations(DIRECTORY)
+                _ = await apply_migrations(DIRECTORY, target=TARGET)
             except Exception as exc:
                 assert "lock timeout" in str(exc).lower() or "55p03" in str(exc), str(exc)
             else:
@@ -53,12 +54,11 @@ async def measure(url: str) -> None:
             print(f"OK lock timeout and rollback in {monotonic() - start:.3f}s")
         lsn = await c.fetchval("SELECT pg_current_wal_insert_lsn()::text")
         start = monotonic()
-        assert await apply_migrations(DIRECTORY) == ["0031_calendar_receipt"]
+        assert await apply_migrations(DIRECTORY, target=TARGET) == [TARGET]
         elapsed = monotonic() - start
         wal = await c.fetchval(
             "SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), $1::text::pg_lsn)", lsn
         )
-        assert await apply_migrations(DIRECTORY) == []
         counts = await c.fetchrow(
             """
             SELECT count(*),count(sync_join_reminder_sent_at),count(*) FILTER (WHERE
@@ -72,6 +72,10 @@ async def measure(url: str) -> None:
             timeout=300,
         )
         assert counts and tuple(counts) == (1_000_000, 100_000, 0), counts
+        # Oxyde допускает target только для ещё не применённой миграции.
+        following = await apply_migrations(DIRECTORY)
+        assert TARGET not in following and await apply_migrations(DIRECTORY) == []
+        print("OK following migrations", following)
         print(
             f"OK 0031 {elapsed:.3f}s, cluster WAL delta {wal} bytes, 0 differences, second run empty"
         )

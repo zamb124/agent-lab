@@ -1145,6 +1145,19 @@
         "work_count_title": "Open tasks",
         "you": "You"
     },
+    "account_deletion": {
+        "title": "Delete account",
+        "scope": "{platformName} and {platformName} Agents share one account. Deletion ends access to all {platformName} services and removes your profile and associated personal data.",
+        "review": "We will contact you first to verify account ownership. If you own a company, we will arrange a transfer of ownership with you. Sending this request does not delete anything.",
+        "retention": "Under the {platformName} privacy policy, technical logs are kept for 12 months, message history for 24 months, and account and contract records for 5 years after closure.",
+        "policy": "Privacy policy",
+        "email": "Account email address",
+        "confirm": "I request deletion of my account across all {platformName} services",
+        "submit": "Send request",
+        "accepted": "Request received. We will email you to verify ownership. Your account stays active until you confirm.",
+        "invalid": "Check your email address.",
+        "failed": "We could not confirm receipt of your request. Please try again later."
+    },
     "user_info_modal": {
         "act_as_failed": "Could not switch to the employee",
         "act_as_started": "You are now acting as the employee",

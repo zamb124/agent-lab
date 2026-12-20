@@ -4,50 +4,39 @@
 
 ## Purpose
 
-The component provides the shared platform interface for file viewer modal. The implementation renders a `platform-icon` and its related child elements.
+Opens a file over the current page. Minimize the viewer to continue working in the list or conversation. Files supplies the configuration for the document type.
 
 ## When to use
 
-- Use `platform-file-viewer-modal` for the file viewer modal interface; it is the canonical implementation shared by all SPAs.
-- Import `@platform/lib/components/platform-file-viewer-modal.js` and select a variant declared in `manifest.yaml`.
+Call `this.openFile(file)` for attachments in a conversation, note or CRM card. The platform resolves the configuration and opens the viewer through the modal stack.
 
 ## When not to use
 
-- Do not use `platform-file-viewer-modal` for data that cannot be expressed by the listed public properties.
-- Do not rely on keyboard commands, events, or mobile rearrangement absent from the implementation and contract test.
-- Do not duplicate its template in an application-local component.
+For a dedicated editor route, embed `platform-document-viewer-host`. The Office page and this viewer share `DocumentViewMode`.
 
 ## Public contract
 
-- Public reactive properties: `fileId`, `file`, `config`, `minimized`.
-- Internal render state: `_dirty`, `_syncing`, `_error`, `_closeSyncComplete`, `_headerDragging`, `_viewMode`, `_viewModeFileId`.
-- The implementation emits no component-specific DOM events.
-- Significant rendered elements: `platform-icon`, `button`, `platform-document-viewer-host`.
+- `fileId` and `file` identify the file. `config` determines the presentation and `minimized` switches the window state.
+- Download availability depends on the file type and its URL. A minimized window retains file actions and a restore command.
+- `platform-segmented-control` switches between preview and source for HTML and Markdown. A different file opens in its own initial mode.
 
 ## Variants and states
 
-- `default` — the manifest passes no properties; scenarios: `render`.
-
-Contract checks:
-
-- The contract runs the browser scenarios in [`platform-file-viewer-modal.spec.ts`](../../../../frontend_core/browser/components/platform-file-viewer-modal.spec.ts).
+The `default` variant opens the modal. [Browser scenarios](../../../../frontend_core/browser/components/platform-file-viewer-modal.spec.ts) cover source mode, minimizing, dragging, restoring and opening two documents at once.
 
 ## Keyboard and accessibility
 
-There is no component-specific `keydown` handler. The template uses a native `<button>`, so the browser provides Enter/Space activation and disabled behavior. Template accessibility is expressed through `aria-hidden`, `role`, `aria-label`, `aria-pressed`, role `group`.
+Header buttons have accessible names. Enter and Space activate commands. Arrow keys change the selection within the group. The selected mode exposes `aria-pressed`. Minimizing returns input to the page.
 
 ## Mobile
 
-The implementation contains responsive rules for `(max-width: 640px)`. Those conditions change CSS layout only; properties and events remain the same.
+At widths up to 640 pixels the header with a mode switch uses two or more rows. The document starts below the measured header. Touch targets are at least 48 × 48 CSS pixels.
 
 ## Short example
 
 ```js
-const element = document.createElement('platform-file-viewer-modal');
-container.append(element);
+this.openFile(file, { source: 'crm' });
 ```
-
-The example uses only properties of the `default` variant from `manifest.yaml`.
 
 ## Visual demonstration
 

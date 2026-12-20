@@ -13,12 +13,12 @@
  * UI: breadcrumbs (`:not([embedded])` скрыты на мобилке) → строка `page-header` (на мобилке контекст
  * `namespace · type` под липкой полосой, в полосе только заголовок; действия — иконки) → вкладки → контент.
  * Карточка: `crm-entity-card`; в режиме `?edit=1` тулбар редактирования
- * в шапке страницы (`host-toolbar` на карточке). Встроенный режим `embedded` на списке сущностей:
+ * в шапке страницы. Встроенный режим `embedded` на списке сущностей:
  * без breadcrumbs на родителе и внутри; компактный ряд действий (только иконки);
  * карточка с `compact-stack` — вертикальная схема как на узкой ширине; при удалении — `embedded-entity-removed`.
  */
 
-import { centeredPageState, toolbarAction } from '../styles/crm-shared.styles.js';
+import { centeredPageState } from '../styles/crm-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
@@ -26,6 +26,7 @@ import '@platform/lib/components/platform-work-item-badge.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '../components/crm-mini-graph.js';
@@ -241,125 +242,9 @@ export class CRMEntityDetailPage extends PlatformPage {
             .scope-pill-session {
                 border-color: var(--info, blue);
             }
-            .toolbar-pill { ${toolbarAction} }
-            .toolbar-pill:disabled {
-                opacity: 0.5;
-                cursor: not-allowed;
-            }
-            .toolbar-pill-primary {
-                background: var(--crm-button-primary-bg);
-                color: var(--crm-button-primary-text);
-            }
-            .toolbar-pill-primary:hover:not(:disabled) {
-                background: var(--crm-button-primary-hover);
-            }
-            .toolbar-pill-ghost {
-                background: var(--crm-surface-tint-strong);
-                color: var(--text-secondary);
-            }
-            .toolbar-pill-ghost:hover:not(:disabled) {
-                background: var(--glass-tint-strong);
-                color: var(--text-primary);
-            }
-            .toolbar-pill-muted {
-                background: var(--crm-surface-tint-strong);
-                color: var(--text-secondary);
-                border: 1px solid transparent;
-            }
-            .toolbar-pill-muted:hover:not(:disabled) {
-                background: var(--glass-tint-strong);
-                color: var(--text-primary);
-            }
-            .toolbar-pill-danger {
-                background: transparent;
-                color: var(--error);
-                border: 1px solid var(--crm-danger-stroke);
-            }
-            .toolbar-pill-danger:hover:not(:disabled) {
-                background: var(--crm-danger-bg);
-            }
-            .toolbar-icon-danger {
-                width: 40px;
-                height: 40px;
-                padding: 0;
-                border: none;
-                border-radius: 14px;
-                background: var(--crm-danger-bg);
-                color: var(--error);
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                flex-shrink: 0;
-            }
-            .toolbar-icon-danger:hover:not(:disabled) {
-                background: color-mix(in srgb, var(--error) 28%, transparent);
-            }
-            .toolbar-icon-muted {
-                width: 40px;
-                height: 40px;
-                padding: 0;
-                border: none;
-                border-radius: 14px;
-                background: var(--crm-surface-tint-strong);
-                color: var(--text-secondary);
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                flex-shrink: 0;
-            }
-            .toolbar-icon-muted:hover:not(:disabled) {
-                background: var(--glass-tint-strong);
-                color: var(--text-primary);
-            }
-            .toolbar-icon-muted:disabled {
-                opacity: 0.5;
-                cursor: not-allowed;
-            }
-            .toolbar-icon-primary {
-                width: 40px;
-                height: 40px;
-                padding: 0;
-                border: none;
-                border-radius: 14px;
-                background: var(--crm-button-primary-bg);
-                color: var(--crm-button-primary-text);
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                flex-shrink: 0;
-            }
-            .toolbar-icon-primary:hover:not(:disabled) {
-                background: var(--crm-button-primary-hover);
-            }
-            .toolbar-icon-primary:disabled {
-                opacity: 0.5;
-                cursor: not-allowed;
-            }
-
             .tabs {
-                display: flex;
-                gap: 2px;
-                padding: 0 var(--space-4);
-                border-bottom: 1px solid var(--crm-stroke);
-                flex-shrink: 0;
-            }
-            .tab {
-                padding: var(--space-2) var(--space-4);
-                background: transparent;
-                border: none;
-                border-bottom: 2px solid transparent;
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                font-weight: 500;
-                cursor: pointer;
-                margin-bottom: -1px;
-            }
-            .tab.active {
-                color: var(--text-primary);
-                border-bottom-color: var(--accent);
+                flex: none;
+                padding: 0 var(--space-4) var(--space-3);
             }
 
             .body {
@@ -494,7 +379,7 @@ export class CRMEntityDetailPage extends PlatformPage {
                 padding: var(--space-4) var(--space-3) var(--space-2);
             }
             :host([embedded]) .tabs {
-                padding: 0 var(--space-3);
+                padding-inline: var(--space-3);
             }
             :host([embedded]) .body {
                 padding: var(--space-3);
@@ -504,25 +389,8 @@ export class CRMEntityDetailPage extends PlatformPage {
                     --platform-mobile-sticky-header-padding-left: max(0px, env(safe-area-inset-left, 0px));
                     --platform-mobile-sticky-header-padding-right: max(0px, env(safe-area-inset-right, 0px));
                 }
-                .header-wrap {
-                    padding-left: 0;
-                    padding-right: 0;
-                    padding-top: var(--space-3);
-                    padding-bottom: var(--space-2);
-                }
-                :host([embedded]) .header-wrap {
-                    padding-left: 0;
-                    padding-right: 0;
-                    padding-top: var(--space-3);
-                    padding-bottom: var(--space-2);
-                }
-                .tabs {
-                    padding-left: 0;
-                    padding-right: 0;
-                }
-                :host([embedded]) .tabs {
-                    padding-left: 0;
-                    padding-right: 0;
+                .header-wrap, :host([embedded]) .header-wrap {
+                    padding: var(--space-3) var(--space-4) var(--space-2);
                 }
                 .body {
                     padding: var(--space-2) 0 var(--space-4);
@@ -545,10 +413,6 @@ export class CRMEntityDetailPage extends PlatformPage {
                 .body.detail-body-muted crm-entity-card {
                     flex: 0 1 auto;
                     min-height: 0;
-                }
-                .page-subtitle-mobile {
-                    margin-left: 0;
-                    margin-right: 0;
                 }
             }
             .embedded-host-filler {
@@ -615,7 +479,8 @@ export class CRMEntityDetailPage extends PlatformPage {
             if (!isPlainRecord(result)) {
                 throw new Error('crm/entity_card SUCCEEDED: payload.result missing');
             }
-            this._card = copyRecord(result);
+            if (!isPlainRecord(result.entity) || result.entity.entity_id !== this.itemId) return;
+            this._card = result;
             this._cardError = false;
         });
         this.useEvent(this._cardOp.op.events.FAILED, (event) => {
@@ -663,9 +528,9 @@ export class CRMEntityDetailPage extends PlatformPage {
         }
         if (changed.has('itemId')) {
             this._accessModalOpened = false;
+            this._card = null;
+            this._cardError = false;
             if (typeof this.itemId !== 'string' || this.itemId.length === 0) {
-                this._card = null;
-                this._cardError = false;
                 this._lastRequestedId = '';
             } else if (this._lastRequestedId !== this.itemId) {
                 this._lastRequestedId = this.itemId;
@@ -775,7 +640,8 @@ export class CRMEntityDetailPage extends PlatformPage {
     _onCardSaved() {
         this._editToolbarSaveDisabled = true;
         this._editToolbarSubmitting = false;
-        this._reload();
+        // entityUpdateOp already refreshes the matching card, including its relationships.
+        this._entities.get(this.itemId);
         this.navigate('entity', { itemId: this.itemId });
     }
 
@@ -960,15 +826,11 @@ export class CRMEntityDetailPage extends PlatformPage {
                     `
                     : nothing}
                 <div class="tabs">
-                    ${ALL_TABS.map((tab) => html`
-                        <button
-                            type="button"
-                            class="tab ${this._activeTab === tab ? 'active' : ''}"
-                            @click=${() => this._onPickTab(tab)}
-                        >
-                            ${this.t(`entity_detail_page.tab_${tab}`)}
-                        </button>
-                    `)}
+                    <platform-segmented-control density="dense" ?full-width=${this._isMobile || this.embedded}
+                        aria-label=${entityLabel} .value=${this._activeTab}
+                        .items=${ALL_TABS.map(value => ({ value, label: this.t(`entity_detail_page.tab_${value}`) }))}
+                        @change=${(event: CustomEvent<{ value: string }>) => this._onPickTab(event.detail.value)}
+                    ></platform-segmented-control>
                 </div>
                 ${this._renderActiveTab(entity)}
             </div>
@@ -1132,152 +994,35 @@ export class CRMEntityDetailPage extends PlatformPage {
     }
 
     _renderDetailHeaderActions(entity: Record<string, unknown>, editingCard: boolean, isBusy: boolean): TemplateResult {
-        const compactToolbar = this.embedded || this._isMobile;
-        if (compactToolbar && !editingCard) {
-            return html`
-                    <button slot="actions" icon-only
-                        type="button"
-                        class="toolbar-icon-primary"
-                        title=${this.t('entity_detail_page.action_edit')}
-                        aria-label=${this.t('entity_detail_page.action_edit')}
-                        @click=${() => this._onEdit()}
-                    >
-                        <platform-icon name="edit" size="18"></platform-icon>
-                    </button>
-                    <button slot="actions" icon-only
-                        type="button"
-                        class="toolbar-icon-muted"
-                        title=${this.t('entity_detail_page.action_share')}
-                        aria-label=${this.t('entity_detail_page.action_share')}
-                        @click=${() => this._onShare()}
-                    >
-                        <platform-icon name="share" size="18"></platform-icon>
-                    </button>
-                    <button slot="actions" icon-only
-                        type="button"
-                        class="toolbar-icon-muted"
-                        title=${this.t('entity_detail_page.action_access_request')}
-                        aria-label=${this.t('entity_detail_page.action_access_request')}
-                        @click=${() => this._onAccessRequest()}
-                    >
-                        <platform-icon name="lock" size="18"></platform-icon>
-                    </button>
-                    <button slot="actions" icon-only
-                        type="button"
-                        class="toolbar-icon-danger"
-                        title=${this.t('entity_detail_page.action_delete')}
-                        aria-label=${this.t('entity_detail_page.action_delete')}
-                        @click=${() => this._onDelete()}
-                        ?disabled=${isBusy}
-                    >
-                        <platform-icon name="trash" size="18"></platform-icon>
-                    </button>
-            `;
-        }
-        if (compactToolbar && editingCard) {
-            return html`
-                    ${this._isMobile ? nothing : this._renderEditTemplateBox(entity, isBusy)}
-                    <button slot="actions" icon-only
-                        type="button"
-                        class="toolbar-icon-muted"
-                        title=${this.t('entity_modal.action_cancel')}
-                        aria-label=${this.t('entity_modal.action_cancel')}
-                        @click=${() => this._onToolbarCancelEdit()}
-                    >
-                        <platform-icon name="close" size="18"></platform-icon>
-                    </button>
-                    <button slot="actions" icon-only
-                        type="button"
-                        class="toolbar-icon-primary"
-                        title=${this._editToolbarSubmitting
-                            ? this.t('entity_modal.action_saving')
-                            : this.t('entity_modal.action_save')}
-                        aria-label=${this._editToolbarSubmitting
-                            ? this.t('entity_modal.action_saving')
-                            : this.t('entity_modal.action_save')}
-                        ?disabled=${this._editToolbarSaveDisabled || this._editToolbarSubmitting}
-                        @click=${() => this._onToolbarSave()}
-                    >
-                        ${this._editToolbarSubmitting
-                            ? html`<platform-spinner size="xs"></platform-spinner>`
-                            : html`<platform-icon name="check" size="18"></platform-icon>`}
-                    </button>
-                    <button slot="actions" icon-only
-                        type="button"
-                        class="toolbar-icon-danger"
-                        title=${this.t('entity_card.delete_object_tooltip')}
-                        aria-label=${this.t('entity_card.delete_object_tooltip')}
-                        @click=${() => this._onDelete()}
-                        ?disabled=${isBusy}
-                    >
-                        <platform-icon name="trash" size="18"></platform-icon>
-                    </button>
-            `;
-        }
+        const compact = this.embedded || this._isMobile;
+        const submitting = this._editToolbarSubmitting;
+        const primary = editingCard
+            ? (submitting ? this.t('entity_modal.action_saving') : this.t('entity_modal.action_save'))
+            : this.t('entity_detail_page.action_edit');
         return html`
-                    ${editingCard
-                        ? this._renderEditTemplateBox(entity, isBusy)
-                        : html`
-                            <button slot="actions" type="button" class="toolbar-pill toolbar-pill-primary" @click=${() => this._onEdit()}>
-                                <platform-icon name="edit" size="14"></platform-icon>
-                                ${this.t('entity_detail_page.action_edit')}
-                            </button>
-                        `}
-                    <button slot="actions" icon-only
-                        type="button"
-                        class="toolbar-icon-muted"
-                        title=${this.t('entity_detail_page.action_share')}
-                        aria-label=${this.t('entity_detail_page.action_share')}
-                        @click=${() => this._onShare()}
-                    >
-                        <platform-icon name="share" size="18"></platform-icon>
-                    </button>
-                    <button slot="actions" icon-only
-                        type="button"
-                        class="toolbar-icon-muted"
-                        title=${this.t('entity_detail_page.action_access_request')}
-                        aria-label=${this.t('entity_detail_page.action_access_request')}
-                        @click=${() => this._onAccessRequest()}
-                    >
-                        <platform-icon name="lock" size="18"></platform-icon>
-                    </button>
-                    ${editingCard
-                        ? html`
-                            <button slot="actions" type="button" class="toolbar-pill toolbar-pill-ghost" @click=${() => this._onToolbarCancelEdit()}>
-                                ${this.t('entity_modal.action_cancel')}
-                            </button>
-                            <button slot="actions"
-                                type="button"
-                                class="toolbar-pill toolbar-pill-primary"
-                                ?disabled=${this._editToolbarSaveDisabled}
-                                @click=${() => this._onToolbarSave()}
-                            >
-                                ${this._editToolbarSubmitting
-                                    ? this.t('entity_modal.action_saving')
-                                    : this.t('entity_modal.action_save')}
-                            </button>
-                            <button slot="actions" icon-only
-                                type="button"
-                                class="toolbar-icon-danger"
-                                title=${this.t('entity_card.delete_object_tooltip')}
-                                aria-label=${this.t('entity_card.delete_object_tooltip')}
-                                @click=${() => this._onDelete()}
-                                ?disabled=${isBusy}
-                            >
-                                <platform-icon name="trash" size="18"></platform-icon>
-                            </button>
-                        `
-                        : html`
-                            <button slot="actions"
-                                type="button"
-                                class="toolbar-pill toolbar-pill-danger"
-                                @click=${() => this._onDelete()}
-                                ?disabled=${isBusy}
-                            >
-                                <platform-icon name="trash" size="14"></platform-icon>
-                                ${this.t('entity_detail_page.action_delete')}
-                            </button>
-                        `}
+            ${editingCard && !this._isMobile ? this._renderEditTemplateBox(entity, isBusy) : nothing}
+            <platform-button slot="actions" variant="primary" ?icon-only=${compact}
+                icon=${editingCard ? 'check' : 'edit'} aria-label=${primary}
+                ?loading=${editingCard && submitting} ?disabled=${editingCard && this._editToolbarSaveDisabled}
+                @click=${editingCard ? this._onToolbarSave : this._onEdit}
+            ></platform-button>
+            ${editingCard ? html`
+                <platform-button slot="actions" variant="ghost" ?icon-only=${compact} icon="close"
+                    aria-label=${this.t('entity_modal.action_cancel')} @click=${this._onToolbarCancelEdit}
+                ></platform-button>
+            ` : nothing}
+            ${compact && editingCard ? nothing : html`
+                <platform-button slot="actions" variant="ghost" icon-only icon="share"
+                    aria-label=${this.t('entity_detail_page.action_share')} @click=${this._onShare}
+                ></platform-button>
+                <platform-button slot="actions" variant="ghost" icon-only icon="lock"
+                    aria-label=${this.t('entity_detail_page.action_access_request')} @click=${this._onAccessRequest}
+                ></platform-button>
+            `}
+            <platform-button slot="actions" variant="ghost" danger ?icon-only=${compact || editingCard}
+                icon="trash" ?disabled=${isBusy || submitting} @click=${this._onDelete}
+                aria-label=${editingCard ? this.t('entity_card.delete_object_tooltip') : this.t('entity_detail_page.action_delete')}
+            ></platform-button>
         `;
     }
 
@@ -1314,41 +1059,30 @@ export class CRMEntityDetailPage extends PlatformPage {
         return parts.join(' · ');
     }
 
-    _renderActiveTab(entity: Record<string, unknown>): TemplateResult {
-        if (this._activeTab === TAB_GRAPH) {
-            const entityNs =
-                entity && typeof entity.namespace === 'string' && entity.namespace.length > 0
-                    ? entity.namespace
-                    : '';
-            const vm = this._graphView.value?.viewMode;
-            return html`
-                <div class="body graph">
-                    <div class="entity-graph-preview-host">
-                        <crm-mini-graph
-                            fill-container
-                            embed-chrome
-                            show-view-mode-toggle
-                            .entityId=${this.itemId}
-                            namespace=${entityNs}
-                            .viewMode=${vm}
-                            @view-mode-request=${this._onMiniGraphViewModeRequest}
-                            @entity-open=${this._onMiniGraphEntityOpen}
-                        ></crm-mini-graph>
-                    </div>
-                </div>
-            `;
-        }
-        const editingCard = this._isEditingCard();
-        const mutedFill = this._activeTab !== TAB_GRAPH;
+    private renderGraph(entity: Record<string, unknown>) {
         return html`
-            <div class="body ${mutedFill ? 'detail-body-muted' : ''}">
+            <div class="entity-graph-preview-host">
+                <crm-mini-graph fill-container embed-chrome show-view-mode-toggle
+                    .entityId=${this.itemId}
+                    namespace=${typeof entity.namespace === 'string' ? entity.namespace : ''}
+                    .viewMode=${this._graphView.value?.viewMode}
+                    @view-mode-request=${this._onMiniGraphViewModeRequest}
+                    @entity-open=${this._onMiniGraphEntityOpen}
+                ></crm-mini-graph>
+            </div>
+        `;
+    }
+
+    _renderActiveTab(entity: Record<string, unknown>): TemplateResult {
+        const editingCard = this._isEditingCard();
+        return html`
+            <div class="body ${this._activeTab === TAB_GRAPH ? 'graph' : 'detail-body-muted'}">
                 ${editingCard
                     ? html`
                         <crm-entity-card
                             class=${this._activeTab === TAB_CARD ? '' : 'edit-card-hidden-host'}
                             surface="page"
                             panel-mode="edit"
-                            host-toolbar
                             layout-variant="full"
                             ?compact-stack=${this.embedded}
                             entity-id=${this.itemId}
@@ -1373,6 +1107,7 @@ export class CRMEntityDetailPage extends PlatformPage {
                         `
                         : nothing}
                 ${this._activeTab === TAB_RELATIONS ? this._renderRelationsTab(entity) : nothing}
+                ${this._activeTab === TAB_GRAPH ? this.renderGraph(entity) : nothing}
             </div>
         `;
     }

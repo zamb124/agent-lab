@@ -60,6 +60,7 @@ import {
     worktrackerWorkItemFactories,
     createWorktrackerWorkItemCountsAuthEffect,
 } from '../events/resources/work-items.resource.js';
+import { accountDeletionOp } from '../events/resources/account-deletion.resource.js';
 import { syncSupportResolveOp } from '../events/resources/sync-support.resource.js';
 import { setDefaultI18nNamespace } from '../utils/i18n-namespace.js';
 import { prefersReducedMotion } from '../utils/motion.js';
@@ -388,6 +389,7 @@ export class PlatformApp extends PlatformElement {
             ...collectableFactories(worktrackerWorkItemFactories, 'worktrackerWorkItemFactories'),
             // platform-user живёт во всех shell: его support-op проволочен core-уровнем,
             // иначе effect не подписан и run() виснет молча (продакшн-баг клика «Поддержка»).
+            accountDeletionOp,
             syncSupportResolveOp,
             ...(Array.isArray(ctor.factories) ? ctor.factories : []),
         ];

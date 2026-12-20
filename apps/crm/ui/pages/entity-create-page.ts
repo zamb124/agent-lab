@@ -1,17 +1,15 @@
 /**
  * CRMEntityCreatePage — страница создания сущности.
  *
- * Паттерн host-toolbar: кнопки Cancel / Create рендерит страница через slot="actions"
- * в page-header, карточка получает host-toolbar и рендерит только двухколоночный контент.
+ * Команды страницы находятся в слоте actions компонента page-header.
  * Состояние кнопок синхронизируется через DOM-событие crm-entity-card-toolbar-state,
  * которое карточка эмитит в updated().
  */
 
-import { toolbarAction } from '../styles/crm-shared.styles.js';
-import { html, css, nothing } from 'lit';
+import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-spinner.js';
+import '@platform/lib/components/platform-button.js';
 import { CRMEntityCard } from '../components/entity-card.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type {
@@ -27,8 +25,8 @@ export class CRMEntityCreatePage extends PlatformPage {
         _saveDisabled: { state: true },
         _submitting: { state: true },
     };
-    declare _saveDisabled: unknown;
-    declare _submitting: unknown;
+    declare _saveDisabled: boolean;
+    declare _submitting: boolean;
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
@@ -63,26 +61,6 @@ export class CRMEntityCreatePage extends PlatformPage {
                 flex: 1;
                 width: 100%;
                 min-height: 0;
-            }
-            .toolbar-pill { ${toolbarAction} }
-            .toolbar-pill:disabled {
-                opacity: 0.5;
-                cursor: not-allowed;
-            }
-            .toolbar-pill-primary {
-                background: var(--crm-button-primary-bg);
-                color: var(--crm-button-primary-text);
-            }
-            .toolbar-pill-primary:hover:not(:disabled) {
-                background: var(--crm-button-primary-hover);
-            }
-            .toolbar-pill-ghost {
-                background: var(--crm-surface-tint-strong);
-                color: var(--text-secondary);
-            }
-            .toolbar-pill-ghost:hover:not(:disabled) {
-                background: var(--glass-tint-strong);
-                color: var(--text-primary);
             }
         `,
     ];
@@ -138,33 +116,20 @@ export class CRMEntityCreatePage extends PlatformPage {
             <div class="create-shell">
                 <div class="header-wrap">
                     <page-header breadcrumb-label=${this.t('routes.entity_new')} title=${this.t('entity_detail_page.create_title')}>
-                        <button slot="actions"
-                            type="button"
-                            class="toolbar-pill toolbar-pill-primary"
-                            ?disabled=${this._saveDisabled || this._submitting}
-                            @click=${() => this._onToolbarSave()}
-                        >
-                            ${this._submitting
-                                ? html`<platform-spinner size="xs"></platform-spinner>`
-                                : nothing}
-                            ${this._submitting
-                                ? this.t('entity_modal.action_saving')
-                                : this.t('entity_modal.action_create')}
-                        </button>
-                        <button slot="actions"
-                            type="button"
-                            class="toolbar-pill toolbar-pill-ghost"
-                            @click=${() => this._onToolbarCancel()}
-                        >
-                            ${this.t('entity_modal.action_cancel')}
-                        </button>
+                        <platform-button slot="actions" variant="primary" icon="check"
+                            ?disabled=${this._saveDisabled} ?loading=${this._submitting}
+                            aria-label=${this._submitting ? this.t('entity_modal.action_saving') : this.t('entity_modal.action_create')}
+                            @click=${this._onToolbarSave}
+                        ></platform-button>
+                        <platform-button slot="actions" variant="ghost" icon="close"
+                            aria-label=${this.t('entity_modal.action_cancel')} @click=${this._onToolbarCancel}
+                        ></platform-button>
                     </page-header>
                 </div>
                 <div class="body">
                     <crm-entity-card
                         surface="page"
                         panel-mode="create"
-                        host-toolbar
                         @entity-created=${this._onEntityCreated}
                         @create-cancelled=${() => this.navigate('entities')}
                     ></crm-entity-card>

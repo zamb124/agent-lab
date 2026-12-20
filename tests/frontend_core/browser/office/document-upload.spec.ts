@@ -47,6 +47,7 @@ describe('Office upload via Files', function () {
     let bound: string[];
     let failFile: boolean;
     let failBinding: boolean;
+    let denyBinding: boolean;
     let loseResponse: boolean;
     let aborted: number;
     let afterPart: (() => void | Promise<void>) | undefined;
@@ -63,6 +64,7 @@ describe('Office upload via Files', function () {
         bound = [];
         namespaces = [];
         failBinding = true;
+        denyBinding = false;
         failFile = false;
         aborted = 0;
         loseResponse = false;
@@ -92,6 +94,7 @@ describe('Office upload via Files', function () {
             if (path.endsWith('/documents/api/v1/documents') && init?.method === 'POST') {
                 const body = JSON.parse(String(init.body));
                 bound.push(body.file_id);
+                if (denyBinding) return reply({ detail: 'Forbidden' }, 403);
                 if (body.file_id === 'file-2' && failBinding) return reply({ detail: 'Unavailable' }, 503);
                 return reply(body);
             }
@@ -154,6 +157,19 @@ describe('Office upload via Files', function () {
         } finally {
             platformWs.request = previous;
         }
+    });
+
+    it('explains a folder permission change and reuses the file once access is restored', async () => {
+        denyBinding = true;
+        const modal = await openUpload({ initialFiles: [file('access.pdf')] });
+        const root = shadow(modal);
+        await waitUntil(() => root.querySelector('.failed'), 'registration denied');
+        expect(qs(root, '.failed .status').textContent?.trim()).to.equal(modal.t('document_upload_modal.registration_denied'));
+        denyBinding = false;
+        qs(shadow(qs(root, 'platform-button[variant="primary"]')), 'button').click();
+        await waitUntil(() => !modal.isConnected, 'registration confirmed');
+        expect(created).to.deep.equal(['access.pdf']);
+        expect(bound).to.deep.equal(['file-1', 'file-1']);
     });
 
     it('restarts a rejected transfer and cleans up its partial upload', async () => {

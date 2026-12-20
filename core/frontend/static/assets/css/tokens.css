@@ -769,7 +769,6 @@
     #1a1d24;
     --documents-stage-bar-bg: rgba(26, 29, 36, 0.72);
     --documents-stage-bar-border: rgba(255, 255, 255, 0.08);
-    --documents-stage-chip-bg: rgba(255, 255, 255, 0.08);
     --documents-stage-chip-dirty: rgba(251, 188, 4, 0.18);
     --documents-stage-chip-dirty-text: #fdd663;
     --documents-stage-host-bg: var(--island-panel-bg);
@@ -1289,7 +1288,6 @@
     #f0f4f9;
     --documents-stage-bar-bg: rgba(255, 255, 255, 0.82);
     --documents-stage-bar-border: rgba(60, 64, 67, 0.1);
-    --documents-stage-chip-bg: rgba(60, 64, 67, 0.06);
     --documents-stage-chip-dirty: rgba(251, 188, 4, 0.22);
     --documents-stage-chip-dirty-text: #b06000;
     --documents-stage-host-shadow: 0 1px 2px rgba(60, 64, 67, 0.08),

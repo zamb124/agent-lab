@@ -85,7 +85,7 @@ async def test_office_document_actions(
     await office_e2e_open_document_by_title(ui_page_system, original_title)
     viewer = ui_page_system.locator("platform-document-text-viewer")
     await expect(viewer.get_by_text("Выбрать задачи на неделю")).to_be_visible(timeout=30_000)
-    await ui_page_system.locator("office-document-editor-page button.stage-back").click()
+    await ui_page_system.locator("office-document-editor-page platform-button.stage-back button").click()
     await expect(original).to_be_visible(timeout=30_000)
     await scenario.step(
         "Документ открыт и закрыт",

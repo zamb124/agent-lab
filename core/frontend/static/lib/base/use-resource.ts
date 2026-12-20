@@ -17,7 +17,7 @@
  */
 
 import { SelectController } from '../events/select-controller.js';
-import { isPlainRecord } from '../events/payload.js';
+import { isPlainRecord, isStaleOpResult } from '../events/payload.js';
 import { hasPlatformBus, awaitPlatformBus, cancelPlatformBusWait } from '../events/bus-singleton.js';
 import type { PlatformBusLike } from '../events/bus-singleton.js';
 import type { PlatformEvent } from '../events/contract.js';
@@ -352,9 +352,7 @@ export class OpController<
 
     /** Ответ на предыдущий запрос. Внешние обновления без causation_id принимаем. */
     isStaleResult(event: PlatformEvent): boolean {
-        const source = event.meta.causation_id;
-        const latest = this.lastRequestId;
-        return typeof source === 'string' && latest !== null && source !== latest;
+        return isStaleOpResult(event, this.lastRequestId);
     }
 
     run(payload?: unknown): Promise<TResult | null> {

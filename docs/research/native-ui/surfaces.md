@@ -42,8 +42,8 @@
 | Page | `crm-access-requests-page` | — | [access-requests-page.ts · 337](../../../apps/crm/ui/pages/access-requests-page.ts#L337) |
 | Page | `crm-daily-notes-page` | — | [daily-notes-page.ts · 1663](../../../apps/crm/ui/pages/daily-notes-page.ts#L1663) |
 | Page | `crm-entities-page` | — | [entities-page.ts · 2356](../../../apps/crm/ui/pages/entities-page.ts#L2356) |
-| Page | `crm-entity-create-page` | — | [entity-create-page.ts · 185](../../../apps/crm/ui/pages/entity-create-page.ts#L185) |
-| Page | `crm-entity-detail-page` | — | [entity-detail-page.ts · 1417](../../../apps/crm/ui/pages/entity-detail-page.ts#L1417) |
+| Page | `crm-entity-create-page` | — | [entity-create-page.ts · 150](../../../apps/crm/ui/pages/entity-create-page.ts#L150) |
+| Page | `crm-entity-detail-page` | — | [entity-detail-page.ts · 1152](../../../apps/crm/ui/pages/entity-detail-page.ts#L1152) |
 | Page | `crm-graph-page` | — | [graph-page.ts · 43](../../../apps/crm/ui/pages/graph-page.ts#L43) |
 | Page | `crm-namespace-detail-page` | — | [namespace-detail-page.ts · 1418](../../../apps/crm/ui/pages/namespace-detail-page.ts#L1418) |
 | Page | `crm-namespace-integrations-page` | — | [namespace-integrations-page.ts · 711](../../../apps/crm/ui/pages/namespace-integrations-page.ts#L711) |
@@ -195,10 +195,10 @@
 | Modal | `office-catalog-rag-modal` | `OfficeCatalogRagModal.modalKind` | [catalog-rag-modal.ts · 364](../../../apps/office/ui/modals/catalog-rag-modal.ts#L364) |
 | Modal | `office-document-create-empty-modal` | `OfficeDocumentCreateEmptyModal.modalKind` | [document-create-empty-modal.ts · 197](../../../apps/office/ui/modals/document-create-empty-modal.ts#L197) |
 | Modal | `office-document-rename-modal` | `OfficeDocumentRenameModal.modalKind` | [document-rename-modal.ts · 147](../../../apps/office/ui/modals/document-rename-modal.ts#L147) |
-| Modal | `office-document-upload-modal` | `OfficeDocumentUploadModal.modalKind` | [document-upload-modal.ts · 345](../../../apps/office/ui/modals/document-upload-modal.ts#L345) |
+| Modal | `office-document-upload-modal` | `OfficeDocumentUploadModal.modalKind` | [document-upload-modal.ts · 348](../../../apps/office/ui/modals/document-upload-modal.ts#L348) |
 | Modal | `office-namespace-create-modal` | `OfficeNamespaceCreateModal.modalKind` | [namespace-create-modal.ts · 31](../../../apps/office/ui/modals/namespace-create-modal.ts#L31) |
-| Page | `office-document-editor-page` | — | [document-editor-page.ts · 435](../../../apps/office/ui/pages/document-editor-page.ts#L435) |
-| Page | `office-documents-explorer-page` | — | [documents-explorer-page.ts · 1376](../../../apps/office/ui/pages/documents-explorer-page.ts#L1376) |
+| Page | `office-document-editor-page` | — | [document-editor-page.ts · 304](../../../apps/office/ui/pages/document-editor-page.ts#L304) |
+| Page | `office-documents-explorer-page` | — | [documents-explorer-page.ts · 1457](../../../apps/office/ui/pages/documents-explorer-page.ts#L1457) |
 | Page | `office-public-preview-page` | — | [office-public-preview-page.ts · 264](../../../apps/office/ui/pages/office-public-preview-page.ts#L264) |
 
 ## provider_litserve
@@ -328,7 +328,7 @@
 | Modal | `platform-catalog-product-picker` | `PlatformCatalogProductPicker.modalKind` | [product-picker.ts · 178](../../../core/frontend/static/lib/catalog/product-picker.ts#L178) |
 | Modal | `platform-company-variable-editor-modal` | `PlatformCompanyVariableEditorModal.modalKind` | [platform-company-variable-editor-modal.ts · 386](../../../core/frontend/static/lib/components/variables/platform-company-variable-editor-modal.ts#L386) |
 | Modal | `platform-file-picker-modal` | `PlatformFilePickerModal.modalKind` | [platform-file-picker-modal.ts · 751](../../../core/frontend/static/lib/components/platform-file-picker-modal.ts#L751) |
-| Modal | `platform-file-viewer-modal` | `PlatformFileViewerModal.modalKind` | [platform-file-viewer-modal.ts · 819](../../../core/frontend/static/lib/components/platform-file-viewer-modal.ts#L819) |
+| Modal | `platform-file-viewer-modal` | `PlatformFileViewerModal.modalKind` | [platform-file-viewer-modal.ts · 632](../../../core/frontend/static/lib/components/platform-file-viewer-modal.ts#L632) |
 | Modal | `platform-mail-modal` | `PlatformMailModal.modalKind` | [platform-mail-modal.ts · 4808](../../../core/frontend/static/lib/components/platform-mail-modal.ts#L4808) |
 | Modal | `platform-services-modal` | `PlatformServicesModal.modalKind` | [platform-services-modal.ts · 68](../../../core/frontend/static/lib/components/platform-services-modal.ts#L68) |
 | Modal | `platform-user-info-modal` | `PlatformUserInfoModal.modalKind` | [platform-user-info-modal.ts · 1107](../../../core/frontend/static/lib/components/platform-user-info-modal.ts#L1107) |
