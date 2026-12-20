@@ -24,6 +24,15 @@ describe('calendar instants', () => {
         expect(offsets.map(offset => resolveMinute(minute, zone, offset).value)).toEqual(instants);
         for (const wire of instants) expect(localMinute(wire, zone)).toBe(minute);
     });
+    it.each([
+        ['Europe/Berlin', '2026-03-29T02:30', '2026-03-29T03:30'],
+        ['Australia/Lord_Howe', '2026-10-04T02:15', '2026-10-04T02:45'],
+        ['Pacific/Apia', '2011-12-30T12:00', '2011-12-31T12:00'],
+    ])('only suggests a valid replacement in %s, never commits it', (zone, input, suggestion) => {
+        expect(resolveMinute(input, zone)).toEqual({ value: null, offsets: [], suggestion });
+        expect(resolveMinute(suggestion, zone).value).toMatch(/Z$/);
+    });
+
     it('rejects an invalid zone or calendar date', () => {
         expect(resolveMinute(fold, 'Mars/Base').value).toBeNull();
         expect(resolveMinute('2026-02-29T10:15', zone).value).toBeNull();

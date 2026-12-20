@@ -5,7 +5,7 @@
  * Модель узла (лист): id, label, icon?, routeKey, search? (строка query с ведущим ?).
  * Модель узла (группа): id, label, icon?, children[] (routeKey на группе не задаётся).
  */
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import { sidebarNavItemStyles } from '../../styles/shared/sidebar.styles.js';
@@ -129,15 +129,12 @@ export class PlatformSidebarNavTree extends PlatformElement {
 
     _isLeafActive(node: SidebarNavNode): boolean {
         if (typeof node.id !== 'string' || node.id.length === 0) return false;
-        if (this.activeItemId !== '' && node.id === this.activeItemId) return true;
+        if (this.activeItemId !== '') return node.id === this.activeItemId;
         if (typeof this.activePath !== 'string' || this.activePath.length === 0) return false;
         const rk = node.routeKey;
         const sch = _normalizeSearch(node.search);
         if (typeof rk !== 'string' || rk.length === 0) return false;
-        const tail = `${rk}${sch}`;
-        if (this.activePath === tail) return true;
-        if (sch.length > 0 && this.activePath.endsWith(sch) && this.activePath.includes(rk)) return true;
-        return false;
+        return this.activePath === `${rk}${sch}`;
     }
 
     _toggleGroup(id: string): void {
@@ -179,6 +176,8 @@ export class PlatformSidebarNavTree extends PlatformElement {
                 <button
                     type="button"
                     class="nav-item ${active ? 'active' : ''}"
+                    aria-current=${active ? 'page' : nothing}
+                    aria-label=${node.label}
                     data-route-key=${node.routeKey}
                     @click=${() => this._onLeafClick(node)}
                 >
@@ -203,6 +202,8 @@ export class PlatformSidebarNavTree extends PlatformElement {
                     <button
                         type="button"
                         class="nav-item nav-tree-group-toggle"
+                        aria-label=${node.label}
+                        aria-expanded=${String(expanded && !this.collapsed)}
                         ?disabled=${this.collapsed}
                         @click=${() => this._toggleGroup(id)}
                     >

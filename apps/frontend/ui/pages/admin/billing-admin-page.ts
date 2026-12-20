@@ -7,6 +7,7 @@ import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/fields/platform-field.js';
+import { InstantFields } from '@platform/lib/components/fields/platform-field-date.js';
 import '@platform/lib/components/fields/platform-field-shell.js';
 import '@platform/lib/components/platform-help-hint.js';
 import '@platform/lib/components/platform-icon.js';
@@ -174,6 +175,7 @@ const BILLING_RULE_ATTR_SUGGESTIONS = Object.freeze([
 ]);
 
 export class FrontendBillingAdminPage extends PlatformPage {
+    private readonly times = new InstantFields(this);
     static override properties: PropertyDeclarations = {
         _tab: { state: true },
         _companyId: { state: true },
@@ -2198,15 +2200,15 @@ export class FrontendBillingAdminPage extends PlatformPage {
         return html`
             <div class="field">
                 <platform-field
-                    type="datetime"
+                    type="datetime" @instant-validity=${this.times.onValidity}
                     mode="edit"
                     label=${this.t(labelKey)}
                     .value=${value.length > 0 ? value : null}
                     @change=${(e: CustomEvent) => {
-                        if (!e.detail || typeof e.detail.value !== 'string') {
+                        if (!e.detail || (e.detail.value !== null && typeof e.detail.value !== 'string')) {
                             throw new Error('billing usage: time filter expects detail.value string');
                         }
-                        this._onUsageFilter(field, null, e.detail.value);
+                        this._onUsageFilter(field, null, e.detail.value ?? '');
                     }}
                 ></platform-field>
             </div>
@@ -2241,6 +2243,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
     }
 
     _clearUsageFilters() {
+        this.times.reset();
         this._usageFilters = {};
         this._usage.run(this._usagePayload(0, this._usage.state.limit as number));
     }
@@ -2293,13 +2296,13 @@ export class FrontendBillingAdminPage extends PlatformPage {
                     ${this._renderUsageTimeField('to_time', 'platform_billing_page.filter_to')}
                 </div>
                 <div class="actions">
-                    <button class="btn primary" ?disabled=${this._usage.busy}
+                    <button class="btn primary" ?disabled=${this._usage.busy || this.times.invalid}
                         @click=${() => this._usage.run(this._usagePayload(0, limit))}>
                         <platform-icon name="search" size="16"></platform-icon>
                         ${this.t('platform_billing_page.apply')}
                     </button>
                     ${this._companyId ? html`
-                        <button class="btn btn-secondary" ?disabled=${this._usage.busy} @click=${() => this._applySelectedCompanyToUsage()}>
+                        <button class="btn btn-secondary" ?disabled=${this._usage.busy || this.times.invalid} @click=${() => this._applySelectedCompanyToUsage()}>
                             <platform-icon name="building" size="16"></platform-icon>
                             ${this.t('platform_billing_page.usage_filter_selected_company')}
                         </button>
@@ -2352,7 +2355,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                 </table>
                             </div>
                             <div class="actions">
-                                <button class="btn btn-secondary" ?disabled=${offset === 0 || this._usage.busy}
+                                <button class="btn btn-secondary" ?disabled=${offset === 0 || this._usage.busy || this.times.invalid}
                                     @click=${() => this._usage.run(this._usagePayload(Math.max(0, offset - limit), limit))}>
                                     <platform-icon name="chevron-left" size="16"></platform-icon>
                                     ${this.t('platform_billing_page.usage_prev')}
@@ -2360,7 +2363,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                 <span class="hint">
                                     ${this.t('platform_billing_page.usage_page_info', { from: offset + 1, to: offset + items.length })}
                                 </span>
-                                <button class="btn btn-secondary" ?disabled=${items.length < limit || this._usage.busy}
+                                <button class="btn btn-secondary" ?disabled=${items.length < limit || this._usage.busy || this.times.invalid}
                                     @click=${() => this._usage.run(this._usagePayload(offset + limit, limit))}>
                                     ${this.t('platform_billing_page.usage_next')}
                                     <platform-icon name="chevron-right" size="16"></platform-icon>

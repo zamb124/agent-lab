@@ -103,8 +103,6 @@
     "err_mailbox_required": "Connect a mailbox in Mail to schedule meetings",
     "time_start": "Start",
     "time_end": "End",
-    "time_gap": "This time does not exist in the selected time zone. Choose another time.",
-    "time_fold": "The clocks go back. Which time do you mean?",
     "err_drop_time": "This time is skipped or repeated. Open the event and select a time.",
     "err_local_time": "Check the start and end times.",
     "err_end_after_start": "End time must be after start time",

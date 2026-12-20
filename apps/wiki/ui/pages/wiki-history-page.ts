@@ -332,7 +332,7 @@ export class WikiHistoryPage extends PlatformPage {
                                       ${revision.title === '' ? this.t('page.untitled') : revision.title}
                                   </div>
                                   <div class="revision-meta">
-                                      ${formatPlatformDateTime(new Date(revision.created_at === undefined || revision.created_at === null ? '' : revision.created_at), missingAsEmpty(this._locale.value))}
+                                      ${formatPlatformDateTime(revision.created_at, missingAsEmpty(this._locale.value))}
                                   </div>
                               </button>
                           `)}

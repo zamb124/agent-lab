@@ -10,7 +10,7 @@ import sys
 from html import unescape
 from pathlib import Path
 from time import time
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import uuid4
 
 import httpx
@@ -472,27 +472,29 @@ async def test_browser_grant(
                 url + "/authorize", headers=headers, params={**params, "redirect_uri": bad}
             )
             assert response.status_code == 400
-        local = "http://localhost:8787/callback"
-        alternatives = [
-            "cursor://anysphere.cursor-mcp/oauth/callback",
-            "https://www.cursor.com/agents/mcp/oauth/callback",
-        ]
-        registered = await frontend_client.post(
-            url + "/register", json={"redirect_uris": [local, *alternatives]}
-        )
-        assert registered.status_code == 201
-        assert registered.json()["redirect_uris"] == [local]
-        for redirect in (local, *alternatives):
-            result = await frontend_client.get(
-                url + "/authorize",
-                headers=headers,
-                params={
-                    **params,
-                    "client_id": registered.json()["client_id"],
-                    "redirect_uri": redirect,
-                },
+        for local, alternatives in (
+            ("http://localhost:8787/callback", [
+                "cursor://anysphere.cursor-mcp/oauth/callback",
+                "https://www.cursor.com/agents/mcp/oauth/callback",
+            ]),
+            ("http://127.0.0.1:33418/", ["https://vscode.dev/redirect"]),
+        ):
+            registered = await frontend_client.post(
+                url + "/register", json={"redirect_uris": [local, *alternatives]}
             )
-            assert result.status_code == (200 if redirect == local else 400)
+            assert registered.status_code == 201
+            assert registered.json()["redirect_uris"] == [local]
+            for redirect in (local, *alternatives):
+                result = await frontend_client.get(
+                    url + "/authorize",
+                    headers=headers,
+                    params={
+                        **params,
+                        "client_id": registered.json()["client_id"],
+                        "redirect_uri": redirect,
+                    },
+                )
+                assert result.status_code == (200 if redirect == local else 400)
         for redirects in (["https://other.invalid/"], [local, "https://other.invalid/callback"]):
             bad = await frontend_client.post(url + "/register", json={"redirect_uris": redirects})
             assert bad.status_code == 400
@@ -744,6 +746,8 @@ async def test_browser_grant(
         )
         assert blocked.json()["error"]["code"] == -32602
     if end_session == "client":
+        link, = re.findall(r'href="vscode:mcp/install\?([^"]+)"', initial.text)
+        assert json.loads(unquote(link)) == {"name": "linnex", "type": "http", "url": resource}
         commands = [unescape(raw) for raw in re.findall(r'data-command="([^"]+)"', initial.text)]
         assert set(commands) == {
             resource,

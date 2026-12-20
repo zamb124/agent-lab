@@ -63,6 +63,11 @@ tsNodeResolvePlugin.resolveImport = async (args) => {
     if (args.source.startsWith(platformLibSpecifier)) {
         return `${platformLibUrl}${args.source.slice(platformLibSpecifier.length)}`;
     }
+    // Use the installed engines' browser builds. Serving every source module separately
+    // overwhelms the test server before the first canvas or SVG is ready.
+    if (args.source === 'echarts' || args.source === 'mermaid') {
+        return `/node_modules/${args.source}/dist/${args.source}.esm.min.mjs`;
+    }
     const resolved = await resolveImport(args);
     if (
         typeof resolved === 'string'

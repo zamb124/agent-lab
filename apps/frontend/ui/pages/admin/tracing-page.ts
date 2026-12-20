@@ -53,6 +53,7 @@ import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-trace-viewer.js';
 import '@platform/lib/components/platform-span-attributes-viewer.js';
 import '@platform/lib/components/fields/platform-field.js';
+import { InstantFields } from '@platform/lib/components/fields/platform-field-date.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 import type { ControllerFor, FacetsController } from '@platform/lib/base/use-resource.js';
 
@@ -66,6 +67,7 @@ const FACETS = Object.freeze([
 ]);
 
 export class FrontendTracingPage extends PlatformPage {
+    private readonly times = new InstantFields(this);
     static override properties: PropertyDeclarations = {
         _activeFacet: { state: true },
         _draftFilters: { state: true },
@@ -220,6 +222,7 @@ export class FrontendTracingPage extends PlatformPage {
     }
 
     _apply() {
+        if (this.times.invalid) return;
         this._spans.changeFilters(this._draftFilters);
         this._draftFilters = {};
         this._spans.load();
@@ -327,7 +330,7 @@ export class FrontendTracingPage extends PlatformPage {
         return html`
             <div class="field">
                 <platform-field
-                    type="datetime"
+                    type="datetime" @instant-validity=${this.times.onValidity}
                     mode="edit"
                     .label=${this.t(labelKey)}
                     .value=${value}
@@ -349,7 +352,7 @@ export class FrontendTracingPage extends PlatformPage {
                 ${this._renderTimeField('from_time', 'tracing_page.filter_from', filters)}
                 ${this._renderTimeField('to_time', 'tracing_page.filter_to', filters)}
                 <div class="actions" slot="actions">
-                    <button class="btn primary" @click=${() => this._apply()}>
+                    <button class="btn primary" ?disabled=${this.times.invalid} @click=${() => this._apply()}>
                         ${this.t('tracing_page.apply')}
                     </button>
                 </div>

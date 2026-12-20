@@ -9,6 +9,7 @@
   "my_agents": "Your agents",
   "select": "Choose an app. You decide which actions to allow when you sign in.",
   "cursor": "Install in Cursor",
+  "vscode": "Install in VS Code",
   "copy": "Copy command",
   "url_copied": "MCP URL copied",
   "other": "URL for other clients",

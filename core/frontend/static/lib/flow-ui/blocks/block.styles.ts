@@ -5,6 +5,7 @@
  */
 
 import { css } from 'lit';
+import { timeChoiceStyles } from '../../utils/time-choice.js';
 
 export const blockStyles = css`
     .fu-block {
@@ -114,6 +115,8 @@ export const blockStyles = css`
     .fu-empty strong { color: var(--flow-ui-text); font-size: var(--flow-ui-font-size-body); }
     .fu-divider { border: 0; border-top: 1px solid var(--flow-ui-border); margin: 4px 0; }
 
+    ${timeChoiceStyles}
+    .fu-field { --time-accent: var(--flow-ui-accent); --time-secondary: var(--flow-ui-text-secondary); }
     /* Поля ввода */
     .fu-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
     .fu-select { position: relative; }
@@ -129,7 +132,7 @@ export const blockStyles = css`
     }
     .fu-field > label, .fu-field > .label { font-size: var(--flow-ui-font-size-sm); font-weight: 550; color: var(--flow-ui-text-secondary); }
     .fu-field .req { color: var(--flow-ui-danger); margin-left: 2px; }
-    .fu-field input:not([type='checkbox']):not([type='range']), .fu-field textarea, .fu-field select {
+    .fu-field input:not([type='checkbox']):not([type='range']):not([type='radio']), .fu-field textarea, .fu-field select {
         width: 100%; min-height: var(--flow-ui-control-height); box-sizing: border-box; padding: 9px 12px; border-radius: var(--flow-ui-control-radius); border: 1px solid var(--flow-ui-control-border);
         background: var(--flow-ui-input); color: var(--flow-ui-text); font: inherit; font-size: var(--flow-ui-font-size-body); line-height: 1.4; outline: none; transition: var(--flow-ui-transition);
     }

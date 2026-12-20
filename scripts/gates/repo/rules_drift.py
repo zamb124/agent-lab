@@ -33,7 +33,7 @@ CODE_ROOTS = (
 BASENAME_ROOTS = (*CODE_ROOTS, ".cursor", "conf", "blog")
 ROOT_FILES = (
     "Makefile", "README.md", "conf.json", "package.json", "pyproject.toml", "mprocs.yaml", "pytest.ini",
-    "tsconfig.json", "tsconfig.base.json", "vitest.config.ts", "web-test-runner.config.ts",
+    "tsconfig.json", "tsconfig.base.json", "vitest.config.ts", "web-test-runner.config.ts", "web-test-runner.touch.config.ts",
     "Dockerfile", "Dockerfile.gpu", "docker-compose-dev.yaml", "docker-compose-test.yaml",
 )
 SKIP_DIRS = frozenset({

@@ -6,6 +6,8 @@
 import { html, nothing } from 'lit';
 import { shown, blockText as text } from '../runtime/templating.js';
 import { flowUIText } from '../utils/text.js';
+import { browserTimeZone } from '../../utils/format-platform-date.js';
+import { renderTimeChoice } from '../../utils/time-choice.js';
 import { localMinute, resolveMinute } from '../../utils/instant.js';
 import { formatFileSize } from '../../utils/format-file-size.js';
 import { flowUIGlyph } from '../utils/glyph.js';
@@ -157,11 +159,11 @@ export const INPUT_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Objec
     },
 
     datetime_input(block, ctx) {
-        const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const zone = browserTimeZone();
         const state = ctx.store.localState(String(block.block_id));
         const wire = String(currentValue(block, ctx, shown(text(ctx, block.default))));
         const local = typeof state.pendingMinute === 'string' ? state.pendingMinute : wire ? localMinute(wire, zone) : '';
-        const resolution = resolveMinute(local, zone, undefined, wire);
+        const resolution = local ? resolveMinute(local, zone, undefined, wire) : null;
         const choose = (minute: string, offset?: string) => {
             const { value } = resolveMinute(minute, zone, offset, wire);
             if (minute && !value) {
@@ -174,17 +176,13 @@ export const INPUT_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Objec
         };
         return fieldShell(block, ctx, html`
             <input id=${`fu-${block.block_id}`} type="datetime-local" .value=${local}
-                ?disabled=${ctx.readonly} ?required=${block.required}
+                ?disabled=${ctx.readonly || ctx.pending} ?required=${block.required}
                 @change=${(event: Event) => choose(controlValue(event))}>
-            <small>${zone}</small>
-            ${local && !resolution.offsets.length ? html`<span class="error" role="alert">${flowUIText(ctx.locale, 'time_gap')}</span>` : nothing}
-            ${resolution.offsets.length > 1 ? html`<label>${flowUIText(ctx.locale, 'time_fold')}
-                <select ?disabled=${ctx.readonly} @change=${(event: Event) => choose(local, selectElement(event).value)}>
-                    <option disabled .selected=${!resolution.selected}>—</option>
-                    ${resolution.offsets.map(offset => html`<option .value=${offset}
-                        .selected=${resolution.selected === offset}>UTC${offset}</option>`)}
-                </select>
-            </label>` : nothing}
+            ${renderTimeChoice({
+                zone, resolution, locale: ctx.locale, name: `fu-time-${block.block_id}`,
+                disabled: ctx.readonly || ctx.pending,
+                onOffset: offset => choose(local, offset), onSuggestion: minute => choose(minute),
+            })}
         `);
     },
 

@@ -3,12 +3,13 @@
  */
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import { vizColors, watchVizTheme } from '../utils/viz-theme.js';
 import { PlatformElement } from '../platform-element/index.js';
 
 type MermaidApi = typeof import('mermaid').default;
 
 let _mermaidPromise: Promise<MermaidApi> | null = null;
-let _mermaidInitialized = false;
+let initializedColors = '';
 let _renderSeq = 0;
 
 function loadMermaid(): Promise<MermaidApi> {
@@ -18,20 +19,15 @@ function loadMermaid(): Promise<MermaidApi> {
     return _mermaidPromise;
 }
 
-function ensureMermaidInit(mermaid: MermaidApi): void {
-    if (_mermaidInitialized) {
-        return;
-    }
-    const styles = getComputedStyle(document.documentElement);
-    const pick = (name: string, fallback: string): string => {
-        const value = styles.getPropertyValue(name).trim();
-        return value.length > 0 ? value : fallback;
-    };
+function ensureMermaidInit(mermaid: MermaidApi, host: HTMLElement): void {
+    const pick = vizColors(host);
     const primary = pick('--text-primary', '#e2e8f0');
     const secondary = pick('--text-secondary', '#94a3b8');
     const surface = pick('--glass-solid-medium', '#1e293b');
     const accent = pick('--accent', '#3b82f6');
     const border = pick('--glass-border-subtle', '#334155');
+    const colors = JSON.stringify([primary, secondary, surface, accent, border]);
+    if (initializedColors === colors) return;
     mermaid.initialize({
         startOnLoad: false,
         securityLevel: 'antiscript',
@@ -51,7 +47,7 @@ function ensureMermaidInit(mermaid: MermaidApi): void {
             edgeLabelBackground: surface,
         },
     });
-    _mermaidInitialized = true;
+    initializedColors = colors;
 }
 
 export class PlatformMermaidHost extends PlatformElement {
@@ -121,9 +117,12 @@ export class PlatformMermaidHost extends PlatformElement {
         this._svgHtml = '';
         this._loadError = '';
         this._bootToken = 0;
+        watchVizTheme(this, () => void this._renderDiagram());
     }
 
     override updated(changed: PropertyValues<this>): void {
+        super.updated(changed);
+        if (!this.isConnected) return;
         if (changed.has('source') || changed.has('suspended')) {
             void this._renderDiagram();
         }
@@ -131,7 +130,12 @@ export class PlatformMermaidHost extends PlatformElement {
 
     override connectedCallback(): void {
         super.connectedCallback();
-        void this._renderDiagram();
+        if (this.hasUpdated) void this._renderDiagram();
+    }
+
+    override disconnectedCallback(): void {
+        this._bootToken++;
+        super.disconnectedCallback();
     }
 
     async _renderDiagram(): Promise<void> {
@@ -152,7 +156,7 @@ export class PlatformMermaidHost extends PlatformElement {
             if (token !== this._bootToken) {
                 return;
             }
-            ensureMermaidInit(mermaid);
+            ensureMermaidInit(mermaid, this);
             const renderId = `platform-mermaid-${++_renderSeq}`;
             const { svg } = await mermaid.render(renderId, source);
             if (token !== this._bootToken) {
@@ -161,6 +165,7 @@ export class PlatformMermaidHost extends PlatformElement {
             this._svgHtml = svg;
             this.requestUpdate();
         } catch (error) {
+            if (token !== this._bootToken) return;
             this._svgHtml = '';
             this._loadError = error instanceof Error ? error.message : String(error);
             this.requestUpdate();
@@ -177,12 +182,12 @@ export class PlatformMermaidHost extends PlatformElement {
 
     override render(): TemplateResult {
         if (this._loadError) {
-            return html`<div class="state state-error">${this._loadError}</div>`;
+            return html`<div role="alert" class="state state-error">${this._loadError}</div>`;
         }
         if (!this._svgHtml) {
             return html`<div class="state">Rendering…</div>`;
         }
-        return html`<div class="diagram" .innerHTML=${this._svgHtml}></div>`;
+        return html`<div class="diagram" role="img" aria-label=${this.source} .innerHTML=${this._svgHtml}></div>`;
     }
 }
 

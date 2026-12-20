@@ -193,7 +193,7 @@ export class WikiHomePage extends PlatformPage {
                     @click=${() => this.navigate('wiki_page', { pageId: page.wiki_page_id })}>
                     ${page.icon ? page.icon : html`<platform-icon name="file-text" size="18"></platform-icon>`}
                     <span class="name">${this._title(page)}</span>
-                    <time datetime=${page.updated_at}>${formatPlatformDateTime(new Date(page.updated_at), this._locale.value)}</time>
+                    <time datetime=${page.updated_at}>${formatPlatformDateTime(page.updated_at, this._locale.value)}</time>
                 </button>
             `)}
         `;

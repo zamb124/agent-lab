@@ -1,6 +1,4 @@
 {
-  "time_fold": "The clocks go back. Which time do you mean?",
-  "time_gap": "This time does not exist in the selected time zone. Choose another time.",
   "skills_title": "Agent skills",
   "skills_note": "Built-in actions from this branch’s skills, filtered by your permissions. Execution may need a service connection, a compatible model and approval.",
   "skills_folder": "Choose a folder in Desktop to work with local files.",

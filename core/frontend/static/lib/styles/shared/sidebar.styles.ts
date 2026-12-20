@@ -5,6 +5,7 @@
  */
 import { MOBILE_MAX_WIDTH_PX } from '../../utils/viewport-breakpoints.js';
 import { css } from 'lit';
+import { surfacePressStyles } from './button.styles.js';
 
 /**
  * Стили для platform-sidebar компонента (с :host)
@@ -48,11 +49,6 @@ export const sidebarHostStyles = css`
         justify-content: center;
         padding: var(--space-2);
         gap: 0;
-    }
-
-    :host([collapsed]) .nav-item:hover,
-    :host([collapsed]) ::slotted(.nav-item:hover) {
-        transform: none;
     }
 
     :host([collapsed]) .sidebar-logo {
@@ -175,15 +171,8 @@ export const sidebarStyles = css`
         text-align: left;
         cursor: pointer;
         border-radius: var(--radius-lg);
-        transition: background var(--motion-duration-micro);
-    }
-
-    .sidebar-logo-hit:hover {
-        background: var(--glass-solid-subtle);
-    }
-
-    .sidebar-logo-hit:focus-visible {
-        outline: var(--focus-outline);
+        --_surface-hover: var(--glass-solid-subtle);
+        transition: var(--motion-transition-colors);
     }
 
     .sidebar-logo > .collapse-btn {
@@ -208,16 +197,6 @@ export const sidebarStyles = css`
         align-items: center;
         justify-content: center;
         border-radius: var(--radius-lg);
-        transition: var(--motion-transition-interactive);
-    }
-
-    .sidebar-logo-icon.clickable {
-        cursor: pointer;
-    }
-
-    .sidebar-logo-icon.clickable:hover {
-        background: var(--glass-solid-medium);
-        transform: scale(1.05);
     }
 
     .sidebar-logo-icon img {
@@ -305,13 +284,7 @@ export const sidebarStyles = css`
         background: transparent;
         border: 1px solid transparent;
         cursor: pointer;
-        transition: var(--motion-transition-interactive);
-    }
-
-    .collapse-btn:hover {
-        background: var(--glass-solid-medium);
-        border-color: var(--glass-border-subtle);
-        color: var(--text-primary);
+        transition: var(--motion-transition-colors);
     }
 `;
 
@@ -348,14 +321,16 @@ export const sidebarNavItemStyles = css`
         font-size: var(--text-sm);
         font-weight: var(--font-medium);
         text-decoration: none;
-        transition: var(--motion-transition-interactive);
+        transition: var(--motion-transition-colors);
         width: 100%;
         text-align: left;
     }
 
-    .nav-item:hover {
-        background: var(--glass-tint-medium);
-        color: var(--text-primary);
+    @media (hover: hover) and (pointer: fine) {
+        .nav-item:not(:disabled):hover {
+            background: var(--glass-tint-medium);
+            color: var(--text-primary);
+        }
     }
 
     :host([collapsed]) .nav-item,
@@ -366,17 +341,19 @@ export const sidebarNavItemStyles = css`
         gap: 0;
     }
 
-    :host([collapsed]) .nav-item:hover,
-    :host-context(platform-service-sidebar[collapsed]) .nav-item:hover,
-    :host-context(platform-sidebar[collapsed]) .nav-item:hover {
-        transform: none;
-    }
-
-    .nav-item.active,
-    .nav-item[aria-current="page"] {
-        background: var(--glass-tint-strong);
+    .nav-item:is(.active, [aria-current="page"]) {
+        background: var(--accent-subtle);
+        border-inline-start-color: var(--accent);
         color: var(--text-primary);
         font-weight: var(--font-semibold);
+    }
+
+    .nav-item:is(:enabled, a[href]):active {
+        ${surfacePressStyles}
+    }
+
+    @media (forced-colors: active) {
+        .nav-item:is(.active, [aria-current="page"]) { text-decoration: underline; }
     }
 
     .nav-item:focus-visible {
@@ -404,11 +381,6 @@ export const sidebarNavItemStyles = css`
         justify-content: center;
         border-radius: var(--radius-md);
         flex-shrink: 0;
-        transition: transform var(--motion-duration-micro);
-    }
-
-    .nav-item:hover .nav-item-icon {
-        transform: scale(1.05);
     }
 
     .nav-item-label {
@@ -488,12 +460,6 @@ export const sidebarNavItemStyles = css`
         background: var(--crm-nav-calendar-gradient);
         color: var(--platform-btn-primary-text);
         box-shadow: var(--crm-nav-calendar-shadow);
-    }
-
-    :host-context([data-theme="light"]) .nav-item.active {
-        background: var(--accent-subtle);
-        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent),
-            0 4px 14px color-mix(in srgb, var(--accent) 14%, transparent);
     }
 
     :host-context([data-theme="light"]) .nav-item-badge {

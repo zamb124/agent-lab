@@ -1,0 +1,264 @@
+"""Build public Linnex adapters from the release tree. No runtime dependencies."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import zipfile
+from pathlib import Path
+from urllib.request import urlopen
+
+ROOT = Path(__file__).resolve().parents[2]
+LOCK = ROOT / "deploy/agent-stores.json"
+CLIENTS = json.loads((ROOT / "core/identity/mcp_clients.json").read_bytes())
+HOST = "linnex.io"
+ORIGIN = f"https://{HOST}"
+RESOURCE = ORIGIN + CLIENTS["resource_path"]
+OAUTH = ORIGIN + CLIENTS["oauth_path"]
+DESCRIPTION = "Search your Linnex workspace, draft replies and review changes before they run."
+NAME = "linnex"
+MARKET = "linnex-plugins"
+OWNER = {"name": "Linnex"}
+CHANNELS = ("codex", "claude", "cursor", "registry")
+README = f"""# Linnex
+
+{DESCRIPTION}
+
+Install one Linnex integration per client. Sign in to {ORIGIN}, check the company
+and select the actions to allow. Ask the agent to use `linnex_help` to discover
+available operations. Review proposals in Linnex before approving changes.
+
+Manage access at {OAUTH}/connections. For a different deployment, open that
+workspace's connection page and install its own remote MCP URL instead.
+
+[Support]({ORIGIN}/support) · [Privacy]({ORIGIN}/policy) · [Terms]({ORIGIN}/terms)
+"""
+
+
+def encoded(data: object) -> bytes:
+    return (json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode()
+
+
+def files(channel: str, version: str) -> dict[str, bytes]:
+    if channel == "registry":
+        return {"server.json": encoded({
+            "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+            "name": "io.linnex/linnex", "title": "Linnex", "description": DESCRIPTION,
+            "version": version, "websiteUrl": ORIGIN,
+            "remotes": [{"type": "streamable-http", "url": RESOURCE}],
+        })}
+    folder = f"plugins/{channel}"
+    manifest = {
+        "name": NAME, "author": OWNER, "description": DESCRIPTION, "version": version,
+        "homepage": ORIGIN, "license": "Elastic-2.0", "keywords": ["workspace", "productivity", "mcp"],
+    }
+    plugin = {"name": NAME, "description": DESCRIPTION, "source": f"./{folder}"}
+    market = {"name": MARKET, "owner": OWNER, "plugins": [plugin]}
+    market_path = f".{channel}-plugin/marketplace.json"
+    server = {"url": RESOURCE}
+    mcp_file = ".mcp.json"
+    assets = {}
+    if channel == "codex":
+        market_path = ".agents/plugins/marketplace.json"
+        market = {
+            "name": MARKET, "interface": {"displayName": "Linnex"},
+            "plugins": [{
+                "name": NAME, "source": {"source": "local", "path": f"./{folder}"},
+                "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+                "category": "Productivity",
+            }],
+        }
+        assets[f"{folder}/assets/icon.png"] = (ROOT / "desktop/src-tauri/icons/icon.png").read_bytes()
+        manifest.update({
+            "mcpServers": "./.mcp.json",
+            "interface": {
+                "displayName": "Linnex", "shortDescription": "Work with your Linnex team",
+                "longDescription": DESCRIPTION, "developerName": "Linnex",
+                "category": "Productivity", "websiteURL": ORIGIN,
+                "privacyPolicyURL": ORIGIN + "/policy", "termsOfServiceURL": ORIGIN + "/terms",
+                "supportURL": ORIGIN + "/support", "composerIcon": "./assets/icon.png",
+                "logo": "./assets/icon.png", "defaultPrompt": ["What can I do in my Linnex workspace?"],
+            },
+        })
+        server["extensions"] = {"com.openai": {"auth": {
+            "type": "oauth", "client": {"mode": "dcr"}, "authorizationUrl": OAUTH + "/authorize",
+            "registrationUrl": OAUTH + "/register", "tokenUrl": OAUTH + "/token",
+        }}}
+    elif channel == "cursor":
+        manifest["displayName"] = "Linnex"
+        mcp_file = "mcp.json"
+    elif channel == "claude":
+        server["type"] = "http"
+    else:
+        raise ValueError(channel)
+    return {
+        **assets,
+        market_path: encoded(market),
+        f"{folder}/.{channel}-plugin/plugin.json": encoded(manifest),
+        f"{folder}/{mcp_file}": encoded({"mcpServers": {NAME: server}}),
+        f"{folder}/README.md": README.encode(),
+        f"{folder}/LICENSE": (ROOT / "LICENSE").read_bytes(),
+    }
+
+
+def fingerprint(payload: dict[str, bytes]) -> str:
+    return hashlib.sha256(encoded({
+        name: hashlib.sha256(content).hexdigest() for name, content in payload.items()
+    })).hexdigest()
+
+
+def versions(update: bool) -> dict:
+    if not re.search(rf"(?m)^publicBaseHost: {re.escape(HOST)}$", (ROOT / "deploy/helm/agent-lab/values-prod.yaml").read_text()):
+        raise SystemExit("Public host differs from the production chart")
+    for key in ("resource_path", "oauth_path"):
+        if not re.fullmatch(r"/[a-z0-9/-]+", CLIENTS[key]):
+            raise SystemExit(f"Invalid public {key}")
+    lock = json.loads(LOCK.read_bytes()) if LOCK.exists() else {}
+    result = {}
+    for channel in CHANNELS:
+        previous = lock.get(channel)
+        digest = fingerprint(files(channel, "0.0.0"))
+        patch = previous["patch"] if previous else 0
+        if previous and previous["sha256"] != digest:
+            patch += 1
+        result[channel] = {"patch": patch, "sha256": digest}
+    if result != lock:
+        if not update:
+            raise SystemExit("Agent packages changed. Run make agent-stores-update and commit deploy/agent-stores.json")
+        LOCK.write_bytes(encoded(result))
+    return result
+
+
+def build(output: Path, lock: dict) -> Path:
+    output.mkdir(parents=True, exist_ok=True)
+    destination = output / hashlib.sha256(encoded(lock)).hexdigest()
+    with tempfile.TemporaryDirectory(dir=output) as work:
+        stage = Path(work) / "release"
+        stage.mkdir()
+        for channel, entry in lock.items():
+            version = f"1.0.{entry['patch']}"
+            print(channel, version, entry["sha256"][:12])
+            payload = files(channel, version)
+            if channel == "registry":
+                (stage / "server.json").write_bytes(payload["server.json"])
+                continue
+            prefix = f"plugins/{channel}/"
+            with zipfile.ZipFile(stage / f"{channel}.zip", "w") as archive:
+                for name, content in sorted(payload.items()):
+                    path = stage / "marketplace" / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(content)
+                    if name.startswith(prefix):
+                        archive.writestr(zipfile.ZipInfo(name[len(prefix):]), content)
+        (stage / "marketplace/README.md").write_text(README)
+        (stage / "marketplace/agent-stores.json").write_bytes(encoded({key: item for key, item in lock.items() if key != "registry"}))
+        if destination.exists():
+            if tree_digest(destination) != tree_digest(stage):
+                raise SystemExit(f"Modified local package directory: {destination}")
+        else:
+            stage.rename(destination)
+    print("Packages", destination, flush=True)
+    return destination
+
+
+def tree_digest(path: Path) -> str:
+    return fingerprint({str(p.relative_to(path)): p.read_bytes() for p in path.rglob("*") if p.is_file()})
+
+
+def check_endpoints() -> None:
+    def metadata(path: str) -> dict:
+        url = ORIGIN + "/.well-known/" + path
+        with urlopen(url, timeout=15) as response:
+            if response.url != url:
+                raise SystemExit("Unexpected discovery redirect")
+            return json.loads(response.read(65536))
+
+    resource = metadata("oauth-protected-resource" + CLIENTS["resource_path"])
+    auth = metadata("oauth-authorization-server")
+    if (
+        resource["resource"] != RESOURCE
+        or resource["authorization_servers"] != [ORIGIN]
+        or auth["issuer"] != ORIGIN
+        or "S256" not in auth["code_challenge_methods_supported"]
+        or auth["registration_endpoint"] != OAUTH + "/register"
+        or auth["authorization_endpoint"] != OAUTH + "/authorize"
+        or auth["token_endpoint"] != OAUTH + "/token"
+    ):
+        raise SystemExit("Production OAuth discovery differs from the plugin")
+
+
+def publish_marketplace(source: Path, remote: str) -> None:
+    """Publish only the generated tree to a dedicated repository. Never check out remote files."""
+    with tempfile.TemporaryDirectory() as temp:
+        def git(*args: str) -> str:
+            return subprocess.check_output(
+                ["git", "-c", "core.hooksPath=/dev/null", *args], cwd=temp, text=True,
+                env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, timeout=120,
+            ).strip()
+
+        git("init", "-q")
+        git("remote", "add", "origin", remote)
+        branch = "refs/heads/main"
+        parent = []
+        if git("ls-remote", "--heads", "origin"):
+            git("fetch", "-q", "--depth=1", "origin", branch)
+            old = json.loads(git("show", "FETCH_HEAD:agent-stores.json"))
+            current = json.loads((source / "agent-stores.json").read_bytes())
+            for channel, previous in old.items():
+                if current[channel] != previous and current[channel]["patch"] <= previous["patch"]:
+                    raise SystemExit(f"{channel}: stale release or version collision")
+            parent = ["-p", "FETCH_HEAD"]
+        shutil.copytree(source, temp, dirs_exist_ok=True)
+        git("add", "--force", "--all")
+        tree = git("write-tree")
+        if parent and git("rev-parse", "FETCH_HEAD^{tree}") == tree:
+            print("Git marketplace unchanged")
+            return
+        commit = git("commit-tree", tree, *parent, "-m", "Release Linnex agent plugins")
+        git("push", "origin", f"{commit}:{branch}")
+        if git("ls-remote", "origin", branch).split()[0] != commit:
+            raise SystemExit("Git marketplace publication not confirmed")
+        print("Git marketplace updated", commit)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("build", "update", "check", "release"))
+    parser.add_argument("--output", type=Path, default=ROOT / ".cache/agent-stores")
+    args = parser.parse_args()
+    lock = versions(args.action == "update")
+    remote = os.getenv("LINNEX_PLUGIN_REPOSITORY", "")
+    registry = os.getenv("LINNEX_MCP_REGISTRY", "0")
+    if args.action in {"release", "check"}:
+        if registry not in {"0", "1"}:
+            raise SystemExit("LINNEX_MCP_REGISTRY must be 0 or 1")
+        if registry == "1" and not shutil.which("mcp-publisher"):
+            raise SystemExit("Install mcp-publisher before enabling the registry")
+        if remote and not re.fullmatch(r"(git@[\w.-]+:|https://[\w.-]+/)[\w.-]+/[\w.-]+", remote):
+            raise SystemExit("Use a dedicated Git repository without embedded credentials")
+    if args.action == "check":
+        return
+    output = build(args.output, lock)
+    if args.action != "release":
+        return
+    if remote or registry == "1":
+        check_endpoints()
+    if registry == "1":
+        subprocess.run(["mcp-publisher", "publish", "--skip-existing", str(output / "server.json")], check=True, timeout=180)
+    else:
+        print("MCP Registry disabled")
+    if remote:
+        publish_marketplace(output / "marketplace", remote)
+    else:
+        print("Git marketplace disabled")
+    print("Public review is separate. See deploy/docs/agent-stores.md")
+
+
+if __name__ == "__main__":
+    main()

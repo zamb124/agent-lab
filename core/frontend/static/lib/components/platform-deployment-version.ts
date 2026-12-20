@@ -40,8 +40,7 @@ export class PlatformDeploymentVersion extends PlatformElement {
     override render(): TemplateResult {
         const raw = this._versionSel.value;
         if (!raw) return html``;
-        const text = raw.length > 12 ? raw.slice(0, 7) : raw;
-        return html`<div class="line" title=${raw}>${text}</div>`;
+        return html`<div class="line">${raw}</div>`;
     }
 }
 

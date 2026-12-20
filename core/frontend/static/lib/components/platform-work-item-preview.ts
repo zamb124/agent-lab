@@ -1,13 +1,14 @@
 import { html, css, nothing, unsafeCSS } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import './platform-icon.js';
 import './platform-spinner.js';
 import './platform-hover-card.js';
 import './platform-user-chip.js';
 import { formatPlatformDate } from '../utils/format-platform-date.js';
-import { isIsoDateLike, isLoadedWorkItem, isWorkItemState, workItemAssigneeUserId, type WorkItemLite } from '../utils/work-item-display.js';
-import type { OpController } from '../base/use-resource.js';
+import { isIsoDateLike, isWorkItemState, workItemAssigneeUserId, type WorkItemLite } from '../utils/work-item-display.js';
+import { WorkItemLookup } from '../base/work-item-lookup.js';
+import { surfaceActionStyles } from '../styles/shared/button.styles.js';
 import type { SelectController } from '../events/select-controller.js';
 
 const PREVIEW_WIDTH = 360;
@@ -154,9 +155,6 @@ const WORK_ITEM_PREVIEW_CSS = `
             font-size: var(--text-xs);
             cursor: pointer;
         }
-        .platform-work-item-preview-portal__open-btn:hover {
-            background: var(--glass-bg-medium);
-        }
         .platform-work-item-preview-portal__center {
             display: flex;
             align-items: center;
@@ -175,7 +173,6 @@ export class PlatformWorkItemPreview extends PlatformElement {
         workItemId: { type: String, attribute: 'work-item-id' },
         item: { attribute: false },
         anchorRect: { attribute: false },
-        _loadedItem: { state: true },
     };
 
     constructor() {
@@ -184,51 +181,10 @@ export class PlatformWorkItemPreview extends PlatformElement {
         this.workItemId = '';
         this.item = null;
         this.anchorRect = null;
-        this._loadedItem = null;
-        this._getOp = this.useOp('worktracker/work_item_get');
         this._locale = this.select((s) => {
             const locale = s.i18n.locale;
             return locale.length > 0 ? locale : 'en';
         });
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
-        if (!this.previewOpen) {
-            return;
-        }
-        if ((changed.has('previewOpen') || changed.has('workItemId') || changed.has('item'))
-            && this._resolvedItem() === null) {
-            void this._ensureLoaded();
-        }
-    }
-
-    _resolvedItem(): WorkItemLite | null {
-        if (this.item && typeof this.item === 'object') {
-            return this.item;
-        }
-        const mine = this._loadedItem;
-        if (isLoadedWorkItem(mine) && mine.work_item_id === this.workItemId) return mine;
-        const result = this._getOp.lastResult;
-        if (isLoadedWorkItem(result) && result.work_item_id === this.workItemId) return result;
-        return null;
-    }
-
-    // lastResult op'а общий для всех инстансов — результат кладём в
-    // instance-поле, иначе превью показывает чужой item.
-    async _ensureLoaded(): Promise<void> {
-        const id = this.workItemId;
-        if (typeof id !== 'string' || id.length === 0) {
-            return;
-        }
-        const mine = this._loadedItem;
-        if (isLoadedWorkItem(mine) && mine.work_item_id === id) {
-            return;
-        }
-        const result = await this._getOp.run({ work_item_id: id });
-        if (isLoadedWorkItem(result) && result.work_item_id === id) {
-            this._loadedItem = result;
-        }
     }
 
     _formatDate(value: unknown): string {
@@ -258,7 +214,7 @@ export class PlatformWorkItemPreview extends PlatformElement {
     }
 
     _renderCardBody(item: WorkItemLite | null): TemplateResult {
-        const loading = item === null && this._getOp.busy;
+        const loading = item === null && this.lookup.busy;
         return item
             ? html`
                 <div class="platform-work-item-preview-portal__header">
@@ -290,7 +246,7 @@ export class PlatformWorkItemPreview extends PlatformElement {
                     ? html`<p class="platform-work-item-preview-portal__description">${this._description(item)}</p>`
                     : null}
                 <div class="platform-work-item-preview-portal__footer">
-                    <button type="button" class="platform-work-item-preview-portal__open-btn" @click=${() => this._emitOpen()}>
+                    <button type="button" class="platform-work-item-preview-portal__open-btn surface-action" @click=${() => this._emitOpen()}>
                         <platform-icon name="arrow-right" size="14"></platform-icon>
                         ${this.t('work_item_preview.open')}
                     </button>
@@ -306,9 +262,9 @@ export class PlatformWorkItemPreview extends PlatformElement {
     }
 
     override render(): TemplateResult {
-        const item = this._resolvedItem();
+        const item = this.item ?? this.lookup.value;
         return html`
-            <platform-hover-card
+            <platform-hover-card interactive
                 ?open=${this.previewOpen}
                 .anchor=${this.anchorRect}
                 width=${PREVIEW_WIDTH}
@@ -328,13 +284,13 @@ export class PlatformWorkItemPreview extends PlatformElement {
     declare workItemId: string;
     declare item: WorkItemLite | null;
     declare anchorRect: { x: number; y: number; width: number; height: number } | null;
-    declare _loadedItem: WorkItemLite | null;
 
-    private _getOp: OpController;
+    private readonly lookup = new WorkItemLookup(this, () => this.previewOpen && !this.item ? this.workItemId : '');
     private _locale: SelectController<string>;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        surfaceActionStyles,
         unsafeCSS(WORK_ITEM_PREVIEW_CSS),
         css`
             :host {

@@ -28,7 +28,7 @@ from core.identity.mcp_access import (
     grant_reference,
     review_path,
 )
-from core.identity.mcp_clients import CLIENTS, OAUTH_PATH, RESOURCE_PATH, cursor_uri
+from core.identity.mcp_clients import CLIENTS, OAUTH_PATH, RESOURCE_PATH, cursor_uri, vscode_uri
 from core.middleware.auth.company_resolver import mcp_issuer
 from core.request_scope import require_company_viewer
 from core.utils.tokens import TokenType
@@ -131,8 +131,8 @@ input[type=text]{{flex:1;min-width:0;border:1px solid var(--line);padding:.65rem
 input[type=checkbox]{{width:1.15rem;height:1.15rem;flex:none;margin:0}}
 footer,.copy{{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}}
 footer{{position:sticky;bottom:0;background:Canvas;border-top:1px solid var(--line);margin-top:1rem;padding:.8rem 0}}
-button{{background:var(--soft);color:inherit;min-height:44px;padding:.65rem 1rem;border:0;border-radius:.72rem;font:inherit;cursor:pointer}}
-button:hover:not(:disabled){{box-shadow:inset 0 0 0 1px var(--accent)}}
+button,.copy a{{background:var(--soft);color:inherit;min-height:44px;padding:.65rem 1rem;border:0;border-radius:.72rem;font:inherit;cursor:pointer}}
+button:hover:not(:disabled),.copy a:hover{{box-shadow:inset 0 0 0 1px var(--accent)}}
 button:disabled{{opacity:.5;cursor:default}}
 pre{{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;padding:1rem;border-radius:.8rem;background:var(--soft);unicode-bidi:plaintext}}
 button[value=allow],button[value=approve]{{flex:1;background:var(--accent);color:Canvas}}
@@ -231,7 +231,8 @@ async def connections(request: Request, di: Di) -> Response:
     return _page(
         f"""<h1>{_label("my_agents")}</h1>
 <p>{_label("select")}</p>
-<a href="{escape(cursor_uri(resource))}">{_label("cursor")} ↗</a>
+<div class="copy"><a href="{escape(cursor_uri(resource))}">{_label("cursor")} ↗</a>
+<a href="{escape(vscode_uri(resource))}">{_label("vscode")} ↗</a></div>
 <h2>{_label("copy")}</h2>
 <div class="copy">{buttons}<button type="button" data-command="{escape(resource)}" data-next="{_label("url_copied")}">{_label("other")}</button></div>
 <small>{_label("terminal")}</small><small role="status" id="copy-status"></small>
@@ -296,6 +297,15 @@ async def authorization_server(request: Request) -> Response:
     )
 
 
+_EDITOR_CALLBACKS = {
+    "http://localhost:8787/callback": (
+        "cursor://anysphere.cursor-mcp/oauth/callback",
+        "https://www.cursor.com/agents/mcp/oauth/callback",
+    ),
+    "http://127.0.0.1:33418/": ("https://vscode.dev/redirect",),
+}
+
+
 @router.post(OAUTH_PATH + "/register")
 async def register_client(request: Request, registration: Registration, di: Di) -> Response:
     if (
@@ -309,16 +319,12 @@ async def register_client(request: Request, registration: Registration, di: Di) 
         request.client.host if request.client else "local"
     ):
         return Response(status_code=429, headers={"Retry-After": "60"})
-    # Cursor advertises the CLI, editor and hosted agent together. Register and
-    # return only the requested loopback callback, never either remote alternative.
-    if len(registration.redirect_uris) == 3 and set(registration.redirect_uris) == {
-        "cursor://anysphere.cursor-mcp/oauth/callback",
-        "https://www.cursor.com/agents/mcp/oauth/callback",
-        "http://localhost:8787/callback",
-    }:
-        registration = registration.model_copy(
-            update={"redirect_uris": ["http://localhost:8787/callback"]}
-        )
+    # Editors can advertise desktop and hosted callbacks together. Only
+    # register the exact loopback URI. Other mixed sets still fail closed.
+    for local, alternatives in _EDITOR_CALLBACKS.items():
+        if sorted(registration.redirect_uris) == sorted([local, *alternatives]):
+            registration = registration.model_copy(update={"redirect_uris": [local]})
+            break
     try:
         client_id = await di.mcp_access.register(
             LocalClient(

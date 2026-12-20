@@ -1,6 +1,7 @@
 import { Temporal } from '@js-temporal/polyfill';
 
 const RFC3339 = /^(?!0000)\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+const DATE_ONLY = /^(?!0000)\d{4}-\d{2}-\d{2}$/;
 const LOCAL_MINUTE = /^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 
 // PostgreSQL поддерживает более широкий диапазон лет, чем datetime в API.
@@ -28,6 +29,16 @@ export function utcInstant(value: string): string {
     return instant(value).toString();
 }
 
+/** Граница Intl. Точность исходной строки в запросах не меняется. */
+export function instantMilliseconds(value: string): number {
+    return instant(value).epochMilliseconds;
+}
+
+/** Отсутствие часов — свойство типа DATE. Недопустимые дни не исправляются. */
+export function plainDay(value: string): Temporal.PlainDate | null {
+    return DATE_ONLY.test(value) ? Temporal.PlainDate.from(value) : null;
+}
+
 export function localMinute(value: string, zone: string): string {
     return instant(value).toZonedDateTimeISO(namedZone(zone)).toPlainDateTime().toString({ smallestUnit: 'minute' });
 }
@@ -40,6 +51,7 @@ export interface MinuteResolution {
     value: string | null;
     offsets: string[];
     selected?: string;
+    suggestion?: string;
 }
 
 /** Ноль моментов при пропуске часа, два при повторе. Сохраняем точность при правке других полей. */
@@ -51,15 +63,19 @@ export function resolveMinute(local: string, zone: string, offset?: string, orig
         const prior = original ? instant(original) : null;
         const plain = Temporal.PlainDateTime.from(local);
         const candidates = new Map<string, string>();
+        let suggestion: string | undefined;
         for (const disambiguation of ['earlier', 'later'] as const) {
             const zoned = plain.toZonedDateTime(zone, { disambiguation });
             if (zoned.toPlainDateTime().equals(plain)) {
                 const value = zoned.toInstant();
                 if (inRange(value)) candidates.set(zoned.offset, value.toString());
+            } else if (disambiguation === 'later' && inRange(zoned.toInstant())) {
+                // Предложение видно только при пропуске. Сохранение требует явного выбора.
+                suggestion = zoned.toPlainDateTime().toString({ smallestUnit: 'minute' });
             }
         }
         const offsets = [...candidates.keys()];
-        if (offsets.length === 0) return invalid;
+        if (offsets.length === 0) return suggestion ? { ...invalid, suggestion } : invalid;
         const unchanged = prior?.toZonedDateTimeISO(zone);
         if (unchanged && (!offset || unchanged.offset === offset)
             && unchanged.toPlainDateTime().toString({ smallestUnit: 'minute' }) === local) {
@@ -92,13 +108,13 @@ export function lastCalendarDay(value: string, zone: string): string {
 export function moveInterval(
     start: string, end: string, zone: string, allDay: boolean, day: string, minutes?: number,
 ): { start: string; end: string } | null {
-    if (!LOCAL_MINUTE.test(day + 'T00:00')) return null;
     try {
         const from = instant(start);
         const to = instant(end);
         if (Temporal.Instant.compare(from, to) >= 0) return null;
         const source = from.toZonedDateTimeISO(namedZone(zone));
-        const target = Temporal.PlainDate.from(day);
+        const target = plainDay(day);
+        if (!target) return null;
         if (allDay) {
             const last = Temporal.PlainDate.from(lastCalendarDay(end, zone));
             const shifted = target.add(source.toPlainDate().until(last));

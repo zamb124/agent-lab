@@ -40,3 +40,8 @@ OAUTH_PATH = _REGISTRY.oauth_path
 def cursor_uri(resource: str) -> str:
     payload = json.dumps({"url": resource}, separators=(",", ":")).encode()
     return _REGISTRY.cursor_install + quote(base64.b64encode(payload).decode(), safe="")
+
+
+def vscode_uri(resource: str) -> str:
+    payload = json.dumps({"name": "linnex", "type": "http", "url": resource}, separators=(",", ":"))
+    return "vscode:mcp/install?" + quote(payload, safe="")

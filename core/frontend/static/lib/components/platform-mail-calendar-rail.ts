@@ -3,9 +3,11 @@
  * В компактном меню календаря inline размещает переключатель и ящики в строку.
  */
 import { html, css, nothing } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import './platform-icon.js';
+import { surfaceActionStyles } from '../styles/shared/button.styles.js';
+import { repeat } from 'lit/directives/repeat.js';
 import { MAIL_EVENTS } from '../events/reducers/mail.js';
 import type { MailBindingRecord, MailState } from '../events/reducers/mail.js';
 import type { SelectController } from '../events/select-controller.js';
@@ -24,6 +26,7 @@ export class PlatformMailCalendarRail extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        surfaceActionStyles,
         css`
             :host {
                 display: flex;
@@ -79,16 +82,15 @@ export class PlatformMailCalendarRail extends PlatformElement {
                 font-size: 0.75rem;
                 font-weight: 600;
                 flex-shrink: 0;
-                transition-property: background-color, border-color, color;
-                transition-duration: var(--motion-duration-micro);
-                transition-timing-function: var(--motion-ease-standard);
+                transition: var(--motion-transition-colors);
+                --_surface-hover: var(--glass-tint-medium);
             }
-            .rail-btn:hover {
-                background: var(--accent-subtle);
-            }
-            .rail-btn.surface-active {
+            .rail-btn[aria-current="page"] {
+                --_surface-hover: var(--accent-subtle);
+                --_surface-hover-border: var(--accent);
                 background: var(--accent-subtle);
                 color: var(--accent);
+                border-color: var(--accent);
             }
             .rail-avatar {
                 width: 36px;
@@ -102,7 +104,7 @@ export class PlatformMailCalendarRail extends PlatformElement {
                 font-weight: 700;
                 letter-spacing: 0.02em;
             }
-            .rail-btn.mailbox-active .rail-avatar {
+            .rail-btn[aria-pressed="true"] .rail-avatar {
                 box-shadow: var(--focus-ring);
             }
             .rail-role-mark {
@@ -170,7 +172,7 @@ export class PlatformMailCalendarRail extends PlatformElement {
         const mail: MailState | undefined = this._mailSelect.value;
         const bindings = Array.isArray(mail?.bindings) ? mail.bindings : [];
         return html`
-            ${bindings.map((binding: MailBindingRecord) => {
+            ${repeat(bindings, (binding) => binding.mailbox_binding_id, (binding: MailBindingRecord) => {
                 const initials = initialsFromName(typeof binding.local_part === 'string' ? binding.local_part : '');
                 const active = binding.mailbox_binding_id === mail?.activeMailboxBindingId;
                 const bg = this._avatarColor(binding);
@@ -180,7 +182,9 @@ export class PlatformMailCalendarRail extends PlatformElement {
                     : binding.email_address;
                 return html`
                     <button
-                        class="rail-btn ${active ? 'mailbox-active' : ''}"
+                        class="rail-btn surface-action"
+                        aria-label=${title}
+                        aria-pressed=${String(active)}
                         type="button"
                         title=${title}
                         @click=${() => this._selectMailbox(binding.mailbox_binding_id)}
@@ -192,7 +196,8 @@ export class PlatformMailCalendarRail extends PlatformElement {
             })}
             <div class="rail-switch">
                 <button
-                    class="rail-btn ${this.surface === 'mail' ? 'surface-active' : ''}"
+                    class="rail-btn surface-action"
+                    aria-current=${this.surface === 'mail' ? 'page' : nothing}
                     type="button"
                     title=${this.t('rail_mail')}
                     aria-label=${this.t('rail_mail')}
@@ -201,7 +206,8 @@ export class PlatformMailCalendarRail extends PlatformElement {
                     <platform-icon name="mail" size="18"></platform-icon>
                 </button>
                 <button
-                    class="rail-btn ${this.surface === 'calendar' ? 'surface-active' : ''}"
+                    class="rail-btn surface-action"
+                    aria-current=${this.surface === 'calendar' ? 'page' : nothing}
                     type="button"
                     title=${this.t('rail_calendar')}
                     aria-label=${this.t('rail_calendar')}
@@ -213,7 +219,7 @@ export class PlatformMailCalendarRail extends PlatformElement {
             ${this.showSettings
                 ? html`
                     <button
-                        class="rail-btn"
+                        class="rail-btn surface-action"
                         type="button"
                         title=${this.t('settings')}
                         @click=${() => this._onSettingsClick()}

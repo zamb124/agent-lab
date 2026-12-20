@@ -8,6 +8,7 @@ import { workspaceModalStyles } from '../styles/shared/workspace-modal.styles.js
 import { MOBILE_MAX_WIDTH_PX } from '../utils/viewport-breakpoints.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import { ownsModalDismiss } from '../utils/modal-z-stack.js';
 import { PlatformModal } from './glass-modal.js';
 import { buttonStyles } from '../styles/shared/button.styles.js';
 import './platform-icon.js';
@@ -2303,6 +2304,7 @@ export class PlatformMailModal extends PlatformModal {
     }
 
     _startCompose() {
+        if (this._composeOpen) return;
         this.dispatch(MAIL_EVENTS.COMPOSE_DRAFT_SET, {
             to: '',
             subject: '',
@@ -2856,18 +2858,19 @@ export class PlatformMailModal extends PlatformModal {
         return this._isEditableElement(deepActiveElement(this.ownerDocument));
     }
 
-    _handleMailKeydown(event: KeyboardEvent): void {
-        if (!this.open || (this._mailSelect.value).adminMode) return;
-        if (this._isTypingTarget(event)) return;
-        const key = event.key;
-        if (key === 'Escape') {
-            if (this._composeOpen) {
-                event.preventDefault();
-                this._closeCompose();
-                return;
-            }
+    protected override dismissTopLayer(): void {
+        if (this._composeOpen) {
+            this._closeCompose();
             return;
         }
+        super.dismissTopLayer();
+    }
+
+    _handleMailKeydown(event: KeyboardEvent): void {
+        if (event.defaultPrevented || event.isComposing || event.repeat || event.ctrlKey || event.metaKey
+            || event.altKey || !ownsModalDismiss(this) || this._composeOpen || this._mailSelect.value.adminMode
+            || this._isTypingTarget(event)) return;
+        const key = event.key;
         if (key === 'j' || key === 'J') {
             event.preventDefault();
             this._selectAdjacentMessage(1);

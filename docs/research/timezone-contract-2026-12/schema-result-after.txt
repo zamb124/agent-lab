@@ -1,0 +1,1 @@
+databases=15 columns=389 models=388 naive_db=0 naive_models=0 only_model=0 only_sql=1 errors=0

@@ -154,8 +154,6 @@
         "preset_weekly_mon_9": "Mondays at 09:00"
     },
     "date_picker": {
-        "time_gap": "This time does not exist in the selected time zone. Choose another time.",
-        "time_fold": "The clocks go back. Which time do you mean?",
         "apply": "Apply",
         "calendar_label": "Calendar",
         "clear": "Clear",

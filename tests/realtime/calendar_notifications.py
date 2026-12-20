@@ -17,6 +17,7 @@ from core.push.delivery import delivery_receipt_key
 from core.push.message import PushMessage
 from core.push.models import PushSubscription
 from core.types import require_json_object
+from core.utils.time import format_instant
 from core.utils.tokens import get_token_service
 from core.websocket.publisher import Notification
 from tests.realtime.centrifugo_ws import CentrifugoWsClient, connect_centrifugo, wait_platform_event
@@ -110,7 +111,7 @@ class CalendarRun:
 def _payload(title: str, start: datetime, binding: str | None) -> dict[str, object]:
     return {
         "kind": "meeting", "timezone": "UTC", "title": title, "mailbox_binding_id": binding, "source": "platform",
-        "start_at": start.isoformat(), "end_at": (start + timedelta(minutes=30)).isoformat(),
+        "start_at": format_instant(start), "end_at": format_instant(start + timedelta(minutes=30)),
         "metadata": {"reminder_image_url": IMAGE},
     }
 

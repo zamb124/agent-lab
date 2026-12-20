@@ -12,33 +12,37 @@ export const iconCommandStyles = css`
     --btn-radius: var(--radius-md);
 `;
 
+export const surfacePressStyles = css`
+    background-image: linear-gradient(var(--glass-tint-strong), var(--glass-tint-strong));
+    box-shadow: var(--platform-btn-edge-pressed);
+    transition: none;
+`;
+
 /** Отдельная цель строки, профиля или карточки. Размеры задаёт владелец раскладки. */
 export const surfaceActionStyles = css`
     .surface-action { -webkit-tap-highlight-color: transparent; }
     @media (hover: hover) and (pointer: fine) {
-        .surface-action:enabled:hover {
+        .surface-action:is(:enabled, a[href]):hover {
             background-color: var(--_surface-hover, var(--glass-solid-medium));
             border-color: var(--_surface-hover-border, var(--glass-border-medium));
         }
     }
-    .surface-action:enabled:active {
-        background-image: linear-gradient(var(--glass-tint-strong), var(--glass-tint-strong));
-        box-shadow: var(--platform-btn-edge-pressed);
-        transition: none;
+    .surface-action:is(:enabled, a[href]):active {
+        ${surfacePressStyles}
     }
     .surface-action:focus-visible {
         outline: var(--focus-outline);
         outline-offset: -2px;
     }
     @media (pointer: coarse), (hover: none) {
-        .surface-action:enabled, .surface-action:disabled {
+        .surface-action:is(:enabled, a[href]), .surface-action:disabled {
             min-width: var(--control-min-tap-target);
             min-height: var(--control-min-tap-target);
         }
     }
     @media (forced-colors: active) {
         .surface-action[aria-pressed="true"] { border: 1px solid Highlight; text-decoration: underline; }
-        .surface-action:enabled:active { outline: 2px solid Highlight; }
+        .surface-action:is(:enabled, a[href]):active { outline: 2px solid Highlight; }
     }
 `;
 

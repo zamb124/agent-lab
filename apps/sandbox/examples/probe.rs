@@ -23,7 +23,6 @@ use tokio::{
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 enum Plan {
     Replay {
-        #[serde(default)]
         cases: BTreeMap<String, Case>,
     },
     Latency {
@@ -45,17 +44,44 @@ enum Plan {
 struct Case {
     args: serde_json::Map<String, Value>,
     state: serde_json::Map<String, Value>,
-    result: Value,
+    expect: Expectation,
 }
 
-/// Execute unmodified publications with no capability transport or external credentials.
-async fn replay(worker: &Worker, digest: &str, case: Option<&Case>) -> Result<bool> {
-    let mut payload = json!({"args":{},"state":{},"metadata":{},"env":{}});
-    if let Some(case) = case {
-        payload["args"] = Value::Object(case.args.clone());
-        payload["state"] = Value::Object(case.state.clone());
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Expectation {
+    Result(Value),
+    Handoff(String),
+}
+
+struct Handoff(Invocation);
+
+impl std::fmt::Debug for Handoff {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
     }
-    let input = serde_json::to_vec(&payload)?;
+}
+
+impl std::fmt::Display for Handoff {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("execution stopped before external effect")
+    }
+}
+
+impl std::error::Error for Handoff {}
+
+struct Offline;
+impl sandbox::node::Channel for Offline {
+    async fn invoke(&mut self, body: Vec<u8>) -> Result<Vec<u8>> {
+        Err(Handoff(serde_json::from_slice(&body)?).into())
+    }
+}
+
+/// A handoff is a terminal observation. No response or external access is granted.
+async fn replay(worker: &Worker, digest: &str, case: &Case) -> Result<&'static str> {
+    let input = serde_json::to_vec(&json!({
+        "args":case.args,"state":case.state,"metadata":{},"env":{}
+    }))?;
     let mut first = None;
     for hot in [false, true] {
         if hot {
@@ -63,24 +89,39 @@ async fn replay(worker: &Worker, digest: &str, case: Option<&Case>) -> Result<bo
         }
         let attempt = worker.reserve(digest, false).await?;
         ensure!(attempt.hot == hot, "incorrect VM readiness");
-        let output: Value = serde_json::from_slice(&attempt.execute(&input, ()).await?)?;
-        ensure!(
-            output["status"] == "completed"
-                && output["error"].is_null()
-                && output.get("failure").is_none()
-                && output.get("result").is_some(),
-            "incomplete execution"
-        );
-        if let Some(case) = case {
-            ensure!(output["result"] == case.result, "unexpected result");
+        let reply = attempt.execute(&input, Offline).await;
+        match &case.expect {
+            Expectation::Handoff(name) => {
+                let Handoff(call) = reply
+                    .err()
+                    .context("missing handoff")?
+                    .downcast::<Handoff>()?;
+                ensure!(
+                    call.name == *name && call.args.is_empty() && call.kwargs == case.args,
+                    "unexpected handoff"
+                );
+            }
+            Expectation::Result(expected) => {
+                let output: Value = serde_json::from_slice(&reply?)?;
+                ensure!(
+                    output["status"] == "completed"
+                        && output["error"].is_null()
+                        && output.get("failure").is_none()
+                        && output.get("result") == Some(expected),
+                    "unexpected result"
+                );
+                let state = output.get("state").context("missing state")?;
+                if let Some(previous) = first {
+                    ensure!(previous == *state, "cold and hot state differ");
+                }
+                first = Some(state.clone());
+            }
         }
-        let observed = (output["result"].clone(), output["state"].clone());
-        if let Some(previous) = first {
-            ensure!(previous == observed, "cold and hot execution differ");
-        }
-        first = Some(observed);
     }
-    Ok(case.is_some())
+    Ok(match case.expect {
+        Expectation::Result(_) => "verified",
+        Expectation::Handoff(_) => "handoff",
+    })
 }
 
 fn ms(start: Instant) -> f64 {
@@ -202,22 +243,18 @@ async fn main() -> Result<()> {
                     .all(|p| p.company_id == company && p.is_function),
                 "expected one company's SDK publications"
             );
-            ensure!(
-                cases.is_empty() || cases.keys().eq(records.keys()),
-                "incomplete replay cases"
-            );
+            ensure!(cases.keys().eq(records.keys()), "incomplete replay cases");
             let worker = engine.worker(&company, 30)?;
             let mut failures = 0;
             for (index, (id, record)) in records.iter().enumerate() {
                 let start = Instant::now();
                 let outcome = timeout(
                     Duration::from_secs(75),
-                    replay(&worker, &record.manifest_digest, cases.get(id)),
+                    replay(&worker, &record.manifest_digest, &cases[id]),
                 )
                 .await;
                 let status = match outcome {
-                    Ok(Ok(true)) => "verified",
-                    Ok(Ok(false)) => "consistent",
+                    Ok(Ok(status)) => status,
                     Ok(Err(_)) => "failed",
                     Err(_) => "timeout",
                 };

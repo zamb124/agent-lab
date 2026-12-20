@@ -8,10 +8,11 @@
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
-import type { OpController } from '../base/use-resource.js';
+import { WorkItemLookup } from '../base/work-item-lookup.js';
+import { surfaceActionStyles } from '../styles/shared/button.styles.js';
 import type { SelectController } from '../events/select-controller.js';
 import { openWorkItemDetail } from '../utils/work-item-deeplink.js';
-import { isIsoDateLike, isLoadedWorkItem, isWorkItemState, workItemAssigneeUserId, type WorkItemLite } from '../utils/work-item-display.js';
+import { isIsoDateLike, isWorkItemState, workItemAssigneeUserId, type WorkItemLite } from '../utils/work-item-display.js';
 import { formatPlatformDate } from '../utils/format-platform-date.js';
 import './platform-icon.js';
 import './platform-user-chip.js';
@@ -34,7 +35,6 @@ export class PlatformWorkItemBadge extends PlatformElement {
         _previewOpen: { state: true },
         _previewAnchorRect: { state: true },
         _previewPinned: { state: true },
-        _loadedItem: { state: true },
     };
     declare workItemId: string;
     declare item: WorkItemLite | null;
@@ -46,14 +46,15 @@ export class PlatformWorkItemBadge extends PlatformElement {
     declare _previewOpen: boolean;
     declare _previewAnchorRect: DOMRect | { top: number; left: number; right: number; bottom: number; width: number; height: number } | null;
     declare _previewPinned: boolean;
-    declare _loadedItem: WorkItemLite | null;
 
+    private _dismissedFromPreview = false;
     private _previewCloseTimer: number | null;
-    private _getOp: OpController;
+    private readonly lookup = new WorkItemLookup(this, () => this.item ? '' : this.workItemId);
     private _locale: SelectController<string>;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        surfaceActionStyles,
         css`
             :host {
                 display: inline-flex;
@@ -123,10 +124,7 @@ export class PlatformWorkItemBadge extends PlatformElement {
             }
             .badge.interactive {
                 cursor: pointer;
-            }
-            .badge.interactive:hover {
-                background: var(--glass-tint-medium);
-                border-color: var(--glass-border-medium);
+                --_surface-hover: var(--glass-tint-medium);
             }
             .state-dot {
                 width: 8px;
@@ -271,8 +269,6 @@ export class PlatformWorkItemBadge extends PlatformElement {
         this._previewAnchorRect = null;
         this._previewPinned = false;
         this._previewCloseTimer = null;
-        this._loadedItem = null;
-        this._getOp = this.useOp('worktracker/work_item_get');
         this._locale = this.select((s) => {
             const locale = s.i18n.locale;
             return locale.length > 0 ? locale : 'en';
@@ -287,45 +283,14 @@ export class PlatformWorkItemBadge extends PlatformElement {
         if (this.variant && !ALLOWED_VARIANTS.has(this.variant)) {
             throw new Error(`platform-work-item-badge: invalid variant "${this.variant}"`);
         }
-        if (changed.has('workItemId') || changed.has('item')) {
-            this._loadedItem = null;
-            if (this._resolvedItem() === null) {
-                void this._ensureLoaded();
-            }
-        }
+        if (changed.has('workItemId') || changed.has('showPreview')) this._onPreviewLeave();
     }
 
-    _resolvedItem(): WorkItemLite | null {
-        if (this.item && typeof this.item === 'object') {
-            return this.item;
-        }
-        const mine = this._loadedItem;
-        const id = this._effectiveWorkItemId();
-        if (isLoadedWorkItem(mine) && mine.work_item_id === id) {
-            return mine;
-        }
-        const result = this._getOp.lastResult;
-        if (isLoadedWorkItem(result) && result.work_item_id === id) {
-            return result;
-        }
-        return null;
-    }
-
-    // lastResult op'а общий для всех инстансов — результат кладём в
-    // instance-поле, иначе список бейджей рендерит один и тот же item.
-    async _ensureLoaded() {
-        const id = this._effectiveWorkItemId();
-        if (!id) {
-            return;
-        }
-        const mine = this._loadedItem;
-        if (isLoadedWorkItem(mine) && mine.work_item_id === id) {
-            return;
-        }
-        const result = await this._getOp.run({ work_item_id: id });
-        if (isLoadedWorkItem(result) && result.work_item_id === id) {
-            this._loadedItem = result;
-        }
+    override disconnectedCallback(): void {
+        if (this._previewCloseTimer !== null) clearTimeout(this._previewCloseTimer);
+        this._previewCloseTimer = null;
+        this._onPreviewLeave();
+        super.disconnectedCallback();
     }
 
     _effectiveWorkItemId() {
@@ -450,8 +415,8 @@ export class PlatformWorkItemBadge extends PlatformElement {
         if (!id) {
             throw new Error('platform-work-item-badge: work-item-id or .item required');
         }
-        const item = this._resolvedItem();
-        const loading = item === null && this._getOp.busy;
+        const item = this.item ?? this.lookup.value;
+        const loading = item === null && this.lookup.busy;
         const state = isWorkItemState(item?.state) ? item.state : nothing;
         const dot = state === nothing ? nothing : html`<span class="state-dot" data-state=${state}></span>`;
         const title = item && typeof item.title === 'string' ? item.title : id;
@@ -476,17 +441,29 @@ export class PlatformWorkItemBadge extends PlatformElement {
         return html`
             <button
                 type="button"
-                class="badge ${interactiveClass}"
+                class="badge surface-action ${interactiveClass}"
                 data-state=${state}
                 ?disabled=${!this.interactive}
                 @click=${this._onClick}
+                @focus=${(event: FocusEvent) => {
+                    if (this._dismissedFromPreview) {
+                        this._dismissedFromPreview = false;
+                        return;
+                    }
+                    if (event.target instanceof Element && event.target.matches(':focus-visible')) this._onMouseEnter();
+                }}
+                @blur=${this._onMouseLeave}
                 @mouseenter=${this._onMouseEnter}
                 @mouseleave=${this._onMouseLeave}
             >
                 ${body}
             </button>
             <platform-work-item-preview
-                ?preview-open=${this._previewOpen}
+                ?preview-open=${this._previewOpen && item !== null}
+                @hover-card-dismiss=${() => {
+                    this._dismissedFromPreview = this.shadowRoot?.activeElement?.localName === 'platform-work-item-preview';
+                    this._onPreviewLeave();
+                }}
                 work-item-id=${id}
                 .item=${item}
                 .anchorRect=${this._previewAnchorRect}

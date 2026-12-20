@@ -71,6 +71,14 @@ describe('platform-calendar-modal', () => {
         }
     });
 
+    it('rejects instant strings and non-existent dates before changing the visible day', () => {
+        const anchor = modal._anchorDate;
+        for (const value of ['2026-02-29', '2026-05-16T12:00:00Z', '2026-01-32', '0000-01-01']) {
+            expect(() => modal._selectDate(value)).to.throw(RangeError);
+            expect(modal._anchorDate).to.equal(anchor);
+        }
+    });
+
     it('opens the calendar date of a saved all-day event across the date line', async () => {
         modal._eventRequestId = 'date-line';
         const event = {

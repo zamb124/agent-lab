@@ -1357,7 +1357,7 @@ export class WikiPageView extends PlatformPage {
             >
                 <span>${this.t('page.edited_label')}</span>
                 <platform-user-chip user-id=${page.last_edited_by_user_id} size="sm"></platform-user-chip>
-                <span>${formatPlatformDateTime(new Date(updatedAt), textOrEmpty(this._locale.value))}</span>
+                <span>${formatPlatformDateTime(updatedAt, textOrEmpty(this._locale.value))}</span>
             </button>
         `;
     }

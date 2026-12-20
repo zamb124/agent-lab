@@ -1,12 +1,14 @@
-import { fieldFeedback, type FieldFeedback } from '../../platform-element/field-feedback.js';
+import type { FieldFeedback } from '../../platform-element/field-feedback.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import {
+    browserTimeZone,
     formatPlatformDate,
     formatPlatformDateTime,
     normalizeIsoDateForField,
 } from '../../utils/format-platform-date.js';
+import { renderTimeChoice, timeChoiceStyles } from '../../utils/time-choice.js';
 import { localMinute, resolveMinute } from '../../utils/instant.js';
 import '../platform-date-picker.js';
 import { isPlainRecord } from '../../events/payload.js';
@@ -22,16 +24,6 @@ function changeValue(event: Event): string | null {
     }
     return value;
 }
-
-function inputValue(event: Event): string {
-    const target = event.target;
-    if (!(target instanceof HTMLInputElement)) {
-        throw new Error('platform-field-date: input target must be an input');
-    }
-    return target.value;
-}
-
-const ISO_DATE_VALUE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 export class PlatformFieldDate extends PlatformElement {
     static i18nNamespace = 'platform';
@@ -56,13 +48,18 @@ export class PlatformFieldDate extends PlatformElement {
     declare zone: string | undefined;
     private declare pending: string | undefined;
 
+    clearPending(): void {
+        this.pending = undefined;
+    }
+
     private get timeZone(): string {
-        return this.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+        return this.zone ?? browserTimeZone();
     }
     declare placeholder: string;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        timeChoiceStyles,
         css`
             :host {
                 display: block;
@@ -74,13 +71,6 @@ export class PlatformFieldDate extends PlatformElement {
                 font-variant-numeric: tabular-nums;
             }
 
-            small, [role=alert], .offsets {
-                display: block;
-                margin-top: .35rem;
-                font-size: .8rem;
-                line-height: 1.4;
-            }
-            .offsets label { display: inline-flex; align-items: center; padding: .45rem .5rem .45rem 0; }
             platform-date-picker {
                 width: 100%;
             }
@@ -118,22 +108,6 @@ export class PlatformFieldDate extends PlatformElement {
         }));
     }
 
-    _onFreeformDateInput(e: InputEvent): void {
-        const v = inputValue(e);
-        this.dispatchEvent(new CustomEvent('change', {
-            detail: { value: v },
-            bubbles: true,
-            composed: true,
-        }));
-    }
-
-    _storedStringMatchesIsoFormat(val: unknown): boolean {
-        if (val === null || val === undefined) return true;
-        if (typeof val !== 'string') return false;
-        if (val.length === 0) return true;
-        return ISO_DATE_VALUE.test(val);
-    }
-
     _normalizeFieldValue(val: unknown): string {
         if (val === null || val === undefined) {
             return '';
@@ -144,7 +118,7 @@ export class PlatformFieldDate extends PlatformElement {
         if (val.length === 0) {
             return '';
         }
-        return this.datetime ? localMinute(val, this.timeZone) : normalizeIsoDateForField(val);
+        return this.datetime ? localMinute(val, this.timeZone) : normalizeIsoDateForField(val, this.timeZone);
     }
 
     private readonly locale = this.select(state => state.i18n.locale);
@@ -155,9 +129,9 @@ export class PlatformFieldDate extends PlatformElement {
         }
         const locale = this.locale.value;
         if (this.datetime) {
-            return formatPlatformDateTime(val, locale ?? 'ru');
+            return formatPlatformDateTime(val, locale, this.timeZone);
         }
-        return formatPlatformDate(this._normalizeFieldValue(val), locale ?? 'ru');
+        return formatPlatformDate(this._normalizeFieldValue(val), locale);
     }
 
     override render(): TemplateResult {
@@ -172,22 +146,6 @@ export class PlatformFieldDate extends PlatformElement {
         const raw = this.pending ?? this._normalizeFieldValue(this.value);
         const resolution = this.datetime && raw ? resolveMinute(raw, this.timeZone, undefined, this.value ?? undefined) : null;
 
-        if (!this.datetime && !this._storedStringMatchesIsoFormat(raw)) {
-            const display = typeof raw === 'string' ? raw : String(raw);
-            return html`
-                <input
-                    type="text"
-                    aria-label=${this.ariaLabel}
-                    ${fieldFeedback(this.fieldFeedback)}
-                    class="field-pill-input"
-                    .value=${display}
-                    placeholder=${this.placeholder}
-                    ?disabled=${this.disabled}
-                    @input=${this._onFreeformDateInput}
-                />
-            `;
-        }
-
         return html`
             <platform-date-picker
                 mode=${pickerMode}
@@ -200,20 +158,38 @@ export class PlatformFieldDate extends PlatformElement {
                 ?embedded=${true}
                 @change=${this._onChange}
             ></platform-date-picker>
-            ${this.datetime ? html`<small>${this.timeZone}</small>` : null}
-            ${resolution?.offsets.length === 0 ? html`<span role="alert">${this.t('date_picker.time_gap')}</span>` : null}
-            ${resolution && resolution.offsets.length > 1 ? html`
-                <div class="offsets" role="radiogroup" aria-label=${this.t('date_picker.time_fold')}>
-                    <div>${this.t('date_picker.time_fold')}</div>
-                    ${resolution.offsets.map(offset => html`<label>
-                        <input type="radio" name="offset" .checked=${offset === resolution.selected}
-                            ?disabled=${this.disabled}
-                            @change=${(event: Event) => { event.stopPropagation(); this.commit(raw, offset); }}>
-                        UTC${offset}
-                    </label>`)}
-                </div>` : null}
+            ${this.datetime ? renderTimeChoice({
+                zone: this.timeZone, locale: this.locale.value, name: 'offset', resolution,
+                disabled: this.disabled, onOffset: offset => this.commit(raw, offset),
+                onSuggestion: minute => this.commit(minute),
+            }) : null}
         `;
     }
 }
 
 customElements.define('platform-field-date', PlatformFieldDate);
+
+/** Не отправлять старое значение формы, пока пользователь уточняет время. */
+export class InstantFields {
+    private readonly pending = new Set<PlatformFieldDate>();
+
+    constructor(private readonly host: { requestUpdate(): void }) {}
+
+    readonly onValidity = (event: CustomEvent<{ valid: boolean }>): void => {
+        const field = event.composedPath()[0];
+        if (!(field instanceof PlatformFieldDate)) throw new TypeError('Expected platform-field-date');
+        if (event.detail.valid) this.pending.delete(field);
+        else this.pending.add(field);
+        this.host.requestUpdate();
+    };
+
+    get invalid(): boolean {
+        return Array.from(this.pending).some(field => field.isConnected);
+    }
+
+    reset(): void {
+        for (const field of this.pending) field.clearPending();
+        this.pending.clear();
+        this.host.requestUpdate();
+    }
+}

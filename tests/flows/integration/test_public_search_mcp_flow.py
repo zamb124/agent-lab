@@ -512,21 +512,15 @@ def test_quick_disables_reasoning_for_every_llm_step() -> None:
             assert deep[name]["llm"] == base[name]["llm"]
 
 
-def test_public_search_bundle_timeouts_cover_public_search_window() -> None:
-    """Регрессия таймаутов: bundle и все node timeouts не меньше окна public search chain."""
-    bundle_path = (
-        Path(__file__).resolve().parents[3]
-        / "apps"
-        / "flows"
-        / "bundles"
-        / "public_search"
-        / "flow.json"
-    )
-    bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
+def test_public_search_bundle_contract() -> None:
+    """Каждый узел кода явно закрепляет run независимо от порядка вспомогательных функций."""
+    bundle = json.loads((_FLOWS_BUNDLES_DIR / "public_search" / "flow.json").read_text())
     assert bundle["timeout"] == PUBLIC_SEARCH_WALL_TIME_SECONDS
 
-    def _assert_node_timeouts(nodes: dict[str, Any], scope: str) -> None:
+    def _assert_nodes(nodes: dict[str, Any], scope: str) -> None:
         for node_id, node in nodes.items():
+            if node.get("node_type") == "code":
+                assert node.get("entrypoint") == "run", f"{scope}:{node_id}"
             timeout = node.get("node_timeout_seconds")
             if timeout is None:
                 continue
@@ -534,11 +528,11 @@ def test_public_search_bundle_timeouts_cover_public_search_window() -> None:
                 f"{scope}:{node_id} timeout={timeout}"
             )
 
-    _assert_node_timeouts(bundle["nodes"], "base")
+    _assert_nodes(bundle["nodes"], "base")
     for branch_id, branch in bundle.get("branches", {}).items():
         branch_nodes = branch.get("nodes")
         if isinstance(branch_nodes, dict):
-            _assert_node_timeouts(branch_nodes, branch_id)
+            _assert_nodes(branch_nodes, branch_id)
 
 
 @pytest.mark.asyncio

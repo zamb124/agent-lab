@@ -562,7 +562,7 @@ export class GlassModal extends PlatformElement {
         this._position = { x: null, y: null };
         this._boundMouseMove = this._handleMouseMove.bind(this);
         this._boundMouseUp = this._handleMouseUp.bind(this);
-        trackModalLayer(this, () => this.close(), 'dialog');
+        trackModalLayer(this, () => this.dismissTopLayer(), 'dialog');
         this._portalRestoreParent = null;
         this._portalRestoreNext = null;
         this._portalRestoreFallbackTimer = null;
@@ -583,6 +583,11 @@ export class GlassModal extends PlatformElement {
             );
         }
         this.dispatch(CoreEvents.UI_MODAL_CLOSE, { id: this._modalId });
+    }
+
+    /** Escape and platform Back have a single owner, including an inline subview. */
+    protected dismissTopLayer(): void {
+        this.close();
     }
 
     /** Свёрнутое окно может оставаться на экране без блокировки рабочего пространства. */

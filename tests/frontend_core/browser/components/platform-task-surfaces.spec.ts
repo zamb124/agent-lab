@@ -1,0 +1,110 @@
+import { fixture, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
+import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
+import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { sendKeys } from '@web/test-runner-commands';
+import { collectFactories, getPlatformBus } from '@platform/lib/events/index.js';
+import { registerFactory } from '@platform/lib/events/factory-registry.js';
+import { workItemGetOp, workItemMoveOp, workItemsResource, worktrackerWorkItemFactories } from '@platform/lib/events/resources/work-items.resource.js';
+import { workItem } from '../../helpers/work-item.js';
+import '@platform/lib/components/platform-work-item-badge.js';
+import '@platform/lib/components/platform-hover-card.js';
+import '@platform/lib/components/platform-work-item-board.js';
+import '@platform/lib/components/platform-work-item-detail.js';
+import '@platform/lib/components/platform-work-item-preview.js';
+
+describe('platform task-surfaces', function () {
+    this.timeout(15000);
+    beforeEach(async () => {
+        resetPlatformState();
+        const factories = [...worktrackerWorkItemFactories];
+        for (const factory of factories) registerFactory(factory);
+        bootstrapTestBus({ slices: collectFactories(factories).slices });
+        await ensureTokensLoaded();
+    });
+
+    const a = { ...workItem('a', 'Estimate'), state: 'open', priority: 'normal', kind: 'generic' };
+    const b = { ...a, work_item_id: 'b', title: 'Follow up' };
+
+    it('opens once on Space and keeps failure and pending feedback local to each card', async () => {
+        const bus = getPlatformBus();
+        const board = await fixture<TestEl>(html`<platform-work-item-board .items=${[a,b]}></platform-work-item-board>`);
+        const root = shadow(board);
+        let opens = 0;
+        board.addEventListener('work-item-open', () => opens++);
+        qs(shadow(qs(root, 'platform-work-item-row')), 'button').focus();
+        await sendKeys({ press: 'Space' });
+        expect(opens).to.equal(1);
+        const { REQUESTED, FAILED, SUCCEEDED } = workItemMoveOp.events;
+        const first = bus.dispatch(REQUESTED, { work_item_id: 'a', state: 'in_progress' });
+        const second = bus.dispatch(REQUESTED, { work_item_id: 'b', state: 'done' });
+        await elementUpdated(board);
+        expect(qsa(root, '[aria-busy="true"]')).to.have.length(2);
+        bus.dispatch(FAILED, { message: 'No access' }, { causation_id: first!.id });
+        await elementUpdated(board);
+        expect(qs(root, '[data-state="open"] [role="alert"]').textContent).to.equal('No access');
+        expect(qs(root, '[data-state="done"] platform-work-item-row').item.work_item_id).to.equal('b');
+        const result = { ...b, state: 'done' };
+        bus.dispatch(SUCCEEDED, { result }, { causation_id: second!.id });
+        board.items = [a, result];
+        await elementUpdated(board);
+        expect(qsa(root, '[aria-busy="true"]')).to.be.empty;
+        expect(qsa(root, '[role="alert"]')).to.have.length(1);
+    });
+
+    it('shows the current resource after confirmation and subsequent push, even with an old input snapshot', async () => {
+        const bus = getPlatformBus();
+        bus.dispatch('team/members/loaded', { items: [{ user_id: 'u-1', name: 'Alex' }] });
+        bus.dispatch(workItemsResource.events.LIST_LOADED, { items: [a] });
+        const el = await fixture<TestEl>(html`<platform-work-item-detail .item=${a}></platform-work-item-detail>`);
+        const field = () => qs(shadow(el), '.inspector-control platform-field');
+        const move = bus.dispatch(workItemMoveOp.events.REQUESTED, { work_item_id: 'a', state: 'in_progress' });
+        await elementUpdated(el);
+        expect(field().disabled).to.be.true;
+        const result = { ...a, state: 'in_progress', updated_at: '2026-01-02T00:00:00Z' };
+        bus.dispatch(workItemMoveOp.events.SUCCEEDED, { result }, { causation_id: move!.id });
+        await elementUpdated(el);
+        expect(field().value).to.equal('in_progress');
+        bus.dispatch('worktracker/work_item/moved', { work_item: {
+            ...a, state: 'blocked', updated_at: '2026-01-03T00:00:00Z',
+        } });
+        await elementUpdated(el);
+        expect(field().value).to.equal('blocked');
+        expect(field().disabled).to.be.false;
+    });
+
+    it('keeps B when A finishes last and drops the preview after closing', async () => {
+        const bus = getPlatformBus();
+        const requests: string[] = [];
+        const stop = bus.subscribeType(workItemGetOp.events.REQUESTED, event => requests.push(event.id));
+        const el = await fixture<TestEl>(html`<platform-work-item-preview preview-open work-item-id="a"
+            .anchorRect=${new DOMRect(20, 20, 100, 20)}></platform-work-item-preview>`);
+        el.workItemId = 'b';
+        await elementUpdated(el);
+        stop();
+        expect(requests).to.have.length(2);
+        bus.dispatch(workItemGetOp.events.SUCCEEDED, { result: b }, { causation_id: requests[1]! });
+        await waitUntil(() => shadow(el).textContent?.includes(b.title) === true);
+        bus.dispatch(workItemGetOp.events.SUCCEEDED, { result: a }, { causation_id: requests[0]! });
+        await elementUpdated(el);
+        expect(shadow(el).textContent).to.include(b.title).and.not.include(a.title);
+        el.previewOpen = false;
+        await elementUpdated(el);
+        expect(shadow(el).textContent).not.to.include(b.title);
+    });
+
+    it('holds a keyboard preview through focus transfer and closes it on Escape', async () => {
+        const badge = await fixture<TestEl>(html`<platform-work-item-badge interactive .item=${a}></platform-work-item-badge>`);
+        const trigger = qs(shadow(badge), 'button');
+        await sendKeys({ press: 'Tab' });
+        await waitUntil(() => shadow(badge).activeElement === trigger);
+        const preview = qs(shadow(badge), 'platform-work-item-preview');
+        await waitUntil(() => preview.previewOpen);
+        const card = qs(shadow(preview), 'platform-hover-card');
+        await elementUpdated(card);
+        expect(qs(shadow(card), 'platform-popover').role).to.equal('dialog');
+        qs(shadow(preview), 'button').focus();
+        expect(badge._previewPinned).to.be.true;
+        await sendKeys({ press: 'Escape' });
+        await waitUntil(() => !preview.previewOpen && shadow(badge).activeElement === trigger);
+    });
+});

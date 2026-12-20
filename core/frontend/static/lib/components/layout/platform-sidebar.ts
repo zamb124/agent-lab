@@ -11,6 +11,7 @@ import { PlatformElement } from '../../platform-element/index.js';
 import { CoreEvents } from '../../events/contract.js';
 import { sidebarHostStyles, sidebarStyles } from '../../styles/shared/sidebar.styles.js';
 import '../platform-icon.js';
+import { surfaceActionStyles } from '../../styles/shared/button.styles.js';
 
 export class PlatformSidebar extends PlatformElement {
     static override properties: PropertyDeclarations = {
@@ -27,6 +28,7 @@ export class PlatformSidebar extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        surfaceActionStyles,
         sidebarHostStyles,
         sidebarStyles,
     ];
@@ -56,7 +58,7 @@ export class PlatformSidebar extends PlatformElement {
         return html`
             <button
                 type="button"
-                class="collapse-btn"
+                class="collapse-btn surface-action"
                 aria-label=${label}
                 title=${label}
                 aria-expanded=${String(!this.collapsed)}
@@ -106,7 +108,7 @@ export class PlatformSidebar extends PlatformElement {
                 <div class="sidebar-logo">
                     <button
                         type="button"
-                        class="sidebar-logo-hit"
+                        class="sidebar-logo-hit surface-action"
                         aria-label=${ariaLabel}
                         @click=${this._onLogoServicesClick}
                     >

@@ -1,3 +1,4 @@
+import { renderTimeChoice, timeChoiceStyles } from '../utils/time-choice.js';
 import { before, calendarDay, dayBoundary, lastCalendarDay, localMinute, moveInterval, resolveMinute } from '../utils/instant.js';
 import { MOBILE_MAX_WIDTH_PX, MOBILE_SHELL_MQ } from '../utils/viewport-breakpoints.js';
 import { html, css, nothing } from 'lit';
@@ -26,7 +27,7 @@ import type { MailState } from '../events/reducers/mail.js';
 import type { TeamMemberRecord } from '../events/reducers/team.js';
 
 import { COLOR_PALETTE, resolvePaletteColor } from '@platform/lib/utils/color-palette.js';
-import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
+import { browserTimeZone, formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 
 function calendarFailureMessage(event: PlatformEvent): string {
     const message = stringField(payloadFields(event).message);
@@ -120,7 +121,7 @@ function pad2(value: unknown): string {
 }
 
 function toDateInputValue(date: Date): string {
-    return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+    return `${String(date.getFullYear()).padStart(4, '0')}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 }
 
 /**
@@ -129,21 +130,11 @@ function toDateInputValue(date: Date): string {
  * расходятся с подписью периода (особенно при отрицательном смещении от UTC).
  */
 function parseDateInputLocal(isoDate: string): Date {
-    if (typeof isoDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
-        const parsed = new Date(isoDate);
-        if (Number.isNaN(parsed.getTime())) {
-            throw new Error(`Invalid calendar date: ${isoDate}`);
-        }
-        return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate(), 0, 0, 0, 0);
+    const day = new Date(isoDate + 'T00:00:00');
+    if (!Number.isFinite(day.getTime()) || toDateInputValue(day) !== isoDate || isoDate.startsWith('0000-')) {
+        throw new RangeError(`Invalid calendar date: ${isoDate}`);
     }
-    const y = Number(isoDate.slice(0, 4));
-    const m = Number(isoDate.slice(5, 7)) - 1;
-    const d = Number(isoDate.slice(8, 10));
-    return new Date(y, m, d, 0, 0, 0, 0);
-}
-
-function toDateTimeInputValue(date: Date): string {
-    return `${toDateInputValue(date)}T${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+    return day;
 }
 
 function addDays(date: Date, amount: number): Date {
@@ -396,6 +387,17 @@ interface EventFormState {
     [key: string]: unknown;
 }
 
+function meetingDraft(start: Date): EventFormState {
+    const timezone = browserTimeZone();
+    const end = new Date(start.getTime() + 30 * 60_000);
+    return {
+        kind: 'meeting', color: DEFAULT_EVENT_COLOR, title: '', description: '', location: '',
+        timezone, all_day: false, attendees: [], recurrence: 'none',
+        start_at: localMinute(start.toISOString(), timezone),
+        end_at: localMinute(end.toISOString(), timezone),
+    };
+}
+
 interface IntegrationFormState {
     username: string;
     app_password: string;
@@ -500,6 +502,7 @@ export class PlatformCalendar extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        timeChoiceStyles,
         css`
             :host {
                 display: flex;
@@ -2084,23 +2087,6 @@ export class PlatformCalendar extends PlatformElement {
                 flex-wrap: wrap;
             }
 
-            .time-choice {
-                border: 0;
-                margin: 0;
-                padding: 0;
-                min-inline-size: 0;
-                accent-color: var(--accent);
-            }
-            .time-choice legend { color: var(--text-secondary); }
-            .time-choice label {
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                min-height: 44px;
-                cursor: pointer;
-            }
-            .time-choice label:has(:checked) { color: var(--accent); }
-
             .event-compose-switch {
                 display: inline-flex;
                 align-items: center;
@@ -2351,23 +2337,7 @@ export class PlatformCalendar extends PlatformElement {
         this._teamMembersSelect = this.select((s) => s.team.members);
         this._localeSelect = this.select((s) => s.i18n.locale);
         this._mailSelect = this.select((s) => s.mail);
-        const currentTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-        const now = new Date();
-        const defaultEnd = addDays(now, 0);
-        defaultEnd.setMinutes(defaultEnd.getMinutes() + 30);
-        this._eventForm = {
-            kind: 'meeting',
-            color: DEFAULT_EVENT_COLOR,
-            title: '',
-            description: '',
-            location: '',
-            timezone: currentTimeZone,
-            all_day: false,
-            start_at: toDateTimeInputValue(now),
-            end_at: toDateTimeInputValue(defaultEnd),
-            attendees: [],
-            recurrence: 'none',
-        };
+        this._eventForm = meetingDraft(new Date());
         this._eventDeepLink = null;
         this._integrationForm = {
             username: '',
@@ -2502,7 +2472,7 @@ export class PlatformCalendar extends PlatformElement {
                 if (type !== CALENDAR_EVENTS.EVENT_DELETED) {
                     const record = payloadFields(e).event;
                     if (isPlainRecord(record) && typeof record.start_at === 'string' && typeof record.timezone === 'string') {
-                        const zone = record.all_day ? record.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone;
+                        const zone = record.all_day ? record.timezone : browserTimeZone();
                         this._anchorDate = calendarDay(record.start_at, zone);
                     }
                 }
@@ -2532,13 +2502,8 @@ export class PlatformCalendar extends PlatformElement {
 
     _viewRange() {
         const anchor = parseDateInputLocal(this._anchorDate);
-        if (Number.isNaN(anchor.getTime())) {
-            throw new Error(`Invalid anchor date: ${this._anchorDate}`);
-        }
         if (this._view === 'day' && !this._isCompactLayout) {
-            const start = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate(), 0, 0, 0, 0);
-            const end = addDays(start, 1);
-            return { start, end };
+            return { start: anchor, end: addDays(anchor, 1) };
         }
         anchor.setHours(12, 0, 0, 0);
         if (this._view === 'week' || this._isCompactLayout) {
@@ -2791,7 +2756,7 @@ export class PlatformCalendar extends PlatformElement {
     }
 
     _applyDrop(event: CalendarEventRecord, dropTarget: { date: string; minutes?: number }): void {
-        const zone = event.all_day ? event.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const zone = event.all_day ? event.timezone : browserTimeZone();
         const moved = moveInterval(event.start_at, event.end_at, zone, Boolean(event.all_day), dropTarget.date, dropTarget.minutes);
         if (!moved) {
             this.toast('err_drop_time', { type: 'error' });
@@ -2871,9 +2836,6 @@ export class PlatformCalendar extends PlatformElement {
 
     _openDateSheet() {
         const anchor = parseDateInputLocal(this._anchorDate);
-        if (Number.isNaN(anchor.getTime())) {
-            throw new Error(`Invalid anchor date: ${this._anchorDate}`);
-        }
         this._dateSheetMonthRef = toDateInputValue(new Date(anchor.getFullYear(), anchor.getMonth(), 1));
         this._dateSheetOpen = true;
     }
@@ -2884,21 +2846,12 @@ export class PlatformCalendar extends PlatformElement {
 
     _shiftDateSheetMonth(delta: number): void {
         const ref = parseDateInputLocal(this._dateSheetMonthRef);
-        if (Number.isNaN(ref.getTime())) {
-            throw new Error(`Invalid date sheet month ref: ${this._dateSheetMonthRef}`);
-        }
         const shifted = new Date(ref.getFullYear(), ref.getMonth() + delta, 1, 0, 0, 0, 0);
         this._dateSheetMonthRef = toDateInputValue(shifted);
     }
 
     _selectDate(iso: string): void {
-        if (typeof iso !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
-            throw new Error(`Invalid sheet date: ${iso}`);
-        }
-        const parsed = parseDateInputLocal(iso);
-        if (Number.isNaN(parsed.getTime())) {
-            throw new Error(`Invalid sheet date: ${iso}`);
-        }
+        parseDateInputLocal(iso);
         this._dateSheetOpen = false;
         this._integrationsMenuOpen = false;
         this._anchorDate = iso;
@@ -2912,9 +2865,6 @@ export class PlatformCalendar extends PlatformElement {
         const weekdays = [1, 2, 3, 4, 5, 6, 7].map((i) => this._calT(`weekday_${i}`));
         const cells = this._monthCells(this._dateSheetMonthRef);
         const sheetMonth = parseDateInputLocal(this._dateSheetMonthRef);
-        if (Number.isNaN(sheetMonth.getTime())) {
-            throw new Error(`Invalid date sheet month ref: ${this._dateSheetMonthRef}`);
-        }
         const monthTitle = sheetMonth.toLocaleDateString(this._calendarLocaleTag(), { month: 'long', year: 'numeric' });
         return html`
             <div class="date-sheet-overlay" @click=${() => this._closeDateSheet()}>
@@ -3002,9 +2952,6 @@ export class PlatformCalendar extends PlatformElement {
 
     _renderDayTimeline() {
         const anchor = parseDateInputLocal(this._anchorDate);
-        if (Number.isNaN(anchor.getTime())) {
-            throw new Error(`Invalid anchor date: ${this._anchorDate}`);
-        }
         const hourPx = DAY_HOUR;
         const daySpanMin = 24 * 60;
         const dayHeightPx = 24 * hourPx;
@@ -3255,20 +3202,15 @@ export class PlatformCalendar extends PlatformElement {
 
     private _renderTimeChoice(field: 'start_at' | 'end_at') {
         if (!this._eventForm[field]) return nothing;
-        const { offsets, selected } = this._resolveTime(field);
-        if (offsets.length === 1) return nothing;
         const start = field === 'start_at';
-        const label = this._calT(start ? 'time_start' : 'time_end');
-        if (!offsets.length) return html`<span role="alert">${label} · ${this._calT('time_gap')}</span>`;
         const name = start ? 'startOffset' : 'endOffset';
-        return html`<fieldset class="event-compose-options time-choice">
-            <legend>${label} · ${this._calT('time_fold')}</legend>
-            ${offsets.map(offset => html`<label>
-                <input type="radio" name=${name} .checked=${selected === offset}
-                    @change=${() => this._onEventFormChange(name, offset)}>
-                UTC${offset}
-            </label>`)}
-        </fieldset>`;
+        return renderTimeChoice({
+            name, zone: this._eventForm.timezone, locale: this._localeSelect.value,
+            label: this._calT(start ? 'time_start' : 'time_end'),
+            resolution: this._resolveTime(field), calendar: true,
+            onOffset: offset => this._onEventFormChange(name, offset),
+            ...(this._eventForm.all_day ? {} : { onSuggestion: (minute: string) => this._onEventFormChange(field, minute) }),
+        });
     }
 
     _onEventFormChange(field: string, value: unknown): void {
@@ -3412,22 +3354,9 @@ export class PlatformCalendar extends PlatformElement {
             const quarterHour = 15 * 60_000;
             startDate.setTime(Math.ceil(Date.now() / quarterHour) * quarterHour);
         }
-        const endDate = new Date(startDate.getTime() + 30 * 60_000);
         this._originalEvent = null;
         this._selectedEventId = null;
-        this._eventForm = {
-            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-            all_day: false,
-            kind: 'meeting',
-            color: DEFAULT_EVENT_COLOR,
-            title: '',
-            description: '',
-            location: '',
-            attendees: [],
-            recurrence: 'none',
-            start_at: toDateTimeInputValue(startDate),
-            end_at: toDateTimeInputValue(endDate),
-        };
+        this._eventForm = meetingDraft(startDate);
         this._eventDeepLink = null;
         this._selectedEventSource = 'platform';
         this._selectedEventKind = 'meeting';

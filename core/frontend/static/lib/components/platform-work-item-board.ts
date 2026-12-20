@@ -78,7 +78,7 @@ export class PlatformWorkItemBoard extends PlatformElement {
                 border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-lg);
                 padding: var(--space-3);
-                transition: outline-color 120ms ease, border-color 120ms ease;
+                transition: var(--motion-transition-colors);
             }
             .column.drag-over {
                 outline: 2px dashed var(--accent);
@@ -151,7 +151,7 @@ export class PlatformWorkItemBoard extends PlatformElement {
 
     override connectedCallback(): void {
         super.connectedCallback();
-        this._moveOp = this.useOp('worktracker/work_item_move');
+        this._moveOp ??= this.useOp('worktracker/work_item_move');
     }
 
     _moveRecords(): { pendingMoves: Readonly<Record<string, WorkItemMoveIntent>>; moveErrors: Readonly<Record<string, WorkItemMoveFailure>> } {
@@ -296,7 +296,6 @@ export class PlatformWorkItemBoard extends PlatformElement {
                                                     .item=${shown}
                                                     ?selected=${item.work_item_id === this.selectedWorkItemId}
                                                     ?show-preview=${false}
-                                                    @work-item-open=${(e: CustomEvent) => this.emit('work-item-open', e.detail)}
                                                 ></platform-work-item-row>
                                                 ${moving
                                                     ? html`<div class="move-status" role="status">${this.t('board_move_pending', null, 'worktracker')}</div>`
