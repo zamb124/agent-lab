@@ -136,6 +136,7 @@ pub fn run_shell(request: &ShellRequest<'_>) -> Result<ShellOutcome, SandboxErro
             "ProgramFiles(x86)",
             "ProgramData",
             "ComSpec",
+            "PSModulePath",
         ];
         command
             .env_clear()
