@@ -2,6 +2,7 @@ import { fieldFeedback, type FieldFeedback } from '../platform-element/field-fee
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import type { SelectController } from '../events/select-controller.js';
+import { instantMilliseconds, parseDateInputLocal } from '../utils/instant.js';
 import { PlatformElement } from '../platform-element/index.js';
 import { isPlainRecord } from '../events/payload.js';
 import { PlatformPopover } from './platform-popover.js';
@@ -16,7 +17,6 @@ function timeInputValue(event: Event): string {
     return target.value;
 }
 
-const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATETIME_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
 const TIME_PATTERN = /^(\d{2}):(\d{2})$/;
 const DAYS_IN_WEEK = 7;
@@ -39,21 +39,6 @@ function startOfDay(date: Date): Date {
     return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
-function parseIsoDate(value: string): Date {
-    const match = DATE_PATTERN.exec(value);
-    if (match) {
-        const year = Number(match[1]);
-        const month = Number(match[2]) - 1;
-        const day = Number(match[3]);
-        return new Date(year, month, day);
-    }
-    const parsed = new Date(value);
-    if (Number.isNaN(parsed.getTime())) {
-        throw new Error(`Invalid date format: ${value}`);
-    }
-    return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
-}
-
 function parseIsoDateTime(value: string): Date {
     const match = DATETIME_PATTERN.exec(value);
     if (match) {
@@ -64,10 +49,7 @@ function parseIsoDateTime(value: string): Date {
         const minutes = Number(match[5]);
         return new Date(year, month, day, hours, minutes, 0, 0);
     }
-    const parsed = new Date(value);
-    if (Number.isNaN(parsed.getTime())) {
-        throw new Error(`Invalid datetime format: ${value}`);
-    }
+    const parsed = new Date(instantMilliseconds(value));
     return new Date(
         parsed.getFullYear(),
         parsed.getMonth(),
@@ -581,7 +563,7 @@ export class PlatformDatePicker extends PlatformElement {
         // Гражданские часы не проходят через DST зоны браузера.
         const civil = this.mode === 'datetime' && this.valueFormat === 'iso' && typeof value === 'string'
             && DATETIME_PATTERN.test(value);
-        const parsedDate = civil ? parseIsoDate(value.slice(0, 10)) : this._parseIncomingDateLike(value);
+        const parsedDate = civil ? parseDateInputLocal(value.slice(0, 10)) : this._parseIncomingDateLike(value);
         if (this.mode === 'datetime') this._singleTime = civil ? parseIsoTime(value.slice(11)) : dateToMinutes(parsedDate);
         this._singleDate = parsedDate;
         this._viewYear = parsedDate.getFullYear();
@@ -618,7 +600,7 @@ export class PlatformDatePicker extends PlatformElement {
             throw new Error('Value must be string when value-format=iso');
         }
         if (this.mode === 'date') {
-            return parseIsoDate(value);
+            return value.includes('T') ? startOfDay(new Date(instantMilliseconds(value))) : parseDateInputLocal(value);
         }
         if (this.mode === 'datetime') {
             return parseIsoDateTime(value);
@@ -795,7 +777,7 @@ export class PlatformDatePicker extends PlatformElement {
     }
 
     _onGridKeyDown(event: KeyboardEvent): void {
-        const focused = parseIsoDate(this._focusedDateIso);
+        const focused = parseDateInputLocal(this._focusedDateIso);
         if (event.key === 'Escape') {
             event.preventDefault();
             this._closePopup();

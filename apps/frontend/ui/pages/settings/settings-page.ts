@@ -10,6 +10,7 @@
  * Все взаимодействие с AI-настройками — через resource-операции
  * apps/frontend/ui/events/resources/settings.resource.js.
  */
+import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { formatDurationSeconds } from '@platform/lib/utils/format-duration.js';
@@ -907,7 +908,7 @@ export class FrontendSettingsPage extends PlatformPage {
                         <dt>${this.t('settings_page.company_status')}</dt><dd>${displayText(company.status)}</dd>
                         <dt>${this.t('settings_page.company_owner')}</dt><dd>${company.owner_user_id ? html`<platform-user-chip user-id=${company.owner_user_id} size="sm"></platform-user-chip>` : ''}</dd>
                         <dt>${this.t('settings_page.tariff_plan')}</dt><dd>${displayText(company.tariff_plan)}</dd>
-                        <dt>${this.t('settings_page.created_at')}</dt><dd>${typeof company.created_at === 'string' && company.created_at.length > 0 ? new Date(company.created_at).toLocaleString() : ''}</dd>
+                        <dt>${this.t('settings_page.created_at')}</dt><dd>${typeof company.created_at === 'string' && company.created_at.length > 0 ? formatPlatformDateTime(company.created_at, this.platformLocale) : ''}</dd>
                     </div>
                 </section>
 

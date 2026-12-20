@@ -1,3 +1,4 @@
+import { formatPlatformDate } from '../utils/format-platform-date.js';
 import { css, html, nothing } from 'lit';
 import type { PlatformElement } from '../platform-element/index.js';
 import { isPlainRecord } from '../events/payload.js';
@@ -30,7 +31,6 @@ export function renderSandboxTime(host: Pick<PlatformElement, 'bus' | 't'>, valu
         || typeof remaining_ms !== 'number' || remaining_ms < 0 || remaining_ms > included_ms
         || typeof price_per_second !== 'number' || typeof renews_at !== 'string') return nothing;
     const locale = host.bus.getState().i18n.locale;
-    const date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', timeZone: 'UTC' });
     const title = host.t('sandbox_time.title', { minutes: included_ms / 60000 }, 'platform');
     const remaining = remaining_ms === 0
         ? host.t('sandbox_time.empty', null, 'platform')
@@ -44,7 +44,7 @@ export function renderSandboxTime(host: Pick<PlatformElement, 'bus' | 't'>, valu
             ${renderProgress(remaining, 100 * remaining_ms / included_ms)}
             <small>${host.t('sandbox_time.terms', {
                 price: formatPlatformNumber(price_per_second, locale),
-                date: date.format(new Date(renews_at)),
+                date: formatPlatformDate(renews_at, locale, { day: 'numeric', month: 'long', timeZone: 'UTC' }),
             }, 'platform')}</small>
         </section>
     `;

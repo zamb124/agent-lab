@@ -2,6 +2,7 @@
  * flows-durable-history-modal — журнал durable workflow, lineage веток и time-travel.
  */
 
+import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
@@ -849,14 +850,7 @@ export class FlowsDurableHistoryModal extends PlatformModal {
         if (raw.length === 0) {
             return '';
         }
-        const date = new Date(raw);
-        if (!Number.isFinite(date.getTime())) {
-            return raw;
-        }
-        return new Intl.DateTimeFormat(undefined, {
-            dateStyle: 'short',
-            timeStyle: 'medium',
-        }).format(date);
+        return formatPlatformDate(raw, this.platformLocale, { dateStyle: 'short', timeStyle: 'medium' });
     }
 
     _eventClass(event: DurableEventRow, selectedEventId: string) {

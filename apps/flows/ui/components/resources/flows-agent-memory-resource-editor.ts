@@ -2,6 +2,8 @@
  * flows-agent-memory-resource-editor — явное имя NetWorkle namespace памяти.
  */
 
+import { utcFromMilliseconds } from '@platform/lib/utils/instant.js';
+import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -214,10 +216,9 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         if (budget === 'narrow' || budget === 'standard' || budget === 'wide') request.budget = budget;
         if (typeof config.max_tokens === 'number') request.max_tokens = config.max_tokens;
         if (typeof config.freshness_days === 'number' && config.freshness_days >= 1) {
-            const now = new Date();
-            const start = new Date(now.getTime() - config.freshness_days * 86400000);
-            request.occurred_start = start.toISOString();
-            request.occurred_end = now.toISOString();
+            const now = Date.now();
+            request.occurred_start = utcFromMilliseconds(now - Math.round(config.freshness_days * 86_400_000));
+            request.occurred_end = utcFromMilliseconds(now);
         }
         this._probeError = false;
         this._probeResult = null;
@@ -298,9 +299,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
 
     private _formatStamp(raw: unknown): string {
         if (typeof raw !== 'string' || raw.length === 0) return '';
-        const date = new Date(raw);
-        if (Number.isNaN(date.getTime())) return '';
-        return date.toLocaleString(undefined, {
+        return formatPlatformDate(raw, this.platformLocale, {
             day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
         });
     }

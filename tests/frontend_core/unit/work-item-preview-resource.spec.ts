@@ -100,8 +100,8 @@ describe('workItemCountsOp', () => {
 
 describe('workItemsResource', () => {
     it('does not let a delayed response overwrite a newer moved event', () => {
-        const earlier = { ...workItem('wi-1', 'B'), state: 'in_progress' };
-        const latest = { ...earlier, state: 'blocked', updated_at: '2026-01-01T00:00:01Z' };
+        const earlier = { ...workItem('wi-1', 'B'), state: 'in_progress', updated_at: '2026-01-01T00:00:00.123455Z' };
+        const latest = { ...earlier, state: 'blocked', updated_at: '2026-01-01T00:00:00.123456Z' };
         const moved = workItemsResource.reducer(workItemsResource.slice.initial,
             testEvent('worktracker/work_item/moved', { work_item: latest }));
         const afterReply = workItemsResource.reducer(moved, testEvent(workItemMoveOp.events.SUCCEEDED, { result: earlier }));

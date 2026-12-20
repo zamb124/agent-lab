@@ -295,7 +295,6 @@ export class PlatformWorkItemBoard extends PlatformElement {
                                                     data-no-default-nav
                                                     .item=${shown}
                                                     ?selected=${item.work_item_id === this.selectedWorkItemId}
-                                                    ?show-preview=${false}
                                                 ></platform-work-item-row>
                                                 ${moving
                                                     ? html`<div class="move-status" role="status">${this.t('board_move_pending', null, 'worktracker')}</div>`

@@ -3,4 +3,4 @@
 /**
  * Only an authenticated tools/list recorded by Linnex proves connectivity.
  */
-export type McpNext = "CatalogRead" | "CheckCatalog" | "ConfirmInCursor" | "ClaudeLogin" | "OpenCodeLogin";
+export type McpNext = "CatalogRead" | "CheckCatalog" | "ConfirmInEditor" | "ClaudeLogin" | "OpenCodeLogin";

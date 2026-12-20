@@ -1,3 +1,4 @@
+import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 /**
@@ -122,17 +123,6 @@ function statusVariant(status: unknown): string {
         default:
             return 'pending';
     }
-}
-
-function formatDateTime(value: unknown): string {
-    if (typeof value !== 'string' || value.length === 0) {
-        return '—';
-    }
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) {
-        return value;
-    }
-    return date.toLocaleString();
 }
 
 export class CRMNamespaceTasksPage extends CRMNamespacePage {
@@ -488,7 +478,7 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
         const opBusy = this._isAnyOpBusy();
         return html`
             <tr>
-                <td class="mono" data-label=${this.t('namespace_tasks_page.col_created')}>${formatDateTime(task.created_at)}</td>
+                <td class="mono" data-label=${this.t('namespace_tasks_page.col_created')}>${formatPlatformDateTime(task.created_at, this.platformLocale)}</td>
                 <td data-label=${this.t('namespace_tasks_page.col_type')}>
                     <div>
                         <div>${this._typeLabel(task)}</div>

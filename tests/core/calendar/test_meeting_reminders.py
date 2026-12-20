@@ -11,7 +11,6 @@ from core.calendar.reminders import (
     meeting_reminder,
 )
 from core.models.calendar_models import (
-    SYNC_REMINDER_SENT_META,
     CalendarEvent,
     CalendarEventSource,
     CalendarEventStatus,
@@ -28,7 +27,8 @@ def _event(key: str) -> CalendarEvent:
         event_id=key, company_id=f"company_{key}", source_id=key, source=CalendarEventSource.PLATFORM,
         kind="meeting", title="План отдела", timezone="UTC", deep_link="/calendar/",
         start_at=NOW + timedelta(minutes=15), end_at=NOW + timedelta(hours=1),
-        metadata={SYNC_MEETING_FLAG_META: "1", SYNC_LINK_TOKEN_META: "link", SYNC_REMINDER_SENT_META: NOW.isoformat()},
+        metadata={SYNC_MEETING_FLAG_META: "1", SYNC_LINK_TOKEN_META: "link"},
+        sync_join_reminder_sent_at=NOW,
     )
 
 
@@ -83,7 +83,7 @@ async def test_reminder_selection_and_concurrent_change(unique_id: str) -> None:
     active, cancelled, sent = (_event(f"{unique_id}_{i}") for i in range(3))
     cancelled.status = CalendarEventStatus.CANCELLED
     for event in (active, cancelled):
-        del event.metadata[SYNC_REMINDER_SENT_META]
+        event.sync_join_reminder_sent_at = None
     for event in (active, cancelled, sent):
         _ = await CalendarEvent.set(event)
 

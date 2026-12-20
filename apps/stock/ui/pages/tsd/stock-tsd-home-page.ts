@@ -6,6 +6,7 @@
  * рабочая зона, из которой следующие слои запускают очередь и скан-сессии.
  */
 
+import { formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
 import { scannerRow } from '../../styles/stock-shared.styles.js';
 import '@platform/lib/components/layout/page-header.js';
 import { manualScanStyles } from '../../styles/scanner.styles.js';
@@ -835,10 +836,7 @@ export class StockTsdHomePage extends PlatformPage {
     }
 
     private _outboxWhen(item: TsdOutboxItem): string {
-        const at = new Date(item.enqueued_at);
-        return Number.isNaN(at.getTime())
-            ? item.enqueued_at
-            : at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+        return formatPlatformTime(item.enqueued_at, this.platformLocale);
     }
 
     private _queueQuery(): Record<string, unknown> {

@@ -9,6 +9,7 @@
  * Statuses: pending, paused, executed, cancelled, failed
  * (см. ScheduledTaskStatus в core/scheduler/models.py).
  */
+import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import '@platform/lib/components/platform-button.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { statusTagStyles } from '../styles/frontend-shared.styles.js';
@@ -236,9 +237,7 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
         const type = scheduleKind(task);
         if (type === 'cron') return this.t('scheduler_page.schedule_cron', { cron: displayText(task.cron) });
         if (type === 'interval') return this.t('scheduler_page.schedule_interval', { sec: shownCount(task.interval_seconds) });
-        const at = typeof task.run_at === 'string' || typeof task.run_at === 'number'
-            ? new Date(task.run_at).toLocaleString()
-            : '';
+        const at = formatPlatformDateTime(task.run_at, this.platformLocale);
         return this.t('scheduler_page.schedule_once', { at });
     }
 
@@ -339,10 +338,7 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
         const scheduleTaskId = requireScheduleTaskId(task);
         const status = typeof task.status === 'string' && task.status.length > 0 ? task.status : 'pending';
         const expanded = this._expandedScheduleTaskId === scheduleTaskId;
-        const nextRun = task.next_run_at;
-        const nextLabel = typeof nextRun === 'string' || typeof nextRun === 'number'
-            ? new Date(nextRun).toLocaleString()
-            : '—';
+        const nextLabel = formatPlatformDateTime(task.next_run_at, this.platformLocale);
         const failure = this._rowFailure(scheduleTaskId);
         const busy = this._rowBusy(scheduleTaskId);
         const lifecycleBusy = this._lifecycleBusy();

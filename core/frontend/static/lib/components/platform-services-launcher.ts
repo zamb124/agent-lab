@@ -236,9 +236,6 @@ export class PlatformServicesLauncher extends PlatformElement {
         if (m && typeof m === 'object' && typeof m[id] === 'string') {
             return m[id];
         }
-        if (id === 'litserve' && this._activeCompanyId.value !== 'system') {
-            return 'unhealthy';
-        }
         return 'unknown';
     }
 
@@ -247,7 +244,7 @@ export class PlatformServicesLauncher extends PlatformElement {
         if (m && typeof m === 'object' && typeof m[id] === 'boolean') {
             return m[id];
         }
-        return id === 'litserve' && this._activeCompanyId.value !== 'system';
+        return false;
     }
 
     _navigate(serviceId: string): void {
@@ -262,7 +259,7 @@ export class PlatformServicesLauncher extends PlatformElement {
     _onTileClick(e: Event, serviceId: string): void {
         e.preventDefault();
         e.stopPropagation();
-        if (this._disabledForItem(serviceId)) {
+        if (this._disabledForItem(serviceId) || (SYSTEM_ONLY_SERVICE_IDS.has(serviceId) && this._activeCompanyId.value !== 'system')) {
             return;
         }
         this._navigate(serviceId);

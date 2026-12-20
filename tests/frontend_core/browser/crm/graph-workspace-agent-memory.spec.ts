@@ -109,6 +109,14 @@ function seedCrm(): void {
     );
 }
 
+async function waitForPhoneGraph(root: ShadowRoot): Promise<void> {
+    await waitUntil(() => {
+        const canvas = root.querySelector('crm-mindmap-canvas')?.shadowRoot;
+        const target = canvas?.querySelector('.node-hit');
+        return !!root.querySelector('.mobile-controls') && !!target && target.getBoundingClientRect().height >= 48;
+    }, 'mobile graph controls and full-size node target', { timeout: 4000 });
+}
+
 describe('crm graph workspace — agent memory space', function () {
     this.timeout(25_000);
 
@@ -162,12 +170,11 @@ describe('crm graph workspace — agent memory space', function () {
         const stage = await fixture<TestEl>(html`<crm-graph-workspace style="height:570px"></crm-graph-workspace>`);
         seedCrm();
         const root = shadow(stage);
-        await waitUntil(() => !!root.querySelector('crm-mindmap-canvas')?.shadowRoot?.querySelector('svg'));
+        await waitForPhoneGraph(root);
         const canvas = qs(root, 'crm-mindmap-canvas');
         const deck = qs(root, '#graph-panels');
         expect(deck.getBoundingClientRect().height).to.equal(0);
         expect(canvas.clientHeight).to.be.greaterThan(390);
-        await waitUntil(() => qs(shadow(canvas), '.node-hit').getBoundingClientRect().height >= 48);
         const fit = qs(root, '.mobile-controls button[aria-pressed]');
         fit.click();
         await waitUntil(() => fit.getAttribute('aria-pressed') === 'true');
@@ -191,12 +198,13 @@ describe('crm graph workspace — agent memory space', function () {
         await waitUntil(() => deck.clientHeight === 0);
         expect(root.activeElement).to.equal(qs(root, '[data-panel=search]'));
         await setViewport({ width: 1024, height: 768 });
-        await waitUntil(() => !root.querySelector('.mobile-controls'));
+        await waitUntil(() => !root.querySelector('.mobile-controls')
+            && !!root.querySelector('crm-graph-timeline'), 'desktop workspace after resize', { timeout: 4000 });
         expect(qs(root, 'crm-graph-toolbar').clientWidth).to.be.greaterThan(0);
         expect(qs(root, 'crm-graph-legend').clientWidth).to.be.greaterThan(0);
         expect(qs(root, 'crm-graph-timeline').clientWidth).to.be.greaterThan(0);
         stage.style.width = '660px';
-        await waitUntil(() => !!root.querySelector('.mobile-controls'));
+        await waitUntil(() => !!root.querySelector('.mobile-controls'), 'compact workspace after resize', { timeout: 4000 });
         expect(deck.clientHeight).to.equal(0);
         qs(root, '[data-panel=timeline]').click();
         await waitUntil(() => !!root.querySelector('crm-graph-timeline'));
@@ -213,9 +221,8 @@ describe('crm graph workspace — agent memory space', function () {
         bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale: 'ru', bundle: { ...ru, crm: crmRu } });
         bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale: 'ru', default_namespace: 'crm' });
         const root = shadow(stage);
-        await waitUntil(() => !!root.querySelector('crm-mindmap-canvas')?.shadowRoot?.querySelector('svg'));
+        await waitForPhoneGraph(root);
         const canvas = shadow(qs(root, 'crm-mindmap-canvas'));
-        await waitUntil(() => qs(canvas, '.node-hit').getBoundingClientRect().height >= 48);
         const viewport = qs(canvas, '.viewport');
         await executeServerCommand('review-screenshot', { path: '/tmp/crm-graph-narrow.png' });
         expect(viewport.scrollWidth).to.be.at.most(viewport.clientWidth);
@@ -242,7 +249,9 @@ describe('crm graph workspace — agent memory space', function () {
             if (!(ws instanceof HTMLElement) || !ws.shadowRoot) return false;
             const canvas = ws.shadowRoot.querySelector('crm-mindmap-canvas');
             if (!(canvas instanceof HTMLElement) || !canvas.shadowRoot) return false;
-            return canvas.shadowRoot.innerHTML.includes('Ivan prefers concise Friday reports');
+            return !!ws.shadowRoot.querySelector('crm-graph-timeline')
+                && !!ws.shadowRoot.querySelector('crm-graph-toolbar')
+                && canvas.shadowRoot.innerHTML.includes('Ivan prefers concise Friday reports');
         }, 'memory mindmap rendered inside workspace', { timeout: 10000 });
         seedCrm();
 

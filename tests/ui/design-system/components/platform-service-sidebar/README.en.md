@@ -29,7 +29,7 @@ The component provides the shared platform interface for service sidebar. The im
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Changing the width preserves keyboard focus.
 
 ## Keyboard and accessibility
 

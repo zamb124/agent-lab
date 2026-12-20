@@ -1,7 +1,7 @@
 import { css } from 'lit';
 
 /** Header and slotted rows measure the same space inside the table border. */
-export const fileTableLayout = css`
+export const fileSelectionStyles = css`
     .file-select {
         display: grid;
         place-items: center;
@@ -17,12 +17,21 @@ export const fileTableLayout = css`
     }
     .file-select input:focus-visible { outline: var(--focus-outline); }
     @media (pointer: coarse), (hover: none) {
+        .file-select {
+            min-width: var(--control-min-tap-target);
+            min-height: var(--control-min-tap-target);
+        }
+    }
+`;
+
+export const fileTableLayout = css`
+    ${fileSelectionStyles}
+    @media (pointer: coarse), (hover: none) {
         .head-row, .row {
             --_selection-size: var(--control-min-tap-target);
             --_actions-size: var(--control-min-tap-target);
             min-height: var(--control-min-tap-target);
         }
-        .file-select { min-height: var(--control-min-tap-target); }
     }
     .head-row, .row {
         display: grid;

@@ -18,6 +18,8 @@ use crate::prefs;
 pub enum McpClient {
     Codex,
     Cursor,
+    #[serde(rename = "VS Code")]
+    VsCode,
     #[serde(rename = "Claude Code")]
     ClaudeCode,
     OpenCode,
@@ -29,17 +31,16 @@ pub enum McpClient {
 pub enum McpNext {
     CatalogRead,
     CheckCatalog,
-    ConfirmInCursor,
+    ConfirmInEditor,
     ClaudeLogin,
     OpenCodeLogin,
 }
 
 fn binary(client: McpClient) -> Option<PathBuf> {
     let home = crate::paths::home_dir().ok()?;
-    let name = if client == McpClient::Cursor {
-        "cursor"
-    } else {
-        registration(client).ok()?.binary
+    let name = match client {
+        McpClient::Cursor | McpClient::VsCode => editor(client).ok()?.binary,
+        _ => registration(client).ok()?.binary,
     };
     let mut candidates = vec![
         home.join(".local/bin"),
@@ -54,6 +55,12 @@ fn binary(client: McpClient) -> Option<PathBuf> {
         PathBuf::from("/usr/local/bin"),
         PathBuf::from("/opt/homebrew/bin"),
     ]);
+    // Cursor can own the global "code" alias. Only the installed app
+    // bundle proves the corresponding editor is available on macOS.
+    #[cfg(target_os = "macos")]
+    if matches!(client, McpClient::VsCode | McpClient::Cursor) {
+        candidates.clear();
+    }
     #[cfg(target_os = "macos")]
     for apps in [PathBuf::from("/Applications"), home.join("Applications")] {
         match client {
@@ -64,12 +71,20 @@ fn binary(client: McpClient) -> Option<PathBuf> {
             McpClient::Cursor => {
                 candidates.push(apps.join("Cursor.app/Contents/Resources/app/bin"))
             }
+            McpClient::VsCode => {
+                candidates.push(apps.join("Visual Studio Code.app/Contents/Resources/app/bin"))
+            }
             _ => {}
         }
     }
     #[cfg(windows)]
     if let Ok(local) = crate::paths::local_data_dir() {
-        candidates.push(local.join("Programs").join(name));
+        let folder = if client == McpClient::VsCode {
+            "Microsoft VS Code"
+        } else {
+            name
+        };
+        candidates.push(local.join("Programs").join(folder));
     }
     candidates
         .into_iter()
@@ -99,6 +114,7 @@ pub fn available() -> Vec<McpClient> {
     [
         McpClient::Codex,
         McpClient::Cursor,
+        McpClient::VsCode,
         McpClient::ClaudeCode,
         McpClient::OpenCode,
     ]
@@ -149,14 +165,34 @@ pub fn manage(connection: &PlatformConnection) -> CoreResult<()> {
     Ok(())
 }
 
-fn cursor_uri(url: &str) -> CoreResult<String> {
-    let config = serde_json::json!({"url":url});
-    let encoded = STANDARD.encode(config.to_string());
-    Ok(format!(
-        "{}{}",
-        registry()?.cursor_install,
-        urlencoding::encode(&encoded)
-    ))
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Editor<'a> {
+    binary: &'a str,
+    prefix: &'a str,
+    base64: bool,
+    fields: BTreeMap<String, String>,
+}
+
+fn editor(client: McpClient) -> CoreResult<Editor<'static>> {
+    let name = serde_json::to_value(client)?;
+    registry()?
+        .editors
+        .remove(name.as_str().ok_or_else(|| invalid("Invalid editor"))?)
+        .ok_or_else(|| invalid("Unsupported editor"))
+}
+
+impl Editor<'_> {
+    fn link(mut self, url: &str) -> CoreResult<String> {
+        self.fields.insert("url".to_owned(), url.to_owned());
+        let payload = serde_json::to_string(&self.fields)?;
+        let config = if self.base64 {
+            STANDARD.encode(payload)
+        } else {
+            payload
+        };
+        Ok(format!("{}{}", self.prefix, urlencoding::encode(&config)))
+    }
 }
 
 async fn run(path: &std::path::Path, args: &[&str]) -> CoreResult<std::process::Output> {
@@ -188,7 +224,8 @@ struct Registration<'a> {
 struct Registry<'a> {
     resource_path: &'a str,
     oauth_path: &'a str,
-    cursor_install: &'a str,
+    #[serde(borrow)]
+    editors: BTreeMap<&'a str, Editor<'a>>,
     #[serde(borrow)]
     commands: BTreeMap<&'a str, Registration<'a>>,
 }
@@ -326,8 +363,8 @@ async fn register(
     reconnect: bool,
 ) -> CoreResult<Login> {
     let args = match client {
-        McpClient::Cursor => {
-            let uri = cursor_uri(url)?;
+        McpClient::Cursor | McpClient::VsCode => {
+            let uri = editor(client)?.link(url)?;
             #[cfg(target_os = "macos")]
             {
                 if !run(std::path::Path::new("/usr/bin/open"), &[&uri])
@@ -335,7 +372,7 @@ async fn register(
                     .status
                     .success()
                 {
-                    return Err(invalid("Cannot open Cursor"));
+                    return Err(invalid("Cannot open editor"));
                 }
             }
             #[cfg(not(target_os = "macos"))]
@@ -491,9 +528,9 @@ async fn opencode_ready(path: &std::path::Path) -> CoreResult<bool> {
 pub async fn install(client: McpClient, connection: &PlatformConnection) -> CoreResult<McpNext> {
     let url = endpoint(connection)?;
     let path = binary(client).ok_or_else(|| invalid("Client is not installed"))?;
-    if client == McpClient::Cursor {
+    if matches!(client, McpClient::Cursor | McpClient::VsCode) {
         register(client, &path, &url, false).await?;
-        return Ok(McpNext::ConfirmInCursor);
+        return Ok(McpNext::ConfirmInEditor);
     }
     let api = PlatformApi::new(connection.clone())?;
     let status = format!("{}/connections?view=status", registry()?.oauth_path);
@@ -545,7 +582,16 @@ mod tests {
         }
         let endpoint = endpoint(&PlatformConnection::new("https://example.org/", "secret"))?;
         assert_eq!(endpoint, "https://example.org/flows/api/v1/mcp");
-        let uri = cursor_uri(&endpoint)?;
+        let link = editor(McpClient::VsCode)?.link(&endpoint)?;
+        let config = link
+            .strip_prefix("vscode:mcp/install?")
+            .ok_or_else(|| invalid("Missing VS Code link"))?;
+        let json = urlencoding::decode(config).map_err(|_| invalid("Invalid VS Code config"))?;
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&json)?,
+            serde_json::json!({"name":"linnex", "type":"http", "url":endpoint})
+        );
+        let uri = editor(McpClient::Cursor)?.link(&endpoint)?;
         let url = reqwest::Url::parse(&uri).map_err(|_| invalid("Invalid URI"))?;
         let encoded = url
             .query_pairs()

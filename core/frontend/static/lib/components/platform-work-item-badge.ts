@@ -304,12 +304,7 @@ export class PlatformWorkItemBadge extends PlatformElement {
         if (!isIsoDateLike(value)) {
             return '';
         }
-        const parsed = new Date(value);
-        if (Number.isNaN(parsed.getTime())) {
-            return '';
-        }
-        const locale = this._locale.value;
-        return formatPlatformDate(parsed, typeof locale === 'string' ? locale : 'en', { day: '2-digit', month: 'short' });
+        return formatPlatformDate(value, this._locale.value, { day: '2-digit', month: 'short' });
     }
 
     _onClick() {

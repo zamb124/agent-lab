@@ -204,11 +204,7 @@ export class CRMAccessRequestsPage extends PlatformPage {
         if (typeof value !== 'string' || value.length === 0) {
             return '';
         }
-        const d = new Date(value);
-        if (Number.isNaN(d.getTime())) {
-            return value;
-        }
-        return formatPlatformDate(d, this._locale.value ?? 'en', DATE_OPTIONS);
+        return formatPlatformDate(value, this._locale.value, DATE_OPTIONS);
     }
 
     override connectedCallback(): void {

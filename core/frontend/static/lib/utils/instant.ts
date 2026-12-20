@@ -29,14 +29,49 @@ export function utcInstant(value: string): string {
     return instant(value).toString();
 }
 
+/** Явные миллисекунды протокола или шкалы времени. */
+export function utcFromMilliseconds(ms: number): string {
+    const value = Temporal.Instant.fromEpochMilliseconds(ms);
+    if (!inRange(value)) throw new RangeError('Timestamp outside UTC range');
+    return value.toString({ smallestUnit: 'millisecond' });
+}
+
 /** Граница Intl. Точность исходной строки в запросах не меняется. */
 export function instantMilliseconds(value: string): number {
     return instant(value).epochMilliseconds;
 }
 
+/** Необязательные поля и проверка внешних данных. Не угадываем зону и единицу. */
+export function readInstantMilliseconds(value: unknown): number | null {
+    if (typeof value !== 'string') return null;
+    try {
+        return instantMilliseconds(value);
+    } catch (error) {
+        if (error instanceof RangeError) return null;
+        throw error;
+    }
+}
+
+/** Только для отображения через локальные методы Date. Значение для отправки остаётся исходным. */
+export function readInstantDate(value: unknown): Date | null {
+    const ms = readInstantMilliseconds(value);
+    return ms === null ? null : new Date(ms);
+}
+
 /** Отсутствие часов — свойство типа DATE. Недопустимые дни не исправляются. */
 export function plainDay(value: string): Temporal.PlainDate | null {
     return DATE_ONLY.test(value) ? Temporal.PlainDate.from(value) : null;
+}
+
+/** Координаты дня для сетки и пикера. Объект Date не используется для отправки DATE. */
+export function parseDateInputLocal(value: string): Date {
+    const day = plainDay(value);
+    if (!day) throw new RangeError('Expected ISO calendar date');
+    const result = new Date(0);
+    result.setFullYear(day.year, day.month - 1, day.day);
+    result.setHours(0, 0, 0, 0);
+    if (result.getDate() !== day.day) throw new RangeError('Skipped calendar date');
+    return result;
 }
 
 export function localMinute(value: string, zone: string): string {
@@ -90,9 +125,25 @@ export function resolveMinute(local: string, zone: string, offset?: string, orig
     }
 }
 
-/** DATE в календаре не меняет день при просмотре из другой зоны. Конец интервала исключён. */
+/** Включительные границы фильтра с точностью PostgreSQL. Локальные сутки могут длиться не 24 часа. */
+export function dayLimitUTC(day: string, zone: string, limit: 'first' | 'last'): string {
+    const date = plainDay(day);
+    if (!date) throw new RangeError('Expected ISO calendar date');
+    const start = date.toZonedDateTime(namedZone(zone));
+    if (!start.toPlainDate().equals(date)) throw new RangeError('Skipped calendar date');
+    const value = limit === 'first' ? start.toInstant()
+        : date.add({ days: 1 }).toZonedDateTime(zone).toInstant().subtract({ microseconds: 1 });
+    if (!inRange(value)) throw new RangeError('Timestamp outside UTC range');
+    return value.toString();
+}
+
+/** Местная дата на шкале миллисекунд для календарной арифметики. */
+export function dateAt(millis: number, zone: string): Temporal.PlainDate {
+    return Temporal.Instant.fromEpochMilliseconds(millis).toZonedDateTimeISO(namedZone(zone)).toPlainDate();
+}
+
 export function calendarDay(value: string, zone: string): string {
-    return instant(value).toZonedDateTimeISO(namedZone(zone)).toPlainDate().toString();
+    return dateAt(instantMilliseconds(value), zone).toString();
 }
 
 export function dayBoundary(day: string, exclusiveEnd: boolean): string {

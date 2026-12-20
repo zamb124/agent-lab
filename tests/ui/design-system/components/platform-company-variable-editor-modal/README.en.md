@@ -30,7 +30,7 @@ The component provides the shared platform interface for company variable editor
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- A rejected write leaves the draft open and a concurrent submit produces no second write.
 
 ## Keyboard and accessibility
 

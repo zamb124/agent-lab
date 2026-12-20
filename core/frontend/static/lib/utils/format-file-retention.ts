@@ -1,3 +1,4 @@
+import { readInstantMilliseconds } from './instant.js';
 /**
  * Оставшееся время жизни файла по expires_at (FileRecord).
  *
@@ -13,8 +14,8 @@ export function formatFileRetentionRemaining(expiresAtIso: string | null | undef
     if (typeof locale !== 'string' || locale.length === 0) {
         throw new Error('formatFileRetentionRemaining: locale required');
     }
-    const expiresMs = Date.parse(expiresAtIso);
-    if (!Number.isFinite(expiresMs)) {
+    const expiresMs = readInstantMilliseconds(expiresAtIso);
+    if (expiresMs === null) {
         throw new Error('formatFileRetentionRemaining: invalid expiresAtIso');
     }
     const remainingSec = Math.floor((expiresMs - nowMs) / 1000);

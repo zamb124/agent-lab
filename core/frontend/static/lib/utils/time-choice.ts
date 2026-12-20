@@ -2,7 +2,7 @@
 import { css, html, nothing } from 'lit';
 import en from '../../../../i18n/translations/en/time_input.json' with { type: 'json' };
 import ru from '../../../../i18n/translations/ru/time_input.json' with { type: 'json' };
-import { browserTimeZone, formatPlatformDateTime } from './format-platform-date.js';
+import { browserTimeZone, formatPlatformDate, formatPlatformDateTime } from './format-platform-date.js';
 import type { MinuteResolution } from './instant.js';
 
 interface TimeChoice {
@@ -12,9 +12,10 @@ interface TimeChoice {
     resolution: MinuteResolution | null;
     label?: string;
     calendar?: boolean;
+    allDay?: boolean;
     disabled?: boolean;
     onOffset(offset: string): void;
-    onSuggestion?(minute: string): void;
+    onSuggestion(minute: string): void;
 }
 
 export function renderTimeChoice(choice: TimeChoice) {
@@ -22,21 +23,21 @@ export function renderTimeChoice(choice: TimeChoice) {
     const locale = choice.locale.toLowerCase().startsWith('ru') ? 'ru' : 'en';
     const text = locale === 'ru' ? ru : en;
     const viewer = browserTimeZone();
-    const local = resolution?.value && zone !== viewer && choice.onSuggestion
-        ? formatPlatformDateTime(resolution.value, locale, viewer) : null;
     const label = choice.label ? choice.label + ' · ' : '';
-    const suggestion = resolution?.suggestion;
+    const local = resolution?.value && zone !== viewer && !choice.allDay
+        ? html`<span class="clock-zone">${label}${text.local} · ${formatPlatformDateTime(resolution.value, locale, viewer)}</span>`
+        : nothing;
+    const suggestion = choice.allDay ? undefined : resolution?.suggestion;
     const context = choice.calendar ? nothing : html`<span class="clock-zone">${zone}</span>`;
     if (!resolution || resolution.offsets.length === 1) {
-        if (!local) return context;
-        return html`${context}<span class="clock-zone">${label}${text.local} · ${local}</span>`;
+        return html`${context}${local}`;
     }
     if (resolution.offsets.length === 0) {
         return html`${context}<div class="clock-notice">
             <span role="alert">${label}${suggestion ? text.gap : text.invalid}</span>
-            ${suggestion && choice.onSuggestion ? html`
-                <button type="button" ?disabled=${disabled} @click=${() => choice.onSuggestion?.(suggestion)}>
-                    ${text.choose} ${suggestion.replace('T', ' ')}
+            ${suggestion ? html`
+                <button type="button" ?disabled=${disabled} @click=${() => choice.onSuggestion(suggestion)}>
+                    ${text.choose} ${formatPlatformDate(suggestion.slice(0, 10), locale, { day: 'numeric', month: 'short', year: 'numeric' })} · ${suggestion.slice(11)}
                 </button>` : nothing}
         </div>`;
     }
@@ -48,7 +49,7 @@ export function renderTimeChoice(choice: TimeChoice) {
                     @change=${(event: Event) => { event.stopPropagation(); choice.onOffset(offset); }}>
                 <span>${index === 0 ? text.first : text.second}<strong>UTC${offset}</strong></span>
             </label>`)}</div>
-    </fieldset>`;
+    </fieldset>${local}`;
 }
 
 export const timeChoiceStyles = css`

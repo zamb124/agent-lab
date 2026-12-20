@@ -73,7 +73,7 @@ import { NOTE_ROOT_ENTITY_TYPE_ID } from '../_helpers/entity-type-ids.js';
 import { formatFileSize } from '@platform/lib/utils/format-file-size.js';
 import { resolveFileIconKey } from '@platform/lib/utils/file-icons.js';
 import { escapeHtml as _escapeHtmlCanon } from '@platform/lib/utils/escape-html.js';
-import { formatPlatformDate, formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
+import { calendarToday, formatPlatformDate, formatPlatformTime, normalizeIsoDateForField } from '@platform/lib/utils/format-platform-date.js';
 import { stripOuterMarkdownCodeFence } from '@platform/lib/utils/strip-outer-markdown-fence.js';
 import { buildPlatformAuxiliaryFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js';
 import type {
@@ -150,20 +150,6 @@ function _resolveAttachmentIconName(filename: unknown, contentType: unknown): st
     return resolveFileIconKey(filename as string | undefined, contentType as string | undefined);
 }
 
-
-function _formatDateInput(value: unknown): string {
-    if (typeof value !== 'string' || value.length === 0) return '';
-    const d = new Date(value);
-    if (Number.isNaN(d.getTime())) return '';
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-function _todayDateInput(): string {
-    const d = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
 
 export class CRMNoteCardView extends PlatformElement {
     static i18nNamespace = 'crm';
@@ -1864,7 +1850,7 @@ export class CRMNoteCardView extends PlatformElement {
         const sourceDate = typeof note.note_date === 'string' && note.note_date.length > 0
             ? note.note_date
             : (typeof dateAttr === 'string' ? dateAttr : '');
-        this._editDate = _formatDateInput(sourceDate);
+        this._editDate = normalizeIsoDateForField(sourceDate);
         this._editTags = Array.isArray(note.tags) ? [...note.tags] : [];
         this._editAttachmentIds = Array.isArray(note.attachment_ids) ? [...note.attachment_ids] : [];
         this._editAttachmentsMeta = {};
@@ -1884,22 +1870,14 @@ export class CRMNoteCardView extends PlatformElement {
         if (typeof value !== 'string' || value.length === 0) {
             return '';
         }
-        const parsed = new Date(value);
-        if (Number.isNaN(parsed.getTime())) {
-            return value;
-        }
-        return formatPlatformDate(parsed, this._activeLocale(), NOTE_DATE_OPTIONS);
+        return formatPlatformDate(value, this._activeLocale(), NOTE_DATE_OPTIONS);
     }
 
     _formatSummaryTime(value: unknown): string {
         if (typeof value !== 'string' || value.length === 0) {
             return '';
         }
-        const parsed = new Date(value);
-        if (Number.isNaN(parsed.getTime())) {
-            return '';
-        }
-        return formatPlatformTime(parsed, this._activeLocale());
+        return formatPlatformTime(value, this._activeLocale());
     }
 
     _summaryText() {
@@ -3059,7 +3037,7 @@ export class CRMNoteCardView extends PlatformElement {
     }
 
     _buildEditBody(isCreate: boolean): Record<string, unknown> {
-        const noteDate = this._editDate.length > 0 ? this._editDate : _todayDateInput();
+        const noteDate = this._editDate.length > 0 ? this._editDate : calendarToday().toString();
         const body: Record<string, unknown> = {
             name: this._editName.trim().length > 0 ? this._editName.trim() : this.t('note_page.untitled'),
             description: this._editDescription.trim().length > 0 ? this._editDescription.trim() : null,

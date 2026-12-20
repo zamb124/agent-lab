@@ -2,11 +2,11 @@
 
 [К аудиту](README.md) · Срез исходников от 20 декабря 2026 года
 
-Единица учёта — явная регистрация тега с окончанием `-page` или вызов `registerModalKind` / `registerBottomSheetKind` в TypeScript. Для двух режимов одного тега оставлены оба ключа. В колонке «Ключ» записано выражение из кода, включая ссылки на статические поля. Номер строки относится к рабочей копии на момент аудита.
+Единица учёта — явная регистрация тега с окончанием `-page` или вызов `registerModalKind` / `registerBottomSheetKind` в TypeScript. Для двух режимов одного тега оставлены оба ключа. В колонке «Ключ» записано выражение из кода, включая ссылки на статические поля. Число файлов относится к исходному аудиту. Ссылки на строки сверены при [повторной инвентаризации](plan/progress.md#6-проверка-поведения-во-всём-каталоге).
 
 Реестр нужен для выбора сценариев. Он не подтверждает открытие, права или интерактивность. Вне подсчёта остались динамические маршруты, содержимое Flow UI, окна оболочек, встроенные редакторы, неименованные popover и страницы с другим шаблоном имени. Для навигации также нужны [маршруты](../../../tests/ui/e2e/test_ui_audit_screenshots.py), [дополнительные страницы](../../../tests/ui/e2e/test_ui_page_gallery.py) и [диалоги](../../../tests/ui/e2e/test_ui_dialog_gallery.py).
 
-| Владелец | Файлы TS | Страницы | Модалки | Нижние панели |
+| Владелец | Файлы TS на старте | Страницы | Модалки | Нижние панели |
 |---|---:|---:|---:|---:|
 | [crm](#crm) | 102 | 16 | 11 | 1 |
 | [flows](#flows) | 211 | 5 | 39 | 0 |
@@ -39,15 +39,15 @@
 | Modal | `crm-namespace-modal` | `CRMNamespaceModal.modalKind` | [namespace-modal.ts · 1287](../../../apps/crm/ui/modals/namespace-modal.ts#L1287) |
 | Modal | `crm-note-graph-modal` | `CRMNoteGraphModal.modalKind` | [note-graph-modal.ts · 152](../../../apps/crm/ui/modals/note-graph-modal.ts#L152) |
 | Modal | `crm-share-modal` | `CRMShareModal.modalKind` | [share-modal.ts · 694](../../../apps/crm/ui/modals/share-modal.ts#L694) |
-| Page | `crm-access-requests-page` | — | [access-requests-page.ts · 341](../../../apps/crm/ui/pages/access-requests-page.ts#L341) |
-| Page | `crm-daily-notes-page` | — | [daily-notes-page.ts · 1688](../../../apps/crm/ui/pages/daily-notes-page.ts#L1688) |
+| Page | `crm-access-requests-page` | — | [access-requests-page.ts · 337](../../../apps/crm/ui/pages/access-requests-page.ts#L337) |
+| Page | `crm-daily-notes-page` | — | [daily-notes-page.ts · 1663](../../../apps/crm/ui/pages/daily-notes-page.ts#L1663) |
 | Page | `crm-entities-page` | — | [entities-page.ts · 2356](../../../apps/crm/ui/pages/entities-page.ts#L2356) |
 | Page | `crm-entity-create-page` | — | [entity-create-page.ts · 185](../../../apps/crm/ui/pages/entity-create-page.ts#L185) |
 | Page | `crm-entity-detail-page` | — | [entity-detail-page.ts · 1417](../../../apps/crm/ui/pages/entity-detail-page.ts#L1417) |
 | Page | `crm-graph-page` | — | [graph-page.ts · 43](../../../apps/crm/ui/pages/graph-page.ts#L43) |
 | Page | `crm-namespace-detail-page` | — | [namespace-detail-page.ts · 1418](../../../apps/crm/ui/pages/namespace-detail-page.ts#L1418) |
 | Page | `crm-namespace-integrations-page` | — | [namespace-integrations-page.ts · 711](../../../apps/crm/ui/pages/namespace-integrations-page.ts#L711) |
-| Page | `crm-namespace-tasks-page` | — | [namespace-tasks-page.ts · 567](../../../apps/crm/ui/pages/namespace-tasks-page.ts#L567) |
+| Page | `crm-namespace-tasks-page` | — | [namespace-tasks-page.ts · 557](../../../apps/crm/ui/pages/namespace-tasks-page.ts#L557) |
 | Page | `crm-namespaces-page` | — | [namespaces-page.ts · 208](../../../apps/crm/ui/pages/namespaces-page.ts#L208) |
 | Page | `crm-note-page` | — | [note-page.ts · 847](../../../apps/crm/ui/pages/note-page.ts#L847) |
 | Page | `crm-relationship-types-page` | — | [relationship-types-page.ts · 438](../../../apps/crm/ui/pages/relationship-types-page.ts#L438) |
@@ -74,7 +74,7 @@
 | Modal | `flows-code-examples-modal` | `FlowsCodeExamplesModal.modalKind` | [flows-code-examples-modal.ts · 825](../../../apps/flows/ui/modals/flows-code-examples-modal.ts#L825) |
 | Modal | `flows-code-modal` | `FlowsCodeModal.modalKind` | [flows-code-modal.ts · 62](../../../apps/flows/ui/modals/flows-code-modal.ts#L62) |
 | Modal | `flows-code-node-drop-modal` | `FlowsCodeNodeDropModal.modalKind` | [flows-code-node-drop-modal.ts · 93](../../../apps/flows/ui/modals/flows-code-node-drop-modal.ts#L93) |
-| Modal | `flows-durable-history-modal` | `FlowsDurableHistoryModal.modalKind` | [flows-durable-history-modal.ts · 1531](../../../apps/flows/ui/modals/flows-durable-history-modal.ts#L1531) |
+| Modal | `flows-durable-history-modal` | `FlowsDurableHistoryModal.modalKind` | [flows-durable-history-modal.ts · 1525](../../../apps/flows/ui/modals/flows-durable-history-modal.ts#L1525) |
 | Modal | `flows-edge-condition-modal` | `FlowsEdgeConditionModal.modalKind` | [flows-edge-condition-modal.ts · 555](../../../apps/flows/ui/modals/flows-edge-condition-modal.ts#L555) |
 | Modal | `flows-embedded-tool-config-modal` | `FlowsEmbeddedToolConfigModal.modalKind` | [flows-embedded-tool-config-modal.ts · 536](../../../apps/flows/ui/modals/flows-embedded-tool-config-modal.ts#L536) |
 | Modal | `flows-employee-settings-modal` | `FlowsEmployeeSettingsModal.modalKind` | [flows-employee-settings-modal.ts · 560](../../../apps/flows/ui/modals/flows-employee-settings-modal.ts#L560) |
@@ -84,12 +84,12 @@
 | Modal | `flows-integrations-modal` | `FlowsIntegrationsModal.modalKind` | [flows-integrations-modal.ts · 465](../../../apps/flows/ui/modals/flows-integrations-modal.ts#L465) |
 | Modal | `flows-interface-html-editor-modal` | `FlowsInterfaceHtmlEditorModal.modalKind` | [flows-interface-html-editor-modal.ts · 601](../../../apps/flows/ui/modals/flows-interface-html-editor-modal.ts#L601) |
 | Modal | `flows-interface-template-modal` | `FlowsInterfaceTemplateModal.modalKind` | [flows-interface-template-modal.ts · 154](../../../apps/flows/ui/modals/flows-interface-template-modal.ts#L154) |
-| Modal | `flows-logs-modal` | `FlowsLogsModal.modalKind` | [flows-logs-modal.ts · 903](../../../apps/flows/ui/modals/flows-logs-modal.ts#L903) |
-| Modal | `flows-mcp-servers-modal` | `FlowsMcpServersModal.modalKind` | [flows-mcp-servers-modal.ts · 2040](../../../apps/flows/ui/modals/flows-mcp-servers-modal.ts#L2040) |
+| Modal | `flows-logs-modal` | `FlowsLogsModal.modalKind` | [flows-logs-modal.ts · 904](../../../apps/flows/ui/modals/flows-logs-modal.ts#L904) |
+| Modal | `flows-mcp-servers-modal` | `FlowsMcpServersModal.modalKind` | [flows-mcp-servers-modal.ts · 2023](../../../apps/flows/ui/modals/flows-mcp-servers-modal.ts#L2023) |
 | Modal | `flows-node-run-result-modal` | `FlowsNodeRunResultModal.modalKind` | [flows-node-run-result-modal.ts · 724](../../../apps/flows/ui/modals/flows-node-run-result-modal.ts#L724) |
 | Modal | `flows-preview-share-modal` | `FlowsPreviewShareModal.modalKind` | [flows-preview-share-modal.ts · 201](../../../apps/flows/ui/modals/flows-preview-share-modal.ts#L201) |
 | Modal | `flows-raw-json-modal` | `FlowsRawJsonModal.modalKind` | [flows-raw-json-modal.ts · 105](../../../apps/flows/ui/modals/flows-raw-json-modal.ts#L105) |
-| Modal | `flows-sessions-modal` | `FlowsSessionsModal.modalKind` | [flows-sessions-modal.ts · 469](../../../apps/flows/ui/modals/flows-sessions-modal.ts#L469) |
+| Modal | `flows-sessions-modal` | `FlowsSessionsModal.modalKind` | [flows-sessions-modal.ts · 461](../../../apps/flows/ui/modals/flows-sessions-modal.ts#L461) |
 | Modal | `flows-span-details-modal` | `FlowsSpanDetailsModal.modalKind` | [flows-span-details-modal.ts · 144](../../../apps/flows/ui/modals/flows-span-details-modal.ts#L144) |
 | Modal | `flows-state-modal` | `FlowsStateModal.modalKind` | [flows-state-modal.ts · 91](../../../apps/flows/ui/modals/flows-state-modal.ts#L91) |
 | Modal | `flows-tool-create-modal` | `FlowsToolCreateModal.modalKind` | [flows-tool-create-modal.ts · 213](../../../apps/flows/ui/modals/flows-tool-create-modal.ts#L213) |
@@ -99,8 +99,8 @@
 | Modal | `flows-variable-editor-modal` | `FlowsVariableEditorModal.modalKind` | [flows-variable-editor-modal.ts · 253](../../../apps/flows/ui/modals/flows-variable-editor-modal.ts#L253) |
 | Modal | `flows-variable-mapping-modal` | `FlowsVariableMappingModal.modalKind` | [flows-variable-mapping-modal.ts · 292](../../../apps/flows/ui/modals/flows-variable-mapping-modal.ts#L292) |
 | Modal | `flows-variables-modal` | `FlowsVariablesModal.modalKind` | [flows-variables-modal.ts · 292](../../../apps/flows/ui/modals/flows-variables-modal.ts#L292) |
-| Page | `flow-editor-page` | — | [flow-editor-page.ts · 1049](../../../apps/flows/ui/pages/flow-editor-page.ts#L1049) |
-| Page | `flows-agent-skills-page` | — | [flows-agent-skills-page.ts · 257](../../../apps/flows/ui/pages/flows-agent-skills-page.ts#L257) |
+| Page | `flow-editor-page` | — | [flow-editor-page.ts · 1048](../../../apps/flows/ui/pages/flow-editor-page.ts#L1048) |
+| Page | `flows-agent-skills-page` | — | [flows-agent-skills-page.ts · 260](../../../apps/flows/ui/pages/flows-agent-skills-page.ts#L260) |
 | Page | `flows-chat-page` | — | [chat-page.ts · 382](../../../apps/flows/ui/pages/chat-page.ts#L382) |
 | Page | `flows-evaluation-page` | — | [flows-evaluation-page.ts · 1351](../../../apps/flows/ui/pages/flows-evaluation-page.ts#L1351) |
 | Page | `flows-home-page` | — | [flows-home-page.ts · 817](../../../apps/flows/ui/pages/flows-home-page.ts#L817) |
@@ -119,7 +119,7 @@
 | Modal | `frontend-crawl-url-detail-modal` | `FrontendCrawlUrlDetailModal.modalKind` | [crawl-url-detail-modal.ts · 308](../../../apps/frontend/ui/modals/crawl-url-detail-modal.ts#L308) |
 | Modal | `frontend-create-api-key-modal` | `FrontendCreateApiKeyModal.modalKind` | [create-api-key-modal.ts · 136](../../../apps/frontend/ui/modals/create-api-key-modal.ts#L136) |
 | Modal | `frontend-create-embed-modal` | `FrontendCreateEmbedModal.modalKind` | [create-embed-modal.ts · 779](../../../apps/frontend/ui/modals/create-embed-modal.ts#L779) |
-| Modal | `frontend-create-scheduler-task-modal` | `FrontendCreateSchedulerTaskModal.modalKind` | [create-scheduler-task-modal.ts · 319](../../../apps/frontend/ui/modals/create-scheduler-task-modal.ts#L319) |
+| Modal | `frontend-create-scheduler-task-modal` | `FrontendCreateSchedulerTaskModal.modalKind` | [create-scheduler-task-modal.ts · 323](../../../apps/frontend/ui/modals/create-scheduler-task-modal.ts#L323) |
 | Modal | `frontend-edit-api-key-modal` | `FrontendEditApiKeyModal.modalKind` | [edit-api-key-modal.ts · 125](../../../apps/frontend/ui/modals/edit-api-key-modal.ts#L125) |
 | Modal | `frontend-embed-code-modal` | `FrontendEmbedCodeModal.modalKind` | [embed-code-modal.ts · 219](../../../apps/frontend/ui/modals/embed-code-modal.ts#L219) |
 | Modal | `frontend-lead-form-modal` | `FrontendLeadFormModal.modalKind` | [lead-form-modal.ts · 312](../../../apps/frontend/ui/modals/lead-form-modal.ts#L312) |
@@ -130,21 +130,21 @@
 | Page | `blog-list-page` | — | [blog-list-page.ts · 112](../../../apps/frontend/ui/pages/blog-list-page.ts#L112) |
 | Page | `blog-post-page` | — | [blog-post-page.ts · 168](../../../apps/frontend/ui/pages/blog-post-page.ts#L168) |
 | Page | `dashboard-page` | — | [dashboard-page.ts · 54](../../../apps/frontend/ui/pages/dashboard-page.ts#L54) |
-| Page | `desktop-auth-page` | — | [desktop-auth-page.ts · 174](../../../apps/frontend/ui/pages/desktop-auth-page.ts#L174) |
+| Page | `desktop-auth-page` | — | [desktop-auth-page.ts · 176](../../../apps/frontend/ui/pages/desktop-auth-page.ts#L176) |
 | Page | `frontend-access-page` | — | [access-page.ts · 1156](../../../apps/frontend/ui/pages/access/access-page.ts#L1156) |
-| Page | `frontend-api-keys-page` | — | [api-keys-page.ts · 231](../../../apps/frontend/ui/pages/api-keys/api-keys-page.ts#L231) |
-| Page | `frontend-billing-admin-page` | — | [billing-admin-page.ts · 2406](../../../apps/frontend/ui/pages/admin/billing-admin-page.ts#L2406) |
-| Page | `frontend-billing-page` | — | [billing-page.ts · 481](../../../apps/frontend/ui/pages/billing/billing-page.ts#L481) |
+| Page | `frontend-api-keys-page` | — | [api-keys-page.ts · 232](../../../apps/frontend/ui/pages/api-keys/api-keys-page.ts#L232) |
+| Page | `frontend-billing-admin-page` | — | [billing-admin-page.ts · 2403](../../../apps/frontend/ui/pages/admin/billing-admin-page.ts#L2403) |
+| Page | `frontend-billing-page` | — | [billing-page.ts · 466](../../../apps/frontend/ui/pages/billing/billing-page.ts#L466) |
 | Page | `frontend-company-variables-page` | — | [company-variables-page.ts · 42](../../../apps/frontend/ui/pages/company-variables/company-variables-page.ts#L42) |
 | Page | `frontend-company-voice-providers-page` | — | [company-voice-providers-page.ts · 1256](../../../apps/frontend/ui/pages/company-voice-providers/company-voice-providers-page.ts#L1256) |
 | Page | `frontend-crawl-report-page` | — | [crawl-report-page.ts · 1243](../../../apps/frontend/ui/pages/admin/crawl-report-page.ts#L1243) |
 | Page | `frontend-embed-configs-page` | — | [embed-configs-page.ts · 155](../../../apps/frontend/ui/pages/embed-configs-page.ts#L155) |
-| Page | `frontend-leads-requests-page` | — | [leads-requests-page.ts · 219](../../../apps/frontend/ui/pages/leads-requests-page.ts#L219) |
+| Page | `frontend-leads-requests-page` | — | [leads-requests-page.ts · 220](../../../apps/frontend/ui/pages/leads-requests-page.ts#L220) |
 | Page | `frontend-namespaces-page` | — | [namespaces-page.ts · 176](../../../apps/frontend/ui/pages/namespaces/namespaces-page.ts#L176) |
-| Page | `frontend-scheduler-tasks-page` | — | [scheduler-tasks-page.ts · 419](../../../apps/frontend/ui/pages/scheduler-tasks-page.ts#L419) |
-| Page | `frontend-settings-page` | — | [settings-page.ts · 2101](../../../apps/frontend/ui/pages/settings/settings-page.ts#L2101) |
+| Page | `frontend-scheduler-tasks-page` | — | [scheduler-tasks-page.ts · 415](../../../apps/frontend/ui/pages/scheduler-tasks-page.ts#L415) |
+| Page | `frontend-settings-page` | — | [settings-page.ts · 2102](../../../apps/frontend/ui/pages/settings/settings-page.ts#L2102) |
 | Page | `frontend-team-page` | — | [team-page.ts · 446](../../../apps/frontend/ui/pages/team/team-page.ts#L446) |
-| Page | `frontend-tracing-page` | — | [tracing-page.ts · 550](../../../apps/frontend/ui/pages/admin/tracing-page.ts#L550) |
+| Page | `frontend-tracing-page` | — | [tracing-page.ts · 543](../../../apps/frontend/ui/pages/admin/tracing-page.ts#L543) |
 | Page | `join-page` | — | [join-page.ts · 287](../../../apps/frontend/ui/pages/join-page.ts#L287) |
 | Page | `landing-digital-workers-page` | — | [landing-digital-workers-page.ts · 196](../../../apps/frontend/ui/pages/landing-digital-workers-page.ts#L196) |
 | Page | `landing-page` | — | [landing-page.ts · 92](../../../apps/frontend/ui/pages/landing-page.ts#L92) |
@@ -180,7 +180,7 @@
 | Page | `geo-map-lab-page` | — | [geo-map-lab-page.ts · 194](../../../apps/geo/ui/pages/geo-map-lab-page.ts#L194) |
 | Page | `geo-overview-page` | — | [geo-overview-page.ts · 127](../../../apps/geo/ui/pages/geo-overview-page.ts#L127) |
 | Page | `geo-route-lab-page` | — | [geo-route-lab-page.ts · 481](../../../apps/geo/ui/pages/geo-route-lab-page.ts#L481) |
-| Page | `geo-sources-page` | — | [geo-sources-page.ts · 442](../../../apps/geo/ui/pages/geo-sources-page.ts#L442) |
+| Page | `geo-sources-page` | — | [geo-sources-page.ts · 443](../../../apps/geo/ui/pages/geo-sources-page.ts#L443) |
 
 ## office
 
@@ -195,10 +195,10 @@
 | Modal | `office-catalog-rag-modal` | `OfficeCatalogRagModal.modalKind` | [catalog-rag-modal.ts · 364](../../../apps/office/ui/modals/catalog-rag-modal.ts#L364) |
 | Modal | `office-document-create-empty-modal` | `OfficeDocumentCreateEmptyModal.modalKind` | [document-create-empty-modal.ts · 197](../../../apps/office/ui/modals/document-create-empty-modal.ts#L197) |
 | Modal | `office-document-rename-modal` | `OfficeDocumentRenameModal.modalKind` | [document-rename-modal.ts · 147](../../../apps/office/ui/modals/document-rename-modal.ts#L147) |
-| Modal | `office-document-upload-modal` | `OfficeDocumentUploadModal.modalKind` | [document-upload-modal.ts · 379](../../../apps/office/ui/modals/document-upload-modal.ts#L379) |
+| Modal | `office-document-upload-modal` | `OfficeDocumentUploadModal.modalKind` | [document-upload-modal.ts · 380](../../../apps/office/ui/modals/document-upload-modal.ts#L380) |
 | Modal | `office-namespace-create-modal` | `OfficeNamespaceCreateModal.modalKind` | [namespace-create-modal.ts · 31](../../../apps/office/ui/modals/namespace-create-modal.ts#L31) |
 | Page | `office-document-editor-page` | — | [document-editor-page.ts · 435](../../../apps/office/ui/pages/document-editor-page.ts#L435) |
-| Page | `office-documents-explorer-page` | — | [documents-explorer-page.ts · 1470](../../../apps/office/ui/pages/documents-explorer-page.ts#L1470) |
+| Page | `office-documents-explorer-page` | — | [documents-explorer-page.ts · 1475](../../../apps/office/ui/pages/documents-explorer-page.ts#L1475) |
 | Page | `office-public-preview-page` | — | [office-public-preview-page.ts · 264](../../../apps/office/ui/pages/office-public-preview-page.ts#L264) |
 
 ## provider_litserve
@@ -212,7 +212,7 @@
 | Вид | Тег или константа | Ключ | Исходник |
 |---|---|---|---|
 | Modal | `rag-namespace-create-modal` | `RagNamespaceCreateModal.modalKind` | [namespace-create-modal.ts · 27](../../../apps/rag/ui/modals/namespace-create-modal.ts#L27) |
-| Page | `rag-namespace-page` | — | [namespace-page.ts · 278](../../../apps/rag/ui/pages/namespace-page.ts#L278) |
+| Page | `rag-namespace-page` | — | [namespace-page.ts · 279](../../../apps/rag/ui/pages/namespace-page.ts#L279) |
 | Page | `rag-namespaces-page` | — | [namespaces-page.ts · 82](../../../apps/rag/ui/pages/namespaces-page.ts#L82) |
 | Page | `rag-search-page` | — | [search-page.ts · 311](../../../apps/rag/ui/pages/search-page.ts#L311) |
 | Page | `rag-settings-page` | — | [settings-page.ts · 68](../../../apps/rag/ui/pages/settings-page.ts#L68) |
@@ -228,7 +228,7 @@
 | Page | `shop-builder-page` | — | [shop-builder-page.ts · 910](../../../apps/shop/ui/pages/shop-builder-page.ts#L910) |
 | Page | `shop-home-page` | — | [shop-home-page.ts · 305](../../../apps/shop/ui/pages/shop-home-page.ts#L305) |
 | Page | `shop-menu-page` | — | [shop-menu-page.ts · 1376](../../../apps/shop/ui/pages/shop-menu-page.ts#L1376) |
-| Page | `shop-orders-page` | — | [shop-orders-page.ts · 388](../../../apps/shop/ui/pages/shop-orders-page.ts#L388) |
+| Page | `shop-orders-page` | — | [shop-orders-page.ts · 387](../../../apps/shop/ui/pages/shop-orders-page.ts#L387) |
 | Page | `shop-promos-page` | — | [shop-promos-page.ts · 557](../../../apps/shop/ui/pages/shop-promos-page.ts#L557) |
 | Page | `shop-settings-page` | — | [shop-settings-page.ts · 1248](../../../apps/shop/ui/pages/shop-settings-page.ts#L1248) |
 
@@ -236,46 +236,46 @@
 
 | Вид | Тег или константа | Ключ | Исходник |
 |---|---|---|---|
-| BottomSheet | `stock-tsd-entity-sheet` | `StockTsdEntitySheet.bottomSheetKind` | [tsd-entity-sheet.ts · 691](../../../apps/stock/ui/pages/tsd/tsd-entity-sheet.ts#L691) |
+| BottomSheet | `stock-tsd-entity-sheet` | `StockTsdEntitySheet.bottomSheetKind` | [tsd-entity-sheet.ts · 693](../../../apps/stock/ui/pages/tsd/tsd-entity-sheet.ts#L693) |
 | BottomSheet | `stock-tsd-exception-sheet` | `StockTsdExceptionSheet.bottomSheetKind` | [tsd-exception-sheet.ts · 424](../../../apps/stock/ui/pages/tsd/tsd-exception-sheet.ts#L424) |
-| Modal | `stock-entity-form-modal` | `StockEntityFormModal.modalKind` | [stock-entity-form-modal.ts · 131](../../../apps/stock/ui/modals/stock-entity-form-modal.ts#L131) |
+| Modal | `stock-entity-form-modal` | `StockEntityFormModal.modalKind` | [stock-entity-form-modal.ts · 134](../../../apps/stock/ui/modals/stock-entity-form-modal.ts#L134) |
 | Modal | `stock-location-modal` | `StockLocationModal.modalKind` | [stock-location-modal.ts · 276](../../../apps/stock/ui/modals/stock-location-modal.ts#L276) |
 | Modal | `stock-product-modal` | `StockProductModal.modalKind` | [stock-product-modal.ts · 293](../../../apps/stock/ui/modals/stock-product-modal.ts#L293) |
 | Modal | `stock-valuation-correction-modal` | `StockValuationCorrectionModal.modalKind` | [stock-valuation-correction-modal.ts · 164](../../../apps/stock/ui/modals/stock-valuation-correction-modal.ts#L164) |
 | Modal | `stock-valuation-revalue-modal` | `StockValuationRevalueModal.modalKind` | [stock-valuation-revalue-modal.ts · 179](../../../apps/stock/ui/modals/stock-valuation-revalue-modal.ts#L179) |
-| Page | `stock-container-types-page` | — | [stock-settings-pages.ts · 398](../../../apps/stock/ui/pages/stock-settings-pages.ts#L398) |
-| Page | `stock-decisions-page` | — | [stock-settings-pages.ts · 1181](../../../apps/stock/ui/pages/stock-settings-pages.ts#L1181) |
+| Page | `stock-container-types-page` | — | [stock-settings-pages.ts · 400](../../../apps/stock/ui/pages/stock-settings-pages.ts#L400) |
+| Page | `stock-decisions-page` | — | [stock-settings-pages.ts · 1182](../../../apps/stock/ui/pages/stock-settings-pages.ts#L1182) |
 | Page | `stock-home-page` | — | [stock-home-page.ts · 160](../../../apps/stock/ui/pages/stock-home-page.ts#L160) |
-| Page | `stock-inventory-page` | — | [stock-inventory-page.ts · 236](../../../apps/stock/ui/pages/stock-inventory-page.ts#L236) |
+| Page | `stock-inventory-page` | — | [stock-inventory-page.ts · 237](../../../apps/stock/ui/pages/stock-inventory-page.ts#L237) |
 | Page | `stock-locations-page` | — | [stock-locations-page.ts · 313](../../../apps/stock/ui/pages/stock-locations-page.ts#L313) |
-| Page | `stock-lots-page` | — | [stock-settings-pages.ts · 913](../../../apps/stock/ui/pages/stock-settings-pages.ts#L913) |
+| Page | `stock-lots-page` | — | [stock-settings-pages.ts · 914](../../../apps/stock/ui/pages/stock-settings-pages.ts#L914) |
 | Page | `stock-moves-page` | — | [stock-moves-page.ts · 164](../../../apps/stock/ui/pages/stock-moves-page.ts#L164) |
-| Page | `stock-op-types-page` | — | [stock-settings-pages.ts · 801](../../../apps/stock/ui/pages/stock-settings-pages.ts#L801) |
+| Page | `stock-op-types-page` | — | [stock-settings-pages.ts · 803](../../../apps/stock/ui/pages/stock-settings-pages.ts#L803) |
 | Page | `stock-packages-page` | — | [stock-packages-page.ts · 206](../../../apps/stock/ui/pages/stock-packages-page.ts#L206) |
 | Page | `stock-products-page` | — | [stock-products-page.ts · 147](../../../apps/stock/ui/pages/stock-products-page.ts#L147) |
-| Page | `stock-putaway-rules-page` | — | [stock-settings-pages.ts · 579](../../../apps/stock/ui/pages/stock-settings-pages.ts#L579) |
-| Page | `stock-reorder-rules-page` | — | [stock-settings-pages.ts · 650](../../../apps/stock/ui/pages/stock-settings-pages.ts#L650) |
-| Page | `stock-resources-page` | — | [stock-settings-pages.ts · 494](../../../apps/stock/ui/pages/stock-settings-pages.ts#L494) |
-| Page | `stock-routes-page` | — | [stock-settings-pages.ts · 682](../../../apps/stock/ui/pages/stock-settings-pages.ts#L682) |
+| Page | `stock-putaway-rules-page` | — | [stock-settings-pages.ts · 581](../../../apps/stock/ui/pages/stock-settings-pages.ts#L581) |
+| Page | `stock-reorder-rules-page` | — | [stock-settings-pages.ts · 652](../../../apps/stock/ui/pages/stock-settings-pages.ts#L652) |
+| Page | `stock-resources-page` | — | [stock-settings-pages.ts · 496](../../../apps/stock/ui/pages/stock-settings-pages.ts#L496) |
+| Page | `stock-routes-page` | — | [stock-settings-pages.ts · 684](../../../apps/stock/ui/pages/stock-settings-pages.ts#L684) |
 | Page | `stock-stock-report-page` | — | [stock-stock-report-page.ts · 257](../../../apps/stock/ui/pages/stock-stock-report-page.ts#L257) |
-| Page | `stock-storage-types-page` | — | [stock-settings-pages.ts · 358](../../../apps/stock/ui/pages/stock-settings-pages.ts#L358) |
+| Page | `stock-storage-types-page` | — | [stock-settings-pages.ts · 360](../../../apps/stock/ui/pages/stock-settings-pages.ts#L360) |
 | Page | `stock-transfer-page` | — | [stock-transfer-page.ts · 153](../../../apps/stock/ui/pages/stock-transfer-page.ts#L153) |
 | Page | `stock-transfers-page` | — | [stock-transfers-page.ts · 76](../../../apps/stock/ui/pages/stock-transfers-page.ts#L76) |
-| Page | `stock-tsd-home-page` | — | [stock-tsd-home-page.ts · 1581](../../../apps/stock/ui/pages/tsd/stock-tsd-home-page.ts#L1581) |
+| Page | `stock-tsd-home-page` | — | [stock-tsd-home-page.ts · 1579](../../../apps/stock/ui/pages/tsd/stock-tsd-home-page.ts#L1579) |
 | Page | `stock-tsd-login-page` | — | [stock-tsd-login-page.ts · 147](../../../apps/stock/ui/pages/tsd/stock-tsd-login-page.ts#L147) |
 | Page | `stock-uoms-page` | — | [stock-uoms-page.ts · 234](../../../apps/stock/ui/pages/stock-uoms-page.ts#L234) |
 | Page | `stock-valuation-batches-page` | — | [stock-valuation-batches-page.ts · 261](../../../apps/stock/ui/pages/stock-valuation-batches-page.ts#L261) |
-| Page | `stock-valuation-journal-page` | — | [stock-valuation-journal-page.ts · 552](../../../apps/stock/ui/pages/stock-valuation-journal-page.ts#L552) |
+| Page | `stock-valuation-journal-page` | — | [stock-valuation-journal-page.ts · 555](../../../apps/stock/ui/pages/stock-valuation-journal-page.ts#L555) |
 | Page | `stock-valuation-page` | — | [stock-valuation-page.ts · 368](../../../apps/stock/ui/pages/stock-valuation-page.ts#L368) |
-| Page | `stock-warehouses-page` | — | [stock-settings-pages.ts · 325](../../../apps/stock/ui/pages/stock-settings-pages.ts#L325) |
-| Page | `stock-waves-page` | — | [stock-settings-pages.ts · 1053](../../../apps/stock/ui/pages/stock-settings-pages.ts#L1053) |
+| Page | `stock-warehouses-page` | — | [stock-settings-pages.ts · 327](../../../apps/stock/ui/pages/stock-settings-pages.ts#L327) |
+| Page | `stock-waves-page` | — | [stock-settings-pages.ts · 1054](../../../apps/stock/ui/pages/stock-settings-pages.ts#L1054) |
 
 ## sync
 
 | Вид | Тег или константа | Ключ | Исходник |
 |---|---|---|---|
 | Modal | `sync-call-incoming-modal` | `SyncCallIncomingModal.modalKind` | [sync-call-incoming-modal.ts · 159](../../../apps/sync/ui/modals/sync-call-incoming-modal.ts#L159) |
-| Modal | `sync-call-overlay-modal` | `SyncCallOverlayModal.modalKind` | [sync-call-overlay-modal.ts · 3018](../../../apps/sync/ui/modals/sync-call-overlay-modal.ts#L3018) |
+| Modal | `sync-call-overlay-modal` | `SyncCallOverlayModal.modalKind` | [sync-call-overlay-modal.ts · 3019](../../../apps/sync/ui/modals/sync-call-overlay-modal.ts#L3019) |
 | Modal | `sync-channel-create-modal` | `SyncChannelCreateModal.modalKind` | [sync-channel-create-modal.ts · 309](../../../apps/sync/ui/modals/sync-channel-create-modal.ts#L309) |
 | Modal | `sync-channel-edit-modal` | `SyncChannelEditModal.modalKind` | [sync-channel-edit-modal.ts · 773](../../../apps/sync/ui/modals/sync-channel-edit-modal.ts#L773) |
 | Modal | `sync-channel-members-add-modal` | `SyncChannelMembersAddModal.modalKind` | [sync-channel-members-add-modal.ts · 129](../../../apps/sync/ui/modals/sync-channel-members-add-modal.ts#L129) |
@@ -310,9 +310,9 @@
 | Modal | `worktracker-board-create-modal` | `WorktrackerBoardCreateModal.modalKind` | [board-create-modal.ts · 115](../../../apps/worktracker/ui/modals/board-create-modal.ts#L115) |
 | Modal | `worktracker-board-settings-modal` | `WorktrackerBoardSettingsModal.modalKind` | [board-settings-modal.ts · 561](../../../apps/worktracker/ui/modals/board-settings-modal.ts#L561) |
 | Modal | `worktracker-work-item-create-modal` | `WorkItemCreateModal.modalKind` | [work-item-create-modal.ts · 144](../../../apps/worktracker/ui/modals/work-item-create-modal.ts#L144) |
-| Page | `worktracker-board-page` | — | [board-page.ts · 587](../../../apps/worktracker/ui/pages/board-page.ts#L587) |
+| Page | `worktracker-board-page` | — | [board-page.ts · 600](../../../apps/worktracker/ui/pages/board-page.ts#L600) |
 | Page | `worktracker-inbox-page` | — | [inbox-page.ts · 378](../../../apps/worktracker/ui/pages/inbox-page.ts#L378) |
-| Page | `worktracker-my-tasks-page` | — | [my-tasks-page.ts · 87](../../../apps/worktracker/ui/pages/my-tasks-page.ts#L87) |
+| Page | `worktracker-my-tasks-page` | — | [my-tasks-page.ts · 86](../../../apps/worktracker/ui/pages/my-tasks-page.ts#L86) |
 | Page | `worktracker-queue-detail-page` | — | [queue-detail-page.ts · 317](../../../apps/worktracker/ui/pages/queue-detail-page.ts#L317) |
 | Page | `worktracker-queues-page` | — | [queues-page.ts · 219](../../../apps/worktracker/ui/pages/queues-page.ts#L219) |
 | Page | `worktracker-work-item-detail-page` | — | [work-item-detail-page.ts · 264](../../../apps/worktracker/ui/pages/work-item-detail-page.ts#L264) |
@@ -328,10 +328,10 @@
 | Modal | `platform-catalog-product-picker` | `PlatformCatalogProductPicker.modalKind` | [product-picker.ts · 178](../../../core/frontend/static/lib/catalog/product-picker.ts#L178) |
 | Modal | `platform-company-variable-editor-modal` | `PlatformCompanyVariableEditorModal.modalKind` | [platform-company-variable-editor-modal.ts · 386](../../../core/frontend/static/lib/components/variables/platform-company-variable-editor-modal.ts#L386) |
 | Modal | `platform-file-picker-modal` | `PlatformFilePickerModal.modalKind` | [platform-file-picker-modal.ts · 751](../../../core/frontend/static/lib/components/platform-file-picker-modal.ts#L751) |
-| Modal | `platform-file-viewer-modal` | `PlatformFileViewerModal.modalKind` | [platform-file-viewer-modal.ts · 815](../../../core/frontend/static/lib/components/platform-file-viewer-modal.ts#L815) |
-| Modal | `platform-mail-modal` | `PlatformMailModal.modalKind` | [platform-mail-modal.ts · 4818](../../../core/frontend/static/lib/components/platform-mail-modal.ts#L4818) |
+| Modal | `platform-file-viewer-modal` | `PlatformFileViewerModal.modalKind` | [platform-file-viewer-modal.ts · 819](../../../core/frontend/static/lib/components/platform-file-viewer-modal.ts#L819) |
+| Modal | `platform-mail-modal` | `PlatformMailModal.modalKind` | [platform-mail-modal.ts · 4808](../../../core/frontend/static/lib/components/platform-mail-modal.ts#L4808) |
 | Modal | `platform-services-modal` | `PlatformServicesModal.modalKind` | [platform-services-modal.ts · 68](../../../core/frontend/static/lib/components/platform-services-modal.ts#L68) |
-| Modal | `platform-user-info-modal` | `PlatformUserInfoModal.modalKind` | [platform-user-info-modal.ts · 1148](../../../core/frontend/static/lib/components/platform-user-info-modal.ts#L1148) |
+| Modal | `platform-user-info-modal` | `PlatformUserInfoModal.modalKind` | [platform-user-info-modal.ts · 1107](../../../core/frontend/static/lib/components/platform-user-info-modal.ts#L1107) |
 | Modal | `platform-zone-editor-modal` | `PlatformZoneEditorModal.modalKind` | [platform-zone-editor-modal.ts · 444](../../../core/frontend/static/lib/modals/platform-zone-editor-modal.ts#L444) |
 | Page | `flow-ui-page` | — | [flow-ui-page.ts · 174](../../../core/frontend/static/lib/flow-ui/components/flow-ui-page.ts#L174) |
 | Page | `platform-services-page` | — | [platform-services-page.ts · 37](../../../core/frontend/static/lib/base/platform-services-page.ts#L37) |

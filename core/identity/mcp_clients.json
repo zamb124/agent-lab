@@ -1,7 +1,20 @@
 {
   "resource_path": "/flows/api/v1/mcp",
   "oauth_path": "/frontend/api/mcp-oauth",
-  "cursor_install": "cursor://anysphere.cursor-deeplink/mcp/install?name=linnex&config=",
+  "editors": {
+    "Cursor": {
+      "binary": "cursor",
+      "prefix": "cursor://anysphere.cursor-deeplink/mcp/install?name=linnex&config=",
+      "base64": true,
+      "fields": {}
+    },
+    "VS Code": {
+      "binary": "code",
+      "prefix": "vscode:mcp/install?",
+      "base64": false,
+      "fields": {"name": "linnex", "type": "http"}
+    }
+  },
   "commands": {
     "Codex": {
       "binary": "codex",

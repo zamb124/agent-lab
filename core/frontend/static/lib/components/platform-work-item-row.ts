@@ -35,14 +35,12 @@ export class PlatformWorkItemRow extends PlatformElement {
         item: { attribute: false },
         workItemId: { type: String, attribute: 'work-item-id' },
         selected: { type: Boolean, reflect: true },
-        showPreview: { type: Boolean, attribute: 'show-preview' },
     };
     declare displayLocale: string;
     declare platformOrigin: string;
     declare item: WorkItemLite | null;
     declare workItemId: string;
     declare selected: boolean;
-    declare showPreview: boolean;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -61,16 +59,6 @@ export class PlatformWorkItemRow extends PlatformElement {
                 border-radius: var(--radius-md);
                 border: 1px solid transparent;
                 position: relative;
-            }
-            .open {
-                position: absolute;
-                inset: 0;
-                border: 1px solid transparent;
-                border-radius: inherit;
-                cursor: pointer;
-                background: transparent;
-                --_surface-hover: var(--glass-tint-subtle);
-                transition: var(--motion-transition-colors);
             }
             .side, ::slotted([slot="meta"]) { position: relative; }
             :host([snapshot]) .title, :host([data-no-default-nav]) .title {
@@ -149,7 +137,6 @@ export class PlatformWorkItemRow extends PlatformElement {
         this.item = null;
         this.workItemId = '';
         this.selected = false;
-        this.showPreview = false;
     }
 
     private readonly locale = this.select(s => s.i18n.locale);
@@ -198,7 +185,7 @@ export class PlatformWorkItemRow extends PlatformElement {
         const assignee = workItemAssigneeUserId(item);
         return html`
             <div class="row">
-                <button class="open surface-action" type="button" aria-labelledby="title"
+                <button class="row-action surface-action" type="button" aria-labelledby="title"
                     aria-describedby="meta" aria-current=${this.selected ? 'true' : nothing}
                     @click=${this._onOpen}></button>
                 <span class="state-dot" data-state=${state}></span>

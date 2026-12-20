@@ -10,7 +10,8 @@ from typing import ClassVar, Self, override
 
 from oxyde import Field as DbField
 from oxyde import Index, execute_raw
-from pydantic import ConfigDict, Field
+from oxyde.queries.select import Query
+from pydantic import ConfigDict, Field, field_validator
 
 from core.models.base import StrictBaseModel
 from core.models.platform_model import PlatformModel, instant_field
@@ -18,13 +19,9 @@ from core.types import require_json_object
 from core.utils.time import (
     Instant,
     TimeZoneName,
-    format_instant,
-    parse_utc_input,
     time_zone,
     utcnow,
 )
-
-SYNC_REMINDER_SENT_META = "sync_join_reminder_sent_at"
 
 
 class CalendarProvider(StrEnum):
@@ -109,6 +106,7 @@ class CalendarEvent(PlatformModel):
     all_day: bool = DbField(default=False)
     start_at: datetime = instant_field(db_index=True)
     end_at: datetime = instant_field(db_index=True)
+    sync_join_reminder_sent_at: datetime | None = instant_field(default=None)
     attendees: list[CalendarAttendee] = DbField(default_factory=list, db_type="JSONB")
     recurrence_rule: str | None = DbField(default=None, db_type="TEXT")
     recurrence_id: str | None = DbField(default=None, db_index=True, max_length=255)
@@ -128,7 +126,6 @@ class CalendarEvent(PlatformModel):
         if self.event_id == "" or self.company_id == "" or self.source_id == "" or self.title == "":
             raise ValueError("event_id, company_id, source_id and title are required")
         _ = time_zone(self.timezone)
-        _ = self.reminder_sent_at()
         self.updated_at = utcnow()
 
     @classmethod
@@ -198,19 +195,20 @@ class CalendarEvent(PlatformModel):
             )
         return await query.order_by("start_at").limit(limit).all()
 
-    def reminder_sent_at(self) -> datetime | None:
-        if SYNC_REMINDER_SENT_META not in self.metadata:
-            return None
-        return parse_utc_input(self.metadata[SYNC_REMINDER_SENT_META])
+    def _unsent_revision(self) -> Query[CalendarEvent]:
+        return CalendarEvent.objects.filter(
+            company_id=self.company_id, event_id=self.event_id, updated_at=self.updated_at,
+            sync_join_reminder_sent_at__isnull=True,
+        )
+
+    async def reminder_pending(self) -> bool:
+        """За время получения ссылки встреча могла измениться или исчезнуть."""
+        return self.sync_join_reminder_sent_at is None and await self._unsent_revision().exists()
 
     async def mark_reminder_sent_if_unchanged(self) -> bool:
-        """Отметка относится только к прочитанной версии встречи и не затрагивает другие ключи."""
-        if self.reminder_sent_at() is not None:
-            return False
+        """Обновляем только отметку и версию, не перезаписывая метаданные встречи."""
         now = utcnow()
-        changed = await CalendarEvent.objects.filter(
-            company_id=self.company_id, event_id=self.event_id, updated_at=self.updated_at,
-        ).update(metadata={**self.metadata, SYNC_REMINDER_SENT_META: format_instant(now)}, updated_at=now)
+        changed = await self._unsent_revision().update(sync_join_reminder_sent_at=now, updated_at=now)
         return changed == 1
 
     @classmethod
@@ -228,7 +226,7 @@ class CalendarEvent(PlatformModel):
                    description, location, status::text AS status, timezone, all_day, start_at, end_at,
                    attendees, recurrence_rule, recurrence_id, series_id, deep_link,
                    external_refs, metadata, mailbox_binding_id, created_by_user_id,
-                   updated_by_user_id, created_at, updated_at
+                   updated_by_user_id, created_at, updated_at, sync_join_reminder_sent_at
             FROM calendar_events
             WHERE source::text = $1
               AND start_at >= $2
@@ -236,7 +234,7 @@ class CalendarEvent(PlatformModel):
               AND status::text <> $5
               AND metadata->>'sync_link_token' <> ''
               AND metadata->>'sync_meeting' = '1'
-              AND metadata->>'sync_join_reminder_sent_at' IS NULL
+              AND sync_join_reminder_sent_at IS NULL
             ORDER BY start_at ASC
             LIMIT $4
             """,
@@ -269,6 +267,13 @@ class CalendarEventUpsertPayload(StrictBaseModel):
     deep_link: str | None = None
     metadata: dict[str, str] = Field(default_factory=dict)
     mailbox_binding_id: str | None = None
+
+    @field_validator("metadata")
+    @classmethod
+    def _only_scheduler_marks_delivery(cls, metadata: dict[str, str]) -> dict[str, str]:
+        if "sync_join_reminder_sent_at" in metadata:
+            raise ValueError("Reminder receipt is managed by the scheduler")
+        return metadata
 
 
 class CalendarIntegrationCredentials(StrictBaseModel):

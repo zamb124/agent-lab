@@ -192,7 +192,7 @@ export class SyncDirectMemberRow extends PlatformElement {
     override render(): TemplateResult {
         if (!this.member) return html``;
         if (this.compact) return chatShortcut(resolveDisplayName(this.member), this._renderAvatar(), this._onClick);
-        const subtitle = getPeerPresenceSubtitle(this.member, (k: string, v?: Record<string, string | number> | null) => this.t(k, v));
+        const subtitle = getPeerPresenceSubtitle(this.member, (k, v) => this.t(k, v), this.platformLocale);
         return html`
             <div class="row-inner" @click=${this._onClick}>
                 <span style="position: relative;">

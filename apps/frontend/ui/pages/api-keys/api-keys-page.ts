@@ -7,6 +7,7 @@
  * Поле `lastSecret` живёт в том же slice (extraReducer ресурса) и показывается в
  * баннере до явного `dismissSecret()`.
  */
+import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
 import '@platform/lib/components/platform-button.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
@@ -175,7 +176,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                         ${(Array.isArray(k.scopes) ? k.scopes : []).map((s: string) => html`<span class="scope-tag">${s}</span>`)}
                     </div>
                 </td>
-                <td data-label=${this.t('api_keys_page.col_created')}>${typeof k.created_at === 'string' || typeof k.created_at === 'number' ? new Date(k.created_at).toLocaleDateString() : ''}</td>
+                <td data-label=${this.t('api_keys_page.col_created')}>${typeof k.created_at === 'string' || typeof k.created_at === 'number' ? formatPlatformDate(k.created_at, this.platformLocale) : ''}</td>
                 <td class="record-controls">
                     <div class="record-actions">
                         <button class="btn btn-ghost" @click=${() => this._rename(k)}>

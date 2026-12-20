@@ -70,6 +70,9 @@ describe('platform task-surfaces', function () {
         await elementUpdated(el);
         expect(field().value).to.equal('blocked');
         expect(field().disabled).to.be.false;
+        el.item = b;
+        expect(await el.updateComplete).to.be.true;
+        expect(qs(shadow(el), '.title-block platform-field').value).to.equal(b.title);
     });
 
     it('keeps B when A finishes last and drops the preview after closing', async () => {

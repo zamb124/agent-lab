@@ -29,7 +29,7 @@ The component provides the shared platform interface for rag retrieval panel. Th
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Platform defaults disable custom fields. Returning to manual mode restores the values.
 
 ## Keyboard and accessibility
 

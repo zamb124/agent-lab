@@ -3,6 +3,7 @@ import { fixture, html, expect, elementUpdated, waitUntil } from '../browser/hel
 import { resetPlatformState, bootstrapTestBus } from '../browser/helpers/reset.js';
 import { ensureTokensLoaded, qs, shadow, type TestEl } from '../browser/helpers/dom.js';
 import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/layout/platform-sidebar-nav-tree.js';
 import '@platform/lib/components/platform-services-launcher.js';
 import '@platform/lib/components/platform-mail-calendar-rail.js';
 import '@platform/lib/components/platform-picker-card.js';
@@ -38,6 +39,31 @@ describe('Touch controls', () => {
         await ensureTokensLoaded();
         document.body.style.margin = '0';
         expect(matchMedia('(pointer: coarse)').matches).to.be.true;
+    });
+
+    it('keeps tablet sidebar targets separate and activates just the touched route', async function () {
+        this.timeout(15000);
+        await setViewport({ width: 820, height: 1000 });
+        const picks: string[] = [];
+        const nodes = [
+            { id: 'tasks', routeKey: 'tasks', icon: 'checklist', label: 'Tasks' },
+            { id: 'inbox', routeKey: 'inbox', icon: 'mail', label: 'Inbox' },
+        ];
+        const tree = await fixture<TestEl>(html`
+            <platform-sidebar-nav-tree .nodes=${nodes} active-item-id="tasks"
+                @pick=${(e: CustomEvent) => picks.push(e.detail.routeKey)}>
+            </platform-sidebar-nav-tree>`);
+        for (const collapsed of [true, false]) {
+            tree.collapsed = collapsed;
+            tree.style.width = collapsed ? '56px' : '240px';
+            await elementUpdated(tree);
+            const tasks = qs(shadow(tree), '[data-route-key=tasks]');
+            const inbox = qs(shadow(tree), '[data-route-key=inbox]');
+            checkTargets(tree, tasks, inbox);
+            expect(tasks.getAttribute('aria-current')).to.equal('page');
+            await tap(collapsed ? inbox : tasks);
+        }
+        expect(picks).to.deep.equal(['inbox', 'tasks']);
     });
 
     for (const theme of ['light', 'dark']) {

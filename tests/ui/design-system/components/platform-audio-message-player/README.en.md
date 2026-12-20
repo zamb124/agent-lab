@@ -30,7 +30,7 @@ The component provides the shared platform interface for audio message player. T
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Switching sources pauses the previous audio and ignores a late playback error.
 
 ## Keyboard and accessibility
 

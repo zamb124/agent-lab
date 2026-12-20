@@ -4,6 +4,7 @@
  *
  * Доступно только при активной компании system. 503 → unavailable state.
  */
+import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { pageMessage } from '../../styles/frontend-shared.styles.js';
 import { html, css } from 'lit';
@@ -26,16 +27,6 @@ function facetContext(filters: Record<string, unknown>, facetKey: string): Recor
         context.namespace = namespace;
     }
     return context;
-}
-
-function instantText(value: unknown): string {
-    if (typeof value === 'number' && Number.isFinite(value)) {
-        return new Date(value).toLocaleString();
-    }
-    if (typeof value === 'string' && value.length > 0) {
-        return new Date(value).toLocaleString();
-    }
-    return '';
 }
 
 function firstText(values: readonly unknown[]): string {
@@ -400,8 +391,7 @@ export class FrontendTracingPage extends PlatformPage {
                         if (!isPlainRecord(row)) {
                             throw new Error('frontend-tracing-page: span row must be an object');
                         }
-                        const started = instantText(row.start_time);
-                        const when = started.length > 0 ? started : instantText(row.created_at);
+                        const when = formatPlatformDateTime(row.start_time ?? row.created_at, this.platformLocale);
                         const traceId = typeof row.trace_id === 'string' ? row.trace_id : '';
                         return html`
                         <tr class="row" @click=${() => this._open(traceId)}>

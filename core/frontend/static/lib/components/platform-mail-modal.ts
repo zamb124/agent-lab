@@ -1,3 +1,4 @@
+import { readInstantDate, readInstantMilliseconds } from '../utils/instant.js';
 import { deepActiveElement } from '../utils/focus.js';
 
 import { workspaceModalStyles } from '../styles/shared/workspace-modal.styles.js';
@@ -10,7 +11,8 @@ import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { ownsModalDismiss } from '../utils/modal-z-stack.js';
 import { PlatformModal } from './glass-modal.js';
-import { buttonStyles } from '../styles/shared/button.styles.js';
+import { repeat } from 'lit/directives/repeat.js';
+import { surfaceActionStyles } from '../styles/shared/button.styles.js';
 import './platform-icon.js';
 import './platform-button.js';
 import './platform-spinner.js';
@@ -144,8 +146,8 @@ function formatMailListDate(input: unknown, locale: string): string {
     if (input == null || input === '') {
         return '';
     }
-    const date = input instanceof Date ? input : new Date(input as string | number);
-    if (Number.isNaN(date.getTime())) {
+    const date = input instanceof Date ? input : typeof input === 'number' ? new Date(input) : readInstantDate(input);
+    if (!date || Number.isNaN(date.getTime())) {
         return '';
     }
     const now = new Date();
@@ -364,7 +366,7 @@ export class PlatformMailModal extends PlatformModal {
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
         workspaceModalStyles,
-        buttonStyles,
+        surfaceActionStyles,
         css`
             .mail-shell-wrap {
                 position: relative;
@@ -456,10 +458,9 @@ export class PlatformMailModal extends PlatformModal {
                 margin: 0 var(--space-2);
                 border-radius: 2px;
                 background: transparent;
-                transition: background 0.12s ease, height 0.12s ease;
+                transition: var(--motion-transition-colors);
             }
             .folder-insert-gap.active {
-                height: 8px;
                 background: color-mix(in srgb, var(--accent) 55%, transparent);
             }
             .folder-btn {
@@ -476,16 +477,13 @@ export class PlatformMailModal extends PlatformModal {
                 cursor: grab;
                 text-align: left;
                 font: inherit;
-                transition: background 0.15s ease, color 0.15s ease, opacity 0.12s ease;
+                transition: var(--motion-transition-colors);
             }
             .folder-btn.dragging {
                 opacity: 0.45;
             }
-            .folder-btn:hover {
-                background: color-mix(in srgb, var(--accent) 10%, transparent);
-                color: var(--text-primary);
-            }
             .folder-btn.active {
+                --_surface-hover: var(--accent-subtle);
                 background: var(--accent-subtle);
                 color: var(--text-primary);
                 box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
@@ -549,9 +547,7 @@ export class PlatformMailModal extends PlatformModal {
                 cursor: pointer;
                 text-align: left;
                 font: inherit;
-            }
-            .upcoming-item:hover {
-                border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+                --_surface-hover-border: color-mix(in srgb, var(--accent) 40%, transparent);
             }
             .upcoming-time {
                 font-size: 0.75rem;
@@ -663,10 +659,16 @@ export class PlatformMailModal extends PlatformModal {
                 cursor: pointer;
                 text-align: left;
                 font: inherit;
-                transition: background 0.12s ease;
+                position: relative;
+                isolation: isolate;
             }
-            .msg-row:hover {
-                background: color-mix(in srgb, var(--accent) 8%, transparent);
+            .msg-row .row-action {
+                --_surface-hover: color-mix(in srgb, var(--accent) 8%, transparent);
+                z-index: 3;
+            }
+            .thread-expand, .msg-rag-status.is-failed {
+                position: relative;
+                z-index: 4;
             }
             .msg-row.active {
                 background: var(--accent-subtle);
@@ -784,10 +786,6 @@ export class PlatformMailModal extends PlatformModal {
                 color: var(--warning);
                 cursor: pointer;
             }
-            .msg-rag-status.is-failed:hover {
-                color: var(--text-primary);
-                background: var(--glass-tint-medium);
-            }
             .msg-rag-status.is-pending {
                 animation: mail-rag-pulse 1.2s ease-in-out infinite;
             }
@@ -865,13 +863,12 @@ export class PlatformMailModal extends PlatformModal {
                 cursor: pointer;
                 flex-shrink: 0;
             }
-            .thread-expand:hover,
             .msg-row.active .thread-expand {
                 background: color-mix(in srgb, var(--accent) 10%, transparent);
                 color: var(--text-primary);
             }
             .thread-expand platform-icon {
-                transition: transform 0.15s ease;
+                transition: transform var(--motion-duration-micro) var(--motion-ease-standard);
             }
             .thread-expand[aria-expanded='true'] platform-icon {
                 transform: rotate(180deg);
@@ -1019,9 +1016,7 @@ export class PlatformMailModal extends PlatformModal {
                 text-align: left;
                 cursor: pointer;
                 font: inherit;
-            }
-            .mail-reply-quote:hover {
-                background: color-mix(in srgb, var(--glass-solid-subtle) 70%, var(--accent) 14%);
+                --_surface-hover: color-mix(in srgb, var(--glass-solid-subtle) 70%, var(--accent) 14%);
             }
             .mail-reply-quote .who {
                 font-size: 0.75rem;
@@ -1688,10 +1683,6 @@ export class PlatformMailModal extends PlatformModal {
                 background: transparent;
                 color: var(--text-secondary);
                 cursor: pointer;
-            }
-            .btn-icon:hover {
-                background: var(--glass-tint-strong);
-                color: var(--text-primary);
             }
             .header-actions {
                 display: flex;
@@ -2686,7 +2677,7 @@ export class PlatformMailModal extends PlatformModal {
         return html`
             <button
                 type="button"
-                class="msg-rag-status is-failed"
+                class="msg-rag-status is-failed surface-action"
                 title=${this.t('rag_index_failed_retry')}
                 aria-label=${this.t('rag_index_failed_retry')}
                 @click=${(event: Event) => {
@@ -2861,6 +2852,11 @@ export class PlatformMailModal extends PlatformModal {
     protected override dismissTopLayer(): void {
         if (this._composeOpen) {
             this._closeCompose();
+            return;
+        }
+        if (this._mailSelect.value.adminMode) {
+            if (this._editingMailboxBindingId) this._closeBindingEdit();
+            else this._closeSettings();
             return;
         }
         super.dismissTopLayer();
@@ -3720,8 +3716,8 @@ export class PlatformMailModal extends PlatformModal {
         return events
             .filter((ev) => {
                 if (!ev || typeof ev.start_at !== 'string') return false;
-                const ts = Date.parse(ev.start_at);
-                return Number.isFinite(ts) && ts >= now;
+                const ts = readInstantMilliseconds(ev.start_at);
+                return ts !== null && ts >= now;
             })
             .slice(0, 4);
     }
@@ -3769,7 +3765,8 @@ export class PlatformMailModal extends PlatformModal {
                                 const unseen = typeof folder.unseen_count === 'number' ? folder.unseen_count : 0;
                                 return html`
                                     <button
-                                        class="folder-btn ${mail.folder === folder.name ? 'active' : ''} ${this._dragFolderIndex === index ? 'dragging' : ''}"
+                                        aria-current=${mail.folder === folder.name ? 'page' : nothing}
+                                        class="folder-btn surface-action ${mail.folder === folder.name ? 'active' : ''} ${this._dragFolderIndex === index ? 'dragging' : ''}"
                                         type="button"
                                         draggable="true"
                                         title=${this.t('folder_reorder_hint')}
@@ -3818,7 +3815,7 @@ export class PlatformMailModal extends PlatformModal {
                     ${upcoming.length === 0
                         ? html`<div class="empty empty-nav">${this.t('upcoming_empty')}</div>`
                         : upcoming.map((ev) => html`
-                            <button class="upcoming-item" type="button" @click=${() => this.openModal('platform.calendar', {})}>
+                            <button class="upcoming-item surface-action" type="button" @click=${() => this.openModal('platform.calendar', {})}>
                                 <span class="upcoming-time">${formatPlatformTime(ev.start_at as string, this._localeTag())}</span>
                                 <strong>${ev.title}</strong>
                             </button>
@@ -3964,7 +3961,7 @@ export class PlatformMailModal extends PlatformModal {
                         ? html`<div class="empty">${this.t('search_empty')}</div>`
                         : nothing}
                     ${!mail.loading
-                        ? threads.map((thread) => {
+                        ? repeat(threads, thread => thread.threadId, (thread) => {
                         const latest = thread.latest;
                         const lead = parseMailAddress(
                             thread.participants[0] || latest.from_address,
@@ -3987,16 +3984,12 @@ export class PlatformMailModal extends PlatformModal {
                             <div class="thread-row-wrap">
                                 <div
                                     class="msg-row ${active ? 'active' : ''} ${unread ? 'unread' : ''}"
-                                    role="button"
-                                    tabindex="0"
-                                    @click=${() => this._selectThread(thread)}
-                                    @keydown=${(event: KeyboardEvent) => {
-                                        if (event.key === 'Enter' || event.key === ' ') {
-                                            event.preventDefault();
-                                            this._selectThread(thread);
-                                        }
-                                    }}
                                 >
+                                    <button type="button" class="row-action surface-action"
+                                        aria-label=${[fromLabel, subjectLabel, dateLabel].filter(Boolean).join(' · ')}
+                                        aria-current=${active ? 'true' : nothing}
+                                        @click=${() => this._selectThread(thread)}
+                                    ></button>
                                     <span class="msg-unread-dot ${unread ? '' : 'is-read'}" aria-hidden="true"></span>
                                     ${this._renderThreadListAvatars(thread.participants)}
                                     <div class="msg-main">
@@ -4007,7 +4000,7 @@ export class PlatformMailModal extends PlatformModal {
                                                 : nothing}
                                             ${count > 1 ? html`
                                                 <button
-                                                    class="thread-expand"
+                                                    class="thread-expand surface-action"
                                                     type="button"
                                                     aria-expanded=${isExpanded ? 'true' : 'false'}
                                                     .ariaLabel=${isExpanded
@@ -4134,7 +4127,7 @@ export class PlatformMailModal extends PlatformModal {
         return html`
             <button
                 type="button"
-                class="mail-reply-quote"
+                class="mail-reply-quote surface-action"
                 data-parent-uid=${parentUid}
                 @click=${(event: Event) => {
                     event.stopPropagation();
@@ -4701,7 +4694,7 @@ export class PlatformMailModal extends PlatformModal {
                         <div class="settings-header-title">${this.t('settings_title')}</div>
                         <button
                             type="button"
-                            class="btn-icon"
+                            class="btn-icon surface-action"
                             @click=${() => this._closeSettings()}
                             title=${this.t('settings_close')}
                             aria-label=${this.t('settings_close')}

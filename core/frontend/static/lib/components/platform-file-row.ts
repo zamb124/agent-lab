@@ -14,20 +14,11 @@ import { fileEntryProperties, fileEntryStyles, FileEntry, type FileAction } from
 import './platform-icon.js';
 import './platform-user-chip.js';
 
-function checkboxChecked(event: Event): boolean {
-    const target = event.composedPath()[0];
-    if (!(target instanceof HTMLInputElement)) {
-        throw new Error('platform-file-row: checkbox target must be an input');
-    }
-    return target.checked;
-}
-
 export class PlatformFileRow extends PlatformElement {
     static override properties: PropertyDeclarations = {
         ...fileEntryProperties,
         authorUserId: { type: String, attribute: 'author-user-id' },
         authorName: { type: String, attribute: 'author-name' },
-        selectable: { type: Boolean, reflect: true },
         draggable: { type: Boolean, reflect: true },
     };
     private readonly entry = new FileEntry(this);
@@ -43,6 +34,7 @@ export class PlatformFileRow extends PlatformElement {
     declare authorName: string;
     declare selected: boolean;
     declare selectable: boolean;
+    declare checked: boolean;
     declare draggable: boolean;
     declare dropTarget: boolean;
     declare itemKind: string;
@@ -68,6 +60,8 @@ export class PlatformFileRow extends PlatformElement {
             }
             :host([selected]) .row {
                 background: var(--documents-selected-bg);
+                border-inline-start: 2px solid var(--accent);
+                padding-inline-start: calc(var(--space-3) - 2px);
             }
             :host([drop-target]) .row {
                 background: var(--documents-selected-bg);
@@ -130,6 +124,7 @@ export class PlatformFileRow extends PlatformElement {
         this.authorName = '';
         this.selected = false;
         this.selectable = false;
+        this.checked = false;
         this.draggable = false;
         this.dropTarget = false;
         this.itemKind = 'file';
@@ -139,11 +134,6 @@ export class PlatformFileRow extends PlatformElement {
         this.indexStatusLabel = '';
         this.hintIcon = '';
         this.hintIconLabel = '';
-    }
-
-    _onCheckboxChange(e: Event) {
-        const checked = checkboxChecked(e);
-        this.emit('select-toggle', { itemKey: this.itemKey, selected: checked });
     }
 
     _onDragStart(e: DragEvent) {
@@ -168,15 +158,7 @@ export class PlatformFileRow extends PlatformElement {
                 @dblclick=${this.entry.activate}
             >
                 <div class="cell checkbox-wrap" role="cell">
-                    ${this.selectable ? html`
-                        <label class="file-select">
-                            <input type="checkbox"
-                                .checked=${this.selected}
-                                @change=${this._onCheckboxChange}
-                                aria-label=${this.fileName}
-                            />
-                        </label>
-                    ` : ''}
+                    ${this.entry.checkbox()}
                 </div>
                 <div class="cell cell-title" role="cell">
                     <platform-icon file-icon name=${iconKey} size="20"></platform-icon>

@@ -48,7 +48,7 @@ type DesktopTextKey = keyof typeof desktopRu;
 const MCP_NEXT: Readonly<Record<McpNext, DesktopTextKey>> = {
     CatalogRead: 'mcp_catalog_read',
     CheckCatalog: 'mcp_check',
-    ConfirmInCursor: 'mcp_cursor',
+    ConfirmInEditor: 'mcp_editor',
     ClaudeLogin: 'mcp_claude',
     OpenCodeLogin: 'mcp_opencode',
 };

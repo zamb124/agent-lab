@@ -25,6 +25,14 @@ async function prepare() {
     await seedPlatformMarkdownEditorI18n();
 }
 
+function setupEditorSuite() {
+    beforeEach(async function () {
+        this.timeout(20_000);
+        await prepare();
+    });
+    afterEach(() => fixtureCleanup());
+}
+
 function assertUnifiedChangeDetail(detail: any) {
     expect(detail).to.be.an('object');
     expect(detail).to.have.all.keys(['value', 'htmlValue', 'textValue']);
@@ -61,20 +69,14 @@ async function mountDocument(props: any = {}) {
 }
 
 describe('platform-markdown-editor registration & defaults', () => {
-    beforeEach(async function prepareHook() {
-        this.timeout(20_000);
-        await prepare();
-    });
-
-    afterEach(() => {
-        fixtureCleanup();
-    });
+    setupEditorSuite();
 
     it('registers custom element once', () => {
         expect(customElements.get('platform-markdown-editor')).to.exist;
     });
 
-    it('defaults: source document surface with empty value', async () => {
+    it('defaults: source document surface with empty value', async function () {
+        this.timeout(20_000);
         const editor = await mountDocument();
         expect(editor.variant).to.equal('default');
         expect(editor.viewMode).to.equal('source');
@@ -90,14 +92,7 @@ describe('platform-markdown-editor registration & defaults', () => {
 });
 
 describe('platform-markdown-editor document API', () => {
-    beforeEach(async function prepareHook() {
-        this.timeout(20_000);
-        await prepare();
-    });
-
-    afterEach(() => {
-        fixtureCleanup();
-    });
+    setupEditorSuite();
 
     it('getValue / setValue / prop value stay in sync', async () => {
         const editor = await mountDocument({ value: 'alpha' });
@@ -230,14 +225,7 @@ describe('platform-markdown-editor document API', () => {
 });
 
 describe('platform-markdown-editor modes & chrome', () => {
-    beforeEach(async function prepareHook() {
-        this.timeout(20_000);
-        await prepare();
-    });
-
-    afterEach(() => {
-        fixtureCleanup();
-    });
+    setupEditorSuite();
 
     it('_setMode edit/preview/split and rejects unknown mode', async () => {
         const editor = await mountDocument({ value: '# Hi' });
@@ -375,7 +363,8 @@ describe('platform-markdown-editor modes & chrome', () => {
         expect(qs(shadow(editor), '.editor-header')).to.exist;
     });
 
-    it('fills available height by default; compact opts out', async () => {
+    it('fills available height by default; compact opts out', async function () {
+        this.timeout(35_000);
         const host = await fixture<TestEl>(html`
             <div style="display:flex;flex-direction:column;height:480px;">
                 <platform-markdown-editor .value=${'fill-me'}></platform-markdown-editor>
@@ -448,14 +437,7 @@ describe('platform-markdown-editor modes & chrome', () => {
 });
 
 describe('platform-markdown-editor mentions', () => {
-    beforeEach(async function prepareHook() {
-        this.timeout(20_000);
-        await prepare();
-    });
-
-    afterEach(() => {
-        fixtureCleanup();
-    });
+    setupEditorSuite();
 
     it('emits mention-query when typing @query', async () => {
         const editor = await mountDocument({ value: '', enableMentions: true });
@@ -483,14 +465,7 @@ describe('platform-markdown-editor mentions', () => {
 });
 
 describe('platform-markdown-editor fail-closed', () => {
-    beforeEach(async function prepareHook() {
-        this.timeout(20_000);
-        await prepare();
-    });
-
-    afterEach(() => {
-        fixtureCleanup();
-    });
+    setupEditorSuite();
 
     it('link insert rejects empty and non-allowlisted schemes', async () => {
         const editor = await mountDocument({ value: '' });

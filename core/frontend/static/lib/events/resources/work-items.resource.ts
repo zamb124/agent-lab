@@ -2,6 +2,7 @@
  * WorkItem — фабрики владельца домена worktracker для всех SPA.
  */
 
+import { before } from '../../utils/instant.js';
 import { createAsyncOp, createForm, createResourceCollection } from '../index.js';
 import { CoreEvents } from '../contract.js';
 import type { PlatformEvent, EffectCtx } from '../contract.js';
@@ -76,7 +77,7 @@ function _mergeWorkItem(state: WorkItemSlice, item: WorkItem): WorkItemSlice {
     const id = String(item.work_item_id);
     const existing = state.byId[id];
     // A late command reply must not replace a more recent push for this object.
-    if (existing && Date.parse(existing.updated_at) > Date.parse(item.updated_at)) return state;
+    if (existing && before(item.updated_at, existing.updated_at)) return state;
     let merged = item;
     if (
         isPlainRecord(existing)

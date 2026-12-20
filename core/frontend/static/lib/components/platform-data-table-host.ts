@@ -2,6 +2,7 @@
  * platform-data-table-host — native Lit grid for FileCategory.DATA_TABLE (.sqlite).
  * Rows come from office paging API; SQLite is never loaded in the browser.
  */
+import { utcInstant } from '../utils/instant.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
@@ -491,14 +492,14 @@ export class PlatformDataTableHost extends PlatformElement {
         super.update(changed);
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
+    protected override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (this.suspended) {
             return;
         }
-        if (changed.has('openConfig') && this.openConfig) {
+        const payloadChanged = changed.has('openConfig') && this.openConfig;
+        if (payloadChanged) {
             this._bootstrapFromPayload();
-            return;
         } else if (
             (changed.has('fileId') || changed.has('openConfig'))
             && !this.openConfig
@@ -510,7 +511,8 @@ export class PlatformDataTableHost extends PlatformElement {
         }
         if (
             (
-                changed.has('tableName')
+                payloadChanged
+                || changed.has('tableName')
                 || changed.has('pageSize')
                 || changed.has('viewMode')
             )
@@ -519,7 +521,11 @@ export class PlatformDataTableHost extends PlatformElement {
         ) {
             void this._reloadRows();
         }
-        if (changed.has('_editing') && this._editing) {
+    }
+
+    override updated(changed: PropertyValues<this>): void {
+        super.updated(changed);
+        if (!this.suspended && changed.has('_editing') && this._editing) {
             const editing = this._editing;
             const previous = changed.get('_editing');
             const sameCell = Boolean(
@@ -548,7 +554,6 @@ export class PlatformDataTableHost extends PlatformElement {
         if (!isSchemaSnapshot(snapshot)) {
             throw new Error('platform-data-table-host: schema_snapshot required');
         }
-        const previousTable = this.tableName;
         const schemaSnapshot = snapshot;
         this._schema = schemaSnapshot;
         this._error = '';
@@ -559,9 +564,6 @@ export class PlatformDataTableHost extends PlatformElement {
             }
         }
         this.emit('data-table-schema', { schema: snapshot, tableName: this.tableName });
-        if (this.viewMode === 'data' && this.tableName === previousTable) {
-            void this._reloadRows();
-        }
     }
 
     _bootstrapFromPayload(): void {
@@ -586,7 +588,12 @@ export class PlatformDataTableHost extends PlatformElement {
             }
             this._rowsBaseUrl = `/documents/api/v1/data-tables/${fileId}/tables`;
             this._mutateBaseUrl = `/documents/api/v1/data-tables/${fileId}`;
+            const previousTable = this.tableName;
             this._applySchema(snap.schema_snapshot);
+            // A new table triggers willUpdate. An unchanged name still needs fresh rows.
+            if (this.viewMode === 'data' && this.tableName === previousTable) {
+                await this._reloadRows();
+            }
         } catch (exc) {
             this._error = exc instanceof Error ? exc.message : String(exc);
             this.emit('editor-error', { message: this._error });
@@ -863,11 +870,12 @@ export class PlatformDataTableHost extends PlatformElement {
             throw invalid();
         }
         if (columnType === 'datetime') {
-            const parsed = Date.parse(trimmed);
-            if (Number.isNaN(parsed)) {
-                throw invalid();
+            try {
+                return utcInstant(trimmed);
+            } catch (error) {
+                if (error instanceof RangeError) throw invalid();
+                throw error;
             }
-            return trimmed;
         }
         if (columnType === 'json') {
             try {

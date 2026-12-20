@@ -72,7 +72,7 @@ AGENT_ACCESS_TESTS := \
 
 # Native client compatibility requires installed CLIs and an unlocked OS credential store.
 .PHONY: test-agent-access
-test-agent-access:
+test-agent-access: agent-stores
 	@command -v codex >/dev/null && command -v claude >/dev/null && command -v opencode >/dev/null && command -v cursor-agent >/dev/null || { echo "Install Codex, Claude Code, OpenCode and Cursor Agent first"; exit 1; }
 	@uv run pytest --collect-only -n0 -qq $(AGENT_ACCESS_TESTS)
 	@uv run python -m scripts.build.capabilities --check

@@ -55,7 +55,6 @@ from core.models import (
     CalendarProvider,
 )
 from core.models.base import FlexibleBaseModel, StrictBaseModel
-from core.models.calendar_models import SYNC_REMINDER_SENT_META
 from core.models.identity_models import Company, User
 from core.pagination import OffsetPage
 from core.types import JsonObject, JsonValue, require_json_array, require_json_object
@@ -1015,6 +1014,7 @@ class CalendarService:
             deep_link=deep_link_final,
             external_refs=(current.external_refs if current else []),
             metadata=md,
+            sync_join_reminder_sent_at=current.sync_join_reminder_sent_at if current else None,
             mailbox_binding_id=mailbox_binding_id,
             created_by_user_id=created_by,
             updated_by_user_id=user_id,
@@ -1024,7 +1024,7 @@ class CalendarService:
         change = meeting_change(current, event, now) if current else None
         active = current is not None and has_reminder(current, now)
         if not active or (change and change.presentation and change.presentation.end_timer):
-            _ = event.metadata.pop(SYNC_REMINDER_SENT_META, None)
+            event.sync_join_reminder_sent_at = None
         await CalendarEvent.merge_by_event_id(event)
         if event_id is None and event.source == CalendarEventSource.PLATFORM:
             await self._notify_attendees_about_event_invite(
@@ -1081,6 +1081,8 @@ class CalendarService:
         return sorted(recipients)
 
     async def send_sync_meeting_reminder(self, event: CalendarEvent, action_url: str) -> int:
+        if not await event.reminder_pending():
+            return 0
         recipients = await self._reminder_recipients(event)
         notification = meeting_reminder(event, action_url)
         for user_id in recipients:

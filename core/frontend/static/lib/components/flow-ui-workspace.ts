@@ -1,3 +1,4 @@
+import { readInstantDate } from '../utils/instant.js';
 import { waitForPlatformMotion } from '../utils/motion.js';
 import { mobileShell } from '../utils/mobile-shell.js';
 import { MobileDrafts } from '../utils/mobile-drafts.js';
@@ -526,7 +527,7 @@ export class FlowUiWorkspace extends PlatformElement {
         const day = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
         const groups = new Map<string, ChatSession[]>();
         for (const item of this._items) {
-            const date = typeof item.last_activity === 'string' ? new Date(item.last_activity) : null;
+            const date = readInstantDate(item.last_activity);
             const group = date && date >= today ? 'sessions_today' : date && date >= yesterday ? 'sessions_yesterday' : 'sessions_earlier';
             const rows = groups.get(group);
             if (rows) rows.push(item);
@@ -540,7 +541,7 @@ export class FlowUiWorkspace extends PlatformElement {
                 <h3>${labelFor(group)}</h3>
                 ${repeat(rows, item => item.session_id, item => {
                     const title = sessionLabel(item, locale);
-                    const date = typeof item.last_activity === 'string' ? new Date(item.last_activity) : null;
+                    const date = readInstantDate(item.last_activity);
                     const project = this._projects.find(p => p.project_id === item.project_id);
                     const source = [project?.name ?? labelFor('project_none'), item.flow_name, item.branch_id === 'default' ? '' : item.branch_id].filter(Boolean).join(' · ');
                     const targets = this._projects.filter(p => p.revision && !p.archived && p.project_id !== item.project_id);

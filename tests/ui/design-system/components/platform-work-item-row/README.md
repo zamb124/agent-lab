@@ -19,22 +19,21 @@
 
 ## Публичный контракт
 
-- Публичные реактивные свойства: `item`, `workItemId`, `selected`, `showPreview`.
-- Внутренние состояния рендера: `_loadedItem`.
+- Публичные реактивные свойства: `item`, `workItemId`, `selected`.
 - DOM-события из реализации: `work-item-open`.
 - Значимые элементы шаблона: `platform-user-chip`.
 
 ## Варианты и состояния
 
-- `default` — манифест не передаёт свойства; сценарии: `render`.
+- `default` — выбранная открытая задача.
 
 Контрактные проверки:
 
-- Контрактный тест проверяет регистрацию custom element; отдельное интерактивное поведение тестом не закреплено.
+- Проверяется обработка неизвестного статуса задачи.
 
 ## Клавиатура и доступность
 
-Реализация явно сопоставляет `KeyboardEvent.key` со значениями `Enter`, ` `; это её клавиатурный контракт. Доступность в шаблоне закреплена через `role`, `tabindex`, role `button`.
+Enter и пробел активируют нативную кнопку в фокусе. Соседние команды работают независимо.
 
 ## Мобильные устройства
 
@@ -44,6 +43,8 @@
 
 ```js
 const element = document.createElement('platform-work-item-row');
+element.item = { work_item_id: 'demo-1', title: 'Contract', state: 'open', kind: 'generic' };
+element.selected = true;
 container.append(element);
 ```
 

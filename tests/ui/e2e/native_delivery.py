@@ -16,7 +16,7 @@ from core.calendar.reminders import (
     meeting_reminder,
 )
 from core.config import get_settings
-from core.models.calendar_models import SYNC_REMINDER_SENT_META, CalendarEvent, CalendarEventSource
+from core.models.calendar_models import CalendarEvent, CalendarEventSource
 from core.push.channels import build_push_channels
 from core.push.fcm_credentials import resolve_fcm_credentials
 from core.push.message import PushMessage, PushOutcome
@@ -115,7 +115,8 @@ def timer_meeting(event: str, user: str, company: str, path: str) -> CalendarEve
         event_id=uuid4().hex, source_id=event, company_id=company, created_by_user_id=user,
         source=CalendarEventSource.PLATFORM, kind="meeting", title="План на день", timezone="UTC",
         start_at=start, end_at=start + timedelta(minutes=30), deep_link=path,
-        metadata={SYNC_MEETING_FLAG_META: "1", SYNC_REMINDER_SENT_META: now.isoformat()},
+        metadata={SYNC_MEETING_FLAG_META: "1"},
+        sync_join_reminder_sent_at=now,
     )
 
 

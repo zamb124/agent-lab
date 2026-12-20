@@ -452,7 +452,7 @@ export class SyncMessageList extends PlatformElement {
         if (items.length === 0) {
             return html`<div class="scroll"><platform-empty-state icon="chat" title=${this.t('message_list.empty')}></platform-empty-state></div>`;
         }
-        const grouped = groupMessagesForRender(items, (k: string) => this.t(k));
+        const grouped = groupMessagesForRender(items, (k: string) => this.t(k), this.platformLocale);
         const pinnedSet = this._pinnedIdsSet();
         const hasOlder = channelData.pagination && channelData.pagination.hasOlder === true;
         const loadingOlder = channelData.loadingOlder === true;

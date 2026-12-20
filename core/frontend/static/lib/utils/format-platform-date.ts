@@ -5,7 +5,7 @@
  * `this.select((s) => s.i18n.locale).value`); жёсткий хардкод `'ru-RU'` запрещён.
  */
 
-import { calendarDay, instantMilliseconds, plainDay } from './instant.js';
+import { calendarDay, dateAt, instantMilliseconds, plainDay } from './instant.js';
 
 const _SUPPORTED_LOCALES = Object.freeze(new Set(['ru', 'en']));
 
@@ -26,6 +26,11 @@ const SHORT_TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-dig
 
 export function browserTimeZone(): string {
     return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/** Один снимок местной даты для всей операции, включая дни перехода часов. */
+export function calendarToday(zone = browserTimeZone(), now = Date.now()) {
+    return dateAt(now, zone);
 }
 
 function display(

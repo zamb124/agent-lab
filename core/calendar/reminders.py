@@ -4,7 +4,6 @@ import hashlib
 from datetime import datetime, timedelta
 
 from core.models.calendar_models import (
-    SYNC_REMINDER_SENT_META,
     CalendarEvent,
     CalendarEventSource,
     CalendarEventStatus,
@@ -17,7 +16,7 @@ REMINDER_IMAGE_META = "reminder_image_url"
 SYNC_LINK_TOKEN_META = "sync_link_token"
 SYNC_CHANNEL_ID_META = "sync_channel_id"
 SYNC_MEETING_FLAG_META = "sync_meeting"
-SYNC_METADATA = {SYNC_LINK_TOKEN_META, SYNC_CHANNEL_ID_META, SYNC_MEETING_FLAG_META, SYNC_REMINDER_SENT_META}
+SYNC_METADATA = {SYNC_LINK_TOKEN_META, SYNC_CHANNEL_ID_META, SYNC_MEETING_FLAG_META}
 
 
 def _timer_id(event: CalendarEvent) -> str:
@@ -56,7 +55,7 @@ def finish_reminder(event: CalendarEvent) -> Notification:
 def has_reminder(event: CalendarEvent, now: datetime) -> bool:
     return (
         event.source == CalendarEventSource.PLATFORM and event.status != CalendarEventStatus.CANCELLED
-        and event.metadata.get(SYNC_MEETING_FLAG_META) == "1" and event.reminder_sent_at() is not None
+        and event.metadata.get(SYNC_MEETING_FLAG_META) == "1" and event.sync_join_reminder_sent_at is not None
         and event.start_at > now
     )
 

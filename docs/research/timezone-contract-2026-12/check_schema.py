@@ -1,8 +1,10 @@
 """Строгая сверка реестра Oxyde с локальным тестовым PostgreSQL. Только чтение."""
 
+import argparse
 import csv
 import io
 import subprocess
+import sys
 from pathlib import Path
 from typing import TypedDict
 
@@ -53,7 +55,7 @@ def inspect_database(database: str) -> list[dict[str, str]]:
     return rows
 
 
-def main() -> int:
+def verify_schema(actual: dict[tuple[str, str, str], str]) -> int:
     registry = registered_migration_tables()
     tables = TypeAdapter(dict[str, Table]).validate_python(
         extract_current_schema(dialect="postgres")["tables"]
@@ -67,15 +69,12 @@ def main() -> int:
     if databases != set(aliases) or len(aliases) != len(manifest.services):
         raise ValueError("Проверьте соответствие сервисов и баз в манифесте")
     models: dict[tuple[str, str, str], str] = {}
-    actual: dict[tuple[str, str, str], str] = {}
     for db, alias in sorted(aliases.items()):
         for table in registry[alias]:
             for field in tables[table]["fields"]:
                 kind = field["column_type"]["kind"]
                 if kind in {"date_time", "date_time_utc"}:
                     models[db, table, field["name"]] = kind
-        for row in inspect_database(db):
-            actual[db, row["table_name"], row["column_name"]] = row["sql_type"]
     errors = 0
     for key in sorted(actual.keys() | models.keys() | SQL_OWNED):
         expected = None if key in SQL_OWNED else "date_time_utc"
@@ -94,4 +93,14 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser()
+    _ = parser.add_argument("--inventory", action="store_true", help="Сверить переданную по stdin схему изолированных баз")
+    if parser.parse_args().inventory:
+        schema = {(db, table, column): kind for db, table, column, kind in csv.reader(sys.stdin)}
+    else:
+        schema = {
+            (db, row["table_name"], row["column_name"]): row["sql_type"]
+            for db in sorted(set(load_migration_manifest().postgres.databases) - {"openfga"})
+            for row in inspect_database(db)
+        }
+    raise SystemExit(verify_schema(schema))

@@ -155,6 +155,9 @@ export class PlatformElement extends LitElement {
         this._awaitingBusReady = false;
     }
 
+    /** Обновление при смене языка обеспечивает общая подписка на переводы. */
+    protected get platformLocale(): string { return this.bus.getState().i18n.locale; }
+
     get bus(): PlatformBusLike { return getPlatformBus(); }
 
     dispatch(type: string, payload: unknown, meta?: EventMetaInput): PlatformEvent | null {

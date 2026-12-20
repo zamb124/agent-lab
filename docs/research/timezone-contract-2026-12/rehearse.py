@@ -2,9 +2,11 @@
 
 import asyncio
 import csv
+import io
 import os
 import secrets
 import subprocess
+import sys
 from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,6 +14,7 @@ from urllib.parse import urlsplit
 
 import asyncpg
 from asyncpg.exceptions import PostgresError
+from check_schema import QUERY as INVENTORY
 from oxyde import Field, Model, db, execute_raw
 from oxyde.migrations import MigrationContext, apply_migrations
 from pydantic import AwareDatetime, TypeAdapter, ValidationError
@@ -22,7 +25,7 @@ from core.db.instant_reconciliation import RowEvidence, TableEvidence, TimeEvide
 from core.models.calendar_models import CalendarEvent, CalendarEventSource
 
 ROOT = Path(__file__).parent
-QUERY = (ROOT / "inventory.sql").read_text().split("BEGIN READ ONLY;")[1].split("COMMIT;")[0]
+QUERY = INVENTORY.split("BEGIN READ ONLY;")[1].split("COMMIT;")[0]
 SAMPLES = (
     ("2026-10-25T02:30:00.123456+02:00", "2026-10-25T00:30:00.123456Z"),
     ("2026-10-25T02:30:00.123456+01:00", "2026-10-25T01:30:00.123456Z"),
@@ -129,19 +132,31 @@ async def probe(url: str) -> None:
 
 async def check_time_origins(c: asyncpg.Connection) -> None:
     _ = await c.execute("""
+        CREATE TABLE public.clock_probe (stamp timestamp);
+        CREATE INDEX clock_probe_time ON public.clock_probe (stamp);
+        INSERT INTO public.clock_probe VALUES ('2026-10-25T02:30:00.123456');
         CREATE TABLE public.origin_probe(id int PRIMARY KEY, clock timestamp,
             local_value timestamp, precise timestamptz, absent timestamp);
         INSERT INTO public.origin_probe VALUES (1, '2012-06-01 00:15:00.123456',
             '2012-06-01 00:15:00.123456', '2012-06-01 00:15:00.123456+05:45', NULL);
     """)
     ctx = MigrationContext(dialect="postgres")
-    migrate_instants(ctx, utc={"origin_probe": ("clock", "precise")},
+    migrate_instants(ctx, utc={"clock_probe": ("stamp",), "origin_probe": ("clock", "precise")},
                      unzoned={"origin_probe": ("local_value", "absent")})
     for zone in ("America/New_York", "Asia/Kathmandu", "UTC"):
-        async with c.transaction():
+        transaction = c.transaction()
+        await transaction.start()
+        try:
+            physical = "SELECT pg_relation_filenode('public.clock_probe')"
+            before = await c.fetchval(physical)
             _ = await c.fetchval("SELECT set_config('TimeZone', $1, true)", zone)
             for query in ctx._sql_statements:
                 _ = await c.execute(query)
+            assert before and await c.fetchval(physical) == before
+            assert await c.fetchval("""
+                SELECT stamp = '2026-10-25T02:30:00.123456Z'::timestamptz
+                   AND pg_typeof(stamp) = 'timestamptz'::regtype FROM clock_probe
+            """)
             assert await c.fetchval("""
                 SELECT clock = '2012-06-01T00:15:00.123456Z'::timestamptz
                     AND local_value = '2012-05-31T21:15:00.123456Z'::timestamptz
@@ -149,8 +164,13 @@ async def check_time_origins(c: asyncpg.Connection) -> None:
                     AND absent IS NULL AND pg_typeof(absent) = 'timestamptz'::regtype
                 FROM origin_probe WHERE id = 1
             """)
-    _ = await c.execute("DROP TABLE public.origin_probe")
-    print("origins: UTC, fixed +03:00, explicit offset, null, 3 session zones, repeat OK")
+            for query in ctx._sql_statements:
+                _ = await c.execute(query)
+            assert await c.fetchval(physical) == before
+        finally:
+            await transaction.rollback()
+    _ = await c.execute("DROP TABLE public.origin_probe, public.clock_probe")
+    print("origins: UTC, fixed +03:00, explicit offset, null, 3 session zones, repeat OK, UTC heap unchanged")
 
 
 async def check_populated(c: asyncpg.Connection) -> None:
@@ -201,7 +221,9 @@ async def check_session_expiry(c: asyncpg.Connection, directory: str) -> None:
     _ = await c.execute("""
         INSERT INTO auth_sessions(session_id, user_id, provider, expires_at, created_at, last_activity, metadata)
         SELECT k, 'probe', 'google', v, now(), now(), '{}'
-        FROM (VALUES ('first','2026-10-25T02:30:00.123456+02:00'),
+        FROM (VALUES ('east','2026-01-01T00:00:00+05:45'),
+                     ('west','2026-01-01T00:00:00-00:30'),
+                     ('first','2026-10-25T02:30:00.123456+02:00'),
                      ('second','2026-10-25T02:30:00.123456+01:00'),
                      ('unknown','2026-10-25T02:30:00'), ('empty',NULL)) AS sample(k,v)
     """)
@@ -216,16 +238,69 @@ async def check_session_expiry(c: asyncpg.Connection, directory: str) -> None:
         else:
             raise AssertionError("Invalid session expiry migrated")
     _ = await c.execute("UPDATE auth_sessions SET expires_at='2026-10-25T02:30:00' WHERE session_id='unknown'")
-    assert await apply_migrations(directory) == ["0030_session_expiry"]
+    assert await apply_migrations(directory, target="0030_session_expiry") == ["0030_session_expiry"]
     rows = await c.fetch("SELECT expires_at FROM auth_sessions ORDER BY session_id")
     assert [row["expires_at"] for row in rows] == [
+        datetime.fromisoformat("2025-12-31T18:15:00Z"),
         None,
         *(datetime.fromisoformat(ts) for _, ts in SAMPLES[:2]),
         datetime.fromisoformat("2026-10-24T23:30:00Z"),
+        datetime.fromisoformat("2026-01-01T00:30:00Z"),
     ]
     print(
         "sessions: local +03:00, rejected invalid offsets and precision, preserved null and both folds"
     )
+
+
+async def check_receipt_migration(c: asyncpg.Connection, directory: str) -> None:
+    _ = await c.execute("""
+        INSERT INTO calendar_events
+            (event_id,source,source_id,company_id,kind,title,status,timezone,all_day,
+             start_at,end_at,attendees,external_refs,metadata,created_at,updated_at)
+        SELECT k,'platform',k,'test','meeting','Probe','confirmed','UTC',false,
+               now(),now()+interval '1 hour','[]','[]',
+               '{"keep":"yes"}'::jsonb || CASE WHEN v IS NULL THEN '{}'::jsonb
+                    ELSE jsonb_build_object('sync_join_reminder_sent_at',v) END,now(),now()
+        FROM (VALUES ('first','2026-10-25T02:30:00.123456+02:00'),
+                     ('second','2026-10-25T02:30:00.123456+01:00'),
+                     ('utc','2026-10-25T00:30:00.123456Z'),
+                     ('unknown','2026-10-25T02:30:00'), ('empty',NULL)) AS sample(k,v)
+    """)
+    change = """
+        UPDATE calendar_events SET metadata=jsonb_set(metadata, '{sync_join_reminder_sent_at}', $1::jsonb)
+        WHERE event_id='unknown'
+    """
+    for bad in ('null', 'true', '123', '"2026-10-25T02:30:00-00:00"', '"2026-10-25T02:30:00.1234567Z"'):
+        _ = await c.execute(change, bad)
+        try:
+            _ = await apply_migrations(directory)
+        except Exception as exc:
+            assert "Unverified calendar reminder receipt" in str(exc), str(exc)
+        else:
+            raise AssertionError("Invalid reminder receipt migrated")
+        assert not await c.fetchval("""
+            SELECT EXISTS(SELECT FROM information_schema.columns
+            WHERE table_name='calendar_events' AND column_name='sync_join_reminder_sent_at')
+        """)
+    _ = await c.execute(change, '"2026-10-25T02:30:00"')
+    assert await apply_migrations(directory) == ["0031_calendar_receipt"]
+    rows = await c.fetch("""
+        SELECT sync_join_reminder_sent_at, metadata = '{"keep":"yes"}'::jsonb AS ok,
+               created_at = updated_at AS same_revision
+        FROM calendar_events WHERE company_id='test' ORDER BY event_id
+    """)
+    assert all(row["ok"] and row["same_revision"] for row in rows)
+    assert [row["sync_join_reminder_sent_at"] for row in rows] == [
+        None, *(datetime.fromisoformat(ts) for _, ts in SAMPLES[:2]),
+        datetime.fromisoformat("2026-10-24T23:30:00Z"), datetime.fromisoformat(SAMPLES[0][1]),
+    ]
+    try:
+        _ = await c.execute(change, '"2026-10-25T02:30:00Z"')
+    except asyncpg.CheckViolationError as exc:
+        assert exc.constraint_name == "calendar_receipt_column_only"
+    else:
+        raise AssertionError("Duplicate receipt in metadata accepted")
+    print("receipt migration: UTC, both folds, local +03:00, absent, rollback x5, JSON duplicate blocked")
 
 
 async def check_calendar() -> None:
@@ -270,12 +345,38 @@ async def check_calendar() -> None:
         raise AssertionError("Naive update accepted")
     reread = await CalendarEvent.by_event_id("company", event.event_id)
     assert reread and reread.start_at == start
+    reread.title = "Edited"
+    reread.metadata["revision"] = "two"
+    await CalendarEvent.merge_by_event_id(reread)
+    assert not await pending.reminder_pending()
+    assert not await pending.mark_reminder_sent_if_unchanged()
+    edited = await CalendarEvent.by_event_id("company", event.event_id)
+    assert edited and edited.title == "Edited" and edited.sync_join_reminder_sent_at is None
+    assert await edited.reminder_pending()
+    writes = await asyncio.gather(*(edited.mark_reminder_sent_if_unchanged() for _ in range(8)))
+    assert sum(writes) == 1
+    assert not await edited.reminder_pending()
+    assert not await edited.mark_reminder_sent_if_unchanged()
+    confirmed = await CalendarEvent.by_event_id("company", event.event_id)
+    assert confirmed and confirmed.metadata["revision"] == "two"
+    assert confirmed.sync_join_reminder_sent_at == confirmed.updated_at
+    assert "sync_join_reminder_sent_at" not in confirmed.metadata
+    assert confirmed.model_dump(mode="json")["sync_join_reminder_sent_at"].endswith("Z")
+    assert not await confirmed.reminder_pending()
+    assert not await confirmed.mark_reminder_sent_if_unchanged()
+    assert not await CalendarEvent.list_unsent_platform_meeting_reminders_by_start_at_asc(
+        window_start=start, window_end=stored.end_at, limit=1
+    )
+    assert await CalendarEvent.delete_by_company_and_event("company", event.event_id)
+    assert not await edited.mark_reminder_sent_if_unchanged()
+    assert await CalendarEvent.by_event_id("company", event.event_id) is None
     print("calendar: merge, ORM, raw tick, reminder, JSON, invalid update + bulk blocked")
+    print("receipt: UTC, 1/8 concurrent writes, same revision, metadata intact, stale/repeated/deleted writes blocked")
 
 
 async def check_chain(
     cid: str, url: str, database: str, snapshot: dict[tuple[str, str], str]
-) -> None:
+) -> dict[tuple[str, str, str], str]:
     service = "flows" if database == "platform_agents" else database.removeprefix("platform_")
     directory = str(Path("migrations") / service)
     chain = sorted(path.stem for path in Path(directory).glob("[0-9]*.py"))
@@ -302,6 +403,8 @@ async def check_chain(
             if service == "shared":
                 await check_session_expiry(c, directory)
                 expected.add(("auth_sessions", "expires_at"))
+                await check_receipt_migration(c, directory)
+                expected.add(("calendar_events", "sync_join_reminder_sent_at"))
         else:
             assert await apply_migrations(directory) == chain
         after = await c.fetch(QUERY)
@@ -311,6 +414,7 @@ async def check_chain(
         if service == "shared":
             await check_calendar()
         print(database, len(chain), "migrations,", len(after), "columns, second run empty")
+        return {(database, r["table_name"], r["column_name"]): r["sql_type"] for r in after}
     finally:
         await db.close()
         await c.close()
@@ -357,11 +461,19 @@ async def main() -> None:
         else:
             raise TimeoutError("Postgres")
         await probe(url + "postgres")
+        actual: dict[tuple[str, str, str], str] = {}
         for name in sorted(
             inventory, key=lambda item: (item not in {"platform_realtime", "platform_shared"}, item)
         ):
             snapshot = inventory[name]
-            await check_chain(cid, url, name, snapshot)
+            actual.update(await check_chain(cid, url, name, snapshot))
+        # В реестре приложения недопустима исследовательская модель Clock.
+        inventory_csv = io.StringIO()
+        csv.writer(inventory_csv).writerows((*key, kind) for key, kind in sorted(actual.items()))
+        _ = subprocess.run(
+            [sys.executable, str(ROOT / "check_schema.py"), "--inventory"],
+            input=inventory_csv.getvalue(), text=True, check=True,
+        )
     finally:
         _ = docker("stop", cid)
 

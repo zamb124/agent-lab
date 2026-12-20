@@ -40,6 +40,7 @@
  * i18n namespace: 'platform'.
  */
 
+import { formatPlatformDate } from '../utils/format-platform-date.js';
 import { isPlainRecord } from '../events/payload.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
@@ -636,14 +637,7 @@ export class PlatformUserInfoModal extends PlatformFormModal {
 
     _formatJoinedAt(value: unknown): string | null {
         if (typeof value !== 'string' && typeof value !== 'number' && !(value instanceof Date)) return null;
-        const date = new Date(value);
-        if (Number.isNaN(date.getTime())) return null;
-        const locale = this._localeSel.value === 'ru' ? 'ru-RU' : 'en-US';
-        return new Intl.DateTimeFormat(locale, {
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric',
-        }).format(date);
+        return formatPlatformDate(value, this._localeSel.value, { year: 'numeric', month: 'long', day: 'numeric' });
     }
 
     override renderHeader(): string {

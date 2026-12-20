@@ -1,6 +1,6 @@
 import samples from '../../../fixtures/local_minutes.json';
 import { describe, expect, it } from 'vitest';
-import { before, calendarDay, dayBoundary, lastCalendarDay, localMinute, moveInterval, resolveMinute } from '../../../../core/frontend/static/lib/utils/instant.js';
+import { before, calendarDay, dayBoundary, dayLimitUTC, lastCalendarDay, localMinute, moveInterval, parseDateInputLocal, readInstantMilliseconds, resolveMinute } from '../../../../core/frontend/static/lib/utils/instant.js';
 
 describe('calendar instants', () => {
     const zone = 'Europe/Berlin';
@@ -82,5 +82,52 @@ describe('calendar date ranges', () => {
         const start = '2026-10-25T01:30:01Z';
         const end = '2026-10-25T02:01:02Z';
         expect(moveInterval(start, end, berlin, false, '2026-10-25', 150)).toEqual({ start, end });
+    });
+});
+
+describe('instant boundaries', () => {
+    it('rejects implicit browser parsing and keeps pre-epoch milliseconds', () => {
+        for (const input of [undefined, null, false, 0, '0', '2026-10-25', '2026-10-25T02:30:00',
+            '2026-10-25T02:30:00-00:00', '2026-02-29T00:00:00Z', '2026-10-25T02:30:00.1234567Z']) {
+            expect(readInstantMilliseconds(input)).toBeNull();
+        }
+        expect(readInstantMilliseconds('1969-12-31T23:59:59.999999Z')).toBe(-1);
+        expect(readInstantMilliseconds('1970-01-01T05:45:00+05:45')).toBe(0);
+    });
+
+    it('orders delivery and updates within a single millisecond', () => {
+        const first = '2026-10-25T02:30:00.123455+02:00';
+        const next = '2026-10-25T00:30:00.123456Z';
+        expect(before(first, next)).toBe(true);
+        expect(before(next, first)).toBe(false);
+        expect(before(first, '2026-10-25T00:30:00.123455Z')).toBe(false);
+    });
+});
+
+describe('inclusive UTC day filter', () => {
+    it.each([
+        ['2026-03-29', 'Europe/Berlin', '2026-03-28T23:00:00Z', '2026-03-29T21:59:59.999999Z'],
+        ['2026-10-25', 'Europe/Berlin', '2026-10-24T22:00:00Z', '2026-10-25T22:59:59.999999Z'],
+        ['2026-12-20', 'Asia/Kathmandu', '2026-12-19T18:15:00Z', '2026-12-20T18:14:59.999999Z'],
+        ['2018-11-04', 'America/Sao_Paulo', '2018-11-04T03:00:00Z', '2018-11-05T01:59:59.999999Z'],
+    ])('includes the final microsecond of %s in %s', (day, zone, start, end) => {
+        expect(dayLimitUTC(day, zone, 'first')).toBe(start);
+        expect(dayLimitUTC(day, zone, 'last')).toBe(end);
+    });
+    it('never shifts a missing day', () => {
+        expect(() => dayLimitUTC('2011-12-30', 'Pacific/Apia', 'first')).toThrow(RangeError);
+        expect(() => dayLimitUTC('2026-02-29', 'UTC', 'last')).toThrow(RangeError);
+    });
+});
+
+describe('calendar grid', () => {
+    it('keeps local coordinates even for years below 100 and rejects normalized dates', () => {
+        for (const year of [1, 99, 2026]) {
+            const date = parseDateInputLocal(String(year).padStart(4, '0') + '-01-01');
+            expect([date.getFullYear(), date.getMonth(), date.getDate()]).toEqual([year, 0, 1]);
+        }
+        for (const bad of ['0000-01-01', '2026-02-29', '2026-01-01T00:00:00Z', '2026-01-01T00:00']) {
+            expect(() => parseDateInputLocal(bad)).toThrow(RangeError);
+        }
     });
 });

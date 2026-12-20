@@ -5,6 +5,7 @@
  * useResource('flows/mcp_servers'); sync/test — useOp.
  */
 
+import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
 import { serverChip, serverMeta } from '../styles/flows-shared.styles.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
@@ -1168,26 +1169,8 @@ export class FlowsMcpServersModal extends PlatformModal {
         if (raw === null || raw === undefined) {
             return this.t('mcp_servers_modal.sync_never');
         }
-        if (raw instanceof Date) {
-            if (Number.isNaN(raw.getTime())) {
-                return this.t('mcp_servers_modal.sync_invalid');
-            }
-            return new Intl.DateTimeFormat(undefined, {
-                dateStyle: 'short',
-                timeStyle: 'medium',
-            }).format(raw);
-        }
-        if (typeof raw === 'string' && raw.length > 0) {
-            const d = new Date(raw);
-            if (Number.isNaN(d.getTime())) {
-                return this.t('mcp_servers_modal.sync_invalid');
-            }
-            return new Intl.DateTimeFormat(undefined, {
-                dateStyle: 'short',
-                timeStyle: 'medium',
-            }).format(d);
-        }
-        return this.t('mcp_servers_modal.sync_invalid');
+        const stamp = formatPlatformDate(raw, this.platformLocale, { dateStyle: 'short', timeStyle: 'medium' });
+        return stamp === '—' ? this.t('mcp_servers_modal.sync_invalid') : stamp;
     }
 
     _headerNamesSummary(s: McpServerRecord) {

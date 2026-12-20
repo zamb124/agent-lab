@@ -9,9 +9,7 @@
 
 import { html, css } from 'lit';
 import { PlatformServiceNavigation } from '@platform/lib/components/layout/platform-service-navigation.js';
-import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
-import '@platform/lib/components/platform-icon.js';
 import './rag-provider-status.js';
 
 const NAV_ITEMS = [
@@ -20,12 +18,10 @@ const NAV_ITEMS = [
     { route: 'settings',   icon: 'settings', label_key: 'sidebar.menu_settings' },
 ];
 
-const NAMESPACE_DETAIL_PARENT = 'namespaces';
-
 export class RagSidebar extends PlatformServiceNavigation {
     static i18nNamespace = 'rag';
 
-    private _routeKeySel: SelectController<string | null>;
+    private readonly routeKey = this.select(s => s.router.routeKey);
     private _providers: OpController;
 
     static override styles = [
@@ -42,7 +38,6 @@ export class RagSidebar extends PlatformServiceNavigation {
 
     constructor() {
         super();
-        this._routeKeySel = this.select((s) => s.router.routeKey);
         this._providers = this.useOp('rag/providers');
     }
 
@@ -53,35 +48,13 @@ export class RagSidebar extends PlatformServiceNavigation {
         }
     }
 
-    private _isActive(route: string) {
-        const current = this._routeKeySel.value;
-        if (route === NAMESPACE_DETAIL_PARENT) {
-            return current === 'namespaces' || current === 'namespace_detail';
-        }
-        return current === route;
-    }
-
-    private _renderNavItem(item: { route: string; icon: string; label_key: string }) {
-        return html`
-            <button
-                class="nav-item ${this._isActive(item.route) ? 'active' : ''}"
-                @click=${() => this.navigate(item.route)}
-            >
-                <platform-icon name=${item.icon} size="18"></platform-icon>
-                <span class="nav-label">${this.t(item.label_key)}</span>
-            </button>
-        `;
-    }
-
     override render() {
+        const current = this.routeKey.value;
         return this.renderServiceSidebar(
             '/static/core/assets/service_logos/rag_logo.svg',
             this.t('sidebar.title'),
             html`
-                <nav>
-                    ${NAV_ITEMS.map((item) => this._renderNavItem(item))}
-                </nav>
-
+                ${this.renderRouteMenu(NAV_ITEMS, current === 'namespace_detail' ? 'namespaces' : current)}
                 <div class="provider-section" data-hide-collapsed>
                     <rag-provider-status></rag-provider-status>
                 </div>

@@ -29,7 +29,7 @@ The component provides the shared platform interface for hover card. The impleme
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Focus can enter the preview action. Escape closes the card and restores focus.
 
 ## Keyboard and accessibility
 

@@ -4,6 +4,7 @@
  * Мутации — worktracker/work_item_* фабрики.
  */
 
+import { before } from '../utils/instant.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import { WorkItemLookup } from '../base/work-item-lookup.js';
@@ -118,7 +119,7 @@ export class PlatformWorkItemDetail extends PlatformElement {
     static override properties: PropertyDeclarations = {
         workItemId: { type: String, attribute: 'work-item-id' },
         item: { attribute: false },
-        layout: { type: String },
+        layout: { type: String, reflect: true },
         showGraphLink: { type: Boolean, attribute: 'show-graph-link' },
         _titleDraft: { state: true },
         _descriptionDraft: { state: true },
@@ -136,7 +137,10 @@ export class PlatformWorkItemDetail extends PlatformElement {
     declare _attachmentsDraft: FileRefRecord[];
     declare _draftsReadyForId: string;
 
-    private readonly lookup = new WorkItemLookup(this, () => this.item || this._items?.byId[this.workItemId] ? '' : this.workItemId);
+    private readonly lookup = new WorkItemLookup(this, () => {
+        const id = this.workItemId;
+        return !id || this.item?.work_item_id === id || this._items?.byId[id] ? '' : id;
+    });
     private _items: ResourceController | null;
     private _moveOp: OpController | null;
     private _assignOp: OpController | null;
@@ -324,15 +328,11 @@ export class PlatformWorkItemDetail extends PlatformElement {
         this._items ??= this.useResource('worktracker/work_items', { autoload: false });
         this._moveOp ??= this.useOp('worktracker/work_item_move');
         this._assignOp ??= this.useOp('worktracker/work_item_assign');
-        this.setAttribute('layout', this.layout);
         this._ensureTeamMembers();
     }
 
-    override updated(changed: PropertyValues): void {
-        super.updated(changed);
-        if (changed.has('layout')) {
-            this.setAttribute('layout', this.layout);
-        }
+    protected override willUpdate(changed: PropertyValues): void {
+        super.willUpdate(changed);
         if (changed.has('workItemId') || changed.has('item')) {
             this._ensureTeamMembers();
         }
@@ -356,7 +356,7 @@ export class PlatformWorkItemDetail extends PlatformElement {
         const cached = id ? this._items?.byId[id] : null;
         if (isWorkItem(cached) && (!isWorkItem(supplied) || supplied.work_item_id !== id
             || (typeof supplied.updated_at === 'string' && typeof cached.updated_at === 'string'
-                && Date.parse(cached.updated_at) >= Date.parse(supplied.updated_at)))) return cached;
+                && !before(cached.updated_at, supplied.updated_at)))) return cached;
         if (isWorkItem(supplied) && supplied.work_item_id === id) return supplied;
         const loaded = this.lookup.value;
         return isWorkItem(loaded) ? loaded : null;

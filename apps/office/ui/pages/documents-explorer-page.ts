@@ -884,20 +884,25 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         return catalog ? catalog : null;
     }
 
-    private _onRowSelectToggle(e: CustomEvent<{ itemKey?: unknown }>) {
-        const fileId = e.detail && e.detail.itemKey;
-        if (typeof fileId !== 'string') return;
-        this._documents.toggleFileSelection({ fileId });
+    private _checkedIds(docs: readonly OfficeDocumentItem[]): Set<string> {
+        const selected = new Set(stringList(this._documents.state.selectedFileIds));
+        return new Set(docs.map(documentFileId).filter(id => selected.has(id)));
     }
 
-    private _onSelectAllToggle(e: CustomEvent<{ selected?: unknown }>) {
-        const selected = e.detail && e.detail.selected === true;
-        if (selected) {
-            const ids = documentItems(this._documents.state.items).map((d) => documentFileId(d));
-            this._documents.setFileSelection({ fileIds: ids });
-        } else {
-            this._documents.clearFileSelection(null);
-        }
+    private _onEntryCheck(e: CustomEvent<{ itemKey: string; selected: boolean }>) {
+        const { itemKey, selected } = e.detail;
+        const docs = this._visibleDocuments();
+        if (!docs.some(doc => doc.file_id === itemKey)) return;
+        const ids = this._checkedIds(docs);
+        if (ids.has(itemKey) === selected) return;
+        if (selected) ids.add(itemKey);
+        else ids.delete(itemKey);
+        this._documents.setFileSelection({ fileIds: [...ids] });
+    }
+
+    private _onSelectAllToggle(e: CustomEvent<{ selected: boolean }>) {
+        const fileIds = e.detail.selected ? this._visibleDocuments().map(documentFileId) : [];
+        this._documents.setFileSelection({ fileIds });
     }
 
     private async _onRenameDocument(doc: OfficeDocumentItem | null | undefined) {
@@ -930,7 +935,11 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
             this._remove.run({ file_id: doc.file_id });
         }
         if (this._documents.state.selectedFileId === doc.file_id) {
-            this._documents.clearFileSelection(null);
+            this._documents.setSelectedFile({ fileId: null });
+        }
+        const ids = stringList(this._documents.state.selectedFileIds);
+        if (ids.includes(doc.file_id)) {
+            this._documents.setFileSelection({ fileIds: ids.filter(id => id !== doc.file_id) });
         }
     }
 
@@ -1150,10 +1159,9 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         `;
     }
 
-    private _renderList(docs: OfficeDocumentItem[]) {
+    private _renderList(docs: OfficeDocumentItem[], checked: ReadonlySet<string>) {
         const state = this._documents.state;
-        const selectedIds = new Set(Array.isArray(state.selectedFileIds) ? state.selectedFileIds : []);
-        const selectedCount = docs.reduce((count, doc) => count + Number(selectedIds.has(documentFileId(doc))), 0);
+        const selectedCount = checked.size;
         const childCatalogs = this._visibleChildCatalogs();
         return html`
             <platform-file-table
@@ -1180,8 +1188,10 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                         author-user-id=${doc.created_by_user_id}
                         index-status=${typeof doc.rag_index_status === 'string' ? doc.rag_index_status : ''}
                         index-status-label=${this._ragIndexStatusLabel(doc.rag_index_status)}
-                        ?selected=${state.selectedFileId === doc.file_id || selectedIds.has(documentFileId(doc))}
+                        ?selected=${state.selectedFileId === doc.file_id}
                         selectable
+                        ?checked=${checked.has(doc.file_id)}
+                        @select-toggle=${this._onEntryCheck}
                         ?draggable=${!this._isFileMissing(doc)}
                         @row-dragstart=${(e: CustomEvent<{ nativeEvent?: DragEvent }>) => {
                             const nativeEvent = e.detail.nativeEvent;
@@ -1192,7 +1202,6 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                         }}
                         @open=${() => this._onSelectDocument(documentFileId(doc))}
                         @activate=${() => this._onOpenDocument(documentFileId(doc))}
-                        @select-toggle=${this._onRowSelectToggle}
                     >
                         <office-file-actions-menu
                             slot="actions"
@@ -1205,7 +1214,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         `;
     }
 
-    private _renderGrid(docs: OfficeDocumentItem[]) {
+    private _renderGrid(docs: OfficeDocumentItem[], checked: ReadonlySet<string>) {
         const state = this._documents.state;
         const childCatalogs = this._visibleChildCatalogs();
         return html`
@@ -1223,6 +1232,9 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                         index-status=${typeof doc.rag_index_status === 'string' ? doc.rag_index_status : ''}
                         index-status-label=${this._ragIndexStatusLabel(doc.rag_index_status)}
                         ?selected=${state.selectedFileId === doc.file_id}
+                        selectable
+                        ?checked=${checked.has(doc.file_id)}
+                        @select-toggle=${this._onEntryCheck}
                         @open=${() => this._onSelectDocument(documentFileId(doc))}
                         @activate=${() => this._onOpenDocument(documentFileId(doc))}
                     >
@@ -1296,6 +1308,9 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
     }
 
     private async _searchInSelection() {
+        const ids = this._checkedIds(this._visibleDocuments());
+        if (!ids.size) return;
+        this._documents.setFileSelection({ fileIds: [...ids] });
         this._documents.setSearchQuery({ searchQuery: '' });
         this._documents.setSearchMode({ searchMode: 'literal' });
         this._lastContentSearchKey = '';
@@ -1315,7 +1330,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                 <span>${this.t(scoped ? 'bulk.scope' : 'bulk.selected', { count: selectedCount })}</span>
                 <div class="bulk-actions">
                     ${scoped ? html`
-                        <button class="btn btn-secondary" type="button" @click=${() => this._documents.clearFileSelection(null)}>
+                        <button class="btn btn-secondary" type="button" @click=${() => this._documents.setFileSelection({ fileIds: [] })}>
                             ${this.t('bulk.wholeFolder')}
                         </button>
                     ` : html`
@@ -1334,15 +1349,14 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
     }
 
     private async _bulkDelete() {
-        const state = this._documents.state;
-        const ids = Array.isArray(state.selectedFileIds) ? state.selectedFileIds : [];
-        for (const fileId of ids) {
-            const doc = this._docByFileId(fileId);
-            if (doc) {
-                await this._onDeleteDocument(doc);
-            }
+        const view = this._documents.state.explorerView;
+        const ids = this._checkedIds(this._visibleDocuments());
+        for (const id of ids) {
+            if (view !== this._documents.state.explorerView || !this.isConnected) return;
+            const visible = this._visibleDocuments();
+            if (!this._checkedIds(visible).has(id)) continue;
+            await this._onDeleteDocument(visible.find(doc => doc.file_id === id));
         }
-        this._documents.clearFileSelection(null);
     }
 
     override render(): TemplateResult {
@@ -1354,7 +1368,8 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         // Spinner только при первой загрузке пустого списка — soft-refresh не прячет таблицу.
         const selectedDoc = this._selectedDocument();
         const selectedCatalog = this._selectedCatalog();
-        const selectedCount = Array.isArray(state.selectedFileIds) ? state.selectedFileIds.length : 0;
+        const checked = this._checkedIds(docs);
+        const selectedCount = state.searchMode === 'files' ? checked.size : stringList(state.selectedFileIds).length;
         const activeCatalog = this._catalogById(this._activeCatalogId());
         const detailsCatalog = selectedCatalog || activeCatalog;
         const breadcrumbs = this._buildBreadcrumbs();
@@ -1440,8 +1455,8 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                                         ${showEmpty ? (atRoot ? this._renderEmptyNamespaceRoot() : this._renderEmptyNoDocuments()) : ''}
                                         ${!docsLoading && (docs.length > 0 || childCatalogs.length > 0)
                                             ? (state.viewMode === 'grid'
-                                                ? this._renderGrid(docs)
-                                                : this._renderList(docs))
+                                                ? this._renderGrid(docs, checked)
+                                                : this._renderList(docs, checked))
                                             : ''}
                                     `}
                                 </div>
@@ -1458,7 +1473,9 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                                             explorer-view=${state.explorerView}
                                             ?namespace-root=${atRoot && !selectedCatalog}
                                             ?starred=${Boolean(selectedDoc && selectedDoc.file_id && stringList(state.starredFileIds).includes(selectedDoc.file_id))}
-                                            @close=${() => this._documents.clearFileSelection(null)}
+                                            @close=${() => selectedDoc
+                                                ? this._documents.setSelectedFile({ fileId: null })
+                                                : this._documents.setSelectedCatalog({ catalogId: null })}
                                             @action=${this._onDetailsAction}
                                         ></office-file-details-panel>
                                     `

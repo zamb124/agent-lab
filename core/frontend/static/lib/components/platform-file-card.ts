@@ -6,6 +6,7 @@
 
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
+import { fileSelectionStyles } from '../styles/shared/file-table.styles.js';
 import { PlatformElement } from '../platform-element/index.js';
 import { fileEntryProperties, fileEntryStyles, FileEntry, type FileAction } from './file-entry.js';
 import './platform-icon.js';
@@ -24,6 +25,8 @@ export class PlatformFileCard extends PlatformElement {
     declare retentionLabel: string;
     declare typeLabel: string;
     declare selected: boolean;
+    declare selectable: boolean;
+    declare checked: boolean;
     declare dropTarget: boolean;
     declare itemKind: string;
     declare itemKey: string;
@@ -35,6 +38,7 @@ export class PlatformFileCard extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         fileEntryStyles,
+        fileSelectionStyles,
         css`
             :host {
                 display: block;
@@ -50,8 +54,23 @@ export class PlatformFileCard extends PlatformElement {
                 border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-xl);
             }
+            :host(:not([action='preview'])) .card {
+                box-shadow: var(--glass-inner-glow-subtle), var(--glass-shadow-subtle);
+            }
+            .card-head {
+                display: flex;
+                gap: var(--space-1);
+                align-items: center;
+                flex-wrap: wrap;
+            }
+            .checkbox-wrap { margin-inline-start: auto; }
+            .checkbox-wrap .file-select { min-width: var(--control-height-compact); }
+            @media (pointer: coarse), (hover: none) {
+                .checkbox-wrap .file-select { min-width: var(--control-min-tap-target); }
+                :host([selectable]) .card { padding: var(--space-3); }
+            }
             :host([selected]) .card {
-                border-color: var(--documents-selected-stroke);
+                border-color: var(--accent);
                 background: var(--documents-selected-bg);
             }
             :host([drop-target]) .card {
@@ -96,11 +115,8 @@ export class PlatformFileCard extends PlatformElement {
                 color: var(--text-tertiary);
                 line-height: 1.4;
             }
-            .actions {
-                position: absolute;
-                top: var(--space-2);
-                right: var(--space-2);
-            }
+            .actions { display: flex; }
+            .meta { overflow-wrap: anywhere; }
         `,
     ];
 
@@ -114,6 +130,8 @@ export class PlatformFileCard extends PlatformElement {
         this.retentionLabel = '';
         this.typeLabel = '';
         this.selected = false;
+        this.selectable = false;
+        this.checked = false;
         this.dropTarget = false;
         this.itemKind = 'file';
         this.action = 'open';
@@ -136,12 +154,13 @@ export class PlatformFileCard extends PlatformElement {
                 @dragleave=${this.entry.drag}
                 @drop=${this.entry.drag}
             >
-                <div class="actions" @click=${(e: Event) => e.stopPropagation()}>
-                    <slot name="actions"></slot>
-                </div>
-                <div class="icon-wrap">
-                    <platform-icon file-icon name=${iconKey} size="32"></platform-icon>
-                    ${this.entry.badges(12)}
+                <div class="card-head">
+                    <div class="icon-wrap">
+                        <platform-icon file-icon name=${iconKey} size="32"></platform-icon>
+                        ${this.entry.badges(12)}
+                    </div>
+                    <div class="checkbox-wrap">${this.entry.checkbox()}</div>
+                    <div class="actions"><slot name="actions"></slot></div>
                 </div>
                 ${this.entry.title('title')}
                 <div class="meta">${this.entry.size} · ${catalog ? this.typeLabel : this.dateLabel}</div>

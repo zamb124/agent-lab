@@ -326,6 +326,13 @@ export const sidebarNavItemStyles = css`
         text-align: left;
     }
 
+    @media (pointer: coarse), (hover: none) {
+        .nav-item {
+            min-height: var(--control-min-tap-target);
+            min-width: var(--control-min-tap-target);
+        }
+    }
+
     @media (hover: hover) and (pointer: fine) {
         .nav-item:not(:disabled):hover {
             background: var(--glass-tint-medium);
@@ -353,12 +360,13 @@ export const sidebarNavItemStyles = css`
     }
 
     @media (forced-colors: active) {
-        .nav-item:is(.active, [aria-current="page"]) { text-decoration: underline; }
+        .nav-item:is(.active, [aria-current="page"]) { text-decoration: underline; border-color: Highlight; }
+        .nav-item:is(:enabled, a[href]):active { border-style: dashed; }
     }
 
     .nav-item:focus-visible {
         outline: 2px solid var(--accent);
-        outline-offset: -2px;
+        outline-offset: -4px;
     }
 
     /* Ведущая иконка в одной вертикали: фиксированная полоса, SVG центрируем (разный viewBox у иконок). */
@@ -390,14 +398,37 @@ export const sidebarNavItemStyles = css`
         text-overflow: ellipsis;
     }
 
-    .nav-item-badge {
+    .nav-item:disabled {
+        opacity: var(--opacity-disabled);
+        cursor: default;
+    }
+
+    .nav-badge {
+        flex-shrink: 0;
         font-size: var(--text-xs);
         font-weight: var(--font-semibold);
-        color: var(--text-secondary);
-        padding: 3px 8px;
-        background: var(--glass-solid-medium);
+        color: var(--text-on-accent);
+        padding: 0 var(--space-1);
+        line-height: 1.5;
+        min-width: 1.5em;
+        box-sizing: border-box;
+        text-align: center;
+        background: var(--accent);
         border-radius: var(--radius-full);
-        flex-shrink: 0;
+    }
+
+    :host([collapsed]) .nav-item { position: relative; }
+    :host([collapsed]) .nav-badge {
+        position: absolute;
+        inset-block-start: 0;
+        inset-inline-end: 0;
+        min-width: 0;
+        width: var(--space-2);
+        height: var(--space-2);
+        overflow: hidden;
+        padding: 0;
+        text-indent: 100%;
+        border: 1px solid var(--bg-surface);
     }
 
     .nav-item-actions {
@@ -462,9 +493,6 @@ export const sidebarNavItemStyles = css`
         box-shadow: var(--crm-nav-calendar-shadow);
     }
 
-    :host-context([data-theme="light"]) .nav-item-badge {
-        background: var(--crm-surface-tint-strong);
-    }
 `;
 
 export const sidebarSectionStyles = css`

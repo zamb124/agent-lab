@@ -6,6 +6,7 @@
  * в очередь geo — тяжёлая работа только в воркере.
  */
 
+import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
 import { geoDirectoryStyles } from '../styles/geo-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -398,7 +399,7 @@ export class GeoSourcesPage extends PlatformPage {
                                 <td data-label=${this.t('sources.col_name')}><div><strong>${item.name}</strong> <span class="muted">${item.title}</span></div></td>
                                 <td data-label=${this.t('sources.col_kind')}>${this.t(`sources.kind_${item.kind}`)}</td>
                                 <td class="num" data-label=${this.t('sources.col_rows')}>${(item.addresses ?? 0) + (item.edges ?? 0)}</td>
-                                <td class="muted" data-label=${this.t('sources.col_imported')}>${item.last_imported_at?.slice(0, 10) ?? '—'}</td>
+                                <td class="muted" data-label=${this.t('sources.col_imported')}>${formatPlatformDate(item.last_imported_at, this.platformLocale)}</td>
                                 <td data-label=${this.t('sources.col_enabled')}><span class="pill ${item.enabled ? '' : 'off'}">${item.enabled ? this.t('sources.on') : this.t('sources.off')}</span></td>
                                 <td class="record-controls">
                                     <div class="row-actions">

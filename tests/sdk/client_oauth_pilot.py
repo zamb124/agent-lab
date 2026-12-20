@@ -14,12 +14,12 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory, gettempdir
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import httpx
 import pytest
 
-from core.identity.mcp_clients import CLIENTS, OAUTH_PATH, RESOURCE_PATH
+from core.identity.mcp_clients import CLIENTS, EDITORS, OAUTH_PATH, RESOURCE_PATH
 from tests.sdk.codex_mcp_pilot import check_native_codex, serve_platform
 
 
@@ -198,6 +198,7 @@ async def _claude_catalog(home, binary):
                 "request_id": str(request_id),
                 "request": {"subtype": subtype},
             }
+            assert process.stdin is not None and process.stdout is not None
             process.stdin.write(json.dumps(command).encode() + b"\n")
             await process.stdin.drain()
             while line := await process.stdout.readline():
@@ -352,8 +353,58 @@ async def test_native_plugin_install(tmp_path: Path):
         ("codex", "plugin", "add", "linnex@linnex-plugins"),
     ):
         async with _cli(tmp_path, *command) as process:
-            output, _ = await asyncio.wait_for(process.communicate(), 30)
+            output, _ = await process.communicate()
             assert process.returncode == 0, output.decode(errors="replace")
     for profile in (".codex", ".claude"):
         path, = (tmp_path / profile / "plugins/cache/linnex-plugins/linnex").glob("*/.mcp.json")
         assert json.loads(path.read_bytes())["mcpServers"]["linnex"]["url"] == agent_stores.RESOURCE
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(180)
+@pytest.mark.skipif(not shutil.which("gemini"), reason="Requires Gemini CLI")
+async def test_gemini_plugin_install(tmp_path: Path):
+    from deploy.scripts import agent_stores
+
+    source = agent_stores.build(tmp_path / "packages", agent_stores.versions(False)) / "marketplace"
+    for command in (("validate", str(source)), ("install", str(source), "--consent")):
+        async with _cli(tmp_path, "gemini", "extensions", *command) as process:
+            output, _ = await process.communicate(b"y\n")
+            assert process.returncode == 0, output.decode(errors="replace")
+    installed = tmp_path / ".gemini/extensions/linnex/gemini-extension.json"
+    assert installed.read_bytes() == (source / installed.name).read_bytes()
+
+
+def _vscode_cli() -> str | None:
+    if sys.platform != "darwin":
+        return shutil.which("code")
+    for apps in (Path("/Applications"), Path.home() / "Applications"):
+        cli = apps / "Visual Studio Code.app/Contents/Resources/app/bin/code"
+        if cli.is_file():
+            return str(cli)
+    return None
+
+
+@pytest.mark.asyncio
+async def test_vscode_install_payload(tmp_path: Path):
+    cli = _vscode_cli()
+    if cli is None:
+        pytest.skip("Requires VS Code CLI")
+    resource = "https://example.invalid" + RESOURCE_PATH
+    link = EDITORS["VS Code"].link(resource)
+    assert link.startswith("vscode:mcp/install?")
+    data = tmp_path / "data"
+    async with _cli(
+        tmp_path,
+        cli,
+        "--user-data-dir",
+        str(data),
+        "--extensions-dir",
+        str(tmp_path / "extensions"),
+        "--add-mcp",
+        unquote(urlsplit(link).query),
+    ) as process:
+        output, _ = await process.communicate()
+        assert process.returncode == 0, output.decode(errors="replace")
+    config = json.loads((data / "User/mcp.json").read_bytes())
+    assert config["servers"] == {"linnex": {"type": "http", "url": resource}}

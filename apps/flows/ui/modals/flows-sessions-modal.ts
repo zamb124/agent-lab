@@ -5,6 +5,7 @@
  * `this.navigate('flow_chat_session', { flowId, sessionId })`.
  */
 
+import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { TeamState } from '@platform/lib/events/reducers/team.js';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
@@ -277,21 +278,8 @@ export class FlowsSessionsModal extends PlatformModal {
         if (!isPlainObject(s)) {
             return this.t('sessions_modal.col_last_empty');
         }
-        const raw = s.last_activity;
-        if (raw === null || raw === undefined) {
-            return this.t('sessions_modal.col_last_empty');
-        }
-        if (typeof raw === 'string' && raw.length > 0) {
-            const d = new Date(raw);
-            if (Number.isNaN(d.getTime())) {
-                return this.t('sessions_modal.col_last_empty');
-            }
-            return new Intl.DateTimeFormat(undefined, {
-                dateStyle: 'short',
-                timeStyle: 'short',
-            }).format(d);
-        }
-        return this.t('sessions_modal.col_last_empty');
+        return s.last_activity ? formatPlatformDateTime(s.last_activity, this.platformLocale)
+            : this.t('sessions_modal.col_last_empty');
     }
 
     _onDateFrom(e: CustomEvent) {

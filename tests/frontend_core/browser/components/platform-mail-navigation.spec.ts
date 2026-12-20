@@ -2,6 +2,7 @@ import { fixture, html, expect, elementUpdated, waitUntil } from '../helpers/ren
 import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { sendKeys, setViewport } from '@web/test-runner-commands';
+import { MAIL_EVENTS } from '@platform/lib/events/reducers/mail.js';
 import { installFetchMock } from '../helpers/fake-fetch.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import '@platform/lib/components/platform-modal-stack.js';
@@ -51,6 +52,38 @@ describe('platform mail-navigation', function () {
         expect(calls[0]).to.deep.include({
             kind: 'platform.mail', props: { skipEnterMotion: true }, replaceKinds: ['platform.mail', 'platform.calendar'],
         });
+    });
+
+    it('expands a thread on Space without also activating its main action', async () => {
+        const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+        const bus = getPlatformBus();
+        bus.dispatch(CoreEvents.UI_MODAL_OPEN, { kind: 'platform.mail', props: {} });
+        await elementUpdated(stack);
+        const modal = qs(document, 'platform-mail-modal');
+        await elementUpdated(modal);
+        await waitUntil(() => !bus.getState().mail.loading);
+        const items = ['1', '2'].map(uid => ({
+            uid, subject: 'Orders', from_address: 'user@example.org', date: '2026-01-01T11:00:00Z',
+        }));
+        bus.dispatch(MAIL_EVENTS.MESSAGES_LOADED, { items });
+        await elementUpdated(modal);
+        const row = qs(shadow(modal), '.msg-row');
+        const expand = qs(row, '.thread-expand');
+        const actions: unknown[] = [];
+        const stop = bus.subscribeType(MAIL_EVENTS.THREAD_SELECT, e => actions.push(e.payload));
+        expand.focus();
+        await sendKeys({ press: 'Space' });
+        await elementUpdated(modal);
+        expect(expand.getAttribute('aria-expanded')).to.equal('true');
+        expect(actions).to.have.length(1);
+        expect(modal._mobilePane).to.equal('list');
+        qs(row, '.row-action').focus();
+        await sendKeys({ press: 'Enter' });
+        stop();
+        expect(actions).to.have.length(2);
+        expect(modal._mobilePane).to.equal('thread');
+        modal.close();
+        await waitUntil(() => !modal.isConnected);
     });
 
     it('limits shortcuts to the top layer and keeps the draft when closing the nested dialog', async () => {

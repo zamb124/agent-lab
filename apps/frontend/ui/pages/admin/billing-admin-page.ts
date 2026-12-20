@@ -1,6 +1,7 @@
 /**
  * Страница admin billing (system): scope компании, каталог цен, правила settlement, usage.
  */
+import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -2337,7 +2338,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                     <tbody>
                                         ${items.map((r: Record<string, unknown>) => html`
                                             <tr>
-                                                <td data-label=${this.t('platform_billing_page.col_time')}>${this._formatDate(r.timestamp)}</td>
+                                                <td data-label=${this.t('platform_billing_page.col_time')}>${formatPlatformDateTime(r.timestamp, this.platformLocale)}</td>
                                                 <td data-label=${this.t('platform_billing_page.col_company')}>
                                                     <div>${firstText([r.company_name, r.company_id])}</div>
                                                     <div class="hint">${displayText(r.company_id)}</div>
@@ -2372,13 +2373,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
                         `)}
             </section>
         `;
-    }
-
-    _formatDate(value: unknown) {
-        if (!value) return '';
-        const d = new Date(value as string | number);
-        if (Number.isNaN(d.getTime())) return String(value);
-        return d.toLocaleString();
     }
 
     _formatNumber(value: unknown, maximumFractionDigits: number) {

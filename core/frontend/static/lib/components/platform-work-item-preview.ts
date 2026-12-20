@@ -191,11 +191,7 @@ export class PlatformWorkItemPreview extends PlatformElement {
         if (!isIsoDateLike(value)) {
             return '';
         }
-        const parsed = new Date(value);
-        if (Number.isNaN(parsed.getTime())) {
-            return '';
-        }
-        return formatPlatformDate(parsed, this._locale.value || 'en', { day: '2-digit', month: 'short', year: 'numeric' });
+        return formatPlatformDate(value, this._locale.value, { day: '2-digit', month: 'short', year: 'numeric' });
     }
 
     _description(item: WorkItemLite | null): string {

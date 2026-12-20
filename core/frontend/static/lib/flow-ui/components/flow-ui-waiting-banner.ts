@@ -1,4 +1,5 @@
 /** Ожидание исполнителя в диалоге. Отсчёт перерисовывает только своё значение. */
+import { readInstantMilliseconds } from '../../utils/instant.js';
 import { LitElement, html, nothing } from 'lit';
 import type { ClientToolsInterruptWire } from '../runtime/client-tools-interrupt.js';
 import type { FlowUIStore } from '../runtime/flow-ui-store.js';
@@ -22,17 +23,22 @@ class FlowUIDeadline extends LitElement {
         super.disconnectedCallback();
     }
 
+    private get remaining(): number {
+        const at = readInstantMilliseconds(this.deadline);
+        return at === null ? 0 : at - Date.now();
+    }
+
     protected override updated() {
         clearTimeout(this._timer);
-        const remaining = Date.parse(this.deadline) - Date.now();
+        const remaining = this.remaining;
         if (this.isConnected && remaining > 0) {
             this._timer = setTimeout(() => this.requestUpdate(), Math.min(1000, remaining));
         }
     }
 
     override render() {
-        const seconds = Math.ceil((Date.parse(this.deadline) - Date.now()) / 1000);
-        if (!Number.isFinite(seconds) || seconds <= 0) return nothing;
+        const seconds = Math.ceil(this.remaining / 1000);
+        if (seconds <= 0) return nothing;
         const time = seconds >= 60
             ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
             : `${seconds} ${this.locale === 'en' ? 's' : 'с'}`;

@@ -29,7 +29,7 @@ The component provides the shared platform interface for variable secret policy.
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Read-only mode shows the current policy and prevents changes.
 
 ## Keyboard and accessibility
 

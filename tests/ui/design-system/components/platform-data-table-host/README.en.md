@@ -31,7 +31,7 @@ The component provides the shared platform interface for data table host. The im
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Row reordering preserves the draft and selection. Escape restores cell focus and late results cannot replace newer rows.
 
 ## Keyboard and accessibility
 

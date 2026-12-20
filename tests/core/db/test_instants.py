@@ -12,6 +12,12 @@ from apps.flows.src.flow_ui.action import validate_field_value
 from apps.flows.src.models.session_config import SessionListPayload
 from apps.search.crawl.publication_date import publication_date
 from core.api.calendar import CalendarUpsertRequest
+from core.calendar.reminders import (
+    REMINDER_IMAGE_META,
+    SYNC_MEETING_FLAG_META,
+    meeting_change,
+    meeting_reminder,
+)
 from core.db.instant_reconciliation import TimeEvidence
 from core.mail.imip import calendar_upsert_payload_from_imip
 from core.models.calendar_models import (
@@ -77,9 +83,9 @@ class TestInstants(unittest.TestCase):
             format_instant(parse_instant("2026-12-20T00:10:00+05:45")), "2026-12-19T18:25:00Z"
         )
 
-    def test_calendar_model(self) -> None:
+    def _meeting(self) -> CalendarEvent:
         payload = dict(timezone=ZONE, title="Meeting", start_at=FIRST, end_at=SECOND)
-        event = CalendarEvent.model_validate(
+        return CalendarEvent.model_validate(
             {
                 **payload,
                 "event_id": "one",
@@ -89,6 +95,10 @@ class TestInstants(unittest.TestCase):
                 "kind": "meeting",
             }
         )
+
+    def test_calendar_model(self) -> None:
+        payload = dict(timezone=ZONE, title="Meeting", start_at=FIRST, end_at=SECOND)
+        event = self._meeting()
         self.assertIs(event.start_at.tzinfo, UTC)
         self.assertEqual((event.end_at - event.start_at).total_seconds(), 3600)
         self.assertEqual(event.model_dump(mode="json")["end_at"], "2026-10-25T01:30:00.123456Z")
@@ -104,6 +114,45 @@ class TestInstants(unittest.TestCase):
             _ = CalendarEventUpsertPayload.model_validate(
                 {"title": "Meeting", "start_at": FIRST, "end_at": SECOND}
             )
+
+    def test_reminder_image_cannot_mask_an_invalid_deadline(self) -> None:
+        event = self._meeting()
+        cover = "https://linnex.io/static/core/pwa/icons/icon-192x192.png"
+        for image in (cover, "https://example.com/private.png"):
+            with self.subTest(image=image):
+                event.metadata[REMINDER_IMAGE_META] = image
+                visual = meeting_reminder(event, "/calendar/").presentation
+                assert visual
+                self.assertEqual(visual.image_url, cover if image == cover else None)
+                self.assertEqual(visual.countdown_until, event.start_at)
+                broken = event.model_copy(update={"start_at": datetime(2026, 10, 25, 2, 30)})
+                with self.assertRaises(ValidationError) as exc:
+                    _ = meeting_reminder(broken, "/calendar/")
+                self.assertEqual([error["loc"] for error in exc.exception.errors()], [("countdown_until",)])
+
+    def test_reminder_receipt_and_cancellation(self) -> None:
+        event = self._meeting()
+        now = parse_instant("2026-10-24T23:00:00Z")
+        event.metadata[SYNC_MEETING_FLAG_META] = "1"
+        self.assertIsNone(meeting_change(event, None, now))
+        for value in ("", "true", FOLD, FOLD + "-00:00", 1):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                _ = CalendarEvent.model_validate({**event.model_dump(), "sync_join_reminder_sent_at": value})
+        with self.assertRaises(ValidationError):
+            _ = CalendarEventUpsertPayload.model_validate({
+                "title": "Meeting", "start_at": FIRST, "end_at": SECOND, "timezone": ZONE,
+                "metadata": {"sync_join_reminder_sent_at": format_instant(now)},
+            })
+        event.sync_join_reminder_sent_at = now
+        original = meeting_reminder(event, "/calendar/")
+        cancelled = meeting_change(event, None, now)
+        assert cancelled and cancelled.presentation and original.presentation
+        self.assertTrue(cancelled.presentation.end_timer)
+        self.assertEqual(cancelled.presentation.timer_id, original.presentation.timer_id)
+        self.assertIsNone(cancelled.presentation.countdown_until)
+        self.assertIsNone(cancelled.action_url)
+        self.assertEqual(cancelled.data, {})
+        self.assertNotIn(event.title, cancelled.model_dump_json())
 
     def test_local_rules(self) -> None:
         path = Path(__file__).parents[2] / "fixtures/local_minutes.json"
@@ -173,7 +222,7 @@ class TestInstants(unittest.TestCase):
                 _ = validate_field_value(block, value)
 
     def test_wire_contract_reaches_push_and_clock_boundaries(self) -> None:
-        for value in (FOLD, 1700000000, "1700000000", FOLD + "-00:00"):
+        for value in (FIRST, FOLD, 1700000000, "1700000000", FOLD + "-00:00"):
             with self.subTest(value=value), self.assertRaises(ValidationError):
                 _ = PushPresentation.model_validate({"countdown_until": value})
         start = parse_instant("2026-10-25T02:30:00.999999+02:00")

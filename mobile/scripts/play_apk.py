@@ -72,6 +72,16 @@ def main() -> None:
         version = re.search(r"versionName='([0-9]+\.[0-9]+\.[0-9]+)'", info.splitlines()[0])
         if not info.startswith(prefix) or not version:
             raise SystemExit("Unexpected package, versionCode or versionName")
+        manifest = subprocess.check_output(
+            [sdk / "aapt2", "dump", "xmltree", path, "--file", "AndroidManifest.xml"],
+            text=True,
+        )
+        if '"com.pairip.licensecheck.LicenseActivity"' in manifest:
+            raise SystemExit(
+                f"{package} ({args.build}) requires Google Play licensing. "
+                "Do not submit this APK to RuStore. Use a separate release with "
+                "the same app signing certificate and test it without Google Play."
+            )
         target = args.directory / f"{package}-{version[1]}-{args.build}.apk"
         path.chmod(0o600)
         if target.exists():

@@ -29,7 +29,7 @@
 
 Контрактные проверки:
 
-- Контрактный тест проверяет регистрацию custom element; отдельное интерактивное поведение тестом не закреплено.
+- Контракт запускает браузерные сценарии из [`platform-modal-search-field.spec.ts`](../../../../frontend_core/browser/components/platform-modal-search-field.spec.ts).
 
 ## Клавиатура и доступность
 

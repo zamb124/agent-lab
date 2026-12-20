@@ -30,11 +30,11 @@ The component provides the shared platform interface for mail modal. The impleme
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Expanding and opening a thread are independent. The nested dialog owns shortcuts and Escape. The subject and focus survive dismissal.
 
 ## Keyboard and accessibility
 
-The implementation explicitly matches `KeyboardEvent.key` against `Enter`, ` `; this is its keyboard contract. Template accessibility is expressed through `aria-expanded`, `role`, `aria-label`, `aria-busy`, `aria-hidden`, `tabindex`, `aria-orientation`, role `status`, role `button`, role `separator`.
+Enter and Space activate the focused native button. Adjacent actions are independent.
 
 ## Mobile
 

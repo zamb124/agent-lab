@@ -32,6 +32,7 @@
  * модалку.
  */
 
+import { calendarToday, formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
 import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import '@platform/lib/components/platform-button.js';
@@ -68,29 +69,6 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 const ENTITY_TYPES_RESOURCE = 'crm/entity_types';
 const SUMMARY_ENTITY_TOKEN_RE = /\[(@?[^\]]+)\]\(entity:([^)]+)\)/gi;
-
-function _formatIsoDate(d: Date): string {
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
-}
-
-function _today() {
-    return _formatIsoDate(new Date());
-}
-
-function _tomorrow() {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    return _formatIsoDate(d);
-}
-
-function _formatHHMM(date: Date): string {
-    const hours = String(date.getHours()).padStart(2, '0');
-    const minutes = String(date.getMinutes()).padStart(2, '0');
-    return `${hours}:${minutes}`;
-}
 
 const SUMMARY_CHIP_TONES = ['blue', 'cyan', 'orange', 'rose'];
 const ENTITY_TAG_TONES = ['primary', 'secondary', 'accent'];
@@ -851,11 +829,12 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
         if (noteDates.length > 0 && earliestDate === undefined) {
             throw new Error('daily notes: note date missing');
         }
+        const today = calendarToday();
         const from = earliestDate === undefined
-            ? _today()
+            ? today.toString()
             : noteDates.reduce((earliest: string, value: string) => (value < earliest ? value : earliest), earliestDate);
         this._latestRangeBootstrapped = true;
-        this._dailyNotesUi.setRange({ from, to: _tomorrow() });
+        this._dailyNotesUi.setRange({ from, to: today.add({ days: 1 }).toString() });
         this._reloadNotes();
         this._reloadSummary();
     }
@@ -1171,9 +1150,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
         if (!r) return '';
         const raw = typeof r.generated_at === 'string' && r.generated_at.length > 0 ? r.generated_at : null;
         if (!raw) return '';
-        const date = new Date(raw);
-        if (Number.isNaN(date.getTime())) return '';
-        return _formatHHMM(date);
+        return formatPlatformTime(raw, this.platformLocale);
     }
 
     _summaryRevalidating() {
@@ -1303,9 +1280,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
 
     _formatTime(dateString: unknown): string {
         if (typeof dateString !== 'string') return '';
-        const d = new Date(dateString);
-        if (Number.isNaN(d.getTime())) return '';
-        return _formatHHMM(d);
+        return formatPlatformTime(dateString, this.platformLocale);
     }
 
     _openNote(note: Record<string, unknown>) {

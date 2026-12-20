@@ -8,6 +8,7 @@
  * `extraEffect` на `rag/document/status_updated`).
  */
 
+import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
 import '@platform/lib/components/platform-button.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { resultCard } from '@platform/lib/styles/shared/records.styles.js';
@@ -254,7 +255,7 @@ export class NamespacePage extends PlatformPage {
                                         ${doc.name}
                                     </div>
                                     <div class="document-meta">
-                                        ${doc.created_at === undefined || doc.created_at === null ? '' : html`<span>${this.t('namespace_detail.created_at_label')} ${new Date(doc.created_at).toLocaleDateString()}</span>`}
+                                        ${doc.created_at === undefined || doc.created_at === null ? '' : html`<span>${this.t('namespace_detail.created_at_label')} ${formatPlatformDate(doc.created_at, this.platformLocale)}</span>`}
                                         <span class="doc-status" data-status=${doc.status === undefined ? '' : doc.status}>${this._statusLabel(doc)}</span>
                                         ${doc.status === 'failed' && doc.metadata && typeof doc.metadata.error_message === 'string' ? html`<span>${doc.metadata.error_message}</span>` : ''}
                                     </div>

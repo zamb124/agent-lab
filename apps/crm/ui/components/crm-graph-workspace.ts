@@ -36,6 +36,7 @@
  * Живые обновления — полный набор push-событий для обоих canvas-view.
  */
 
+import { readInstantMilliseconds, utcFromMilliseconds } from '@platform/lib/utils/instant.js';
 import { html, css, nothing } from 'lit';
 import { GRAPH_COMPACT_WIDTH } from '../styles/crm-shared.styles.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
@@ -105,11 +106,6 @@ function failureMessage(payload: unknown): string {
 const SEARCH_DEBOUNCE_MS = 400;
 const TIMELINE_RELOAD_DEBOUNCE_MS = 220;
 
-function _parseTimestamp(rawValue: unknown): number | null {
-    if (!rawValue) return null;
-    const ts = Date.parse(String(rawValue));
-    return Number.isFinite(ts) ? ts : null;
-}
 
 function requireEntityId(record: Record<string, unknown>): string {
     if (typeof record.entity_id !== 'string' || record.entity_id.length === 0) {
@@ -1010,8 +1006,8 @@ export class CRMGraphWorkspace extends PlatformElement {
     }
 
     _onTimelineBoundsLoaded(bounds: Record<string, unknown> | null): void {
-        const minTs = _parseTimestamp(bounds && bounds.min_created_at);
-        const maxTs = _parseTimestamp(bounds && bounds.max_created_at);
+        const minTs = readInstantMilliseconds(bounds && bounds.min_created_at);
+        const maxTs = readInstantMilliseconds(bounds && bounds.max_created_at);
         const total = Number(bounds && bounds.total_entities);
         if (!Number.isFinite(total) || total <= 0 || minTs === null || maxTs === null) {
             this._timelineMinTimestamp = 0;
@@ -1349,8 +1345,8 @@ export class CRMGraphWorkspace extends PlatformElement {
         const fromTs = this._timelineMinTimestamp + (span * (this._timelineStartPercent / 100));
         const toTs = this._timelineMinTimestamp + (span * (this._timelineEndPercent / 100));
         return {
-            created_at_from: new Date(fromTs).toISOString(),
-            created_at_to: new Date(toTs).toISOString(),
+            created_at_from: utcFromMilliseconds(Math.floor(fromTs)),
+            created_at_to: utcFromMilliseconds(Math.ceil(toTs)),
         };
     }
 

@@ -8,6 +8,8 @@
  * скан-сессии (`count` без документа, `scan/open` по документу).
  */
 
+import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
+import { readInstantMilliseconds } from '@platform/lib/utils/instant.js';
 import { scannerRow } from '../../styles/stock-shared.styles.js';
 import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { scannerHeading } from '../../styles/scanner.styles.js';
@@ -350,8 +352,8 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
                 ? html`<div class="lot-card"><div class="skeleton motion-skeleton"></div></div>`
                 : '';
         }
-        const exp = typeof lot.expiration_at === 'string' && lot.expiration_at !== '' ? lot.expiration_at.slice(0, 10) : null;
-        const expired = exp !== null && new Date(lot.expiration_at as string).getTime() < Date.now();
+        const exp = readInstantMilliseconds(lot.expiration_at);
+        const expired = exp !== null && exp < Date.now();
         return html`
             <div class="lot-card">
                 <div class="lot-row">
@@ -361,13 +363,13 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
                 ${exp !== null ? html`
                     <div class="lot-row">
                         <span class="lot-label">${this.t('entity.lot_expiration')}</span>
-                        <span class="lot-value ${expired ? 'lot-expired' : ''}">${exp}${expired ? ` · ${this.t('entity.lot_expired')}` : ''}</span>
+                        <span class="lot-value ${expired ? 'lot-expired' : ''}">${formatPlatformDate(exp, this.platformLocale)}${expired ? ` · ${this.t('entity.lot_expired')}` : ''}</span>
                     </div>
                 ` : ''}
                 ${typeof lot.best_before_at === 'string' && lot.best_before_at !== '' ? html`
                     <div class="lot-row">
                         <span class="lot-label">${this.t('entity.lot_best_before')}</span>
-                        <span class="lot-value">${lot.best_before_at.slice(0, 10)}</span>
+                        <span class="lot-value">${formatPlatformDate(lot.best_before_at, this.platformLocale)}</span>
                     </div>
                 ` : ''}
             </div>

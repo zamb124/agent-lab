@@ -2,7 +2,7 @@
 
 from oxyde.migrations import MigrationContext
 
-from core.db.instant_migration import UNZONED_OFFSET
+from core.db.instant_migration import text_instant
 
 depends_on = "0029_instants"
 
@@ -17,6 +17,7 @@ def upgrade(ctx: MigrationContext) -> None:
         )
         return
     ctx.execute("SET LOCAL lock_timeout = '2s'")
+    invalid, instant = text_instant("expires_at")
     ctx.execute(f"""
         DO $migration$
         DECLARE kind regtype;
@@ -31,16 +32,11 @@ def upgrade(ctx: MigrationContext) -> None:
                 RAISE EXCEPTION 'Unexpected auth_sessions.expires_at type %', kind;
             END IF;
             IF EXISTS (
-                SELECT FROM public.auth_sessions WHERE expires_at IS NOT NULL AND (
-                    right(expires_at, 6) = '-00:00' OR expires_at !~
-                    '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]{{1,6}})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])?$'
-                )
+                SELECT FROM public.auth_sessions WHERE expires_at IS NOT NULL AND {invalid}
             ) THEN
                 RAISE EXCEPTION 'Unverified session expiry. Recover the original timestamp before upgrade.';
             END IF;
-            ALTER TABLE public.auth_sessions ALTER COLUMN expires_at TYPE timestamptz USING
-                CASE WHEN expires_at ~ '(Z|[+-][0-9]{{2}}:[0-9]{{2}})$' THEN expires_at::timestamptz
-                     ELSE expires_at::timestamp AT TIME ZONE INTERVAL '{UNZONED_OFFSET}' END;
+            ALTER TABLE public.auth_sessions ALTER COLUMN expires_at TYPE timestamptz USING {instant};
         END $migration$
     """)
 

@@ -334,7 +334,7 @@ async def calendar_sync_meeting_reminder_tick(
 ) -> dict[str, int]:
     """
     Напоминание за ~15 минут до start_at: platform-событие с Sync-ссылкой,
-    окно start_at в UTC [now+14m, now+16m). Идемпотентность — metadata.sync_join_reminder_sent_at.
+    окно start_at в UTC [now+14m, now+16m). Идемпотентность — calendar_events.sync_join_reminder_sent_at.
     """
     settings = get_settings()
     config = settings.calendar_sync

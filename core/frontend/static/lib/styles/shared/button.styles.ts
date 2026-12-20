@@ -21,6 +21,18 @@ export const surfacePressStyles = css`
 /** Отдельная цель строки, профиля или карточки. Размеры задаёт владелец раскладки. */
 export const surfaceActionStyles = css`
     .surface-action { -webkit-tap-highlight-color: transparent; }
+    /* The row's main action and independent controls are siblings in the tab order. */
+    .surface-action.row-action {
+        position: absolute;
+        inset: 0;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: inherit;
+        cursor: pointer;
+        background: transparent;
+        --_surface-hover: var(--glass-tint-subtle);
+        transition: var(--motion-transition-colors);
+    }
     @media (hover: hover) and (pointer: fine) {
         .surface-action:is(:enabled, a[href]):hover {
             background-color: var(--_surface-hover, var(--glass-solid-medium));

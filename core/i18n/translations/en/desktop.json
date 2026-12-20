@@ -6,7 +6,7 @@
   "mcp_connecting": "Connecting {client}… If your browser opens, review the requested access.",
   "mcp_catalog_read": "{client} received the action catalog. Ask it to find a task with linnex_help.",
   "mcp_check": "Ask {client} to show available actions with linnex_help.",
-  "mcp_cursor": "Confirm installation in {client} and sign in to Linnex.",
+  "mcp_editor": "Confirm installation in {client} and sign in to Linnex.",
   "mcp_claude": "In {client}, open /mcp and choose linnex to sign in.",
   "mcp_opencode": "Server added to {client}. To sign in, run opencode mcp auth linnex.",
   "mcp_failed": "Could not connect {client}. Check the installation and any existing connection.",

@@ -31,7 +31,7 @@ The component provides the shared platform interface for field shell. The implem
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The contract runs the browser scenarios in [`fields.spec.ts`](../../../../frontend_core/browser/components/fields.spec.ts).
 
 ## Keyboard and accessibility
 

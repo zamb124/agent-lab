@@ -29,7 +29,7 @@ The component provides the shared platform interface for mail calendar rail. The
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The active surface remains marked on narrow screens. Selecting it again opens no extra window.
 
 ## Keyboard and accessibility
 

@@ -10,11 +10,13 @@
 
 ## Сборка и проверка
 
-Возьми нужный versionCode из App Bundle Explorer в Play. Укажи его в BUILD. Пример для 1.1.1 (11) подходит только для повторной проверки этой сборки. Для новой версии сверяй актуальный номер.
+Возьми versionCode из App Bundle Explorer в Play. Для обоих приложений универсальные APK 11 и 12 требуют лицензии Google Play. Их нельзя отправлять в RuStore, в том числе из сохранённых черновиков. Скрипт проверяет манифест до сохранения. Если он остановился, ранее скачанные файлы остаются на диске.
+
+Для RuStore подготовь отдельную сборку с тем же сертификатом Play App Signing. В Play Console есть [настройка защиты отдельного выпуска](https://support.google.com/googleplay/android-developer/answer/10183279). Не меняй защиту основного выпуска. На чистом эмуляторе без Google Play проверь холодный запуск до входа, вход в демокомпанию и повторный запуск. Успешной установки APK недостаточно.
 
 ```bash
-make mobile-rustore-apk PRODUCT=linnex BUILD=11
-make mobile-rustore-apk PRODUCT=agents BUILD=11
+make mobile-rustore-apk PRODUCT=linnex BUILD="$BUILD"
+make mobile-rustore-apk PRODUCT=agents BUILD="$BUILD"
 ```
 
 Нужны [доступ к Play](release.md), JDK 21 и Android Build Tools 35.0.0. [Скрипт](../../../mobile/scripts/play_apk.py) сохраняет [универсальный APK](https://developers.google.com/android-publisher/api-ref/rest/v3/generatedapks/list) в `~/Downloads/RuStore/` и проверяет пакет, версию и сертификат Play App Signing. Команда ничего не загружает в RuStore. При смене магазина сохраняй [подпись приложения](https://www.rustore.ru/help/developers/publishing-and-verifying-apps/app-publication/apk-signature). Приватные ключи подписи остаются у владельца.

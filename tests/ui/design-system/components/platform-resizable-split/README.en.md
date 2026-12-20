@@ -29,7 +29,7 @@ The component provides the shared platform interface for resizable split. The im
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The contract runs the browser scenarios in [`platform-resizable-split.spec.ts`](../../../../frontend_core/browser/components/platform-resizable-split.spec.ts).
 
 ## Keyboard and accessibility
 

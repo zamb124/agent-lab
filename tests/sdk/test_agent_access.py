@@ -21,6 +21,7 @@ from platform_sdk.commands import cmd_guide, cmd_init
 from platform_sdk.context_store import PlatformContext
 from platform_sdk.errors import PlatformCliError
 from platform_sdk.http import PlatformClient
+from platform_sdk.json_types import JsonObject
 from platform_sdk.mcp import AgentSession
 
 from apps.flows.tools.builtin_catalog import builtin_tools
@@ -217,18 +218,22 @@ async def test_help_search_pages_in_mcp_and_cli(client, auth_token_system, di) -
     query = " ".join(method.definition.name for method in methods.values())
     page = await session.call("linnex_help", {"query": query})
     cursor = page["nextCursor"]
-    for invalid in (
+    invalid_searches: tuple[JsonObject, ...] = (
         {"query": query + " and", "cursor": cursor},
         {"method": "calendar.list", "cursor": cursor},
         {"query": query, "cursor": "5.expired"},
-    ):
+    )
+    for invalid in invalid_searches:
         with pytest.raises(PlatformCliError, match="invalid arguments"):
             await session.call("linnex_help", invalid)
     seen = set()
     while True:
-        assert 1 <= len(page["matches"]) <= 5
-        for match in page["matches"]:
+        matches = page["matches"]
+        assert isinstance(matches, list) and 1 <= len(matches) <= 5
+        for match in matches:
+            assert isinstance(match, dict)
             name = match["name"]
+            assert isinstance(name, str)
             assert name not in seen
             seen.add(name)
             assert match["required"] == methods[name].definition.input_schema.get("required", [])
@@ -243,7 +248,7 @@ async def test_help_search_pages_in_mcp_and_cli(client, auth_token_system, di) -
 async def test_company_catalog_and_help(client, auth_token_system, di) -> None:
     from core.integrations.mcp import MCP_PROTOCOL_VERSION
 
-    params = {"_meta": {"linnex/pageSize": 3}}
+    params: JsonObject = {"_meta": {"linnex/pageSize": 3}}
     headers = {"MCP-Protocol-Version": MCP_PROTOCOL_VERSION}
     rpc = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": params}
     paged = []
@@ -271,12 +276,17 @@ async def test_company_catalog_and_help(client, auth_token_system, di) -> None:
     assert names.isdisjoint({"wiki_delete_page", "sandbox_codegen", "platform_request"})
     help_page = await session.call("linnex_help", {"method": "wiki.get_markdown"})
     assert help_page["cli"] == "platform wiki get-markdown"
+    assert isinstance(help_page["usage"], dict)
     assert help_page["usage"]["stdin"] == "platform wiki get-markdown --args -"
     none = await session.call("linnex_help", {"query": "unsupportedactionxyz"})
-    assert none["matches"] == [] and "tools/list" in none["next"]
+    assert isinstance(none["next"], str) and "tools/list" in none["next"]
+    assert none["matches"] == []
+    assert isinstance(help_page["tool"], dict)
     assert help_page["tool"]["inputSchema"] == WIKI["get_markdown"].definition.input_schema
     matches = await session.call("linnex_help", {"query": "calendar.list"})
-    assert matches["matches"][0]["method"] == "calendar.list"
+    hits = matches["matches"]
+    assert isinstance(hits, list) and hits and isinstance(hits[0], dict)
+    assert hits[0]["method"] == "calendar.list"
     with pytest.raises(PlatformCliError, match="Unknown method"):
         await session.call("wiki_delete_page", {"wiki_page_id": "invalid"})
     with pytest.raises(PlatformCliError):
@@ -297,7 +307,8 @@ def test_large_utf8_results_are_not_partially_disclosed() -> None:
     result = _result({"text": "Я" * (_MAX_RESULT_BYTES // 2)})
     assert result.is_error and result.structured_content is None
     assert result.meta == {"linnex/error": "result_too_large"}
-    assert "smaller page" in result.content[0]["text"]
+    text = result.content[0]["text"]
+    assert isinstance(text, str) and "smaller page" in text
 
 
 @pytest.mark.asyncio
@@ -331,6 +342,7 @@ async def test_calendar_through_sdk_and_cli(client, auth_token_system, sync_serv
     sdk = AgentClient(transport)
     start, end = "2025-02-01T08:00:00Z", "2025-02-01T09:00:00Z"
     schedule = await sdk.calendar.list(start_at=start, end_at=end, limit=5)
+    assert "source" in schedule and "complete_calendar" in schedule
     assert schedule["source"] == "sync"
     assert schedule["complete_calendar"] is False
     assert schedule["limit_reached"] is (schedule["next_offset"] is not None)
@@ -541,6 +553,7 @@ async def test_browser_grant(
         form["methods"] = ["mail.search_messages", "mail.get_message", "mail.get_thread"]
         form["target.mail"] = mailbox
     edit_id = None
+    child = trunk = None
     if end_session == "transfer":
         form["methods"] = ["wiki.get_markdown"]
     if end_session == "delegation":
@@ -611,6 +624,7 @@ async def test_browser_grant(
     assert catalog.status_code == 200
     assert tokens.json()["scope"] == (SCOPES if proposal else SCOPE)
     if end_session == "delegation":
+        assert child is not None and trunk is not None
         await _verify_delegation(
             di,
             origin,
@@ -701,8 +715,12 @@ async def test_browser_grant(
                     "linnex_help", {"query": "wiki.update_markdown mail.list_bindings"}
                 )
                 assert "nextCursor" not in search
-                assert len(search["matches"]) == 1
-                update = search["matches"][0]
+                matches = search["matches"]
+                assert isinstance(matches, list) and len(matches) == 1
+                update = matches[0]
+                assert isinstance(update, dict)
+                assert isinstance(update["required"], list)
+                assert isinstance(update["description"], str)
                 assert update["name"] == "wiki_update_markdown"
                 assert update["effects"] == ["propose"]
                 assert "expected_updated_at" in update["required"]
@@ -1151,6 +1169,7 @@ async def _check_review(
         assert await submit(form) == 410
         assert not await pages()
         return
+    applied = None
     if scenario == "reject":
         assert await submit({**form, "decision": "reject"}) == 303
         assert await submit(form) == 410
@@ -1177,6 +1196,7 @@ async def _check_review(
         assert await pages() == [applied["result"]["wiki_page_id"]]
     assert 'name="version"' not in (await frontend.get(url, headers=browser)).text
     if scenario == "approve":
+        assert applied is not None
         return applied
 
 

@@ -1,3 +1,4 @@
+import { formatPlatformDate, formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
 import '@platform/lib/components/layout/page-header.js';
 /**
  * sync-chat-list — единый компонент списка чатов Sync.
@@ -308,8 +309,8 @@ export class SyncChatList extends PlatformElement {
     async _onAdhocCall() {
         if (this._adhoc.busy || this._callInvite.busy) return;
         const now = new Date();
-        const dateStr = now.toLocaleDateString();
-        const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const dateStr = formatPlatformDate(now, this.platformLocale);
+        const timeStr = formatPlatformTime(now, this.platformLocale);
         const name = this.t('chat_view.adhoc_meet_channel_name', { date: dateStr, time: timeStr });
         const result = await this._adhoc.run({
             name,

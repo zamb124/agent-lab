@@ -241,7 +241,6 @@ const DOCUMENTS_ACTIONS = {
     setSort:           'set_sort',
     setSelectedFile: 'set_selected_file',
     setSelectedCatalog: 'set_selected_catalog',
-    toggleFileSelection: 'toggle_file_selection',
     setFileSelection: 'set_file_selection',
     clearFileSelection: 'clear_file_selection',
     setExplorerView: 'set_explorer_view',
@@ -287,7 +286,6 @@ export const documentsOp = createAsyncOp<'office/documents/list_requested', Docu
         SET_SORT:            'set_sort',
         SET_SELECTED_FILE:   'set_selected_file',
         SET_SELECTED_CATALOG: 'set_selected_catalog',
-        TOGGLE_FILE_SELECTION: 'toggle_file_selection',
         SET_FILE_SELECTION:  'set_file_selection',
         CLEAR_FILE_SELECTION: 'clear_file_selection',
         UPLOAD_JOB_ADD:      'upload_job_add',
@@ -488,23 +486,8 @@ export const documentsOp = createAsyncOp<'office/documents/list_requested', Docu
                 selectedFileId: catalogId ? null : state.selectedFileId,
             };
         }
-        if (event.type === events.TOGGLE_FILE_SELECTION) {
-            const fileId = payload && typeof payload.fileId === 'string'
-                ? payload.fileId
-                : '';
-            if (fileId.length === 0) {
-                throw new Error('office/documents: fileId required for toggle');
-            }
-            const selected = new Set(Array.isArray(state.selectedFileIds) ? state.selectedFileIds : []);
-            if (selected.has(fileId)) {
-                selected.delete(fileId);
-            } else {
-                selected.add(fileId);
-            }
-            return { ...state, selectedFileIds: [...selected] };
-        }
         if (event.type === events.SET_FILE_SELECTION) {
-            const ids = stringIds(payload === null ? undefined : payload.fileIds);
+            const ids = [...new Set(stringIds(payload === null ? undefined : payload.fileIds))];
             return { ...state, selectedFileIds: ids };
         }
         if (event.type === events.CLEAR_FILE_SELECTION) {

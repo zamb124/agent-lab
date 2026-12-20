@@ -72,7 +72,6 @@ export class WorktrackerMyTasksPage extends PlatformPage {
                         <div class="wt-list-row">
                             <platform-work-item-row
                                 .item=${item}
-                                ?show-preview=${false}
                             ></platform-work-item-row>
                         </div>
                     `)}

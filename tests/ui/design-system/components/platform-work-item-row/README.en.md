@@ -19,22 +19,21 @@ The component provides the shared platform interface for work item row. The impl
 
 ## Public contract
 
-- Public reactive properties: `item`, `workItemId`, `selected`, `showPreview`.
-- Internal render state: `_loadedItem`.
+- Public reactive properties: `item`, `workItemId`, `selected`.
 - DOM events emitted by the implementation: `work-item-open`.
 - Significant rendered elements: `platform-user-chip`.
 
 ## Variants and states
 
-- `default` — the manifest passes no properties; scenarios: `render`.
+- `default` — a selected open task.
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Unknown work item states are checked explicitly.
 
 ## Keyboard and accessibility
 
-The implementation explicitly matches `KeyboardEvent.key` against `Enter`, ` `; this is its keyboard contract. Template accessibility is expressed through `role`, `tabindex`, role `button`.
+Enter and Space activate the focused native button. Adjacent actions are independent.
 
 ## Mobile
 
@@ -44,6 +43,8 @@ The implementation has no `@media` branch. It uses the same DOM and property con
 
 ```js
 const element = document.createElement('platform-work-item-row');
+element.item = { work_item_id: 'demo-1', title: 'Contract', state: 'open', kind: 'generic' };
+element.selected = true;
 container.append(element);
 ```
 

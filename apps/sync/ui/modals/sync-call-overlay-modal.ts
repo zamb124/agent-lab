@@ -13,6 +13,7 @@
  * Сворачивание сохраняет комнату и потоки до завершения звонка.
  */
 
+import { formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
 import type { SyncCallPrefsSlice, SyncCallUiSlice, SyncMessagesStoreSlice } from '../events/sync.types.js';
 import { TEAM_EVENTS, type TeamState } from '@platform/lib/events/reducers/team.js';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
@@ -2851,7 +2852,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                             .join('\n');
                         if (text === '') return nothing;
                         const time = typeof m.sent_at === 'string'
-                            ? new Date(m.sent_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                            ? formatPlatformTime(m.sent_at, this.platformLocale)
                             : '';
                         const pending = m._pending === true;
                         const errorText = typeof m._error === 'string' && m._error !== '' ? m._error : null;

@@ -8,6 +8,7 @@
  *      а текст ответа — артефактом `response`;
  *   3. эта фабрика сводит их в SERP-state для UI.
  */
+import { instantMilliseconds } from '@platform/lib/utils/instant.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { createAsyncOp } from '@platform/lib/events/index.js';
 import { httpRequest, HttpError } from '@platform/lib/events/http.js';
@@ -1073,10 +1074,7 @@ function _isPublicSearchSessionFresh(session: PublicSearchSession, mode: string)
     if (session.branch_id !== sessionMode) {
         return false;
     }
-    const expiresAtMs = Date.parse(session.expires_at);
-    if (!Number.isFinite(expiresAtMs)) {
-        throw new Error('session.expires_at must be parseable ISO datetime');
-    }
+    const expiresAtMs = instantMilliseconds(session.expires_at);
     return Date.now() < expiresAtMs - PUBLIC_SEARCH_SESSION_EXPIRY_SKEW_MS;
 }
 

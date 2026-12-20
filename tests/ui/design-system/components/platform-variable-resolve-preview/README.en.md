@@ -30,7 +30,7 @@ The component provides the shared platform interface for variable resolve previe
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Only the latest context can supply values. Switching companies clears the preview.
 
 ## Keyboard and accessibility
 

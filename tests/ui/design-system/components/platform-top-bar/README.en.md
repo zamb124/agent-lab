@@ -30,7 +30,7 @@ The component provides the shared platform interface for top bar. The implementa
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Back and the page action fit at 320 pixels. Canceled swipes and open dialogs prevent navigation.
 
 ## Keyboard and accessibility
 

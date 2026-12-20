@@ -1,5 +1,5 @@
 import { renderTimeChoice, timeChoiceStyles } from '../utils/time-choice.js';
-import { before, calendarDay, dayBoundary, lastCalendarDay, localMinute, moveInterval, resolveMinute } from '../utils/instant.js';
+import { before, calendarDay, dayBoundary, instantMilliseconds, lastCalendarDay, localMinute, moveInterval, parseDateInputLocal, resolveMinute } from '../utils/instant.js';
 import { MOBILE_MAX_WIDTH_PX, MOBILE_SHELL_MQ } from '../utils/viewport-breakpoints.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
@@ -122,19 +122,6 @@ function pad2(value: unknown): string {
 
 function toDateInputValue(date: Date): string {
     return `${String(date.getFullYear()).padStart(4, '0')}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
-}
-
-/**
- * Строка YYYY-MM-DD из состояния календаря — это календарный день в локальной зоне,
- * а new Date('YYYY-MM-DD') в движке — полночь UTC, из‑за чего сетка дня и фильтр событий
- * расходятся с подписью периода (особенно при отрицательном смещении от UTC).
- */
-function parseDateInputLocal(isoDate: string): Date {
-    const day = new Date(isoDate + 'T00:00:00');
-    if (!Number.isFinite(day.getTime()) || toDateInputValue(day) !== isoDate || isoDate.startsWith('0000-')) {
-        throw new RangeError(`Invalid calendar date: ${isoDate}`);
-    }
-    return day;
 }
 
 function addDays(date: Date, amount: number): Date {
@@ -2569,7 +2556,7 @@ export class PlatformCalendar extends PlatformElement {
             const timedEvents = events.filter((e) => !e.all_day);
             if (timedEvents.length > 0) {
                 const earliestHour = Math.min(
-                    ...timedEvents.map((e) => new Date(e.start_at).getHours()),
+                    ...timedEvents.map((e) => new Date(instantMilliseconds(e.start_at)).getHours()),
                 );
                 targetHour = Math.max(0, earliestHour - 1);
             }
@@ -2795,8 +2782,8 @@ export class PlatformCalendar extends PlatformElement {
         if (this._indexedEvents !== events) {
             this._eventTimes = requireCalendarEvents(events).map(event => ({
                 event,
-                start: event.all_day ? parseDateInputLocal(calendarDay(event.start_at, event.timezone)).getTime() : Date.parse(event.start_at),
-                end: event.all_day ? addDays(parseDateInputLocal(lastCalendarDay(event.end_at, event.timezone)), 1).getTime() : Date.parse(event.end_at),
+                start: event.all_day ? parseDateInputLocal(calendarDay(event.start_at, event.timezone)).getTime() : instantMilliseconds(event.start_at),
+                end: event.all_day ? addDays(parseDateInputLocal(lastCalendarDay(event.end_at, event.timezone)), 1).getTime() : instantMilliseconds(event.end_at),
             }));
             this._indexedEvents = events;
             this._byDay.clear();
@@ -2905,8 +2892,8 @@ export class PlatformCalendar extends PlatformElement {
         const end = addDays(start, 1).getTime();
         const minHeight = this._view === 'day' ? 28 : 24;
         const blocks = events.filter(event => !event.all_day).map(event => {
-            const from = Math.max(start.getTime(), Date.parse(event.start_at));
-            const to = Math.min(end, Date.parse(event.end_at));
+            const from = Math.max(start.getTime(), instantMilliseconds(event.start_at));
+            const to = Math.min(end, instantMilliseconds(event.end_at));
             const time = new Date(from);
             const top = (time.getHours() + time.getMinutes() / 60) * hourPx;
             const height = Math.max(minHeight, (to - from) / 3600000 * hourPx);
@@ -3137,7 +3124,7 @@ export class PlatformCalendar extends PlatformElement {
     }
 
     _eventStartTimeLabel(event: CalendarEventRecord): string {
-        const startDate = new Date(event.start_at);
+        const startDate = new Date(instantMilliseconds(event.start_at));
         if (Number.isNaN(startDate.getTime())) {
             throw new Error('event.start_at must be valid datetime');
         }
@@ -3207,9 +3194,9 @@ export class PlatformCalendar extends PlatformElement {
         return renderTimeChoice({
             name, zone: this._eventForm.timezone, locale: this._localeSelect.value,
             label: this._calT(start ? 'time_start' : 'time_end'),
-            resolution: this._resolveTime(field), calendar: true,
+            resolution: this._resolveTime(field), calendar: true, allDay: this._eventForm.all_day,
             onOffset: offset => this._onEventFormChange(name, offset),
-            ...(this._eventForm.all_day ? {} : { onSuggestion: (minute: string) => this._onEventFormChange(field, minute) }),
+            onSuggestion: minute => this._onEventFormChange(field, minute),
         });
     }
 

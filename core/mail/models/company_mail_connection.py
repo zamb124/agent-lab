@@ -48,7 +48,7 @@ class CompanyMailConnection(PlatformModel):
             Index(("mail_domain",)),
         ]
 
-    company_id: str = DbField(db_index=True, max_length=255)
+    company_id: str = DbField(max_length=255)
     scope: MailConnectionScope = DbField(
         default=MailConnectionScope.COMPANY,
         max_length=32,

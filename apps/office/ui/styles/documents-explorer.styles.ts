@@ -128,7 +128,7 @@ export const documentsExplorerStyles = css`
     }
     .grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(var(--documents-explorer-grid-min), 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--documents-explorer-grid-min)), 1fr));
         gap: var(--space-3);
     }
     .loading {

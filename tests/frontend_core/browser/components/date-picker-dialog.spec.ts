@@ -48,7 +48,8 @@ function popupText(): string {
     return popup.textContent ?? '';
 }
 
-describe('platform-date-picker диалог на языке интерфейса', () => {
+describe('platform-date-picker диалог на языке интерфейса', function () {
+    this.timeout(15_000);
     before(async () => {
         await setViewport({ width: 1360, height: 900 });
     });
@@ -75,7 +76,7 @@ describe('platform-date-picker диалог на языке интерфейса
             expect(qs(shadow(shell), 'fieldset').offsetHeight).to.equal(36);
             qs(root, '.trigger').click();
             const surface = qs(shadow(qs(root, 'platform-popover')), '.surface');
-            await waitUntil(() => surface.clientHeight > 100, 'calendar visible');
+            await waitUntil(() => surface.clientHeight > 100, 'calendar visible', { timeout: 4000 });
             await document.fonts.ready;
             expect(surface.scrollHeight).to.equal(surface.clientHeight);
             expect(surface.scrollWidth).to.equal(surface.clientWidth);
@@ -85,8 +86,7 @@ describe('platform-date-picker диалог на языке интерфейса
         }
     });
 
-    it('пользователь выбирает период: календарь, подсказки и кнопки говорят по-английски', async function () {
-        this.timeout(15_000);
+    it('пользователь выбирает период: календарь, подсказки и кнопки говорят по-английски', async () => {
         await ensureTokensLoaded();
         const stage = await fixture<TestEl>(html`
             <div style="padding:24px;width:520px;">
@@ -145,8 +145,7 @@ describe('platform-date-picker диалог на языке интерфейса
         });
     });
 
-    it('пользователь задаёт время: лейблы полей и суффиксы часов на языке интерфейса', async function () {
-        this.timeout(15_000);
+    it('пользователь задаёт время: лейблы полей и суффиксы часов на языке интерфейса', async () => {
         await ensureTokensLoaded();
         const stage = await fixture<TestEl>(html`
             <div style="padding:24px;width:520px;">

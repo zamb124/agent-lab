@@ -57,9 +57,11 @@ describe('platform table-editing', function () {
         const el = await fixture<TestEl>(html`<platform-data-table-host
             .openConfig=${openConfig} .documents=${documents}></platform-data-table-host>`);
         await waitUntil(() => pending.length === 1);
-        const second = el._reloadRows();
+        el.openConfig = { ...openConfig };
+        expect(await el.updateComplete).to.be.true;
+        expect(pending).to.have.length(2);
         pending[1]!({ items: [rows[1]] });
-        await second;
+        await waitUntil(() => !!shadow(el).querySelector('tbody td.sys'));
         pending[0]!({ items: [rows[0]] });
         await elementUpdated(el);
         expect(qsa(shadow(el), 'tbody td.sys').map(td => td.textContent.trim())).to.deep.equal(['2']);

@@ -5,6 +5,7 @@
  * `stock/quant_inventory_apply`.
  */
 
+import { instantMilliseconds } from '@platform/lib/utils/instant.js';
 import { selectableRow } from '../styles/stock-shared.styles.js';
 import { html, css } from 'lit';
 import type { PropertyValues } from 'lit';
@@ -105,7 +106,7 @@ export class StockInventoryPage extends PlatformPage {
 
     private _daysOverdue(loc: StockLocation): number | null {
         if (typeof loc.last_count_at !== 'string' || loc.last_count_at === '') return null;
-        const days = Math.floor((Date.now() - Date.parse(loc.last_count_at)) / 86_400_000);
+        const days = Math.floor((Date.now() - instantMilliseconds(loc.last_count_at)) / 86_400_000);
         return days;
     }
 

@@ -15,7 +15,10 @@ _STAMP = (
 )
 _UTC_SUFFIX = r"(?:Z|[+]00:00)"
 # -00:00 means an unknown offset. Exclude it in the contract as well as at runtime.
-_KNOWN_SUFFIX = r"(?:Z|[+](?:[01][0-9]|2[0-3]):[0-5][0-9]|-(?:0[1-9]|1[0-9]|2[0-3]):[0-5][0-9]|-00:(?:0[1-9]|[1-5][0-9]))"
+_KNOWN_SUFFIX = (
+    r"(?:Z|[+](?:[01][0-9]|2[0-3]):[0-5][0-9]"
+    r"|-(?:0[1-9]|1[0-9]|2[0-3]):[0-5][0-9]|-00:(?:0[1-9]|[1-5][0-9]))"
+)
 _RFC3339 = re.compile(_STAMP + _KNOWN_SUFFIX)
 
 

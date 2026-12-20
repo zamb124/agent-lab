@@ -293,6 +293,15 @@ fi
 #     Локальная копия — нарушение DRY и канона.
 APPS_UI_GLOBS=( apps -g '*.{js,ts}' --glob 'apps/*/ui/**' )
 
+# Date.parse допускает время без смещения и теряет микросекунды.
+if rg -n '\bDate\s*\.\s*parse\b' apps core/frontend -g '*.ts' >&2; then
+    fail "Date.parse запрещён в UI. Для моментов используй utils/instant.ts, для календарных дат — plainDay."
+fi
+
+if rg -nUP '\bnew\s+Date\s*\(\s*(?![\s)])|\.toLocale(?:Date|Time)String\s*\(' apps/*/ui -g '*.ts' >&2; then
+    fail "В приложениях разбирай время через instant.ts, а показывай через format-platform-date.ts."
+fi
+
 # 19a. Hardcoded 'ru-RU' в Intl.* / toLocaleString / toLocaleDateString.
 RUHARDCODE_PATTERN="Intl\.(NumberFormat|DateTimeFormat)\(\s*['\"]ru-RU['\"]|toLocale(Date|Time)?String\(\s*['\"]ru-RU['\"]"
 if rg -nP "${RUHARDCODE_PATTERN}" "${APPS_UI_GLOBS[@]}" >/dev/null 2>&1; then

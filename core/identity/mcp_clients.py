@@ -24,10 +24,23 @@ class ClientCommand(BaseModel, extra="forbid", frozen=True):
         return install + " && " + " ".join([self.binary, *self.login])
 
 
+class Editor(BaseModel, extra="forbid", frozen=True):
+    binary: _Word
+    prefix: str = Field(
+        pattern=r"^(?:cursor://[a-z.-]+/mcp/install\?name=[a-z]+&config=|vscode:mcp/install\?)$"
+    )
+    base64: bool
+    fields: dict[_Word, _Word]
+
+    def link(self, resource: str) -> str:
+        payload = json.dumps({**self.fields, "url": resource}, separators=(",", ":")).encode()
+        return self.prefix + quote(base64.b64encode(payload) if self.base64 else payload, safe="")
+
+
 class _Registry(BaseModel, extra="forbid", frozen=True):
     resource_path: str = Field(pattern=r"^/[a-z0-9/-]+$")
     oauth_path: str = Field(pattern=r"^/[a-z0-9/-]+$")
-    cursor_install: str = Field(pattern=r"^cursor://[a-z.-]+/mcp/install\?name=[a-z]+&config=$")
+    editors: dict[str, Editor]
     commands: dict[str, ClientCommand]
 
 
@@ -35,13 +48,4 @@ _REGISTRY = _Registry.model_validate_json(Path(__file__).with_suffix(".json").re
 CLIENTS = _REGISTRY.commands
 RESOURCE_PATH = _REGISTRY.resource_path
 OAUTH_PATH = _REGISTRY.oauth_path
-
-
-def cursor_uri(resource: str) -> str:
-    payload = json.dumps({"url": resource}, separators=(",", ":")).encode()
-    return _REGISTRY.cursor_install + quote(base64.b64encode(payload).decode(), safe="")
-
-
-def vscode_uri(resource: str) -> str:
-    payload = json.dumps({"name": "linnex", "type": "http", "url": resource}, separators=(",", ":"))
-    return "vscode:mcp/install?" + quote(payload, safe="")
+EDITORS = _REGISTRY.editors

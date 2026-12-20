@@ -277,8 +277,7 @@ export class ShopOrdersPage extends PlatformPage {
 
     private _time(iso: string | undefined): string {
         if (iso === undefined || iso === '') return '';
-        const date = new Date(iso);
-        return Number.isNaN(date.getTime()) ? '' : formatPlatformDateTime(date, this._locale.value);
+        return formatPlatformDateTime(iso, this._locale.value);
     }
 
     private async _setStatus(order: OrderRow, status: string) {

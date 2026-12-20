@@ -29,7 +29,7 @@ The component provides the shared platform interface for sidebar. The implementa
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Collapse retains button focus and reports the new state once.
 
 ## Keyboard and accessibility
 

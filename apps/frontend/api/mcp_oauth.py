@@ -28,7 +28,7 @@ from core.identity.mcp_access import (
     grant_reference,
     review_path,
 )
-from core.identity.mcp_clients import CLIENTS, OAUTH_PATH, RESOURCE_PATH, cursor_uri, vscode_uri
+from core.identity.mcp_clients import CLIENTS, EDITORS, OAUTH_PATH, RESOURCE_PATH
 from core.middleware.auth.company_resolver import mcp_issuer
 from core.request_scope import require_company_viewer
 from core.utils.tokens import TokenType
@@ -206,6 +206,10 @@ async def connections(request: Request, di: Di) -> Response:
             headers=_PRIVATE,
         )
     resource = issuer + RESOURCE_PATH
+    links = "".join(
+        f'<a href="{escape(editor.link(resource))}">{_label("install", client=name)} ↗</a>'
+        for name, editor in EDITORS.items()
+    )
     buttons = "".join(
         f'<button type="button" data-command="{escape(command.command(resource))}" data-next="{_label("client_copied", client=label)}">{escape(label)}</button>'
         for label, command in CLIENTS.items()
@@ -231,8 +235,7 @@ async def connections(request: Request, di: Di) -> Response:
     return _page(
         f"""<h1>{_label("my_agents")}</h1>
 <p>{_label("select")}</p>
-<div class="copy"><a href="{escape(cursor_uri(resource))}">{_label("cursor")} ↗</a>
-<a href="{escape(vscode_uri(resource))}">{_label("vscode")} ↗</a></div>
+<div class="copy">{links}</div>
 <h2>{_label("copy")}</h2>
 <div class="copy">{buttons}<button type="button" data-command="{escape(resource)}" data-next="{_label("url_copied")}">{_label("other")}</button></div>
 <small>{_label("terminal")}</small><small role="status" id="copy-status"></small>

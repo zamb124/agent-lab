@@ -1,6 +1,7 @@
 import { expect, fixture, html, oneEvent } from '../helpers/render.js';
 import { ensureTokensLoaded } from '../helpers/dom.js';
 import { bootstrapTestBus, resetPlatformState } from '../helpers/reset.js';
+import { PlatformDataTableHost } from '@platform/lib/components/platform-data-table-host.js';
 import { FlowUIStore } from '@platform/lib/flow-ui/runtime/flow-ui-store.js';
 import { localMinute, resolveMinute } from '@platform/lib/utils/instant.js';
 import type { PlatformDatePicker } from '@platform/lib/components/platform-date-picker.js';
@@ -13,6 +14,19 @@ describe('civil time input', () => {
     beforeEach(() => {
         resetPlatformState();
         bootstrapTestBus();
+    });
+
+    it('sends only canonical UTC from grid cell edits and rejects browser-dependent strings', async () => {
+        await ensureTokensLoaded();
+        const host = new PlatformDataTableHost();
+        const column = { name: 'meeting', column_type: 'datetime', not_null: true };
+        const edit = (input: string) => host._coercePatchValue(column, input);
+        expect(edit('2026-10-25T02:30:00.123456+02:00')).to.equal('2026-10-25T00:30:00.123456Z');
+        expect(edit('2026-10-25T02:30:00.123456+01:00')).to.equal('2026-10-25T01:30:00.123456Z');
+        for (const bad of ['2026-02-29T00:00:00Z', '2026-01-01', '2026-10-25T02:30:00',
+            '2026-10-25T02:30:00-00:00', '2026-10-25T02:30:00.1234567Z', '10/25/2026 02:30']) {
+            expect(() => edit(bad), bad).to.throw();
+        }
     });
 
     it('offers an explicit replacement on a skipped hour and keeps the date label stable', async () => {
@@ -29,6 +43,8 @@ describe('civil time input', () => {
         await field.updateComplete;
         const replacement = field.shadowRoot!.querySelector<HTMLButtonElement>('.clock-notice button')!;
         expect(replacement.textContent).to.contain('03:30');
+        expect(replacement.textContent).to.contain('29');
+        expect(replacement.textContent).not.to.contain('2026-03-29');
         expect(field.scrollWidth).to.be.at.most(field.clientWidth);
         expect(replacement.getBoundingClientRect().height).to.be.at.least(44);
         expect(sent).to.deep.equal([]);

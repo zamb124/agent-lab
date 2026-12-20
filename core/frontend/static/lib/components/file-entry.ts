@@ -1,5 +1,6 @@
 /** Общие данные и действия строки и плитки файла. Разметка колонок принадлежит виду. */
 import { css, html, nothing } from 'lit';
+import { surfacePressStyles } from '../styles/shared/button.styles.js';
 import type { PlatformFileCard } from './platform-file-card.js';
 import type { PlatformFileRow } from './platform-file-row.js';
 import { resolveFileIconKey } from '../utils/file-icons.js';
@@ -17,6 +18,8 @@ export const fileEntryProperties = {
     retentionLabel: { type: String, attribute: 'retention-label' },
     typeLabel: { type: String, attribute: 'type-label' },
     selected: { type: Boolean, reflect: true },
+    selectable: { type: Boolean, reflect: true },
+    checked: { type: Boolean, reflect: true },
     dropTarget: { type: Boolean, reflect: true, attribute: 'drop-target' },
     itemKind: { type: String, attribute: 'item-kind' },
     itemKey: { type: String, attribute: 'item-key' },
@@ -63,10 +66,13 @@ export const fileEntryStyles = css`
         }
     }
     :host([selected]) .file-entry { --_entry-hover: var(--documents-selected-bg); }
-    :host(:not([action='preview'])) .file-entry:active:not(:has(:is(.actions, .checkbox-wrap, platform-user-chip, .hint-icon, .index-status):active)) {
-        box-shadow: var(--platform-btn-edge-pressed);
-        background-image: linear-gradient(var(--glass-tint-strong), var(--glass-tint-strong));
-        transition: none;
+    :host([checked]) .file-entry { background-color: var(--accent-subtle); }
+    @media (forced-colors: active) {
+        :host([selected]) .file-name { text-decoration: underline; }
+        .file-entry:has(.file-name:active) .file-name { text-decoration: underline double; }
+    }
+    :host(:not([action='preview'])) .file-entry:is(:active, :has(.file-name:active)):not(:has(:is(.actions, .checkbox-wrap, platform-user-chip, .hint-icon, .index-status):active)) {
+        ${surfacePressStyles}
     }
     .index-status--ready { color: var(--success); }
     .index-status--pending { color: var(--warning); }
@@ -136,6 +142,21 @@ export class FileEntry {
         if (over && event.dataTransfer) event.dataTransfer.dropEffect = 'move';
         this.host.dropTarget = over;
         this.host.emit(`row-${event.type}`, { itemKey: this.host.itemKey, nativeEvent: event });
+    };
+
+    checkbox() {
+        const { selectable, checked, fileName } = this.host;
+        if (!selectable || this.host.action === 'preview') return nothing;
+        return html`<label class="file-select">
+            <input type="checkbox" .checked=${checked} aria-label=${fileName}
+                @change=${this.onCheck} />
+        </label>`;
+    }
+
+    private readonly onCheck = (event: Event): void => {
+        const input = event.currentTarget;
+        if (!(input instanceof HTMLInputElement)) throw new Error('File selection requires a checkbox');
+        this.host.emit('select-toggle', { itemKey: this.host.itemKey, selected: input.checked });
     };
 
     title(className: string) {

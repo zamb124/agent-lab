@@ -10,6 +10,7 @@
  *   - кнопка «Top up» открывает FrontendTopupModal
  *   - кнопки «Change plan» (free/basic/premium/enterprise) — billingPlanChangeOp
  */
+import { formatPlatformDate, formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { renderSandboxTime, sandboxTimeStyles } from '@platform/lib/components/sandbox-time.js';
 import { renderProgress } from '@platform/lib/components/progress.js';
 import { statusTagStyles } from '../../styles/frontend-shared.styles.js';
@@ -57,14 +58,6 @@ function usageRows(value: unknown): Array<[string, Record<string, unknown>]> {
     return rows;
 }
 
-function historyCreatedAt(value: unknown): string {
-    if (value == null || value === '') return '—';
-    if (typeof value !== 'string' && typeof value !== 'number') {
-        throw new Error('billing-page: history created_at must be a string or number');
-    }
-    return new Date(value).toLocaleString();
-}
-
 function historyItems(value: unknown): Record<string, unknown>[] {
     if (value == null) return [];
     if (!isPlainRecord(value) || !Array.isArray(value.items)) {
@@ -93,14 +86,6 @@ function moneyField(value: unknown): number | string | null | undefined {
         return value;
     }
     throw new Error('billing-page: amount must be a number or string');
-}
-
-function periodLabel(value: unknown): string {
-    if (value === undefined || value === null || value === '') return '—';
-    if (typeof value !== 'string' && typeof value !== 'number') {
-        throw new Error('billing-page: billing_period_start must be a string or number');
-    }
-    return new Date(value).toLocaleDateString();
 }
 
 function _percent(spent: number | string | null | undefined, budget: number | string | null | undefined): number | null {
@@ -284,7 +269,7 @@ export class FrontendBillingPage extends PlatformPage {
                     }
                 </platform-metric-card>
                 <platform-metric-card .label=${this.t('budget_usage.billing_period')}
-                    .displayValue=${periodLabel(periodStart)}></platform-metric-card>
+                    .displayValue=${formatPlatformDate(periodStart, this._locale.value)}></platform-metric-card>
             </div>
 
             ${renderSandboxTime(this, record?.sandbox)}
@@ -437,7 +422,7 @@ export class FrontendBillingPage extends PlatformPage {
                             const note = this._historyNote(p);
                             return html`
                                 <tr>
-                                    <td data-label=${this.t('history_table.date')}>${historyCreatedAt(p.created_at)}</td>
+                                    <td data-label=${this.t('history_table.date')}>${formatPlatformDateTime(p.created_at, this._locale.value)}</td>
                                     <td class="num" data-label=${this.t('history_table.amount')}>${this._formatCurrency(p.amount)}</td>
                                     <td data-label=${this.t('history_table.provider')}>${this._historyProviderLabel(p)}</td>
                                     <td data-label=${this.t('history_table.comment')}>${note === '' ? '—' : note}</td>

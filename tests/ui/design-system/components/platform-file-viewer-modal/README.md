@@ -30,7 +30,7 @@
 
 Контрактные проверки:
 
-- Контрактный тест проверяет регистрацию custom element; отдельное интерактивное поведение тестом не закреплено.
+- Контракт запускает браузерные сценарии из [`platform-file-viewer-modal.spec.ts`](../../../../frontend_core/browser/components/platform-file-viewer-modal.spec.ts).
 
 ## Клавиатура и доступность
 

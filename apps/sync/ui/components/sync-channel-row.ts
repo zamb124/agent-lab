@@ -12,6 +12,9 @@
  * группы — sync.channel_edit, личные — platform.user_info.
  */
 
+import { browserTimeZone, calendarToday, formatPlatformDate, formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
+import { dateAt, readInstantMilliseconds } from '@platform/lib/utils/instant.js';
+import { readInstantDate } from '@platform/lib/utils/instant.js';
 import type { SyncCallUiSlice, SyncPresenceSlice } from '../events/sync.types.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { ResourceController, ControllerFor, OpController } from '@platform/lib/base/use-resource.js';
@@ -455,26 +458,15 @@ export class SyncChannelRow extends PlatformElement {
     }
 
     _formatTime(iso: string) {
-        const dt = new Date(iso);
-        if (Number.isNaN(dt.getTime())) return '';
-        const now = new Date();
-        const sameDay = dt.getFullYear() === now.getFullYear()
-            && dt.getMonth() === now.getMonth()
-            && dt.getDate() === now.getDate();
-        if (sameDay) {
-            return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        }
-        const yesterday = new Date(now);
-        yesterday.setDate(now.getDate() - 1);
-        const wasYesterday = dt.getFullYear() === yesterday.getFullYear()
-            && dt.getMonth() === yesterday.getMonth()
-            && dt.getDate() === yesterday.getDate();
-        if (wasYesterday) return this.t('sidebar.time_yesterday');
-        const within7days = (now.getTime() - dt.getTime()) < 7 * 24 * 60 * 60 * 1000;
-        if (within7days) {
-            return dt.toLocaleDateString([], { weekday: 'short' });
-        }
-        return dt.toLocaleDateString([], { day: '2-digit', month: '2-digit' });
+        const ms = readInstantMilliseconds(iso);
+        if (ms === null) return '';
+        const zone = browserTimeZone();
+        const days = dateAt(ms, zone).until(calendarToday(zone)).days;
+        if (days === 0) return formatPlatformTime(ms, this.platformLocale, zone);
+        if (days === 1) return this.t('sidebar.time_yesterday');
+        const options: Intl.DateTimeFormatOptions = days > 1 && days < 7
+            ? { weekday: 'short' } : { day: '2-digit', month: '2-digit' };
+        return formatPlatformDate(ms, this.platformLocale, { ...options, timeZone: zone });
     }
 }
 

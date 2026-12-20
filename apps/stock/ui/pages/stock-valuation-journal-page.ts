@@ -6,6 +6,8 @@
  * Корректировка записи — через модалку сторно (новый слой, история не правится).
  */
 
+import { dayLimitUTC } from '@platform/lib/utils/instant.js';
+import { browserTimeZone, normalizeIsoDateForField } from '@platform/lib/utils/format-platform-date.js';
 import { documentLink } from '../styles/stock-shared.styles.js';
 import { html, css } from 'lit';
 import type { PropertyValues, TemplateResult } from 'lit';
@@ -205,12 +207,13 @@ export class StockValuationJournalPage extends PlatformPage {
     }
 
     private _payload() {
+        const zone = browserTimeZone();
         return {
             product_id: this._productId === '' ? null : this._productId,
             warehouse_id: this._warehouseId === '' ? null : this._warehouseId,
             entry_kinds: this._entryKindsPayload(),
-            date_from: this._dateFrom === '' ? null : new Date(`${this._dateFrom}T00:00:00`).toISOString(),
-            date_to: this._dateTo === '' ? null : new Date(`${this._dateTo}T23:59:59.999`).toISOString(),
+            date_from: this._dateFrom === '' ? null : dayLimitUTC(this._dateFrom, zone, 'first'),
+            date_to: this._dateTo === '' ? null : dayLimitUTC(this._dateTo, zone, 'last'),
             open_only: false,
             search: this._search.trim() === '' ? null : this._search.trim(),
             limit: this._limit,
@@ -324,7 +327,7 @@ export class StockValuationJournalPage extends PlatformPage {
                 };
             case 'day':
                 return {
-                    key: `day:${typeof layer.created_at === 'string' ? layer.created_at.slice(0, 10) : ''}`,
+                    key: `day:${normalizeIsoDateForField(layer.created_at)}`,
                     label: formatLayerDate(layer.created_at, locale),
                     sublabel: '',
                 };
