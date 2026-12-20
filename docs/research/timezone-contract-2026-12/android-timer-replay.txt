@@ -1,0 +1,20 @@
+Android API 36, default arm64-v8a, temporary AVD, renderer after message decoding
+LINNEX_ANDROID_BOOT_TIMEOUT=1800 make mobile-android-timer-replay
+BUILD SUCCESSFUL in 1m 21s
+BUILD SUCCESSFUL in 2m 26s
+INFO         | Boot completed in 726219 ms
+ERROR        | Failed to find ColorBuffer: 51
+ERROR        | Failed to bind to texture: invalid color buffer.
+Timer replay linnex restart=0
+Time: 6.387
+OK (1 test)
+Timer replay linnex restart=1
+Time: 1.485
+OK (1 test)
+Timer replay agents restart=0
+Time: 11.792
+OK (1 test)
+Timer replay agents restart=1
+Time: 5.272
+OK (1 test)
+exit=0

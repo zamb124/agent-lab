@@ -121,13 +121,18 @@ def test_timer_updates_are_scoped_and_never_send_notification_text_to_the_widget
             _ = replace(message, created_at=invalid)
     assert message.activity_payload(now) == {"aps": {
         "event": "update", "timestamp": now, "stale-date": now + 3600,
-        "content-state": {"deadlineUnix": now + 3600},
+        "content-state": {"deadlineUnix": now + 3600, "timerVersion": message.timer_version()},
     }}
     assert message.activity_payload(now + 3600) is None
     assert message.activity_payload(now - 8 * 3600) is None
     assert _project(PushPresentation(countdown_until=end)).activity_payload(now) is None
     stop = replace(_project(PushPresentation(timer_id="meeting-1", timer_revision=revision, end_timer=True)), created_at=revision)
     assert stop.timer_thread() == thread
+    for item in (message, replace(message, url="/other"), stop):
+        alert = item.apns_payload()
+        aps = alert["aps"]
+        assert isinstance(aps, dict) and aps["thread-id"] == thread
+        assert alert["timer_version"] == str(item.timer_version())
     device = PushSubscription(push_subscription_id="android", user_id="alice", endpoint="fcm:installation",
                               keys={"app_id": "io.linnex.app"}, user_agent="LinnexRichPush/1")
     update = FcmPushService.payload(device, message)
@@ -142,7 +147,7 @@ def test_timer_updates_are_scoped_and_never_send_notification_text_to_the_widget
     assert later == message.activity_payload(now)
     assert stop.activity_payload(now) == {"aps": {
         "event": "end", "timestamp": now, "dismissal-date": now - 1,
-        "content-state": {"deadlineUnix": now},
+        "content-state": {"deadlineUnix": now, "timerVersion": stop.timer_version()},
     }}
     with pytest.raises(ValidationError):
         _ = PushPresentation(timer_id="meeting-1", timer_revision=revision, countdown_until=end, end_timer=True)

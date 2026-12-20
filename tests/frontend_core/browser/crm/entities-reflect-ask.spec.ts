@@ -20,7 +20,6 @@ import platformEn from '../../../../core/i18n/translations/en/platform.json' wit
 import {
     entitiesResource,
     entitiesListResource,
-    entityAggregateOp,
     entityBulkDeleteOp,
     entityBulkUpdateOp,
 } from '../../../../apps/crm/ui/events/resources/entities.resource.js';
@@ -99,18 +98,12 @@ describe('crm entities — reflect ask panel', function () {
             if (url.includes('/crm/api/v1/entities/query')) {
                 return Promise.resolve(jsonResponse({ items: [], next_cursor: null, has_more: false }));
             }
-            if (url.includes('/crm/api/v1/entities/aggregate')) {
-                return Promise.resolve(jsonResponse({ total: 0, by_type: {}, by_status: {} }));
-            }
             return realFetch(input, init);
         };
 
         platformWs.request = (opts) => {
             if (opts.type === 'crm/entity_types/list_requested') {
                 return Promise.resolve({ items: MEMORY_TYPES, total: 2, limit: 200, offset: 0 });
-            }
-            if (opts.type === 'crm/entities/aggregate_requested') {
-                return Promise.resolve({ total: 0, by_type: {}, by_status: {} });
             }
             if (opts.type === 'crm/namespaces/reflect_requested') {
                 reflectCalls.push((opts.payload ?? {}) as Record<string, unknown>);
@@ -120,7 +113,7 @@ describe('crm entities — reflect ask panel', function () {
         };
 
         bootstrapTestBus({
-            factories: [entitiesResource, entitiesListResource, entityTypesResource, entityAggregateOp, entityBulkDeleteOp, entityBulkUpdateOp, namespacesReflectOp],
+            factories: [entitiesResource, entitiesListResource, entityTypesResource, entityBulkDeleteOp, entityBulkUpdateOp, namespacesReflectOp],
         });
         seedCrm();
         await ensureTokensLoaded();

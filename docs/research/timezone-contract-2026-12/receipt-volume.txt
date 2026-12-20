@@ -6,3 +6,8 @@ OK 1000000 calendar events before 0031, 100000 receipts
 OK lock timeout and rollback in 10.862s
 OK following migrations ['0032_account_deletion_requests']
 OK 0031 158.808s, cluster WAL delta 480272232 bytes, 0 differences, second run empty
+
+OK 1000000 calendar events before 0031, 100000 receipts
+OK lock timeout and rollback in 7.108s
+OK following migrations ['0032_account_deletion_requests']
+OK 0031 172.269s, cluster WAL delta 534815848 bytes, 0 differences, second run empty

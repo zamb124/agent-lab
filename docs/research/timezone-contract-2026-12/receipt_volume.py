@@ -22,7 +22,8 @@ async def measure(url: str) -> None:
         assert (await apply_migrations(DIRECTORY, target="0030_session_expiry"))[
             -1
         ] == "0030_session_expiry"
-        for offset in range(0, 1_000_000, 50_000):
+        batch = 5_000
+        for offset in range(0, 1_000_000, batch):
             _ = await c.execute(
                 """
                 INSERT INTO calendar_events
@@ -34,10 +35,12 @@ async def measure(url: str) -> None:
                           WHEN 0 THEN '{"sync_join_reminder_sent_at":"2026-10-25T02:30:00.123456+02:00"}'::jsonb
                           WHEN 1 THEN '{"sync_join_reminder_sent_at":"2026-10-25T02:30:00.123456"}'::jsonb
                           ELSE '{}'::jsonb END,now(),now()
-                FROM generate_series($1::int+1,$1::int+50000) AS k
+                FROM generate_series($1::int+1,$2::int) AS k
             """,
-                offset,
+                offset, offset + batch,
             )
+            if (offset + batch) % 100_000 == 0:
+                print('Prepared rows', offset + batch)
         print("OK 1000000 calendar events before 0031, 100000 receipts")
         async with c.transaction():
             _ = await c.execute("LOCK TABLE calendar_events IN ACCESS SHARE MODE")

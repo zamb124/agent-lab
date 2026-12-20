@@ -70,7 +70,7 @@ public final class PushService extends MessagingService {
             notice.addAction(0, context.getString(R.string.push_open), open);
         }
         String seconds = data.get("countdown");
-        long end = seconds != null && seconds.matches("[0-9]{1,11}") ? Long.parseLong(seconds) * 1000 : 0;
+        long end = seconds != null && seconds.matches("[1-9][0-9]{0,10}") ? Long.parseLong(seconds) * 1000 : 0;
         if (TimerAction.apply(context, manager, data, notice, end)) return;
         Bitmap image = PushPreview.load(context, data.get("image"), data.get("preview_jpeg"));
         if (image != null) notice.setStyle(new NotificationCompat.BigPictureStyle()

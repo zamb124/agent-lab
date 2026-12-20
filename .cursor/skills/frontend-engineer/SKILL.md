@@ -153,15 +153,7 @@ LOOP:
 
 ## Гейты перед «готово»
 
-```bash
-make ui-typecheck                 # npx tsc -p tsconfig.json — 0 ошибок
-make ui-build                     # esbuild собирает UI сервисов и виджеты по scripts/build/ui.ts
-make lint-ts                      # npx tsc -p tsconfig.json + python -m scripts.gates --suite lint_ts
-make test-frontend-core           # канон core + vitest + WTR (UIKDS L1 для каждого статуса каталога)
-make ui                           # всё выше одной командой — эталонный гейт UI
-uv run python -m scripts.gates.frontend.ui_kit_canon                              # ratchet hard-правил; --update только вниз
-uv run python -m scripts.tools.ui_audit       # дельта к preflight
-```
+Основной прогон — `make ui` (сборка, `lint-ts`, Vitest, WTR и UIKDS L1). Для отдельных проверок — `make ui-typecheck`, `make ui-build`, `make lint-ts`, `make test-frontend-core`. Команды Make используют `scripts.dev.ui_dependencies` для установки зависимостей между прогонами. Компилятор запускается через `npm run typecheck:ui`.
 
 - Затронут Python, скрипты гейтов или правила — `make lint`; все шаги без остановки — `uv run python .cursor/skills/refactor-engineer/scripts/gates_report.py /tmp/ui_gates`.
 - Core UI Kit или модалка — `make test-ui-components`; UIKDS-сценарии и доки — `make ui-doc` (нужен `make test-up`).

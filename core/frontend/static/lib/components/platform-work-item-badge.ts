@@ -27,8 +27,8 @@ export class PlatformWorkItemBadge extends PlatformElement {
     static override properties: PropertyDeclarations = {
         workItemId: { type: String, attribute: 'work-item-id' },
         item: { attribute: false },
-        size: { type: String },
-        variant: { type: String },
+        size: { type: String, reflect: true },
+        variant: { type: String, reflect: true },
         openItem: { attribute: false },
         interactive: { type: Boolean },
         showPreview: { type: Boolean, attribute: 'show-preview' },
@@ -80,6 +80,21 @@ export class PlatformWorkItemBadge extends PlatformElement {
             }
             :host([variant="chip"]) .badge {
                 border-radius: var(--radius-full);
+            }
+            @media (hover: hover) and (pointer: fine) {
+                :host([variant="chip"][size="md"]:not([embedded])) .badge {
+                    min-block-size: var(--control-height-dense);
+                    padding-inline: var(--space-3);
+                }
+            }
+            .chip-state { display: none; }
+            @media (forced-colors: active) {
+                :host([variant="chip"]) .state-dot { display: none; }
+                .chip-state {
+                    display: block;
+                    font-size: var(--text-xs);
+                    overflow-wrap: anywhere;
+                }
             }
             :host([variant="row"]) .badge,
             :host([variant="card"]) .badge {
@@ -236,10 +251,6 @@ export class PlatformWorkItemBadge extends PlatformElement {
                 gap: var(--space-2);
                 width: 100%;
             }
-            .loading {
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-            }
             :host([embedded]) .badge {
                 border: none;
                 background: transparent;
@@ -287,12 +298,13 @@ export class PlatformWorkItemBadge extends PlatformElement {
         if (this.variant && !ALLOWED_VARIANTS.has(this.variant)) {
             throw new Error(`platform-work-item-badge: invalid variant "${this.variant}"`);
         }
-        if (changed.has('workItemId') || changed.has('showPreview')) this._onPreviewLeave();
+        if (changed.has('workItemId') || changed.has('showPreview') ||
+            (changed.has('item') && changed.get('item')?.work_item_id !== this.item?.work_item_id)) {
+            this._onPreviewLeave();
+        }
     }
 
     override disconnectedCallback(): void {
-        if (this._previewCloseTimer !== null) clearTimeout(this._previewCloseTimer);
-        this._previewCloseTimer = null;
         this._onPreviewLeave();
         super.disconnectedCallback();
     }
@@ -316,8 +328,8 @@ export class PlatformWorkItemBadge extends PlatformElement {
         this._onPreviewOpen();
     }
 
-    _onMouseEnter() {
-        if (!this.showPreview) {
+    _onMouseEnter(event?: PointerEvent) {
+        if (!this.showPreview || event?.pointerType === 'touch') {
             return;
         }
         if (this._previewCloseTimer !== null) {
@@ -364,6 +376,8 @@ export class PlatformWorkItemBadge extends PlatformElement {
     }
 
     _onPreviewLeave() {
+        if (this._previewCloseTimer !== null) clearTimeout(this._previewCloseTimer);
+        this._previewCloseTimer = null;
         this._previewPinned = false;
         this._previewOpen = false;
     }
@@ -417,7 +431,9 @@ export class PlatformWorkItemBadge extends PlatformElement {
         const item = this.item ?? this.lookup.value;
         const loading = item === null && this.lookup.busy;
         const state = isWorkItemState(item?.state) ? item.state : nothing;
-        const dot = state === nothing ? nothing : html`<span class="state-dot" data-state=${state}></span>`;
+        const chipState = this.variant === 'chip' && state !== nothing ? this.t(`work_item_badge.state.${state}`) : nothing;
+        const dot = state === nothing ? nothing : html`<span class="state-dot" data-state=${state}
+            title=${chipState} aria-hidden="true"></span>`;
         const title = loading ? this.t('work_item_badge.loading') : item?.title || this.t('work_item_preview.not_found');
         const interactiveClass = this.interactive && item ? 'interactive' : '';
         const body = this.variant === 'card'
@@ -434,6 +450,7 @@ export class PlatformWorkItemBadge extends PlatformElement {
                 ${dot}
                 <div class="main">
                     <div class="title-row"><span class="title"><slot name="label">${title}</slot></span></div>
+                    ${chipState === nothing ? nothing : html`<span id="chip-state" class="chip-state">${chipState}</span>`}
                     ${this.variant !== 'chip' && item ? this._renderMeta(item) : null}
                 </div>
             `;
@@ -443,6 +460,7 @@ export class PlatformWorkItemBadge extends PlatformElement {
                 class="badge surface-action ${interactiveClass}"
                 data-state=${state}
                 aria-busy=${String(loading)}
+                aria-describedby=${chipState === nothing ? nothing : 'chip-state'}
                 ?disabled=${!this.interactive || !item}
                 @click=${this._onClick}
                 @focus=${(event: FocusEvent) => {
@@ -453,12 +471,12 @@ export class PlatformWorkItemBadge extends PlatformElement {
                     if (event.target instanceof Element && event.target.matches(':focus-visible')) this._onMouseEnter();
                 }}
                 @blur=${this._onMouseLeave}
-                @mouseenter=${this._onMouseEnter}
-                @mouseleave=${this._onMouseLeave}
+                @pointerenter=${this._onMouseEnter}
+                @pointerleave=${this._onMouseLeave}
             >
                 ${body}
             </button>
-            <platform-work-item-preview
+            ${this.showPreview ? html`<platform-work-item-preview
                 ?preview-open=${this._previewOpen && item !== null}
                 @hover-card-dismiss=${() => {
                     this._dismissedFromPreview = this.shadowRoot?.activeElement?.localName === 'platform-work-item-preview';
@@ -470,7 +488,7 @@ export class PlatformWorkItemBadge extends PlatformElement {
                 @preview-enter=${this._onPreviewEnter}
                 @preview-leave=${this._onPreviewLeave}
                 @open=${this._onPreviewOpen}
-            ></platform-work-item-preview>
+            ></platform-work-item-preview>` : nothing}
         `;
     }
 }

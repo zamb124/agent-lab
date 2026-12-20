@@ -256,8 +256,7 @@ export const entityMergeOp = createAsyncOp({
 
 export const entityBulkDeleteOp = createAsyncOp({
     name: 'crm/entity_bulk_delete',
-    successToastKey: 'crm:toast.entity.bulk_deleted',
-    errorToastKey: 'crm:toast.entity.bulk_delete_failed',
+    silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,
     commandType: 'crm/entities/bulk_delete_requested',
@@ -266,8 +265,7 @@ export const entityBulkDeleteOp = createAsyncOp({
 
 export const entityBulkUpdateOp = createAsyncOp({
     name: 'crm/entity_bulk_update',
-    successToastKey: 'crm:toast.entity.bulk_updated',
-    errorToastKey: 'crm:toast.entity.bulk_update_failed',
+    silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,
     commandType: 'crm/entities/bulk_update_requested',

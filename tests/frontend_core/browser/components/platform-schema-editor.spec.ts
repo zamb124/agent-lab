@@ -2,7 +2,7 @@
  * platform-schema-editor — Form/JSON dual-mode smoke + emit contract.
  */
 
-import { fixture, html, expect, oneEvent, elementUpdated } from '../helpers/render.js';
+import { fixture, html, expect, oneEvent, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/schema/platform-schema-editor.js';
 import { createEmptyParameterRow } from '@platform/lib/components/schema/schema-model.js';
@@ -20,6 +20,7 @@ describe('platform-schema-editor', () => {
         const array = () => shadow(qs(shadow(qs(shadow(card), 'platform-field[type="array"]')), 'platform-field-array'));
         const tags = shadow(qs(array(), 'tag-input'));
         const input = qs<HTMLInputElement>(tags, 'input');
+        await waitUntil(() => tags.querySelector('.tag-remove platform-icon')?.shadowRoot?.querySelector('svg'), 'remove icon');
         const change = oneEvent(card, 'row-change');
         input.value = 'eu';
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true }));

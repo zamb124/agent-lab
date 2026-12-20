@@ -1,0 +1,105 @@
+Initial run on the shared working tree
+OK   01_ruff
+OK   02_basedpyright
+FAIL 03_tsc
+OK   04_backend_strict_agent_architecture
+OK   05_backend_sandbox_exec_isolation
+OK   06_backend_wider_repo_strictness
+OK   07_backend_cross_service_imports
+OK   08_backend_command_owner_catalogs
+OK   09_backend_rest_handlers_call_ops
+OK   10_backend_dependency_injection
+OK   11_backend_forbidden_paths
+OK   12_backend_local_imports
+OK   13_backend_sdk_isolation
+OK   14_backend_ratchet_counts
+OK   15_backend_model_files
+FAIL 16_backend_model_method_order_names
+FAIL 17_backend_instants
+OK   18_backend_migration_files
+OK   19_backend_stock_service_queries
+OK   20_backend_redis_ttl
+OK   21_backend_taskiq
+OK   22_backend_billing_span
+OK   23_backend_backend_error_i18n
+OK   24_backend_command_rest_mirror
+OK   25_backend_platform_events
+OK   26_backend_realtime
+OK   27_backend_logging
+OK   28_backend_no_uvicorn
+OK   29_authz_canon
+OK   30_authz_dual_write
+OK   31_authz_backfill_completeness
+OK   32_authz_model
+OK   33_files_files_canon
+OK   34_files_object_store
+OK   35_files_file_reader
+OK   36_files_office_file_id
+OK   37_files_corpus_manifest
+OK   38_files_files_ui
+OK   39_voice_resolver_usage
+OK   40_voice_speakable_parity
+OK   41_voice_tts_pipeline_single_apply
+OK   42_ai_company_ai_canon
+OK   43_ai_rag_post_retrieval_rerank_single
+OK   44_flows_tool_tags
+OK   45_flows_tool_contracts
+OK   46_flows_mcp_branding_bundle
+OK   47_flows_flow_ui_canon
+OK   48_desktop_manifests
+OK   49_desktop_wire_contract
+OK   50_desktop_ipc_contract
+OK   51_desktop_server_local_tools
+OK   52_desktop_coverage_matrix
+OK   53_desktop_ci_workflow
+OK   54_desktop_webdriver_isolation
+OK   55_sync_op_adapters
+OK   56_sync_channel_scope
+OK   57_frontend_ui_canon
+OK   58_frontend_field_canon
+OK   59_frontend_ui_factories
+OK   60_frontend_ui_kit_canon
+OK   61_frontend_ui_kit_docs
+OK   62_frontend_core_frontend_canon
+OK   63_frontend_embed_esm_closure
+OK   64_frontend_css_template_balance
+OK   65_frontend_route_render_cases
+OK   66_frontend_prod_host_canon
+OK   67_frontend_i18n
+OK   68_frontend_i18n_keys
+OK   69_frontend_public_copy
+OK   70_repo_repo_hygiene
+OK   71_repo_rules_drift
+OK   72_repo_conf_secrets
+OK   73_repo_conf_keys_declared
+OK   74_repo_platform_brand_hardcode
+OK   75_repo_variables_owner
+OK   76_repo_meaningless_names
+OK   77_repo_meaningless_names_ts
+OK   78_repo_scenario_docs_quality
+OK   79_repo_mobile_discovery
+OK   80_repo_mobile_stores
+OK   81_repo_public_seo
+OK   82_repo_scripts_layout
+OK   83_repo_public_pages_canon
+OK   84_repo_blog_canon
+OK   85_repo_grafana_alerts
+OK   86_repo_grafana_dashboards
+
+Individual reruns after dependency installation and corrections
+03 npx --no-install tsc -p tsconfig.json: exit=0
+16 model_method_order_names: OK
+17 backend.instants: 0 violations
+
+Basedpyright on changed sources, tests and research scripts: 0 errors, 0 warnings, 0 notes
+============ 35 passed, 1 deselected, 172 subtests passed in 20.61s ============
+Separate PostgreSQL case: OK selection and concurrent change, actual shared PostgreSQL
+node --test mobile/scripts/prepare.test.ts
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10168.719417

@@ -13,8 +13,8 @@ final class NotificationService: UNNotificationServiceExtension {
             handler(request.content)
             return
         }
-        if let value = content.userInfo["countdown"] as? String, let seconds = TimeInterval(value) {
-            let end = Date(timeIntervalSince1970: seconds)
+        if let seconds = TimerSignal(content.userInfo)?.deadline {
+            let end = Date(timeIntervalSince1970: TimeInterval(seconds))
             if content.categoryIdentifier == "LINNEX_OPEN", end > Date(), end.timeIntervalSinceNow <= 8 * 3600 {
                 content.categoryIdentifier = "LINNEX_TIMER"
             }

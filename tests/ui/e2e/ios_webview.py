@@ -18,9 +18,21 @@ from PIL import Image, ImageChops
 from pydantic import BaseModel, TypeAdapter
 
 from core.types import JsonObject, parse_json_object, require_json_object
+from core.utils.time import Instant, format_instant
 from tests.ui.e2e.native_device import execute, launch_timings
 
 _packet = TypeAdapter(dict[str, object])
+
+
+async def timer_label(evaluate: Callable[[str], Awaitable[object]], deadline: Instant) -> str:
+    """Use the simulator's own zone and rules, including DST at the deadline."""
+    stamp = json.dumps(format_instant(deadline))
+    label = await evaluate(f"""new Intl.DateTimeFormat("en-GB", {{
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+    }}).format(new Date({stamp}))""")
+    assert isinstance(label, str) and len(label) == 5 and label[2] == ":"
+    return label
 
 
 async def simctl(*args: str) -> str:

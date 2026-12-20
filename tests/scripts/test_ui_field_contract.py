@@ -25,6 +25,7 @@ def violations(template: str) -> list[str]:
         ('<input data-canon="search-as-you-type">', "raw_controls"),
         (".range { --platform-date-picker-value-size: 12px }", "control_tokens"),
         ('<select data-canon="composer">', "raw_controls"),
+        ('<tag-input\n .tags=${labels}>', "tag_field_owner"),
         ('<platform-field mode="edit" type="password">', "field_contract"),
         ('<platform-switch size="sm" ?checked=${enabled}></platform-switch>', "field_contract"),
         ('<platform-field type="surprise">', "field_contract"),
@@ -54,6 +55,18 @@ def test_accept_core_types_and_lit_bindings() -> None:
     assert not violations('<platform-field-shell @change=${fn}>')
     assert not violations('${renderFileInput({ onChange: upload })}')
     assert not violations('<input type="text" data-canon="scanner">')
+
+
+def test_tag_editor_has_one_owner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ui_canon_rules, "REPO_ROOT", tmp_path)
+    fields = tmp_path / "core/frontend/static/lib/components/fields"
+    service = tmp_path / "apps/example/ui"
+    fields.mkdir(parents=True)
+    service.mkdir(parents=True)
+    for target in (fields / "platform-field-array.ts", fields / "other.ts", service / "page.ts"):
+        target.write_text('html`<tag-input\n .tags=${labels}></tag-input>`')
+    rule = next(r for r in RULES if r.rule_id == "tag_field_owner")
+    assert {path.name for path, *_ in ui_canon_rules.iter_findings(rule)} == {"other.ts", "page.ts"}
 
 
 def test_shared_style_ownership(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

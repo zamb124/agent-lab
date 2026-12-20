@@ -54,7 +54,8 @@ def test_calendar_changes_keep_only_the_correct_timer() -> None:
     assert update.presentation_fields() == {"countdown": str(int(deadline.timestamp()))}
     assert update.activity_payload(int(NOW.timestamp())) == {
         "aps": {"event": "update", "timestamp": int(change.created_at.timestamp()),
-                "stale-date": int(deadline.timestamp()), "content-state": {"deadlineUnix": int(deadline.timestamp())}}
+                "stale-date": int(deadline.timestamp()),
+                "content-state": {"deadlineUnix": int(deadline.timestamp()), "timerVersion": update.timer_version()}}
     }
     for company, user in ((event.company_id, "other"), ("other", "member")):
         other = PushMessage.from_notification("b", change, company_id=company, recipient_id=user)
@@ -77,7 +78,8 @@ def test_calendar_stops_without_exposing_meeting_details() -> None:
         assert end.presentation_fields() == {} and end.native_metadata()["timer_end"] == "1"
         assert end.activity_payload(int(NOW.timestamp())) == {
             "aps": {"event": "end", "timestamp": int(change.created_at.timestamp()),
-                    "dismissal-date": int(NOW.timestamp()) - 1, "content-state": {"deadlineUnix": int(NOW.timestamp())}}
+                    "dismissal-date": int(NOW.timestamp()) - 1,
+                    "content-state": {"deadlineUnix": int(NOW.timestamp()), "timerVersion": end.timer_version()}}
         }
 
 

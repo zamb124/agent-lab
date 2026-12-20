@@ -37,6 +37,17 @@ describe('iconEffect: UI_LOAD_REQUESTED', () => {
         expect(prop(loaded?.payload, 'svg')).toContain('<svg');
     });
 
+    it('reports the original failure once without fetching an alias as a file', async () => {
+        fetchMock.respondText('GET', '/static/core/assets/icons/close.svg', '', 503);
+        const dispatched: DispatchedRecord[] = [];
+        await createIconEffect()(ev(ICON_EVENTS.UI_LOAD_REQUESTED, { name: 'x' }), buildCtx(() => stateWith(), dispatched));
+        expect(fetchMock.calls).toHaveLength(1);
+        expect(dispatched).toMatchObject([{
+            type: ICON_EVENTS.UI_FAILED,
+            payload: { name: 'x', message: expect.stringContaining('close.svg: HTTP 503') },
+        }]);
+    });
+
     it('500 → UI_FAILED', async () => {
         fetchMock.respondStatus('GET', '/static/core/assets/icons/some.svg', 500);
         const dispatched: DispatchedRecord[] = [];

@@ -1,0 +1,9 @@
+UTC input: 2026-10-25T00:30:00Z 2026-10-25T01:30:00Z 2026-12-20T23:00:00Z
+OK chromium Europe/Berlin 02:30 02:30 00:00
+OK chromium Asia/Kathmandu 06:15 07:15 04:45
+OK chromium America/New_York 20:30 21:30 18:00
+OK chromium UTC 00:30 01:30 23:00
+OK webkit Europe/Berlin 02:30 02:30 00:00
+OK webkit Asia/Kathmandu 06:15 07:15 04:45
+OK webkit America/New_York 20:30 21:30 18:00
+OK webkit UTC 00:30 01:30 23:00

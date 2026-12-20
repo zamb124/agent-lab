@@ -329,7 +329,7 @@ class TestInstants(unittest.TestCase):
                     "event": "update",
                     "timestamp": created_sec,
                     "stale-date": expires,
-                    "content-state": {"deadlineUnix": expires},
+                    "content-state": {"deadlineUnix": expires, "timerVersion": push.timer_version()},
                 }
             },
         )

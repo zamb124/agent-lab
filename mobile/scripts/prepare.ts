@@ -39,10 +39,13 @@ function projectFiles(path: string, includeNewSources = false) {
     const files = execFileSync('git', ['ls-files', ...flags, '-z', '--', path], { cwd: root, encoding: 'utf8' });
     return files.split('\0').filter(file => file && (!includeNewSources || existsSync(join(root, file))));
 }
-// Include new Java sources before staging. Never copy local credentials or generated output.
-const nativeFiles = platform === 'android'
-    ? [...projectFiles(platform).filter(file => !file.endsWith('.java')), ...projectFiles('android/app/src/**/*.java', true)]
-    : projectFiles(platform);
+// Only source files may be added before staging. Never copy local credentials or generated builds.
+const sourceRoot = platform === 'ios' ? 'ios/App/App/' : 'android/app/src/';
+const suffix = platform === 'ios' ? '.swift' : '.java';
+const nativeFiles = [
+    ...projectFiles(platform).filter(file => !file.startsWith(sourceRoot) || !file.endsWith(suffix)),
+    ...projectFiles(':(glob)' + sourceRoot + '**/*' + suffix, true),
+];
 for (const file of ['package.json', 'package-lock.json', ...projectFiles('www'), ...nativeFiles]) {
     copy(file, file);
 }

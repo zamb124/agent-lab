@@ -7,8 +7,8 @@ import Foundation
 struct TimerAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         let deadlineUnix: Int64
+        let timerVersion: Int64?
         var deadline: Date { Date(timeIntervalSince1970: TimeInterval(deadlineUnix)) }
-        init(deadline: Date) { deadlineUnix = Int64(deadline.timeIntervalSince1970) }
     }
     let started: Date
     let thread: String?

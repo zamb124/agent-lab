@@ -1,17 +1,11 @@
 /**
  * EntitiesPage — основной экран сущностей CRM.
  *
- * Раскладка: на десктопе — `cards-grid` слева + `crm-entity-detail-page` (embedded) справа;
- * высота колонок — на область island-content (`content-no-scroll` для `entities` и
- * `entity` в `crm-app`).
- * на мобильном — табы «Список / Карточка». Все доменные данные — через
- * фабрики платформы:
+ * На десктопе карточка открывается поверх списка, на мобильном — отдельной вкладкой.
  *
  *   - useCursorList('crm/entities_list')   — лента сущностей с фильтрами
  *     namespace / type / subtype / status / tags / date range / search.
  *   - useResource('crm/entity_types')      — типы для чипсов и иконок.
- *   - useOp('crm/entity_aggregate')        — счётчики (типы / статусы /
- *     месяцы) для пустых состояний и подсказок.
  *   - useOp('crm/entity_bulk_delete')      — массовое удаление.
  *   - useOp('crm/entity_bulk_update')      — массовая смена статуса.
  *
@@ -20,8 +14,7 @@
  * httpRequest, fetch, services.* / store / features.
  *
  * Живые обновления:
- *   - подписка на `CoreEvents.UI_NAMESPACE_CHANGED` — перезагрузка ленты и
- *     счётчиков.
+ *   - смена пространства сбрасывает выделение, запрашивает типы и ленту.
  *   - cursor list / resource factories; domain `crm/entity/*` — durable bus
  *     (delivery=None), не UI push: список обновляется после локальных мутаций.
  */
@@ -32,9 +25,15 @@ import '@platform/lib/components/platform-segmented-control.js';
 import { PlatformFilterBar } from '@platform/lib/components/platform-filter-bar.js';
 import { surfaceActionStyles } from '@platform/lib/styles/shared/button.styles.js';
 import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/platform-menu.js';
+import type { PlatformMenu, PlatformMenuItem } from '@platform/lib/components/platform-menu.js';
+import '@platform/lib/components/platform-popover.js';
 import { crmPageHeaderStyles, scoreBadge, scoreBar } from '../styles/crm-shared.styles.js';
 import { html, css, nothing } from 'lit';
+import { repeat } from 'lit/directives/repeat.js';
 import { styleMap } from 'lit/directives/style-map.js';
+import { ENTITY_STATUS_VALUES } from '../_helpers/entity-status.js';
+import { searchScorePercent } from '../_helpers/search-score-percent.js';
 import { CRMNamespacePage } from './crm-namespace-page.js';
 import { crmNamespaceForOptionalQuery } from '../_helpers/crm-namespace-select.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
@@ -45,6 +44,7 @@ import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/layout/page-header.js';
 import { renderLinkedTask } from '../modals/linked-task-modal.js';
+import { trackModalLayer } from '@platform/lib/utils/modal-z-stack.js';
 import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
 import { openCrmLaraAssistant } from '../_helpers/open-crm-lara-assistant.js';
 import { readCrmListViewMode, writeCrmListViewMode } from '../_helpers/crm-list-view-mode-preference.js';
@@ -58,9 +58,9 @@ import type {
 } from 'lit';
 import type {
     ControllerFor,
-    OpController,
     ResourceController,
 } from '@platform/lib/base/use-resource.js';
+import type { EntityResponse } from '@platform/lib/events/wire/crm.gen.js';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -68,9 +68,8 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
 const MERGE_DRAG_MIME = 'application/x-crm-entity-merge';
 const SEARCH_MODES = ['text', 'semantic', 'hybrid'];
 const STATUS_FILTERS = ['active', 'archived'];
-const BULK_STATUSES = ['pending', 'approved', 'rejected'];
 
-function requireEntityId(row: Record<string, unknown>): string {
+function requireEntityId(row: EntityResponse): string {
     if (typeof row.entity_id !== 'string' || row.entity_id.length === 0) {
         throw new Error('entities-page: entity_id required');
     }
@@ -162,10 +161,10 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         _currentEntityId: { state: true },
         _selectedIds: { state: true },
         _viewMode: { state: true },
-        _showBulkStatusMenu: { state: true },
+        _listMenu: { state: true },
+        _entitiesMergeFirstId: { state: true },
         _mergeDragSourceId: { state: true },
         _mergeDropHoverId: { state: true },
-        _isWideDesktopSplit: { state: true },
     };
     declare _query: string;
     declare _searchMode: string;
@@ -180,10 +179,9 @@ export class CRMEntitiesPage extends CRMNamespacePage {
     declare _currentEntityId: string | null;
     declare _selectedIds: Set<string>;
     declare _viewMode: string;
-    declare _showBulkStatusMenu: boolean;
+    declare _listMenu: { anchor: HTMLElement; entityId: string | null } | null;
     declare _mergeDragSourceId: string;
     declare _mergeDropHoverId: string;
-    declare _isWideDesktopSplit: boolean;
 
     static override styles: CSSResultGroup = [
         CRMNamespacePage.styles,
@@ -199,8 +197,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 min-height: 0;
                 min-width: 0;
                 overflow: hidden;
-                --crm-list-card-bg: color-mix(in srgb, var(--text-primary) 5%, transparent);
-                --crm-list-card-bg-hover: color-mix(in srgb, var(--text-primary) 8%, transparent);
             }
 
             .page-toolbar {
@@ -265,22 +261,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
             }
 
             .filter-chip-group {
-                max-width: 100%;
-                display: inline-flex;
-                align-items: stretch;
-                flex-wrap: wrap;
-                border: 1px solid transparent;
-                border-radius: var(--radius-full);
-                overflow: hidden;
-                flex-shrink: 0;
-            }
-            .filter-chip-group .filter-chip {
-                border-radius: 0;
-                border: none;
-                margin: 0;
-            }
-            .filter-chip-group .filter-chip + .filter-chip {
-                border-left: 1px solid var(--crm-stroke);
+                display: contents;
             }
 
             .filter-divider {
@@ -311,94 +292,13 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 font-size: 11px;
                 font-weight: 700;
             }
-            .bulk-action-btn {
-                width: 32px;
-                height: 32px;
-                border-radius: var(--radius-full);
-                border: none;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                cursor: pointer;
-                transition: transform 0.15s, box-shadow 0.15s, opacity 0.15s;
-            }
-            .bulk-action-btn:hover {
-                transform: scale(1.1);
-                box-shadow: var(--glass-shadow-medium);
-            }
-            .bulk-action-btn:disabled {
-                opacity: 0.5;
-                cursor: not-allowed;
-                transform: none;
-                box-shadow: none;
-            }
-            .bulk-action-btn--status {
-                background: var(--accent);
-                color: var(--text-on-accent);
-            }
-            .bulk-action-btn--delete {
-                background: var(--error);
-                color: var(--text-primary);
-            }
-            .bulk-action-btn--clear {
-                background: var(--crm-surface-muted);
-                color: var(--text-secondary);
-                border: 1px solid var(--crm-stroke);
-            }
-            .bulk-status-wrapper {
-                position: relative;
-                display: inline-flex;
-            }
-            .bulk-status-menu {
-                position: absolute;
-                top: 100%;
-                right: 0;
-                z-index: 20;
-                min-width: 140px;
-                margin-top: 6px;
-                padding: 4px 0;
-                background: var(--bg-elevated);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                box-shadow: var(--glass-shadow-medium);
-            }
-            .bulk-status-item {
-                display: block;
-                width: 100%;
-                padding: 8px 14px;
-                font-size: 13px;
-                text-align: left;
-                color: var(--text-primary);
-                background: none;
-                border: none;
-                cursor: pointer;
-            }
-            .bulk-status-item:hover { background: var(--glass-bg-subtle); }
-
             .layout {
                 display: grid;
-                grid-template-columns: 1fr;
-                gap: 0;
+                grid-template-columns: minmax(0, 1fr);
+                grid-template-rows: minmax(0, 1fr);
                 flex: 1 1 0%;
                 min-height: 0;
                 overflow: hidden;
-            }
-
-            @media (min-width: 1280px) {
-                .layout.layout--wide-split {
-                    grid-template-columns: 1fr 0fr;
-                    grid-template-rows: minmax(0, 1fr);
-                    transition: grid-template-columns 0.32s cubic-bezier(0.25, 0.1, 0.25, 1);
-                }
-                .layout.layout--wide-split.layout--detail-open {
-                    grid-template-columns: 1fr minmax(360px, min(42vw, 520px));
-                }
-                .layout.layout--wide-split.layout--detail-open:has(aside.detail-panel > crm-entity-detail-page) .list-panel {
-                    opacity: 0.78;
-                }
-                .layout.layout--wide-split:not(.layout--detail-open) .list-panel {
-                    opacity: 1;
-                }
             }
 
             .list-panel {
@@ -410,8 +310,8 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 align-self: stretch;
                 overflow: hidden;
                 position: relative;
-                transition: opacity 0.28s ease;
             }
+            .reflect-ask-panel { display: block; margin-bottom: var(--space-2); }
             .list-results[aria-busy="true"] { opacity: var(--opacity-disabled); }
             .list-overlay {
                 display: grid;
@@ -439,11 +339,12 @@ export class CRMEntitiesPage extends CRMNamespacePage {
             }
 
             .entities-table-wrap {
-                min-width: 860px;
+                overflow-x: auto;
                 width: 100%;
             }
 
             .entities-table {
+                min-width: 860px;
                 width: 100%;
                 border-collapse: collapse;
                 table-layout: fixed;
@@ -452,7 +353,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
             }
 
             .entities-table thead {
-                background: var(--crm-list-card-bg);
+                background: var(--bg-surface);
             }
 
             .entities-table th {
@@ -464,11 +365,11 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 white-space: nowrap;
             }
 
-            .entities-table th.table-col-grip,
-            .entities-table td.table-col-grip {
-                width: 40px;
-                padding-left: 16px;
-                padding-right: 0;
+            .entities-table th.table-col-actions,
+            .entities-table td.table-col-actions {
+                width: calc(var(--control-min-tap-target) + var(--space-2));
+                padding-inline: var(--space-1);
+                text-align: center;
             }
 
             .entities-table th.table-col-name { width: 32%; }
@@ -478,21 +379,10 @@ export class CRMEntitiesPage extends CRMNamespacePage {
 
             .entities-table tbody tr {
                 border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 6%, transparent);
-                cursor: pointer;
-                transition: background var(--motion-duration-micro);
             }
-
-            .entities-table tbody tr:hover,
-            .entities-table tbody tr.active {
-                background: color-mix(in srgb, var(--accent) 8%, transparent);
-            }
-
+            .entities-table tbody tr.active,
             .entities-table tbody tr.selected {
-                background: color-mix(in srgb, var(--info) 8%, transparent);
-            }
-
-            .entities-table tbody tr.merge-drop-hover {
-                box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+                background: var(--selection-bg);
             }
 
             .entities-table td {
@@ -501,17 +391,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 vertical-align: middle;
                 min-width: 0;
             }
-
-            .table-grip {
-                width: 22px;
-                height: 22px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                color: color-mix(in srgb, var(--text-primary) 20%, transparent);
-                cursor: grab;
-            }
-            .table-grip:active { cursor: grabbing; }
 
             .table-name-cell {
                 display: flex;
@@ -536,11 +415,18 @@ export class CRMEntitiesPage extends CRMNamespacePage {
             }
 
             .table-name {
-                color: var(--selection-text);
-                font-weight: 500;
+                display: grid;
+                justify-items: start;
+                min-width: 0;
+                gap: var(--space-1);
+                font-weight: var(--font-medium);
+            }
+            .row-title, .card-title {
+                display: -webkit-box;
+                -webkit-box-orient: vertical;
+                -webkit-line-clamp: 2;
+                overflow-wrap: anywhere;
                 overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
                 min-width: 0;
             }
 
@@ -580,6 +466,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
             .scroll-sentinel { height: 1px; }
 
             .card-score {
+                isolation: isolate;
                 display: flex;
                 align-items: center;
                 gap: 6px;
@@ -604,42 +491,84 @@ export class CRMEntitiesPage extends CRMNamespacePage {
             .card-score .match-type-badge { ${scoreBadge} }
 
             .entity-card-item {
-                border: 1px solid transparent;
-                background: var(--crm-list-card-bg);
-                border-radius: 16px;
-                padding: 20px;
+                border: 1px solid var(--glass-border-subtle);
+                background: var(--bg-surface);
+                border-radius: var(--radius-xl);
+                padding: var(--space-4);
                 display: flex;
                 flex-direction: column;
-                gap: 16px;
+                gap: var(--space-3);
                 min-height: 150px;
                 min-width: 0;
                 max-width: 100%;
                 box-sizing: border-box;
+                box-shadow: var(--platform-btn-edge);
+                transition: var(--motion-transition-colors);
+            }
+            .entity-card-item, .entities-table tbody tr {
+                position: relative;
+                isolation: isolate;
+            }
+            .row-action.surface-action {
+                z-index: 1;
+                --_surface-hover-border: var(--selection-stroke);
+            }
+            .row-commands, platform-work-item-badge, .semantic-index-icon {
+                position: relative;
+                z-index: 2;
+            }
+            platform-work-item-badge {
+                align-self: flex-start;
+                min-width: 0;
+                max-width: 100%;
+            }
+            .row-commands {
+                display: inline-grid;
+                place-items: center;
+                flex: none;
+                width: var(--control-height-dense);
+                height: var(--control-height-dense);
+                padding: 0;
+                background: transparent;
+                border: 1px solid transparent;
+                border-radius: var(--radius-md);
+                color: var(--text-secondary);
                 cursor: pointer;
-                transition: border-color var(--motion-duration-micro), background var(--motion-duration-micro);
+                transition: var(--motion-transition-colors);
             }
-            .entity-card-item:hover {
-                background: var(--crm-list-card-bg-hover);
+            .row-commands platform-icon { pointer-events: none; }
+            .row-commands[aria-expanded="true"], .merge-mark {
+                color: var(--selection-text);
+                background: var(--selection-bg);
+                border-radius: var(--radius-md);
             }
+            .merge-mark {
+                align-self: flex-start;
+                font-size: var(--text-sm);
+                padding: var(--space-1) var(--space-2);
+                overflow-wrap: anywhere;
+            }
+            .selected .row-action { border-color: var(--accent); }
+            .merge-drop-hover .row-action { outline: var(--focus-outline); outline-offset: -2px; }
+            .merge-drag-source { opacity: var(--opacity-disabled); }
+            @media (forced-colors: active) {
+                .selected .row-action { border: 2px solid Highlight; }
+                .entity-card-item { border-color: CanvasText; }
+            }
+            .row-action[aria-expanded="true"] { border-color: var(--selection-stroke); }
             .entity-card-item.active {
                 border-color: var(--selection-stroke);
-                background: color-mix(in srgb, var(--selection-bg) 82%, var(--crm-list-card-bg));
+                background: color-mix(in srgb, var(--selection-bg) 82%, var(--bg-surface));
             }
             .entity-card-item.selected {
                 border-color: var(--accent);
                 background: color-mix(in srgb, var(--info) 6%, transparent);
                 box-shadow: 0 0 0 1px var(--accent);
             }
-            .entity-card-item.merge-drag-source { opacity: 0.55; }
-            .entity-card-item.merge-drop-hover {
-                border-color: var(--accent);
-                box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
-            }
-
             .card-header {
                 display: flex;
-                align-items: flex-start;
-                gap: 10px;
+                align-items: center;
+                gap: var(--space-2);
                 min-width: 0;
             }
             .card-header-main {
@@ -648,16 +577,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 display: flex;
                 flex-direction: column;
                 gap: 6px;
-            }
-            .card-title-row {
-                display: flex;
-                align-items: center;
-                gap: 8px;
-                min-width: 0;
-            }
-            .card-title-row .card-title {
-                flex: 1;
-                min-width: 0;
             }
             .card-type-icon {
                 width: 36px;
@@ -669,15 +588,11 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 flex-shrink: 0;
             }
             .card-title {
-                font-size: 15px;
-                line-height: 20px;
-                font-weight: 700;
+                font-size: var(--text-base);
+                line-height: 1.35;
+                font-weight: var(--font-semibold);
                 color: var(--text-primary);
                 margin: 0;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                min-width: 0;
             }
             .semantic-index-icon {
                 display: inline-flex;
@@ -695,35 +610,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
             .semantic-index-icon--absent {
                 opacity: 0.85;
             }
-            .card-header-end {
-                display: flex;
-                align-items: center;
-                gap: 8px;
-                flex-shrink: 0;
-                margin-left: auto;
-            }
-            .entity-card-drag-handle {
-                flex-shrink: 0;
-                width: 32px;
-                height: 32px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-md);
-                background: transparent;
-                color: var(--text-tertiary);
-                cursor: grab;
-                touch-action: none;
-                user-select: none;
-                transition: color var(--motion-duration-micro), background var(--motion-duration-micro);
-            }
-            .entity-card-drag-handle * { pointer-events: none; }
-            .entity-card-drag-handle:hover {
-                color: var(--text-secondary);
-                background: var(--crm-surface-tint);
-            }
-            .entity-card-drag-handle:active { cursor: grabbing; }
-
             .card-description {
                 margin: 0;
                 color: var(--text-secondary);
@@ -747,13 +633,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 margin-top: auto;
                 min-width: 0;
             }
-            .card-footer-end {
-                display: flex;
-                align-items: center;
-                gap: 10px;
-                flex-shrink: 0;
-                margin-left: auto;
-            }
             .card-type-badge {
                 display: inline-flex;
                 align-items: center;
@@ -773,25 +652,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 flex: 0 1 auto;
             }
             .card-meta { color: var(--text-tertiary); font-size: 11px; }
-            .card-delete-btn {
-                width: 32px;
-                height: 32px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                padding: 0;
-                border-radius: var(--radius-md);
-                border: 1px solid color-mix(in srgb, var(--error) 35%, transparent);
-                background: var(--crm-surface-muted);
-                color: var(--error);
-                cursor: pointer;
-                transition: background var(--motion-duration-micro), border-color var(--motion-duration-micro);
-            }
-            .card-delete-btn:hover {
-                background: color-mix(in srgb, var(--error) 12%, transparent);
-                border-color: var(--error);
-            }
-
             platform-empty-state { min-height: 200px; }
             .detail-panel {
                 display: flex;
@@ -801,25 +661,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 align-self: stretch;
                 overflow: hidden;
                 box-sizing: border-box;
-                background: var(--crm-surface);
-                border-radius: var(--radius-xl) 0 0 var(--radius-xl);
-                border: 1px solid var(--crm-stroke);
-                border-right: none;
-                box-shadow: -10px 0 36px color-mix(in srgb, var(--text-primary) 10%, transparent);
-                margin-left: var(--space-3);
                 min-width: 0;
-            }
-
-            @media (min-width: 1280px) {
-                .detail-panel.detail-panel--collapsed {
-                    margin: 0;
-                    padding: 0;
-                    border: none;
-                    box-shadow: none;
-                    background: transparent;
-                    border-radius: 0;
-                    pointer-events: none;
-                }
             }
 
             .detail-panel > crm-entity-detail-page {
@@ -828,17 +670,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 min-width: 0;
                 width: 100%;
                 height: 100%;
-            }
-
-            @media (max-width: 1279px) {
-                .layout { grid-template-columns: 1fr; }
-                .detail-panel {
-                    border-radius: 0;
-                    border: none;
-                    box-shadow: none;
-                    margin-left: 0;
-                    background: transparent;
-                }
             }
 
             .detail-backdrop {
@@ -859,6 +690,19 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 cursor: default;
             }
 
+            .detail-panel:focus-visible {
+                outline: var(--focus-outline);
+                outline-offset: -2px;
+            }
+            @media (prefers-reduced-motion: no-preference) {
+                .detail-backdrop, .detail-panel--overlay {
+                    transition: var(--motion-transition-surface);
+                }
+                @starting-style {
+                    .detail-backdrop, .detail-panel--overlay { opacity: 0; }
+                    .detail-panel--overlay { transform: translateX(var(--space-3)); }
+                }
+            }
             .detail-backdrop:focus-visible {
                 outline: 2px solid var(--accent);
                 outline-offset: -4px;
@@ -905,15 +749,9 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                     padding: var(--space-2) 0 0;
                     box-sizing: border-box;
                 }
-                .filter-chip-group { display: contents; }
                 .filter-divider { display: none; }
-                .filter-chip-group .filter-chip {
-                    border-radius: var(--radius-full);
-                    border: 1px solid var(--glass-border-subtle);
-                }
                 .quick-filters { align-items: flex-start; }
                 .quick-filters > platform-button { flex: none; }
-                .layout { grid-template-columns: 1fr; }
                 .list-panel, .detail-panel { display: none; }
                 .list-panel.mobile-active { display: flex; flex: 1; min-height: 0; }
                 .detail-panel.mobile-active {
@@ -931,7 +769,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 }
                 .cards-scroll { padding: var(--space-2) 0; }
                 .cards-grid { grid-template-columns: 1fr; gap: var(--space-2); }
-                .entities-table-wrap { min-width: 760px; }
+                .entities-table { min-width: 760px; }
                 .entity-card-item { padding: 14px; min-height: 0; gap: 8px; border-radius: 12px; }
             }
         `,
@@ -939,19 +777,23 @@ export class CRMEntitiesPage extends CRMNamespacePage {
 
     private _entities: ControllerFor<'crm/entities_list'>;
     private _entityTypes: ResourceController;
-    private _aggregate: OpController;
-    private _bulkDelete: OpController;
-    private _bulkUpdate: OpController;
+    private _bulkDelete: ControllerFor<'crm/entity_bulk_delete'>;
+    private _bulkUpdate: ControllerFor<'crm/entity_bulk_update'>;
     private _authSel: SelectController<AuthUser | null>;
     private _routeKeySel: SelectController<string | null>;
     private _localeSel: SelectController<string>;
-    private _entitiesMergeFirstId: string;
+    declare _entitiesMergeFirstId: string;
     private _debounceTimer: ReturnType<typeof setTimeout> | null;
     private _scrollObserver: IntersectionObserver | null;
     private _onEmbeddedDetailLeftGraphTab: () => void;
 
+    get open(): boolean {
+        return Boolean(this._currentEntityId) && (!this._isMobile || this._mobileTab === 'card');
+    }
+
     constructor() {
         super();
+        trackModalLayer(this, () => this._closeEntityDetail(), 'popover');
         this._query = '';
         this._searchMode = 'hybrid';
         this._selectedType = null;
@@ -965,20 +807,14 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         this._currentEntityId = null;
         this._selectedIds = new Set();
         this._viewMode = readCrmListViewMode('entities', 'cards');
-        this._showBulkStatusMenu = false;
+        this._listMenu = null;
         this._mergeDragSourceId = '';
         this._mergeDropHoverId = '';
         this._entitiesMergeFirstId = '';
         this._debounceTimer = null;
         this._scrollObserver = null;
-        this._isWideDesktopSplit =
-            typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-                ? window.matchMedia('(min-width: 1280px)').matches
-                : false;
-
         this._entities = this.useCursorList('crm/entities_list');
         this._entityTypes = this.useResource('crm/entity_types');
-        this._aggregate = this.useOp('crm/entity_aggregate');
         this._bulkDelete = this.useOp('crm/entity_bulk_delete');
         this._bulkUpdate = this.useOp('crm/entity_bulk_update');
 
@@ -1001,12 +837,13 @@ export class CRMEntitiesPage extends CRMNamespacePage {
             const mql = window.matchMedia('(max-width: 767px)');
             this.useDomEvent(mql, 'change', (e: MediaQueryListEvent) => { this._isMobile = e.matches; });
             this._isMobile = mql.matches;
-            const mqlWide = window.matchMedia('(min-width: 1280px)');
-            this.useDomEvent(mqlWide, 'change', (e: MediaQueryListEvent) => { this._isWideDesktopSplit = e.matches; });
-            this._isWideDesktopSplit = mqlWide.matches;
         }
 
-        this.useEvent(CoreEvents.UI_NAMESPACE_CHANGED, () => this._reloadAll());
+        this.useEvent(CoreEvents.UI_NAMESPACE_CHANGED, () => {
+            this._clearListSelection();
+            this._reloadAll();
+        });
+        this.useEvent(CoreEvents.AUTH_COMPANY_SWITCHED, () => this._clearListSelection());
         this.useEvent(CoreEvents.ROUTER_ROUTE_CHANGED, () => {
             this._applyEntityQueryFromLocation();
             if (this._routeKeySel.value === 'entities') {
@@ -1014,20 +851,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
             }
         });
 
-        this.useEvent('crm/entity_bulk_delete/succeeded', () => {
-            this._selectedIds = new Set();
-            this.requestUpdate();
-        });
-        this.useEvent('crm/entity_bulk_update/succeeded', () => {
-            this._selectedIds = new Set();
-            this._showBulkStatusMenu = false;
-            this.requestUpdate();
-        });
-        this.useEvent('crm/entity_merge/succeeded', () => {
-            this._selectedIds = new Set();
-            this._entitiesMergeFirstId = '';
-            this.requestUpdate();
-        });
+        this.useEvent('crm/entity_merge/succeeded', () => this._clearListSelection());
 
         this._applyEntityQueryFromLocation();
         this._reloadAll();
@@ -1053,10 +877,15 @@ export class CRMEntitiesPage extends CRMNamespacePage {
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
         this._setupScrollObserver();
+        if (changed.has('_currentEntityId') && this.open) {
+            this.renderRoot.querySelector<HTMLElement>('.detail-panel')?.focus({ preventScroll: true });
+        }
     }
 
     _setupScrollObserver() {
-        const sentinel = this.renderRoot.querySelector('.scroll-sentinel');
+        const sentinel = this._entities.hasMore && !this._entities.loading && !this._entities.loadingMore
+            ? this.renderRoot.querySelector('.scroll-sentinel')
+            : null;
         if (sentinel === this._observedSentinel) return;
         this._disconnectScrollObserver();
         if (!sentinel) return;
@@ -1065,7 +894,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         this._scrollObserver = new IntersectionObserver(
             (entries: IntersectionObserverEntry[]) => {
                 const entry = entries[0];
-                if (entry && entry.isIntersecting && this._entities.hasMore && !this._entities.loadingMore && !this._entities.loading) {
+                if (entry?.isIntersecting && entry.target === this._observedSentinel && this._entities.hasMore && !this._entities.loadingMore && !this._entities.loading) {
                     this._entities.loadMore();
                 }
             },
@@ -1123,7 +952,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
     _reloadAll() {
         const ns = this._currentNamespace();
         this._entityTypes.load({ namespace: crmNamespaceForOptionalQuery(ns) });
-        this._aggregate.run({ namespace: crmNamespaceForOptionalQuery(ns) });
         this._reloadList();
     }
 
@@ -1131,6 +959,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         this.renderRoot?.querySelector('.cards-scroll')?.scrollTo({ top: 0 });
         if (this._debounceTimer) clearTimeout(this._debounceTimer);
         this._debounceTimer = null;
+        this._closeListMenu(false);
         this._entities.load(this._buildFilters());
     }
 
@@ -1262,6 +1091,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         if (mode !== 'cards' && mode !== 'table') {
             throw new Error('CRMEntitiesPage._setViewMode: mode must be cards|table');
         }
+        this._closeListMenu(false);
         this._viewMode = mode;
         writeCrmListViewMode('entities', mode);
     }
@@ -1272,20 +1102,25 @@ export class CRMEntitiesPage extends CRMNamespacePage {
 
     _closeEntityDetail() {
         if (!this._currentEntityId) return;
+        const id = this._currentEntityId;
         this._currentEntityId = null;
-        if (this._isMobile && this._mobileTab === 'card') {
-            this._mobileTab = 'list';
-        }
+        this._mobileTab = 'list';
         this._onEmbeddedDetailLeftGraphTab();
+        void this.updateComplete.then(() => {
+            if (this._currentEntityId || !this.isConnected) return;
+            const origin = this.renderRoot.querySelector<HTMLElement>(`[data-entity-id="${CSS.escape(id)}"]`);
+            const target = origin ?? this.renderRoot.querySelector<HTMLElement>('.search-box');
+            target?.focus({ preventScroll: true });
+        });
     }
 
     _onSelectEntity(entityId: string): void {
-        if (this._currentEntityId === entityId) {
+        if (this._currentEntityId === entityId && this.open) {
             this._closeEntityDetail();
             return;
         }
         this._currentEntityId = entityId;
-        if (this._isMobile) this._mobileTab = 'card';
+        this._mobileTab = 'card';
     }
 
     _onCreateEntity() {
@@ -1302,7 +1137,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
             || this._query.trim() || this._filterCount());
     }
 
-    _entityTypeConfig(entity: Record<string, unknown>): { icon: string; color: string; label: string } {
+    _entityTypeConfig(entity: EntityResponse): { icon: string; color: string; label: string } {
         const items = this._entityTypes.items;
         if (Array.isArray(items)) {
             const subtype = typeof entity.entity_subtype === 'string' && entity.entity_subtype.length > 0
@@ -1341,15 +1176,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         return formatPlatformDate(dateString, locale, { day: 'numeric', month: 'short' });
     }
 
-    _searchScorePercent(entity: Record<string, unknown> | null): number | null {
-        if (!entity || typeof entity.score !== 'number' || !Number.isFinite(entity.score)) {
-            return null;
-        }
-        const raw = entity.score;
-        const pct = raw <= 1 ? raw * 100 : raw;
-        return Math.min(100, Math.max(0, pct));
-    }
-
     _getLimitedText(text: unknown, maxLength = 140): string {
         if (typeof text !== 'string') return '';
         const normalized = text.trim();
@@ -1357,7 +1183,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         return `${normalized.slice(0, maxLength).trimEnd()}...`;
     }
 
-    _isEntityOwner(entity: Record<string, unknown>): boolean {
+    _isEntityOwner(entity: EntityResponse): boolean {
         const user = this._authSel.value;
         if (user === null || typeof entity.user_id !== 'string') return false;
         const userId = user.user_id;
@@ -1366,18 +1192,41 @@ export class CRMEntitiesPage extends CRMNamespacePage {
     }
 
     _onToggleSelect(entityId: string, checked: boolean): void {
+        if (this._bulkDelete.busy || this._bulkUpdate.busy) return;
         const ids = new Set(this._selectedIds);
         if (checked) ids.add(entityId);
         else ids.delete(entityId);
+        if (!ids.size) this._listMenu = null;
         this._selectedIds = ids;
     }
 
-    _onBulkClear() { this._selectedIds = new Set(); }
+    _clearListSelection() {
+        this._onBulkClear();
+        this._entitiesMergeFirstId = '';
+        this._clearMergeDnDVisual();
+    }
+
+    _onBulkClear() {
+        this._listMenu = null;
+        this._selectedIds = new Set();
+    }
+
+    _toggleListMenu(event: MouseEvent, entityId: string | null) {
+        const anchor = event.currentTarget;
+        if (!(anchor instanceof HTMLElement)) return;
+        this._listMenu = this._listMenu?.anchor === anchor ? null : { anchor, entityId };
+    }
+
+    _closeListMenu(restoreFocus: boolean) {
+        if (restoreFocus) this._listMenu?.anchor.focus({ preventScroll: true });
+        this._listMenu = null;
+    }
 
     async _onBulkDelete() {
-        if (this._selectedIds.size === 0) return;
+        const selection = this._selectedIds;
+        if (!selection.size) return;
         const confirmed = await platformConfirm(
-            this.t('entities_page.delete_entity_confirm', { name: `${this._selectedIds.size}` }),
+            this.t('entities_page.delete_entity_confirm', { name: `${selection.size}` }),
             {
                 title: this.t('entities.bulk.delete'),
                 variant: 'danger',
@@ -1386,18 +1235,39 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 cancelText: this.t('cancel', {}, 'common'),
             },
         );
-        if (!confirmed) return;
-        this._bulkDelete.run({ entity_ids: [...this._selectedIds] });
+        if (!confirmed || selection !== this._selectedIds || !this.isConnected) return;
+        await this._applyBulkChange([...selection], null);
     }
 
-    _onBulkUpdateStatus(status: string): void {
-        this._showBulkStatusMenu = false;
-        if (this._selectedIds.size === 0) return;
-        const items = [...this._selectedIds].map((id) => ({ entity_id: id, updates: { status } }));
-        this._bulkUpdate.run({ items });
+    async _onBulkUpdateStatus(status: string) {
+        if (!ENTITY_STATUS_VALUES.includes(status) || !this._selectedIds.size) return;
+        await this._applyBulkChange([...this._selectedIds], status);
     }
 
-    async _confirmDeleteEntity(entity: Record<string, unknown> | null): Promise<void> {
+    async _applyBulkChange(ids: string[], status: string | null) {
+        if (this._bulkUpdate.busy || this._bulkDelete.busy) return;
+        const selection = this._selectedIds;
+        const completed = status === null
+            ? (await this._bulkDelete.run({ entity_ids: ids }))?.deleted
+            : (await this._bulkUpdate.run({ items: ids.map(entity_id => ({ entity_id, updates: { status } })) }))
+                ?.updated.map(entity => entity.entity_id);
+        if (!this.isConnected || selection !== this._selectedIds) return;
+        if (!completed?.length) {
+            this.toast(status === null ? 'crm:toast.entity.bulk_delete_failed' : 'crm:toast.entity.bulk_update_failed', { type: 'error' });
+            return;
+        }
+        const confirmed = new Set(completed);
+        this._selectedIds = new Set([...selection].filter(id => !confirmed.has(id)));
+        if (status === null && confirmed.has(this._entitiesMergeFirstId)) this._entitiesMergeFirstId = '';
+        const failed = ids.filter(id => !confirmed.has(id)).length;
+        if (failed) {
+            this.toast('crm:toast.entity.bulk_partial', { type: 'warning', vars: { failed, count: ids.length } });
+            return;
+        }
+        this.toast(status === null ? 'crm:toast.entity.bulk_deleted' : 'crm:toast.entity.bulk_updated', { type: 'success' });
+    }
+
+    async _confirmDeleteEntity(entity: EntityResponse | null): Promise<void> {
         if (!entity || typeof entity.entity_id !== 'string') return;
         const displayName = typeof entity.name === 'string' && entity.name.trim().length > 0
             ? entity.name.trim()
@@ -1412,14 +1282,18 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 cancelText: this.t('cancel', {}, 'common'),
             },
         );
-        if (!confirmed) return;
-        this._bulkDelete.run({ entity_ids: [entity.entity_id] });
+        if (!confirmed || !this.isConnected) return;
+        const current = this._entities.items.find(row => row.entity_id === entity.entity_id);
+        if (current && this._isEntityOwner(current)) await this._applyBulkChange([entity.entity_id], null);
     }
 
-    _onDeleteEntityFromList(event: Event, entity: Record<string, unknown>): void {
-        event.stopPropagation();
-        event.preventDefault();
-        this._confirmDeleteEntity(entity);
+    _markOrMerge(id: string) {
+        const marked = this._entitiesMergeFirstId;
+        if (marked && marked !== id) {
+            this._openMergeModal(marked, id);
+        } else {
+            this._entitiesMergeFirstId = marked ? '' : id;
+        }
     }
 
     _openMergeModal(idA: unknown, idB: unknown): void {
@@ -1437,6 +1311,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
 
     _onMergeCardDragStart(event: DragEvent, entityId: unknown): void {
         if (this._isMobile) return;
+        this._closeListMenu(false);
         const id = typeof entityId === 'string' ? entityId.trim() : '';
         if (!id) {
             event.preventDefault();
@@ -1445,11 +1320,8 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         this._mergeDragSourceId = id;
         this._mergeDropHoverId = '';
         event.dataTransfer?.setData(MERGE_DRAG_MIME, id);
-        event.dataTransfer?.setData('text/plain', id);
         if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copyMove';
     }
-
-    _onMergeCardDragEnd() { this._clearMergeDnDVisual(); }
 
     _onMergeCardDragOver(event: DragEvent, targetEntityId: unknown): void {
         if (this._isMobile) return;
@@ -1474,17 +1346,10 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         if (this._isMobile) return;
         event.preventDefault();
         const tid = typeof targetEntityId === 'string' ? targetEntityId.trim() : '';
-        let sid = '';
-        try {
-            sid = (event.dataTransfer ? event.dataTransfer.getData(MERGE_DRAG_MIME) : '').trim();
-        } catch (err) {
-            if (!(err instanceof DOMException)) throw err;
-            sid = '';
-        }
-        if (!sid) sid = (event.dataTransfer ? event.dataTransfer.getData('text/plain') : '').trim();
+        const sourceId = this._mergeDragSourceId;
         this._clearMergeDnDVisual();
-        if (!sid || !tid || sid === tid) return;
-        this._openMergeModal(sid, tid);
+        if (!sourceId || event.dataTransfer?.getData(MERGE_DRAG_MIME) !== sourceId) return;
+        this._openMergeModal(sourceId, tid);
     }
 
     _renderPageHeader(count: number) {
@@ -1492,7 +1357,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         const title = this.t('entities.title');
         const table = this._viewMode === 'table';
         return html`
-            <page-header full-bleed title=${mobile ? title : `${title} (${count})`}>
+            <page-header full-bleed ?inert=${this.open && !mobile} title=${mobile ? title : `${title} (${count})`}>
                 <platform-button slot="actions" class="cta-btn" density="compact" ?icon-only=${mobile}
                     aria-label=${this.t('create', {}, 'common')} @click=${this._onCreateEntity}>
                     ${mobile ? html`<platform-icon name="plus" size="18"></platform-icon>` : this.t('create', {}, 'common')}
@@ -1521,27 +1386,10 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         `;
     }
 
-    _onEntityListClick(entityId: unknown, event: MouseEvent): void {
-        const id = typeof entityId === 'string' ? entityId : '';
-        if (event.shiftKey) {
-            if (!this._entitiesMergeFirstId) {
-                this._entitiesMergeFirstId = id;
-                this.toast('crm:entities.merge_first_marked', { type: 'info' });
-                return;
-            }
-            if (this._entitiesMergeFirstId === id) {
-                this._entitiesMergeFirstId = '';
-                return;
-            }
-            this._openMergeModal(this._entitiesMergeFirstId, id);
-            this._entitiesMergeFirstId = '';
-            return;
-        }
-        if (event.ctrlKey || event.metaKey) {
-            this._onToggleSelect(id, !this._selectedIds.has(id));
-            return;
-        }
-        this._onSelectEntity(id);
+    _onEntityListClick(id: string, event: MouseEvent): void {
+        if (event.shiftKey) this._markOrMerge(id);
+        else if (event.ctrlKey || event.metaKey) this._onToggleSelect(id, !this._selectedIds.has(id));
+        else this._onSelectEntity(id);
     }
 
     _renderToolbar() {
@@ -1576,8 +1424,8 @@ export class CRMEntitiesPage extends CRMNamespacePage {
     _renderQuickFilters() {
         const chipGroups = this._entityTypeChipGroups();
         return html`
-                <div class="quick-filters">
-                    <div class="filters-row">
+            <div class="quick-filters">
+                <div class="filters-row">
                     ${chipGroups.map((group) => html`
                         <div class="filter-chip-group" role="group">
                             ${group.members.map((type: Record<string, unknown>) => html`
@@ -1604,14 +1452,14 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                             ${this.t(`entities_page.status_${s}`)}
                         </button>
                     `)}
-                    </div>
-                    ${this._hasActiveFilters() ? html`
-                        <platform-button class="clear-filters-btn" density="compact" variant="ghost" icon="x"
-                            ?icon-only=${this._isMobile} aria-label=${this.t('entity_filters.reset')}
-                            @click=${this._onClearFilters}
-                        >${this._isMobile ? nothing : this.t('entity_filters.reset')}</platform-button>
-                    ` : nothing}
                 </div>
+                ${this._hasActiveFilters() ? html`
+                    <platform-button class="clear-filters-btn" density="compact" variant="ghost" icon="x"
+                        ?icon-only=${this._isMobile} aria-label=${this.t('entity_filters.reset')}
+                        @click=${this._onClearFilters}
+                    >${this._isMobile ? nothing : this.t('entity_filters.reset')}</platform-button>
+                ` : nothing}
+            </div>
             ${this._renderBulkActions()}
         `;
     }
@@ -1622,54 +1470,108 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         return html`
             <div class="bulk-actions">
                 <span class="bulk-badge">${this._selectedIds.size}</span>
-                <div class="bulk-status-wrapper">
-                    <button
-                        class="bulk-action-btn bulk-action-btn--status"
-                        type="button"
-                        ?disabled=${busy}
-                        title=${this.t('entities.bulk.change_status')}
-                        @click=${() => { this._showBulkStatusMenu = !this._showBulkStatusMenu; }}
-                    >
-                        <platform-icon name="edit" size="16"></platform-icon>
-                    </button>
-                    ${this._showBulkStatusMenu
-                        ? html`
-                            <div class="bulk-status-menu">
-                                ${BULK_STATUSES.map((status) => html`
-                                    <button
-                                        class="bulk-status-item"
-                                        type="button"
-                                        @click=${() => this._onBulkUpdateStatus(status)}
-                                    >
-                                        ${this.t(`entities.status.${status}`)}
-                                    </button>
-                                `)}
-                            </div>
-                        `
-                        : nothing}
-                </div>
-                <button
-                    class="bulk-action-btn bulk-action-btn--delete"
-                    type="button"
-                    ?disabled=${busy}
-                    title=${this.t('entities.bulk.delete')}
-                    @click=${() => this._onBulkDelete()}
-                >
-                    <platform-icon name="trash" size="16"></platform-icon>
-                </button>
-                <button
-                    class="bulk-action-btn bulk-action-btn--clear"
-                    type="button"
-                    title=${this.t('entities.bulk.cancel')}
-                    @click=${() => this._onBulkClear()}
-                >
-                    <platform-icon name="close" size="16"></platform-icon>
-                </button>
+                <platform-button class="bulk-status" density="compact" icon-only icon="edit"
+                    aria-label=${this.t('entities.bulk.change_status')}
+                    aria-expanded=${String(this._listMenu?.entityId === null)} ?disabled=${busy}
+                    @click=${(event: MouseEvent) => this._toggleListMenu(event, null)}
+                ></platform-button>
+                <platform-button density="compact" icon-only ghost danger icon="trash"
+                    ?disabled=${busy} aria-label=${this.t('entities.bulk.delete')}
+                    @click=${this._onBulkDelete}
+                ></platform-button>
+                <platform-button density="compact" icon-only ghost icon="close" ?disabled=${busy}
+                    aria-label=${this.t('entities.bulk.cancel')} @click=${this._onBulkClear}
+                ></platform-button>
             </div>
         `;
     }
 
-    _semanticIndexListIcon(entity: Record<string, unknown>): TemplateResult | typeof nothing {
+    _entityCommands(entity: EntityResponse): PlatformMenuItem[] {
+        const id = requireEntityId(entity);
+        const selected = this._selectedIds.has(id);
+        const mergeLabel = this._entitiesMergeFirstId === id ? 'entities_page.row_merge_cancel'
+            : this._entitiesMergeFirstId ? 'entities_page.row_merge_finish' : 'entities_page.row_merge_start';
+        const items: PlatformMenuItem[] = [
+            { id: 'select', disabled: this._bulkDelete.busy || this._bulkUpdate.busy, label: this.t(selected ? 'entities_page.row_deselect' : 'entities_page.row_select'), selected },
+            { id: 'merge', label: this.t(mergeLabel), selected: this._entitiesMergeFirstId === id },
+        ];
+        if (this._isEntityOwner(entity)) {
+            items.push({
+                id: 'delete', label: this.t('entities_page.delete_entity_tooltip'), icon: 'trash',
+                danger: true, disabled: this._bulkDelete.busy || this._bulkUpdate.busy,
+            });
+        }
+        return items;
+    }
+
+    _onListCommand(event: CustomEvent<{ id: string }>) {
+        const menu = this._listMenu;
+        if (!menu || !menu.anchor.isConnected) return;
+        this._closeListMenu(true);
+        const command = event.detail.id;
+        const id = menu.entityId;
+        if (id === null) {
+            void this._onBulkUpdateStatus(command);
+            return;
+        }
+        const entity = this._entities.items.find(item => requireEntityId(item) === id);
+        if (!entity || !this._entityCommands(entity).some(item => item.id === command && !item.disabled)) return;
+        if (command === 'select') this._onToggleSelect(id, !this._selectedIds.has(id));
+        if (command === 'merge') this._markOrMerge(id);
+        if (command === 'delete') void this._confirmDeleteEntity(entity);
+    }
+
+    _renderListMenu(rows: readonly EntityResponse[]) {
+        const menu = this._listMenu;
+        if (!menu) return nothing;
+        const entity = menu.entityId === null ? null : rows.find(item => requireEntityId(item) === menu.entityId);
+        if (entity === undefined) return nothing;
+        const commands = entity ? this._entityCommands(entity)
+            : ENTITY_STATUS_VALUES.map(id => ({ id, label: this.t(`entities.status.${id}`) }));
+        const label = entity ? this.t('entities_page.row_actions', { name: entity.name }) : this.t('entities.bulk.change_status');
+        return html`
+            <platform-popover role="presentation" placement="bottom-end" .anchor=${menu.anchor} open
+                @popover-open=${() => this.renderRoot.querySelector<PlatformMenu>('.list-panel platform-menu')?.focusFirstItem()}
+                @popover-dismiss=${(event: CustomEvent<{ reason: string }>) => this._closeListMenu(event.detail.reason === 'escape')}
+            >
+                <platform-menu aria-label=${label} .items=${commands} @menu-select=${this._onListCommand}></platform-menu>
+            </platform-popover>
+        `;
+    }
+
+    _renderOpenEntity(entity: EntityResponse) {
+        const id = requireEntityId(entity);
+        const label = this._selectedIds.has(id) ? this.t('entities_page.row_selected', { name: entity.name }) : entity.name;
+        return html`<button class="surface-action row-action" type="button" data-entity-id=${id}
+            aria-label=${label} aria-expanded=${String(this._currentEntityId === id)}
+            @click=${(event: MouseEvent) => this._onEntityListClick(id, event)}
+        ></button>`;
+    }
+
+    _renderRowCommands(entity: EntityResponse) {
+        const id = requireEntityId(entity);
+        const label = this.t('entities_page.row_actions', { name: entity.name });
+        return html`<button class="surface-action row-commands" type="button"
+            aria-label=${label} aria-haspopup="menu" aria-expanded=${String(this._listMenu?.entityId === id)}
+            title=${this._isMobile ? label : this.t('entities_page.row_drag_hint')}
+            draggable=${String(!this._isMobile)}
+            @dragstart=${(event: DragEvent) => this._onMergeCardDragStart(event, id)}
+            @dragend=${this._clearMergeDnDVisual}
+            @click=${(event: MouseEvent) => this._toggleListMenu(event, id)}
+        ><platform-icon name="more" size="18"></platform-icon></button>`;
+    }
+
+    _renderRowMeta(entity: EntityResponse) {
+        const id = requireEntityId(entity);
+        return html`
+            ${this._entitiesMergeFirstId === id
+                ? html`<span class="merge-mark" role="status">${this.t('entities_page.row_merge_marked')}</span>`
+                : nothing}
+            ${renderLinkedTask(this, entity.entity_type === 'task' ? entity.work_item_id : null)}
+        `;
+    }
+
+    _semanticIndexListIcon(entity: EntityResponse): TemplateResult | typeof nothing {
         const st = entity?.semantic_text_index_status;
         if (st !== 'pending_embedding' && st !== 'absent') return nothing;
         const shortKey = st === 'pending_embedding'
@@ -1682,47 +1584,41 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 role="img"
                 title=${this.t(tipKey)}
                 aria-label=${this.t(tipKey)}
-                @click=${(e: Event) => e.stopPropagation()}
             >
                 <platform-icon name="zap" size="18" ?filled=${true}></platform-icon>
             </span>
         `;
     }
 
-    _renderEntityCard(entity: Record<string, unknown>): TemplateResult {
+    _entityRowClasses(id: string) {
+        return [
+            this._currentEntityId === id ? 'active' : '',
+            this._selectedIds.has(id) ? 'selected' : '',
+            this._mergeDragSourceId === id ? 'merge-drag-source' : '',
+            this._mergeDropHoverId === id ? 'merge-drop-hover' : '',
+        ].join(' ');
+    }
+
+    _renderEntityCard(entity: EntityResponse): TemplateResult {
         const typeConfig = this._entityTypeConfig(entity);
         const eid = requireEntityId(entity);
-        const isActive = eid === this._currentEntityId;
-        const isSelected = this._selectedIds.has(eid);
         const tags = Array.isArray(entity.tags) ? entity.tags.slice(0, 3) : [];
-        const showDelete = this._isEntityOwner(entity);
-        const mergeSource = this._mergeDragSourceId === eid;
-        const mergeHover = !this._isMobile
-            && this._mergeDropHoverId === eid
-            && this._mergeDragSourceId
-            && this._mergeDragSourceId !== eid;
-        const showHeaderEnd = !this._isMobile;
-
         return html`
             <article
                 style=${styleMap({ '--entity-type-color': typeConfig.color })}
-                class="entity-card-item
-                    ${isActive ? 'active' : ''}
-                    ${isSelected ? 'selected' : ''}
-                    ${mergeSource ? 'merge-drag-source' : ''}
-                    ${mergeHover ? 'merge-drop-hover' : ''}"
+                class="entity-card-item ${this._entityRowClasses(eid)}"
                 @dragover=${(e: DragEvent) => this._onMergeCardDragOver(e, eid)}
                 @dragleave=${(e: DragEvent) => this._onMergeCardDragLeave(e, eid)}
                 @drop=${(e: DragEvent) => this._onMergeCardDrop(e, eid)}
-                @click=${(e: MouseEvent) => this._onEntityListClick(eid, e)}
             >
+                ${this._renderOpenEntity(entity)}
                 <div class="card-header">
                     <div class="card-type-icon">
                         <platform-icon name="${typeConfig.icon}" size="18"></platform-icon>
                     </div>
                     <div class="card-header-main">
                         ${(() => {
-                            const pct = this._searchScorePercent(entity);
+                            const pct = searchScorePercent(entity);
                             if (pct === null) return nothing;
                             const matchLabel = typeof entity.match_type === 'string' && entity.match_type.length > 0
                                 ? entity.match_type
@@ -1735,34 +1631,12 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                                 </div>
                             `;
                         })()}
-                        <div class="card-title-row">
-                            <h3 class="card-title">${entity.name}</h3>
-                            ${renderLinkedTask(this, entity.entity_type === 'task' ? entity.work_item_id : null)}
-                            ${showHeaderEnd ? nothing : this._semanticIndexListIcon(entity)}
-                        </div>
+                        <h3 class="card-title">${entity.name}</h3>
                     </div>
-                    ${showHeaderEnd
-                        ? html`
-                            <div class="card-header-end">
-                                ${this._semanticIndexListIcon(entity)}
-                                <div
-                                    class="entity-card-drag-handle"
-                                    draggable="true"
-                                    title=${this.t('entities_page.drag_merge_handle')}
-                                    role="button"
-                                    tabindex="0"
-                                    aria-label=${this.t('entities_page.drag_merge_handle')}
-                                    @dragstart=${(e: DragEvent) => this._onMergeCardDragStart(e, eid)}
-                                    @dragend=${() => this._onMergeCardDragEnd()}
-                                    @click=${(e: Event) => e.stopPropagation()}
-                                >
-                                    <platform-icon name="drag-handle" size="18" ?filled=${true}></platform-icon>
-                                </div>
-                            </div>
-                        `
-                        : nothing}
+                    ${this._semanticIndexListIcon(entity)}
+                    ${this._renderRowCommands(entity)}
                 </div>
-
+                ${this._renderRowMeta(entity)}
                 ${entity.description
                     ? html`<p class="card-description">${this._getLimitedText(entity.description)}</p>`
                     : nothing}
@@ -1777,71 +1651,36 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                     <span class="card-type-badge">
                         ${typeConfig.label}
                     </span>
-                    <div class="card-footer-end">
-                        <span class="card-meta">${this._formatDate(entity.created_at)}</span>
-                        ${showDelete
-                            ? html`
-                                <button
-                                    type="button"
-                                    class="card-delete-btn"
-                                    draggable="false"
-                                    title=${this.t('entities_page.delete_entity_tooltip')}
-                                    aria-label=${this.t('entities_page.delete_entity_tooltip')}
-                                    @click=${(e: Event) => this._onDeleteEntityFromList(e, entity)}
-                                >
-                                    <platform-icon name="trash" size="16"></platform-icon>
-                                </button>
-                            `
-                            : nothing}
-                    </div>
+                    <span class="card-meta">${this._formatDate(entity.created_at)}</span>
                 </div>
             </article>
         `;
     }
 
-    _renderEntityTableRow(entity: Record<string, unknown>) {
+    _renderEntityTableRow(entity: EntityResponse) {
         const typeConfig = this._entityTypeConfig(entity);
         const eid = requireEntityId(entity);
-        const isActive = eid === this._currentEntityId;
-        const isSelected = this._selectedIds.has(eid);
-        const mergeHover = !this._isMobile
-            && this._mergeDropHoverId === eid
-            && this._mergeDragSourceId
-            && this._mergeDragSourceId !== eid;
         return html`
             <tr
                 style=${styleMap({ '--entity-type-color': typeConfig.color })}
-                class="${isActive ? 'active' : ''} ${isSelected ? 'selected' : ''} ${mergeHover ? 'merge-drop-hover' : ''}"
+                class=${this._entityRowClasses(eid)}
                 @dragover=${(e: DragEvent) => this._onMergeCardDragOver(e, eid)}
                 @dragleave=${(e: DragEvent) => this._onMergeCardDragLeave(e, eid)}
                 @drop=${(e: DragEvent) => this._onMergeCardDrop(e, eid)}
-                @click=${(e: MouseEvent) => this._onEntityListClick(eid, e)}
             >
-                <td class="table-col-grip">
-                    ${!this._isMobile
-                        ? html`
-                            <span
-                                class="table-grip"
-                                draggable="true"
-                                title=${this.t('entities_page.drag_merge_handle')}
-                                role="button"
-                                tabindex="0"
-                                aria-label=${this.t('entities_page.drag_merge_handle')}
-                                @dragstart=${(e: DragEvent) => this._onMergeCardDragStart(e, eid)}
-                                @dragend=${() => this._onMergeCardDragEnd()}
-                                @click=${(e: Event) => e.stopPropagation()}
-                            >
-                                <platform-icon name="drag-handle" size="16" ?filled=${true}></platform-icon>
-                            </span>
-                        `
-                        : nothing}
+                <td class="table-col-actions">
+                    ${this._renderOpenEntity(entity)}
+                    ${this._renderRowCommands(entity)}
                 </td>
                 <td>
                     <div class="table-name-cell">
                         <span class="table-type-icon">
                             <platform-icon name="${typeConfig.icon}" size="20"></platform-icon>
                         </span>
-                        <span class="table-name">${entity.name}</span>
+                        <div class="table-name">
+                            <span class="row-title">${entity.name}</span>
+                            ${this._renderRowMeta(entity)}
+                        </div>
                         ${this._semanticIndexListIcon(entity)}
                     </div>
                 </td>
@@ -1858,13 +1697,13 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         `;
     }
 
-    _renderEntitiesTable(items: readonly Record<string, unknown>[]): TemplateResult {
+    _renderEntitiesTable(items: readonly EntityResponse[]): TemplateResult {
         return html`
             <div class="entities-table-wrap">
                 <table class="entities-table">
                     <thead>
                         <tr>
-                            <th class="table-col-grip"></th>
+                            <th class="table-col-actions"></th>
                             <th class="table-col-name">${this.t('entities_page.table_name')}</th>
                             <th class="table-col-desc">${this.t('entities_page.table_description')}</th>
                             <th class="table-col-type">${this.t('entities_page.table_type')}</th>
@@ -1872,7 +1711,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                         </tr>
                     </thead>
                     <tbody>
-                        ${items.map((entity: Record<string, unknown>) => this._renderEntityTableRow(entity))}
+                        ${repeat(items, requireEntityId, entity => this._renderEntityTableRow(entity))}
                     </tbody>
                 </table>
             </div>
@@ -1899,23 +1738,13 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         `;
     }
 
-    _entityRows(): Record<string, unknown>[] {
-        const rows: Record<string, unknown>[] = [];
-        for (const item of this._entities.items) {
-            if (!isPlainRecord(item)) throw new Error('entities-page: entity must be an object');
-            rows.push(item);
-        }
-        return rows;
-    }
-
     override render(): TemplateResult {
-        const items = this._entityRows();
+        const items = this._entities.items;
         const loading = this._entities.loading;
         const loadingMore = this._entities.loadingMore;
         const listActive = !this._isMobile || this._mobileTab === 'list';
         const cardActive = !this._isMobile || this._mobileTab === 'card';
         const desktopDetailOpen = !this._isMobile && Boolean(this._currentEntityId);
-        const mobileDetailOpen = this._isMobile && Boolean(this._currentEntityId);
 
         return html`
             ${this._renderPageHeader(items.length)}
@@ -1932,10 +1761,11 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 </div>
             ` : nothing}
             <div
-                class="layout ${this._isWideDesktopSplit ? 'layout--wide-split' : ''} ${this._isMobile && cardActive ? 'layout--mobile-entity-detail' : ''}"
+                class="layout ${this._isMobile && cardActive ? 'layout--mobile-entity-detail' : ''}"
             >
-                <section class="list-panel ${listActive ? 'mobile-active' : ''}">
+                <section class="list-panel ${listActive ? 'mobile-active' : ''}" ?inert=${desktopDetailOpen}>
                     ${this._renderToolbar()}
+                    ${this._renderListMenu(items)}
                     <div class="cards-scroll">
                         ${this._renderQuickFilters()}
                         ${this._currentNamespace() !== null ? html`
@@ -1945,61 +1775,42 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                         ` : nothing}
                         ${loading ? html`<div class="list-overlay"><platform-spinner size="lg"></platform-spinner></div>` : nothing}
                         <div class="list-results" aria-busy=${String(loading)} ?inert=${loading}>
-                        ${items.length === 0 && !loading
-                            ? this._renderEmpty()
-                            : html`
-                                ${this._viewMode === 'table'
-                                    ? this._renderEntitiesTable(items)
-                                    : html`
-                                        <div class="cards-grid">
-                                            ${items.map((entity) => this._renderEntityCard(entity))}
-                                        </div>
-                                    `}
-                                ${loadingMore
-                                    ? html`<div class="loading-more"><platform-spinner></platform-spinner></div>`
-                                    : nothing}
-                                <div class="scroll-sentinel"></div>
-                            `}
+                            ${items.length === 0 && !loading
+                                ? this._renderEmpty()
+                                : html`
+                                    ${this._viewMode === 'table'
+                                        ? this._renderEntitiesTable(items)
+                                        : html`
+                                            <div class="cards-grid">
+                                                ${repeat(items, requireEntityId, entity => this._renderEntityCard(entity))}
+                                            </div>
+                                        `}
+                                    ${loadingMore
+                                        ? html`<div class="loading-more"><platform-spinner></platform-spinner></div>`
+                                        : nothing}
+                                    <div class="scroll-sentinel"></div>
+                                `}
                         </div>
                     </div>
                 </section>
 
-                ${mobileDetailOpen
-                    ? html`
-                        <aside
-                            class="detail-panel ${cardActive ? 'mobile-active' : ''}"
-                        >
-                            <crm-entity-detail-page
-                                embedded
-                                .itemId=${this._currentEntityId}
-                                @embedded-entity-removed=${this._onEmbeddedEntityRemoved}
-                            ></crm-entity-detail-page>
-                        </aside>
-                    `
-                    : nothing}
-            </div>
-
-            ${desktopDetailOpen
-                ? html`
-                    <button
-                        class="detail-backdrop"
-                        type="button"
-                        title=${this.t('close', {}, 'common')}
+                ${desktopDetailOpen ? html`
+                    <button class="detail-backdrop" type="button"
                         aria-label=${this.t('close', {}, 'common')}
                         @click=${this._closeEntityDetail}
                     ></button>
-                    <aside
-                        class="detail-panel detail-panel--overlay"
-                        @click=${(e: Event) => e.stopPropagation()}
-                    >
+                ` : nothing}
+                ${this._currentEntityId ? html`
+                    <aside tabindex="-1" aria-label=${this.t('entities_page.tab_card')}
+                        class="detail-panel ${cardActive ? 'mobile-active' : ''} ${desktopDetailOpen ? 'detail-panel--overlay' : ''}">
                         <crm-entity-detail-page
                             embedded
                             .itemId=${this._currentEntityId}
                             @embedded-entity-removed=${this._onEmbeddedEntityRemoved}
                         ></crm-entity-detail-page>
                     </aside>
-                `
-                : nothing}
+                ` : nothing}
+            </div>
         `;
     }
 }

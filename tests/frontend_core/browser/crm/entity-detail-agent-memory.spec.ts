@@ -21,6 +21,9 @@ import { worktrackerWorkItemFactories } from '@platform/lib/events/resources/wor
 import crmEn from '../../../../core/i18n/translations/en/crm.json' with { type: 'json' };
 import {
     entitiesResource,
+    entitiesListResource,
+    entityBulkDeleteOp,
+    entityBulkUpdateOp,
     entityCardOp,
     entityUpdateOp,
     entityCreateForm,
@@ -39,7 +42,7 @@ import {
 import { grantsListOp } from '../../../../apps/crm/ui/events/resources/grants.resource.js';
 import { relatedEntitiesOp, influenceGraphOp } from '../../../../apps/crm/ui/events/resources/graph.resource.js';
 import { graphViewSlice } from '../../../../apps/crm/ui/events/resources/graph-view.resource.js';
-import '../../../../apps/crm/ui/pages/entity-detail-page.js';
+import '../../../../apps/crm/ui/pages/entities-page.js';
 import { ensureTokensLoaded, qs, shadow, settleAnimations, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/crm-entity-detail-agent-memory.png';
@@ -48,6 +51,9 @@ const realRequest = platformWs.request;
 const FACTORIES = [
     ...worktrackerWorkItemFactories,
     entitiesResource,
+    entitiesListResource,
+    entityBulkDeleteOp,
+    entityBulkUpdateOp,
     namespacesReflectOp,
     entityCardOp,
     entityUpdateOp,
@@ -222,6 +228,53 @@ describe('crm entity detail — memory observation page', function () {
     afterEach(() => {
         platformWs.request = realRequest;
         fixtureCleanup();
+    });
+
+    it('retains one embedded card across breakpoints and restores its caller on Escape and system Back', async () => {
+        const realFetch = window.fetch;
+        const request = platformWs.request;
+        let reads = 0;
+        platformWs.request = opts => {
+            if (opts.type === 'crm/entities/card_requested') reads++;
+            return request(opts);
+        };
+        window.fetch = (input, init) => {
+            const url = input instanceof Request ? input.url : String(input);
+            if (!url.includes('/crm/api/v1/entities/query')) return realFetch(input, init);
+            return Promise.resolve(Response.json({ items: [ENTITY], next_cursor: null, has_more: false }));
+        };
+        try {
+            const page = await fixture<TestEl>(html`<crm-entities-page style="height:100dvh"></crm-entities-page>`);
+            const root = shadow(page);
+            await waitUntil(() => root.querySelector('.row-action') && !root.querySelector('.list-results[inert]'));
+            const trigger = qs(root, '.row-action');
+            trigger.focus();
+            await sendKeys({ press: 'Enter' });
+            await waitUntil(() => root.querySelector('crm-entity-detail-page')?.shadowRoot?.querySelector('crm-entity-card'), 'embedded entity');
+            const detail = qs(root, 'crm-entity-detail-page');
+            const card = qs(shadow(detail), 'crm-entity-card');
+            expect(root.activeElement).to.equal(qs(root, '.detail-panel'));
+            expect(qs(root, '.list-panel').inert).to.be.true;
+            expect(trigger.getAttribute('aria-expanded')).to.equal('true');
+            await setViewport({ width: 390, height: 830 });
+            await waitUntil(() => root.querySelector('.detail-panel.mobile-active') && !root.querySelector('.detail-backdrop'));
+            expect(qs(root, 'crm-entity-detail-page')).to.equal(detail);
+            expect(qs(shadow(detail), 'crm-entity-card')).to.equal(card);
+            await setViewport({ width: 1280, height: 900 });
+            await waitUntil(() => root.querySelector('.detail-backdrop'));
+            expect(qs(shadow(detail), 'crm-entity-card')).to.equal(card);
+            expect(reads).to.equal(1);
+            await sendKeys({ press: 'Escape' });
+            await waitUntil(() => !root.querySelector('.detail-panel') && root.activeElement === trigger, 'focus returned');
+            expect(qs(root, '.list-panel').inert).to.be.false;
+            await setViewport({ width: 390, height: 830 });
+            await sendKeys({ press: 'Space' });
+            await waitUntil(() => root.querySelector('.detail-panel.mobile-active'));
+            window.dispatchEvent(new Event('linnex-back'));
+            await waitUntil(() => !root.querySelector('.detail-panel') && root.activeElement === trigger, 'system back');
+        } finally {
+            window.fetch = realFetch;
+        }
     });
 
     async function linkedTask(edit: boolean) {

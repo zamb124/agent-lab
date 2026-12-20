@@ -21,6 +21,9 @@
 		77F66BA82CAF63ABF2F5584D /* TimerAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20C673DBB368F125F3BAD771 /* TimerAttributes.swift */; };
 		7F485FC9BDFF7B47C9F1BF69 /* Preview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 024AC3164AE7DD48087BF1E3 /* Preview.swift */; };
 		96706ECDBFE2A0AA179950D7 /* PushActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48BDD620627C2859A9C40B95 /* PushActions.swift */; };
+		EDCABDED34A192C23C09DA80 /* TimerLedger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DD82A73DBC8F6D5D80E9873 /* TimerLedger.swift */; };
+		197C1C98EE099D149391011C /* TimerSignal.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC04937A058A9516FBC0C8CE /* TimerSignal.swift */; };
+		55446339556C496362AD1398 /* TimerSignal.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC04937A058A9516FBC0C8CE /* TimerSignal.swift */; };
 		A084ECDBA7D38E1E42DFC39D /* Pods_App.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AF277DCFFFF123FFC6DF26C7 /* Pods_App.framework */; };
 		B067653BE08737E29404B755 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B204E87163246DD575C691BC /* NotificationService.swift */; };
 		DBFC5625B14B48466A792AAC /* LiveTimer.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 01477977DEB0AC8FC7FB8771 /* LiveTimer.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -67,6 +70,8 @@
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
 		317EB0E37338EEC5176AE7B5 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		48BDD620627C2859A9C40B95 /* PushActions.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PushActions.swift; sourceTree = "<group>"; };
+		4DD82A73DBC8F6D5D80E9873 /* TimerLedger.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TimerLedger.swift; sourceTree = "<group>"; };
+		AC04937A058A9516FBC0C8CE /* TimerSignal.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TimerSignal.swift; sourceTree = "<group>"; };
 		4B32A6000E67EB04BBED0318 /* NotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -177,6 +182,8 @@
 				2FAD9762203C412B000D30F8 /* config.xml */,
 				50B271D01FEDC1A000F3C39B /* public */,
 				48BDD620627C2859A9C40B95 /* PushActions.swift */,
+				4DD82A73DBC8F6D5D80E9873 /* TimerLedger.swift */,
+				AC04937A058A9516FBC0C8CE /* TimerSignal.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -372,6 +379,8 @@
 				E701E7A21FED79650016851F /* ShellController.swift in Sources */,
 				77F66BA82CAF63ABF2F5584D /* TimerAttributes.swift in Sources */,
 				96706ECDBFE2A0AA179950D7 /* PushActions.swift in Sources */,
+				EDCABDED34A192C23C09DA80 /* TimerLedger.swift in Sources */,
+				197C1C98EE099D149391011C /* TimerSignal.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -390,6 +399,7 @@
 			files = (
 				B067653BE08737E29404B755 /* NotificationService.swift in Sources */,
 				7F485FC9BDFF7B47C9F1BF69 /* Preview.swift in Sources */,
+				55446339556C496362AD1398 /* TimerSignal.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

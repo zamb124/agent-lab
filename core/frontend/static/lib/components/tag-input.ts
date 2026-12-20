@@ -23,7 +23,8 @@ export const tagStyles = css`
         --_tag-gap: var(--space-1);
         gap: var(--_tag-gap);
         align-items: center;
-        padding-block: var(--space-1);
+        /* Share the row height with other fields while preserving the removal target. */
+        padding-block: clamp(0px, (var(--field-pill-number-spin-height) - var(--control-height-dense)) / 2, var(--space-1));
         min-height: var(--field-pill-number-spin-height);
         box-sizing: border-box;
     }

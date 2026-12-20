@@ -19,7 +19,7 @@ alwaysApply: false
 - `@change` отдаёт типизированный `detail.value`: `number` для `number`/`integer`, `boolean`, `Array` для `array`.
 - `mode="edit"` — ввод, `mode="view"` — показ. Диспетчер рендерит подкомпонент внутри `<platform-field-shell>`; `pill-embed` убирает рамку внутри `.form-group` или карточки.
 
-- Для тегов во всех режимах используй `<platform-field type="array">`. Свободный ввод, `allowed_values` и просмотр используют `renderTag` из `tag-input.ts`. Счётчик рядом с полностью видимым набором не нужен. Проверь один тег, заполненную строку и длинное слово без пробелов в обеих темах. Цель удаления — `--control-min-tap-target` при сенсорном вводе. Контракт — `tests/ui/design-system/components/platform-field-array/contract.spec.ts`.
+- Для тегов во всех режимах используй `<platform-field type="array">`. Прямой `<tag-input>` разрешён только внутри `platform-field-array` (`field_canon.sh`, `tag_field_owner`). Свободный ввод, `allowed_values` и просмотр используют `renderTag` из `tag-input.ts`. Счётчик рядом с полностью видимым набором не нужен. Проверь один тег, заполненную строку и длинное слово без пробелов в обеих темах. Цель удаления — `--control-min-tap-target` при сенсорном вводе. Контракт — `tests/ui/design-system/components/platform-field-array/contract.spec.ts`.
 
 ### platform-field-shell
 

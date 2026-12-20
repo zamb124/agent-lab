@@ -127,21 +127,21 @@ class PushMessage:
         timestamp = epoch_seconds(self.created_at)
         if visual.end_timer:
             return {"aps": {"event": "end", "timestamp": timestamp, "dismissal-date": now - 1,
-                            "content-state": {"deadlineUnix": now}}}
+                            "content-state": {"deadlineUnix": now, "timerVersion": self.timer_version()}}}
         if not visual.countdown_until:
             return None
         deadline = epoch_seconds(visual.countdown_until)
         if not now < deadline <= now + 8 * 3600:
             return None
         return {"aps": {"event": "update", "timestamp": timestamp, "stale-date": deadline,
-                        "content-state": {"deadlineUnix": deadline}}}
+                        "content-state": {"deadlineUnix": deadline, "timerVersion": self.timer_version()}}}
 
     def apns_payload(self) -> JsonObject:
         aps: JsonObject = {"alert": {"title": self.title, "body": self.message}, "sound": "default"}
         visual = self.presentation_fields()
         if self.presentation:
             thread = f"{self.recipient_id}/{self.company_id}/{self.service}/{self.url}"
-            aps["thread-id"] = hashlib.sha256(thread.encode()).hexdigest()
+            aps["thread-id"] = self.timer_thread() or hashlib.sha256(thread.encode()).hexdigest()
             if self.url != "/":
                 aps["category"] = "LINNEX_OPEN"
             if visual:

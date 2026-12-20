@@ -23,6 +23,7 @@ import {
 } from '@platform/lib/events/resources/search-crawl-report.resource.js';
 import '@platform/lib/components/layout/platform-island.js';
 import '../../../../apps/frontend/ui/pages/admin/crawl-report-page.js';
+import '../../../../apps/frontend/ui/components/crawl-report/crawl-report-metadata-panels.js';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/crawl-label-tracking.png';
@@ -122,6 +123,18 @@ describe('crawl label tracking', function () {
     afterEach(() => {
         platformWs.request = realRequest;
         fixtureCleanup();
+    });
+
+    it('renders case-sensitive topic hints as shared read-only tags', async () => {
+        const panel = await fixture<TestEl>(html`
+            <crawl-report-structural-panel .signals=${{ topic_hints: ['EU', 'eu'] }}></crawl-report-structural-panel>
+        `);
+        seedFrontend();
+        const tags = () => panel.shadowRoot?.querySelector('platform-field[mode="view"][type="array"]')
+            ?.shadowRoot?.querySelector('platform-field-array')?.shadowRoot;
+        await waitUntil(() => tags()?.querySelectorAll('.tag-label').length === 2);
+        expect(Array.from(tags()!.querySelectorAll('.tag-label'), tag => tag.textContent?.trim())).to.deep.equal(['EU', 'eu']);
+        expect(tags()!.querySelector('button, input')).to.equal(null);
     });
 
     it('колонки отчёта краула стоят на общем трекинге', async () => {

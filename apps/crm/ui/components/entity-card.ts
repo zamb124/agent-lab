@@ -55,6 +55,7 @@ import {
     entityTypeDisplayName,
 } from '../_helpers/related-entity-presenter.js';
 import { extractNeighborEdges } from '../_helpers/neighbor-edges.js';
+import { ENTITY_STATUS_VALUES } from '../_helpers/entity-status.js';
 import { searchScorePercent, relationshipConfidencePercent } from '../_helpers/search-score-percent.js';
 import { resolveFileIconKey } from '@platform/lib/utils/file-icons.js';
 import type {
@@ -83,7 +84,6 @@ const MODE_CREATE = 'create';
 const MODE_EDIT = 'edit';
 const MODE_VIEW = 'view';
 
-const ENTITY_STATUS_VALUES = Object.freeze(['active', 'archived', 'draft', 'completed']);
 
 let _entityCardAttachInputSeq = 0;
 function _nextEntityCardAttachInputId() {

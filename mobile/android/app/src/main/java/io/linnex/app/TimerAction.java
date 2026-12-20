@@ -63,7 +63,7 @@ public final class TimerAction extends BroadcastReceiver {
             return current != null && current.when == end && current.extras.getBoolean(TRACKING);
         }
         if (thread == null || !thread.matches("[0-9a-f]{64}") ||
-            raw == null || !raw.matches("[0-9]{1,18}")) return true;
+            raw == null || !raw.matches("0|[1-9][0-9]{0,17}")) return true;
         long version = Long.parseLong(raw);
         boolean ending = "1".equals(data.get("timer_end"));
         if (ending != data.containsKey("timer_end") || ending != ((version & 1) != 0) ||

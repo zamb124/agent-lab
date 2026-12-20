@@ -24,12 +24,12 @@ class Connection:
 
 async def connect(
     *,
-    host: str,
-    port: int,
-    user: str,
-    password: str,
+    host: str | None,
+    port: int | None,
+    user: str | None,
+    password: str | None,
     database: str,
-    ssl: str,
-    timeout: float,
-    command_timeout: float,
+    ssl: str | None = None,
+    timeout: float = 60,
+    command_timeout: float | None = None,
 ) -> Connection: ...

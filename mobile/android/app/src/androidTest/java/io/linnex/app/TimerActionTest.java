@@ -33,6 +33,10 @@ public final class TimerActionTest {
     }
 
     private void deliver(String scope, String name, String version, long end) {
+        deliver(scope, name, version, end == 0 ? null : Long.toString(end));
+    }
+
+    private void deliver(String scope, String name, String version, String seconds) {
         Map<String, String> data = new HashMap<>();
         String event = thread + name;
         data.put("event_id", event);
@@ -40,8 +44,8 @@ public final class TimerActionTest {
         data.put("body", "Calendar");
         data.put("timer_thread", scope);
         if (version != null) data.put("timer_version", version);
-        if (end == 0) data.put("timer_end", "1");
-        else data.put("countdown", Long.toString(end));
+        if (seconds == null) data.put("timer_end", "1");
+        else data.put("countdown", seconds);
         PushService.render(context, event, data, event);
     }
 
@@ -98,6 +102,8 @@ public final class TimerActionTest {
             deliver(thread, "duplicate", "103", 0);
             deliver(thread, "invalid", null, deadline);
             deliver(thread, "mismatch", "105", deadline);
+            deliver(thread, "padded_version", "0106", deadline);
+            deliver(thread, "padded_deadline", "108", "0" + deadline);
             assertGone();
             deliver(nonce(), "independent", "100", deadline);
             only("independent", deadline, false);

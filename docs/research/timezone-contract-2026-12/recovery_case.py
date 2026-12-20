@@ -57,7 +57,7 @@ from core.realtime.submit import bind_local_event_ingest
 from core.short_links.service import ShortLinkService
 from core.types import parse_json_object, require_json_array, require_json_object
 from core.utils.background import finish_background_task
-from core.utils.time import epoch_seconds, format_instant, utcnow
+from core.utils.time import epoch_microseconds, epoch_seconds, format_instant, utcnow
 from core.websocket.publisher import Notification, notify_users
 
 from .recovery import docker, port
@@ -262,6 +262,30 @@ def push_group(redis: RedisClient) -> PlatformEventGroupConsumer:
     )
 
 
+def verify_timer_packets(push: PushMessage, event: CalendarEvent, *, ended: bool = False) -> None:
+    version = 2 * epoch_microseconds(event.updated_at) + int(ended)
+    thread = push.timer_thread()
+    assert thread
+    android = {**push.native_metadata(), **push.presentation_fields()}
+    alert = push.apns_payload()
+    aps = alert["aps"]
+    assert isinstance(aps, dict) and aps["thread-id"] == thread
+    now = epoch_seconds(utcnow())
+    deadline = epoch_seconds(event.start_at)
+    for packet in (android, alert):
+        assert packet["timer_thread"] == thread and packet["timer_version"] == str(version)
+        if ended:
+            assert packet["timer_end"] == "1" and "countdown" not in packet
+        else:
+            assert packet["countdown"] == str(deadline) and "timer_end" not in packet
+    activity = push.activity_payload(now)
+    assert activity and isinstance(activity["aps"], dict)
+    assert activity["aps"]["event"] == ("end" if ended else "update")
+    assert activity["aps"]["content-state"] == {
+        "timerVersion": version, "deadlineUnix": now if ended else deadline,
+    }
+
+
 async def verify_restart(
     bus: RealtimeBusService,
     calendar: CalendarService,
@@ -310,8 +334,7 @@ async def verify_restart(
     ]
     deadline = epoch_seconds(event.start_at)
     for push in messages:
-        assert push.apns_payload()["countdown"] == str(deadline)
-        assert push.presentation_fields()["countdown"] == str(deadline)
+        verify_timer_packets(push, event)
         assert push.expires_at == deadline
         assert push.activity_payload(deadline) is None
         assert push.activity_payload(deadline - 1) is not None
@@ -505,6 +528,7 @@ async def verify_reschedule(
         assert parsed.presentation
         push = PushMessage.from_notification(key, parsed, company_id=COMPANY, recipient_id="owner")
         assert push.timer_thread() == initial.timer_thread()
+        verify_timer_packets(push, stored, ended=current is None)
         if current is None:
             assert parsed.presentation.end_timer and not parsed.data and not parsed.action_url
             assert (
@@ -517,7 +541,7 @@ async def verify_reschedule(
         await PlatformEventLog.objects.filter(company_id=COMPANY, type=changes[0].type).count() == 3
     )
     print(
-        "OK start, move, cancel with 8 concurrent attempts each: 3 facts, stable timer, private details removed"
+        "OK Android, APNs and ActivityKit revisions for start, move, cancel with 8 concurrent attempts each: 3 facts, stable timer, private details removed"
     )
     return changes
 

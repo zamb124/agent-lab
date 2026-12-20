@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -25,10 +25,11 @@ from core.push.presentation import PushPresentation
 from core.push.products import product_catalog
 from core.push.schemas import SubscribeRequest
 from core.types import require_json_array, require_json_object
+from core.utils.time import utcnow
 from core.websocket.publisher import Notification, NotificationType
 from mobile.scripts.firebase_profile import android_settings, firebase_status
 from tests.ui.e2e.android_webview import AndroidDevice, AndroidView
-from tests.ui.e2e.ios_webview import IOSDevice
+from tests.ui.e2e.ios_webview import IOSDevice, timer_label
 from tests.ui.e2e.native_device import PageView
 
 
@@ -110,7 +111,7 @@ async def _assert_open(view: PageView, action: str, *messages: PushMessage) -> N
 
 
 def timer_meeting(event: str, user: str, company: str, path: str) -> CalendarEvent:
-    now = datetime.now(timezone.utc)
+    now = utcnow()
     start = now + timedelta(minutes=15)
     return CalendarEvent(
         event_id=uuid4().hex, source_id=event, company_id=company, created_by_user_id=user,
@@ -127,15 +128,18 @@ async def verify_remote_timer(
 ) -> None:
     assert message.recipient_id and message.timer_thread()
     user = message.recipient_id
-    deadline = datetime.now(timezone.utc) + timedelta(minutes=37)
-    moved = meeting.model_copy(update={"updated_at": datetime.now(timezone.utc), "start_at": deadline, "end_at": deadline + timedelta(minutes=30)})
+    revision = utcnow()
+    deadline = revision + timedelta(minutes=37)
+    moved = meeting.model_copy(update={
+        "updated_at": revision, "start_at": deadline, "end_at": deadline + timedelta(minutes=30),
+    })
     opened = [message]
 
     async def check_open() -> None:
         await _assert_open(view, "tap", *opened)
 
     async def change(end: bool) -> tuple[str, int]:
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         notification = meeting_change(moved, None, now) if end else meeting_change(meeting, moved, now)
         assert notification is not None
         update = PushMessage.from_notification(
@@ -150,8 +154,15 @@ async def verify_remote_timer(
     if isinstance(device, AndroidDevice):
         await device.verify_timer(message.event_id, screenshot, remote=change,
                                   on_open=check_open if os.environ.get("LINNEX_SIM_OPEN_TIMER") == "1" else None)
+        _, stale = opened
+        reopened = moved.model_copy(update={"updated_at": utcnow(), "start_at": deadline + timedelta(minutes=1)})
+        fresh = PushMessage.from_notification(
+            uuid4().hex, meeting_reminder(reopened, "/calendar/", moved=True),
+            company_id=meeting.company_id, recipient_id=user,
+        )
+        await device.verify_timer_replay(stale, fresh, send)
     else:
-        await device.verify_timer(screenshot, remote=change, expected=deadline.astimezone().strftime("%H:%M"))
+        await device.verify_timer(screenshot, remote=change, expected=await timer_label(view.evaluate, deadline))
         await device.foreground()
 
 
@@ -246,7 +257,7 @@ async def _verify(device: IOSDevice | AndroidDevice, view: PageView, screenshot:
         await view.close()
 
         async def deliver(event_id: str) -> None:
-            notification.created_at = datetime.now(timezone.utc)
+            notification.created_at = utcnow()
             update = PushMessage.from_notification(
                 event_id, notification, company_id=meeting.company_id, recipient_id=user,
             )

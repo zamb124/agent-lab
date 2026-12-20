@@ -116,6 +116,28 @@ class AndroidDevice:
         return [record for record in listing.split("NotificationRecord(")[1:]
                 if f"pkg={self.bundle} " in record.splitlines()[0] and f"tag={event} " in record.splitlines()[0]]
 
+    async def verify_timer_replay(self, stale: PushMessage, fresh: PushMessage,
+                                  send: Callable[[PushMessage], Awaitable[None]]) -> None:
+        """A missing banner alone cannot prove delivery. Require a newer packet on this installation."""
+        await self.require_disposable()
+        assert stale.timer_thread() and stale.timer_thread() == fresh.timer_thread()
+        assert stale.event_id != fresh.event_id and stale.timer_version() < fresh.timer_version()
+        await send(stale)
+        for _ in range(4):
+            await asyncio.sleep(.5)
+            assert not await self._records(stale.event_id)
+        await send(fresh)
+        async with asyncio.timeout(40):
+            while not await self._records(fresh.event_id):
+                assert not await self._records(stale.event_id)
+                await asyncio.sleep(.5)
+        await asyncio.sleep(1)
+        record, = await self._records(fresh.event_id)
+        assert f"linnex.version=Long ({fresh.timer_version()})" in record
+        assert "android.chronometerCountDown=Boolean (true)" in record
+        assert not await self._records(stale.event_id)
+        print(self.bundle, "· FCM принял повтор, старый баннер отсутствует, новая версия показана")
+
     @asynccontextmanager
     async def _network(self, mode: PreviewMode | None) -> AsyncGenerator[None]:
         if mode is None:

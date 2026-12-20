@@ -22,7 +22,7 @@ function errorMessage(err: unknown): string {
 }
 import type { PlatformEvent, EffectCtx } from '../contract.js';
 import {
-    isUiIconKnown, resolveUiIconFile, normalizeSvg, FILE_ICON_BASENAME_SET,
+    resolveUiIconFile, normalizeSvg, FILE_ICON_BASENAME_SET,
 } from '../../utils/file-icons.js';
 import { embedSafeFetchCredentials, platformAbsoluteUrl } from './embed-request-helpers.js';
 
@@ -46,27 +46,19 @@ export function createIconEffect({ platformApexOrigin }: { platformApexOrigin?: 
                 if (name === null) return;
                 const state = ctx.getState();
                 if (state.icon?.uiCache?.[name]) return;
-                const fileName = isUiIconKnown(name) ? resolveUiIconFile(name) : name;
+                const fileName = resolveUiIconFile(name);
+                let svg: string;
                 try {
-                    const svg = await _fetchSvg(`${uiBase}/${fileName}.svg`);
-                    ctx.dispatch(ICON_EVENTS.UI_LOADED, { name, svg }, { causation_id: event.id, source: 'http' });
-                } catch (primaryErr) {
-                    let recoveredErr = primaryErr;
-                    if (fileName !== name) {
-                        try {
-                            const svg = await _fetchSvg(`${uiBase}/${name}.svg`);
-                            ctx.dispatch(ICON_EVENTS.UI_LOADED, { name, svg }, { causation_id: event.id, source: 'http' });
-                            return;
-                        } catch (fallbackErr) {
-                            recoveredErr = fallbackErr;
-                        }
-                    }
+                    svg = await _fetchSvg(`${uiBase}/${fileName}.svg`);
+                } catch (err) {
                     ctx.dispatch(
                         ICON_EVENTS.UI_FAILED,
-                        { name, message: errorMessage(recoveredErr) },
+                        { name, message: errorMessage(err) },
                         { causation_id: event.id, source: 'http' },
                     );
+                    return;
                 }
+                ctx.dispatch(ICON_EVENTS.UI_LOADED, { name, svg }, { causation_id: event.id, source: 'http' });
                 return;
             }
             case ICON_EVENTS.FILE_LOAD_REQUESTED: {
