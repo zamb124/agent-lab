@@ -5,6 +5,22 @@ import type { PlatformFileCard } from './platform-file-card.js';
 import type { PlatformFileRow } from './platform-file-row.js';
 import { resolveFileIconKey } from '../utils/file-icons.js';
 import { formatFileSize } from '../utils/format-file-size.js';
+import { deepActiveElement } from '../utils/focus.js';
+
+/** Moving a keyed Lit part can blur the button inside its shadow tree. Never focus a replacement. */
+export function preserveFileEntryFocus(root: ShadowRoot | null, render: () => void): void {
+    const entry = root?.activeElement;
+    if (!entry?.matches('platform-file-row, platform-file-card')) {
+        render();
+        return;
+    }
+    const doc = entry.ownerDocument;
+    const target = deepActiveElement(doc);
+    render();
+    if (target instanceof HTMLElement && target.isConnected && doc.activeElement === doc.body && root?.contains(entry)) {
+        target.focus({ preventScroll: true });
+    }
+}
 
 export type FileAction = 'open' | 'browse' | 'preview';
 

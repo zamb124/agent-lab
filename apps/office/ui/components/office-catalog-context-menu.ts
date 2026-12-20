@@ -9,6 +9,7 @@
  */
 
 import { html, css } from 'lit';
+import { catalogActions } from './office-entry-actions-menu.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-menu.js';
 import '@platform/lib/components/platform-popover.js';
@@ -55,43 +56,10 @@ export class OfficeCatalogContextMenu extends PlatformElement {
         this.emit('ctx-action', { action: event.detail.id, catalog: this.catalog });
     }
 
-    private _canDelete() {
-        const catalog = this.catalog;
-        if (!catalog || catalog.is_owner !== true) {
-            return false;
-        }
-        const fileCount = typeof catalog.file_count === 'number' ? catalog.file_count : 0;
-        return fileCount === 0 && this.hasChildCatalogs !== true;
-    }
-
-    private _items() {
-        const catalog = this.catalog;
-        if (!catalog || typeof catalog !== 'object' || catalog.is_owner !== true) {
-            return [];
-        }
-        const items: { id: string; label?: string; icon?: string; kind?: string; danger?: boolean; disabled?: boolean }[] = [
-            { id: 'edit', label: this.t('catalog_context_menu.edit'), icon: 'edit' },
-            { id: 'access', label: this.t('catalog_context_menu.access'), icon: 'link' },
-        ];
-        if (catalog.company_visible !== true) {
-            items.push({ id: 'members', label: this.t('catalog_context_menu.members'), icon: 'users' });
-        }
-        items.push(
-            { id: 'rag', label: this.t('catalog_context_menu.rag'), icon: 'search' },
-            { id: 'sep', kind: 'separator' },
-            {
-                id: 'delete',
-                label: this.t('catalog_context_menu.delete'),
-                icon: 'trash',
-                danger: true,
-                disabled: !this._canDelete(),
-            },
-        );
-        return items;
-    }
-
     override render(): TemplateResult {
-        const items = this._items();
+        const items = this.catalog
+            ? catalogActions(this.catalog, this.hasChildCatalogs, key => this.t(key), 'tree')
+            : [];
         return html`
             <platform-popover
                 trigger="manual"

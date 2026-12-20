@@ -8,6 +8,11 @@ export function mobileLauncherTarget(page: URL): string | null {
     return entry?.endsWith(mobileResumeHash) ? entry : null;
 }
 
+/** Keep the demo company chosen by the server. Never forward a private chat link to it. */
+export function demoLoginTarget(page: URL, dashboard: string): string {
+    return mobileLauncherTarget(page) === mobileChatEntry ? new URL(mobileChatEntry, dashboard).href : dashboard;
+}
+
 /** The login modal and the restored session must agree on the same local destination. */
 export function loginReturnPath(page: URL): string | null {
     const raw = page.searchParams.get('redirect_uri');

@@ -124,8 +124,7 @@ describe('platform-popover', () => {
         const { popover } = await mountPopover();
         popover.open = true;
         await elementUpdated(popover);
-        // Outside-dismiss вешается после rAF и игнорирует жест открытия (~320ms).
-        await aTimeout(400);
+        await new Promise(requestAnimationFrame);
 
         const dismissed = oneEvent(popover, 'popover-dismiss');
         document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));

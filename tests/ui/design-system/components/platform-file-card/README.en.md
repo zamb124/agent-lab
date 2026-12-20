@@ -19,8 +19,8 @@ The component provides the shared platform interface for file card. The implemen
 
 ## Public contract
 
-- Public reactive properties: `action`, `fileName`, `mimeType`, `fileSize`, `sizeLabel`, `dateLabel`, `retentionLabel`, `typeLabel`, `selected`, `dropTarget`, `itemKind`, `itemKey`, `indexStatus`, `indexStatusLabel`, `hintIcon`, `hintIconLabel`.
-- DOM events emitted by the implementation: `open`, `activate`, `row-dragover`, `row-dragleave`, `row-drop`.
+- Public reactive properties: `action`, `fileName`, `mimeType`, `fileSize`, `sizeLabel`, `dateLabel`, `retentionLabel`, `typeLabel`, `selected`, `selectable`, `checked`, `dropTarget`, `itemKind`, `itemKey`, `indexStatus`, `indexStatusLabel`, `hintIcon`, `hintIconLabel`.
+- DOM events emitted by the implementation: `open`, `activate`, `select-toggle`, `row-dragover`, `row-dragleave`, `row-drop`.
 - Significant rendered elements: `platform-icon`.
 
 ## Variants and states
@@ -37,9 +37,11 @@ The file name is a button. Enter or Space emits `open` by default. With `action=
 
 [Shared interaction test](../../../../frontend_core/browser/components/file-entry.spec.ts)
 
+In browse mode `selected` identifies the inspected file. Set `selectable` to show a native checkbox and bind `checked` to the bulk selection. On `select-toggle`, use `detail.itemKey` and `detail.selected` as the requested state. Checking a file does not open it. Preview omits the checkbox.
+
 ## Mobile
 
-The implementation has no `@media` branch. It uses the same DOM and property contract on narrow and wide screens; its CSS and container determine width and overflow.
+On coarse pointers and devices without hover the checkbox label expands to the platform tap target. The card header wraps when space is limited.
 
 ## Short example
 

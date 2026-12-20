@@ -7,10 +7,7 @@ import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
 import '@platform/lib/components/layout/page-header.js';
-import {
-    documentsControlHostStyles,
-    documentsToolbarControlStyles,
-} from '../styles/documents-controls.styles.js';
+import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/fields/platform-field.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
@@ -45,8 +42,6 @@ export class OfficeFileToolbar extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         buttonStyles,
-        documentsControlHostStyles,
-        documentsToolbarControlStyles,
         css`
             .toolbar { margin-bottom: 0; }
             :host {
@@ -88,7 +83,21 @@ export class OfficeFileToolbar extends PlatformElement {
                 gap: var(--space-2);
             }
             .overflow-item { ${menuItem} }
+            .command { --button-height: var(--control-height-dense); font-size: var(--text-sm); }
             .command platform-icon { display: none; }
+            .view-toggle { --control-height: var(--page-header-action-size); }
+            .view-toggle::part(group) {
+                padding: 0;
+                gap: 0;
+                border: 0;
+            }
+            .search-wrap {
+                flex: 1 1 12rem;
+                min-width: 0;
+                max-width: 28rem;
+            }
+            .search-field { display: block; min-width: 0; width: 100%; }
+            .search-mode-segment { flex: none; }
             @container (min-width: 768px) {
                 .tools:has(.search-mode-segment) { width: min(38cqi, 28rem); }
             }
@@ -103,7 +112,7 @@ export class OfficeFileToolbar extends PlatformElement {
                     flex-direction: column;
                     align-items: stretch;
                 }
-                .search-wrap .search-mode-btn { flex: 1; }
+                .search-mode-segment::part(group) { margin-inline: auto; }
             }
             @container (max-width: 767px) {
                 .search-wrap { max-width: none; }
@@ -112,9 +121,6 @@ export class OfficeFileToolbar extends PlatformElement {
                 .toolbar .command {
                     width: var(--page-header-action-size);
                     padding: 0;
-                }
-                .view-toggle {
-                    --documents-explorer-control-height: var(--page-header-action-size);
                 }
             }
         `,
@@ -197,69 +203,37 @@ export class OfficeFileToolbar extends PlatformElement {
                         @change=${this._onSearchChange}
                     ></platform-field>
                         ${this.contentSearchAvailable ? html`
-                            <div
-                                class="search-mode-segment"
-                                role="group"
+                            <platform-segmented-control class="search-mode-segment" density="compact"
                                 aria-label=${this.t('toolbar.searchModeAria')}
-                                @click=${(e: Event) => e.stopPropagation()}
-                            >
-                                <button
-                                    type="button"
-                                    class="search-mode-btn ${this.searchMode === 'files' ? 'active' : ''}"
-                                    aria-pressed="${this.searchMode === 'files'}"
-                                    @click=${() => this._setSearchMode('files')}
-                                >
-                                    ${this.t('toolbar.searchModeFiles')}
-                                </button>
-                                <button
-                                    type="button"
-                                    class="search-mode-btn ${this.searchMode === 'literal' ? 'active' : ''}"
-                                    aria-pressed="${this.searchMode === 'literal'}"
-                                    @click=${() => this._setSearchMode('literal')}
-                                >
-                                    ${this.t('toolbar.searchModeLiteral')}
-                                </button>
-                                ${this.semanticSearchAvailable ? html`
-                                <button
-                                    type="button"
-                                    class="search-mode-btn ${this.searchMode === 'semantic' ? 'active' : ''}"
-                                    aria-pressed="${this.searchMode === 'semantic'}"
-                                    @click=${() => this._setSearchMode('semantic')}
-                                >
-                                    ${this.t('toolbar.searchModeSemantic')}
-                                </button>
-                                ` : nothing}
-                            </div>
+                                .value=${this.searchMode}
+                                .items=${[
+                                    { value: 'files', label: this.t('toolbar.searchModeFiles') },
+                                    { value: 'literal', label: this.t('toolbar.searchModeLiteral') },
+                                    ...(this.semanticSearchAvailable ? [{ value: 'semantic', label: this.t('toolbar.searchModeSemantic') }] : []),
+                                ]}
+                                @change=${(e: CustomEvent<{ value: string }>) => this._setSearchMode(e.detail.value)}
+                            ></platform-segmented-control>
                         ` : nothing}
                 </div>
                 </div>
                 ${this.searchMode === 'files' ? html`
-                <div slot="actions" class="view-toggle" role="group" aria-label=${this.t('toolbar.viewToggleAria')}>
-                    <button
-                        class="view-btn ${this.viewMode === 'list' ? 'active' : ''}"
-                        type="button"
-                        title=${this.t('view.list')}
-                        @click=${() => this._setView('list')}
-                    >
-                        <platform-icon name="list" size="16"></platform-icon>
-                    </button>
-                    <button
-                        class="view-btn ${this.viewMode === 'grid' ? 'active' : ''}"
-                        type="button"
-                        title=${this.t('view.grid')}
-                        @click=${() => this._setView('grid')}
-                    >
-                        <platform-icon name="apps" size="16"></platform-icon>
-                    </button>
-                </div>
-                ` : ''}
+                    <platform-segmented-control slot="actions" class="view-toggle" density="dense" icon-only
+                        aria-label=${this.t('toolbar.viewToggleAria')}
+                        .value=${this.viewMode}
+                        .items=${[
+                            { value: 'list', label: this.t('view.list'), icon: 'list' },
+                            { value: 'grid', label: this.t('view.grid'), icon: 'apps' },
+                        ]}
+                        @change=${(e: CustomEvent<{ value: string }>) => this._setView(e.detail.value)}
+                    ></platform-segmented-control>
+                ` : nothing}
                 <button slot="actions" class="btn btn-primary command" type="button"
                     title=${this.t('list.upload')} aria-label=${this.t('list.upload')}
                     ?disabled=${this.actionsDisabled} @click=${this._upload}>
                     <platform-icon name="upload" size="16"></platform-icon>
                     <span>${this.t('list.upload')}</span>
                 </button>
-                <button slot="actions" class="btn command" type="button"
+                <button slot="actions" class="btn btn-secondary command" type="button"
                     title=${this.t('list.newEmpty')} aria-label=${this.t('list.newEmpty')}
                     ?disabled=${this.actionsDisabled} @click=${this._createEmpty}>
                     <platform-icon name="plus" size="16"></platform-icon>

@@ -1,4 +1,4 @@
-import { loginReturnPath, mobileLauncherTarget, mobileSessionRedirect } from '@platform/lib/utils/auth-redirect.js';
+import { demoLoginTarget, loginReturnPath, mobileLauncherTarget, mobileSessionRedirect } from '@platform/lib/utils/auth-redirect.js';
 import { EventBus } from '@platform/lib/events/bus.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
 import { createRouterEffect } from '@platform/lib/events/effects/router.effect.js';
@@ -18,6 +18,18 @@ describe('Холодный запуск мобильного диалога', ()
 
     const login = new URL('https://team.example.test/login#linnex-resume');
     const flows = '/flows/#linnex-resume';
+
+    it('после демовхода открывает чаты в Agents и рабочий стол в Linnex, всегда в компании с сервера', () => {
+        const entry = new URL('https://lvh.me:19483/login#linnex-resume');
+        const dashboard = 'https://demo.lvh.me:19483/dashboard';
+        expect(demoLoginTarget(entry, dashboard)).to.equal(dashboard);
+        entry.searchParams.set('redirect_uri', entry.origin + '/flows/');
+        expect(demoLoginTarget(entry, dashboard)).to.equal('https://demo.lvh.me:19483' + flows);
+        for (const uri of ['https://other.lvh.me:19483/flows/', entry.origin + '/flows/private', 'invalid']) {
+            entry.searchParams.set('redirect_uri', uri);
+            expect(demoLoginTarget(entry, dashboard)).to.equal(dashboard);
+        }
+    });
 
     it('пропускает открытие хранилища только при запуске с иконки на общем домене', () => {
         rememberMobileChat(chat);

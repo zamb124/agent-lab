@@ -16,6 +16,7 @@ import { css, html, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 
+import { surfaceActionStyles } from '../styles/shared/button.styles.js';
 import { PlatformElement } from '../platform-element/index.js';
 import './platform-icon.js';
 
@@ -69,6 +70,7 @@ export class PlatformMenu extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        surfaceActionStyles,
         css`
             :host {
                 display: block;
@@ -95,15 +97,15 @@ export class PlatformMenu extends PlatformElement {
                 font-size: var(--text-sm);
                 text-align: left;
                 cursor: pointer;
-                transition: var(--motion-transition-interactive);
+                --_surface-hover: var(--glass-tint-medium);
+                transition: var(--motion-transition-colors);
             }
 
             :host([compact]) .item {
                 padding: var(--space-1) var(--space-2);
             }
 
-            .item:hover:not([disabled]),
-            .item.is-active:not([disabled]) {
+            .item.is-active:focus-visible {
                 background: var(--glass-tint-medium);
             }
 
@@ -114,11 +116,6 @@ export class PlatformMenu extends PlatformElement {
 
             .item.is-danger {
                 color: var(--error);
-            }
-
-            .item:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: -2px;
             }
 
             .label {
@@ -218,6 +215,7 @@ export class PlatformMenu extends PlatformElement {
     }
 
     _onKeyDown(event: KeyboardEvent): void {
+        if (event.isComposing || event.defaultPrevented) return;
         if (event.key === 'ArrowDown') {
             event.preventDefault();
             this._moveActive(1);
@@ -247,16 +245,20 @@ export class PlatformMenu extends PlatformElement {
             return;
         }
         if (event.key === 'Enter' || event.key === ' ') {
-            const item = this.items[this._activeIndex];
-            if (item) {
-                event.preventDefault();
-                this._select(item);
-            }
+            // The focused native button owns activation, including Space release.
+            if (event.repeat) event.preventDefault();
             return;
         }
         if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
             this._handleTypeahead(event.key);
         }
+    }
+
+    override disconnectedCallback(): void {
+        if (this._typeaheadTimer !== null) clearTimeout(this._typeaheadTimer);
+        this._typeaheadTimer = null;
+        this._typeahead = '';
+        super.disconnectedCallback();
     }
 
     /** Переход к пункту по первым набранным буквам — привычно для меню. */
@@ -318,7 +320,7 @@ export class PlatformMenu extends PlatformElement {
         }
 
         const classes = [
-            'item',
+            'item surface-action',
             index === this._activeIndex ? 'is-active' : '',
             item.danger === true ? 'is-danger' : '',
         ]
@@ -335,7 +337,7 @@ export class PlatformMenu extends PlatformElement {
                 aria-disabled=${item.disabled === true ? 'true' : 'false'}
                 data-menu-item=${item.id}
                 @click=${() => this._select(item)}
-                @pointerenter=${() => {
+                @focus=${() => {
                     this._activeIndex = index;
                 }}
             >

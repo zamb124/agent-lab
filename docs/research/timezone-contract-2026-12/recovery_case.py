@@ -1,0 +1,346 @@
+"""Изолированная проверка. Запуск через recovery.py."""
+
+import asyncio
+import json
+import os
+import sys
+from datetime import UTC, timedelta
+
+import httpx2
+from oxyde import db
+from oxyde.migrations import apply_migrations
+from recovery import docker, port
+from redis.asyncio import Redis
+from redis.exceptions import ConnectionError as RedisConnectionError
+
+from apps.realtime.models.platform_event_log import PlatformEventLog
+from apps.realtime.services.bus_service import RealtimeBusService
+from apps.realtime.services.command_dispatcher import CommandDispatcher
+from apps.sync.models.call_link import SyncCallLink
+from apps.sync.models.calls import CallLinkCreate
+from apps.sync.services.call_link_service import SyncCallLinkService
+from apps.sync.services.channel_service import SyncChannelService
+from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
+from apps.sync.ws_presence import SyncPresenceService
+from core.api.calendar import CalendarUpsertRequest
+from core.authz.bootstrap import bootstrap_openfga
+from core.authz.factory import build_authz_service
+from core.billing.service import BillingService
+from core.calendar.reminders import calendar_notification_id
+from core.calendar.service import CalendarService
+from core.clients.redis_client import RedisClient
+from core.clients.service_client import ServiceClient
+from core.config import get_settings
+from core.config.models import DatabaseConfig, EventsConfig, OpenFGAConfig, RealtimeConfig
+from core.di.platform import billing_service
+from core.events.consumer import PlatformEventGroupConsumer
+from core.events.contract import PLATFORM_EVENTS_DLQ, PLATFORM_EVENTS_STREAM, PlatformEvent
+from core.events.redis_client import PlatformEventsRedis, install_platform_events_redis
+from core.integrations.oauth_service import OAuthService
+from core.models.calendar_models import CalendarAttendee, CalendarEvent, CalendarEventSource
+from core.models.identity_models import Company, User
+from core.namespace import NamespaceService
+from core.push.channels import build_push_channels, install_push_channels
+from core.push.consumer import PushConsumer
+from core.push.message import PushMessage
+from core.realtime.submit import bind_local_event_ingest
+from core.short_links.service import ShortLinkService
+from core.utils.background import finish_background_task
+from core.utils.time import epoch_seconds, format_instant, utcnow
+from core.websocket.publisher import Notification
+
+COMPANY = "utc-company"
+MEETING = "utc-meeting"
+IMAGE = "https://linnex.io/static/core/pwa/icons/icon-192x192.png"
+
+
+async def connect_databases(first: bool) -> None:
+    base = os.environ["PROBE_PG"]
+    urls = {key: base + key for key in ("shared", "sync", "realtime")}
+    if first:
+        for name, url in urls.items():
+            await db.init(default=url)
+            try:
+                chain = await apply_migrations(f"migrations/{name}")
+                assert chain and await apply_migrations(f"migrations/{name}") == []
+                print("OK migrations", name, chain[-1])
+            finally:
+                await db.close()
+    await db.init(default=urls["shared"], **urls)
+
+
+async def create_meeting(redis: RedisClient) -> CalendarEvent:
+    settings = get_settings()
+    url = f"http://127.0.0.1:{port(os.environ['PROBE_FGA'], 8080)}"
+    store, model = await bootstrap_openfga(api_url=url, api_token="", store_id="")
+    authz = build_authz_service(
+        OpenFGAConfig(
+            enabled=True,
+            api_url=url,
+            store_id=store,
+            authorization_model_id=model,
+        )
+    )
+    owner = User(
+        user_id="owner", name="Owner", active_company_id=COMPANY, companies={COMPANY: ["owner"]}
+    )
+    _ = await Company.set(
+        Company(company_id=COMPANY, name="UTC", members={"owner": ["owner"], "reader": ["member"]})
+    )
+    access = SyncChannelAccessService(authz)
+    billing = billing_service.function(settings.billing)
+    assert isinstance(billing, BillingService)
+    links = SyncCallLinkService(
+        authz,
+        access,
+        ShortLinkService(),
+        SyncChannelService(
+            authz,
+            access,
+            NamespaceService(authz),
+            SyncPresenceService(redis),
+        ),
+        billing,
+        settings.calls,
+    )
+    start = (utcnow() + timedelta(minutes=15)).replace(microsecond=123456)
+    end = start + timedelta(hours=1)
+    request = CalendarUpsertRequest.model_validate_json(
+        json.dumps(
+            {
+                "kind": "meeting",
+                "title": "UTC meeting",
+                "timezone": "Asia/Kathmandu",
+                "start_at": format_instant(start),
+                "end_at": format_instant(end),
+            }
+        )
+    )
+    try:
+        link = await links.create_link(
+            CallLinkCreate(
+                calendar_event_id=MEETING,
+                scheduled_title=request.title,
+                scheduled_start_at=request.start_at,
+                scheduled_end_at=request.end_at,
+                calendar_member_user_ids=["reader"],
+            ),
+            user=owner,
+            company_id=COMPANY,
+        )
+    finally:
+        await authz.close()
+    stored = await SyncCallLink.find_by_calendar_event(COMPANY, MEETING)
+    assert stored and stored.scheduled_start_at == start and stored.scheduled_end_at == end
+    assert stored.link_token == link.link_token and link.scheduled_start_at == start
+    assert await SyncCallLink.find_by_calendar_event("other", MEETING) is None
+    event = CalendarEvent(
+        event_id=MEETING,
+        source_id=MEETING,
+        source=CalendarEventSource.PLATFORM,
+        company_id=COMPANY,
+        created_by_user_id=owner.user_id,
+        title=request.title,
+        kind=request.kind,
+        timezone=request.timezone,
+        attendees=[CalendarAttendee(attendee_id="reader")],
+        start_at=start,
+        end_at=end,
+        deep_link=link.join_url,
+        metadata={
+            "sync_link_token": link.link_token,
+            "sync_channel_id": link.channel_id,
+            "sync_meeting": "1",
+            "reminder_image_url": IMAGE,
+        },
+    )
+    await CalendarEvent.merge_by_event_id(event)
+    print("OK Calendar UTC -> Sync link + OpenFGA + short link")
+    return event
+
+
+async def pending() -> CalendarEvent:
+    now = utcnow()
+    (row,) = await CalendarEvent.list_unsent_platform_meeting_reminders_by_start_at_asc(
+        window_start=now,
+        window_end=now + timedelta(minutes=16),
+        limit=5,
+    )
+    assert row.start_at.tzinfo == UTC and row.start_at.microsecond == 123456
+    return row
+
+
+async def exercise(first: bool) -> None:
+    config = get_settings()
+    redis_cid = os.environ["PROBE_REDIS"]
+    cf_url = f"http://127.0.0.1:{port(os.environ['PROBE_CF'], 8000)}/api"
+    assert config.realtime.centrifugo_api_url == cf_url
+    assert config.server.platform_public_base_url == "https://calendar.example.test"
+    url = f"redis://127.0.0.1:{port(redis_cid, 6379)}/0"
+    redis = RedisClient(url)
+    assert (
+        docker("inspect", "-f", '{{index .Config.Labels "linnex.test"}}', redis_cid)
+        == "calendar-recovery"
+    )
+    await connect_databases(first)
+    bus_redis = PlatformEventsRedis(DatabaseConfig(redis_url=url), EventsConfig())
+    install_platform_events_redis(bus_redis)
+    settings = RealtimeConfig(sweeper_interval_seconds=1)
+    dispatcher = CommandDispatcher(settings)
+    bus = RealtimeBusService(settings, dispatcher)
+    bind_local_event_ingest(bus.ingest)
+    calendar = CalendarService(
+        OAuthService(redis, config.server), ServiceClient(), config.calendar_sync, config.server
+    )
+    try:
+        if first:
+            _ = await create_meeting(redis)
+        event = await pending()
+        key = calendar_notification_id(event, "start")
+        assert event.deep_link
+        if first:
+            _ = docker("stop", "-t", "3", redis_cid)
+            try:
+                _ = await calendar.send_sync_meeting_reminder(event, event.deep_link)
+            except RedisConnectionError:
+                pass
+            else:
+                raise AssertionError("Publication succeeded with Redis stopped")
+            row = await PlatformEventLog.get(key)
+            assert row and row.publication_cursor == 0
+            assert (await pending()).sync_join_reminder_sent_at is None
+            print("OK PostgreSQL committed before real Redis outage, no false receipt")
+            return
+        if sys.argv[1] == "outage":
+            cf = os.environ["PROBE_CF"]
+            assert (
+                docker("inspect", "-f", '{{index .Config.Labels "linnex.test"}}', cf)
+                == "calendar-recovery"
+            )
+            _ = docker("stop", "-t", "3", cf)
+            try:
+                _ = await calendar.send_sync_meeting_reminder(event, event.deep_link)
+            except RuntimeError as exc:
+                assert isinstance(exc.__cause__, httpx2.HTTPError), str(exc)
+            else:
+                raise AssertionError("Publication succeeded with Centrifugo stopped")
+            row = await PlatformEventLog.get(key)
+            assert row and row.publication_cursor == 1
+            assert (await pending()).sync_join_reminder_sent_at is None
+            print("OK Redis confirmed, Centrifugo stopped, no false receipt")
+            return
+        if sys.argv[1] == "publish":
+            await push_group(redis).prepare()
+            _ = await bus.ingest(await bus.get_event(key))
+            raise AssertionError("Missing PostgreSQL barrier")
+        await verify_restart(bus, calendar, redis, event, key, url)
+    finally:
+        await dispatcher.aclose()
+        await bus_redis.aclose()
+        await redis.close()
+        await db.close()
+
+
+def push_group(redis: RedisClient) -> PlatformEventGroupConsumer:
+    return PlatformEventGroupConsumer(
+        group="realtime",
+        consumer_name="calendar-probe",
+        on_event=PushConsumer(redis).handle_event,
+    )
+
+
+async def verify_restart(
+    bus: RealtimeBusService,
+    calendar: CalendarService,
+    redis: RedisClient,
+    event: CalendarEvent,
+    key: str,
+    url: str,
+) -> None:
+    config = get_settings()
+    snapshot = await bus.get_event(key)
+    assert event.deep_link and snapshot.company_id == COMPANY
+    assert snapshot.delivery and snapshot.delivery.user_ids == ["owner", "reader"]
+    await asyncio.sleep(1.1)
+    winners = await asyncio.gather(*(bus.recover_publications() for _ in range(8)))
+    assert sum(winners) == 1, winners
+    row = await PlatformEventLog.get(key)
+    assert row and row.publication_cursor is None
+    assert await bus.recover_publications() == 0
+    results = await asyncio.gather(
+        *(calendar.send_sync_meeting_reminder(event, event.deep_link) for _ in range(8))
+    )
+    assert sum(results) == 2 and results.count(2) == 1
+    assert await calendar.send_sync_meeting_reminder(event, event.deep_link) == 0
+    saved = await CalendarEvent.by_event_id(COMPANY, event.event_id)
+    assert saved and saved.sync_join_reminder_sent_at == saved.updated_at
+    assert (await bus.get_event(key)) == snapshot
+    assert (
+        await PlatformEventLog.objects.filter(company_id=COMPANY, type=snapshot.type).count() == 1
+    )
+    print("OK restart, 8 concurrent recoveries, 8 scheduler retries, one event, one receipt")
+    async with Redis.from_url(url, decode_responses=True) as client:
+        entries = await client.xrange(PLATFORM_EVENTS_STREAM)
+        matches = [
+            entry
+            for _, fields in entries
+            if (entry := PlatformEvent.model_validate_json(fields["event"])).event_id == key
+        ]
+        assert matches == [snapshot], len(matches)
+    async with httpx2.AsyncClient() as client:
+        for user in ("owner", "reader", "outsider"):
+            result = await client.post(
+                config.realtime.centrifugo_api_url + "/history",
+                headers={"X-API-Key": config.realtime.centrifugo_api_key},
+                json={"channel": "user:" + user, "limit": 100},
+            )
+            _ = result.raise_for_status()
+            history = result.json()["result"].get("publications", [])
+            frames = [p["data"] for p in history if p["data"]["event_id"] == key]
+            if user == "outsider":
+                assert not frames
+            else:
+                assert frames == [json.loads(snapshot.ws_frame_json())], len(frames)
+    print("OK one stream entry, one private publication per recipient, outsider excluded")
+    payload = snapshot.payload
+    assert isinstance(payload, dict)
+    notice = Notification.model_validate({**payload, "type": payload["kind"]})
+    assert notice.data["start_at"] == format_instant(event.start_at)
+    assert notice.presentation and notice.presentation.countdown_until == event.start_at
+    assert notice.presentation.image_url == IMAGE
+    assert notice.action_url == event.deep_link and notice.created_at.tzinfo == UTC
+    channels = build_push_channels(config)
+    install_push_channels(channels)
+    task = asyncio.create_task(push_group(redis).run())
+    try:
+        async with Redis.from_url(url, decode_responses=True) as client, asyncio.timeout(30):
+            while True:
+                (group,) = await client.xinfo_groups(PLATFORM_EVENTS_STREAM)
+                if group["lag"] == 0 and group["pending"] == 0:
+                    assert group["name"] == "realtime" and group["entries-read"] == 1, group
+                    assert await client.xlen(PLATFORM_EVENTS_DLQ) == 0
+                    break
+                await asyncio.sleep(0.05)
+    finally:
+        await finish_background_task(task)
+        await channels.aclose()
+    print("OK PushConsumer Redis group read 1, pending 0, DLQ 0")
+    messages = [
+        PushMessage.from_notification(key, notice, company_id=COMPANY, recipient_id=user)
+        for user in snapshot.delivery.user_ids
+    ]
+    deadline = epoch_seconds(event.start_at)
+    for push in messages:
+        assert push.apns_payload()["countdown"] == str(deadline)
+        assert push.presentation_fields()["countdown"] == str(deadline)
+        assert push.expires_at == deadline
+        assert push.activity_payload(deadline) is None
+        assert push.activity_payload(deadline - 1) is not None
+    assert messages[0].timer_thread() != messages[1].timer_thread()
+    print(
+        "OK PushConsumer, APNs/Android countdown, scoped timers and exact expiry. No device delivery."
+    )
+
+
+if __name__ == "__main__":
+    asyncio.run(exercise(sys.argv[1] == "exercise"))

@@ -1,8 +1,11 @@
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { fixture, html, expect, elementUpdated, waitUntil } from '../browser/helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../browser/helpers/reset.js';
-import { ensureTokensLoaded, qs, shadow, type TestEl } from '../browser/helpers/dom.js';
+import { ensureTokensLoaded, qs, settleAnimations, shadow, type TestEl } from '../browser/helpers/dom.js';
 import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/platform-file-row.js';
+import '@platform/lib/components/platform-file-card.js';
+import '../../../apps/office/ui/components/office-file-details-panel.js';
 import '@platform/lib/components/layout/platform-sidebar-nav-tree.js';
 import '@platform/lib/components/platform-services-launcher.js';
 import '@platform/lib/components/platform-mail-calendar-rail.js';
@@ -39,6 +42,74 @@ describe('Touch controls', () => {
         await ensureTokensLoaded();
         document.body.style.margin = '0';
         expect(matchMedia('(pointer: coarse)').matches).to.be.true;
+    });
+
+    it('uses separate touch targets for a document, checkbox and menu at the bottom edge', async function () {
+        this.timeout(20000);
+        await setViewport({ width: 320, height: 568 });
+        const stage = await fixture<TestEl>(html`
+            <section style="display:grid;position:fixed;bottom:0;inset-inline:0;gap:8px">
+                <platform-file-card action="browse" selectable file-name="Quarterly report.pdf">
+                    <office-entry-actions-menu slot="actions"></office-entry-actions-menu>
+                </platform-file-card>
+                <platform-file-row action="browse" selectable file-name="Marketing plan.pdf">
+                    <office-entry-actions-menu slot="actions"></office-entry-actions-menu>
+                </platform-file-row>
+            </section>`);
+        for (const entry of stage.children) {
+            const events: string[] = [];
+            for (const type of ['select-toggle', 'open', 'action']) entry.addEventListener(type, () => events.push(type));
+            const menu = qs(entry, 'office-entry-actions-menu');
+            const trigger = qs(shadow(menu), 'button');
+            const label = qs(shadow(entry), 'label');
+            const title = qs(shadow(entry), 'button.file-name');
+            checkTargets(stage, label, trigger);
+            expect(title.getBoundingClientRect().right).to.be.at.most(trigger.getBoundingClientRect().left
+                + (entry.localName === 'platform-file-card' ? trigger.offsetWidth : 0));
+            await tap(label);
+            await tap(trigger);
+            await waitUntil(() => !!shadow(menu).querySelector('platform-popover:popover-open'));
+            const layer = qs(shadow(menu), 'platform-popover');
+            await settleAnimations(qs(shadow(layer), '.surface'));
+            const commands = qs(shadow(menu), 'platform-menu');
+            const rename = qs(shadow(commands), '[data-menu-item=rename]');
+            const actions = Array.from(shadow(commands).querySelectorAll('button'));
+            checkTargets(commands, ...actions);
+            expect(commands.getBoundingClientRect().bottom).to.be.at.most(innerHeight);
+            expect(commands.getBoundingClientRect().top).to.be.at.least(0);
+            await tap(rename);
+            expect(events).to.deep.equal(['select-toggle', 'action']);
+            expect(trigger.getAttribute('aria-expanded')).to.equal('false');
+            await tap(title);
+            expect(events).to.deep.equal(['select-toggle', 'action', 'open']);
+        }
+    });
+
+    it('keeps inspector commands independent on a narrow screen', async function () {
+        this.timeout(15000);
+        await setViewport({ width: 320, height: 568 });
+        const date = '2026-01-01T00:00:00Z';
+        const file = { file_id: 'test', file_category: 'pdf', title: 'Quarterly report.pdf', file_size: 1250,
+            created_at: date, updated_at: date, created_by_user_id: 'u1', file_expires_at: null };
+        const panel = await fixture<TestEl>(html`<office-file-details-panel style="width:100%;min-width:0;height:100vh"
+            .document=${file}></office-file-details-panel>`);
+        const root = shadow(panel);
+        const more = qs(root, 'office-entry-actions-menu');
+        const trigger = qs(shadow(more), 'button');
+        const close = qs(root, '.close-btn');
+        const star = qs(root, '.favorite');
+        checkTargets(panel, close, qs(root, '.btn-primary'), qs(root, '.btn-secondary:not(.favorite)'), star, trigger);
+        const actions: string[] = [];
+        panel.addEventListener('action', e => actions.push((e as CustomEvent).detail.action));
+        await tap(star);
+        await tap(trigger);
+        await elementUpdated(more);
+        const menu = shadow(qs(shadow(more), 'platform-menu'));
+        const layer = qs(shadow(more), 'platform-popover');
+        await settleAnimations(qs(shadow(layer), '.surface'));
+        expect(menu.querySelectorAll('button.item').length).to.equal(2);
+        await tap(qs(menu, '[data-menu-item="rename"]'));
+        expect(actions).to.deep.equal(['toggle-starred', 'rename']);
     });
 
     it('keeps tablet sidebar targets separate and activates just the touched route', async function () {

@@ -259,12 +259,6 @@
         "openFailed": "Не удалось открыть файл",
         "catalogEmpty": "В каталоге нет файлов с публичной ссылкой"
     },
-    "links": {
-        "section": "Связи платформы",
-        "createWorkItem": "Создать задачу WorkItem",
-        "attachCrm": "Привязать к CRM",
-        "openSync": "Обсудить в Sync"
-    },
     "catalogs": {
         "heading": "Каталоги документов",
         "create": "Новый каталог",

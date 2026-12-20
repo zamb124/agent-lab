@@ -2,7 +2,6 @@
 
 import asyncio
 import csv
-import io
 import os
 import secrets
 import subprocess
@@ -14,7 +13,6 @@ from urllib.parse import urlsplit
 
 import asyncpg
 from asyncpg.exceptions import PostgresError
-from check_schema import QUERY as INVENTORY
 from oxyde import Field, Model, db, execute_raw
 from oxyde.migrations import MigrationContext, apply_migrations
 from pydantic import AwareDatetime, TypeAdapter, ValidationError
@@ -22,10 +20,11 @@ from pydantic import AwareDatetime, TypeAdapter, ValidationError
 from core.calendar.reminders import meeting_reminder
 from core.db.instant_migration import migrate_instants
 from core.db.instant_reconciliation import RowEvidence, TableEvidence, TimeEvidence, reconcile_table
+from core.db.migration_manifest import load_migration_manifest
 from core.models.calendar_models import CalendarEvent, CalendarEventSource
+from scripts.testing.instant_schema import QUERY
 
 ROOT = Path(__file__).parent
-QUERY = INVENTORY.split("BEGIN READ ONLY;")[1].split("COMMIT;")[0]
 SAMPLES = (
     ("2026-10-25T02:30:00.123456+02:00", "2026-10-25T00:30:00.123456Z"),
     ("2026-10-25T02:30:00.123456+01:00", "2026-10-25T01:30:00.123456Z"),
@@ -376,7 +375,7 @@ async def check_calendar() -> None:
 
 async def check_chain(
     cid: str, url: str, database: str, snapshot: dict[tuple[str, str], str]
-) -> dict[tuple[str, str, str], str]:
+) -> None:
     service = "flows" if database == "platform_agents" else database.removeprefix("platform_")
     directory = str(Path("migrations") / service)
     chain = sorted(path.stem for path in Path(directory).glob("[0-9]*.py"))
@@ -405,6 +404,12 @@ async def check_chain(
                 expected.add(("auth_sessions", "expires_at"))
                 await check_receipt_migration(c, directory)
                 expected.add(("calendar_events", "sync_join_reminder_sent_at"))
+                step = chain.index("0031_calendar_receipt")
+            assert await apply_migrations(directory) == chain[step + 1:]
+            if service == "realtime":
+                assert not await c.fetchval(
+                    "SELECT EXISTS(SELECT FROM platform_event_log WHERE publication_cursor IS NOT NULL)"
+                )
         else:
             assert await apply_migrations(directory) == chain
         after = await c.fetch(QUERY)
@@ -414,7 +419,6 @@ async def check_chain(
         if service == "shared":
             await check_calendar()
         print(database, len(chain), "migrations,", len(after), "columns, second run empty")
-        return {(database, r["table_name"], r["column_name"]): r["sql_type"] for r in after}
     finally:
         await db.close()
         await c.close()
@@ -461,19 +465,27 @@ async def main() -> None:
         else:
             raise TimeoutError("Postgres")
         await probe(url + "postgres")
-        actual: dict[tuple[str, str, str], str] = {}
         for name in sorted(
             inventory, key=lambda item: (item not in {"platform_realtime", "platform_shared"}, item)
         ):
             snapshot = inventory[name]
-            actual.update(await check_chain(cid, url, name, snapshot))
-        # В реестре приложения недопустима исследовательская модель Clock.
-        inventory_csv = io.StringIO()
-        csv.writer(inventory_csv).writerows((*key, kind) for key, kind in sorted(actual.items()))
-        _ = subprocess.run(
-            [sys.executable, str(ROOT / "check_schema.py"), "--inventory"],
-            input=inventory_csv.getvalue(), text=True, check=True,
+            await check_chain(cid, url, name, snapshot)
+        # Отдельный процесс регистрирует только модели приложений, без тестовой Clock.
+        env = dict(os.environ)
+        for entry in load_migration_manifest().services:
+            database = "platform_agents" if entry.name == "flows" else f"platform_{entry.name}"
+            assert database in inventory
+            env["DATABASE__" + entry.database_url_key.upper()] = url + database
+        command = [sys.executable, "-m", "scripts.testing.instant_schema"]
+        _ = subprocess.run(command, env=env, check=True)
+        _ = docker(
+            "exec", cid, "psql", "-U", "postgres", "-d", "platform_shared", "-v", "ON_ERROR_STOP=1",
+            "-c", "ALTER TABLE auth_sessions ALTER COLUMN expires_at TYPE timestamp USING expires_at AT TIME ZONE 'UTC'",
         )
+        drift = subprocess.run(command, env=env, capture_output=True, text=True)
+        assert drift.returncode == 1 and "naive_db=1" in drift.stdout and "errors=1" in drift.stdout
+        assert "platform_shared.auth_sessions.expires_at timestamp without time zone date_time_utc" in drift.stdout
+        print("schema guard: rejected one changed column after a successful upgrade")
     finally:
         _ = docker("stop", cid)
 

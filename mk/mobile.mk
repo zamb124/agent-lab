@@ -19,10 +19,10 @@ mobile:
 	@echo "  make mobile-check   — проверить инструменты, подпись и номера в Play internal [PLATFORM=ios|android]"
 	@echo "  make mobile-build PRODUCT=agents PLATFORM=ios VERSION=1.0.1 BUILD=3"
 	@echo "  make mobile-internal PRODUCT=agents PLATFORM=android VERSION=1.0.1 BUILD=3"
-	@echo "  make mobile-rustore-apk PRODUCT=agents BUILD=1"
+	@echo "  make mobile-rustore-apk PRODUCT=agents VERSION=1.1.2 BUILD=13 UPLOAD_TO_PLAY=1"
 	@echo "PRODUCT=$$(node -p 'Object.keys(require("./mobile/config/products.json")).join("|")')   PLATFORM=ios|android   Номера в примерах замени на актуальные."
 	@echo "Обе сборки готовят витрину и снимки. Только mobile-internal отправляет бинарник тестировщикам."
-	@echo "Для RuStore укажи существующий versionCode из Google Play. Публикации нет."
+	@echo "RuStore: с UPLOAD_TO_PLAY=1 загрузить AAB только для подписи. Без флага скачать APK по BUILD."
 
 mobile-test:
 	@node --test mobile/scripts/prepare.test.ts mobile/scripts/discovery.test.ts mobile/scripts/aso.test.ts
@@ -54,7 +54,9 @@ mobile-build mobile-internal: mobile-test
 		{ echo "Нужны PRODUCT, PLATFORM, VERSION и BUILD. Справка — make mobile" >&2; exit 2; }
 	@bash mobile/scripts/internal.sh "$$PRODUCT" "$$PLATFORM" "$$VERSION" "$$BUILD" "$(@:mobile-%=%)"
 
-mobile-rustore-apk:
-	@test -n "$$PRODUCT" && test -n "$$BUILD" || \
-		{ echo "Нужны PRODUCT и BUILD из Play. Справка — make mobile" >&2; exit 2; }
-	@uv run python mobile/scripts/play_apk.py "$$PRODUCT" "$$BUILD" "$$HOME/Downloads/RuStore"
+mobile-rustore-apk: $(if $(filter 1,$(UPLOAD_TO_PLAY)),mobile-test)
+	@if [ "$$UPLOAD_TO_PLAY" = 1 ]; then \
+		bash mobile/scripts/internal.sh "$$PRODUCT" android "$$VERSION" "$$BUILD" rustore; \
+	else \
+		uv run python mobile/scripts/play_apk.py "$$PRODUCT" "$$BUILD" "$$HOME/Downloads/RuStore"; \
+	fi

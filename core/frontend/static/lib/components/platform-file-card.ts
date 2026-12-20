@@ -41,9 +41,11 @@ export class PlatformFileCard extends PlatformElement {
         fileSelectionStyles,
         css`
             :host {
-                display: block;
+                display: grid;
+                min-width: 0;
             }
             .card {
+                min-width: 0;
                 position: relative;
                 display: flex;
                 flex-direction: column;

@@ -1,5 +1,4 @@
 -- Read-only. One public application schema, no row values.
-BEGIN READ ONLY;
 SELECT current_database() AS database_name, c.relname AS table_name, a.attname AS column_name,
        format_type(a.atttypid, a.atttypmod) AS sql_type, a.attnotnull AS required,
        EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.oid AND a.attnum = ANY(i.indkey)) AS indexed,
@@ -16,4 +15,3 @@ WHERE n.nspname = 'public' AND c.relkind IN ('r','p')
   AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid
                     AND d.classid = 'pg_class'::regclass AND d.deptype = 'e')
 ORDER BY c.relname, a.attname;
-COMMIT;

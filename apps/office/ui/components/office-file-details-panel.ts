@@ -6,15 +6,14 @@ import { ragIndexIcon } from '@platform/lib/components/file-entry.js';
 import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
-import {
-    documentsControlHostStyles,
-    documentsPanelActionStyles,
-} from '../styles/documents-controls.styles.js';
+import { menuTrigger } from '@platform/lib/styles/shared/action-menu.styles.js';
+import { buttonStyles, surfaceActionStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { documentsPanelActionStyles } from '../styles/documents-controls.styles.js';
 import { resolveFileIconKey } from '@platform/lib/utils/file-icons.js';
 import { formatFileSize } from '@platform/lib/utils/format-file-size.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { formatFileRetentionRemaining } from '@platform/lib/utils/format-file-retention.js';
+import './office-entry-actions-menu.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-user-chip.js';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
@@ -41,12 +40,11 @@ export class OfficeFileDetailsPanel extends PlatformElement {
     declare explorerView: string;
     declare namespaceRoot: boolean;
     declare starred: boolean;
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         buttonStyles,
-        documentsControlHostStyles,
+        surfaceActionStyles,
         documentsPanelActionStyles,
         css`
             :host {
@@ -73,19 +71,7 @@ export class OfficeFileDetailsPanel extends PlatformElement {
                 text-transform: uppercase;
                 letter-spacing: 0.04em;
             }
-            .close-btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 2rem;
-                height: 2rem;
-                border: none;
-                border-radius: var(--radius-md);
-                background: transparent;
-                color: var(--text-secondary);
-                cursor: pointer;
-            }
-            .close-btn:hover { background: var(--glass-solid-medium); }
+            .close-btn { ${menuTrigger} }
             .body {
                 flex: 1;
                 min-height: 0;
@@ -94,14 +80,6 @@ export class OfficeFileDetailsPanel extends PlatformElement {
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-4);
-            }
-            .section-title {
-                font-size: var(--text-xs);
-                font-weight: 700;
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-                color: var(--text-tertiary);
-                margin-bottom: var(--space-2);
             }
             .icon-wrap {
                 display: flex;
@@ -127,11 +105,6 @@ export class OfficeFileDetailsPanel extends PlatformElement {
             .rag-index-value--pending { color: var(--warning); }
             .rag-index-value--failed { color: var(--error); }
             .rag-index-value--absent { color: var(--text-tertiary); }
-            .link-row {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
-            }
             .missing-banner {
                 display: flex;
                 gap: var(--space-2);
@@ -174,7 +147,7 @@ export class OfficeFileDetailsPanel extends PlatformElement {
     }
 
     private _isFileMissing(doc: Record<string, unknown> | null) {
-        return doc && doc.file_availability === 'missing';
+        return doc?.file_availability === 'missing';
     }
 
     private _formatDate(iso: unknown) {
@@ -210,17 +183,7 @@ export class OfficeFileDetailsPanel extends PlatformElement {
         return catalog.file_count;
     }
 
-    private _catalogCanDelete(catalog: Record<string, unknown>) {
-        if (catalog.is_owner !== true) {
-            return false;
-        }
-        return this._catalogFileCount(catalog) === 0 && this.subcatalogCount === 0;
-    }
-
     private _renderCatalogActions(catalog: Record<string, unknown>, { showOpen }: { showOpen: boolean }) {
-        const isOwner = catalog.is_owner === true;
-        const showMembers = isOwner && catalog.company_visible !== true;
-        const canDelete = this._catalogCanDelete(catalog);
         return html`
             <div class="actions">
                 ${showOpen ? html`
@@ -228,37 +191,13 @@ export class OfficeFileDetailsPanel extends PlatformElement {
                         ${this.t('list.open')}
                     </button>
                 ` : ''}
-                ${isOwner ? html`
-                    <button class="btn ${showOpen ? '' : 'btn-primary'}" type="button" @click=${() => this._action('edit')}>
-                        ${this.t('catalogs.edit')}
-                    </button>
-                    <button class="btn" type="button" @click=${() => this._action('access')}>
+                ${catalog.is_owner === true ? html`
+                    <button class="btn btn-secondary" type="button" @click=${() => this._action('access')}>
                         ${this.t('access.menuShare')}
                     </button>
                 ` : ''}
-                ${showMembers ? html`
-                    <button class="btn" type="button" @click=${() => this._action('members')}>
-                        ${this.t('catalogs.members')}
-                    </button>
-                ` : ''}
-                ${isOwner ? html`
-                    <button class="btn" type="button" @click=${() => this._action('rag')}>
-                        ${this.t('catalog_context_menu.rag')}
-                    </button>
-                ` : ''}
-                <button class="btn" type="button" @click=${() => this._action('create-subcatalog')}>
-                    ${this.t('tree.newSubcatalog')}
-                </button>
-                ${isOwner ? html`
-                    <button
-                        class="btn btn-danger"
-                        type="button"
-                        ?disabled=${!canDelete}
-                        @click=${() => { if (canDelete) this._action('delete'); }}
-                    >
-                        ${this.t('catalogs.delete')}
-                    </button>
-                ` : ''}
+                <office-entry-actions-menu details .catalog=${catalog} ?has-child-catalogs=${this.subcatalogCount > 0}
+                    entry-label=${catalog.title}></office-entry-actions-menu>
             </div>
         `;
     }
@@ -307,28 +246,6 @@ export class OfficeFileDetailsPanel extends PlatformElement {
         `;
     }
 
-    _renderPlatformLinks() {
-        return html`
-            <div>
-                <div class="section-title">${this.t('links.section')}</div>
-                <div class="link-row">
-                    <button class="link-btn" type="button" @click=${() => this._action('create-work-item')}>
-                        <platform-icon name="check-square" size="16"></platform-icon>
-                        ${this.t('links.createWorkItem')}
-                    </button>
-                    <button class="link-btn" type="button" @click=${() => this._action('attach-crm')}>
-                        <platform-icon name="users" size="16"></platform-icon>
-                        ${this.t('links.attachCrm')}
-                    </button>
-                    <button class="link-btn" type="button" @click=${() => this._action('open-sync')}>
-                        <platform-icon name="message" size="16"></platform-icon>
-                        ${this.t('links.openSync')}
-                    </button>
-                </div>
-            </div>
-        `;
-    }
-
     private _renderRagIndexRow(doc: Record<string, unknown>) {
         const status = doc.rag_index_status;
         if (typeof status !== 'string') {
@@ -349,7 +266,7 @@ export class OfficeFileDetailsPanel extends PlatformElement {
         `;
     }
 
-    private _renderDocumentActions({ fileMissing, isDeleted }: { fileMissing: boolean; isDeleted: boolean }) {
+    private _renderDocumentActions(doc: Record<string, unknown>, fileMissing: boolean, isDeleted: boolean) {
         if (isDeleted) {
             return html`
                 <div class="actions">
@@ -364,23 +281,25 @@ export class OfficeFileDetailsPanel extends PlatformElement {
         }
         return html`
             <div class="actions">
-                ${fileMissing ? '' : html`
+                ${fileMissing ? html`
+                    <button class="btn btn-danger" type="button" @click=${() => this._action('delete')}>
+                        ${this.t('list.delete')}
+                    </button>
+                ` : html`
                     <button class="btn btn-primary" type="button" @click=${() => this._action('open')}>
                         ${this.t('list.open')}
                     </button>
-                    <button class="btn" type="button" @click=${() => this._action('toggle-starred')}>
-                        ${this.starred ? this.t('nav.unstar') : this.t('nav.star')}
-                    </button>
-                    <button class="btn" type="button" @click=${() => this._action('share')}>
+                    <button class="btn btn-secondary" type="button" @click=${() => this._action('share')}>
                         ${this.t('access.menuShare')}
                     </button>
-                    <button class="btn" type="button" @click=${() => this._action('rename')}>
-                        ${this.t('list.rename')}
+                    <button class=${this.starred ? 'btn btn-accent favorite' : 'btn btn-secondary favorite'} type="button"
+                        aria-label=${this.starred ? this.t('nav.unstar') : this.t('nav.star')}
+                        title=${this.starred ? this.t('nav.unstar') : this.t('nav.star')}
+                        @click=${() => this._action('toggle-starred')}>
+                        <platform-icon name="star" size="18"></platform-icon>
                     </button>
+                    <office-entry-actions-menu details entry-label=${doc.title}></office-entry-actions-menu>
                 `}
-                <button class="btn btn-danger" type="button" @click=${() => this._action('delete')}>
-                    ${this.t('list.delete')}
-                </button>
             </div>
         `;
     }
@@ -406,7 +325,7 @@ export class OfficeFileDetailsPanel extends PlatformElement {
                     </div>
                 </div>
             ` : ''}
-            ${this._renderDocumentActions({ fileMissing: Boolean(fileMissing), isDeleted })}
+            ${this._renderDocumentActions(doc, fileMissing, isDeleted)}
             <div class="meta-grid">
                 <div class="meta-row">
                     <span class="meta-label">${this.t('details.catalog')}</span>
@@ -440,7 +359,6 @@ export class OfficeFileDetailsPanel extends PlatformElement {
                     </span>
                 </div>
             </div>
-            ${this._renderPlatformLinks()}
         `;
     }
 
@@ -458,9 +376,11 @@ export class OfficeFileDetailsPanel extends PlatformElement {
         return html`
             <div class="head">
                 <span class="head-title">${this.t('details.title')}</span>
-                <button class="close-btn" type="button" aria-label=${this.t('close', {}, 'common')} @click=${this._close}>
-                    <platform-icon name="close" size="16"></platform-icon>
-                </button>
+                ${this.document || this.selectedCatalog ? html`
+                    <button class="close-btn surface-action" type="button" aria-label=${this.t('close', {}, 'common')} @click=${this._close}>
+                        <platform-icon name="close" size="16"></platform-icon>
+                    </button>
+                ` : ''}
             </div>
             <div class="body">
                 ${this.document

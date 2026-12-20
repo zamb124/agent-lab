@@ -83,6 +83,7 @@ export class PlatformFileRow extends PlatformElement {
                 text-overflow: ellipsis;
                 white-space: nowrap;
             }
+            .cell-title > platform-icon { flex: none; }
             .cell-title-text {
                 min-width: 0;
                 overflow: hidden;

@@ -15,6 +15,7 @@ from core.api.calendar import CalendarUpsertRequest
 from core.calendar.reminders import (
     REMINDER_IMAGE_META,
     SYNC_MEETING_FLAG_META,
+    calendar_notification_id,
     meeting_change,
     meeting_reminder,
 )
@@ -95,6 +96,25 @@ class TestInstants(unittest.TestCase):
                 "kind": "meeting",
             }
         )
+
+    def test_notification_identity_is_a_versioned_company_fact(self) -> None:
+        event = self._meeting()
+        event.updated_at = datetime.fromisoformat(FIRST)
+        key = calendar_notification_id(event, "start")
+        same = event.model_copy(update={"updated_at": event.updated_at.astimezone(ZoneInfo(ZONE))})
+        self.assertEqual(calendar_notification_id(same, "start"), key)
+        self.assertEqual(calendar_notification_id(CalendarEvent.model_validate_json(event.model_dump_json()), "start"), key)
+        variants = [
+            calendar_notification_id(event, "invite"),
+            calendar_notification_id(event, "remove"),
+            calendar_notification_id(event, "change"),
+            calendar_notification_id(event.model_copy(update={"company_id": "elsewhere"}), "start"),
+            calendar_notification_id(event.model_copy(update={"event_id": "two"}), "start"),
+            calendar_notification_id(
+                event.model_copy(update={"updated_at": event.updated_at.replace(microsecond=123457)}), "start",
+            ),
+        ]
+        self.assertEqual(len({key, *variants}), 1 + len(variants))
 
     def test_calendar_model(self) -> None:
         payload = dict(timezone=ZONE, title="Meeting", start_at=FIRST, end_at=SECOND)

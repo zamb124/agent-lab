@@ -34,6 +34,7 @@ function recentOrderIndex(order: ReadonlyMap<string, number>, fileId: string): n
     }
     return index;
 }
+import { preserveFileEntryFocus } from '@platform/lib/components/file-entry.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
@@ -62,8 +63,7 @@ import '@platform/lib/components/platform-empty-state.js';
 import '../components/office-integration-banner.js';
 import '../components/office-file-toolbar.js';
 import '../components/office-file-details-panel.js';
-import '../components/office-file-actions-menu.js';
-import '../components/office-catalog-actions-menu.js';
+import '../components/office-entry-actions-menu.js';
 import '../components/office-catalog-semantic-search-results.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 
@@ -194,6 +194,10 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         this._catalogs.load();
     }
 
+    protected override update(changed: PropertyValues<this>): void {
+        preserveFileEntryFocus(this.shadowRoot, () => super.update(changed));
+    }
+
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
         this._ensureSearchMode();
@@ -317,7 +321,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         const query = typeof state.searchQuery === 'string' ? state.searchQuery.trim() : '';
         if (!catalogId || query.length === 0) return;
         if (this._searchTimer !== undefined) return;
-        const selected = stringList(state.selectedFileIds);
+        const selected = state.selectedFileIds;
         const catalogOptions = {
             ...(state.searchMode === 'semantic' ? this._activeCatalogSearchOptions() : {}),
             match_mode: state.searchMode,
@@ -453,16 +457,6 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
             throw new Error('OfficeDocumentsExplorerPage: catalog.file_count required');
         }
         return this.t('catalogs.fileCount', { count: String(catalog.file_count) });
-    }
-
-    private _catalogCanDelete(catalog: Record<string, unknown>) {
-        if (catalog.is_owner !== true) {
-            return false;
-        }
-        if (typeof catalog.file_count !== 'number') {
-            throw new Error('OfficeDocumentsExplorerPage: catalog.file_count required');
-        }
-        return catalog.file_count === 0 && this._subcatalogCount(catalog.catalog_id as string) === 0;
     }
 
     private _catalogItemKey(catalog: Record<string, unknown>) {
@@ -714,6 +708,11 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         const searchMode = e.detail && e.detail.searchMode;
         if (searchMode !== 'files' && searchMode !== 'literal' && searchMode !== 'semantic') return;
         if (searchMode === 'semantic' && !this._semanticSearchAvailable()) return;
+        const state = this._documents.state;
+        if (state.searchMode === 'files' && searchMode !== 'files' && state.selectedFileIds.length) {
+            const ids = this._checkedIds(this._visibleDocuments());
+            if (ids.size !== state.selectedFileIds.length) this._documents.setFileSelection({ fileIds: [...ids] });
+        }
         this._documents.setSearchMode({ searchMode });
         this._lastLoadKey = '';
         this._lastContentSearchKey = '';
@@ -837,16 +836,12 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
     }
 
     private _docByFileId(fileId: string): OfficeDocumentItem | undefined {
-        const fromList = documentItems(this._documents.state.items).find((d) => d.file_id === fileId);
-        if (fromList) return fromList;
-        if (this._documents.state.explorerView === 'deleted') {
-            return officeDocumentList(this._deleted.lastResult).find((d) => d.file_id === fileId);
-        }
-        return undefined;
+        return this._visibleDocuments().find(doc => doc.file_id === fileId);
     }
 
     private _onOpenDocument(fileId: string) {
         if (typeof fileId !== 'string' || fileId.length === 0) return;
+        if (this._documents.state.explorerView === 'deleted') return;
         const doc = this._docByFileId(fileId);
         if (doc && doc.file_availability === 'missing') {
             this.toast(this.t('list.fileMissingOpenBlocked'), { type: 'warning' });
@@ -885,7 +880,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
     }
 
     private _checkedIds(docs: readonly OfficeDocumentItem[]): Set<string> {
-        const selected = new Set(stringList(this._documents.state.selectedFileIds));
+        const selected = new Set(this._documents.state.selectedFileIds);
         return new Set(docs.map(documentFileId).filter(id => selected.has(id)));
     }
 
@@ -913,9 +908,16 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         });
     }
 
-    private async _onDeleteDocument(doc: OfficeDocumentItem | null | undefined) {
+    private async _onDeleteDocument(doc: OfficeDocumentItem | null | undefined, fromSelection = false) {
         if (!doc) return;
-        const isDeletedView = this._documents.state.explorerView === 'deleted';
+        const view = this._documents.state.explorerView;
+        const company = this._companyId();
+        const catalog = this._activeCatalogId();
+        const isDeletedView = view === 'deleted';
+        const operation = isDeletedView ? this._permanentDelete : this._remove;
+        if (operation.busy) return;
+        const sameScope = () => this.isConnected && this._companyId() === company
+            && this._documents.state.explorerView === view && this._activeCatalogId() === catalog;
         const ok = await platformConfirm(
             isDeletedView
                 ? this.t('trash.permanentConfirm', { title: doc.title === undefined || doc.title === null ? '' : doc.title })
@@ -923,29 +925,14 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
             {
                 title: isDeletedView ? this.t('trash.permanentConfirmTitle') : this.t('list.deleteConfirmTitle'),
                 variant: 'danger',
-                confirmText: this.t('list.delete'),
+                confirmText: isDeletedView ? this.t('trash.deletePermanent') : this.t('list.delete'),
                 cancelText: this.t('document_upload_modal.cancel'),
                 confirmVariant: 'danger',
             },
         );
-        if (ok !== true) return;
-        if (isDeletedView) {
-            this._permanentDelete.run({ file_id: doc.file_id });
-        } else {
-            this._remove.run({ file_id: doc.file_id });
-        }
-        if (this._documents.state.selectedFileId === doc.file_id) {
-            this._documents.setSelectedFile({ fileId: null });
-        }
-        const ids = stringList(this._documents.state.selectedFileIds);
-        if (ids.includes(doc.file_id)) {
-            this._documents.setFileSelection({ fileIds: ids.filter(id => id !== doc.file_id) });
-        }
-    }
-
-    private async _onRestoreDocument(doc: OfficeDocumentItem | null | undefined) {
-        if (!doc) return;
-        this._restore.run({ file_id: doc.file_id });
+        if (ok !== true || !sameScope() || operation.busy) return;
+        if (fromSelection && !this._checkedIds(this._visibleDocuments()).has(doc.file_id)) return;
+        await operation.run({ file_id: doc.file_id });
     }
 
     private async _onShareDocument(doc: OfficeDocumentItem | null | undefined) {
@@ -994,17 +981,19 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
 
     private _onFileAction(e: CustomEvent<{ action?: unknown }>, doc: OfficeDocumentItem) {
         const action = e.detail && e.detail.action;
-        if (action === 'open') {
-            this._onOpenDocument(documentFileId(doc));
-        } else if (action === 'rename') {
-            void this._onRenameDocument(doc);
-        } else if (action === 'delete') {
+        if (action === 'delete') {
             void this._onDeleteDocument(doc);
-        } else if (action === 'restore') {
-            void this._onRestoreDocument(doc);
-        } else if (action === 'share') {
-            void this._onShareDocument(doc);
+            return;
         }
+        if (this._documents.state.explorerView === 'deleted') {
+            if (action === 'restore' && !this._restore.busy) this._restore.run({ file_id: doc.file_id });
+            return;
+        }
+        if (this._isFileMissing(doc)) return;
+        if (action === 'open') this._onOpenDocument(documentFileId(doc));
+        if (action === 'rename') void this._onRenameDocument(doc);
+        if (action === 'share') void this._onShareDocument(doc);
+        if (action === 'toggle-starred') this._documents.toggleStarred({ fileId: doc.file_id });
     }
 
     private _formatDate(iso: unknown) {
@@ -1045,39 +1034,6 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         return remaining;
     }
 
-    private _selectedDocument() {
-        const id = this._documents.state.selectedFileId;
-        if (typeof id !== 'string' || id.length === 0) return null;
-        return this._docByFileId(id);
-    }
-
-    private _onDetailsAction(e: CustomEvent<{ action?: unknown }>) {
-        const action = e.detail && e.detail.action;
-        const doc = this._selectedDocument();
-        if (doc) {
-            if (action === 'open') this._onOpenDocument(documentFileId(doc));
-            if (action === 'rename' && !this._isFileMissing(doc)) this._onRenameDocument(doc);
-            if (action === 'delete') this._onDeleteDocument(doc);
-            if (action === 'restore') this._onRestoreDocument(doc);
-            if (action === 'share' && !this._isFileMissing(doc)) this._onShareDocument(doc);
-            if (action === 'toggle-starred') {
-                this._documents.toggleStarred({ fileId: doc.file_id });
-            }
-            if (action === 'create-work-item') {
-                this.toast(this.t('links.createWorkItem'));
-            }
-            if (action === 'attach-crm') {
-                this.toast(this.t('links.attachCrm'));
-            }
-            if (action === 'open-sync') {
-                this.toast(this.t('links.openSync'));
-            }
-            return;
-        }
-        const catalog = this._selectedCatalog() || this._catalogById(this._activeCatalogId());
-        this._handleCatalogAction(action, catalog);
-    }
-
     private _openMobileCatalogPicker() {
         this.openBottomSheet('office.catalog_picker');
     }
@@ -1100,13 +1056,21 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
 
     private _renderCatalogKebab(catalog: Record<string, unknown>) {
         return html`
-            <office-catalog-actions-menu
-                slot="actions"
-                ?is-owner=${catalog.is_owner === true}
-                ?show-members=${catalog.is_owner === true && catalog.company_visible !== true}
-                ?can-delete=${this._catalogCanDelete(catalog)}
+            <office-entry-actions-menu slot="actions" .catalog=${catalog}
+                entry-label=${catalog.title}
+                ?has-child-catalogs=${this._subcatalogCount(catalog.catalog_id as string) > 0}
                 @action=${(e: CustomEvent<{ action?: unknown }>) => this._onCatalogRowAction(e, catalog)}
-            ></office-catalog-actions-menu>
+            ></office-entry-actions-menu>
+        `;
+    }
+
+    private _renderFileActions(doc: OfficeDocumentItem) {
+        return html`
+            <office-entry-actions-menu slot="actions" entry-label=${doc.title}
+                ?deleted=${this._documents.state.explorerView === 'deleted'}
+                ?file-missing=${this._isFileMissing(doc)}
+                @action=${(e: CustomEvent<{ action?: unknown }>) => this._onFileAction(e, doc)}
+            ></office-entry-actions-menu>
         `;
     }
 
@@ -1192,7 +1156,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                         selectable
                         ?checked=${checked.has(doc.file_id)}
                         @select-toggle=${this._onEntryCheck}
-                        ?draggable=${!this._isFileMissing(doc)}
+                        ?draggable=${state.explorerView !== 'deleted' && !this._isFileMissing(doc)}
                         @row-dragstart=${(e: CustomEvent<{ nativeEvent?: DragEvent }>) => {
                             const nativeEvent = e.detail.nativeEvent;
                             if (nativeEvent === undefined) {
@@ -1203,11 +1167,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                         @open=${() => this._onSelectDocument(documentFileId(doc))}
                         @activate=${() => this._onOpenDocument(documentFileId(doc))}
                     >
-                        <office-file-actions-menu
-                            slot="actions"
-                            ?file-missing=${this._isFileMissing(doc)}
-                            @action=${(e: CustomEvent<{ action?: unknown }>) => this._onFileAction(e, doc)}
-                        ></office-file-actions-menu>
+                        ${this._renderFileActions(doc)}
                     </platform-file-row>
                 `)}
             </platform-file-table>
@@ -1238,11 +1198,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                         @open=${() => this._onSelectDocument(documentFileId(doc))}
                         @activate=${() => this._onOpenDocument(documentFileId(doc))}
                     >
-                        <office-file-actions-menu
-                            slot="actions"
-                            ?file-missing=${this._isFileMissing(doc)}
-                            @action=${(e: CustomEvent<{ action?: unknown }>) => this._onFileAction(e, doc)}
-                        ></office-file-actions-menu>
+                        ${this._renderFileActions(doc)}
                     </platform-file-card>
                 `)}
             </div>
@@ -1339,8 +1295,9 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                                 ${this.t('bulk.search')}
                             </button>
                         ` : nothing}
-                        <button class="btn btn-danger" type="button" @click=${() => this._bulkDelete()}>
-                            ${this.t('list.delete')}
+                        <button class="btn btn-danger" type="button"
+                            ?disabled=${this._remove.busy || this._permanentDelete.busy} @click=${this._bulkDelete}>
+                            ${state.explorerView === 'deleted' ? this.t('trash.deletePermanent') : this.t('list.delete')}
                         </button>
                     `}
                 </div>
@@ -1350,12 +1307,13 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
 
     private async _bulkDelete() {
         const view = this._documents.state.explorerView;
+        const company = this._companyId();
         const ids = this._checkedIds(this._visibleDocuments());
         for (const id of ids) {
-            if (view !== this._documents.state.explorerView || !this.isConnected) return;
+            if (!this.isConnected || this._companyId() !== company || view !== this._documents.state.explorerView) return;
             const visible = this._visibleDocuments();
             if (!this._checkedIds(visible).has(id)) continue;
-            await this._onDeleteDocument(visible.find(doc => doc.file_id === id));
+            await this._onDeleteDocument(visible.find(doc => doc.file_id === id), true);
         }
     }
 
@@ -1366,10 +1324,10 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         const docs = this._visibleDocuments();
         const actionsDisabled = this._actionsDisabled();
         // Spinner только при первой загрузке пустого списка — soft-refresh не прячет таблицу.
-        const selectedDoc = this._selectedDocument();
+        const selectedDoc = docs.find(doc => doc.file_id === state.selectedFileId) ?? null;
         const selectedCatalog = this._selectedCatalog();
         const checked = this._checkedIds(docs);
-        const selectedCount = state.searchMode === 'files' ? checked.size : stringList(state.selectedFileIds).length;
+        const selectedCount = state.searchMode === 'files' ? checked.size : state.selectedFileIds.length;
         const activeCatalog = this._catalogById(this._activeCatalogId());
         const detailsCatalog = selectedCatalog || activeCatalog;
         const breadcrumbs = this._buildBreadcrumbs();
@@ -1476,7 +1434,9 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                                             @close=${() => selectedDoc
                                                 ? this._documents.setSelectedFile({ fileId: null })
                                                 : this._documents.setSelectedCatalog({ catalogId: null })}
-                                            @action=${this._onDetailsAction}
+                                            @action=${(event: CustomEvent<{ action?: unknown }>) => selectedDoc
+                                                ? this._onFileAction(event, selectedDoc)
+                                                : this._handleCatalogAction(event.detail.action, detailsCatalog)}
                                         ></office-file-details-panel>
                                     `
                                     : nothing}

@@ -3,21 +3,27 @@
 set +x
 set -euo pipefail
 umask 077
-if [[ $# != 5 || ( $5 != build && $5 != internal ) ]]; then
-  echo 'Usage: bash mobile/scripts/internal.sh <product> <ios|android> <version> <build-number> <build|internal>' >&2
+if [[ $# != 5 || ( $5 != build && $5 != internal && $5 != rustore ) ]]; then
+  echo 'Usage: bash mobile/scripts/internal.sh <product> <ios|android> <version> <build-number> <build|internal|rustore>' >&2
   exit 2
 fi
 os=$2
 mode=$5
+if [[ $mode == rustore ]]; then
+  [[ $os == android && -n $3 && -n $4 ]] || { echo 'RuStore requires Android, VERSION and BUILD' >&2; exit 2; }
+  export ANDROID_STORE=rustore
+else
+  unset ANDROID_STORE
+fi
 if [[ -n ${ASO_DRAFT:-} && $mode != build ]]; then
   echo 'Используйте ASO_DRAFT только с mobile-build. Рассылка отключена.' >&2
   exit 2
 fi
-if [[ $os == android && $mode == internal ]]; then
+if [[ $os == android && $mode != build ]]; then
   export REQUIRE_PUSH=1
   PLAY_JSON=${PLAY_JSON:-"$HOME/.android-keys/linnex-mobile-releases/play-testing.json"}
   [[ $PLAY_JSON == /* && -f $PLAY_JSON && -r $PLAY_JSON ]] || { echo 'Set PLAY_JSON to the absolute service account JSON path' >&2; exit 2; }
-  command -v fastlane >/dev/null
+  if [[ $mode == internal ]]; then command -v fastlane >/dev/null; fi
   export FASTLANE_SKIP_UPDATE_CHECK=1 FASTLANE_OPT_OUT=1
 fi
 if [[ $os == ios && -n ${ASC_P8:-}${ASC_KEY_ID:-}${ASC_ISSUER_ID:-} ]]; then
@@ -64,6 +70,11 @@ fi
 
 node "$scripts/aso.ts" "$1" "$os" "$work"
 echo "$binary"
+if [[ $mode == rustore ]]; then
+  cd "$scripts/../.."
+  PLAY_JSON="$PLAY_JSON" uv run python mobile/scripts/play_apk.py "$1" "$4" "$HOME/Downloads/RuStore" --bundle "$aab"
+  exit 0
+fi
 [[ $mode == internal ]] || exit 0
 if [[ $os == android ]]; then
   fastlane supply --package_name "$id" --json_key "$PLAY_JSON" --aab "$aab" \

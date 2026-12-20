@@ -27,6 +27,8 @@ class PlatformEventLog(PlatformModel):
     company_id: str = DbField(max_length=100)
     meta: JsonObject = DbField(db_type="JSONB")
     processing_state: str = DbField(max_length=32)
+    # Независим от выполнения команды. 0 — Redis, n > 0 — канал n, NULL — завершено.
+    publication_cursor: int | None = DbField(default=None)
     created_at: datetime = instant_field()
     updated_at: datetime = instant_field()
     payload: JsonValue = DbField(default=None, db_type="JSONB")
@@ -40,6 +42,21 @@ class PlatformEventLog(PlatformModel):
     async def create(cls, row: Self) -> Self:
         """Вставляет строку лога."""
         return await cls.objects.create(instance=row)
+
+    @classmethod
+    async def list_pending_by_updated_at_asc(cls, *, before: datetime, limit: int) -> list[Self]:
+        return await (
+            cls.objects.filter(publication_cursor__isnull=False, updated_at__lt=before)
+            .order_by("updated_at", "event_id").limit(limit).all()
+        )
+
+    @classmethod
+    async def advance_publication(cls, event_id: str, cursor: int, next_cursor: int | None) -> bool:
+        """Другой процесс, опередивший нас, остаётся владельцем следующего шага."""
+        changed = await cls.objects.filter(event_id=event_id, publication_cursor=cursor).update(
+            publication_cursor=next_cursor, updated_at=utcnow(),
+        )
+        return changed == 1
 
     @classmethod
     async def list_expired_by_deadline_at_asc(cls, *, now: datetime, limit: int) -> list[Self]:
@@ -67,6 +84,7 @@ class PlatformEventLog(PlatformModel):
             cls.objects.filter(
                 processing_state=BusProcessingState.RECEIVED.value,
                 owner_service__isnull=False,
+                publication_cursor__isnull=True,
                 deadline_at__gt=utcnow(),
                 created_at__lt=created_before,
             )

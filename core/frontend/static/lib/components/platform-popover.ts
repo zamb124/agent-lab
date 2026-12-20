@@ -76,7 +76,6 @@ export class PlatformPopover extends PlatformElement {
     private positionFrame: number | null = null;
     private _trackingUnsubs: Array<() => void> = [];
     private _anchorUnsubs: Array<() => void> = [];
-    _ignoreOutsideUntil: number;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -181,8 +180,6 @@ export class PlatformPopover extends PlatformElement {
         this._resizeObserver = null;
         this._hoverTimer = null;
         this._outsideListenFrame = null;
-        // Игнорировать outside-dismiss до этого timestamp (жест открытия).
-        this._ignoreOutsideUntil = 0;
 
         this._onReposition = this._onReposition.bind(this);
         this._onDocumentPointerDown = this._onDocumentPointerDown.bind(this);
@@ -344,9 +341,7 @@ export class PlatformPopover extends PlatformElement {
             );
         }
 
-        // Outside-dismiss после жеста открытия: иначе pointerdown/focus→open
-        // в том же turn (или с null-anchor) сразу гасит слой.
-        this._ignoreOutsideUntil = performance.now() + 320;
+        // The opening gesture finishes before the next frame. A second tap must dismiss immediately.
         if (this.dismissOnOutside) {
             if (this._outsideListenFrame !== null) {
                 cancelAnimationFrame(this._outsideListenFrame);
@@ -405,7 +400,7 @@ export class PlatformPopover extends PlatformElement {
     }
 
     _onDocumentPointerDown(event: PointerEvent): void {
-        if (!ownsModalDismiss(this) || performance.now() < this._ignoreOutsideUntil) {
+        if (!ownsModalDismiss(this)) {
             return;
         }
         const path = event.composedPath();

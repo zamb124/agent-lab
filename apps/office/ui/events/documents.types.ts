@@ -25,7 +25,7 @@ export interface DocumentsSlice extends AsyncOpSlice {
     filterCatalogIds?: string[] | undefined;
     selectedFileId?: string | null | undefined;
     selectedCatalogId?: string | null | undefined;
-    selectedFileIds?: string[] | undefined;
+    selectedFileIds: string[];
     uploadJobs?: { localId?: unknown; [key: string]: unknown }[] | undefined;
     expandedCatalogIds?: string[] | undefined;
     recentFileIds?: string[] | undefined;

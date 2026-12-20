@@ -2,6 +2,8 @@
 
 import hashlib
 from datetime import datetime, timedelta
+from typing import Literal
+from uuid import NAMESPACE_URL, uuid5
 
 from core.models.calendar_models import (
     CalendarEvent,
@@ -17,6 +19,14 @@ SYNC_LINK_TOKEN_META = "sync_link_token"
 SYNC_CHANNEL_ID_META = "sync_channel_id"
 SYNC_MEETING_FLAG_META = "sync_meeting"
 SYNC_METADATA = {SYNC_LINK_TOKEN_META, SYNC_CHANNEL_ID_META, SYNC_MEETING_FLAG_META}
+
+
+def calendar_notification_id(
+    event: CalendarEvent, action: Literal["invite", "start", "change", "remove"],
+) -> str:
+    """Стабильная версия факта для повторной отправки, независимо от запуска планировщика."""
+    key = f"calendar/{action}/{len(event.company_id)}:{event.company_id}/{event.event_id}/{format_instant(event.updated_at)}"
+    return f"e_{uuid5(NAMESPACE_URL, key).hex}"
 
 
 def _timer_id(event: CalendarEvent) -> str:

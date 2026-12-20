@@ -26,6 +26,7 @@ from core.calendar.reminders import (
     SYNC_LINK_TOKEN_META,
     SYNC_MEETING_FLAG_META,
     SYNC_METADATA,
+    calendar_notification_id,
     finish_reminder,
     has_reminder,
     meeting_change,
@@ -68,7 +69,7 @@ from core.utils.time import (
     time_zone,
     utcnow,
 )
-from core.websocket.publisher import Notification, NotificationType, notify_user
+from core.websocket.publisher import Notification, NotificationType, notify_users
 
 logger = get_logger(__name__)
 
@@ -844,18 +845,18 @@ class CalendarService:
             {**details, "title": event.title},
             company_id=event.company_id,
         )
-        for invited_user_id in invited_user_ids:
-            await notify_user(
-                user_id=invited_user_id,
-                notification=Notification(
-                    type=NotificationType.CALENDAR_NEW_EVENT,
-                    title="Приглашение на встречу",
-                    message=f'Вас пригласили на встречу "{event.title}" на {event_start_label}.',
-                    service="calendar",
-                    priority="normal",
-                    data=details,
-                ),
-            )
+        await notify_users(
+            invited_user_ids,
+            Notification(
+                type=NotificationType.CALENDAR_NEW_EVENT,
+                title="Приглашение на встречу",
+                message=f'Вас пригласили на встречу "{event.title}" на {event_start_label}.',
+                service="calendar",
+                data=details,
+            ),
+            company_id=event.company_id,
+            event_id=calendar_notification_id(event, "invite"),
+        )
 
     async def _reconcile_platform_sync_meeting(
         self,
@@ -1042,10 +1043,18 @@ class CalendarService:
         retained = set(recipients)
         if current and previous.attendees != current.attendees:
             retained.intersection_update(await self._reminder_recipients(current))
-        for recipient in recipients:
-            notification = change if recipient in retained else finish_reminder(previous)
-            if notification is not None:
-                await notify_user(recipient, notification, company_id=previous.company_id)
+        revision = current if current is not None else previous
+        if retained and change is not None:
+            await notify_users(
+                sorted(retained), change, company_id=previous.company_id,
+                event_id=calendar_notification_id(revision, "change"),
+            )
+        removed = sorted(set(recipients) - retained)
+        if removed:
+            await notify_users(
+                removed, finish_reminder(previous), company_id=previous.company_id,
+                event_id=calendar_notification_id(revision, "remove"),
+            )
 
     async def delete_event(self, event_id: str, company_id: str) -> None:
         event = await CalendarEvent.by_event_id(event_id=event_id, company_id=company_id)
@@ -1085,10 +1094,11 @@ class CalendarService:
             return 0
         recipients = await self._reminder_recipients(event)
         notification = meeting_reminder(event, action_url)
-        for user_id in recipients:
-            await notify_user(user_id, notification, company_id=event.company_id)
-        _ = await event.mark_reminder_sent_if_unchanged()
-        return len(recipients)
+        await notify_users(
+            recipients, notification, company_id=event.company_id,
+            event_id=calendar_notification_id(event, "start"),
+        )
+        return len(recipients) if await event.mark_reminder_sent_if_unchanged() else 0
 
     async def list_integrations(self, user_id: str, company_id: str) -> list[CalendarIntegration]:
         credentials = await IntegrationCredential.list_by_created_at_for_user_asc(

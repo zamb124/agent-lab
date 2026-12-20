@@ -1,3 +1,4 @@
+import { demoLoginTarget } from '../../utils/auth-redirect.js';
 import { isInternalProductNavigationUrl } from '../../utils/native-app-shell.js';
 import { fetchCurrentUser, loadSession } from './auth-session.js';
 import { forgetMobileChat } from '../../utils/mobile-chat.js';
@@ -268,10 +269,11 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                 const password = stringField(fields.password);
                 if (email === null || password === null) throw new Error('auth.effect: email and password required');
                 try {
-                    const redirectUrl = requireAuthUrl(
+                    const dashboard = requireAuthUrl(
                         await httpRequest({ method: 'POST', url: `${base}/api/auth/login/demo`, body: { email, password } }),
                         'redirect_url',
                     );
+                    const redirectUrl = mobileShell ? demoLoginTarget(new URL(window.location.href), dashboard) : dashboard;
                     ctx.dispatch(CoreAuthEvents.DEMO_LOGIN_SUCCEEDED, { redirect_url: redirectUrl }, { causation_id: event.id, source: 'http' });
                     window.location.href = redirectUrl;
                 } catch (err) {

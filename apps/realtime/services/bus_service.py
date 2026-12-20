@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from hashlib import sha256
 
 from oxyde.exceptions import IntegrityError
 
@@ -48,12 +49,13 @@ class RealtimeBusService:
             raise ValueError("realtime.command_deadline_seconds must be greater than 0.")
         self.command_deadline_seconds: int = realtime.command_deadline_seconds
         self.command_dispatcher: CommandDispatcher = command_dispatcher
+        self._retry_after: timedelta = timedelta(seconds=realtime.sweeper_interval_seconds)
 
     async def ingest(self, event: PlatformEvent) -> PlatformEvent:
         _ = assert_platform_event_type(event.type)
-        existing = await self._event(event.event_id)
+        existing = await PlatformEventLog.get(event.event_id)
         if existing is not None:
-            return existing
+            return await self._resume(existing)
 
         owner_service: str | None = None
         deadline_at: datetime | None = None
@@ -77,7 +79,7 @@ class RealtimeBusService:
                     first_terminal_id=first_terminal.event_id,
                     first_terminal_type=first_terminal.type,
                 )
-                return first_terminal.platform_event()
+                return await self._resume(first_terminal)
 
         inserted = await self.insert_if_absent(
             event,
@@ -86,42 +88,75 @@ class RealtimeBusService:
             deadline_at=deadline_at,
             terminal_of_event_id=terminal_causation,
         )
-        if not inserted:
-            stored = await self._event(event.event_id)
-            if stored is None:
-                if terminal_causation is not None:
-                    # Гонка терминалов: уникальный индекс terminal_of_event_id отклонил
-                    # insert — первый терминал записан конкурентом, дубль не публикуем.
-                    first_terminal = await PlatformEventLog.first_terminal_by_created_at_asc(terminal_causation)
-                    if first_terminal is not None:
-                        logger.warning(
-                            "realtime.terminal.duplicate",
-                            event_id=event.event_id,
-                            event_type=event.type,
-                            causation_id=terminal_causation,
-                            first_terminal_id=first_terminal.event_id,
-                            first_terminal_type=first_terminal.type,
-                        )
-                        return first_terminal.platform_event()
+        if inserted and await self._publish(event, 0, deadline_at, terminal_causation):
+            return event
+        stored = await PlatformEventLog.get(event.event_id)
+        if stored is None and terminal_causation is not None:
+            stored = await PlatformEventLog.first_terminal_by_created_at_asc(terminal_causation)
+        if stored is None:
+            raise RuntimeError(f"platform_event_log race: missing {event.event_id}")
+        return await self._resume(stored)
+
+    async def _resume(self, row: PlatformEventLog) -> PlatformEvent:
+        event = row.platform_event()
+        while row.publication_cursor is not None:
+            if await self._publish(event, row.publication_cursor, row.deadline_at, row.terminal_of_event_id):
+                break
+            # Другой процесс подтвердил шаг. Отправитель ждёт завершения всей публикации.
+            current = await PlatformEventLog.get(event.event_id)
+            if current is None:
                 raise RuntimeError(f"platform_event_log race: missing {event.event_id}")
-            return stored
+            row = current
+        return event
 
-        await _xadd_platform_event(event)
-        await self._publish_to_centrifugo(event)
-        logger.info(
-            EVENT_PLATFORM_EVENT_PUBLISHED,
-            platform_event_type=event.type,
-            company_id=event.company_id,
+    async def recover_publications(self) -> int:
+        rows = await PlatformEventLog.list_pending_by_updated_at_asc(
+            before=utcnow() - self._retry_after, limit=100,
         )
+        recovered = 0
+        for row in rows:
+            try:
+                if row.publication_cursor is not None and await self._publish(
+                    row.platform_event(), row.publication_cursor, row.deadline_at, row.terminal_of_event_id,
+                ):
+                    recovered += 1
+            except Exception:
+                # Отложить повреждённую запись, чтобы остальные не голодали.
+                if row.publication_cursor is not None:
+                    _ = await PlatformEventLog.advance_publication(
+                        row.event_id, row.publication_cursor, row.publication_cursor,
+                    )
+                logger.exception("realtime.publication.retry_failed", event_id=row.event_id)
+        return recovered
 
-        if deadline_at is not None:
-            # Ack не ждёт исполнения: outbox-диспетчер исполняет фоном,
-            # исход приходит терминалом. Порядок исполнения команд не
-            # гарантирован — сериализация леджерных эффектов в lanes.
+    async def _publish(
+        self, event: PlatformEvent, cursor: int, deadline_at: datetime | None, terminal_causation: str | None,
+    ) -> bool:
+        channels = (
+            centrifugo_channels_for_delivery(event.delivery)
+            if event.delivery is not None and not is_command_event_type(event.type) else []
+        )
+        if cursor == 0:
+            await _xadd_platform_event(event)
+            if not await PlatformEventLog.advance_publication(event.event_id, 0, 1 if channels else None):
+                return False
+            cursor = 1
+        if channels:
+            frame = require_json_object(
+                event.model_dump(mode="json", exclude={"delivery"}), "PlatformEvent.ws_frame",
+            )
+            for index in range(cursor - 1, len(channels)):
+                await centrifugo_publish(channels[index], frame, event_id=event.event_id)
+                following = index + 2 if index + 1 < len(channels) else None
+                if not await PlatformEventLog.advance_publication(event.event_id, index + 1, following):
+                    return False
+
+        logger.info(EVENT_PLATFORM_EVENT_PUBLISHED, platform_event_type=event.type, company_id=event.company_id)
+        if deadline_at is not None and deadline_at > utcnow():
             self.command_dispatcher.dispatch_new(event, deadline_at)
         elif terminal_causation is not None:
             await PlatformEventLog.mark_command_terminal_reached(terminal_causation)
-        return event
+        return True
 
     async def _command_terminal_causation(self, event: PlatformEvent) -> str | None:
         """causation_id, если событие — верифицированный терминал команды.
@@ -198,6 +233,7 @@ class RealtimeBusService:
             meta=require_json_object(event.meta.model_dump(mode="json"), "PlatformEvent.meta"),
             delivery=delivery,
             processing_state=processing_state.value,
+            publication_cursor=0,
             owner_service=owner_service,
             causation_id=event.meta.causation_id,
             terminal_of_event_id=terminal_of_event_id,
@@ -235,22 +271,15 @@ class RealtimeBusService:
             return None
         return row.platform_event()
 
-    async def _publish_to_centrifugo(self, event: PlatformEvent) -> None:
-        if event.delivery is None or is_command_event_type(event.type):
-            return
-        frame = require_json_object(
-            event.model_dump(mode="json", exclude={"delivery"}),
-            "PlatformEvent.ws_frame",
-        )
-        for channel in centrifugo_channels_for_delivery(event.delivery):
-            await centrifugo_publish(channel, frame)
-
 
 async def _xadd_platform_event(event: PlatformEvent) -> None:
     bus = require_platform_events_redis()
     added_id = await bus.xadd(
         PLATFORM_EVENTS_STREAM,
         {"event": event.model_dump_json()},
+        # Стабильная корзина после рестарта. Поток всех сервисов не вытесняет
+        # повторы из единственного окна IDMP на 100 идентификаторов.
+        idmp=(sha256(event.event_id.encode()).hexdigest()[:4], event.event_id.encode()),
         maxlen=bus.stream_maxlen,
         approximate=True,
     )

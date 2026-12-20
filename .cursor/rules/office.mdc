@@ -60,6 +60,8 @@ Documents (`apps/office`) — каталог файлов компании по�
 
 1. `apps/office/ui/` по канону фабрик (`frontend.mdc`, `ui_factories.mdc`); i18n-бандл `documents`, `this.t(...)` без кросс-сервисных префиксов.
 2. Проводник `office-documents-explorer-page`: в каталоге — сначала дочерние каталоги, затем файлы в тех же `platform-file-row`/`platform-file-card`; клик — выбор, двойной клик — открыть; дерево каталогов и nav-rail — в `<office-sidebar>`; стили — токены `--documents-*` и `documents-explorer.styles.ts`.
+   - `selectedFileId` управляет сведениями. `selectedFileIds` хранит отметки для поиска и групповых команд. В списке и сетке применяем `select-toggle` по ID и запрошенному состоянию. Область команды ограничена видимыми файлами. Повторно проверяем выбор после подтверждения. Удаление и восстановление снимают отметку по `request.file_id` только на `SUCCEEDED`.
+   - Строка, карточка и сведения используют `office-entry-actions-menu`. Права на команды каталога вычисляет один `catalogActions` для всех представлений, включая дерево. Корзина предлагает только восстановление и окончательное удаление.
 3. Deep-link `/documents?namespace=<slug>&catalog_id=<id>` (`access=1` — модалка доступа); редактор — маршрут `document_editor` (`edit/:fileId`) с Paper Stage без sidebar.
 4. Список namespace — только `company_workspace` (`list_company_workspaces`).
 5. Иконки типов файлов — `core/frontend/static/assets/icons/files_icons/`, `<platform-icon file-icon name=...>` (`resolveFileIconBasename`, `FILE_ICON_ALIASES`).

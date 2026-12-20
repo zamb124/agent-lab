@@ -1,10 +1,7 @@
 """Строгая сверка реестра Oxyde с локальным тестовым PostgreSQL. Только чтение."""
 
-import argparse
-import csv
-import io
-import subprocess
-import sys
+import asyncio
+import os
 from pathlib import Path
 from typing import TypedDict
 
@@ -13,6 +10,8 @@ from pydantic import TypeAdapter
 
 from core.db.migration_manifest import load_migration_manifest
 from core.db.migrations import registered_migration_tables
+from core.db.postgres_service_databases import open_postgres_connection
+from core.db.service_registry import get_all_services
 
 
 class ColumnType(TypedDict):
@@ -30,32 +29,27 @@ class Table(TypedDict):
 
 # Создаётся прямым SQL в migrations/flows/0018_chat_project_lifecycle.py.
 SQL_OWNED = {("platform_agents", "chat_project_moves", "moved_at")}
-QUERY = Path(__file__).with_name("inventory.sql").read_text(encoding="utf-8")
+QUERY = Path(__file__).with_name("instant_columns.sql").read_text(encoding="utf-8")
+type Inventory = dict[tuple[str, str, str], str]
 
 
-def inspect_database(database: str) -> list[dict[str, str]]:
-    output = subprocess.check_output(
-        [
-            "docker",
-            "exec",
-            "-i",
-            "agentlab_postgres_test",
-            "sh",
-            "-c",
-            'exec psql -Xq --csv -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1"',
-            "sh",
-            database,
-        ],
-        input=QUERY,
-        text=True,
-    )
-    rows = list(csv.DictReader(io.StringIO(output)))
-    if not rows or any(row["database_name"] != database for row in rows):
-        raise ValueError(f"Нет подтверждённой схемы {database}")
-    return rows
+async def check_databases() -> int:
+    """Сверить фактические типы до первого запуска сервисов, даже если цепочка уже применена."""
+    actual: Inventory = {}
+    for service in get_all_services():
+        connection = await open_postgres_connection(service.get_db_url(), command_timeout=30)
+        try:
+            for row in await connection.fetch(QUERY):
+                key = (str(row["database_name"]), str(row["table_name"]), str(row["column_name"]))
+                if key in actual:
+                    raise ValueError(f"Duplicate database column: {key}")
+                actual[key] = str(row["sql_type"])
+        finally:
+            await connection.close()
+    return verify_schema(actual)
 
 
-def verify_schema(actual: dict[tuple[str, str, str], str]) -> int:
+def verify_schema(actual: Inventory) -> int:
     registry = registered_migration_tables()
     tables = TypeAdapter(dict[str, Table]).validate_python(
         extract_current_schema(dialect="postgres")["tables"]
@@ -93,14 +87,11 @@ def verify_schema(actual: dict[tuple[str, str, str], str]) -> int:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    _ = parser.add_argument("--inventory", action="store_true", help="Сверить переданную по stdin схему изолированных баз")
-    if parser.parse_args().inventory:
-        schema = {(db, table, column): kind for db, table, column, kind in csv.reader(sys.stdin)}
-    else:
-        schema = {
-            (db, row["table_name"], row["column_name"]): row["sql_type"]
-            for db in sorted(set(load_migration_manifest().postgres.databases) - {"openfga"})
-            for row in inspect_database(db)
-        }
-    raise SystemExit(verify_schema(schema))
+    from core.db.migration_manifest import bootstrap_migration_registry
+    from tests.fixtures.test_database_env import TEST_DATABASE_ENV
+
+    for key, value in TEST_DATABASE_ENV.items():
+        _ = os.environ.setdefault(key, value)
+
+    bootstrap_migration_registry()
+    raise SystemExit(asyncio.run(check_databases()))

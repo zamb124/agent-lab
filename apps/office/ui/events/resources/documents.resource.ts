@@ -300,6 +300,20 @@ export const documentsOp = createAsyncOp<'office/documents/list_requested', Docu
     extraReducer: (state: DocumentsSlice, event, events) => {
         const docState = state;
         const payload = isJsonObject(event.payload) ? event.payload : null;
+        if (event.type === documentRemoveOp.events.SUCCEEDED || event.type === documentPermanentDeleteOp.events.SUCCEEDED
+            || event.type === documentRestoreOp.events.SUCCEEDED) {
+            // Moving a file in or out of trash is acknowledged by its request ID, even for a null result.
+            const request = payload?.request;
+            if (!isJsonObject(request) || typeof request.file_id !== 'string') return state;
+            const id = request.file_id;
+            const ids = state.selectedFileIds;
+            if (state.selectedFileId !== id && !ids.includes(id)) return state;
+            return {
+                ...state,
+                selectedFileId: state.selectedFileId === id ? null : state.selectedFileId,
+                selectedFileIds: ids.filter(key => key !== id),
+            };
+        }
         if (event.type === events.REQUESTED) {
             if (!payload || typeof payload !== 'object') {
                 throw new Error('office/documents: REQUESTED.payload required');
