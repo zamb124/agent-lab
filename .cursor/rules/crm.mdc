@@ -60,6 +60,7 @@ alwaysApply: false
 - Длина кратчайшего пути — сумма `Relationship.weight`; `confidence` на путь не влияет. `[без гейта]`
 - Ранжирование поиска — только текст и эмбеддинги (`text`, `semantic`, `hybrid` с RRF); `weight`, `confidence` и `relevance` ранг не меняют; `EntityResponse.score` — скор поиска, `EntityResponse.relevance` — поле записи. `[без гейта]`
 - Обход `cross_company=True` — только графовые алгоритмы `GraphService` (`apps/crm/services/graph_service.py`); недоступный по FGA узел отдаётся плейсхолдером. `[без гейта]`
+- REST, realtime и `tools.crm_merge_entities` используют `CrmMergeEntitiesArgs`. Поля `scalar_choices` и `attribute_choices` задают выбор `survivor` или `source` только для конфликтующих значений.
 - `EntityService.merge_entities` (`apps/crm/services/entity_service.py`) сливает сущности одной компании и одного пространства; две заметки, сущность `CompanyMapping` и персональный контакт (`PLATFORM_USER_ID_ATTR`) не сливаются. Survivor сохраняет `entity_id`, `entity_type`, `entity_subtype`; связи, гранты, access requests и вложения переходят на survivor, парный WorkItem source удаляется. `[без гейта]`
 
 ### Доступ

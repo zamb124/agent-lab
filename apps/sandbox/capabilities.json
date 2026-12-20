@@ -1855,6 +1855,7 @@
     "execution_mode": "async",
     "input_schema": {
       "additionalProperties": false,
+      "description": "Merge two CRM entities with explicit choices for every conflicting value.",
       "properties": {
         "survivor_entity_id": {
           "description": "entity_id that remains after merge.",
@@ -1867,6 +1868,30 @@
           "minLength": 1,
           "title": "Source Entity Id",
           "type": "string"
+        },
+        "scalar_choices": {
+          "additionalProperties": {
+            "enum": [
+              "survivor",
+              "source"
+            ],
+            "type": "string"
+          },
+          "description": "For each conflicting field (name, description, status, entity_subtype, note_date), select survivor or source.",
+          "title": "Scalar Choices",
+          "type": "object"
+        },
+        "attribute_choices": {
+          "additionalProperties": {
+            "enum": [
+              "survivor",
+              "source"
+            ],
+            "type": "string"
+          },
+          "description": "For each conflicting attribute key, select survivor or source. Omit keys without a conflict.",
+          "title": "Attribute Choices",
+          "type": "object"
         }
       },
       "required": [

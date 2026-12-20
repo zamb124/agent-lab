@@ -1469,7 +1469,9 @@ async def test_guest_crm_graph(call: ToolSession) -> None:
     ids: list[str] = []
     try:
         for name in (f"Buyer {call.key}", f"Seller {call.key}"):
-            created = await call("crm_create_entity", {"entity_type": "organization", "name": name})
+            created = await call("crm_create_entity", {
+                "entity_type": "organization", "name": name, "attributes": {"partner": name},
+            })
             entity = created["entity"]
             assert isinstance(entity, dict) and isinstance(entity["entity_id"], str)
             ids.append(entity["entity_id"])
@@ -1495,12 +1497,17 @@ async def test_guest_crm_graph(call: ToolSession) -> None:
         finally:
             removed = await call("crm_delete_relationship", {"relationship_id": key})
             assert removed["status"] == "deleted" and removed["relationship_id"] == key
-        merged = await call("crm_merge_entities", {"survivor_entity_id": left, "source_entity_id": right})
+        merged = await call("crm_merge_entities", {
+            "survivor_entity_id": left, "source_entity_id": right,
+            "scalar_choices": {"name": "survivor"}, "attribute_choices": {"partner": "source"},
+        })
         _ = ids.pop()
         details = merged["merge"]
         assert isinstance(details, dict) and details["merged_from_entity_id"] == right
         survivor = details["entity"]
         assert isinstance(survivor, dict) and survivor["entity_id"] == left
+        assert survivor["name"] == title
+        assert require_json_object(survivor["attributes"])["partner"] == f"Seller {call.key}"
     finally:
         for entity_id in reversed(ids):
             deleted = await call("crm_delete_entity", {"entity_id": entity_id})

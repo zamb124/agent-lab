@@ -12,7 +12,6 @@ from apps.crm.models.api import (
     BulkUpdateRequest,
     DailySummaryRequest,
     EntityCreate,
-    EntityMergeRequest,
     EntitySearchQueryRequest,
     EntityTypeCreate,
     MemoryRecallRequest,
@@ -179,7 +178,7 @@ from apps.crm.realtime.operations import (
     op_templates_update,
 )
 from apps.crm.services.entity_export import CrmEntitiesExportPayload
-from core.clients.crm_models import CrmMemoryImportArgs, CrmMemoryReflectArgs
+from core.clients.crm_models import CrmMemoryImportArgs, CrmMemoryReflectArgs, CrmMergeEntitiesArgs
 from core.websocket import EmptyPayload, Operation, RegisteredOperation
 
 CRM_OPERATIONS: dict[str, RegisteredOperation[CrmDi]] = {
@@ -271,7 +270,7 @@ CRM_OPERATIONS: dict[str, RegisteredOperation[CrmDi]] = {
         payload_model=SearchMentionsRequest, fn=op_entities_mentions_search
     ),
     "crm/entities/merge_requested": Operation(
-        payload_model=EntityMergeRequest, fn=op_entities_merge
+        payload_model=CrmMergeEntitiesArgs, fn=op_entities_merge
     ),
     "crm/entities/bulk_create_requested": Operation(
         payload_model=BulkCreateRequest, fn=op_entities_bulk_create

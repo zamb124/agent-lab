@@ -242,24 +242,6 @@ class EntityTimelineBoundsResponse(BaseModel):
     total_entities: int
 
 
-MergeSide = Literal["survivor", "source"]
-
-
-class EntityMergeRequest(BaseModel):
-    """Слияние source в survivor: survivor сохраняет entity_id и entity_type, source удаляется."""
-
-    survivor_entity_id: str
-    source_entity_id: str
-    scalar_choices: dict[str, MergeSide] = Field(
-        default_factory=dict,
-        description="Для каждого конфликтного скаляра: survivor | source",
-    )
-    attribute_choices: dict[str, MergeSide] = Field(
-        default_factory=dict,
-        description="Для каждого конфликтного ключа attributes",
-    )
-
-
 class EntityMergeResponse(BaseModel):
     """Результат слияния: актуальная survivor-сущность и id удалённой."""
 

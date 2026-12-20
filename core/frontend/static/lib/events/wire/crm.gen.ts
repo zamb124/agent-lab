@@ -711,6 +711,29 @@ export interface CrmMemoryReflectArgs {
 }
 
 /**
+ * Merge two CRM entities with explicit choices for every conflicting value.
+ */
+export interface CrmMergeEntitiesArgs {
+    /**
+     * entity_id that remains after merge.
+     */
+    "survivor_entity_id": string;
+    /**
+     * entity_id that is merged into survivor and deleted.
+     */
+    "source_entity_id": string;
+    /**
+     * For each conflicting field (name, description, status, entity_subtype, note_date), select survivor or source.
+     */
+    "scalar_choices"?: Record<string, "survivor" | "source"> | undefined;
+    /**
+     * For each conflicting attribute key, select survivor or source. Omit keys without a conflict.
+     */
+    "attribute_choices"?: Record<string, "survivor" | "source"> | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * CrmNamespaceNamePayload
  */
 export interface CrmNamespaceNamePayload {
@@ -1049,23 +1072,6 @@ export interface EntityCreate {
     "note_date"?: string | null | undefined;
     "occurred_start"?: string | null | undefined;
     "occurred_end"?: string | null | undefined;
-    [key: string]: unknown;
-}
-
-/**
- * Слияние source в survivor: survivor сохраняет entity_id и entity_type, source удаляется.
- */
-export interface EntityMergeRequest {
-    "survivor_entity_id": string;
-    "source_entity_id": string;
-    /**
-     * Для каждого конфликтного скаляра: survivor | source
-     */
-    "scalar_choices"?: Record<string, "survivor" | "source"> | undefined;
-    /**
-     * Для каждого конфликтного ключа attributes
-     */
-    "attribute_choices"?: Record<string, "survivor" | "source"> | undefined;
     [key: string]: unknown;
 }
 
@@ -2872,7 +2878,7 @@ export interface CrmCommandMap {
     "crm/entities/influence_graph_requested": { payload: CrmEntitiesInfluenceGraphPayload; result: InfluenceGraphResponse },
     "crm/entities/item_requested": { payload: CrmEntityIdPayload; result: EntityResponse | Record<string, JsonValue> },
     "crm/entities/mentions_search_requested": { payload: SearchMentionsRequest; result: ListResponse_EntityResponse_ },
-    "crm/entities/merge_requested": { payload: EntityMergeRequest; result: EntityMergeResponse },
+    "crm/entities/merge_requested": { payload: CrmMergeEntitiesArgs; result: EntityMergeResponse },
     "crm/entities/overview_graph_requested": { payload: CrmOverviewGraphPayload; result: InfluenceGraphResponse },
     "crm/entities/period_summary_requested": { payload: PeriodSummaryRequest; result: Record<string, JsonValue> },
     "crm/entities/person_self_requested": { payload: EmptyPayload; result: EntityResponse },

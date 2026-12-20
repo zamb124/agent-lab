@@ -72,6 +72,8 @@
           },
           "updated_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
             "title": "Updated At"
           },
           "note": {
@@ -518,11 +520,13 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Дата создания"
           },
           "updated_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Дата обновления"
           },
@@ -1151,6 +1155,7 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Created At"
           }
@@ -1687,6 +1692,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
                 "format": "date-time"
               },
               {
@@ -1858,6 +1864,18 @@
             "type": "string",
             "format": "date-time",
             "title": "End At"
+          },
+          "sync_join_reminder_sent_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sync Join Reminder Sent At"
           },
           "attendees": {
             "items": {
@@ -2061,6 +2079,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -2112,11 +2131,13 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Created At"
           },
           "updated_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Updated At"
           }
@@ -2165,6 +2186,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -2256,11 +2278,13 @@
         "properties": {
           "start_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
             "format": "date-time",
             "title": "Start At"
           },
           "end_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
             "format": "date-time",
             "title": "End At"
           },
@@ -2277,6 +2301,11 @@
               }
             ],
             "title": "Include Sources"
+          },
+          "scheduled_meetings_only": {
+            "type": "boolean",
+            "title": "Scheduled Meetings Only",
+            "default": false
           },
           "limit": {
             "type": "integer",
@@ -2336,11 +2365,13 @@
           },
           "start_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
             "format": "date-time",
             "title": "Start At"
           },
           "end_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
             "format": "date-time",
             "title": "End At"
           }
@@ -2418,8 +2449,7 @@
           },
           "timezone": {
             "type": "string",
-            "title": "Timezone",
-            "default": "UTC"
+            "title": "Timezone"
           },
           "all_day": {
             "type": "boolean",
@@ -2428,11 +2458,13 @@
           },
           "start_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
             "format": "date-time",
             "title": "Start At"
           },
           "end_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
             "format": "date-time",
             "title": "End At"
           },
@@ -2504,12 +2536,38 @@
               }
             ],
             "title": "Mailbox Binding Id"
+          },
+          "zone_offsets_seconds": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "integer",
+                    "exclusiveMaximum": 86400.0,
+                    "exclusiveMinimum": -86400.0
+                  },
+                  {
+                    "type": "integer",
+                    "exclusiveMaximum": 86400.0,
+                    "exclusiveMinimum": -86400.0
+                  }
+                ],
+                "type": "array",
+                "maxItems": 2,
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone Offsets Seconds"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "title",
+          "timezone",
           "start_at",
           "end_at"
         ],
@@ -2760,6 +2818,7 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Created At"
           }
@@ -2967,6 +3026,148 @@
         ],
         "title": "CrmGrantCreatePayload"
       },
+      "CrmMemoryImportArgs": {
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Namespace",
+            "description": "Пространство памяти с правом записи."
+          },
+          "selections": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryFactSelection"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Selections",
+            "description": "Подтверждённые фрагменты страниц с точными границами текста и темами."
+          },
+          "preview_digest": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Digest",
+            "description": "Оставьте пустым для просмотра. После подтверждения передайте отпечаток из просмотра."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "namespace",
+          "selections"
+        ],
+        "title": "CrmMemoryImportArgs",
+        "description": "Preview or confirm exactly the same source selection in a private bank."
+      },
+      "CrmMemoryReflectArgs": {
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Namespace",
+            "description": "Имя пространства памяти."
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Query",
+            "description": "Вопрос или поисковый текст."
+          },
+          "read_scope": {
+            "type": "string",
+            "enum": [
+              "bank",
+              "company",
+              "bank_and_personal"
+            ],
+            "title": "Read Scope",
+            "description": "bank — только этот банк, bank_and_personal — также личная память, company — доступные пространства компании.",
+            "default": "company"
+          },
+          "budget": {
+            "type": "string",
+            "enum": [
+              "narrow",
+              "standard",
+              "wide"
+            ],
+            "title": "Budget",
+            "description": "Глубина поиска по графу и число кандидатов.",
+            "default": "standard"
+          },
+          "max_tokens": {
+            "type": "integer",
+            "minimum": 256.0,
+            "title": "Max Tokens",
+            "description": "Бюджет доказательств для рассуждения.",
+            "default": 4096
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "namespace",
+          "query"
+        ],
+        "title": "CrmMemoryReflectArgs"
+      },
+      "CrmMergeEntitiesArgs": {
+        "properties": {
+          "survivor_entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Survivor Entity Id",
+            "description": "entity_id that remains after merge."
+          },
+          "source_entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Source Entity Id",
+            "description": "entity_id that is merged into survivor and deleted."
+          },
+          "scalar_choices": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "survivor",
+                "source"
+              ]
+            },
+            "type": "object",
+            "title": "Scalar Choices",
+            "description": "For each conflicting field (name, description, status, entity_subtype, note_date), select survivor or source."
+          },
+          "attribute_choices": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "survivor",
+                "source"
+              ]
+            },
+            "type": "object",
+            "title": "Attribute Choices",
+            "description": "For each conflicting attribute key, select survivor or source. Omit keys without a conflict."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "survivor_entity_id",
+          "source_entity_id"
+        ],
+        "title": "CrmMergeEntitiesArgs",
+        "description": "Merge two CRM entities with explicit choices for every conflicting value."
+      },
       "CrmOverviewGraphPayload": {
         "properties": {
           "entity_ids": {
@@ -3001,6 +3202,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
                 "format": "date-time"
               },
               {
@@ -3013,6 +3215,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
                 "format": "date-time"
               },
               {
@@ -3824,6 +4027,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
                 "format": "date-time"
               },
               {
@@ -3836,6 +4040,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
                 "format": "date-time"
               },
               {
@@ -3852,49 +4057,6 @@
         ],
         "title": "EntityCreate",
         "description": "Создание entity"
-      },
-      "EntityMergeRequest": {
-        "properties": {
-          "survivor_entity_id": {
-            "type": "string",
-            "title": "Survivor Entity Id"
-          },
-          "source_entity_id": {
-            "type": "string",
-            "title": "Source Entity Id"
-          },
-          "scalar_choices": {
-            "additionalProperties": {
-              "type": "string",
-              "enum": [
-                "survivor",
-                "source"
-              ]
-            },
-            "type": "object",
-            "title": "Scalar Choices",
-            "description": "Для каждого конфликтного скаляра: survivor | source"
-          },
-          "attribute_choices": {
-            "additionalProperties": {
-              "type": "string",
-              "enum": [
-                "survivor",
-                "source"
-              ]
-            },
-            "type": "object",
-            "title": "Attribute Choices",
-            "description": "Для каждого конфликтного ключа attributes"
-          }
-        },
-        "type": "object",
-        "required": [
-          "survivor_entity_id",
-          "source_entity_id"
-        ],
-        "title": "EntityMergeRequest",
-        "description": "Слияние source в survivor: survivor сохраняет entity_id и entity_type, source удаляется."
       },
       "EntityMergeResponse": {
         "properties": {
@@ -3999,6 +4161,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -4011,6 +4174,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -4134,11 +4298,13 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Created At"
           },
           "updated_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Updated At"
           }
@@ -4334,6 +4500,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -4346,6 +4513,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -4629,6 +4797,7 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Created At"
           },
@@ -4947,6 +5116,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
                 "format": "date-time"
               },
               {
@@ -4959,6 +5129,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
                 "format": "date-time"
               },
               {
@@ -5216,8 +5387,49 @@
         "type": "object",
         "title": "FilePostCreate"
       },
+      "FilePreviewPage": {
+        "properties": {
+          "ref": {
+            "$ref": "#/components/schemas/FileSelection"
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Start"
+          },
+          "end": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "End"
+          },
+          "full_length": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Full Length"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ref",
+          "start",
+          "end",
+          "full_length"
+        ],
+        "title": "FilePreviewPage",
+        "description": "Visible half-open interval in preview text, in Unicode code points."
+      },
       "FileReadPreviewResponse": {
         "properties": {
+          "ref": {
+            "$ref": "#/components/schemas/FileSelection"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/FilePreviewPage"
+            },
+            "type": "array",
+            "title": "Pages"
+          },
           "text": {
             "type": "string",
             "title": "Text",
@@ -5274,6 +5486,7 @@
         },
         "type": "object",
         "required": [
+          "ref",
           "text",
           "truncated",
           "detected_kind"
@@ -5355,6 +5568,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -5365,6 +5579,13 @@
           },
           "capabilities": {
             "$ref": "#/components/schemas/FileCapabilities"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
           }
         },
         "additionalProperties": false,
@@ -5426,6 +5647,66 @@
         ],
         "title": "FileRetentionSpec"
       },
+      "FileSelection": {
+        "properties": {
+          "file_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "File Id"
+          },
+          "checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checksum"
+          },
+          "ocr_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ocr Id",
+            "description": "Снимок распознанной страницы из results[].ocr_ref. Требует доступа к исходнику."
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Path"
+          },
+          "page_start": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Page Start",
+            "default": 0
+          },
+          "page_end": {
+            "type": "integer",
+            "minimum": -1.0,
+            "title": "Page End",
+            "default": -1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "file_id"
+        ],
+        "title": "FileSelection",
+        "description": "Ссылка на снимок и окно внутри файла. Индексы начинаются с нуля."
+      },
       "FileSourceKind": {
         "type": "string",
         "enum": [
@@ -5440,6 +5721,7 @@
           "browser_artifact",
           "rag_document",
           "office_document",
+          "document_revision",
           "calendar_event",
           "mail_message",
           "wiki_page",
@@ -5453,6 +5735,17 @@
       },
       "FileSourceRef": {
         "properties": {
+          "parent_file_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent File Id"
+          },
           "entity_id": {
             "anyOf": [
               {
@@ -5507,6 +5800,17 @@
               }
             ],
             "title": "Flow Slug"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
           },
           "session_id": {
             "anyOf": [
@@ -5573,6 +5877,19 @@
               }
             ],
             "title": "Message Id"
+          },
+          "delivery_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Id"
           },
           "call_id": {
             "anyOf": [
@@ -5902,6 +6219,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -5914,6 +6232,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -6071,7 +6390,9 @@
           "created_at": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+                "format": "date-time"
               },
               {
                 "type": "null"
@@ -6212,6 +6533,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -7415,6 +7737,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -8094,6 +8417,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -8412,6 +8736,7 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Created At"
           }
@@ -8759,6 +9084,166 @@
         ],
         "title": "MemoryEdition"
       },
+      "MemoryFactSelection": {
+        "properties": {
+          "ref": {
+            "$ref": "#/components/schemas/FileSelection"
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Start",
+            "description": "Начало фрагмента на странице Markdown, с нуля."
+          },
+          "end": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "End",
+            "description": "Граница после последнего символа."
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Subject",
+            "description": "Короткая тема для поиска, видимая участникам банка. Не включайте в неё текст документа."
+          },
+          "replaces": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaces",
+            "description": "ID заменяемого подтверждения из того же файла."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ref",
+          "start",
+          "end",
+          "subject"
+        ],
+        "title": "MemoryFactSelection"
+      },
+      "MemoryFileEvidence": {
+        "properties": {
+          "ref": {
+            "$ref": "#/components/schemas/FileSelection"
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Start",
+            "description": "Начало фрагмента на странице Markdown, с нуля."
+          },
+          "end": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "End",
+            "description": "Граница после последнего символа."
+          },
+          "note_id": {
+            "type": "string",
+            "title": "Note Id"
+          },
+          "replaces": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaces"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ref",
+          "start",
+          "end",
+          "note_id"
+        ],
+        "title": "MemoryFileEvidence"
+      },
+      "MemoryImportItem": {
+        "properties": {
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "excerpt": {
+            "type": "string",
+            "title": "Excerpt"
+          },
+          "fact_id": {
+            "type": "string",
+            "title": "Fact Id"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/MemoryFileEvidence"
+          },
+          "relationship_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relationship Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "subject",
+          "excerpt",
+          "fact_id",
+          "evidence"
+        ],
+        "title": "MemoryImportItem"
+      },
+      "MemoryImportResponse": {
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "title": "Namespace"
+          },
+          "preview_digest": {
+            "type": "string",
+            "title": "Preview Digest"
+          },
+          "committed": {
+            "type": "boolean",
+            "title": "Committed"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryImportItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "namespace",
+          "preview_digest",
+          "committed",
+          "items"
+        ],
+        "title": "MemoryImportResponse"
+      },
       "MemoryManifest": {
         "properties": {
           "index_sha256": {
@@ -8973,6 +9458,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -8985,6 +9471,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -9010,6 +9497,20 @@
             },
             "type": "array",
             "title": "Evidence Entity Ids"
+          },
+          "file_evidence": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryFileEvidence"
+            },
+            "type": "array",
+            "title": "File Evidence"
+          },
+          "alternative_fact_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Alternative Fact Ids"
           },
           "source_note_id": {
             "anyOf": [
@@ -9062,12 +9563,14 @@
           "namespace": {
             "type": "string",
             "minLength": 1,
-            "title": "Namespace"
+            "title": "Namespace",
+            "description": "Имя пространства памяти."
           },
           "query": {
             "type": "string",
             "minLength": 1,
-            "title": "Query"
+            "title": "Query",
+            "description": "Вопрос или поисковый текст."
           },
           "read_scope": {
             "type": "string",
@@ -9077,6 +9580,7 @@
               "bank_and_personal"
             ],
             "title": "Read Scope",
+            "description": "bank — только этот банк, bank_and_personal — также личная память, company — доступные пространства компании.",
             "default": "company"
           },
           "budget": {
@@ -9087,18 +9591,27 @@
               "wide"
             ],
             "title": "Budget",
+            "description": "Глубина поиска по графу и число кандидатов.",
             "default": "standard"
           },
           "max_tokens": {
             "type": "integer",
             "minimum": 128.0,
             "title": "Max Tokens",
+            "description": "Бюджет токенов ответа.",
             "default": 2048
+          },
+          "include_source": {
+            "type": "boolean",
+            "title": "Include Source",
+            "description": "Показать цитаты из заметок и ссылки на страницы файлов.",
+            "default": false
           },
           "occurred_start": {
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
                 "format": "date-time"
               },
               {
@@ -9111,6 +9624,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
                 "format": "date-time"
               },
               {
@@ -9118,11 +9632,6 @@
               }
             ],
             "title": "Occurred End"
-          },
-          "include_source": {
-            "type": "boolean",
-            "title": "Include Source",
-            "default": false
           }
         },
         "additionalProperties": false,
@@ -9132,7 +9641,7 @@
           "query"
         ],
         "title": "MemoryRecallRequest",
-        "description": "Recall агента: четыре руки по названному и читаемым пространствам компании.\n\nТриумвират скоупов (core/scopes): ``subject_user_id`` включает personal namespace\nсобеседника в веер чтения (user-scope слой), ``session_id`` открывает видимость\nsession-фактов этой сессии; без обоих — поведение чисто agent-scope, как прежде."
+        "description": "Server-side request adds a time window. Identity and session come from the signed context."
       },
       "MemoryRecallResponse": {
         "properties": {
@@ -9217,6 +9726,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
                 "format": "date-time"
               },
               {
@@ -9229,6 +9739,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
                 "format": "date-time"
               },
               {
@@ -10589,6 +11100,13 @@
           "quote": {
             "type": "string",
             "title": "Quote"
+          },
+          "file_evidence": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryFileEvidence"
+            },
+            "type": "array",
+            "title": "File Evidence"
           }
         },
         "type": "object",
@@ -10600,54 +11118,6 @@
         ],
         "title": "NamespacesReflectCitation",
         "description": "Одна цитата reflect: живая сущность графа, подтверждающая часть ответа."
-      },
-      "NamespacesReflectRequest": {
-        "properties": {
-          "namespace": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Namespace"
-          },
-          "query": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Query"
-          },
-          "read_scope": {
-            "type": "string",
-            "enum": [
-              "bank",
-              "company",
-              "bank_and_personal"
-            ],
-            "title": "Read Scope",
-            "default": "company"
-          },
-          "budget": {
-            "type": "string",
-            "enum": [
-              "narrow",
-              "standard",
-              "wide"
-            ],
-            "title": "Budget",
-            "default": "standard"
-          },
-          "max_tokens": {
-            "type": "integer",
-            "minimum": 256.0,
-            "title": "Max Tokens",
-            "default": 4096
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "namespace",
-          "query"
-        ],
-        "title": "NamespacesReflectRequest",
-        "description": "Reflect: рассуждение над графом пространства с цитатами на сущности.\n\nУниверсальная операция любого namespace (досье по запросу); банк памяти\nдобавляет слои mental_model/observation/fact, миссию и disposition."
       },
       "NamespacesReflectResponse": {
         "properties": {
@@ -11596,6 +12066,71 @@
           "query"
         ],
         "title": "PublicationRecallRequest"
+      },
+      "PushPresentation": {
+        "properties": {
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^https://linnex\\.io/static/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\.(?:png|jpg|jpeg)$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "countdown_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Countdown Until"
+          },
+          "timer_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9_.:-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timer Id"
+          },
+          "timer_revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timer Revision"
+          },
+          "end_timer": {
+            "type": "boolean",
+            "title": "End Timer",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "PushPresentation",
+        "description": "Данные для общедоступного баннера. Переход всегда берётся из action_url."
       },
       "PushSuccessResponse": {
         "properties": {
@@ -12737,7 +13272,9 @@
           "review_completed_at": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+                "format": "date-time"
               },
               {
                 "type": "null"
@@ -12806,6 +13343,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -12867,6 +13405,16 @@
             "type": "string",
             "title": "Message",
             "default": "Это тестовое push-уведомление"
+          },
+          "presentation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PushPresentation"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -13659,6 +14207,19 @@
       },
       "WorkItemResolution": {
         "properties": {
+          "resolution_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution Id"
+          },
           "text": {
             "type": "string",
             "title": "Text",

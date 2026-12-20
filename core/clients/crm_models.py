@@ -288,7 +288,12 @@ class CrmDiscardAnalysisDraftArgs(BaseModel):
     )
 
 
+MergeSide = Literal["survivor", "source"]
+
+
 class CrmMergeEntitiesArgs(BaseModel):
+    """Merge two CRM entities with explicit choices for every conflicting value."""
+
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     survivor_entity_id: str = Field(
@@ -300,6 +305,15 @@ class CrmMergeEntitiesArgs(BaseModel):
         ...,
         min_length=1,
         description="entity_id that is merged into survivor and deleted.",
+    )
+
+    scalar_choices: dict[str, MergeSide] = Field(
+        default_factory=dict,
+        description="For each conflicting field (name, description, status, entity_subtype, note_date), select survivor or source.",
+    )
+    attribute_choices: dict[str, MergeSide] = Field(
+        default_factory=dict,
+        description="For each conflicting attribute key, select survivor or source. Omit keys without a conflict.",
     )
 
 
@@ -470,6 +484,7 @@ __all__ = [
     "CrmApplyAnalysisDraftArgs",
     "CrmDiscardAnalysisDraftArgs",
     "CrmMergeEntitiesArgs",
+    "MergeSide",
     "CrmPeriodSummaryArgs",
     "CrmCreateActivityTaskArgs",
     "CrmListActivityTasksArgs",

@@ -49,7 +49,6 @@ from apps.crm.models.api import (
     AIExtractedEntity,
     DeduplicateResult,
     DraftEntityPatch,
-    EntityMergeRequest,
     MemoryImportResponse,
     MemoryRecallItem,
     MemoryRecallRequest,
@@ -121,7 +120,7 @@ from core.authz.models import AuthzCheckItem, AuthzObject, AuthzSubject
 from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation
 from core.clients.a2a_client import A2AClient, A2AClientError
-from core.clients.crm_models import CrmMemoryImportArgs, CrmMemoryReflectArgs
+from core.clients.crm_models import CrmMemoryImportArgs, CrmMemoryReflectArgs, CrmMergeEntitiesArgs
 from core.context import get_context, require_context, resolve_namespace_or_raise
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.files.checksum import compute_content_checksum_sha256
@@ -1460,7 +1459,7 @@ class EntityService:
             case _:
                 raise ValueError(f"Unsupported merge scalar key: {key}")
 
-    async def merge_entities(self, body: EntityMergeRequest) -> tuple[CRMEntity, str]:
+    async def merge_entities(self, body: CrmMergeEntitiesArgs) -> tuple[CRMEntity, str]:
         """
         Сливает source в survivor: переносит связи и права, объединяет поля по выбору,
         удаляет source. survivor сохраняет entity_id и entity_type (тип source может отличаться).

@@ -1,13 +1,13 @@
 import uuid
 from datetime import date, datetime
 
-from apps.crm.models.api import EntityMergeRequest, MergeSide
 from apps.crm.models.crm_entity import CRMEntity
 from apps.crm.models.entity_type import EntityType
 from apps.crm.models.relationship import Relationship
 from apps.crm.models.suggest import CRMSuggest
 from apps.crm.services.entity_service import EntityService
 from apps.crm.services.note_processing_service import NoteProcessingService
+from core.clients.crm_models import CrmMergeEntitiesArgs, MergeSide
 from core.context import require_active_company
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.pagination import OffsetPage
@@ -69,7 +69,7 @@ class SuggestService:
             raise ValueError(f"Suggest {suggest_id} is already {suggest.status}")
 
         if suggest.suggest_type == "duplicate":
-            merge_req = EntityMergeRequest.model_validate(suggest.payload)
+            merge_req = CrmMergeEntitiesArgs.model_validate(suggest.payload)
             _ = await self._entity_service.merge_entities(merge_req)
         elif suggest.suggest_type == "missed_entity":
             note_id = suggest.payload.get("note_id")
@@ -219,7 +219,7 @@ class SuggestService:
 
             merge_request = self._build_merge_request(entity, candidate)
             merge_payload = require_json_object(
-                merge_request.model_dump(mode="json"), "EntityMergeRequest"
+                merge_request.model_dump(mode="json"), "CrmMergeEntitiesArgs"
             )
 
             if entity_type.auto_resolve_suggests:
@@ -469,7 +469,7 @@ class SuggestService:
         return left, right
 
     @staticmethod
-    def _build_merge_request(left: CRMEntity, right: CRMEntity) -> EntityMergeRequest:
+    def _build_merge_request(left: CRMEntity, right: CRMEntity) -> CrmMergeEntitiesArgs:
         survivor, source = sorted(
             (left, right),
             key=lambda item: (item.created_at, item.entity_id),
@@ -488,7 +488,7 @@ class SuggestService:
             if survivor_attrs[key] != source_attrs[key]:
                 attribute_choices[key] = "survivor"
 
-        return EntityMergeRequest(
+        return CrmMergeEntitiesArgs(
             survivor_entity_id=survivor.entity_id,
             source_entity_id=source.entity_id,
             scalar_choices=scalar_choices,
