@@ -127,6 +127,26 @@ async def check(command: list[str], mode: PreviewMode, cache: Path) -> None:
             raise RuntimeError(f"Preview failed: {mode}")
 
 
+async def check_disk(command: list[str], disk: Path) -> None:
+    """Each miss must be rejected by the Swift reader before the original can replace it."""
+    png = Path("core/frontend/static/pwa/icons/icon-192x192.png").resolve(strict=True)
+    for state in ("empty", "bit-flip", "truncated"):
+        if state == "bit-flip":
+            offset, damaged = damage_preview(disk.read_bytes())
+            _ = disk.write_bytes(damaged)
+            print("changed one bit at offset", offset)
+        elif state == "truncated":
+            _ = disk.write_bytes(disk.read_bytes()[:4])
+        writer = await asyncio.create_subprocess_exec(*command, "disk", png, disk)
+        if await writer.wait() != 0:
+            raise RuntimeError(f"Disk cache validation failed: {state}")
+        snapshot = disk.read_bytes()
+        assert cached_png(snapshot) == png.read_bytes()
+        await check(command, "cached", disk)
+        assert disk.read_bytes() == snapshot
+        print("OK disk recovery", state)
+
+
 async def main() -> None:
     simulator = os.environ.get("LINNEX_PREVIEW_SIMULATOR")
     sdk = ["xcrun", "--sdk", "iphonesimulator", "swiftc", "-target", "arm64-apple-ios17.0-simulator"] if simulator else ["swiftc"]
@@ -143,16 +163,7 @@ async def main() -> None:
         decoder = await asyncio.create_subprocess_exec(*command, "jpeg", jpeg)
         if await decoder.wait() != 0:
             raise RuntimeError("JPEG validation failed")
-        # Exercise the actual file codec and a second process even if the remote origin is slow.
-        png = Path("core/frontend/static/pwa/icons/icon-192x192.png").resolve(strict=True)
-        disk = Path(temp) / "disk.plist"
-        writer = await asyncio.create_subprocess_exec(*command, "disk", png, disk)
-        if await writer.wait() != 0:
-            raise RuntimeError("Disk cache validation failed")
-        snapshot = disk.read_bytes()
-        assert cached_png(snapshot) == png.read_bytes()
-        await check(command, "cached", disk)
-        assert disk.read_bytes() == snapshot
+        await check_disk(command, Path(temp) / "disk.plist")
         cache = Path(temp) / "preview.plist"
         # A first notification has no disk entry. Inline JPEG must work even before a successful download.
         await check(command, "slow", cache)

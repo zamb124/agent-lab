@@ -47,17 +47,21 @@ async def completion_snapshot(
     assert require_json_object(event.payload)["data"] == {
         "task_id": task_id, "flow_id": flow_id, "session_id": session_id,
     }
-    return await private_snapshot(event, realtime, token=job.auth_token, denied_token=denied_token, user_id=job.user.user_id)
+    return await private_snapshot(
+        event, realtime, token=job.auth_token, denied_tokens=(denied_token,), user_id=job.user.user_id,
+    )
 
 
 async def private_snapshot(
-    event: PlatformEvent, realtime: AsyncClient, *, token: str, denied_token: str, user_id: str,
+    event: PlatformEvent, realtime: AsyncClient, *, token: str, denied_tokens: tuple[str, ...], user_id: str,
 ) -> PlatformEvent:
     assert event.delivery is None
     path = f"/realtime/api/v1/events/{event.event_id}"
-    assert denied_token
-    denied = await realtime.get(path, headers={"Authorization": f"Bearer {denied_token}"})
-    assert denied.status_code == 404
+    assert denied_tokens
+    for denied_token in denied_tokens:
+        assert denied_token and denied_token != token
+        denied = await realtime.get(path, headers={"Authorization": f"Bearer {denied_token}"})
+        assert denied.status_code == 404
     stored = await realtime.get(path, headers={"Authorization": f"Bearer {token}"})
     assert stored.status_code == 200
     snapshot = PlatformEvent.model_validate_json(stored.content)

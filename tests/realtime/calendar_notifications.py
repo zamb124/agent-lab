@@ -38,7 +38,7 @@ class CalendarRun:
     realtime: AsyncClient
     socket: CentrifugoWsClient
     token: str
-    denied: str
+    denied: tuple[str, ...]
     meeting: CalendarEvent
     subscription: PushSubscription | None
     requested_start: datetime
@@ -57,7 +57,7 @@ class CalendarRun:
         user = self.meeting.created_by_user_id
         assert user
         event = await private_snapshot(
-            PlatformEvent.model_validate(frame), self.realtime, token=self.token, denied_token=self.denied, user_id=user,
+            PlatformEvent.model_validate(frame), self.realtime, token=self.token, denied_tokens=self.denied, user_id=user,
         )
         assert event.company_id == self.meeting.company_id and event.event_id not in self.events
         self.events.add(event.event_id)
@@ -135,7 +135,7 @@ def _payload(title: str, start: datetime, binding: str | None) -> dict[str, obje
 
 @asynccontextmanager
 async def calendar_run(
-    di: FrontendDi, http: AsyncClient, realtime: AsyncClient, token: str, denied: str,
+    di: FrontendDi, http: AsyncClient, realtime: AsyncClient, token: str, denied: tuple[str, ...],
     subscription: PushSubscription | None = None,
 ) -> AsyncGenerator[CalendarRun]:
     identity = get_token_service().validate_token(token)

@@ -38,3 +38,34 @@ slow 3.028072917 seconds jpg 96
 slow 3072 encrypted bytes connections 1 {'connected_ms': 784, 'first_ms': 1767, 'last_ms': 2789}
 Preview failed The request timed out.
 full 0 encrypted bytes connections 1 {}
+
+iOS Simulator · shipping Swift disk reader, real public asset from checkout, bandwidth-limited connection and normal HTTPS
+JPEG 2048x2048 691667 bytes, rejected both cuts and wrong type
+disk 20209 bytes, exact URL, truncated replacement rejected
+cached 0.014169625 seconds png 192
+cached 0 encrypted bytes connections 0 {}
+OK disk recovery empty
+changed one bit at offset 10229
+disk 20209 bytes, exact URL, truncated replacement rejected
+cached 0.012531708 seconds png 192
+cached 0 encrypted bytes connections 0 {}
+OK disk recovery bit-flip
+disk 20209 bytes, exact URL, truncated replacement rejected
+cached 0.01105975 seconds png 192
+cached 0 encrypted bytes connections 0 {}
+OK disk recovery truncated
+slow 3.022018 seconds jpg 96
+slow 3072 encrypted bytes connections 1 {'connected_ms': 495, 'first_ms': 1921, 'last_ms': 2937}
+Preview failed The request timed out.
+full 10822 encrypted bytes connections 1 {'connected_ms': 654, 'first_ms': 1439, 'last_ms': 2110}
+The network suite stopped on full. The local disk checks are independent of network success.
+
+make mobile-test
+Ran 7 tests in 0.011s
+OK
+ℹ tests 22
+ℹ pass 22
+ℹ fail 0
+ℹ skipped 0
+BasedPyright
+0 errors, 0 warnings, 0 notes
