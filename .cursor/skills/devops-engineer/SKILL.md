@@ -29,6 +29,10 @@ description: DevOps инженер Платформы. Знает SSH-досту
 - [`deploy/cluster-setup.md`](mdc:deploy/cluster-setup.md) — одноразовая настройка нод.
 - OpenFGA — sole PDP (один store на платформу); wipe без backup = потеря grants. Backfill: `python -m apps.<svc>.authz` / `core.namespace.authz.backfill`. Канон → **`authorization.mdc`**.
 
+## Место на ноде
+
+У hostpath место на файловой системе общее. Сравни `df -h /`, `docker system df` и размеры каталогов Docker, MicroK8s и томов. Проверь активные сборки и доступность образов для отката. Для устаревшей копии в Docker хоста запусти `bash deploy/scripts/docker-build-space.sh <репозиторий:короткий-SHA>`. Для Cloud.ru нужны переменные доступа к реестру, для GHCR нужен авторизованный `gh`. Сверь полный идентификатор. Параметр `--apply` удаляет указанную копию и кэш BuildKit, не использовавшийся пять минут. После очистки повтори `df` и `make k8s-health`. Томами, дампами и образами MicroK8s эта команда не управляет.
+
 ## Кластер и SSH-доступ
 
 | Роль | IP | SSH | hostname / canal | Что бежит |
