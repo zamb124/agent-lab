@@ -14,13 +14,13 @@ from pydantic import ValidationError
 from core.push.fcm_service import FcmPushService
 from core.push.message import PushMessage
 from core.push.models import PushSubscription
+from core.push.presentation import PushPresentation
 from core.push.preview import inline_preview
 from core.push.schemas import TestPushRequest as PreviewRequest
 from core.websocket.publisher import (
     Notification,
     NotificationAction,
     NotificationType,
-    PushPresentation,
 )
 
 pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch, pytest.mark.real_taskiq]

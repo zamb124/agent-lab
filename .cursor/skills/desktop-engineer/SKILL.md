@@ -7,6 +7,8 @@ description: "Сборка, локальный запуск, e2e и релиз L
 
 При работе с платформой → `main.mdc` § Единый контракт действия.
 
+Выпуск плагинов и проверка каталогов после `make prod` → [agent-distribution](../agent-distribution/SKILL.md).
+
 При работе со временем → `database.mdc` § Время и часовые пояса. Сверь момент между API, локальным хранилищем и UI при смене системной зоны.
 
 Процедуры Linnex Desktop. Публичное имя продукта — Linnex Desktop; crate, сайдкар и release tag используют техническое `linnex-agent`. Нормы — в `.cursor/rules/desktop.mdc`; скил их не пересказывает.

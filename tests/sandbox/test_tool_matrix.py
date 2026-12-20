@@ -334,6 +334,45 @@ async def test_guest_flow_inspection(
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.parametrize(
+    "tool,settings,expected",
+    [
+        (
+            "schedule_one_time_task",
+            {"run_at": "2099-01-01T00:10:00.123456+05:45"},
+            {"run_at": "2098-12-31T18:25:00.123456Z"},
+        ),
+        (
+            "schedule_cron_task",
+            {"cron": "0 9 1 1 *", "timezone": "Europe/Berlin"},
+            {"cron": "0 9 1 1 *", "timezone": "Europe/Berlin"},
+        ),
+        ("schedule_interval_task", {"interval_minutes": 1440}, {"interval_minutes": 1440}),
+    ],
+)
+@lifecycle_timeout
+async def test_guest_schedule(
+    call: ToolSession, tool: str, settings: JsonObject, expected: JsonObject
+) -> None:
+    """Read in a different VM so the in-process copy cannot mask a change of instant."""
+    created = await call(tool, {"content_type": "message", "content": call.key, **settings})
+    task_id = created["schedule_task_id"]
+    assert isinstance(task_id, str) and task_id
+    try:
+        items = (await call("list_scheduled_tasks", {}))["items"]
+        assert isinstance(items, list)
+        (saved,) = [
+            item for item in items if isinstance(item, dict) and item["schedule_task_id"] == task_id
+        ]
+        assert saved["content"] == call.key
+        for key, value in expected.items():
+            assert saved[key] == created[key] == value
+    finally:
+        cancelled = await call("cancel_scheduled_task", {"schedule_task_id": task_id})
+        assert cancelled == {"schedule_task_id": task_id, "cancelled": True}
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_guest_calendar_window(call: ToolSession) -> None:
     schedule = await call(
         "calendar_list",
@@ -511,6 +550,32 @@ async def test_guest_work_queue(call: ToolSession, system_user2_id: str) -> None
         removed = await call("work_queue_remove_member", member)
         assert removed["removed"] is True
     assert (await call("work_queue_list_members", ref))["items"] == [owner]
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_work_assignment(call: ToolSession) -> None:
+    slug = f"assignment_{call.key}"
+    queue = await call("work_queue_create", {"name": slug, "work_queue_slug": slug})
+    created = await call("work_item_create", {
+        "title": slug, "assignee_type": "queue", "assignee_queue_slug": slug,
+    })
+    item: JsonObject = {"work_item_id": created["work_item_id"]}
+    try:
+        summary = await call("work_item_mine_summary", {})
+        queues = summary["work_queue_ids"]
+        assert isinstance(queues, list) and queue["work_queue_id"] in queues
+        claimed = await call("work_item_claim", item)
+        assignment = claimed["assignment"]
+        assert isinstance(assignment, dict) and assignment["claimed_by_user_id"] == call.user_id
+        updated = await call("work_item_assign", {
+            **item, "assignee_type": "user", "assignee_user_id": call.user_id,
+        })
+        assert updated["assignment"] == (await call("work_item_get", item))["assignment"]
+        moved = await call("work_item_move", {**item, "item_state": "in_progress"})
+        assert moved["state"] == "in_progress"
+    finally:
+        assert (await call("work_item_cancel", item))["state"] == "cancelled"
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)

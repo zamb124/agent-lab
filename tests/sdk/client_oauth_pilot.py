@@ -335,3 +335,25 @@ async def test_cursor_agent_from_install_link(
 async def _disconnect(di, base, system_user_id):
     for entry in await di.mcp_access.connections(base, "system", system_user_id):
         await di.mcp_access.disconnect(base, "system", system_user_id, entry.grant_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(180)
+async def test_native_plugin_install(tmp_path: Path):
+    from deploy.scripts import agent_stores
+
+    source = agent_stores.build(tmp_path / "packages", agent_stores.versions(False)) / "marketplace"
+    (tmp_path / ".codex").mkdir()
+    for command in (
+        ("claude", "plugin", "validate", "--strict", "--profile", "directory", str(source / "plugins/claude")),
+        ("claude", "plugin", "marketplace", "add", str(source)),
+        ("claude", "plugin", "install", "linnex@linnex-plugins"),
+        ("codex", "plugin", "marketplace", "add", str(source)),
+        ("codex", "plugin", "add", "linnex@linnex-plugins"),
+    ):
+        async with _cli(tmp_path, *command) as process:
+            output, _ = await asyncio.wait_for(process.communicate(), 30)
+            assert process.returncode == 0, output.decode(errors="replace")
+    for profile in (".codex", ".claude"):
+        path, = (tmp_path / profile / "plugins/cache/linnex-plugins/linnex").glob("*/.mcp.json")
+        assert json.loads(path.read_bytes())["mcpServers"]["linnex"]["url"] == agent_stores.RESOURCE

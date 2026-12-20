@@ -298,6 +298,13 @@ k8s-template: render-helm-app-conf require-image-tag
 prod:
 	bash deploy/scripts/prod.sh
 
+.PHONY: agent-stores agent-stores-update
+agent-stores:
+	python3 deploy/scripts/agent_stores.py build
+
+agent-stores-update:
+	python3 deploy/scripts/agent_stores.py update
+
 # Применить чарт в текущий kubeconfig-кластер. Атомарно, ждёт rollout.
 # Секреты: jq + deploy/scripts/helm_platform_secrets_json.sh → helm --set-json (устойчиво к многострочным значениям).
 # После helm — openfga_bootstrap_cluster.sh (Secret openfga-ids + pin store/model).
@@ -510,7 +517,9 @@ help:
 	@echo "  make render-helm-app-conf - conf.json + overlay -> files/app-conf.json"
 	@echo "  make k8s-lint            - helm lint чарта"
 	@echo "  make k8s-template        - Рендер всех манифестов в stdout (без apply)"
-	@echo "  make prod                - собрать отсутствующие образы коммита и выкатить прод"
+	@echo "  make prod                - выкатить коммит и обновить подключённые каталоги агентов"
+	@echo "  make agent-stores        - проверить и собрать пакеты агентов без публикации"
+	@echo "  make agent-stores-update - обновить версии изменившихся пакетов перед коммитом"
 	@echo "  make k8s-deploy          - helm upgrade --install (--wait, timeout=$(HELM_WAIT_TIMEOUT))"
 	@echo "  make k8s-deploy IMAGE_TAG=<sha> HELM_WAIT_TIMEOUT=45m - долгий первый install"
 	@echo "  make k8s-status          - Снимок: nodes, pods, svc, ingress, pvc"

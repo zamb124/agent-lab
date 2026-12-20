@@ -13,7 +13,7 @@ from PIL import Image, ImageOps
 from core.config.loader import get_project_root
 from core.files.image_variants.render import to_rgb
 from core.files.reader.vision import is_animated_image
-from core.websocket.publisher import PushPresentation
+from core.push.presentation import public_image
 
 _PUBLIC = "/static/core/"
 
@@ -21,8 +21,9 @@ _PUBLIC = "/static/core/"
 @lru_cache(maxsize=64)
 def _thumbnail(image: str) -> str | None:
     # Never fetch a URL or open an arbitrary file on behalf of a publisher.
+    if public_image(image) is None:
+        return None
     try:
-        _ = PushPresentation(image_url=image)
         root = get_project_root() / "core/frontend/static"
         asset = urlsplit(image).path
         if not asset.startswith(_PUBLIC):

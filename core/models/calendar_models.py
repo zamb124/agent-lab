@@ -15,7 +15,16 @@ from pydantic import ConfigDict, Field
 from core.models.base import StrictBaseModel
 from core.models.platform_model import PlatformModel, instant_field
 from core.types import require_json_object
-from core.utils.time import Instant, TimeZoneName, time_zone, utcnow
+from core.utils.time import (
+    Instant,
+    TimeZoneName,
+    format_instant,
+    parse_utc_input,
+    time_zone,
+    utcnow,
+)
+
+SYNC_REMINDER_SENT_META = "sync_join_reminder_sent_at"
 
 
 class CalendarProvider(StrEnum):
@@ -119,6 +128,7 @@ class CalendarEvent(PlatformModel):
         if self.event_id == "" or self.company_id == "" or self.source_id == "" or self.title == "":
             raise ValueError("event_id, company_id, source_id and title are required")
         _ = time_zone(self.timezone)
+        _ = self.reminder_sent_at()
         self.updated_at = utcnow()
 
     @classmethod
@@ -188,11 +198,20 @@ class CalendarEvent(PlatformModel):
             )
         return await query.order_by("start_at").limit(limit).all()
 
-    async def update_metadata_if_unchanged(self, metadata: dict[str, str]) -> None:
-        """A reminder must not overwrite a concurrent edit or recreate a deleted meeting."""
-        _ = await CalendarEvent.objects.filter(
+    def reminder_sent_at(self) -> datetime | None:
+        if SYNC_REMINDER_SENT_META not in self.metadata:
+            return None
+        return parse_utc_input(self.metadata[SYNC_REMINDER_SENT_META])
+
+    async def mark_reminder_sent_if_unchanged(self) -> bool:
+        """Отметка относится только к прочитанной версии встречи и не затрагивает другие ключи."""
+        if self.reminder_sent_at() is not None:
+            return False
+        now = utcnow()
+        changed = await CalendarEvent.objects.filter(
             company_id=self.company_id, event_id=self.event_id, updated_at=self.updated_at,
-        ).update(metadata=metadata, updated_at=utcnow())
+        ).update(metadata={**self.metadata, SYNC_REMINDER_SENT_META: format_instant(now)}, updated_at=now)
+        return changed == 1
 
     @classmethod
     async def list_unsent_platform_meeting_reminders_by_start_at_asc(

@@ -10,8 +10,8 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from core.models import StrictBaseModel
+from core.push.presentation import PushPresentation
 from core.types import JsonObject, JsonValue, PushSubscriptionKeys, require_json_object
-from core.websocket.publisher import PushPresentation
 
 PushTransport = Literal["web_vapid", "ios_apns", "android_fcm"]
 

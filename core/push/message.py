@@ -5,9 +5,10 @@ import json
 from dataclasses import dataclass
 from enum import StrEnum
 
+from core.push.presentation import PushPresentation
 from core.types import JsonObject
 from core.utils.time import epoch_milliseconds, epoch_seconds, utcnow
-from core.websocket.publisher import Notification, PushPresentation
+from core.websocket.publisher import Notification
 
 PUSH_LIFETIME_SECONDS = 3600
 

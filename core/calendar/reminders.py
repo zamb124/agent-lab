@@ -3,17 +3,20 @@
 import hashlib
 from datetime import datetime, timedelta
 
-from pydantic import ValidationError
-
-from core.models.calendar_models import CalendarEvent, CalendarEventSource, CalendarEventStatus
+from core.models.calendar_models import (
+    SYNC_REMINDER_SENT_META,
+    CalendarEvent,
+    CalendarEventSource,
+    CalendarEventStatus,
+)
+from core.push.presentation import PushPresentation, public_image
 from core.utils.time import format_instant
-from core.websocket.publisher import Notification, NotificationType, PushPresentation
+from core.websocket.publisher import Notification, NotificationType
 
 REMINDER_IMAGE_META = "reminder_image_url"
 SYNC_LINK_TOKEN_META = "sync_link_token"
 SYNC_CHANNEL_ID_META = "sync_channel_id"
 SYNC_MEETING_FLAG_META = "sync_meeting"
-SYNC_REMINDER_SENT_META = "sync_join_reminder_sent_at"
 SYNC_METADATA = {SYNC_LINK_TOKEN_META, SYNC_CHANNEL_ID_META, SYNC_MEETING_FLAG_META, SYNC_REMINDER_SENT_META}
 
 
@@ -23,13 +26,11 @@ def _timer_id(event: CalendarEvent) -> str:
 
 def meeting_reminder(event: CalendarEvent, action_url: str, *, moved: bool = False) -> Notification:
     start = event.start_at
-    # Older calendar records can contain arbitrary metadata. An invalid cover must
-    # never block reminders for this or any subsequent meeting in the batch.
-    try:
-        visual = PushPresentation(image_url=event.metadata.get(REMINDER_IMAGE_META) or None,
-                                  countdown_until=start, timer_id=_timer_id(event))
-    except ValidationError:
-        visual = PushPresentation(countdown_until=start, timer_id=_timer_id(event))
+    visual = PushPresentation(
+        image_url=public_image(event.metadata.get(REMINDER_IMAGE_META)),
+        countdown_until=start,
+        timer_id=_timer_id(event),
+    )
     return Notification(
         type=NotificationType.CALENDAR_SYNC_MEETING_REMINDER,
         title="Встреча перенесена" if moved else "Скоро встреча Sync",
@@ -55,7 +56,7 @@ def finish_reminder(event: CalendarEvent) -> Notification:
 def has_reminder(event: CalendarEvent, now: datetime) -> bool:
     return (
         event.source == CalendarEventSource.PLATFORM and event.status != CalendarEventStatus.CANCELLED
-        and event.metadata.get(SYNC_MEETING_FLAG_META) == "1" and bool(event.metadata.get(SYNC_REMINDER_SENT_META))
+        and event.metadata.get(SYNC_MEETING_FLAG_META) == "1" and event.reminder_sent_at() is not None
         and event.start_at > now
     )
 

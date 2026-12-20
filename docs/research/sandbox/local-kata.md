@@ -314,8 +314,11 @@ uv run pytest -n0 --reruns 0 -v \
   tests/sandbox/test_kata_publication.py::test_concurrent_publish_uses_one_builder \
   tests/sandbox/test_kata_publication.py::test_publication_and_isolation \
   tests/sandbox/test_kata_publication.py::test_kata_a2a \
-  tests/sandbox/test_tool_matrix.py
+  tests/sandbox/test_tool_matrix.py --junitxml=.sandbox-cache/matrix.xml
+uv run python -m scripts.testing.sandbox_coverage .sandbox-cache/matrix.xml
 ```
+
+Проверка сверяет наблюдения из успешно завершившихся тестов с актуальным каталогом. У каждого инструмента и SDK отдельно проверяется отказ на неверном входе. Сценарию нужен ожидаемый результат, запрос пользователю, OAuth, передача клиенту или отказ на отсутствующем почтовом подключении. Для инструмента, доступного только из графа, проверяется запрет вызова из гостевой программы. Любая пропущенная пара, сбой или пропуск теста приводит к ненулевому коду выхода.
 
 ## Проверка публикации 20 декабря 2026 года
 

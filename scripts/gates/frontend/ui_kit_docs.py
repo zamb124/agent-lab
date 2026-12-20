@@ -202,17 +202,17 @@ def main() -> int:
         if component not in registered:
             fail(f"#32 catalog entry for unregistered component: {component}")
 
-    # Gate #33: production → L1+L2 files present (not skipped-only)
+    # Gate #33: all entries require L1. Production additionally requires the L2 pair.
     for component, entry in sorted(catalog_by_name.items()):
+        folder = DS_ROOT / "components" / component
+        issue = contract_issue(folder / "contract.spec.ts")
+        if issue:
+            fail(f"#33 {component}: {issue}")
         status = entry.get("status")
         if status != "production":
             if status == "backlog" and "deadline" not in entry:
                 fail(f"#33 {component}: backlog entry requires deadline")
             continue
-        folder = DS_ROOT / "components" / component
-        issue = contract_issue(folder / "contract.spec.ts")
-        if issue:
-            fail(f"#33 {component}: {issue}")
         pw_path = folder / "playwright.spec.py"
         if not pw_path.is_file():
             fail(f"#33 {component}: production requires playwright.spec.py")

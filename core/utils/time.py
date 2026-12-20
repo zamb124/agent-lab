@@ -5,14 +5,30 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import AfterValidator, BeforeValidator, StrictStr
+from pydantic import AfterValidator, BeforeValidator, StrictStr, WithJsonSchema
 
 from core.types import JsonValue
 
-_RFC3339 = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
-    + r"(?:\.[0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
+_STAMP = (
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]"
+    r"(?:[.][0-9]{1,6})?"
 )
+_UTC_SUFFIX = r"(?:Z|[+]00:00)"
+# -00:00 means an unknown offset. Exclude it in the contract as well as at runtime.
+_KNOWN_SUFFIX = r"(?:Z|[+](?:[01][0-9]|2[0-3]):[0-5][0-9]|-(?:0[1-9]|1[0-9]|2[0-3]):[0-5][0-9]|-00:(?:0[1-9]|[1-5][0-9]))"
+_RFC3339 = re.compile(_STAMP + _KNOWN_SUFFIX)
+
+
+def _schema(suffix: str, mode: Literal["validation", "serialization"]) -> WithJsonSchema:
+    return WithJsonSchema(
+        {"type": "string", "format": "date-time", "pattern": "^" + _STAMP + suffix + "$"},
+        mode=mode,
+    )
+
+
+_SOURCE_SCHEMA = _schema(_KNOWN_SUFFIX, "validation")
+_UI_SCHEMA = _schema(_UTC_SUFFIX, "validation")
+_WIRE_SCHEMA = _schema("Z", "serialization")
 
 
 def utcnow() -> datetime:
@@ -22,7 +38,7 @@ def utcnow() -> datetime:
 def parse_instant(value: datetime | JsonValue) -> datetime:
     """Проверить исходный тип до автоматического разбора epoch в Pydantic."""
     if isinstance(value, str):
-        if not _RFC3339.fullmatch(value) or value.endswith("-00:00"):
+        if not _RFC3339.fullmatch(value):
             raise ValueError("Expected RFC 3339 timestamp with a known offset")
         value = datetime.fromisoformat(value)
     if not isinstance(value, datetime) or value.utcoffset() is None:
@@ -59,7 +75,7 @@ def _validate_optional(value: datetime | JsonValue) -> datetime | None:
 
 
 INSTANT_VALIDATOR = BeforeValidator(_validate_optional)
-Instant = Annotated[datetime, INSTANT_VALIDATOR]
+Instant = Annotated[datetime, INSTANT_VALIDATOR, _SOURCE_SCHEMA, _WIRE_SCHEMA]
 
 
 def parse_utc_input(value: datetime | JsonValue) -> datetime:
@@ -71,9 +87,9 @@ def parse_utc_input(value: datetime | JsonValue) -> datetime:
     return parse_instant(value)
 
 
-UTCInput = Annotated[datetime, BeforeValidator(parse_utc_input)]
+UTCInput = Annotated[datetime, BeforeValidator(parse_utc_input), _UI_SCHEMA, _WIRE_SCHEMA]
 # Только для границ с фиксированным текстовым контрактом (Redis, JSON, SQLite).
-InstantText = Annotated[StrictStr, AfterValidator(format_instant)]
+InstantText = Annotated[StrictStr, AfterValidator(format_instant), _SOURCE_SCHEMA, _WIRE_SCHEMA]
 
 
 def time_zone(name: str) -> ZoneInfo:

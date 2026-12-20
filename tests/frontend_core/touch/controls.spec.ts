@@ -3,6 +3,8 @@ import { fixture, html, expect, elementUpdated, waitUntil } from '../browser/hel
 import { resetPlatformState, bootstrapTestBus } from '../browser/helpers/reset.js';
 import { ensureTokensLoaded, qs, shadow, type TestEl } from '../browser/helpers/dom.js';
 import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/platform-services-launcher.js';
+import '@platform/lib/components/platform-mail-calendar-rail.js';
 import '@platform/lib/components/platform-picker-card.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -40,6 +42,45 @@ describe('Touch controls', () => {
 
     for (const theme of ['light', 'dark']) {
         for (const width of [320, 390]) {
+            it(`${theme} / ${width} – service targets stay separate, disabled tiles stay inert`, async function () {
+                this.timeout(15000);
+                await setViewport({ width, height: 844 });
+                document.documentElement.dataset.theme = theme;
+                const picked: string[] = [];
+                const stage = await fixture<TestEl>(html`
+                    <section style="box-sizing:border-box;padding:12px;background:var(--bg-primary);color:var(--text-primary);font-family:var(--font-sans)">
+                        <platform-services-launcher navigate-mode="event-only"
+                            .includeServiceIds=${['frontend', 'crm', 'sync', 'wiki', 'worktracker', 'flows', 'stock']}
+                            .disabledById=${{ stock: true }}
+                            @service-launch=${(e: CustomEvent) => picked.push(e.detail.serviceId)}>
+                        </platform-services-launcher>
+                        <platform-mail-calendar-rail inline show-settings></platform-mail-calendar-rail>
+                    </section>`);
+                const services = shadow(qs(stage, 'platform-services-launcher'));
+                const rail = shadow(qs(stage, 'platform-mail-calendar-rail'));
+                const tiles = Array.from(services.querySelectorAll('button'));
+                const actions = Array.from(rail.querySelectorAll('button'));
+                expect(tiles).to.have.length(7);
+                expect(actions).to.have.length(3);
+                await Promise.all(Array.from(services.querySelectorAll('img'), img => img.decode()));
+                await document.fonts.ready;
+                checkTargets(stage, ...tiles, ...actions);
+                for (const tile of tiles) {
+                    const icon = qs(tile, '.icon-wrap').getBoundingClientRect();
+                    expect(icon.width).to.be.at.least(48);
+                    expect(icon.height).to.be.closeTo(icon.width, 0.5);
+                }
+                await tap(qs(services, '[data-service-id="stock"]'));
+                await tap(qs(services, '[data-service-id="crm"]'));
+                expect(picked).to.deep.equal(['crm']);
+                expect(qs(rail, 'button[aria-current="page"]').getAttribute('aria-label')).to.be.ok;
+                await waitUntil(() => !tiles.some(tile => tile.matches(':active')));
+                await executeServerCommand('review-screenshot', {
+                    path: `/tmp/linnex-services-${theme}-${width}-${devicePixelRatio}.png`,
+                    x: 0, y: 0, width, height: Math.ceil(stage.getBoundingClientRect().height),
+                });
+            });
+
             it(`${theme} / ${width} – distinct tap targets and one event per gesture`, async function () {
                 this.timeout(15_000); // Each tap and the final screenshot cross the Playwright bridge.
                 await setViewport({width, height: 844});

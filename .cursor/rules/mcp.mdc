@@ -19,6 +19,8 @@ alwaysApply: false
 Внешние JSON-RPC 2.0 серверы (MCP, HTTP/SSE), чьи tools вызывают `llm_node` и MCP-нода. Конфигурация — в БД компании; runtime ходит на `upstream_url` напрямую.
 Контракт действий платформы → `main.mdc` § Единый контракт действия.
 
+Распространение плагинов и MCP Registry → `agent_distribution.mdc` § Инварианты.
+
 ### Свой агент пользователя
 
 - Вход `POST /flows/api/v1/mcp` — `apps/flows/src/api/v1/agent_mcp.py`. Каталог, вызов и `linnex_help` используют одну выборку `PlatformDomains.connected` после проверки членства и ограничений разрешения. Объявляй метод один раз через `CapabilityDomain.declare`. Внешнее чтение требует `connected=True`, `effects=("read",)`, модели выдачи и отсутствия побочных эффектов.

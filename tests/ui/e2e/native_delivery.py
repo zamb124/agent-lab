@@ -12,20 +12,20 @@ from aiohttp import ClientConnectionError
 
 from core.calendar.reminders import (
     SYNC_MEETING_FLAG_META,
-    SYNC_REMINDER_SENT_META,
     meeting_change,
     meeting_reminder,
 )
 from core.config import get_settings
-from core.models.calendar_models import CalendarEvent, CalendarEventSource
+from core.models.calendar_models import SYNC_REMINDER_SENT_META, CalendarEvent, CalendarEventSource
 from core.push.channels import build_push_channels
 from core.push.fcm_credentials import resolve_fcm_credentials
 from core.push.message import PushMessage, PushOutcome
 from core.push.models import PushSubscription
+from core.push.presentation import PushPresentation
 from core.push.products import product_catalog
 from core.push.schemas import SubscribeRequest
 from core.types import require_json_array, require_json_object
-from core.websocket.publisher import Notification, NotificationType, PushPresentation
+from core.websocket.publisher import Notification, NotificationType
 from mobile.scripts.firebase_profile import android_settings, firebase_status
 from tests.ui.e2e.android_webview import AndroidDevice, AndroidView
 from tests.ui.e2e.ios_webview import IOSDevice

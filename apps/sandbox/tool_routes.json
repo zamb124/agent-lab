@@ -87,7 +87,7 @@
   "reads": {
     "calendar.list": {
       "owner": "frontend",
-      "fingerprint": "2ce27915467c150e85c933f61049174ee8261255d1ec7e5163d8677e6b312048"
+      "fingerprint": "fcd89335d404dbfaaf4b87f8b1b720b0202797a49964ac5a7d746ffc02ab985d"
     },
     "flows.inspect": {
       "owner": "frontend",
@@ -101,12 +101,12 @@
     },
     "mail.get_message": {
       "owner": "frontend",
-      "fingerprint": "c7a032421879e5d005f0acc8962f169d7d746be6816baabf75115ea87687eaee",
+      "fingerprint": "33e8efdf78fadb55fb52cb458b3d6e99190bddd0c92a8b3bf1d15505bf02b9d1",
       "target": "mailbox_binding_id"
     },
     "mail.get_thread": {
       "owner": "frontend",
-      "fingerprint": "3f73303356505a6d50433e7d5844f944af0c06b0db40434e63f44b082c9e7062",
+      "fingerprint": "13d401986a5e93b86eee70ee8f0e3d49d7a8e87ff9ef517483d10108f3da5e29",
       "target": "mailbox_binding_id"
     },
     "mail.list_bindings": {
@@ -116,52 +116,52 @@
     },
     "mail.list_messages": {
       "owner": "frontend",
-      "fingerprint": "ebd537d38e0398c30f25c181236d05d43ca29c89758c5c99377de6e28996c5da",
+      "fingerprint": "69027ca7887dc367eff9e6d942ab5253ef5cd6d627010a2313d562eda4a2a296",
       "target": "mailbox_binding_id"
     },
     "mail.search_messages": {
       "owner": "frontend",
-      "fingerprint": "57c803497e82b10a0eb1a1a5fcb625f40440e74a31b94de7fc971b8c660fcc99",
+      "fingerprint": "55a08c733c2ca6c731c44fed53a858af8970100aa656d536086390b8d7b18219",
       "target": "mailbox_binding_id"
     },
     "sync.list_channels": {
       "owner": "frontend",
-      "fingerprint": "cd64e2f1fb737b44517f5c6693c63887e6cab2e31e306efbf098bd99f695d269",
+      "fingerprint": "9d6cd921d6ed13fc428fb02f3e06c871ce4261c0a7fda77b7c8006919f766a5b",
       "target": "channel_id"
     },
     "sync.list_messages": {
       "owner": "frontend",
-      "fingerprint": "fbc9e87f2c691b9545cc1b3a727c8b0105a3a782b9798e7fca3b892f10dffbd8",
+      "fingerprint": "6c2ed49acc1bc3df0aafd495497fb5ff11dd6bf293018cdd157f48010f7135e3",
       "target": "channel_id"
     },
     "sync.list_thread_messages": {
       "owner": "frontend",
-      "fingerprint": "ff19acaad179608b30703a08c975b6ba2fa2ee45c9263b7bceb4b8a2c5db8d3e",
+      "fingerprint": "1697dfc55a409fce5d7393f430102bf329d878ccf21fc452ccef348c0f6ba14c",
       "target": "channel_id"
     },
     "sync.list_threads": {
       "owner": "frontend",
-      "fingerprint": "50ef6c731cb97e143273c3c3bd5b54e77344e00553960f86b111bdcd95e39f34",
+      "fingerprint": "85595b8092327809b48411a56cfdc1c1d631559da4f82f326bd12d2673acad73",
       "target": "channel_id"
     },
     "wiki.get_markdown": {
       "owner": "wiki",
-      "fingerprint": "df21405f80ec96db97527b882e9e0d4781db21087721353481012e9a6473eddc",
+      "fingerprint": "51c0a6539760750804adfefd56ddd3a596a176b3729a0aa396d130b142f34a4f",
       "target": "wiki_page_id"
     },
     "wiki.get_page": {
       "owner": "frontend",
-      "fingerprint": "a79935ff6dc227204aff36522ba241e84491718f4fa3f9316516cdd57ac6e0b5",
+      "fingerprint": "1e7cc9132ebc1b876561b0a521e9f170d06ddfa68f8f7a6cc1e0d9e163a2df6e",
       "target": "wiki_page_id"
     },
     "wiki.list_tree": {
       "owner": "frontend",
-      "fingerprint": "8935427538d5dd4004f11263b53204534cbfdcd2fb213e93a3252f0bdaae2ddb",
+      "fingerprint": "5d7d74016413ab2b43b5dc014a7c9d8e69aa7215dbe7dd515ab2940b19f1c528",
       "target": "wiki_page_id"
     },
     "wiki.search": {
       "owner": "frontend",
-      "fingerprint": "7d764bb66cdb4b0d13b94bd9fcc30c39bed477681f6baea643918b18aa24a6ce",
+      "fingerprint": "8ce8814ed89531de5e931d7e231d0433716fc57989ec1a5a0c65f672372a8df6",
       "target": "wiki_page_id"
     }
   },
@@ -4650,6 +4650,7 @@
             "anyOf": [
               {
                 "format": "date-time",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "type": "string"
               },
               {
@@ -4914,6 +4915,7 @@
                 "anyOf": [
                   {
                     "format": "date-time",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                     "type": "string"
                   },
                   {
@@ -5426,6 +5428,7 @@
                 "anyOf": [
                   {
                     "format": "date-time",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                     "type": "string"
                   },
                   {
@@ -6077,6 +6080,7 @@
                 "anyOf": [
                   {
                     "format": "date-time",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                     "type": "string"
                   },
                   {
@@ -7342,7 +7346,8 @@
           },
           "run_at": {
             "description": "Момент запуска с часовым поясом, например 2026-01-15T10:00:00+03:00.",
-            "minLength": 1,
+            "format": "date-time",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+](?:[01][0-9]|2[0-3]):[0-5][0-9]|-(?:0[1-9]|1[0-9]|2[0-3]):[0-5][0-9]|-00:(?:0[1-9]|[1-5][0-9]))$",
             "title": "Run At",
             "type": "string"
           }
@@ -8828,6 +8833,8 @@
           "scheduled_at": {
             "anyOf": [
               {
+                "format": "date-time",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+](?:[01][0-9]|2[0-3]):[0-5][0-9]|-(?:0[1-9]|1[0-9]|2[0-3]):[0-5][0-9]|-00:(?:0[1-9]|[1-5][0-9]))$",
                 "type": "string"
               },
               {
@@ -14730,6 +14737,7 @@
               },
               "created_at": {
                 "format": "date-time",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+](?:[01][0-9]|2[0-3]):[0-5][0-9]|-(?:0[1-9]|1[0-9]|2[0-3]):[0-5][0-9]|-00:(?:0[1-9]|[1-5][0-9]))$",
                 "title": "Created At",
                 "type": "string"
               }

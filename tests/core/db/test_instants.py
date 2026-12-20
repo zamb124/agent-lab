@@ -20,10 +20,11 @@ from core.models.calendar_models import (
     CalendarEventUpsertPayload,
 )
 from core.push.message import PushMessage
+from core.push.presentation import PushPresentation
 from core.ui_document.document import FlowUIDateTimeInput
 from core.utils.ical_time import ical_instant
 from core.utils.time import Instant, format_instant, parse_instant, resolve_local
-from core.websocket.publisher import Notification, NotificationType, PushPresentation
+from core.websocket.publisher import Notification, NotificationType
 from core.worktracker.requests import WorkItemUpdateRequest
 from scripts.gates.backend.instants import violations
 

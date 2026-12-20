@@ -155,7 +155,7 @@ LOOP:
 make ui-typecheck                 # npx tsc -p tsconfig.json — 0 ошибок
 make ui-build                     # esbuild собирает UI сервисов и виджеты по scripts/build/ui.ts
 make lint-ts                      # npx tsc -p tsconfig.json + python -m scripts.gates --suite lint_ts
-make test-frontend-core           # канон core + vitest + WTR (включая UIKDS L1)
+make test-frontend-core           # канон core + vitest + WTR (UIKDS L1 для каждого статуса каталога)
 make ui                           # всё выше одной командой — эталонный гейт UI
 uv run python -m scripts.gates.frontend.ui_kit_canon                              # ratchet hard-правил; --update только вниз
 uv run python -m scripts.tools.ui_audit       # дельта к preflight

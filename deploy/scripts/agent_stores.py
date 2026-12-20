@@ -25,7 +25,7 @@ DESCRIPTION = "Search your Linnex workspace, draft replies and review changes be
 NAME = "linnex"
 MARKET = "linnex-plugins"
 OWNER = {"name": "Linnex"}
-CHANNELS = ("codex", "claude", "cursor", "registry")
+CHANNELS = ("codex", "claude", "cursor", "gemini", "registry")
 README = f"""# Linnex
 
 {DESCRIPTION}
@@ -46,6 +46,12 @@ def encoded(data: object) -> bytes:
 
 
 def files(channel: str, version: str) -> dict[str, bytes]:
+    http = {"type": "http", "url": RESOURCE}
+    if channel == "gemini":
+        return {"gemini-extension.json": encoded({
+            "name": NAME, "version": version, "description": DESCRIPTION,
+            "mcpServers": {NAME: http},
+        })}
     if channel == "registry":
         return {"server.json": encoded({
             "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
@@ -59,11 +65,11 @@ def files(channel: str, version: str) -> dict[str, bytes]:
         "homepage": ORIGIN, "license": "Elastic-2.0", "keywords": ["workspace", "productivity", "mcp"],
     }
     plugin = {"name": NAME, "description": DESCRIPTION, "source": f"./{folder}"}
-    market = {"name": MARKET, "owner": OWNER, "plugins": [plugin]}
+    market = {"name": MARKET, "owner": OWNER, "metadata": {"description": DESCRIPTION}, "plugins": [plugin]}
     market_path = f".{channel}-plugin/marketplace.json"
     server = {"url": RESOURCE}
     mcp_file = ".mcp.json"
-    assets = {}
+    assets = {f"{folder}/assets/icon.png": (ROOT / "desktop/src-tauri/icons/icon.png").read_bytes()}
     if channel == "codex":
         market_path = ".agents/plugins/marketplace.json"
         market = {
@@ -74,7 +80,6 @@ def files(channel: str, version: str) -> dict[str, bytes]:
                 "category": "Productivity",
             }],
         }
-        assets[f"{folder}/assets/icon.png"] = (ROOT / "desktop/src-tauri/icons/icon.png").read_bytes()
         manifest.update({
             "mcpServers": "./.mcp.json",
             "interface": {
@@ -92,9 +97,11 @@ def files(channel: str, version: str) -> dict[str, bytes]:
         }}}
     elif channel == "cursor":
         manifest["displayName"] = "Linnex"
+        manifest["logo"] = "assets/icon.png"
         mcp_file = "mcp.json"
     elif channel == "claude":
-        server["type"] = "http"
+        manifest["privacyPolicyUrl"] = ORIGIN + "/policy"
+        server = http
     else:
         raise ValueError(channel)
     return {
@@ -140,13 +147,16 @@ def build(output: Path, lock: dict) -> Path:
     destination = output / hashlib.sha256(encoded(lock)).hexdigest()
     with tempfile.TemporaryDirectory(dir=output) as work:
         stage = Path(work) / "release"
-        stage.mkdir()
+        (stage / "marketplace").mkdir(parents=True)
         for channel, entry in lock.items():
             version = f"1.0.{entry['patch']}"
             print(channel, version, entry["sha256"][:12])
             payload = files(channel, version)
             if channel == "registry":
                 (stage / "server.json").write_bytes(payload["server.json"])
+                continue
+            if channel == "gemini":
+                (stage / "marketplace/gemini-extension.json").write_bytes(payload["gemini-extension.json"])
                 continue
             prefix = f"plugins/{channel}/"
             with zipfile.ZipFile(stage / f"{channel}.zip", "w") as archive:
@@ -158,6 +168,8 @@ def build(output: Path, lock: dict) -> Path:
                         archive.writestr(zipfile.ZipInfo(name[len(prefix):]), content)
         (stage / "marketplace/README.md").write_text(README)
         (stage / "marketplace/agent-stores.json").write_bytes(encoded({key: item for key, item in lock.items() if key != "registry"}))
+        if destination.is_symlink():
+            raise SystemExit(f"Unexpected package symlink: {destination}")
         if destination.exists():
             if tree_digest(destination) != tree_digest(stage):
                 raise SystemExit(f"Modified local package directory: {destination}")
@@ -168,7 +180,13 @@ def build(output: Path, lock: dict) -> Path:
 
 
 def tree_digest(path: Path) -> str:
-    return fingerprint({str(p.relative_to(path)): p.read_bytes() for p in path.rglob("*") if p.is_file()})
+    data = {}
+    for item in path.rglob("*"):
+        if item.is_symlink() or item.name == ".git":
+            raise SystemExit(f"Unexpected package entry: {item}")
+        if item.is_file():
+            data[str(item.relative_to(path))] = item.read_bytes()
+    return fingerprint(data)
 
 
 def check_endpoints() -> None:
@@ -196,13 +214,21 @@ def check_endpoints() -> None:
 def publish_marketplace(source: Path, remote: str) -> None:
     """Publish only the generated tree to a dedicated repository. Never check out remote files."""
     with tempfile.TemporaryDirectory() as temp:
+        env = {key: value for key, value in os.environ.items() if key not in {
+            "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR",
+        }}
+        env["GIT_TERMINAL_PROMPT"] = "0"
         def git(*args: str) -> str:
             return subprocess.check_output(
                 ["git", "-c", "core.hooksPath=/dev/null", *args], cwd=temp, text=True,
-                env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, timeout=120,
+                env=env, timeout=120,
             ).strip()
 
         git("init", "-q")
+        git("config", "core.autocrlf", "false")
+        git("config", "user.name", "Linnex")
+        git("config", "user.email", f"noreply@{HOST}")
         git("remote", "add", "origin", remote)
         branch = "refs/heads/main"
         parent = []
@@ -210,6 +236,8 @@ def publish_marketplace(source: Path, remote: str) -> None:
             git("fetch", "-q", "--depth=1", "origin", branch)
             old = json.loads(git("show", "FETCH_HEAD:agent-stores.json"))
             current = json.loads((source / "agent-stores.json").read_bytes())
+            if set(current) != set(old):
+                raise SystemExit("Unexpected plugin repository layout")
             for channel, previous in old.items():
                 if current[channel] != previous and current[channel]["patch"] <= previous["patch"]:
                     raise SystemExit(f"{channel}: stale release or version collision")
@@ -257,7 +285,7 @@ def main() -> None:
         publish_marketplace(output / "marketplace", remote)
     else:
         print("Git marketplace disabled")
-    print("Public review is separate. See deploy/docs/agent-stores.md")
+    print("Public review is separate. See .cursor/skills/agent-distribution/SKILL.md")
 
 
 if __name__ == "__main__":

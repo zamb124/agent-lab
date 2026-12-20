@@ -7,11 +7,15 @@ import pytest
 from core.calendar.reminders import (
     SYNC_LINK_TOKEN_META,
     SYNC_MEETING_FLAG_META,
-    SYNC_REMINDER_SENT_META,
     meeting_change,
     meeting_reminder,
 )
-from core.models.calendar_models import CalendarEvent, CalendarEventSource, CalendarEventStatus
+from core.models.calendar_models import (
+    SYNC_REMINDER_SENT_META,
+    CalendarEvent,
+    CalendarEventSource,
+    CalendarEventStatus,
+)
 from core.push.message import PushMessage
 
 pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch, pytest.mark.real_taskiq]
@@ -93,13 +97,13 @@ async def test_reminder_selection_and_concurrent_change(unique_id: str) -> None:
     assert original.event_id == active.event_id
     active.title = "Новая тема"
     await CalendarEvent.merge_by_event_id(active)
-    await original.update_metadata_if_unchanged(sent.metadata)
+    assert not await original.mark_reminder_sent_if_unchanged()
     changed, = await pending()
     assert changed.title == active.title
-    await changed.update_metadata_if_unchanged(sent.metadata)
+    assert await changed.mark_reminder_sent_if_unchanged()
     assert await pending() == []
     assert await CalendarEvent.delete_by_company_and_event(active.company_id, active.event_id)
-    await original.update_metadata_if_unchanged(sent.metadata)
+    assert not await original.mark_reminder_sent_if_unchanged()
     assert await CalendarEvent.by_event_id(active.company_id, active.event_id) is None
 
 

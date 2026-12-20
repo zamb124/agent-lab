@@ -99,10 +99,7 @@ export class PlatformServicesLauncher extends PlatformElement {
                 );
                 border: 1px solid var(--glass-border-medium);
                 box-shadow: var(--platform-btn-edge);
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                padding: var(--space-2);
+                flex-shrink: 0;
                 max-width: 100%;
                 aspect-ratio: 1;
                 box-sizing: border-box;
@@ -118,12 +115,15 @@ export class PlatformServicesLauncher extends PlatformElement {
                 width: 56px;
             }
             .icon-wrap img {
-                width: 100%;
-                height: 100%;
+                position: absolute;
+                inset: var(--space-2);
+                width: calc(100% - 2 * var(--space-2));
+                height: calc(100% - 2 * var(--space-2));
                 object-fit: contain;
             }
             .health-dot {
                 position: absolute;
+                z-index: 1;
                 top: 4px;
                 right: 4px;
                 width: 10px;

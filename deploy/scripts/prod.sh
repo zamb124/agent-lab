@@ -104,6 +104,16 @@ ensure_tree() {
   fi
 }
 
+if [[ ${1:-} != --publish-images ]]; then
+  ensure_tree
+  # A rollback to a commit predating agent packages has no store release.
+  if [[ -f "$TREE/deploy/scripts/agent_stores.py" ]]; then
+    python3 "$TREE/deploy/scripts/agent_stores.py" check
+  else
+    log_skip "в коммите ${TAG} нет пакетов агентов"
+  fi
+fi
+
 bash deploy/scripts/cloudru_docker_config.sh
 
 BUILDX_PROXY_ARGS=()
@@ -171,4 +181,11 @@ make k8s-deploy IMAGE_TAG="${TAG}"
 
 log_do "проверка кластера"
 bash deploy/scripts/cluster-health.sh
+if [[ -f "$TREE/deploy/scripts/agent_stores.py" ]]; then
+  log_do "каталоги агентов для ${TAG}"
+  python3 "$TREE/deploy/scripts/agent_stores.py" release --output "$ROOT/.cache/agent-stores" || {
+    log_error "прод ${TAG} развёрнут, ошибка выпуска интеграций агентов"
+    exit 1
+  }
+fi
 log_ok "prod ${TAG}"

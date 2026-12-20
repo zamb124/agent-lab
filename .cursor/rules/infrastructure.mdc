@@ -32,6 +32,8 @@ alwaysApply: false
 16. Новая зависимость в `pyproject.toml` попадает в поды только через пересборку base-образа: `uv export`+`pip install` живут в `Dockerfile.base` (venv `/opt/venv`), app-`Dockerfile` лишь COPY'ит код. Порядок: коммит deps → workflow `build-base` → `deploy`; deploy без build-base катит образ на старой базе и падает `ModuleNotFoundError` при первом импорте. `[без гейта]`
 17. Исполнение кода — один Deployment и Service `sandbox`. Масштаб задаёт `applications.sandbox.replicas`. Образ содержит `/opt/sandbox/sandbox-python-site` и `/opt/sandbox/sandbox-node-modules` для LSP. В `apps/sandbox/src/editor.rs` команда языкового сервера очищает окружение через `env_clear()`. Программы исполняются в одноразовых VM Kata. На `master` отдельный containerd. Только pod `sandbox` получает каталог сокета оператора, PVC окружений для чтения и PVC программ. Сокеты контейнерных движков в pod запрещены. Резервы принадлежат реплике, общий лимит задаёт узел → `sandbox.mdc`. Граница проверяется `scripts/gates/backend/sandbox_exec_isolation.py`.
 
+Распространение плагинов и MCP Registry → `agent_distribution.mdc` § Инварианты.
+
 ## Запреты
 
 1. Ручные манифесты и `ufw`-правила мимо чарта.

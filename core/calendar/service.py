@@ -26,7 +26,6 @@ from core.calendar.reminders import (
     SYNC_LINK_TOKEN_META,
     SYNC_MEETING_FLAG_META,
     SYNC_METADATA,
-    SYNC_REMINDER_SENT_META,
     finish_reminder,
     has_reminder,
     meeting_change,
@@ -56,6 +55,7 @@ from core.models import (
     CalendarProvider,
 )
 from core.models.base import FlexibleBaseModel, StrictBaseModel
+from core.models.calendar_models import SYNC_REMINDER_SENT_META
 from core.models.identity_models import Company, User
 from core.pagination import OffsetPage
 from core.types import JsonObject, JsonValue, require_json_array, require_json_object
@@ -68,7 +68,6 @@ from core.utils.time import (
     resolve_local,
     time_zone,
     utcnow,
-    utcnow_iso,
 )
 from core.websocket.publisher import Notification, NotificationType, notify_user
 
@@ -1086,9 +1085,7 @@ class CalendarService:
         notification = meeting_reminder(event, action_url)
         for user_id in recipients:
             await notify_user(user_id, notification, company_id=event.company_id)
-        md = dict(event.metadata)
-        md[SYNC_REMINDER_SENT_META] = utcnow_iso()
-        await event.update_metadata_if_unchanged(md)
+        _ = await event.mark_reminder_sent_if_unchanged()
         return len(recipients)
 
     async def list_integrations(self, user_id: str, company_id: str) -> list[CalendarIntegration]:

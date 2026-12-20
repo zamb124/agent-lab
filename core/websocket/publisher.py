@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 
 from core.events import (
     assert_platform_event_type,
@@ -25,6 +25,7 @@ from core.events import (
     publish_event_to_user,
 )
 from core.logging import get_logger
+from core.push.presentation import PushPresentation
 from core.types import JsonObject, parse_json_object
 from core.utils.time import Instant, utcnow
 
@@ -59,27 +60,6 @@ class NotificationAction(BaseModel):
     label_i18n_key: str | None = None
     label_i18n_vars: JsonObject = Field(default_factory=dict)
     data: JsonObject = Field(default_factory=dict)
-
-
-class PushPresentation(BaseModel, extra="forbid", frozen=True):
-    """Данные для общедоступного баннера. Переход всегда берётся из action_url."""
-
-    image_url: str | None = Field(
-        default=None, max_length=256,
-        pattern=r"^https://linnex\.io/static/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:png|jpg|jpeg)$",
-    )
-    countdown_until: Instant | None = None
-    timer_id: str | None = Field(default=None, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$")
-    end_timer: bool = False
-
-    @model_validator(mode="after")
-    def validate_timer(self) -> "PushPresentation":
-        if self.end_timer:
-            if not self.timer_id or self.countdown_until is not None:
-                raise ValueError("Ending a timer requires its ID and no new deadline")
-        elif self.timer_id and self.countdown_until is None:
-            raise ValueError("A timer ID needs a deadline or an explicit end")
-        return self
 
 
 class Notification(BaseModel):

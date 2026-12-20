@@ -10,7 +10,6 @@ from uuid import uuid4
 from httpx2 import AsyncClient
 
 from apps.frontend.di import FrontendDi
-from core.calendar.reminders import SYNC_REMINDER_SENT_META
 from core.events.contract import PlatformEvent
 from core.models.calendar_models import CalendarEvent
 from core.push.delivery import delivery_receipt_key
@@ -88,7 +87,7 @@ class CalendarRun:
         assert meeting.deep_link and not meeting.attendees
         assert await self.frontend.calendar_service.send_sync_meeting_reminder(meeting, meeting.deep_link) == 1
         saved = await CalendarEvent.by_event_id(meeting.company_id, meeting.event_id)
-        assert saved and saved.metadata[SYNC_REMINDER_SENT_META]
+        assert saved and saved.reminder_sent_at() == saved.updated_at
         return await self._read("Скоро встреча Sync", self.requested_start)
 
     async def remove(self) -> None:

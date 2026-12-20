@@ -24,6 +24,7 @@ from core.identity.flow_employee import (
 )
 from core.logging import get_logger
 from core.models.identity_models import Company, User
+from core.push.presentation import PushPresentation
 from core.scheduler import get_schedule_source
 from core.scheduler.models import (
     PlatformScheduledTask,
@@ -33,7 +34,7 @@ from core.scheduler.models import (
 from core.tasks import platform_task
 from core.types import JsonObject, require_json_value
 from core.utils.time import utcnow
-from core.websocket.publisher import Notification, NotificationType, PushPresentation, notify_user
+from core.websocket.publisher import Notification, NotificationType, notify_user
 
 logger = get_logger(__name__)
 
