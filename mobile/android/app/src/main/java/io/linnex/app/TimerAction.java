@@ -66,7 +66,8 @@ public final class TimerAction extends BroadcastReceiver {
             raw == null || !raw.matches("[0-9]{1,18}")) return true;
         long version = Long.parseLong(raw);
         boolean ending = "1".equals(data.get("timer_end"));
-        if (ending != ((version & 1) != 0) || ending != (end == 0)) return true;
+        if (ending != data.containsKey("timer_end") || ending != ((version & 1) != 0) ||
+            ending != (end == 0) || ending == data.containsKey("countdown")) return true;
         if (!TimerVersions.accept(context, thread, version)) return true;
         notice.getExtras().putString(THREAD, thread);
         notice.getExtras().putLong(VERSION, version);

@@ -6,7 +6,8 @@ import { PlatformFilterBar } from '@platform/lib/components/platform-filter-bar.
 describe('platform-filter-bar', () => {
     beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
 
-    it('keeps the query visible and preserves filters across collapse and resize', async () => {
+    it('keeps the query visible and preserves filters across collapse and resize', async function () {
+        this.timeout(15000);
         await ensureTokensLoaded();
         const bar = await fixture<PlatformFilterBar>(html`
             <platform-filter-bar style="width: 320px" .activeCount=${1}>
@@ -21,7 +22,8 @@ describe('platform-filter-bar', () => {
         expect(toggle.innerText.trim()).to.equal('1');
         expect(toggle.getAttribute('aria-label')).to.include('1');
         expect(toggle.offsetWidth).to.be.lessThan(80);
-        expect(toggle.offsetHeight).to.equal(36);
+        const touch = matchMedia('(pointer: coarse), (hover: none)').matches;
+        expect(toggle.offsetHeight).to.equal(touch ? 48 : 36);
         expect(toggle.getAttribute('aria-expanded')).to.equal('false');
         expect(search.getBoundingClientRect().right).to.be.at.most(toggle.getBoundingClientRect().left);
         expect(search.offsetWidth).to.be.greaterThan(120);

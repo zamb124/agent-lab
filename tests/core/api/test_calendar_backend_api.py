@@ -193,6 +193,35 @@ async def test_calendar_rejects_invalid_time_ranges(
     )
     assert invalid_list_response.status_code == 400
 
+    repeated_midnight = await frontend_client.post(
+        "/frontend/api/calendar/events",
+        json={
+            "title": "Holiday",
+            "all_day": True,
+            "timezone": "America/Havana",
+            "start_at": "2024-11-03T05:00:00Z",
+            "end_at": "2024-11-04T05:00:00Z",
+        },
+        headers=auth_headers_system,
+    )
+    assert repeated_midnight.status_code == 422, repeated_midnight.text
+    assert "day boundaries" in repeated_midnight.text
+
+    stale_zone = await frontend_client.post(
+        "/frontend/api/calendar/events",
+        json={
+            "title": "Meeting",
+            "timezone": "Europe/Berlin",
+            "start_at": "2026-10-25T00:30:00Z",
+            "end_at": "2026-10-25T01:30:00Z",
+            "zone_offsets_seconds": [7200, 7200],
+        },
+        headers=auth_headers_system,
+    )
+    assert stale_zone.status_code == 409, stale_zone.text
+    assert stale_zone.json()["error_code"] == "calendar_timezone_conflict"
+    assert stale_zone.json()["error_params"] == {"zone": "Europe/Berlin"}
+
     for invalid in ("2026-10-25T02:30:00", "2026-10-25T02:30:00+02:00", "2026-10-25T02:30:00-00:00"):
         response = await frontend_client.post(
             "/frontend/api/calendar/events/list",

@@ -16,9 +16,9 @@ final class TimerVersions {
 
     static synchronized boolean accept(Context context, String thread, long version) {
         SharedPreferences store = context.getSharedPreferences("linnex.timer.versions", Context.MODE_PRIVATE);
-        if (version <= store.getLong(thread, -1)) return false;
-
         long now = System.currentTimeMillis();
+        if (store.getLong(UNTIL + thread, 0) > now && version <= store.getLong(thread, -1)) return false;
+
         SharedPreferences.Editor edit = store.edit();
         for (Map.Entry<String, ?> entry : store.getAll().entrySet()) {
             String key = entry.getKey();

@@ -69,7 +69,7 @@ elif [[ $platform == android ]]; then
         echo "Set LINNEX_EMULATOR_SDK to the SDK with emulator and system-images;android-$api;$tag;arm64-v8a" >&2
         exit 1
     fi
-    device=emulator-5586
+    device=emulator-5584
     if adb devices | grep -q "^$device"; then echo "$device is busy" >&2; exit 1; fi
     mkdir -p "$ANDROID_AVD_HOME/LinnexQA.avd"
     printf 'path=%s/LinnexQA.avd\ntarget=android-%s\n' "$ANDROID_AVD_HOME" "$api" > "$ANDROID_AVD_HOME/LinnexQA.ini"
@@ -87,7 +87,7 @@ disk.dataPartition.size=4096M
 image.sysdir.1=$image/
 tag.id=$tag
 AVD
-    ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk" "$sdk/emulator/emulator" -avd LinnexQA -port 5586 \
+    ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk" "$sdk/emulator/emulator" -avd LinnexQA -port "${device#emulator-}" \
         -no-window -no-audio -no-snapshot -gpu "$gpu" -no-boot-anim &
     runner=$!
 else
@@ -102,8 +102,13 @@ fi
 bash mobile/scripts/resume-build.sh "$platform" "${products[@]}"
 deadline=$((SECONDS+240))
 if [[ $platform == android ]]; then
+    # A fresh AVD boots in parallel with Gradle. This limit only covers provisioning, before app launch.
+    deadline=$((SECONDS+600))
     until [[ $(adb -s "$device" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; do
-        kill -0 "$runner" && (( SECONDS < deadline )) || exit 1
+        if ! kill -0 "$runner" || (( SECONDS >= deadline )); then
+            echo "Android $api failed to boot before app installation" >&2
+            exit 1
+        fi
         sleep 1
     done
     if [[ $tag == google_apis ]]; then
@@ -111,6 +116,23 @@ if [[ $platform == android ]]; then
     fi
     if [[ ${LINNEX_SIM_DELIVERY:-0} != 1 ]]; then adb -s "$device" reverse tcp:19483 tcp:19483; fi
     for product in "${products[@]}"; do adb -s "$device" install "$dir/$product.apk"; done
+    if [[ ${LINNEX_SIM_TIMER_REPLAY:-0} == 1 ]]; then
+        for product in "${products[@]}"; do
+            app=$(node -p "require('./mobile/config/products.json')['$product'].android")
+            adb -s "$device" install "$dir/$product-test.apk"
+            adb -s "$device" shell pm grant "$app" android.permission.POST_NOTIFICATIONS
+            thread=$(openssl rand -hex 32)
+            for restart in 0 1; do
+                adb -s "$device" shell am force-stop "$app"
+                echo "Timer replay $product restart=$restart"
+                adb -s "$device" shell am instrument -w -e class io.linnex.app.TimerActionTest \
+                    -e thread "$thread" -e restart "$restart" "$app.test/androidx.test.runner.AndroidJUnitRunner" \
+                    | tr -d '\r' | tee "$dir/result"
+                grep -Fxq 'OK (1 test)' "$dir/result"
+            done
+        done
+        exit 0
+    fi
     if [[ $tag == google_apis ]]; then
         # Emulator boot and APK installs must not consume the Play Services readiness window.
         deadline=$((SECONDS+240))

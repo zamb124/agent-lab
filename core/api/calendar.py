@@ -4,15 +4,17 @@ API платформенного календаря.
 
 from __future__ import annotations
 
-from typing import NoReturn
+from datetime import timedelta
+from typing import Annotated, NoReturn, Self
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt, model_validator
 
 from core.context import get_context
 from core.di.platform import Di
+from core.errors.boundary import PlatformConflictError
 from core.models import (
     CalendarEvent,
     CalendarEventSource,
@@ -35,9 +37,26 @@ class CalendarListRequest(BaseModel):
     limit: int = Field(default=1000, ge=1, le=5000)
 
 
+OffsetSeconds = Annotated[StrictInt, Field(gt=-86400, lt=86400)]
+
+
 class CalendarUpsertRequest(CalendarEventUpsertPayload):
     start_at: UTCInput
     end_at: UTCInput
+    # Только для ввода по местным часам. Клиент с готовыми UTC-моментами не выбирает смещения.
+    zone_offsets_seconds: tuple[OffsetSeconds, OffsetSeconds] | None = None
+
+    @model_validator(mode="after")
+    def _check_zone_rules(self) -> Self:
+        if self.zone_offsets_seconds is not None:
+            for local, seconds in zip(self._local_boundaries(), self.zone_offsets_seconds, strict=True):
+                if local.utcoffset() != timedelta(seconds=seconds):
+                    raise PlatformConflictError(
+                        "Calendar timezone rules differ",
+                        error_code="calendar_timezone_conflict",
+                        error_params={"zone": self.timezone},
+                    )
+        return self
 
 
 class CalendarConnectIntegrationRequest(CalendarIntegrationConnectPayload):

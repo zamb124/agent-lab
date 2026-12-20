@@ -82,6 +82,16 @@ export function before(start: string, end: string): boolean {
     return Temporal.Instant.compare(instant(start), instant(end)) < 0;
 }
 
+/** Сервер проверяет обе границы по своим правилам зоны до записи встречи. */
+export function calendarInterval(start: string, end: string, zone: string) {
+    const timeZone = namedZone(zone);
+    const seconds = (value: string) => instant(value).toZonedDateTimeISO(timeZone).offsetNanoseconds / 1e9;
+    return {
+        start_at: start, end_at: end, timezone: timeZone,
+        zone_offsets_seconds: [seconds(start), seconds(end)] as const,
+    };
+}
+
 export interface MinuteResolution {
     value: string | null;
     offsets: string[];

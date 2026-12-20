@@ -20,7 +20,8 @@ export const tagStyles = css`
     .tag-container {
         display: flex;
         flex-wrap: wrap;
-        gap: var(--space-1);
+        --_tag-gap: var(--space-1);
+        gap: var(--_tag-gap);
         align-items: center;
         padding-block: var(--space-1);
         min-height: var(--field-pill-number-spin-height);
@@ -93,7 +94,12 @@ export const tagStyles = css`
         transition: none;
     }
     @media (pointer: coarse), (hover: none) {
-        .tag:has(.tag-remove) { --_tag-inset: var(--space-2); }
+        .tag-container:has(.tag-remove) {
+            --_tag-gap: var(--space-2);
+            padding-block: 0;
+            row-gap: 0;
+        }
+        .tag:has(.tag-remove) { --_tag-inset: calc(var(--space-3) / 2); }
         .tag-remove { inline-size: var(--control-min-tap-target); block-size: var(--control-min-tap-target); }
     }
     @media (forced-colors: active) {
@@ -145,7 +151,7 @@ export class TagInput extends PlatformElement {
                 flex-basis: 0;
                 min-width: 0;
                 width: 0;
-                margin-inline-start: calc(-1 * var(--space-1));
+                margin-inline-start: calc(-1 * var(--_tag-gap));
             }
 
             .tag-input::placeholder {

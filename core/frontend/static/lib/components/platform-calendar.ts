@@ -1,5 +1,5 @@
 import { renderTimeChoice, timeChoiceStyles } from '../utils/time-choice.js';
-import { before, calendarDay, dayBoundary, instantMilliseconds, lastCalendarDay, localMinute, moveInterval, parseDateInputLocal, resolveMinute } from '../utils/instant.js';
+import { before, calendarDay, calendarInterval, dayBoundary, instantMilliseconds, lastCalendarDay, localMinute, moveInterval, parseDateInputLocal, resolveMinute } from '../utils/instant.js';
 import { MOBILE_MAX_WIDTH_PX, MOBILE_SHELL_MQ } from '../utils/viewport-breakpoints.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
@@ -2761,10 +2761,8 @@ export class PlatformCalendar extends PlatformElement {
             description: missingAsNull(event.description),
             location: missingAsNull(event.location),
             status: event.status ?? 'confirmed',
-            timezone: event.timezone,
+            ...calendarInterval(moved.start, moved.end, event.timezone),
             all_day: Boolean(event.all_day),
-            start_at: moved.start,
-            end_at: moved.end,
             attendees: event.attendees === undefined ? [] : event.attendees,
             recurrence_rule: missingAsNull(event.recurrence_rule),
             recurrence_id: missingAsNull(event.recurrence_id),
@@ -3498,10 +3496,8 @@ export class PlatformCalendar extends PlatformElement {
             description: blankToNull(this._eventForm.description),
             location: blankToNull(this._eventForm.location),
             status: original?.status ?? 'confirmed',
-            timezone: this._eventForm.timezone.trim(),
+            ...calendarInterval(start, end, this._eventForm.timezone.trim()),
             all_day: Boolean(this._eventForm.all_day),
-            start_at: start,
-            end_at: end,
             attendees: this._attendeeTags(),
             recurrence_rule: recurrenceToRule(this._eventForm.recurrence),
             recurrence_id: original?.recurrence_id ?? null,

@@ -70,6 +70,13 @@ class AndroidDevice:
     async def adb(self, *args: str) -> str:
         return await execute("adb", "-s", self.serial, *args)
 
+    async def require_disposable(self) -> None:
+        directory = Path(os.environ["LINNEX_SIM_DIR"])
+        if (not (directory / "avd/LinnexQA.avd").is_dir()
+                or self.serial != (directory / "udid").read_text().strip()
+                or (await self.adb("emu", "avd", "name")).splitlines()[:1] != ["LinnexQA"]):
+            raise ValueError("Expected the disposable LinnexQA emulator for this run")
+
     async def _window(self) -> ElementTree.Element:
         path = "/data/local/tmp/window.xml"
         # A transitioning window has no idle accessibility tree. Never read a prior dump.
@@ -249,15 +256,15 @@ class AndroidDevice:
 
     @asynccontextmanager
     async def _preview_banner(self, event: str, mode: PreviewMode | None, title: str, body: str) -> AsyncGenerator[None]:
-        assert self.serial == "emulator-5586" and re.fullmatch("[0-9a-f]{32}", event)
-        assert (await self.adb("emu", "avd", "name")).splitlines()[0] == "LinnexQA"
+        await self.require_disposable()
+        assert re.fullmatch("[0-9a-f]{32}", event)
         _ = await self.adb("shell", "input", "keyevent", "HOME")
         async with self._network(mode):
             yield
             await self._assert_preview(event, mode, title, body)
 
     async def calendar_banner(self, screenshot: Path, send: Callable[[], Awaitable[PushMessage]]) -> PushMessage:
-        assert self.serial == "emulator-5586" and (await self.adb("emu", "avd", "name")).splitlines()[0] == "LinnexQA"
+        await self.require_disposable()
         _ = await self.adb("shell", "input", "keyevent", "HOME")
         async with self._network("interrupt"):
             message = await send()

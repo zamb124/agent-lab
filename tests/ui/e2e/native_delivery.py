@@ -60,7 +60,8 @@ async def send_native_test(
             or subscription.endpoint != scheme + ":" + subscription.keys["device_token"]):
         raise ValueError("Expected the installation of the temporary member")
     if isinstance(device, AndroidDevice):
-        if os.environ["LINNEX_SIM_PUSH"] != "fcm" or device.serial != "emulator-5586":
+        await device.require_disposable()
+        if os.environ["LINNEX_SIM_PUSH"] != "fcm":
             raise ValueError("Expected the disposable Android emulator")
         settings, clients = android_settings()
         credentials = resolve_fcm_credentials(settings.push)

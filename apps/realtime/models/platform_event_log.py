@@ -44,7 +44,7 @@ class PlatformEventLog(PlatformModel):
         return await cls.objects.create(instance=row)
 
     @classmethod
-    async def current_timer_recipients(
+    async def timer_recipients_by_revision_desc(
         cls, *, event_id: str, company_id: str, service: str, timer_id: str,
     ) -> set[str]:
         """Последняя версия по адресу. При равенстве отмена побеждает перенос."""
@@ -55,6 +55,7 @@ class PlatformEventLog(PlatformModel):
                 FROM platform_event_log
                 CROSS JOIN LATERAL jsonb_array_elements_text(delivery->'user_ids') AS members(recipient)
                 WHERE type LIKE 'notify/%' AND company_id = $1
+                  AND jsonb_typeof(delivery->'user_ids') = 'array'
                   AND payload->>'service' = $2
                   AND payload#>>'{presentation,timer_id}' = $3
                   AND payload#>>'{presentation,timer_revision}' IS NOT NULL

@@ -3,12 +3,11 @@
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import datetime
 from enum import StrEnum
 
 from core.push.presentation import PushPresentation
 from core.types import JsonObject
-from core.utils.time import epoch_microseconds, epoch_seconds, utcnow
+from core.utils.time import Instant, epoch_microseconds, epoch_seconds, parse_utc_input, utcnow
 from core.websocket.publisher import Notification
 
 PUSH_LIFETIME_SECONDS = 3600
@@ -35,7 +34,13 @@ class PushMessage:
     recipient_id: str | None = None
     presentation: PushPresentation | None = None
     expires_at: int | None = None
-    created_at: datetime | None = None
+    created_at: Instant | None = None
+
+    def __post_init__(self) -> None:
+        if self.created_at is not None:
+            _ = parse_utc_input(self.created_at)
+        elif self.presentation and self.presentation.timer_id:
+            raise ValueError("A timer requires its original creation time")
 
     def ttl(self) -> int:
         if self.expires_at is None:

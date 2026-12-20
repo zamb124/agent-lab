@@ -42,7 +42,9 @@ function checkTargets(container: HTMLElement, ...targets: HTMLElement[]): void {
 }
 
 describe('Touch controls', () => {
-    beforeEach(async () => {
+    beforeEach(async function () {
+        // The first WebKit page loads the shared token stylesheet before any gesture.
+        this.timeout(15_000);
         resetPlatformState();
         bootstrapTestBus({ factories: [platformFileCreateOp, documentUploadOp] });
         await ensureTokensLoaded();

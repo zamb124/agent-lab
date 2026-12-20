@@ -25,7 +25,7 @@ async def current_recipients(event: PlatformEvent, notification: Notification) -
     visual = notification.presentation
     if visual is None or visual.timer_id is None:
         return set(event.delivery.user_ids)
-    return await PlatformEventLog.current_timer_recipients(
+    return await PlatformEventLog.timer_recipients_by_revision_desc(
         event_id=event.event_id, company_id=event.company_id,
         service=notification.service, timer_id=visual.timer_id,
     )

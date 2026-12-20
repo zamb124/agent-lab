@@ -2,7 +2,7 @@
 
 import unittest
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -20,6 +20,7 @@ from core.calendar.reminders import (
     meeting_reminder,
 )
 from core.db.instant_reconciliation import TimeEvidence
+from core.errors.boundary import PlatformConflictError
 from core.mail.imip import calendar_upsert_payload_from_imip
 from core.models.calendar_models import (
     CalendarEvent,
@@ -60,6 +61,7 @@ class CalendarDay:
     zone: str
     day: date
     start: str | None
+    end: str | None
 
 
 @dataclass(frozen=True)
@@ -78,8 +80,34 @@ class TestInstants(unittest.TestCase):
                         _ = day_start(case.day, case.zone)
                 else:
                     self.assertEqual(format_instant(day_start(case.day, case.zone)), case.start)
+                    payload = dict(
+                        title="Holiday", timezone=case.zone, all_day=True,
+                        start_at=case.start, end_at=case.end,
+                    )
+                    request = CalendarUpsertRequest.model_validate(payload)
+                    # В Гаване прибавление часа снова даёт полночь, но день уже начался.
+                    for field, value in (("start_at", request.start_at), ("end_at", request.end_at)):
+                        with self.assertRaises(ValidationError):
+                            _ = CalendarUpsertRequest.model_validate(
+                                {**payload, field: format_instant(value + timedelta(hours=1))}
+                            )
                 with self.assertRaises(ValueError):
                     _ = resolve_local(datetime.combine(case.day, datetime.min.time()), case.zone)
+
+    def test_calendar_compares_both_offsets_before_saving(self) -> None:
+        event = dict(
+            title="Meeting", timezone=ZONE,
+            start_at="2026-10-25T00:30:00Z", end_at="2026-10-25T01:30:00Z",
+        )
+        valid = CalendarUpsertRequest.model_validate({**event, "zone_offsets_seconds": [7200, 3600]})
+        self.assertEqual(valid.end_at - valid.start_at, timedelta(hours=1))
+        for offsets in ([7200, 7200], [3600, 3600]):
+            with self.assertRaises(PlatformConflictError) as error:
+                _ = CalendarUpsertRequest.model_validate({**event, "zone_offsets_seconds": offsets})
+            self.assertEqual(error.exception.error_code, "calendar_timezone_conflict")
+        for invalid in ([7200], [7200, 86400], ["7200", 3600]):
+            with self.assertRaises(ValidationError):
+                _ = CalendarUpsertRequest.model_validate({**event, "zone_offsets_seconds": invalid})
 
     def test_shared_wire(self) -> None:
         path = Path(__file__).parents[2] / "fixtures/instant_wire.json"

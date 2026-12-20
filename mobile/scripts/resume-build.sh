@@ -75,7 +75,12 @@ JS
 XML
             npm run cap:android:sync
             cd android
-            bash gradlew --max-workers=3 :app:assembleDebug
+            tasks=(:app:assembleDebug)
+            if [[ ${LINNEX_SIM_TIMER_REPLAY:-0} == 1 ]]; then tasks+=(:app:assembleDebugAndroidTest); fi
+            bash gradlew --max-workers=3 "${tasks[@]}"
+            if [[ ${LINNEX_SIM_TIMER_REPLAY:-0} == 1 ]]; then
+                cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$dir/$product-test.apk"
+            fi
             cp app/build/outputs/apk/debug/app-debug.apk "$dir/$product.apk"
         fi
     )

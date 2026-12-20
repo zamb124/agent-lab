@@ -1,9 +1,10 @@
 # Общая точка входа для mobile/scripts. Без параметров — только справка.
-.PHONY: mobile mobile-test mobile-ios-resume mobile-android-resume mobile-ios-files mobile-android-files mobile-ios-company mobile-android-company mobile-ios-notification mobile-android-notification mobile-ios-delivery mobile-android-delivery mobile-firebase-test mobile-push-check mobile-check mobile-build mobile-internal mobile-rustore-apk
+.PHONY: mobile mobile-test mobile-ios-resume mobile-android-resume mobile-ios-files mobile-android-files mobile-ios-company mobile-android-company mobile-ios-notification mobile-android-notification mobile-ios-delivery mobile-android-delivery mobile-android-timer-replay mobile-firebase-test mobile-push-check mobile-check mobile-build mobile-internal mobile-rustore-apk
 
 mobile:
 	@echo "Сборки · .cursor/skills/mobile-engineer/SKILL.md"
 	@echo "  make mobile-test    — проверить все варианты без ключей и сети"
+	@echo "  make mobile-android-timer-replay — перенос, отмена и повтор после остановки обоих приложений на эмуляторе"
 	@echo "  make mobile-{ios,android}-resume — проверить перезапуск после make test-up"
 	@echo "  make mobile-{ios,android}-files — проверить системный выбор файла и восстановление"
 	@echo "  make mobile-{ios,android}-company — смена компании с диалогом и документом"
@@ -36,6 +37,9 @@ mobile-ios-notification:
 
 mobile-ios-delivery mobile-android-delivery:
 	@LINNEX_SIM_DELIVERY=1 LINNEX_SIM_FILES=1 LINNEX_SIM_PUSH=$(if $(filter mobile-ios-delivery,$@),apns,fcm) bash mobile/scripts/native-resume.sh $(word 2,$(subst -, ,$@))
+
+mobile-android-timer-replay:
+	@LINNEX_ANDROID_API=$${LINNEX_ANDROID_API:-36} LINNEX_SIM_TIMER_REPLAY=1 LINNEX_SIM_DELIVERY=1 LINNEX_SIM_PUSH= bash mobile/scripts/native-resume.sh android
 
 mobile-android-notification:
 	@LINNEX_SIM_COMPANY=1 LINNEX_SIM_FILES=1 LINNEX_SIM_PUSH=fcm LINNEX_SIM_COLD=$${LINNEX_SIM_COLD:-both} bash mobile/scripts/native-resume.sh android

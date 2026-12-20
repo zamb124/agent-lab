@@ -10,14 +10,16 @@
  * в стороннем хранилище.
  */
 
-import { searchControl } from '../helpers/dom.js';
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { seedCompanyNamespaceSelection } from '../helpers/namespace-selection.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { executeServerCommand, sendKeys, setViewport } from '@web/test-runner-commands';
+import '@platform/lib/components/platform-modal-stack.js';
+import { worktrackerWorkItemFactories } from '@platform/lib/events/resources/work-items.resource.js';
+import { workItem } from '../../helpers/work-item.js';
 import crmEn from '../../../../core/i18n/translations/en/crm.json' with { type: 'json' };
 import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
 import {
@@ -30,7 +32,7 @@ import {
 import { namespacesReflectOp } from '../../../../apps/crm/ui/events/resources/reflect.resource.js';
 import { entityTypesResource } from '../../../../apps/crm/ui/events/resources/entity-types.resource.js';
 import '../../../../apps/crm/ui/pages/entities-page.js';
-import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, searchControl, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/crm-entities-list-agent-memory.png';
 const realRequest = platformWs.request;
@@ -196,7 +198,7 @@ describe('crm entities list — agent memory namespace', function () {
         };
 
         bootstrapTestBus({
-            factories: [entitiesResource, entitiesListResource, entityTypesResource, entityAggregateOp, entityBulkDeleteOp, entityBulkUpdateOp, namespacesReflectOp],
+            factories: [...worktrackerWorkItemFactories, entitiesResource, entitiesListResource, entityTypesResource, entityAggregateOp, entityBulkDeleteOp, entityBulkUpdateOp, namespacesReflectOp],
         });
         seedCrm();
         await ensureTokensLoaded();
@@ -210,6 +212,75 @@ describe('crm entities list — agent memory namespace', function () {
         platformWs.request = realRequest;
         window.fetch = realFetch;
         fixtureCleanup();
+    });
+
+    it('preserves tag filters and focus through task inspection, then resets one pending query', async () => {
+        await setViewport({ width: 320, height: 640 });
+        const fetchList = window.fetch;
+        const linked = { ...MEMORY_ROWS[0], entity_type: 'task', work_item_id: 'task-1', tags: ['Q4-Plan'] };
+        window.fetch = async (input, init) => {
+            const response = await fetchList(input, init);
+            return response.url === '' && String(input).includes('/crm/api/v1/entities/query')
+                ? jsonResponse({ items: [linked], next_cursor: null, has_more: false }) : response;
+        };
+        const request = platformWs.request;
+        platformWs.request = opts => opts.type === 'worktracker/work_items/item_requested'
+            ? Promise.resolve({ ...workItem('task-1', 'Review contract'), state: 'open', kind: 'generic', priority: 'normal' })
+            : request(opts);
+        getPlatformBus().dispatch('team/members/loaded', { items: [{ user_id: 'u-1', name: 'Alex' }] });
+        const host = await fixture<TestEl>(html`<div>
+            <crm-entities-page style="height:100dvh"></crm-entities-page>
+            <platform-modal-stack></platform-modal-stack>
+        </div>`);
+        seedCrm();
+        seedCompanyNamespaceSelection('c-test', 'agent-brain');
+        const root = shadow(qs(host, 'crm-entities-page'));
+        await waitUntil(() => root.querySelector('platform-work-item-badge')?.shadowRoot?.textContent?.includes('Review contract') === true, 'linked task');
+        const bar = qs(root, 'platform-filter-bar');
+        const toggle = qs(shadow(bar), 'button');
+        expect(toggle.getAttribute('aria-expanded')).to.equal('false');
+        toggle.click();
+        await waitUntil(() => toggle.getAttribute('aria-expanded') === 'true');
+        const field = qs(bar, 'platform-field[type="array"]');
+        const tags = shadow(qs(shadow(qs(shadow(field), 'platform-field-array')), 'tag-input'));
+        const input = qs<HTMLInputElement>(tags, 'input');
+        const addTag = () => {
+            input.value = 'Q4-Plan';
+            input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true }));
+        };
+        addTag();
+        addTag();
+        await waitUntil(() => queryBodies.some(body => body.filters != null), 'tag request');
+        expect(queryBodies.at(-1)?.filters).to.deep.equal({ field: 'tags', op: '$contains', value: 'Q4-Plan' });
+        expect(input.value).to.equal('');
+        expect(tags.querySelectorAll('.tag')).to.have.length(1);
+        expect(bar.activeCount).to.equal(1);
+        toggle.click();
+        await waitUntil(() => field.offsetHeight === 0);
+        const badge = qs(root, 'platform-work-item-badge');
+        const trigger = qs(shadow(badge), 'button');
+        trigger.focus();
+        trigger.click();
+        const dialog = () => document.querySelector('crm-linked-task-modal');
+        await waitUntil(() => dialog()?.shadowRoot?.querySelector('platform-work-item-detail')?.shadowRoot?.querySelector('.title-block platform-field'));
+        await sendKeys({ press: 'Escape' });
+        await waitUntil(() => !dialog() && shadow(badge).activeElement === trigger);
+        expect(root.querySelector('crm-entity-detail-page')).to.equal(null);
+        expect(bar.activeCount).to.equal(1);
+        const search = searchControl(qs(bar, '.search-box'))!;
+        search.value = 'pending query';
+        search.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+        const reset = qs(shadow(qs(root, '.clear-filters-btn')), 'button');
+        expect(reset.getBoundingClientRect().right).to.be.at.most(innerWidth);
+        const reads = queryBodies.length;
+        reset.click();
+        await waitUntil(() => queryBodies.length > reads, 'reset requested');
+        expect(queryBodies.at(-1)).not.to.have.property('filters');
+        expect(queryBodies.at(-1)).not.to.have.property('query');
+        expect(search.matches(':focus')).to.be.true;
+        expect(tags.querySelector('.tag')).to.equal(null);
+        await new Promise(resolve => setTimeout(resolve, 400));
+        expect(queryBodies.length).to.equal(reads + 1);
     });
 
     it('лента пространства «Agent brain» показывает факты, наблюдения и ментальную модель обычным списком', async () => {
@@ -286,33 +357,20 @@ describe('crm entities list — agent memory namespace', function () {
         expect(recallBody.namespace).to.equal('agent-brain');
         expect(recallBody.search_mode).to.equal('hybrid');
 
-        // Пользователь открывает панель фильтров кнопкой-adjustment — режимы поиска
-        // живут там; клик в скрытую панель был бы нечестным взаимодействием
-        const panelToggle = page.shadowRoot?.querySelector(
-            'page-header platform-button:has(platform-icon[name="adjustment"])',
-        )?.shadowRoot?.querySelector('button');
-        if (!(panelToggle instanceof HTMLButtonElement)) throw new Error('filters panel toggle required');
-        expect(panelToggle.getBoundingClientRect().height).to.be.greaterThan(0);
-        panelToggle.click();
-        await waitUntil(() => {
-            const panel = page.shadowRoot!.querySelector('.filters-collapsible');
-            return panel instanceof HTMLElement && panel.classList.contains('open');
-        }, 'filters panel opened', { timeout: 4000 });
-        // анимация раскрытия 300ms — даём панели раскрыться полностью перед кадром
-        await new Promise((resolve) => setTimeout(resolve, 400));
-
+        const bar = page.shadowRoot.querySelector('platform-filter-bar');
+        if (!bar) throw new Error('filter bar required');
+        const modes = qs(bar, 'platform-segmented-control');
         // Пользователь переключает режим на semantic — чистый смысловой recall.
         // i18n-гонка: до ресеидирования текст кнопки — сырой ключ, ждём человеческий
         let semanticButton: HTMLButtonElement | undefined;
         await waitUntil(() => {
             seedCrm();
-            const buttons = [...page.shadowRoot!.querySelectorAll('.search-mode-btn')]
+            const buttons = [...shadow(modes).querySelectorAll('button')]
                 .filter((b): b is HTMLButtonElement => b instanceof HTMLButtonElement);
             semanticButton = buttons.find((b) => (b.textContent ?? '').trim().toLowerCase() === 'semantic');
             return semanticButton instanceof HTMLButtonElement;
         }, 'semantic mode button human', { timeout: 6000 });
         if (!(semanticButton instanceof HTMLButtonElement)) throw new Error('semantic mode button required');
-        // кнопка реально видна пользователю, а не зажата в свёрнутой панели
         expect(semanticButton.getBoundingClientRect().height).to.be.greaterThan(0);
         semanticButton.click();
 

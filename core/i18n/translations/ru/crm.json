@@ -260,10 +260,8 @@
     "optional_fields": "optional_fields"
   },
   "entity_filters": {
-    "panel_title": "Фильтры",
     "search_label": "Поиск",
     "subtype_label": "Подтип",
-    "add_tag": "Добавить тег",
     "tags_label": "Теги",
     "tags_placeholder": "Введите тег...",
     "date_label": "Дата",

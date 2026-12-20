@@ -260,10 +260,8 @@
     "optional_fields": "optional_fields"
   },
   "entity_filters": {
-    "panel_title": "Filters",
     "search_label": "Search",
     "subtype_label": "Subtype",
-    "add_tag": "Add tag",
     "tags_label": "Tags",
     "tags_placeholder": "Enter a tag...",
     "date_label": "Date",

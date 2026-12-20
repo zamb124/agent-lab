@@ -316,6 +316,7 @@
         "badge_company_not_found": "Company not found",
         "badge_company_required": "Badge login requires a company subdomain",
         "badge_conflict": "Badge code is already bound to another user",
+        "calendar_timezone_conflict": "Your browser and the server use different time zone rules for {zone}. The event was not saved. Update your browser and operating system, then check the meeting time.",
         "badge_empty": "Badge code must be non-empty",
         "badge_login_denied": "Badge login denied",
         "badge_login_rate_limited": "Too many badge login attempts",

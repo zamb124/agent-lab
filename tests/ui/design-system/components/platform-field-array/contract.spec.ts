@@ -27,7 +27,8 @@ it('keeps long tags inside narrow fields, with space around each chip and focus 
     const chip = qs(root, '.tag');
     const remove = qs(root, '.tag-remove');
     expect(row.scrollWidth).to.be.at.most(row.clientWidth);
-    expect(chip.getBoundingClientRect().top - row.getBoundingClientRect().top).to.be.at.least(4);
+    const inset = parseFloat(getComputedStyle(chip, '::before').top);
+    expect(chip.getBoundingClientRect().top + inset - row.getBoundingClientRect().top).to.be.at.least(6);
     expect(remove.getAttribute('aria-label')).to.include('q4-plan');
     const min = matchMedia('(pointer: coarse), (hover: none)').matches ? 48 : 32;
     expect(remove.offsetHeight).to.be.at.least(min);

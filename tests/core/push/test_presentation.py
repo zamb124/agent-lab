@@ -116,6 +116,9 @@ def test_timer_updates_are_scoped_and_never_send_notification_text_to_the_widget
                 replace(message, service="calendar").timer_thread(),
                 _project(PushPresentation(timer_id="meeting-2", timer_revision=revision, countdown_until=end)).timer_thread()}) == 5
     assert replace(message, url="/new-route").timer_thread() == thread
+    for invalid in (None, datetime(2026, 10, 25), revision.astimezone(timezone(timedelta(hours=1)))):
+        with pytest.raises(ValueError):
+            _ = replace(message, created_at=invalid)
     assert message.activity_payload(now) == {"aps": {
         "event": "update", "timestamp": now, "stale-date": now + 3600,
         "content-state": {"deadlineUnix": now + 3600},

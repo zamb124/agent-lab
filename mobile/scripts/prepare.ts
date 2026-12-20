@@ -34,13 +34,16 @@ function copy(source: string, dest: string) {
     mkdirSync(dirname(join(out, dest)), { recursive: true });
     copyFileSync(join(root, source), join(out, dest));
 }
-function projectFiles(path: string, includeNewAssets = false) {
-    if (includeNewAssets && !existsSync(join(root, path))) return [];
-    const flags = includeNewAssets ? ['--cached', '--others', '--exclude-standard'] : [];
+function projectFiles(path: string, includeNewSources = false) {
+    const flags = includeNewSources ? ['--cached', '--others', '--exclude-standard'] : [];
     const files = execFileSync('git', ['ls-files', ...flags, '-z', '--', path], { cwd: root, encoding: 'utf8' });
-    return files.split('\0').filter(Boolean);
+    return files.split('\0').filter(file => file && (!includeNewSources || existsSync(join(root, file))));
 }
-for (const file of ['package.json', 'package-lock.json', ...projectFiles('www'), ...projectFiles(platform)]) {
+// Include new Java sources before staging. Never copy local credentials or generated output.
+const nativeFiles = platform === 'android'
+    ? [...projectFiles(platform).filter(file => !file.endsWith('.java')), ...projectFiles('android/app/src/**/*.java', true)]
+    : projectFiles(platform);
+for (const file of ['package.json', 'package-lock.json', ...projectFiles('www'), ...nativeFiles]) {
     copy(file, file);
 }
 const config = JSON.parse(readFileSync(join(root, 'capacitor.config.json'), 'utf8'));
@@ -137,7 +140,7 @@ if (platform === 'ios') {
         [...hosts, ...paths].join('\n                '));
 }
 const overlay = 'config/' + product + '/' + platform + '/';
-for (const file of projectFiles(overlay, true)) {
+for (const file of existsSync(join(root, overlay)) ? projectFiles(overlay, true) : []) {
     const relative = file.slice(overlay.length);
     if (!relative.endsWith('.png')) throw new Error('Expected a PNG: ' + file);
     copy(file, platform + '/' + relative);
