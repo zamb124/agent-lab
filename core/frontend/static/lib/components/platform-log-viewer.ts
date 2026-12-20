@@ -4,7 +4,7 @@
  * Копирование: `this.emit('copy-request', { text })`.
  */
 
-import { readInstantDate } from '../utils/instant.js';
+import { utcInstant } from '../utils/instant.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
@@ -201,11 +201,7 @@ export class PlatformLogViewer extends PlatformElement {
         if (typeof ts !== 'string' || ts.length === 0) {
             return '';
         }
-        const d = readInstantDate(ts);
-        if (d === null) {
-            return ts;
-        }
-        return d.toISOString().replace('T', ' ').replace('Z', '').slice(0, 23);
+        return utcInstant(ts).replace('T', ' ').replace('Z', ' UTC');
     }
 
     _messageLine(entry: LogEntry): string {

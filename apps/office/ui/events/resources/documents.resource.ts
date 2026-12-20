@@ -27,6 +27,7 @@ import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
 import { storageGet, storageSet, storageSetJson } from '@platform/lib/utils/platform-storage.js';
 import { platformNamespaceHeader } from '@platform/lib/utils/platform-namespace-header.js';
 import { isJsonObject } from '@platform/lib/utils/json-object.js';
+import { before, requireUtcInstant } from '@platform/lib/utils/instant.js';
 import { isPlatformEventType } from '@platform/lib/events/payload.js';
 
 export type { OfficeDocumentItem, DocumentsSlice } from '../documents.types.js';
@@ -369,14 +370,14 @@ export const documentsOp = createAsyncOp<'office/documents/list_requested', Docu
             const title = typeof event.payload.title === 'string' && event.payload.title.length > 0
                 ? event.payload.title
                 : null;
-            const savedAt = new Date().toISOString();
+            const savedAt = requireUtcInstant(event.payload.updated_at);
             const prevItems = docState.items;
             if (!Array.isArray(prevItems)) {
                 return state;
             }
             let changed = false;
             const items = prevItems.map((item) => {
-                if (item.file_id !== fileId) {
+                if (item.file_id !== fileId || !before(item.updated_at, savedAt)) {
                     return item;
                 }
                 changed = true;

@@ -1,4 +1,4 @@
-"""RFC 8414/9728, loopback registration and browser consent for remote MCP."""
+"""RFC 8414/9728, client registration and browser consent for remote MCP."""
 
 import secrets
 from html import escape

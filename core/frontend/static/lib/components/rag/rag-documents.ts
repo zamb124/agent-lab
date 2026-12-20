@@ -27,7 +27,16 @@ export const ragDocumentStyles = [fileDropZoneStyles, css`
         color: var(--accent);
         transition: var(--motion-transition-colors);
     }
-    .doc-meta time { margin-inline-start: auto; }
+    .doc-meta { column-gap: var(--space-3); }
+    .doc-pages {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        color: var(--text-secondary);
+        font-size: var(--text-sm);
+        font-variant-numeric: tabular-nums;
+    }
+    .doc-pages span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
     .doc-meta .doc-error { flex-basis: 100%; }
     .doc-status::before {
         content: '';
@@ -92,12 +101,34 @@ export class RagDocuments {
         return this.current ? this.docs.state.lists[this.current] : undefined;
     }
 
-    get count() { return this.list?.items.length ?? 0; }
+    get count() { return this.list?.page?.total ?? null; }
     get uploading() { return this.uploadOp.busy; }
 
-    private reload() {
+    private reload(query = this.list?.query) {
         if (!this.current || this.list?.requestId) return;
-        void this.docs.run({ namespace_id: this.current });
+        void this.docs.run({ namespace_id: this.current, ...query });
+    }
+
+    private pager() {
+        const list = this.list;
+        if (!list?.page) return nothing;
+        const { offset, limit, total } = list.page;
+        if (!offset && total <= limit) return nothing;
+        const end = offset + list.items.length;
+        const previous = Math.max(0, Math.min(offset - limit, Math.floor((total - 1) / limit) * limit));
+        return html`
+            <div class="doc-pages">
+                <span role="status">${list.items.length
+                    ? this.host.t('rag_documents.range', { start: offset + 1, end, total }, 'platform')
+                    : this.host.t('rag_documents.page_empty', null, 'platform')}</span>
+                <platform-button icon-only density="compact" variant="secondary" icon="chevron-left"
+                    aria-label=${this.host.t('rag_documents.previous', null, 'platform')}
+                    ?disabled=${!!list.requestId || !offset} @click=${() => this.reload({ offset: previous, limit })}></platform-button>
+                <platform-button icon-only density="compact" variant="secondary" icon="chevron-right"
+                    aria-label=${this.host.t('rag_documents.next', null, 'platform')}
+                    ?disabled=${!!list.requestId || end >= total || !list.items.length}
+                    @click=${() => this.reload({ offset: end, limit })}></platform-button>
+            </div>`;
     }
 
     upload(file: File) {
@@ -164,8 +195,10 @@ export class RagDocuments {
                 <platform-spinner size="xs" aria-hidden="true"></platform-spinner>
                 ${this.host.t('rag_documents.loading', null, 'platform')}
             </div>`;
+        if (!list.items.length && list.page?.offset) return this.pager();
         if (!list.items.length) return this.files.renderButton({ ...empty, disabled: this.uploading });
         return this.files.renderTarget(html`
+            ${this.pager()}
             <div class="docs-list" aria-busy=${list.requestId !== null ? 'true' : 'false'}>
                 ${repeat(list.items, doc => doc.document_id, doc => this.row(doc))}
             </div>

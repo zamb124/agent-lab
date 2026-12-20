@@ -64,6 +64,16 @@ export interface AIProvidersSnapshotPayload {
 }
 
 /**
+ * Одна открытая заявка на адрес. Закрытие обращения не меняет аккаунт.
+ */
+export interface AccountDeletionRequest {
+    "request_id": string;
+    "email": string;
+    "created_at": string;
+    [key: string]: unknown;
+}
+
+/**
  * Характер рассуждения банка памяти: structured traits для reflect.
  * 
  * У Hindsight disposition — свободный текст; structured traits дают UI-контролы
@@ -95,13 +105,16 @@ export interface ApiKeyCreate {
 }
 
 /**
- * Ответ при создании ключа (показываем секрет ОДИН раз)
+ * Секрет возвращается только при создании.
  */
 export interface ApiKeyCreated {
     "key_id": string;
     "name": string;
-    "secret": string;
+    "key_prefix": string;
     "scopes": string[];
+    "created_at": string;
+    "last_used": string | null;
+    "secret": string;
     "message"?: string | undefined;
     [key: string]: unknown;
 }
@@ -115,19 +128,15 @@ export interface ApiKeyIdPayload {
 }
 
 /**
- * Ключ компании. ``key_hash`` хранится в таблице и не попадает в JSON.
+ * Публичные поля одной записи для списка и подтверждений команд.
  */
-export interface ApiKeyRecord {
+export interface ApiKeyListItem {
     "key_id": string;
-    "company_id": string;
     "name": string;
-    "key_hash": string;
     "key_prefix": string;
-    "scopes"?: string[] | undefined;
-    "created_by": string;
-    "revoked"?: boolean | undefined;
-    "created_at"?: string | undefined;
-    "last_used"?: string | null | undefined;
+    "scopes": string[];
+    "created_at": string;
+    "last_used": string | null;
     [key: string]: unknown;
 }
 
@@ -147,9 +156,13 @@ export interface ApiKeyRenamePayload {
  * ApiKeyRenamed
  */
 export interface ApiKeyRenamed {
-    "success"?: boolean | undefined;
     "key_id": string;
     "name": string;
+    "key_prefix": string;
+    "scopes": string[];
+    "created_at": string;
+    "last_used": string | null;
+    "success"?: boolean | undefined;
     [key: string]: unknown;
 }
 
@@ -450,6 +463,14 @@ export interface ChangePlanRequest {
      * Новый тарифный план
      */
     "plan": string;
+    [key: string]: unknown;
+}
+
+/**
+ * CloseDeletionRequest
+ */
+export interface CloseDeletionRequest {
+    "request_id": string;
     [key: string]: unknown;
 }
 
@@ -850,6 +871,15 @@ export interface DashboardStats {
      * Только для компании system
      */
     "litserve_models_total"?: number | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * DeletionRequestsListPayload
+ */
+export interface DeletionRequestsListPayload {
+    "limit"?: number | undefined;
+    "offset"?: number | undefined;
     [key: string]: unknown;
 }
 
@@ -1525,6 +1555,8 @@ export interface NamespaceSyncSettings {
     [key: string]: unknown;
 }
 
+export type NoneType = null;
+
 /**
  * Одно S3-подключение компании. Endpoint и бакет не меняются: другое место — новая строка.
  */
@@ -1548,10 +1580,21 @@ export interface ObjectStorage {
 }
 
 /**
- * OffsetPage[ApiKeyRecord]
+ * OffsetPage[AccountDeletionRequest]
  */
-export interface OffsetPage_ApiKeyRecord_ {
-    "items": ApiKeyRecord[];
+export interface OffsetPage_AccountDeletionRequest_ {
+    "items": AccountDeletionRequest[];
+    "total": number;
+    "limit": number;
+    "offset": number;
+    [key: string]: unknown;
+}
+
+/**
+ * OffsetPage[ApiKeyListItem]
+ */
+export interface OffsetPage_ApiKeyListItem_ {
+    "items": ApiKeyListItem[];
     "total": number;
     "limit": number;
     "offset": number;
@@ -2256,7 +2299,7 @@ export interface FrontendCommandMap {
     "frontend/ai_providers/resolved_requested": { payload: EmptyPayload; result: Record<string, JsonValue> },
     "frontend/ai_providers/snapshot_requested": { payload: AIProvidersSnapshotPayload; result: Record<string, JsonValue> },
     "frontend/api_keys/create_requested": { payload: ApiKeyCreate; result: ApiKeyCreated },
-    "frontend/api_keys/list_requested": { payload: OffsetPayload; result: OffsetPage_ApiKeyRecord_ },
+    "frontend/api_keys/list_requested": { payload: OffsetPayload; result: OffsetPage_ApiKeyListItem_ },
     "frontend/api_keys/remove_requested": { payload: ApiKeyIdPayload; result: ApiKeyRevoked },
     "frontend/api_keys/update_requested": { payload: ApiKeyRenamePayload; result: ApiKeyRenamed },
     "frontend/authz_explorer/by_object_requested": { payload: AuthzExplorerByObjectPayload; result: AuthzExplorerByObjectResponse },
@@ -2287,6 +2330,8 @@ export interface FrontendCommandMap {
     "frontend/company_storages/probe_requested": { payload: StorageConnectionPayload; result: StorageProbeResult },
     "frontend/company_storages/rotate_credentials_requested": { payload: CompanyStorageRotatePayload; result: ObjectStorage },
     "frontend/dashboard/stats_requested": { payload: EmptyPayload; result: DashboardStats },
+    "frontend/deletion_requests/close_requested": { payload: CloseDeletionRequest; result: unknown },
+    "frontend/deletion_requests/list_requested": { payload: DeletionRequestsListPayload; result: OffsetPage_AccountDeletionRequest_ },
     "frontend/desktop_auth/approve_requested": { payload: DesktopAuthApprovePayload; result: DesktopAuthApproved },
     "frontend/desktop_auth/exchange_requested": { payload: DesktopAuthExchangePayload; result: DesktopAuthExchanged },
     "frontend/embed_configs/code_requested": { payload: EmbedCodePayload; result: EmbedCodeResponse },
@@ -2460,6 +2505,12 @@ export interface FrontendEventMap {
     "frontend/dashboard/stats_failed": PlatformCommandEventPayload,
     "frontend/dashboard/stats_requested": PlatformCommandEventPayload,
     "frontend/dashboard/stats_succeeded": PlatformCommandEventPayload,
+    "frontend/deletion_requests/close_failed": PlatformCommandEventPayload,
+    "frontend/deletion_requests/close_requested": PlatformCommandEventPayload,
+    "frontend/deletion_requests/close_succeeded": PlatformCommandEventPayload,
+    "frontend/deletion_requests/list_failed": PlatformCommandEventPayload,
+    "frontend/deletion_requests/list_requested": PlatformCommandEventPayload,
+    "frontend/deletion_requests/list_succeeded": PlatformCommandEventPayload,
     "frontend/desktop_auth/approve_failed": PlatformCommandEventPayload,
     "frontend/desktop_auth/approve_requested": PlatformCommandEventPayload,
     "frontend/desktop_auth/approve_succeeded": PlatformCommandEventPayload,

@@ -298,9 +298,12 @@ k8s-template: render-helm-app-conf require-image-tag
 prod:
 	bash deploy/scripts/prod.sh
 
-.PHONY: agent-stores agent-stores-update
+.PHONY: agent-stores agent-stores-update agent-stores-verify
 agent-stores:
 	python3 deploy/scripts/agent_stores.py build
+
+agent-stores-verify:
+	python3 deploy/scripts/agent_stores.py verify
 
 agent-stores-update:
 	python3 deploy/scripts/agent_stores.py update
@@ -519,6 +522,7 @@ help:
 	@echo "  make k8s-template        - Рендер всех манифестов в stdout (без apply)"
 	@echo "  make prod                - выкатить коммит и обновить подключённые каталоги агентов"
 	@echo "  make agent-stores        - проверить и собрать пакеты агентов без публикации"
+	@echo "  make agent-stores-verify - сверить публичные OAuth, Git и MCP Registry без публикации"
 	@echo "  make agent-stores-update - обновить версии изменившихся пакетов перед коммитом"
 	@echo "  make k8s-deploy          - helm upgrade --install (--wait, timeout=$(HELM_WAIT_TIMEOUT))"
 	@echo "  make k8s-deploy IMAGE_TAG=<sha> HELM_WAIT_TIMEOUT=45m - долгий первый install"

@@ -7,6 +7,7 @@
  *   ``<block_id>/<index>`` — колонка ``columns`` или вкладка ``tabs``.
  */
 
+import { utcNow } from '@platform/lib/utils/instant.js';
 import { INPUT_BLOCK_TYPES, STATE_PATH_PATTERN } from '@platform/lib/a2a/constants.js';
 import { templatePaths, unmatchedBraceMessage } from '@platform/lib/flow-ui/runtime/templating.js';
 
@@ -487,7 +488,7 @@ function requiredDefault(type: string, property: CatalogProperty, blockId: strin
             if (!property.enum?.length) throw new Error(`interface editor: empty enum for ${type}.${property.name}`);
             return property.enum[0];
         case 'string':
-            if (property.name === 'created_at') return new Date().toISOString();
+            if (property.name === 'created_at') return utcNow();
             if (property.name === 'work_item_id') return blockId;
             if (property.name === 'x') return 'label';
             if (property.name === 'agent_skill_id') return 'skill';

@@ -26,6 +26,7 @@ A card shows a file or folder in a grid. In an upload queue, `action="preview"` 
 ## Variants and states
 
 - `default` shows a 245 KB PDF and its date.
+- The `metadata` slot replaces size and date below the file name. The shared RAG and Flows list uses it for indexing status, chunk count and errors. In `preview`, only the action buttons respond to presses. See [document list tests](../../../../frontend_core/browser/flows/rag-resource-canvas.spec.ts).
 - In `preview`, put the explanation and progress indicator in the `status` slot and a labelled button in `actions`. The form owns the operation and retry logic. See [Office upload tests](../../../../frontend_core/browser/office/document-upload.spec.ts).
 
 Contract checks:

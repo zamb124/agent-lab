@@ -29,6 +29,18 @@ export function utcInstant(value: string): string {
     return instant(value).toString();
 }
 
+/** Граница платформы. Проверяем исходную строку и сохраняем точность сервера. */
+export function requireUtcInstant(value: unknown): string {
+    if (typeof value !== 'string' || !value.endsWith('Z')) throw new RangeError('Expected UTC timestamp with Z');
+    instant(value);
+    return value;
+}
+
+/** Время события, источником которого является сам клиент. */
+export function utcNow(): string {
+    return utcFromMilliseconds(Date.now());
+}
+
 /** Явные миллисекунды протокола или шкалы времени. */
 export function utcFromMilliseconds(ms: number): string {
     const value = Temporal.Instant.fromEpochMilliseconds(ms);

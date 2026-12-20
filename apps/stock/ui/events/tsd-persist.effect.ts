@@ -11,7 +11,7 @@
  * чтобы перезагрузка терминала не стирала набранные строки.
  */
 
-import { readInstantMilliseconds } from '@platform/lib/utils/instant.js';
+import { readInstantMilliseconds, utcNow } from '@platform/lib/utils/instant.js';
 import { CoreEvents } from '@platform/lib/events/index.js';
 import type { EffectCtx, PlatformEvent } from '@platform/lib/events/contract.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -62,7 +62,7 @@ function _sessionSnapshot(getState: () => unknown): Record<string, unknown> {
     const moveId = isPlainRecord(slice) && typeof slice.move_id === 'string' ? slice.move_id : '';
     const commitKey = isPlainRecord(slice) && typeof slice.commit_key === 'string' ? slice.commit_key : '';
     const expected = isPlainRecord(slice) ? slice.expected : null;
-    return { at: new Date().toISOString(), context, move_id: moveId, commit_key: commitKey, expected };
+    return { at: utcNow(), context, move_id: moveId, commit_key: commitKey, expected };
 }
 
 function _contextSnapshot(getState: () => unknown): Record<string, unknown> {
@@ -72,7 +72,7 @@ function _contextSnapshot(getState: () => unknown): Record<string, unknown> {
     const read = (field: string): string =>
         typeof fields[field] === 'string' ? fields[field] as string : '';
     return {
-        at: new Date().toISOString(),
+        at: utcNow(),
         warehouse_id: read('warehouse_id'),
         warehouse_name: read('warehouse_name'),
         zone_location_id: read('zone_location_id'),

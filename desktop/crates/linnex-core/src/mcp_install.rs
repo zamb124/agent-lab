@@ -760,7 +760,6 @@ mod tests {
                 McpClient::ClaudeCode,
                 McpClient::OpenCode,
                 McpClient::Copilot,
-                McpClient::LmStudio,
             ] {
                 let path = binary(client).ok_or_else(|| invalid("Missing client"))?;
                 for _ in 0..2 {

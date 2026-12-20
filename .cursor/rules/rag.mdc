@@ -56,6 +56,8 @@ alwaysApply: false
 
 Фабрики — `@platform/lib/events/resources/rag-*.resource.js` (один объект у `RagApp` и редактора flows), `transport: 'ws'`, кроме `rag/document_upload`; маршруты `namespaces`, `namespace_detail`, `search`, `settings`; модалка `rag.namespace_create`; i18n-бандл `rag`.
 
+Списком документов в RAG и редакторе Flows управляет `RagDocuments` (`core/frontend/static/lib/components/rag/rag-documents.ts`). Данные и запросы разделены по пространствам в `documentsResource` (`core/frontend/static/lib/events/resources/rag-documents.resource.ts`). Локальные копии списка в представлениях запрещены. `[без гейта]`
+
 ## Запреты
 
 1. Свой векторный пайплайн или парсер вне `core/rag` и `FileReader`.

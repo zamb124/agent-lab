@@ -133,6 +133,17 @@ describe('rag/documents extraEffect', () => {
         ]);
     });
 
+    it('preserves a later page on terminal push', async () => {
+        const dispatched: DispatchedRecord[] = [];
+        const pending = documentsResource.reducer(watch('docs'), ev(documentsResource.events.REQUESTED, {
+            namespace_id: 'docs', offset: 100, limit: 100,
+        }));
+        await documentsResource.effect(ev('rag/document/status_updated', {
+            document_id: 'doc_1', namespace_id: 'docs', status: 'completed',
+        }), buildCtx(() => ({ ragDocuments: pending }), dispatched));
+        expect(dispatched[0]?.payload).toEqual({ namespace_id: 'docs', limit: 100, offset: 100 });
+    });
+
     it('reloads on failed terminal status', async () => {
         const dispatched: DispatchedRecord[] = [];
         const ctx = buildCtx(() => ({ ragDocuments: watch('kb-support') }), dispatched);

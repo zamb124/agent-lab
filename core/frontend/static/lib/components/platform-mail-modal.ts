@@ -1,4 +1,4 @@
-import { readInstantDate, readInstantMilliseconds } from '../utils/instant.js';
+import { readInstantDate, readInstantMilliseconds, utcFromMilliseconds } from '../utils/instant.js';
 import { deepActiveElement } from '../utils/focus.js';
 
 import { workspaceModalStyles } from '../styles/shared/workspace-modal.styles.js';
@@ -1929,8 +1929,8 @@ export class PlatformMailModal extends PlatformModal {
         const now = new Date();
         const end = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
         this.dispatch(CALENDAR_EVENTS.EVENTS_LOAD_REQUESTED, {
-            start_at: now.toISOString(),
-            end_at: end.toISOString(),
+            start_at: utcFromMilliseconds(now.getTime()),
+            end_at: utcFromMilliseconds(end.getTime()),
             include_sources: null,
             limit: 50,
         });

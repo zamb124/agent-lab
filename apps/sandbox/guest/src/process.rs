@@ -313,15 +313,16 @@ pub async fn run(
             }
         }
     };
-    let result = timeout(Duration::from_secs(120), work).await;
+    // The controller enforces one wall deadline across VM startup and all build steps.
+    let result = work.await;
     // SAFETY: the guest creates a dedicated process group for every command.
     unsafe {
         libc::kill(-pid, libc::SIGKILL);
     }
-    if (sdk || server) && matches!(result, Ok(Ok(_))) {
+    if (sdk || server) && result.is_ok() {
         assignment.context("missing guest session")?.retiring = Some(child);
     } else {
         child.wait().await?;
     }
-    result.map_err(|_| anyhow::anyhow!("context deadline exceeded"))?
+    result
 }

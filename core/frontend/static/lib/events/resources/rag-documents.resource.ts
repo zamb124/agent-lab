@@ -30,7 +30,11 @@ export interface IndexedDocument {
     metadata?: JsonObject;
 }
 
+type Page = Pick<OffsetPage_RAGDocument_, 'limit' | 'offset' | 'total'>;
+
 interface Listing {
+    page: Page | null;
+    query: Partial<Pick<Page, 'limit' | 'offset'>>;
     readers: number;
     requestId: string | null;
     failed: boolean;
@@ -59,14 +63,22 @@ function documentRows(value: unknown): IndexedDocument[] {
     });
 }
 
+function pageOf(value: unknown): Page {
+    if (!isPlainRecord(value) || typeof value.total !== 'number' || value.total < 0
+        || typeof value.offset !== 'number' || value.offset < 0 || typeof value.limit !== 'number' || value.limit <= 0) {
+        throw new Error('rag/documents: offset page required');
+    }
+    return { total: value.total, limit: value.limit, offset: value.offset };
+}
+
 function refreshActive(ctx: EffectCtx, namespace: string, cause: string, source: 'ws' | 'local') {
     const state = ctx.getState();
     if (!isPlainRecord(state) || !isPlainRecord(state.ragDocuments) || !isPlainRecord(state.ragDocuments.lists)) {
         throw new Error('rag/documents: slice ragDocuments missing');
     }
-    if (Object.hasOwn(state.ragDocuments.lists, namespace)) {
-        ctx.dispatch(documentsResource.events.REQUESTED, { namespace_id: namespace }, { causation_id: cause, source });
-    }
+    const list = documentsResource.selectors.slice(state).lists[namespace];
+    if (!list?.readers) return;
+    ctx.dispatch(documentsResource.events.REQUESTED, { namespace_id: namespace, ...list.query }, { causation_id: cause, source });
 }
 
 function uploadFields(payload: unknown): { namespaceId: string; file: File | Blob; metadata: JsonObject } {
@@ -132,7 +144,8 @@ export const documentsResource = createAsyncOp<OffsetPage_RAGDocument_, Document
             const [key, current] = match;
             const failed = event.type === events.FAILED;
             const items = failed ? [] : documentRows(isPlainRecord(payload.result) ? payload.result.items : undefined);
-            const next = { ...lists, [key]: { ...current, requestId: null, items, failed } };
+            const page = failed ? null : pageOf(payload.result);
+            const next = { ...lists, [key]: { ...current, requestId: null, page, items, failed } };
             return { ...state, lists: next, lastResult: null, busy: Object.values(next).some(list => !!list.requestId) };
         }
         const key = payload.namespace_id;
@@ -143,7 +156,7 @@ export const documentsResource = createAsyncOp<OffsetPage_RAGDocument_, Document
         const current = Object.hasOwn(lists, key) ? lists[key] : undefined;
         if (event.type === events.WATCH) {
             const list = current ? { ...current, readers: current.readers + 1 }
-                : { readers: 1, requestId: null, failed: false, items: [] };
+                : { readers: 1, requestId: null, failed: false, page: null, query: {}, items: [] };
             return { ...state, lists: { ...lists, [key]: list } };
         }
         if (!current) return state;
@@ -154,7 +167,9 @@ export const documentsResource = createAsyncOp<OffsetPage_RAGDocument_, Document
             return { ...state, lists: next, busy: Object.values(next).some(list => !!list.requestId) };
         }
         if (event.type === events.REQUESTED) {
-            return { ...state, lists: { ...lists, [key]: { ...current, requestId: event.id, failed: false } } };
+            const query = typeof payload.offset === 'number' && typeof payload.limit === 'number'
+                ? { offset: payload.offset, limit: payload.limit } : {};
+            return { ...state, lists: { ...lists, [key]: { ...current, query, requestId: event.id, failed: false } } };
         }
         if (!isPlatformEventType(event, 'rag/document/status_updated')) return state;
         const { status, document_id, document_name, chunks_count, error_message } = event.payload;

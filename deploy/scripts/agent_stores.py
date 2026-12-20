@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
-from http.client import HTTPSConnection
+from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
 from typing import TypedDict, cast
 from urllib.parse import quote, urlencode
@@ -350,7 +350,7 @@ def tree_digest(path: Path) -> str:
 
 
 def check_endpoints() -> None:
-    def metadata(path: str) -> dict[str, str | list[str]]:
+    def metadata(path: str) -> dict[str, str | list[str] | bool]:
         connection = HTTPSConnection(HOST, timeout=15)
         try:
             connection.request("GET", "/.well-known/" + path)
@@ -359,7 +359,7 @@ def check_endpoints() -> None:
                 raise SystemExit(f"OAuth discovery failed: HTTP {response.status}")
             if response.headers.get_content_type() != "application/json":
                 raise SystemExit(f"OAuth discovery requires JSON at /.well-known/{path}")
-            data = cast("dict[str, str | list[str]]", json.loads(response.read(65536)))
+            data = cast("dict[str, str | list[str] | bool]", json.loads(response.read(65536)))
             return data
         finally:
             connection.close()
@@ -371,7 +371,10 @@ def check_endpoints() -> None:
         resource["resource"] != RESOURCE
         or resource["authorization_servers"] != [ORIGIN]
         or auth["issuer"] != ORIGIN
-        or "S256" not in auth["code_challenge_methods_supported"]
+        or auth["code_challenge_methods_supported"] != ["S256"]
+        or auth["token_endpoint_auth_methods_supported"] != ["none"]
+        or auth["authorization_response_iss_parameter_supported"] is not True
+        or auth["revocation_endpoint"] != OAUTH + "/revoke"
         or auth["registration_endpoint"] != OAUTH + "/register"
         or auth["authorization_endpoint"] != OAUTH + "/authorize"
         or auth["token_endpoint"] != OAUTH + "/token"
@@ -458,8 +461,8 @@ def publish_registry(manifest: Path) -> None:
     print("MCP Registry publication confirmed")
 
 
-def publish_marketplace(source: Path, remote: str) -> None:
-    """Publish only the generated tree to a dedicated repository. Never check out remote files."""
+def sync_marketplace(source: Path, remote: str, *, publish: bool) -> None:
+    """Compare the generated tree and portable tag without checking out remote files."""
     with tempfile.TemporaryDirectory() as temp:
         env = {
             key: value
@@ -474,6 +477,14 @@ def publish_marketplace(source: Path, remote: str) -> None:
                 "GIT_COMMON_DIR",
             }
         }
+        if not publish:
+            # A public listing must work without the publisher's Git credentials.
+            env = {
+                "PATH": os.environ["PATH"],
+                "HOME": temp,
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CONFIG_GLOBAL": os.devnull,
+            }
         env["GIT_TERMINAL_PROMPT"] = "0"
 
         def git(*args: str) -> str:
@@ -506,19 +517,29 @@ def publish_marketplace(source: Path, remote: str) -> None:
                     raise SystemExit(f"{channel}: stale release or version collision")
             same_release = current == old
             tag_required = old.get("portable") != current["portable"]
-            if not tag_required and not git("ls-remote", "origin", tag):
-                raise SystemExit(f"Missing published plugin tag: {tag}")
+            if not tag_required:
+                if not git("ls-remote", "origin", tag):
+                    raise SystemExit(f"Missing published plugin tag: {tag}")
+                _ = git(
+                    "fetch", "-q", "--depth=1", "--no-write-fetch-head", "origin", f"{tag}:{tag}"
+                )
             parent = ["-p", "FETCH_HEAD"]
         _ = shutil.copytree(source, temp, dirs_exist_ok=True)
         _ = git("add", "--force", "--all")
         tree = git("write-tree")
+        if not tag_required and git("rev-parse", f"{tag}:plugins/portable") != git(
+            "rev-parse", f"{tree}:plugins/portable"
+        ):
+            raise SystemExit(f"Published plugin tag has different contents: {tag}")
         if parent and git("rev-parse", "FETCH_HEAD^{tree}") == tree:
-            print("Git marketplace unchanged")
+            print("Git marketplace matches", git("rev-parse", "FETCH_HEAD"), tag)
             return
         if same_release:
             raise SystemExit("Git marketplace contents differ for the same versions")
         if parent and git("diff", "--cached", "--name-only", "--diff-filter=D", "FETCH_HEAD"):
             raise SystemExit("Unexpected files in the remote marketplace. Review before removal")
+        if not publish:
+            raise SystemExit("Git marketplace has not received this release")
         commit = git("commit-tree", tree, *parent, "-m", "Release Linnex agent plugins")
         refs = [branch, tag] if tag_required else [branch]
         _ = git("push", "--atomic", "origin", *(f"{commit}:{ref}" for ref in refs))
@@ -527,9 +548,30 @@ def publish_marketplace(source: Path, remote: str) -> None:
         print("Git marketplace updated", commit)
 
 
+def verify_public(marketplace: Path) -> None:
+    """Run all public probes independently. Never register a client or publish."""
+    failed: list[str] = []
+    for channel in ("OAuth", "Git", "MCP Registry"):
+        try:
+            if channel == "OAuth":
+                check_endpoints()
+            elif channel == "Git":
+                sync_marketplace(marketplace, REPOSITORY + ".git", publish=False)
+            elif not registry_current(marketplace / "server.json"):
+                raise SystemExit("Version not listed")
+        except (SystemExit, OSError, HTTPException, ValueError, KeyError, TypeError,
+                subprocess.SubprocessError) as exc:
+            failed.append(channel)
+            print(f"{channel} failed: {exc}", flush=True)
+        else:
+            print(f"{channel} OK", flush=True)
+    if failed:
+        raise SystemExit("Public verification failed for " + ", ".join(failed))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    _ = parser.add_argument("action", choices=("build", "update", "check", "release"))
+    _ = parser.add_argument("action", choices=("build", "update", "check", "verify", "release"))
     _ = parser.add_argument("--output", type=Path)
     args = parser.parse_args(namespace=Options())
     lock = versions(args.action == "update")
@@ -547,13 +589,15 @@ def main() -> None:
     if args.action == "check":
         return
     output = build(args.output, lock)
+    if args.action == "verify":
+        verify_public(output / "marketplace")
     if args.action != "release":
         return
     if remote or registry == "1":
         check_endpoints()
     marketplace = output / "marketplace"
     if remote:
-        publish_marketplace(marketplace, remote)
+        sync_marketplace(marketplace, remote, publish=True)
     else:
         print("Git marketplace disabled")
     if registry == "1":

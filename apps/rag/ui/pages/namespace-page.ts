@@ -41,7 +41,7 @@ export class NamespacePage extends PlatformPage {
         }
         return html`
             <page-header breadcrumb-label=${this.namespaceId} .title=${this.namespaceId}
-                .subtitle=${this.t('namespace_detail.documents_count', { count })}>
+                .subtitle=${count === null ? '' : this.t('namespace_detail.documents_count', { count })}>
                 <platform-button slot="leading" variant="ghost" density="compact" icon-only icon="arrow-left"
                     aria-label=${this.t('namespace_detail.back')} @click=${() => this.navigate('namespaces')}></platform-button>
                 <platform-button slot="actions" icon="upload"

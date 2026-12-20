@@ -16,6 +16,7 @@
  * Загрузка файла — `useOp('platform/file_create')` с FileCreateSpec.
  */
 
+import { utcNow } from '@platform/lib/utils/instant.js';
 import { composerFieldStyles, installComposerSizing } from '@platform/lib/components/composer-field.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import type { SyncChannelsSlice, SyncMessagesStoreSlice } from '../events/sync.types.js';
@@ -812,7 +813,7 @@ export class SyncMessageComposer extends PlatformElement {
             channel_id: this.channelId,
             contents,
             sender: me ? { user_id: me.user_id, display_name: me.name } : null,
-            sent_at: new Date().toISOString(),
+            sent_at: utcNow(),
             status: 'sending',
         };
         if (this.threadId) optimisticItem.thread_id = this.threadId;

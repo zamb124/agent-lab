@@ -6,6 +6,7 @@
  * нет — slice живёт в bus между экранами приложения.
  */
 
+import { utcNow } from '@platform/lib/utils/instant.js';
 import { createAsyncOp, createSlice } from '@platform/lib/events/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type {
@@ -599,7 +600,7 @@ export function tsdOutboxItem(op: string, payload: Record<string, unknown>): Tsd
         outbox_id: tsdOutboxId(),
         op,
         payload: body,
-        enqueued_at: new Date().toISOString(),
+        enqueued_at: utcNow(),
         attempts: 0,
         last_error: '',
     };

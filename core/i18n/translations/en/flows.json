@@ -2941,7 +2941,7 @@
     "namespace_description_placeholder": "e.g. Support FAQ and return policies",
     "namespace_name_invalid": "Name: latin letters, digits, _ and -; starts with a letter; up to 64 characters.",
     "namespace_placeholder": "Pick an existing one…",
-    "section_documents": "Namespace documents",
+    "section_documents": "Knowledge base documents",
     "section_index": "Indexing",
     "section_namespace": "Knowledge base (Namespace)",
     "section_search": "Search",

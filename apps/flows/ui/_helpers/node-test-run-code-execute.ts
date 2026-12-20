@@ -1,3 +1,4 @@
+import { utcNow } from '@platform/lib/utils/instant.js';
 import type { NodeTestHandler, RunHost, RunRequest } from './node-test-run-registry.js';
 import { executionBranchId, isPlainObject } from './flows-resolvers.js';
 /**
@@ -81,7 +82,7 @@ export const codeExecuteTestRunHandler = {
                         ? result.output_state
                         : null,
                     duration_ms: typeof result.duration_ms === 'number' ? result.duration_ms : null,
-                    observed_at: new Date().toISOString(),
+                    observed_at: utcNow(),
                 },
             });
         }

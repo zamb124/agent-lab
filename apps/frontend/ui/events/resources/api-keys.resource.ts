@@ -16,25 +16,24 @@
 import { createResourceCollection } from '@platform/lib/events/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type { ResourceCollectionSlice, ResourceItem } from '@platform/lib/events/factories/resource-collection.js';
-import type { ApiKeyListItem } from '../api-keys.types.js';
+import type { ApiKeyListItem } from '@platform/lib/events/wire/frontend.gen.js';
+import { requireUtcInstant } from '@platform/lib/utils/instant.js';
 
 interface ApiKeysSlice extends ResourceCollectionSlice<ApiKeyListItem> {
     lastSecret: { key_id: string; secret: string } | null;
 }
 
 function mapApiKeyItem(raw: ResourceItem): ApiKeyListItem {
-    if (typeof raw.key_id !== 'string') {
-        throw new Error('frontend/api_keys.mapItem: key_id required');
+    const { key_id, name, scopes, key_prefix, created_at, last_used } = raw;
+    if (typeof key_id !== 'string' || !key_id || typeof name !== 'string'
+        || typeof key_prefix !== 'string' || !key_prefix || !Array.isArray(scopes)
+        || !scopes.every((scope: unknown): scope is string => typeof scope === 'string')) {
+        throw new TypeError('Invalid API key record');
     }
     return {
-        key_id: raw.key_id,
-        name: typeof raw.name === 'string' ? raw.name : '',
-        scopes: Array.isArray(raw.scopes) ? raw.scopes.filter((s): s is string => typeof s === 'string') : [],
-        key_prefix: typeof raw.key_prefix === 'string' && raw.key_prefix.length > 0
-            ? raw.key_prefix
-            : (typeof raw.secret === 'string' ? raw.secret.slice(0, 12) : ''),
-        created_at: typeof raw.created_at === 'string' ? raw.created_at : new Date().toISOString(),
-        last_used: typeof raw.last_used === 'string' ? raw.last_used : null,
+        key_id, name, scopes, key_prefix,
+        created_at: requireUtcInstant(created_at),
+        last_used: last_used === null ? null : requireUtcInstant(last_used),
     };
 }
 

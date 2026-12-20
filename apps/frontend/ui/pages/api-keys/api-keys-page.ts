@@ -19,7 +19,7 @@ import { FrontendCreateApiKeyModal } from '../../modals/create-api-key-modal.js'
 import { FrontendEditApiKeyModal } from '../../modals/edit-api-key-modal.js';
 import type {CSSResultGroup, TemplateResult} from 'lit';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
-import type { ApiKeyListItem } from '../../events/api-keys.types.js';
+import type { ApiKeyListItem } from '@platform/lib/events/wire/frontend.gen.js';
 
 export class FrontendApiKeysPage extends PlatformPage {
     static override styles: CSSResultGroup = [
@@ -176,7 +176,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                         ${(Array.isArray(k.scopes) ? k.scopes : []).map((s: string) => html`<span class="scope-tag">${s}</span>`)}
                     </div>
                 </td>
-                <td data-label=${this.t('api_keys_page.col_created')}>${typeof k.created_at === 'string' || typeof k.created_at === 'number' ? formatPlatformDate(k.created_at, this.platformLocale) : ''}</td>
+                <td data-label=${this.t('api_keys_page.col_created')}>${formatPlatformDate(k.created_at, this.platformLocale)}</td>
                 <td class="record-controls">
                     <div class="record-actions">
                         <button class="btn btn-ghost" @click=${() => this._rename(k)}>

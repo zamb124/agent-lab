@@ -623,6 +623,10 @@
         "select_all": "Select all files"
     },
     "rag_documents": {
+        "previous": "Previous page of documents",
+        "next": "Next page of documents",
+        "page_empty": "No documents remain on this page",
+        "range": "{start}–{end} of {total}",
         "loading": "Loading documents…",
         "pending": "Queued",
         "processing": "Indexing…",

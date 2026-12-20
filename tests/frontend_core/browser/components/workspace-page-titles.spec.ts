@@ -51,7 +51,7 @@ describe('workspace page titles', function () {
                 return Promise.resolve({ items: [{ name: 'docs' }], total: 1, limit: 50, offset: 0 });
             }
             if (opts.type === 'rag/documents/list_requested') {
-                return Promise.resolve({ items: [] });
+                return Promise.resolve({ items: [], total: 0, offset: 0, limit: 100 });
             }
             return Promise.reject(new WsTransportError(`unexpected command ${opts.type}`, 'unavailable'));
         };
@@ -99,7 +99,7 @@ describe('workspace page titles', function () {
             if (opts.type !== 'rag/documents/list_requested') return list(opts);
             attempts++;
             if (attempts === 1) return Promise.reject(new WsTransportError('private denial', 'forbidden'));
-            return Promise.resolve({ items: [{ name: 'policy.pdf', document_id: 'd1', status: 'completed' }] });
+            return Promise.resolve({ items: [{ name: 'policy.pdf', document_id: 'd1', status: 'completed' }], total: 1, offset: 0, limit: 100 });
         };
         const host = await fixture<TestEl>(html`<rag-namespace-page .namespaceId=${'docs'}></rag-namespace-page>`);
         const root = shadow(host);
@@ -111,6 +111,44 @@ describe('workspace page titles', function () {
         expect(attempts).to.equal(2);
         expect(qs(root, 'platform-file-card').fileName).to.equal('policy.pdf');
         expect(root.querySelector('[role="alert"]')).to.equal(null);
+    });
+
+    it('keeps the server total, offset and knowledge base when retrying a later page at 320px', async () => {
+        await setViewport({ width: 320, height: 640 });
+        const list = platformWs.request;
+        const queries: unknown[] = [];
+        platformWs.request = opts => {
+            if (opts.type !== 'rag/documents/list_requested') return list(opts);
+            queries.push(opts.payload);
+            if (queries.length === 2) return Promise.reject(new WsTransportError('offline', 'unavailable'));
+            const offset = queries.length === 3 ? 1 : 0;
+            const items = [{ document_id: String(offset), name: `policy-${offset}.pdf`, status: 'completed' }];
+            return Promise.resolve({ items, total: 2, offset, limit: 1 });
+        };
+        const host = await fixture<TestEl>(html`<rag-namespace-page .namespaceId=${'docs'}></rag-namespace-page>`);
+        const root = shadow(host);
+        const card = () => root.querySelector<TestEl>('platform-file-card');
+        await waitUntil(() => card()?.fileName === 'policy-0.pdf');
+        expect(qs(root, 'page-header').subtitle).to.include('2');
+        expect(qs(root, '.doc-pages [role="status"]').textContent).to.equal('1–1 of 2');
+        expect(host.scrollWidth).to.be.at.most(host.clientWidth);
+        const next = qs(shadow(qs(root, '.doc-pages [icon="chevron-right"]')), 'button');
+        next.click();
+        next.click();
+        await waitUntil(() => root.querySelector('[role="alert"]'));
+        expect(card()).to.equal(null);
+        expect(qs(root, 'page-header').subtitle).to.equal('');
+        qs(shadow(qs(root, '.doc-feedback platform-button')), 'button').click();
+        await waitUntil(() => card()?.fileName === 'policy-1.pdf');
+        expect(qs(root, '.doc-pages [icon="chevron-right"]').disabled).to.be.true;
+        qs(shadow(qs(root, '.doc-pages [icon="chevron-left"]')), 'button').click();
+        await waitUntil(() => card()?.fileName === 'policy-0.pdf');
+        expect(queries).to.deep.equal([
+            { namespace_id: 'docs' },
+            { namespace_id: 'docs', offset: 1, limit: 1 },
+            { namespace_id: 'docs', offset: 1, limit: 1 },
+            { namespace_id: 'docs', offset: 0, limit: 1 },
+        ]);
     });
 
     it('поиск wiki и каталог RAG стоят тем же заголовком, что и page-header', async () => {
