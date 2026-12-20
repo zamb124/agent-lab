@@ -17,6 +17,7 @@ from PIL import Image
 from apps.crm.di import CrmDi
 from apps.flows.src.flow_ui.effects import apply_capability_platform_effects
 from apps.flows.src.state import ExecutionState
+from apps.flows.tools.builtin_catalog import builtin_tools
 from apps.flows.tools.builtin_specs import builtin_tool_ids
 from apps.stock.di import StockDi
 from apps.stock.models import StockLayoutPreset, StockMove, StockOperationCode, StockRemovalStrategy
@@ -79,6 +80,7 @@ lifecycle_timeout = pytest.mark.timeout(2400, func_only=True)
 @pytest.fixture(scope="module")
 def published_vm() -> ToolVm:
     assert set(PROGRAMS) == set(CAPABILITY_LANGUAGES)
+    assert {name for name, tool in builtin_tools().items() if not tool.listed_in_platform_tool_docs} == GRAPH_ONLY
     for prefix, cases in [
         (("local_", "flows_editor_"), CLIENT_CALLS),
         (("gdocs_", "sheets_"), GOOGLE_CALLS),
@@ -98,39 +100,6 @@ def vm(published_vm: ToolVm, request: FunctionRequest) -> Iterator[ToolVm]:
     yield published_vm
     for language, name, outcome in sorted(published_vm.observed):
         request.node.user_properties.append((f"sandbox.{language}.{outcome}", name))
-
-
-@pytest.mark.parametrize("tool", sorted(builtin_tool_ids()))
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
-async def test_guest_tool_boundary(
-    language: CapabilityLanguage,
-    tool: str,
-    sandbox_client: SandboxClient,
-    system_user_id: str,
-    unique_id: str,
-    vm: ToolVm,
-) -> None:
-    """Each negative case needs its own VM. A rejected capability terminates the invocation."""
-    reply = await vm.invoke(
-        sandbox_client,
-        language,
-        system_user_id,
-        tool,
-        {"unexpected_vm_argument": True},
-        execution_id=unique_id,
-    )
-    assert reply.status == "failed" and reply.error is not None, reply.status
-    if tool in GRAPH_ONLY:
-        assert reply.error.stage == "security"
-        assert "Tool is not published" in reply.error.message
-    else:
-        assert reply.error.stage == "runtime", reply.error
-        assert f"Tool {tool} arguments failed validation" in reply.error.message
-        assert (
-            "extra_forbidden" in reply.error.message
-            and "unexpected_vm_argument" in reply.error.message
-        )
-    vm.confirm_rejection(language, tool, "boundary")
 
 
 @pytest.mark.parametrize("tool", sorted(CLIENT_CALLS))
@@ -795,7 +764,12 @@ async def test_guest_file_lifecycle(call: ToolSession, unique_id: str) -> None:
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
-async def test_guest_pdf_crop(call: ToolSession, frontend_di: PlatformDi) -> None:
+@pytest.mark.no_test_doubles(allow_mock_llm=True)
+async def test_guest_pdf_crop(
+    call: ToolSession, frontend_di: PlatformDi,
+    mock_llm_redis: Callable[[Sequence[object]], Awaitable[None]],
+    mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]],
+) -> None:
     pdf = next(entry for entry in POSITIVE if entry.relative_path == "pdf/embedded-images.pdf")
     source = await store_corpus_in_files_service(frontend_di, pdf, unique_id=call.key)
     assert source.file_id
@@ -803,23 +777,50 @@ async def test_guest_pdf_crop(call: ToolSession, frontend_di: PlatformDi) -> Non
         "file_id": source.file_id, "page": 0, "x0": 0.1, "y0": 0.1, "x1": 0.8, "y1": 0.6,
     }
     result = await call("files_materialize_image_regions", {
-        "sections": [{"title": "menu", "items": [{"name": "dish", "photo": region}]}],
+        "sections": [{"title": "menu", "items": [
+            {"name": "dish", "photo": region},
+            {"name": "detail", "photo": {**region, "x1": 0.4}},
+        ]}],
         "attachment_file_ids": [source.file_id], "include_bytes_b64": True,
     }, state={"files": [source.to_json_object()]})
     (section,) = require_json_array(result["sections"])
-    (item,) = require_json_array(require_json_object(section)["items"])
-    photo = require_json_object(require_json_object(item)["photo"])
-    crop_id = photo["file_id"]
-    assert isinstance(crop_id, str) and crop_id != source.file_id
-    assert photo["already_cropped"] is True
-    record = await FileRecord.get(crop_id)
-    assert record and record.metadata["cropped_from"] == source.file_id
-    encoded = photo["bytes_b64"]
-    assert isinstance(encoded, str)
-    data = b64decode(encoded, validate=True)
-    assert len(data) == record.file_size
-    with Image.open(BytesIO(data)) as image:
-        image.verify()
+    photos = [require_json_object(require_json_object(item)["photo"])
+              for item in require_json_array(require_json_object(section)["items"])]
+    original, detail = photos
+    assert original["file_id"] != detail["file_id"]
+    for photo in photos:
+        crop_id = photo["file_id"]
+        assert isinstance(crop_id, str) and crop_id != source.file_id
+        assert photo["already_cropped"] is True
+        record = await FileRecord.get(crop_id)
+        assert record and record.metadata["cropped_from"] == source.file_id
+        encoded = photo["bytes_b64"]
+        assert isinstance(encoded, str)
+        data = b64decode(encoded, validate=True)
+        assert len(data) == record.file_size
+        with Image.open(BytesIO(data)) as image:
+            image.verify()
+    located = await call("files_locate_image_regions", {
+        "sections": result["sections"], "crop_prompt_template": "Crop {name}", "include_bytes_b64": True,
+    })
+    assert located["sections"] == result["sections"]
+
+    # MockLLM returns stored file references using the chat image protocol.
+    await mock_llm_redis([{"type": "text", "content": photo["file_id"]} for photo in photos])
+    options: JsonObject = {"model": "openai:mock-gpt-4", "include_bytes_b64": True}
+    generated = await call("images_generate", {**options, "prompt": "Plate of food"})
+    (first,) = require_json_array(generated["files"])
+    assert isinstance(first, dict) and first["file_id"] == original["file_id"]
+    assert first["bytes_b64"] == original["bytes_b64"]
+    edited = await call("images_edit", {
+        **options, "prompt": "Zoom in", "references": [{"file_id": first["file_id"]}],
+    })
+    (second,) = require_json_array(edited["files"])
+    assert isinstance(second, dict) and second["file_id"] == detail["file_id"]
+    assert second["bytes_b64"] == detail["bytes_b64"]
+    generation, edit = await mock_llm_capture()
+    assert "Plate of food" in str(generation["messages"])
+    assert "Zoom in" in str(edit["messages"]) and "image/jpeg" in str(edit["messages"])
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
@@ -996,6 +997,32 @@ async def test_guest_work_queue(call: ToolSession, system_user2_id: str) -> None
         removed = await call("work_queue_remove_member", member)
         assert removed["removed"] is True
     assert (await call("work_queue_list_members", ref))["items"] == [owner]
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_operator_task(call: ToolSession) -> None:
+    slug = f"operator_{call.key}"
+    queue = await call("work_queue_create", {"name": slug, "work_queue_slug": slug})
+    title = f"Confirm order {call.key}"
+    args: JsonObject = {"task_title": title, "question": "Confirm this order?", "assignee_queue": slug}
+    response = await call.vm.invoke(
+        call.client, call.language, call.user_id, "hitl_operator_task", args, execution_id=call.key,
+    )
+    assert response.status == "interrupted" and response.interrupt, response.error
+    interrupt = response.interrupt
+    assert interrupt.kind == "operator_task" and interrupt.correlation_id
+    body = interrupt.body
+    item: JsonObject = {"work_item_id": body["work_item_id"]}
+    try:
+        assert body["node_id"] == body["tool_call_id"] == body["execution_branch_id"] == call.key
+        assert body["node_schedule_sequence"] == 1
+        assert all(body[field] == value for field, value in args.items())
+        stored = await call("work_item_get", item)
+        assert stored["title"] == title and stored["kind"] == "operator_handoff"
+        assert require_json_object(stored["assignment"])["work_queue_id"] == queue["work_queue_id"]
+    finally:
+        assert (await call("work_item_cancel", item))["state"] == "cancelled"
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
@@ -1557,6 +1584,23 @@ async def test_guest_mail_connection_required(call: ToolSession) -> None:
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+async def test_guest_personal_mail_requires_password(call: ToolSession) -> None:
+    address = f"{call.key}@example.invalid"
+    result = await call.vm.invoke(
+        call.client, call.language, call.user_id, "mail_connect_personal",
+        {"email_address": address, "imap_host": "imap.example.invalid", "smtp_host": "smtp.example.invalid",
+         "sync_enabled": False},
+        execution_id=call.key,
+    )
+    assert result.status == "failed" and result.error is not None, result.result
+    error = result.error
+    assert error.stage == "runtime" and "Tool mail_connect_personal arguments failed validation" in error.message
+    assert "password" in error.message and "missing" in error.message and "Field required" in error.message
+    assert address not in error.message
+    call.vm.confirm_rejection(call.language, "mail_connect_personal", "missing_credentials")
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize("tool", sorted(MAIL_CALLS))
 async def test_guest_mail_authorization(call: ToolSession, tool: str) -> None:
     binding_id = f"missing-{call.key}"
@@ -1569,3 +1613,36 @@ async def test_guest_mail_authorization(call: ToolSession, tool: str) -> None:
     assert "arguments failed validation" not in result.error.message, result.error
     assert binding_id in result.error.message, result.error
     call.vm.confirm_rejection(call.language, tool, "missing_binding")
+
+
+@pytest.mark.parametrize("tool", sorted(builtin_tool_ids()))
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+async def test_guest_tool_boundary(
+    language: CapabilityLanguage,
+    tool: str,
+    sandbox_client: SandboxClient,
+    system_user_id: str,
+    unique_id: str,
+    vm: ToolVm,
+) -> None:
+    """Each negative case needs its own VM. A rejected capability terminates the invocation."""
+    reply = await vm.invoke(
+        sandbox_client,
+        language,
+        system_user_id,
+        tool,
+        {"unexpected_vm_argument": True},
+        execution_id=unique_id,
+    )
+    assert reply.status == "failed" and reply.error is not None, reply.status
+    if tool in GRAPH_ONLY:
+        assert reply.error.stage == "security"
+        assert "Tool is not published" in reply.error.message
+    else:
+        assert reply.error.stage == "runtime", reply.error
+        assert f"Tool {tool} arguments failed validation" in reply.error.message
+        assert (
+            "extra_forbidden" in reply.error.message
+            and "unexpected_vm_argument" in reply.error.message
+        )
+    vm.confirm_rejection(language, tool, "boundary")

@@ -29,6 +29,7 @@ from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models.execution_limits import get_flow_execution_wall_time_cap_seconds
 from apps.flows.src.models.node_config import GraphNodeConfig
 from apps.flows.src.models.urn import extract_resource_id
+from core.capabilities.models import CapabilityLanguage, ProgramSource
 from core.context.context import get_context, require_active_company
 from core.errors.boundary import PlatformConflictError
 from core.logging import get_logger
@@ -108,7 +109,6 @@ def normalize_flow_variables_payload(
 
 
 EdgeConditionOperator = Literal["==", "!=", ">", "<", ">=", "<=", "in"]
-EdgeCodeLanguage = Literal["python", "javascript", "typescript", "go", "csharp"]
 
 
 class SimpleEdgeCondition(StrictBaseModel):
@@ -125,8 +125,8 @@ class CodeEdgeCondition(StrictBaseModel):
 
     type: Literal["code"] = "code"
     program_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    language: EdgeCodeLanguage = Field(..., description="Язык code-condition")
-    code: str = Field(..., min_length=1, description="Исходный код condition activity")
+    language: CapabilityLanguage = Field(..., description="Язык code-condition")
+    code: ProgramSource = Field(..., min_length=1, pattern=r"\S", description="Исходный код condition activity")
     entrypoint: str | None = Field(default=None, min_length=1, description="Entry point функции")
 
 

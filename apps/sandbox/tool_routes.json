@@ -3554,44 +3554,6 @@
       "sdk_method": "list_scheduled_tasks"
     },
     {
-      "name": "tools.load_agent_skill",
-      "title": "load_agent_skill",
-      "description": "Load full Agent Skill instructions into context and unlock that skill's tools. Use when the task matches a skill from the available skills index.",
-      "execution_mode": "async",
-      "input_schema": {
-        "additionalProperties": false,
-        "properties": {
-          "agent_skill_id": {
-            "description": "Id of an Agent Skill attached to this llm_node (or depends_on of a loaded skill).",
-            "minLength": 1,
-            "title": "Agent Skill Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "agent_skill_id"
-        ],
-        "title": "LoadAgentSkillArgs",
-        "type": "object"
-      },
-      "output_schema": {
-        "description": "JSON result with no declared shape."
-      },
-      "languages": [
-        "python",
-        "javascript",
-        "typescript",
-        "go",
-        "csharp"
-      ],
-      "tags": [
-        "tools",
-        "flows"
-      ],
-      "sdk_namespace": "tools",
-      "sdk_method": "load_agent_skill"
-    },
-    {
       "name": "tools.local_delete",
       "title": "local_delete",
       "description": "Перемещает файл или папку в системную корзину. Если корзина недоступна, операция завершается ошибкой. Всегда требует явного подтверждения пользователя в клиенте.",
@@ -6631,70 +6593,6 @@
       ],
       "sdk_namespace": "tools",
       "sdk_method": "pravo_document_rag_search"
-    },
-    {
-      "name": "tools.read_agent_skill_reference",
-      "title": "read_agent_skill_reference",
-      "description": "Read a Tier-3 methodology/asset file listed in a loaded Agent Skill references/assets (from load_agent_skill). Prefer original_name. Not for Documents library or SPA UI file_id — use read_file with refs containing file_id after loading documents-catalog.",
-      "execution_mode": "async",
-      "input_schema": {
-        "additionalProperties": false,
-        "properties": {
-          "agent_skill_id": {
-            "description": "Loaded Agent Skill id",
-            "minLength": 1,
-            "title": "Agent Skill Id",
-            "type": "string"
-          },
-          "file_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "file_id of a reference/asset FileRef from load_agent_skill for this skill; never a Documents library / SPA UI file_id",
-            "title": "File Id"
-          },
-          "original_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Prefer original_name from load_agent_skill references/assets (e.g. documents-employee-methodology.md)",
-            "title": "Original Name"
-          }
-        },
-        "required": [
-          "agent_skill_id"
-        ],
-        "title": "ReadAgentSkillReferenceArgs",
-        "type": "object"
-      },
-      "output_schema": {
-        "description": "JSON result with no declared shape."
-      },
-      "languages": [
-        "python",
-        "javascript",
-        "typescript",
-        "go",
-        "csharp"
-      ],
-      "tags": [
-        "tools",
-        "flows"
-      ],
-      "sdk_namespace": "tools",
-      "sdk_method": "read_agent_skill_reference"
     },
     {
       "name": "tools.read_file",

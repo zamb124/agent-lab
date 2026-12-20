@@ -79,10 +79,10 @@ async def execute_operation(command: DomainOperation, di: Di) -> CapabilityCallR
                         WorkItemCommentPayload.model_validate(args), user=user, di=di, role=role,
                     )
                     return comment.model_dump(mode="json")
-            operation = WORKTRACKER_CAPABILITIES.get(request.name)
-            if operation is None:
+            entry = WORKTRACKER_CAPABILITIES.get(request.name)
+            if entry is None:
                 raise PlatformNotFoundError("Unknown Worktracker capability")
-            result = await operation.run(args, user=user, di=di)
+            result = await entry.operation.run(args, user=user, di=di)
             if request.name == "worktracker.remove_queue_member":
                 return {"removed": True}
             return result

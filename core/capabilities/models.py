@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from typing import ClassVar, Literal, Self, TypeAlias
+from typing import Annotated, ClassVar, Literal, Self, TypeAlias
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from core.capabilities.debug import DebugSession
 from core.types import JsonObject, JsonValue
 from core.ui_document.protocol import FlowUIEvent
 from core.utils.time import Instant
 
+ProgramSource: TypeAlias = Annotated[str, StringConstraints(strip_whitespace=False)]
 CapabilityLanguage: TypeAlias = Literal[
     "python",
     "javascript",
@@ -432,7 +433,7 @@ class CodeValidationRequest(BaseModel):
     debug: bool = False
     kind: CodeExecutionKind
     language: CapabilityLanguage
-    code: str = Field(..., min_length=1)
+    code: ProgramSource = Field(..., min_length=1)
     entrypoint: str | None = Field(default=None, min_length=1)
     wall_time_limit_seconds: int = Field(..., gt=0)
     sandbox: CodeSandboxPolicy

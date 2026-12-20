@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
+from core.capabilities.models import CapabilityLanguage, ProgramSource
 from core.models import StrictBaseModel
 from core.types import JsonObject, JsonValue
 from core.utils.time import Instant, InstantText, UTCInput
@@ -110,8 +111,8 @@ class EvaluationInputText(StrictBaseModel):
 
 class EvaluationInputInlineCode(StrictBaseModel):
     type: Literal["inline_code"]
-    language: Literal["python", "javascript", "typescript", "go", "csharp"]
-    source: str = Field(min_length=1)
+    language: CapabilityLanguage
+    source: ProgramSource = Field(min_length=1, pattern=r"\S")
     entrypoint: str | None = None
 
 class EvaluationInputNode(StrictBaseModel):
@@ -193,8 +194,8 @@ class EvaluationCheckTraceAssertion(StrictBaseModel):
 
 class EvaluationCheckCode(StrictBaseModel):
     type: Literal["code"]
-    language: Literal["python", "javascript", "typescript", "go", "csharp"]
-    source: str = Field(min_length=1)
+    language: CapabilityLanguage
+    source: ProgramSource = Field(min_length=1, pattern=r"\S")
     entrypoint: str | None = None
 
 class EvaluationCheckLlmJudge(StrictBaseModel):

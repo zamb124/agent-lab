@@ -72,7 +72,7 @@ class ToolVm:
 
     def confirm_rejection(
         self, language: CapabilityLanguage, tool: str,
-        reason: Literal["boundary", "missing_binding", "missing_connection"],
+        reason: Literal["boundary", "missing_binding", "missing_connection", "missing_credentials"],
     ) -> None:
         self.observed.remove((language, tool, "failed"))
         self.observed.add((language, tool, reason))

@@ -11,6 +11,9 @@ from apps.flows.src.runners.tool_manifest import tool_capability_definition
 from apps.flows.src.tools.base import tool_sdk_method_name
 from apps.flows.tools.builtin_catalog import assemble_tools
 from apps.flows.tools.builtin_specs import BUILTIN_INDEX
+from apps.worktracker.realtime.command_router import (
+    capability_definitions as worktracker_definitions,
+)
 from core.capabilities.catalog import DOMAINS, connected_routes, runtime_definitions
 from core.capabilities.models import ToolRoutes
 from core.capabilities.reviews import ACTION_STATUS, review_definitions
@@ -84,7 +87,7 @@ def catalog_snapshot() -> dict[Path, str]:
             raise ValueError(f"Output schema mismatch for {op.definition.name}")
     if not native or not methods or not catalog or any(not domain.names for domain in DOMAINS):
         raise ValueError("Empty Sandbox, domain or Flows catalog")
-    entries = native + methods
+    entries = native + methods + worktracker_definitions()
     names: set[str] = set()
     bound: set[str] = set()
     for entry in entries + platform:

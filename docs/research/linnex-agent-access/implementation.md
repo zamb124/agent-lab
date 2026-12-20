@@ -59,6 +59,8 @@ Claude Code использует динамическую регистрацию
 
 Сборка каталога переносит в оба SDK адрес MCP из [реестра подключений](../../../core/identity/mcp_clients.json) и версию протокола из [контракта MCP](../../../core/integrations/mcp.py). Для входа CLI она также записывает путь OAuth и два разрешения. Проверена установка wheel и npm-пакета в отдельном каталоге без исходников платформы. [Сценарий Codex](../../../tests/sdk/codex_mcp_pilot.py) сравнивает данные календаря и отказ при нулевом лимите через CLI, Python и TypeScript с одним разрешением.
 
+В Worktracker [регистрация команд](../../../apps/worktracker/realtime/command_router.py) задаёт исполняемую операцию, имя метода SDK и текст справки. Из неё собираются схемы Sandbox, включая форматы дат во вложенных моделях. Для проверки запусти [сверку с работающим Gateway](../../../tests/capabilities/test_worktracker_capabilities.py). Наличие команды в SDK песочницы само по себе не даёт доступ к ней из внешнего агента.
+
 ```mermaid
 flowchart LR
     owner["Операция владельца"] --> domain["CapabilityDomain.declare"]

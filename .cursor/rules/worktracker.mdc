@@ -60,6 +60,7 @@ alwaysApply: false
 ## Интеграции
 
 - Для UI, SDK и инструментов агента Worktracker публикует общие операции через `publish` в `apps/worktracker/realtime/command_router.py`. Поручения Sandbox принимает `apps/worktracker/api/capabilities.py` с проверкой пользователя и прав. Контракт `work_*` задаёт `sandbox_tool`, преобразование аргументов и результата выполняет `apps/sandbox/src/worktracker.rs`.
+- `publish` связывает метод SDK, название и описание с исполняемой `Operation`. При сборке `capability_definitions()` получает входную схему из её `payload_model`. Добавлять копии в `runtime_capabilities.json` запрещено. Изменение вложенной модели тоже требует `uv run python -m scripts.build.capabilities` и пересборки Sandbox. Внешние права MCP этим не выдаются.
 - Внутренние сценарии Flows и CRM используют `WorkItemService` через `HitlWorkItemService` и `CrmWorkItemService` соответственно.
 - Flows читает шину consumer group `flows` (`PlatformEventConsumerService`, `apps/flows/src/services/platform_event_consumer.py`): `completed` — resume HITL, `assigned` — inbox flow-сотрудника с write-back `FlowSessionLink` и системным `WorkItemComment` → `flow_employee.mdc § Интеграции`.
 - CRM-задача лежит на доске `board_key=task` или `task:<subtype>` пространства.
@@ -79,6 +80,7 @@ alwaysApply: false
 
 - `scripts/gates/backend/model_files.py` (`make lint`) — одна таблица на файл `core/worktracker/models/`.
 - `tests/realtime/test_worktracker_commands.py` — WS и REST дают один результат для всех `WORKTRACKER_OPERATIONS`.
+- `tests/capabilities/test_worktracker_capabilities.py` — манифест запущенного Sandbox совпадает с операциями владельца, вызовы исполняются с правами пользователя.
 - `tests/worktracker/unit/test_events_contract.py` — имена push не совпадают с командами.
 - `tests/worktracker/integration/test_service_lifecycle.py` — стейт-машина: reassign терминальной задачи, идемпотентный complete, claim, `move` по колонке.
 - `tests/worktracker/integration/test_employee_assignment_dispatch.py` — назначение flow-сотруднику уходит в inbox, человеку — notify.

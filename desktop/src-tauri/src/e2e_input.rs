@@ -104,9 +104,12 @@ fn dispatch(handle: &tauri::AppHandle, input: Input) -> Result<(), &'static str>
     let window = handle
         .get_webview_window(crate::lifecycle::MAIN_WINDOW)
         .ok_or("main window unavailable")?;
-    let focused = || match window.is_focused() {
-        Ok(true) => Ok(()),
-        _ => Err("test window must have foreground focus"),
+    let focused = || {
+        if matches!(window.is_focused(), Ok(true)) || foreground_is_ours() {
+            Ok(())
+        } else {
+            Err("test window must have foreground focus")
+        }
     };
     let input_device = || {
         focused()?;
@@ -162,7 +165,9 @@ fn await_foreground(handle: &tauri::AppHandle) {
         return;
     };
     let deadline = Instant::now() + Duration::from_secs(8);
-    while !matches!(window.is_focused(), Ok(true)) && Instant::now() < deadline {
+    while !(matches!(window.is_focused(), Ok(true)) || foreground_is_ours())
+        && Instant::now() < deadline
+    {
         let again = handle.clone();
         if handle
             .run_on_main_thread(move || crate::lifecycle::show_main_window(&again))
@@ -172,4 +177,27 @@ fn await_foreground(handle: &tauri::AppHandle) {
         }
         std::thread::sleep(Duration::from_millis(400));
     }
+}
+
+/// WebView2 держит клавиатурный фокус в дочернем окне, и флаг фокуса tao тогда ложный.
+/// Достаточно, что активное окно системы принадлежит этому процессу.
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn foreground_is_ours() -> bool {
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetForegroundWindow() -> isize;
+        fn GetWindowThreadProcessId(hwnd: isize, process: *mut u32) -> u32;
+    }
+    // SAFETY: оба вызова user32 только читают состояние; указатель ведёт на живую локальную переменную.
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        let mut pid = 0u32;
+        hwnd != 0 && GetWindowThreadProcessId(hwnd, &mut pid) != 0 && pid == std::process::id()
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn foreground_is_ours() -> bool {
+    false
 }

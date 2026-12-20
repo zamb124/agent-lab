@@ -74,11 +74,14 @@ async def test_node_and_edge_share_publication(
     assert saved.status_code == 200, saved.text
     graph = parse_json_object(saved.content)
     nodes = require_json_object(graph["nodes"], "nodes")
-    program_id = require_json_object(nodes["start"], "start")["program_id"]
+    start = require_json_object(nodes["start"], "start")
+    program_id = start["program_id"]
     assert isinstance(program_id, str) and len(program_id) == 64
     edges = graph["edges"]
     assert isinstance(edges, list) and len(edges) == 1 and isinstance(edges[0], dict)
-    assert require_json_object(edges[0]["condition"], "condition")["program_id"] == program_id
+    condition = require_json_object(edges[0]["condition"], "condition")
+    assert start["code"] == condition["code"] == function["code"]
+    assert condition["program_id"] == program_id
     for message in ("first", "second"):
         context_id = f"{message}-{unique_id}"
         task = await a2a_send(

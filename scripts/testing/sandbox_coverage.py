@@ -18,7 +18,9 @@ def audit(report: Path) -> int:
         **dict.fromkeys(MAIL_CALLS, "missing_binding"),
         "ask_user": "user_message",
         "handoff_to_flow": "handoff",
+        "hitl_operator_task": "operator_task",
         "mail_create_mailbox": "missing_connection",
+        "mail_connect_personal": "missing_credentials",
     }
     outcomes: dict[tuple[str, str], set[str]] = defaultdict(set)
     rejected = 0
