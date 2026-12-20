@@ -29,6 +29,10 @@ pub fn listen(handle: tauri::AppHandle) {
                 break;
             };
             let app = handle.clone();
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            if !matches!(input, Input::Focus {}) {
+                await_foreground(&handle);
+            }
             if handle
                 .run_on_main_thread(move || {
                     if let Err(reason) = dispatch(&app, input) {
@@ -105,15 +109,12 @@ fn dispatch(handle: &tauri::AppHandle, input: Input) -> Result<(), &'static str>
         _ => Err("test window must have foreground focus"),
     };
     let input_device = || {
-        if focused().is_err() {
-            claim_foreground(handle);
-        }
         focused()?;
         Enigo::new(&Settings::default()).map_err(|_| "input device unavailable")
     };
     match input {
         Input::Focus {} => {
-            claim_foreground(handle);
+            crate::lifecycle::show_main_window(handle);
             Ok(())
         }
         Input::Click { x, y } => {
@@ -150,16 +151,25 @@ fn dispatch(handle: &tauri::AppHandle, input: Input) -> Result<(), &'static str>
     }
 }
 
-/// Windows не отдаёт foreground процессу без недавнего ввода: SetForegroundWindow
-/// молча отказывает. Один физический клик Alt разрешает смену окна на переднее.
+/// Foreground после `set_focus` приходит асинхронно, а в CI его может перехватить другое окно.
+/// Ждём вне главного потока и повторяем запрос фокуса, пока окно не станет активным.
 #[cfg(any(target_os = "windows", target_os = "linux"))]
-fn claim_foreground(handle: &tauri::AppHandle) {
-    use enigo::{Direction, Enigo, Key, Keyboard, Settings};
+fn await_foreground(handle: &tauri::AppHandle) {
+    use std::time::{Duration, Instant};
+    use tauri::Manager;
 
-    if cfg!(windows) {
-        if let Ok(mut driver) = Enigo::new(&Settings::default()) {
-            let _pressed = driver.key(Key::Alt, Direction::Click);
+    let Some(window) = handle.get_webview_window(crate::lifecycle::MAIN_WINDOW) else {
+        return;
+    };
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !matches!(window.is_focused(), Ok(true)) && Instant::now() < deadline {
+        let again = handle.clone();
+        if handle
+            .run_on_main_thread(move || crate::lifecycle::show_main_window(&again))
+            .is_err()
+        {
+            return;
         }
+        std::thread::sleep(Duration::from_millis(400));
     }
-    crate::lifecycle::show_main_window(handle);
 }

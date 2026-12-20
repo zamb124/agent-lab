@@ -1,5 +1,6 @@
 """Exercise the registered tools through the guest SDK and the signed Sandbox gateway."""
 
+import json
 from base64 import b64decode, b64encode
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
@@ -48,6 +49,7 @@ from core.ui_document.protocol import FlowUINavigate, FlowUIRender
 from core.utils.time import utcnow
 from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
+from tests.crm.analysis_helpers import note_analysis_responses
 from tests.crm.memory_test_helpers import (
     SUBJECT,
     create_memory_entity,
@@ -56,6 +58,7 @@ from tests.crm.memory_test_helpers import (
 )
 from tests.fixtures.datasources import CustomerDatasource
 from tests.fixtures.office_files import docx_bytes, docx_text, download_flow_file, xlsx_bytes
+from tests.flows._a2a_v1 import A2A_HEADERS, a2a_wait_task_by_id
 from tests.office.access_helpers import create_private_catalog
 from tests.sandbox.guest.http_helpers import code_agent_headers, create_code_agent_flow
 from tests.sandbox.publication import signed_invocation
@@ -408,6 +411,46 @@ def call(
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.no_test_doubles(allow_mock_llm=True)
+@pytest.mark.real_taskiq
+@lifecycle_timeout
+async def test_guest_assistant(
+    call: ToolSession, flows_client_http: AsyncClient, auth_headers_system: dict[str, str],
+    mock_llm_redis: Callable[[Sequence[object]], Awaitable[None]],
+    mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]],
+) -> None:
+    created = await call("flows_create_assistant", {
+        "name": f"Shipping {call.key}", "instructions": "Check the shipment status.",
+    })
+    flow_id = created["flow_id"]
+    assert isinstance(flow_id, str) and flow_id and created["version"]
+    try:
+        instructions = f"Confirm shipment {call.key}."
+        revised = await call("flows_revise_assistant", {
+            "flow_id": flow_id, "version": created["version"], "instructions": instructions,
+        })
+        assert revised["flow_id"] == flow_id and revised["version"] != created["version"]
+        answer = f"Shipped {call.key}"
+        await mock_llm_redis([{"type": "text", "content": answer}])
+        trial = await call("flows_run_assistant", {
+            "flow_id": flow_id, "version": revised["version"], "message": "Has it shipped?",
+        })
+        assert trial["flow_id"] == flow_id and trial["version"] == revised["version"]
+        task_id = trial["task_id"]
+        assert isinstance(task_id, str) and task_id
+        task = await a2a_wait_task_by_id(
+            flows_client_http, {**auth_headers_system, **A2A_HEADERS},
+            flow_id=flow_id, task_id=task_id, poll_seconds=180,
+        )
+        assert task["contextId"] == trial["context_id"] and answer in str(task)
+        requests = await mock_llm_capture()
+        assert any(instructions in str(request["messages"]) for request in requests)
+    finally:
+        deleted = await flows_client_http.delete(f"/flows/api/v1/flows/{flow_id}", headers=auth_headers_system)
+        _ = deleted.raise_for_status()
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.no_test_doubles(allow_mock_llm=True)
 @pytest.mark.parametrize("tool,field", [("format_text_markdown", "markdown"), ("summarize_text", "summary")])
 async def test_guest_text_transform(
     call: ToolSession, tool: str, field: str,
@@ -543,7 +586,9 @@ async def test_guest_browser_links(call: ToolSession, tool: str, search: JsonObj
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize("tool,options", [
-    ("runet_search", {}), ("web_search", {"providers": ["runet"]}),
+    ("runet_search", {}),
+    ("web_search", {"providers": ["runet"]}),
+    ("index_search", {"search_index_ids": ["runet"]}),
 ])
 async def test_guest_runet(call: ToolSession, tool: str, options: JsonObject) -> None:
     query = "документация"
@@ -551,8 +596,8 @@ async def test_guest_runet(call: ToolSession, tool: str, options: JsonObject) ->
     assert result["query"] == query
     providers = result["providers"]
     assert isinstance(providers, dict)
-    runet = providers["runet"]
-    assert isinstance(runet, dict) and runet["ok"] is True and runet["skipped"] is False
+    index = providers["index"]
+    assert isinstance(index, dict) and index["ok"] is True and index["skipped"] is False
     rows = result["results"]
     assert isinstance(rows, list) and len(rows) <= 3
     for row in rows:
@@ -1286,7 +1331,11 @@ async def test_guest_crm_suggestions(
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
+@pytest.mark.real_taskiq
+@pytest.mark.no_test_doubles(allow_mock_llm=True)
 async def test_guest_crm_memory(
+    mock_llm_redis: Callable[[Sequence[object]], Awaitable[None]],
+    mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]],
     call: ToolSession, memory_bank: str, office_client_http: AsyncClient,
     auth_headers_system: dict[str, str],
 ) -> None:
@@ -1307,6 +1356,56 @@ async def test_guest_crm_memory(
     facts = recalled["items"]
     assert isinstance(facts, list) and facts and isinstance(facts[0], dict)
     assert facts[0]["file_evidence"] == [items[0]["evidence"]]
+
+    answer = f"Ten days for {call.key}."
+    reflection: JsonObject = {
+        "answer": answer, "confidence": 0.9, "insufficient_evidence": False,
+        "citations": [{"entity_id": items[0]["fact_id"], "quote": text}],
+    }
+    await mock_llm_redis([{"type": "text", "content": json.dumps(reflection)}])
+    result = await call("crm_memory_reflect", {"namespace": memory_bank, "read_scope": "bank", "query": SUBJECT})
+    assert result["answer"] == answer and result["namespace"] == memory_bank
+    citation, = require_json_array(result["citations"])
+    assert isinstance(citation, dict) and citation["entity_id"] == items[0]["fact_id"]
+    assert citation["quote"] == text and citation["file_evidence"] == [items[0]["evidence"]]
+    assert any(text in str(request["messages"]) for request in await mock_llm_capture())
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.real_taskiq
+@pytest.mark.no_test_doubles(allow_mock_llm=True)
+@lifecycle_timeout
+async def test_guest_crm_analysis(
+    call: ToolSession, mock_llm_redis: Callable[[Sequence[object]], Awaitable[None]],
+) -> None:
+    title = f"Meeting {call.key}"
+    contact = f"Contact {call.key}"
+    await mock_llm_redis(note_analysis_responses(title, contact))
+    created = await call("crm_create_note_and_analyze", {"name": title, "description": f"Met {contact}."})
+    note_id = created["entity_id"]
+    assert isinstance(note_id, str) and note_id
+    note: JsonObject = {"note_id": note_id}
+    ref: JsonObject = {"entity_id": note_id}
+
+    async def attributes() -> JsonObject:
+        saved = require_json_object((await call("crm_get_entity", ref))["entity"])
+        assert saved["entity_id"] == note_id
+        return require_json_object(saved["attributes"])
+
+    try:
+        first = require_json_object(created["analyze"])
+        assert contact in str(first["entities"])
+        assert (await call("crm_discard_analysis_draft", note)) == {**note, "status": "draft_discarded"}
+        discarded = await attributes()
+        assert "ai_analysis_draft" not in discarded and "ai_analysis_applied_at" not in discarded
+        second = require_json_object((await call("crm_analyze_note_text", note))["analyze"])
+        assert second["task_id"] != first["task_id"] and contact in str(second["entities"])
+        applied = await call("crm_apply_analysis_draft", note)
+        assert applied["mode"] == "apply" and applied["note_id"] == note_id
+        stored = await attributes()
+        assert "ai_analysis_draft" not in stored and stored["ai_analysis_applied_at"]
+    finally:
+        assert (await call("crm_delete_entity", ref))["entity_id"] == note_id
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)

@@ -46,6 +46,7 @@ import '@platform/lib/components/layout/page-header.js';
 import { renderLinkedTask } from '../modals/linked-task-modal.js';
 import { trackModalLayer } from '@platform/lib/utils/modal-z-stack.js';
 import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
+import { isCalendarDay } from '@platform/lib/utils/instant.js';
 import { openCrmLaraAssistant } from '../_helpers/open-crm-lara-assistant.js';
 import { readCrmListViewMode, writeCrmListViewMode } from '../_helpers/crm-list-view-mode-preference.js';
 import '../pages/entity-detail-page.js';
@@ -1068,10 +1069,9 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         if (!value || typeof value !== 'object') {
             throw new Error('Date range value must be object or null');
         }
-        const start = typeof value.start === 'string' && value.start.length > 0 ? value.start : null;
-        const end = typeof value.end === 'string' && value.end.length > 0 ? value.end : null;
-        const isoDate = /^\d{4}-\d{2}-\d{2}$/;
-        if ((start !== null && !isoDate.test(start)) || (end !== null && !isoDate.test(end))) {
+        const start: unknown = value.start === '' ? null : value.start;
+        const end: unknown = value.end === '' ? null : value.end;
+        if ((start !== null && !isCalendarDay(start)) || (end !== null && !isCalendarDay(end))) {
             throw new Error('Date range must be ISO (YYYY-MM-DD)');
         }
         this._dateFrom = start;

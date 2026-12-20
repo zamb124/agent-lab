@@ -1,0 +1,527 @@
+file,line,candidate,decision
+apps/crm/models/access_request.py,36,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/access_request.py,37,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/company_mapping.py,30,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/crm_entity.py,101,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/crm_entity.py,102,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/crm_entity.py,109,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/crm_entity.py,110,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/crm_entity.py,740,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+apps/crm/models/entity_type.py,75,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/memory_document.py,54,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/memory_document.py,55,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/memory_feed.py,23,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/memory_release.py,37,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/memory_source_day.py,26,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/namespace_template.py,35,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/namespace_template.py,36,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/namespace_template_type.py,32,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/namespace_template_type.py,33,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/relationship.py,52,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/relationship.py,53,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/relationship.py,238,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+apps/crm/models/relationship_type.py,40,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/suggest.py,33,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/suggest.py,34,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/task.py,40,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/task.py,41,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/task.py,49,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/task.py,50,datetime-annotation,Колонка с общим instant_field
+apps/crm/models/task.py,143,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+apps/crm/ui/components/crm-graph-workspace.ts,1512,js-intl,"Ложное совпадение, формат числа"
+apps/crm/ui/components/crm-mini-graph.ts,804,js-intl,"Ложное совпадение, формат числа"
+apps/flows/src/durable_execution/models/activity_attempt.py,41,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/durable_execution/models/activity_attempt.py,44,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/durable_execution/models/activity_attempt.py,45,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/durable_execution/models/activity_attempt.py,46,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/durable_execution/models/activity_task.py,50,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/durable_execution/models/execution_branch.py,35,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/durable_execution/models/workflow_event.py,45,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/durable_execution/models/workflow_instance.py,71,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/durable_execution/models/workflow_instance.py,72,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/durable_execution/models/workflow_instance.py,82,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/durable_execution/models/workflow_snapshot.py,38,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/a2a_projection/artifact_projection.py,40,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/a2a_projection/artifact_projection.py,41,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/a2a_projection/task_event.py,53,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/a2a_projection/task_event.py,54,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/a2a_projection/task_message.py,38,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/a2a_projection/task_projection.py,77,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/a2a_projection/task_projection.py,79,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/a2a_projection/task_projection.py,80,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/a2a_projection/task_projection.py,87,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/chat_project.py,31,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/client_tool_wave.py,84,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/client_tool_wave.py,85,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/client_tool_wave.py,88,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/client_tool_wave.py,90,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/annotation.py,35,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/annotation.py,36,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/baseline.py,37,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/baseline.py,38,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/case.py,43,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/case.py,44,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/case_run.py,49,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/case_run.py,50,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/case_run.py,67,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/case_run.py,68,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/gate_policy.py,35,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/gate_policy.py,36,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/gate_policy.py,45,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/gate_result.py,36,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/monitor.py,50,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/monitor.py,51,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/monitor_observation.py,45,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/pairwise_judgment.py,44,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/rubric.py,34,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/rubric.py,35,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/rubric.py,39,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/rubric_version.py,33,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/run.py,60,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/run.py,61,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/run.py,79,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/run.py,80,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/run_event.py,40,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/run_job.py,40,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/run_job.py,41,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/run_job.py,45,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/suite.py,30,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/suite.py,31,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/suite.py,35,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/evaluation_lab/suite_version.py,35,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/flow_config.py,401,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/flow_config.py,460,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/flow_config.py,461,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/flow_dispatch.py,76,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/mcp.py,89,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/mcp.py,96,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/mcp_branding.py,41,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/mcp_catalog.py,100,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/mcp_catalog.py,101,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/node_config.py,620,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/node_config.py,621,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/resource.py,251,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/resource.py,252,datetime-annotation,Колонка с общим instant_field
+apps/flows/src/models/tool_tag_group.py,30,datetime-annotation,Колонка с общим instant_field
+apps/flows/ui/_helpers/prompt-variable-catalog.ts,28,js-date,Местная подпись или пример для интерфейса
+apps/flows/ui/_helpers/prompt-variable-catalog.ts,42,js-intl,Локализованный показ
+apps/flows/ui/_helpers/prompt-variable-catalog.ts,101,js-date,Местная подпись или пример для интерфейса
+apps/frontend/models/account_deletion_request.py,46,datetime-annotation,Колонка с общим instant_field
+apps/frontend/models/cookie_consent.py,51,datetime-annotation,Колонка с общим instant_field
+apps/frontend/ui/_helpers/public-analytics.ts,35,js-date,Адаптер внешней аналитики
+apps/frontend/ui/_helpers/public-analytics.ts,69,js-date,Адаптер внешней аналитики
+apps/frontend/ui/components/landing/landing-footer.ts,301,js-date,Местная подпись или пример для интерфейса
+apps/geo/models/geo_address.py,103,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_address_enrich.py,40,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_address_override.py,53,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_address_override.py,54,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_barrier.py,45,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_building.py,42,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_building.py,43,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_edge_override.py,41,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_enrich_item.py,52,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_enrich_item.py,53,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_enrich_item.py,54,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_enrich_item.py,55,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_import_state.py,43,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_import_state.py,51,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_import_state.py,52,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_import_state.py,53,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_region.py,54,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_region.py,55,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_region.py,56,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_source.py,48,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_source.py,49,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_source_cursor.py,48,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_stats.py,40,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_suppression.py,46,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_traffic_signal.py,40,datetime-annotation,Колонка с общим instant_field
+apps/geo/models/geo_turn_restriction.py,48,datetime-annotation,Колонка с общим instant_field
+apps/geo/services/osm_import_service.py,663,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+apps/geo/ui/pages/geo-overview-page.ts,119,js-intl,"Ложное совпадение, формат числа"
+apps/office/models/event.py,29,datetime-annotation,Колонка с общим instant_field
+apps/office/models/link.py,30,datetime-annotation,Колонка с общим instant_field
+apps/office/models/link.py,31,datetime-annotation,Колонка с общим instant_field
+apps/office/models/revision.py,28,datetime-annotation,Колонка с общим instant_field
+apps/realtime/models/platform_event_log.py,48,datetime-annotation,Колонка с общим instant_field
+apps/realtime/models/platform_event_log.py,49,datetime-annotation,Колонка с общим instant_field
+apps/realtime/models/platform_event_log.py,55,datetime-annotation,Колонка с общим instant_field
+apps/realtime/services/bus_service.py,62,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+apps/search/models/crawl_domain.py,47,datetime-annotation,Колонка с общим instant_field
+apps/search/models/crawl_domain.py,48,datetime-annotation,Колонка с общим instant_field
+apps/search/models/crawl_domain.py,49,datetime-annotation,Колонка с общим instant_field
+apps/search/models/crawl_domain.py,54,datetime-annotation,Колонка с общим instant_field
+apps/search/models/crawl_domain.py,55,datetime-annotation,Колонка с общим instant_field
+apps/search/models/crawl_job.py,44,datetime-annotation,Колонка с общим instant_field
+apps/search/models/crawl_job.py,54,datetime-annotation,Колонка с общим instant_field
+apps/search/models/crawl_profile.py,46,datetime-annotation,Колонка с общим instant_field
+apps/search/models/crawl_profile.py,47,datetime-annotation,Колонка с общим instant_field
+apps/search/models/crawl_url.py,53,datetime-annotation,Колонка с общим instant_field
+apps/search/models/crawl_url.py,54,datetime-annotation,Колонка с общим instant_field
+apps/search/models/crawl_url.py,55,datetime-annotation,Колонка с общим instant_field
+apps/search/models/crawl_url.py,64,datetime-annotation,Колонка с общим instant_field
+apps/search/models/crawl_url.py,70,datetime-annotation,Колонка с общим instant_field
+apps/search/models/crawl_url.py,279,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+apps/search/models/crawl_url.py,529,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+apps/shop/models/back_in_stock.py,41,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/back_in_stock.py,42,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/banner.py,44,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/banner.py,45,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/category.py,33,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/category.py,34,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/domain.py,41,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/domain.py,42,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/favorite.py,41,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/loyalty_account.py,42,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/loyalty_account.py,43,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/loyalty_program.py,47,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/loyalty_program.py,48,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/market_item.py,101,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/modifier_group.py,49,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/modifier_group.py,50,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/modifier_option.py,39,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/modifier_option.py,40,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/order.py,100,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/order.py,101,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/order.py,102,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/order_feedback.py,44,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/order_feedback.py,45,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/product.py,59,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/product.py,60,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/promo.py,51,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/promo.py,52,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/shelf.py,53,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/shelf.py,54,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/shop.py,71,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/shop.py,72,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/shop.py,73,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/shop.py,74,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/table.py,39,datetime-annotation,Колонка с общим instant_field
+apps/shop/models/table.py,40,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/barcode_index.py,54,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/container_type.py,67,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/container_type.py,68,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/decision.py,63,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/decision.py,64,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/location.py,107,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/location.py,108,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/lot.py,55,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/lot.py,56,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/lot.py,57,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/lot.py,59,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/lot.py,60,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/move.py,283,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/move.py,284,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/move.py,285,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/move.py,286,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/move.py,2261,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+apps/stock/models/move_line.py,123,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/move_line.py,130,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/move_line.py,132,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/operation_type.py,88,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/operation_type.py,89,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/product.py,82,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/product.py,83,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/quant.py,119,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/quant.py,121,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/quant.py,123,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/quant.py,124,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/quant.py,125,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/reorder_rule.py,59,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/reorder_rule.py,60,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/resource.py,64,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/resource.py,66,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/resource.py,67,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/resource_type.py,61,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/resource_type.py,62,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/route.py,82,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/storage_type.py,92,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/storage_type.py,93,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/transfer.py,114,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/transfer.py,121,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/transfer.py,122,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/transfer.py,123,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/value_layer.py,156,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/value_layer_consumption.py,39,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/warehouse.py,52,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/wave.py,83,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/wave.py,84,datetime-annotation,Колонка с общим instant_field
+apps/stock/models/wave.py,85,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/call.py,44,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/call.py,45,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/call.py,46,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/call_link.py,41,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/call_link.py,44,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/call_link.py,46,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/call_link.py,47,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/call_participant.py,37,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/call_participant.py,38,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/channel.py,44,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/channel_company_grant.py,34,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/channel_invite.py,40,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/channel_invite.py,41,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/channel_member.py,42,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/files.py,36,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/meetings.py,47,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/meetings.py,52,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/meetings.py,53,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/message.py,51,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/message.py,55,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/message.py,57,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/speech_egress.py,44,datetime-annotation,Колонка с общим instant_field
+apps/sync/models/threads.py,41,datetime-annotation,Колонка с общим instant_field
+apps/sync/services/call_link_service.py,171,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+apps/sync/services/call_link_service.py,172,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+apps/sync/services/message_service.py,690,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+apps/sync/services/message_service.py,694,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+apps/sync/ui/components/sync-channel-row.ts,467,js-intl,Тип параметров показа
+apps/sync/ui/components/sync-chat-list.ts,311,js-date,Местная подпись или пример для интерфейса
+apps/wiki/models/comment.py,32,datetime-annotation,Колонка с общим instant_field
+apps/wiki/models/comment.py,33,datetime-annotation,Колонка с общим instant_field
+apps/wiki/models/comment.py,37,datetime-annotation,Колонка с общим instant_field
+apps/wiki/models/page.py,57,datetime-annotation,Колонка с общим instant_field
+apps/wiki/models/page.py,58,datetime-annotation,Колонка с общим instant_field
+apps/wiki/models/page.py,68,datetime-annotation,Колонка с общим instant_field
+apps/wiki/models/page.py,75,datetime-annotation,Колонка с общим instant_field
+apps/wiki/models/page_link.py,40,datetime-annotation,Колонка с общим instant_field
+apps/wiki/models/revision.py,34,datetime-annotation,Колонка с общим instant_field
+core/a2a/pending_call.py,80,datetime-annotation,Колонка с общим instant_field
+core/a2a/pending_call.py,81,datetime-annotation,Колонка с общим instant_field
+core/a2a/pending_call.py,82,datetime-annotation,Колонка с общим instant_field
+core/a2a/pending_call.py,83,datetime-annotation,Колонка с общим instant_field
+core/a2a/pending_join.py,60,datetime-annotation,Колонка с общим instant_field
+core/a2a/pending_join.py,61,datetime-annotation,Колонка с общим instant_field
+core/a2a/pending_join.py,62,datetime-annotation,Колонка с общим instant_field
+core/ai/models/model_record.py,61,datetime-annotation,Колонка с общим instant_field
+core/ai/models/model_score.py,37,datetime-annotation,Колонка с общим instant_field
+core/ai/models/model_score.py,38,datetime-annotation,Колонка с общим instant_field
+core/auth/utils.py,107,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+core/catalog/models/barcode.py,51,datetime-annotation,Колонка с общим instant_field
+core/catalog/models/override.py,59,datetime-annotation,Колонка с общим instant_field
+core/catalog/models/override.py,60,datetime-annotation,Колонка с общим instant_field
+core/catalog/models/product.py,64,datetime-annotation,Колонка с общим instant_field
+core/catalog/models/product.py,65,datetime-annotation,Колонка с общим instant_field
+core/clients/tts_pronunciation/models.py,73,datetime-annotation,Колонка с общим instant_field
+core/clients/tts_pronunciation/models.py,74,datetime-annotation,Колонка с общим instant_field
+core/customers/models/customer.py,35,datetime-annotation,Колонка с общим instant_field
+core/customers/models/customer.py,36,datetime-annotation,Колонка с общим instant_field
+core/customers/models/customer.py,37,datetime-annotation,Колонка с общим instant_field
+core/customers/models/customer_address.py,35,datetime-annotation,Колонка с общим instant_field
+core/customers/models/customer_address.py,36,datetime-annotation,Колонка с общим instant_field
+core/customers/models/customer_identity.py,36,datetime-annotation,Колонка с общим instant_field
+core/customers/models/customer_identity.py,37,datetime-annotation,Колонка с общим instant_field
+core/customers/models/customer_identity.py,38,datetime-annotation,Колонка с общим instant_field
+core/datasources/models/connection.py,62,datetime-annotation,Колонка с общим instant_field
+core/datasources/models/connection.py,63,datetime-annotation,Колонка с общим instant_field
+core/datasources/models/connector_spec.py,58,datetime-annotation,Колонка с общим instant_field
+core/datasources/models/connector_spec.py,59,datetime-annotation,Колонка с общим instant_field
+core/db/instant_migration.py,24,sql-at-zone,Однократная миграция и сверка
+core/db/instant_migration.py,24,sql-naive-cast,Однократная миграция и сверка
+core/db/instant_migration.py,26,sql-at-zone,Однократная миграция и сверка
+core/db/instant_migration.py,26,sql-naive-cast,Однократная миграция и сверка
+core/db/instant_migration.py,84,sql-at-zone,Однократная миграция и сверка
+core/db/instant_reconciliation.py,74,sql-at-zone,Однократная миграция и сверка
+core/documents/catalog.py,47,datetime-annotation,Колонка с общим instant_field
+core/documents/catalog.py,51,datetime-annotation,Колонка с общим instant_field
+core/documents/catalog.py,52,datetime-annotation,Колонка с общим instant_field
+core/documents/catalog.py,53,datetime-annotation,Колонка с общим instant_field
+core/files/models.py,112,datetime-annotation,Колонка с общим instant_field
+core/files/models.py,116,datetime-annotation,Колонка с общим instant_field
+core/files/models.py,135,datetime-annotation,Колонка с общим instant_field
+core/files/models.py,137,datetime-annotation,Колонка с общим instant_field
+core/files/models.py,142,datetime-annotation,Колонка с общим instant_field
+core/files/models.py,424,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+core/files/object_storage.py,50,datetime-annotation,Колонка с общим instant_field
+core/files/object_storage.py,51,datetime-annotation,Колонка с общим instant_field
+core/files/object_storage.py,52,datetime-annotation,Колонка с общим instant_field
+core/files/reader/service.py,226,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+core/files/reader/service.py,227,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+core/files/reader/service.py,228,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+core/files/reader/service.py,229,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+core/files/reader/service.py,230,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+core/files/reader/service.py,231,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+core/files/storage_migration.py,40,datetime-annotation,Колонка с общим instant_field
+core/files/storage_migration.py,41,datetime-annotation,Колонка с общим instant_field
+core/files/storage_route.py,35,datetime-annotation,Колонка с общим instant_field
+core/frontend/static/lib/components/flow-ui-workspace.ts,522,js-date,Группировка относительно дня просмотра
+core/frontend/static/lib/components/flow-ui-workspace.ts,524,js-date,Группировка относительно дня просмотра
+core/frontend/static/lib/components/flow-ui-workspace.ts,526,js-intl,Локализованный показ
+core/frontend/static/lib/components/flow-ui-workspace.ts,527,js-intl,Локализованный показ
+core/frontend/static/lib/components/platform-calendar.ts,128,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,134,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,148,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,153,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,379,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,2300,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,2327,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,2341,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,2342,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,2510,js-intl,Локализованный показ
+core/frontend/static/lib/components/platform-calendar.ts,2516,js-intl,Локализованный показ
+core/frontend/static/lib/components/platform-calendar.ts,2519,js-intl,Локализованный показ
+core/frontend/static/lib/components/platform-calendar.ts,2549,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,2559,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,2777,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,2803,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,2805,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,2824,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,2834,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,2853,js-intl,Локализованный показ
+core/frontend/static/lib/components/platform-calendar.ts,2889,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,2895,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,2976,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,3114,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,3118,js-intl,Локализованный показ
+core/frontend/static/lib/components/platform-calendar.ts,3125,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,3325,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,3329,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,3338,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,3661,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,3662,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,4351,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,4379,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,4380,js-intl,Локализованный показ
+core/frontend/static/lib/components/platform-calendar.ts,4403,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-calendar.ts,4404,js-intl,Локализованный показ
+core/frontend/static/lib/components/platform-calendar.ts,4463,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-date-picker.ts,35,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-date-picker.ts,39,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-date-picker.ts,50,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-date-picker.ts,52,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-date-picker.ts,53,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-date-picker.ts,97,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-date-picker.ts,429,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-date-picker.ts,512,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-date-picker.ts,610,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-date-picker.ts,646,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-date-picker.ts,664,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-date-picker.ts,665,js-intl,Локализованный показ
+core/frontend/static/lib/components/platform-date-picker.ts,673,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-date-picker.ts,675,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-date-picker.ts,677,js-intl,Локализованный показ
+core/frontend/static/lib/components/platform-date-picker.ts,683,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-date-picker.ts,687,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-date-picker.ts,731,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-date-picker.ts,956,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-date-picker.ts,969,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/components/platform-date-picker.ts,1097,js-intl,Локализованный показ
+core/frontend/static/lib/components/platform-date-picker.ts,1100,js-intl,Локализованный показ
+core/frontend/static/lib/components/platform-date-picker.ts,1113,js-intl,Локализованный показ
+core/frontend/static/lib/components/platform-date-picker.ts,1114,js-intl,Локализованный показ
+core/frontend/static/lib/components/platform-mail-modal.ts,148,js-date,Группировка относительно дня просмотра
+core/frontend/static/lib/components/platform-map.ts,579,js-intl,"Ложное совпадение, формат числа"
+core/frontend/static/lib/flow-ui/blocks/inputs.ts,182,local-input,"Flow UI, локальная минута разрешается до отправки"
+core/frontend/static/lib/pwa/sw.ts,500,js-intl,Локализованный показ
+core/frontend/static/lib/utils/format-platform-date.ts,24,js-intl,Тип параметров показа
+core/frontend/static/lib/utils/format-platform-date.ts,25,js-intl,Тип параметров показа
+core/frontend/static/lib/utils/format-platform-date.ts,28,js-intl,Локализованный показ
+core/frontend/static/lib/utils/format-platform-date.ts,37,js-intl,Тип параметров показа
+core/frontend/static/lib/utils/format-platform-date.ts,47,js-intl,Локализованный показ
+core/frontend/static/lib/utils/format-platform-date.ts,62,js-intl,Локализованный показ
+core/frontend/static/lib/utils/format-platform-date.ts,68,js-intl,Тип параметров показа
+core/frontend/static/lib/utils/instant.ts,78,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/utils/instant.ts,100,js-date,Координаты календаря или локальный показ
+core/frontend/static/lib/utils/utc-clock.ts,11,js-date,Общая сериализация целых миллисекунд в UTC с Z
+core/integrations/models.py,52,datetime-annotation,Колонка с общим instant_field
+core/integrations/models.py,56,datetime-annotation,Колонка с общим instant_field
+core/integrations/models.py,57,datetime-annotation,Колонка с общим instant_field
+core/lanes/models/lane_commit.py,56,datetime-annotation,Колонка с общим instant_field
+core/lanes/models/lane_commit.py,57,datetime-annotation,Колонка с общим instant_field
+core/lanes/models/lane_cursor.py,54,datetime-annotation,Колонка с общим instant_field
+core/mail/models/company_mail_connection.py,72,datetime-annotation,Колонка с общим instant_field
+core/mail/models/company_mail_connection.py,73,datetime-annotation,Колонка с общим instant_field
+core/mail/models/mailbox_binding.py,98,datetime-annotation,Колонка с общим instant_field
+core/mail/models/mailbox_binding.py,99,datetime-annotation,Колонка с общим instant_field
+core/mail/models/mailbox_sync_cursor.py,35,datetime-annotation,Колонка с общим instant_field
+core/mail/models/mailbox_sync_cursor.py,36,datetime-annotation,Колонка с общим instant_field
+core/mail/models/mailbox_sync_cursor.py,37,datetime-annotation,Колонка с общим instant_field
+core/mail/models/mailbox_sync_cursor.py,43,datetime-annotation,Колонка с общим instant_field
+core/mail/models/stored_mail_message.py,48,datetime-annotation,Колонка с общим instant_field
+core/mail/models/stored_mail_message.py,49,datetime-annotation,Колонка с общим instant_field
+core/mail/models/stored_mail_message.py,56,datetime-annotation,Колонка с общим instant_field
+core/mail/models/stored_mail_message.py,75,datetime-annotation,Колонка с общим instant_field
+core/mail/models/stored_mail_message.py,283,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+core/mail/models/stored_mail_message.py,322,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+core/mail/models/stored_mailbox_folder.py,43,datetime-annotation,Колонка с общим instant_field
+core/mail/service.py,1490,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+core/mail/service.py,1530,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+core/models/api_key.py,36,datetime-annotation,Колонка с общим instant_field
+core/models/api_key.py,37,datetime-annotation,Колонка с общим instant_field
+core/models/billing_models.py,76,datetime-annotation,Колонка с общим instant_field
+core/models/calendar_models.py,108,datetime-annotation,Колонка с общим instant_field
+core/models/calendar_models.py,109,datetime-annotation,Колонка с общим instant_field
+core/models/calendar_models.py,110,datetime-annotation,Колонка с общим instant_field
+core/models/calendar_models.py,121,datetime-annotation,Колонка с общим instant_field
+core/models/calendar_models.py,122,datetime-annotation,Колонка с общим instant_field
+core/models/embed_models.py,191,datetime-annotation,Колонка с общим instant_field
+core/models/embed_models.py,199,datetime-annotation,Колонка с общим instant_field
+core/models/embed_models.py,210,datetime-annotation,Колонка с общим instant_field
+core/models/exchange_rate.py,35,datetime-annotation,Колонка с общим instant_field
+core/models/flow_ui_share.py,41,datetime-annotation,Колонка с общим instant_field
+core/models/flow_ui_share.py,42,datetime-annotation,Колонка с общим instant_field
+core/models/flow_ui_share.py,47,datetime-annotation,Колонка с общим instant_field
+core/models/identity_models/auth_session.py,57,datetime-annotation,Колонка с общим instant_field
+core/models/identity_models/auth_session.py,63,datetime-annotation,Колонка с общим instant_field
+core/models/identity_models/auth_session.py,69,datetime-annotation,Колонка с общим instant_field
+core/models/identity_models/company.py,113,datetime-annotation,Колонка с общим instant_field
+core/models/identity_models/company.py,121,datetime-annotation,Колонка с общим instant_field
+core/models/identity_models/company.py,127,datetime-annotation,Колонка с общим instant_field
+core/models/identity_models/namespace.py,77,datetime-annotation,Колонка с общим instant_field
+core/models/identity_models/namespace.py,82,datetime-annotation,Колонка с общим instant_field
+core/models/identity_models/user.py,124,datetime-annotation,Колонка с общим instant_field
+core/models/identity_models/user.py,130,datetime-annotation,Колонка с общим instant_field
+core/models/identity_models/user_badge.py,63,datetime-annotation,Колонка с общим instant_field
+core/models/lead_request.py,47,datetime-annotation,Колонка с общим instant_field
+core/models/payment_notification.py,32,datetime-annotation,Колонка с общим instant_field
+core/models/payment_transaction.py,47,datetime-annotation,Колонка с общим instant_field
+core/models/payment_transaction.py,51,datetime-annotation,Колонка с общим instant_field
+core/models/provider_litserve_model.py,129,datetime-annotation,Колонка с общим instant_field
+core/models/provider_litserve_model.py,130,datetime-annotation,Колонка с общим instant_field
+core/models/voice_models.py,85,datetime-annotation,Колонка с общим instant_field
+core/push/models.py,36,datetime-annotation,Колонка с общим instant_field
+core/push/models.py,37,datetime-annotation,Колонка с общим instant_field
+core/rag/models/processing_status.py,59,datetime-annotation,Колонка с общим instant_field
+core/rag/models/processing_status.py,60,datetime-annotation,Колонка с общим instant_field
+core/rag/models/processing_status.py,64,datetime-annotation,Колонка с общим instant_field
+core/rag/models/vector_document.py,46,datetime-annotation,Колонка с общим instant_field
+core/rag/models/vector_document.py,47,datetime-annotation,Колонка с общим instant_field
+core/sandbox/guest/models.py,111,datetime-annotation,Колонка с общим instant_field
+core/sandbox/registry.py,33,datetime-annotation,Колонка с общим instant_field
+core/scheduler/models.py,110,datetime-annotation,Колонка с общим instant_field
+core/scheduler/models.py,115,datetime-annotation,Колонка с общим instant_field
+core/scheduler/models.py,116,datetime-annotation,Колонка с общим instant_field
+core/scheduler/models.py,117,datetime-annotation,Колонка с общим instant_field
+core/scheduler/models.py,118,datetime-annotation,Колонка с общим instant_field
+core/search/index_models.py,119,datetime-annotation,Колонка с общим instant_field
+core/search/index_models.py,120,datetime-annotation,Колонка с общим instant_field
+core/secrets/models/secret_variable.py,58,datetime-annotation,Колонка с общим instant_field
+core/secrets/models/secret_variable.py,59,datetime-annotation,Колонка с общим instant_field
+core/secrets/models/secret_variable_version.py,43,datetime-annotation,Колонка с общим instant_field
+core/short_links/models.py,31,datetime-annotation,Колонка с общим instant_field
+core/short_links/models.py,32,datetime-annotation,Колонка с общим instant_field
+core/tracing/models.py,194,datetime-annotation,Колонка с общим instant_field
+core/tracing/models.py,198,datetime-annotation,Колонка с общим instant_field
+core/utils/time.py,46,parse-iso,Единый разбор момента или локального ввода с зоной
+core/utils/time.py,122,parse-iso,Общий разбор YYYY-MM-DD
+core/utils/time.py,137,parse-iso,Единый разбор момента или локального ввода с зоной
+core/utils/time.py,146,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+core/utils/tokens.py,253,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+core/worktracker/models/board.py,58,datetime-annotation,Колонка с общим instant_field
+core/worktracker/models/board.py,59,datetime-annotation,Колонка с общим instant_field
+core/worktracker/models/comment.py,33,datetime-annotation,Колонка с общим instant_field
+core/worktracker/models/work_item.py,76,datetime-annotation,Колонка с общим instant_field
+core/worktracker/models/work_item.py,77,datetime-annotation,Колонка с общим instant_field
+core/worktracker/models/work_item.py,85,datetime-annotation,Колонка с общим instant_field
+core/worktracker/models/work_queue.py,24,datetime-annotation,Колонка с общим instant_field
+core/worktracker/models/work_queue.py,25,datetime-annotation,Колонка с общим instant_field
+mobile/android/app/src/androidTest/java/io/linnex/app/TimerActionTest.java,29,native-protocol,"Тест, секунды протокола таймера"
+mobile/android/app/src/main/java/io/linnex/app/PushPreview.java,91,native-protocol,"Возраст кеша, миллисекунды Unix"
+mobile/android/app/src/main/java/io/linnex/app/PushPreview.java,127,native-protocol,"Возраст кеша, миллисекунды Unix"
+mobile/android/app/src/main/java/io/linnex/app/PushService.java,79,native-protocol,"Адаптер Android, миллисекунды Unix"
+mobile/android/app/src/main/java/io/linnex/app/TimerAction.java,85,native-protocol,"Адаптер Android, миллисекунды Unix"
+mobile/android/app/src/main/java/io/linnex/app/TimerAction.java,100,native-protocol,"Адаптер Android, миллисекунды Unix"
+mobile/android/app/src/main/java/io/linnex/app/TimerAction.java,116,native-protocol,"Адаптер Android, миллисекунды Unix"
+mobile/android/app/src/main/java/io/linnex/app/TimerVersions.java,19,native-protocol,"Адаптер Android, миллисекунды Unix"
+mobile/ios/App/App/PushActions.swift,119,native-protocol,"Адаптер iOS, секунды Unix"
+mobile/ios/App/LiveTimer/TimerAttributes.swift,11,native-protocol,"Адаптер iOS, секунды Unix"
+mobile/ios/App/NotificationService/NotificationService.swift,17,native-protocol,"Адаптер iOS, секунды Unix"

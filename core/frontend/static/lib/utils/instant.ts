@@ -83,6 +83,16 @@ export function plainDay(value: string): Temporal.PlainDate | null {
     return DATE_ONLY.test(value) ? Temporal.PlainDate.from(value) : null;
 }
 
+export function isCalendarDay(value: unknown): value is string {
+    if (typeof value !== 'string') return false;
+    try {
+        return plainDay(value) !== null;
+    } catch (error) {
+        if (error instanceof RangeError) return false;
+        throw error;
+    }
+}
+
 /** Координаты дня для сетки и пикера. Объект Date не используется для отправки DATE. */
 export function parseDateInputLocal(value: string): Date {
     const day = plainDay(value);

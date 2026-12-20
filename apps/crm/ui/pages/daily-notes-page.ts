@@ -33,6 +33,7 @@
  */
 
 import { calendarToday, formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
+import { isCalendarDay } from '@platform/lib/utils/instant.js';
 import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import '@platform/lib/components/platform-button.js';
@@ -822,17 +823,13 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
         const payloadRecord = isPlainRecord(event.payload) ? event.payload : null;
         const result = payloadRecord !== null && isPlainRecord(payloadRecord.result) ? payloadRecord.result : null;
         const items = noteRows(result === null ? undefined : result.items);
-        const noteDates = items
-            .map((item: Record<string, unknown>) => (item && typeof item.note_date === 'string' ? item.note_date : ''))
-            .filter((value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value));
-        const earliestDate = noteDates[0];
-        if (noteDates.length > 0 && earliestDate === undefined) {
-            throw new Error('daily notes: note date missing');
-        }
         const today = calendarToday();
-        const from = earliestDate === undefined
-            ? today.toString()
-            : noteDates.reduce((earliest: string, value: string) => (value < earliest ? value : earliest), earliestDate);
+        let from = today.toString();
+        for (const item of items) {
+            if (item.note_date == null) continue;
+            if (!isCalendarDay(item.note_date)) throw new Error('daily notes: invalid note_date');
+            if (item.note_date < from) from = item.note_date;
+        }
         this._latestRangeBootstrapped = true;
         this._dailyNotesUi.setRange({ from, to: today.add({ days: 1 }).toString() });
         this._reloadNotes();
@@ -968,10 +965,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
             throw new Error('platform-date-picker must use selection=range');
         }
         const v = detail.value;
-        if (!v || typeof v !== 'object'
-            || typeof v.start !== 'string' || typeof v.end !== 'string'
-            || !/^\d{4}-\d{2}-\d{2}$/.test(v.start)
-            || !/^\d{4}-\d{2}-\d{2}$/.test(v.end)) {
+        if (!isPlainRecord(v) || !isCalendarDay(v.start) || !isCalendarDay(v.end)) {
             throw new Error('platform-date-picker returned invalid range value');
         }
         this._dailyNotesUi.setRange({ from: v.start, to: v.end });

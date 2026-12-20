@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 
 import pytest
@@ -29,6 +28,7 @@ from core.types import (
     require_json_object,
 )
 from core.ui_document.document import FlowUIActionPreview, FlowUIButton
+from tests.crm.analysis_helpers import note_analysis_responses
 from tests.flows._flow_ui import conversation_blocks
 
 pytestmark = [
@@ -198,36 +198,7 @@ async def test_crm_analyze_note_text_tool_returns_blocks_for_chat(
     _ = lara_crm_tool_context
     _ = auth_headers_system
     note_title = f"Lara analyze {unique_id}"
-    _analyze_body: JsonObject = {
-        "note": {
-            "entity_type": "note",
-            "name": note_title,
-            "description": "Краткое содержание для анализа.",
-            "attributes": {},
-            "confidence": 0.9,
-        },
-        "entities": [
-            {
-                "entity_type": "contact",
-                "name": f"Контакт {unique_id}",
-                "description": "Проверка извлечения сущности для Lara analyze",
-                "attributes": {},
-                "confidence": 0.85,
-            }
-        ],
-        "relationships": [],
-        "metadata": {
-            "dates_mentioned": [],
-            "places_mentioned": [],
-            "key_topics": [],
-        },
-        "attachment_summaries": [],
-    }
-    _slot = {
-        "type": "text",
-        "content": json.dumps(_analyze_body, ensure_ascii=False),
-    }
-    await mock_llm_redis([_slot, _slot, _slot, _slot, _slot, _slot])
+    await mock_llm_redis(note_analysis_responses(note_title, f"Контакт {unique_id}"))
 
     state = _tool_state(unique_id=unique_id, system_user_id=system_user_id)
     note_tool = _crm_note(di)
@@ -281,39 +252,7 @@ async def test_crm_create_note_and_analyze_tool_chains(
     _ = lara_crm_tool_context
     _ = auth_headers_system
     note_title = f"Lara combo {unique_id}"
-    _combo_body: JsonObject = {
-        "note": {
-            "entity_type": "note",
-            "name": note_title,
-            "description": "Комбо: заметка и анализ.",
-            "attributes": {},
-            "confidence": 0.9,
-        },
-        "entities": [
-            {
-                "entity_type": "contact",
-                "name": f"Контакт {unique_id}",
-                "description": "Извлечённый контакт",
-                "attributes": {},
-                "confidence": 0.87,
-            }
-        ],
-        "relationships": [],
-        "metadata": {
-            "dates_mentioned": [],
-            "places_mentioned": [],
-            "key_topics": [],
-        },
-        "attachment_summaries": [],
-    }
-    _combo_slot = {
-        "type": "text",
-        "content": json.dumps(_combo_body, ensure_ascii=False),
-    }
-    # create+analyze + background daily-summary rebuild share the same test_scope queue
-    await mock_llm_redis(
-        [_combo_slot, _combo_slot, _combo_slot, _combo_slot, _combo_slot, _combo_slot]
-    )
+    await mock_llm_redis(note_analysis_responses(note_title, f"Контакт {unique_id}"))
 
     state = _tool_state(unique_id=unique_id, system_user_id=system_user_id)
     combo_raw = await _crm_http(builtin_tools()["crm_create_note_and_analyze"]).run(
