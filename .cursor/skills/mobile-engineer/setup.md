@@ -1,5 +1,7 @@
 # Доступы и первый выпуск
 
+Перед регистрацией сверь имя и ID с [каталогом](../../../mobile/config/products.json). Для одного приложения Bundle ID в Apple и applicationId в Google Play совпадают. У Linnex это `io.linnex.app`, у профильных приложений — `io.linnex.<ключ>.app`. Например, для Linnex Agents на обеих платформах используй `io.linnex.agents.app`. Выполни `make mobile-test` до создания карточек.
+
 ## Apple
 
 1. В [Developer](https://developer.apple.com/account/) проверь срок Membership, Team и соглашения владельца. Для каждого Bundle ID зарегистрируй explicit App ID, Push Notifications и Associated Domains. Создай [карточку](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-a-new-app/) в App Store Connect с отдельным SKU. [API создания карточек нет](https://developer.apple.com/documentation/appstoreconnectapi/apps).
@@ -26,3 +28,7 @@
 - Для каждого ID проверь push на устройстве, APNs topic, FCM, возврат OAuth и открытие ссылок при двух установленных приложениях. На доменах `/.well-known/` нужны AASA с Team ID и Bundle ID, assetlinks.json с package и SHA-256 **Play app signing**. Раздели пути Flows и общего приложения. [Push](../../../mobile/docs/PUSH_PARITY.md).
 - Подготовь отдельные тексты, иконки, скриншоты, поддержку, privacy URL, возраст, страны, цену, доступ ревьюера к демо-компании. Заполни App Privacy, export compliance, Data safety, рекламу и App access по фактическим SDK. Проверь покупки цифровых услуг, правила входа Apple и [удаление аккаунта](https://support.google.com/googleplay/android-developer/answer/10144311) в приложении и на сайте.
 - Для ИИ проверь явное согласие на передачу персональных данных внешней модели, фильтрацию и [жалобу на ответ внутри приложения](https://support.google.com/googleplay/android-developer/answer/13985936). Описание Linnex → [Apple](../../../mobile/docs/APP_STORE_LINNEX.md), [Google](../../../mobile/docs/PLAY_LINNEX.md).
+
+## RuStore
+
+Сверь пакет и поле `ruStoreId` в каталоге. Для зарегистрированных приложений открывай [существующую карточку](SKILL.md). Первый APK, подпись, статус версии и доступ к API → [RuStore](rustore.md).

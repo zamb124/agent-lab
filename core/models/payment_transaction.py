@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
@@ -13,9 +13,10 @@ from core.models.external_payment_claim import ExternalPaymentClaim
 from core.models.identity_models import Company
 from core.models.payment_models import PaymentProviderType, PaymentStatus
 from core.models.payment_notification import PaymentNotification
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 _HISTORY_MAX_LIMIT = 200
 
@@ -43,11 +44,11 @@ class PaymentTransaction(PlatformModel):
     payment_provider: PaymentProviderType = DbField()
     external_payment_id: str | None = DbField(default=None)
     payment_url: str | None = DbField(default=None)
-    created_at: datetime = DbField(
-        default_factory=lambda: datetime.now(timezone.utc),
+    created_at: datetime = instant_field(
+        default_factory=utcnow,
         db_index=True,
     )
-    completed_at: datetime | None = DbField(default=None)
+    completed_at: datetime | None = instant_field(default=None)
     metadata: JsonObject = DbField(default_factory=dict)
     balance_applied: bool = DbField(default=False)
 

@@ -32,6 +32,32 @@ class UiPerfLongTask(BaseModel):
     name: str
 
 
+class UiPerfInteraction(BaseModel):
+    interaction_id: int = Field(gt=0)
+    event: str
+    start_time_ms: float
+    duration_ms: float
+    input_delay_ms: float
+    processing_ms: float
+    presentation_ms: float
+
+
+class UiPerfObservation(BaseModel):
+    """Последний документ вкладки. Пустая выборка не равна нулевой задержке."""
+
+    url: str | None
+    reduced_motion: bool | None
+    layout_shift: float | None
+    interactions: list[UiPerfInteraction]
+    unavailable: dict[str, str]
+
+
+class UiPerfPage(BaseModel):
+    navigation: UiPerfNavigation | None
+    long_tasks: list[UiPerfLongTask]
+    observation: UiPerfObservation
+
+
 class UiPerfTestReport(BaseModel):
     nodeid: str
     worker_id: str
@@ -48,3 +74,4 @@ class UiPerfTestReport(BaseModel):
     slowest_requests: list[UiPerfRequest] = Field(default_factory=list)
     navigations: list[UiPerfNavigation] = Field(default_factory=list)
     long_tasks: list[UiPerfLongTask] = Field(default_factory=list)
+    observations: list[UiPerfObservation] = Field(default_factory=list)

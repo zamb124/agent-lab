@@ -10,15 +10,16 @@ continuation TaskIQ задачу; sweeper (`apps/idle/tasks/a2a_pending_tasks.py
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import StrEnum
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index, execute_raw
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 
 class PendingCallStatus(StrEnum):
@@ -76,10 +77,10 @@ class PlatformA2APendingCall(PlatformModel):
     status: PendingCallStatus = DbField(
         default=PendingCallStatus.pending, max_length=32
     )
-    deadline_at: datetime = DbField()
-    consumed_at: datetime | None = DbField(default=None)
-    created_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
+    deadline_at: datetime = instant_field()
+    consumed_at: datetime | None = instant_field(default=None)
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
 
     @classmethod
     async def register(
@@ -135,7 +136,7 @@ class PlatformA2APendingCall(PlatformModel):
     @classmethod
     async def consume(cls, a2a_task_id: str) -> Self | None:
         """Атомарный pending → consumed (webhook принят). Повтор — None."""
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         updated = await cls.objects.filter(
             a2a_task_id=a2a_task_id,
             status=PendingCallStatus.pending,
@@ -190,7 +191,7 @@ class PlatformA2APendingCall(PlatformModel):
         ``consumed`` — endpoint уже принял webhook и поставил continuation;
         ``pending`` — прямой вызов (continuation сам добрал результат).
         """
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         updated = await cls.objects.filter(
             a2a_task_id=a2a_task_id,
         ).filter(
@@ -214,7 +215,7 @@ class PlatformA2APendingCall(PlatformModel):
         row = await cls.latest_by_dedup_key_created_at_desc(service, dedup_key)
         if row is None or row.status is not PendingCallStatus.resolved:
             return None
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         updated = await cls.objects.filter(
             a2a_task_id=row.a2a_task_id,
             status=PendingCallStatus.resolved,
@@ -239,7 +240,7 @@ class PlatformA2APendingCall(PlatformModel):
     @classmethod
     async def mark_expired(cls, a2a_task_id: str) -> Self | None:
         """Атомарный pending → expired (гонка с webhook-consume проигрывает)."""
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         updated = await cls.objects.filter(
             a2a_task_id=a2a_task_id,
             status=PendingCallStatus.pending,
@@ -256,7 +257,7 @@ class PlatformA2APendingCall(PlatformModel):
     @classmethod
     async def restore_pending(cls, a2a_task_id: str) -> Self | None:
         """expired|consumed → pending: continuation не поставился, честный ретрай."""
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         updated = await cls.objects.filter(
             a2a_task_id=a2a_task_id,
         ).filter(
@@ -280,7 +281,7 @@ class PlatformA2APendingCall(PlatformModel):
             status=PendingCallStatus.pending,
         ).all()
         consumed: list[Self] = []
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         for row in rows:
             updated = await cls.objects.filter(
                 a2a_task_id=row.a2a_task_id,

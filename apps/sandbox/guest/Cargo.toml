@@ -1,0 +1,18 @@
+[package]
+name = "sandbox-guest"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+sandbox-protocol.workspace = true
+base64.workspace = true
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "client"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+libc = "0.2"
+rustix = { version = "1", features = ["fs"] }
+serde.workspace = true
+serde_json = { workspace = true, features = ["arbitrary_precision"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "net", "process", "io-std", "io-util", "time"] }

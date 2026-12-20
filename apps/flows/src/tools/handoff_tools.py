@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.state.interrupt import HandoffInterrupt
-from apps.flows.src.tools.decorator import tool
+from apps.flows.src.tools.sandbox_tool import SandboxTool
 from core.types import JsonObject
 
 if TYPE_CHECKING:
@@ -52,7 +52,7 @@ class HandbackToParentArgs(BaseModel):
     )
 
 
-@tool(
+@SandboxTool.declare(
     name="handoff_to_flow",
     description=(
         "Передать управление другому агенту (flow). "
@@ -90,7 +90,7 @@ async def handoff_to_flow(
     raise FlowInterrupt(body=interrupt_body)
 
 
-@tool(
+@SandboxTool.declare(
     name="handback_to_parent",
     description=(
         "Вернуть управление родительскому агенту (flow) после handoff. "

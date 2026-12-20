@@ -100,8 +100,13 @@ describe('platform switch disabled opacity', function () {
         expect(off.shadowRoot?.querySelector('.label')?.textContent).to.equal('Word boundary');
         expect(bare.shadowRoot?.querySelector('.label')).to.equal(null);
         expect(compact.getAttribute('size')).to.equal('sm');
-        expect(getComputedStyle(knob(compact)).width).to.equal('36px');
-        expect(getComputedStyle(knob(off)).width).to.equal('44px');
+        for (const [control, width] of [[compact, 36], [off, 44]] as const) {
+            const track = knob(control).querySelector('.track');
+            if (!track) throw new Error('Missing switch track');
+            expect(track.getBoundingClientRect().width).to.equal(width);
+            expect(getComputedStyle(track, '::after').width).to.equal(width === 36 ? '14px' : '20px');
+            expect(knob(control).getBoundingClientRect().width).to.be.greaterThan(width);
+        }
 
         const island = document.querySelector('platform-island');
         if (!(island instanceof HTMLElement)) throw new Error('switch island required');

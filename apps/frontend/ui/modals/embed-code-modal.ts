@@ -3,16 +3,15 @@
  * S2S-инструкциями по выдаче short-lived embed-session токена.
  *
  * Загружает данные через op `frontend/embed_code` (load by embed_id);
- * результат проецируется в slice как `codeByEmbedId[id]`, чтобы повторное
- * открытие модалки на тот же embed_id не требовало перезагрузки.
+ * результат проецируется в slice как `codeByEmbedId[id]`, чтобы ответы разных виджетов не смешивались.
  *
  * Все операции копирования — через `this.copyToClipboard(...)`.
  */
 import { html, css } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
-import '@platform/lib/components/platform-spinner.js';
-import '@platform/lib/components/platform-empty-state.js';
+import '@platform/lib/components/platform-button.js';
+import { renderLoadError } from '@platform/lib/components/platform-empty-state.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -21,11 +20,7 @@ function embedIdMap(value: unknown): Record<string, unknown> {
     if (!isPlainRecord(value)) {
         throw new Error('embed-code-modal: map must be an object');
     }
-    const row: Record<string, unknown> = {};
-    for (const [key, field] of Object.entries(value)) {
-        row[key] = field;
-    }
-    return row;
+    return value;
 }
 
 export class FrontendEmbedCodeModal extends PlatformModal {
@@ -34,16 +29,19 @@ export class FrontendEmbedCodeModal extends PlatformModal {
     static override properties: PropertyDeclarations = {
         ...PlatformModal.properties,
         embedId: { type: String },
-    }
+    };
     declare embedId: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
         css`
-            .section { margin-bottom: var(--space-5); }
+            .section { position: relative; margin-bottom: var(--space-5); }
             .section-title {
                 color: var(--text-primary);
+                min-height: var(--control-height);
+                padding-inline-end: calc(var(--control-height) + var(--space-2));
+                display: flex;
+                align-items: center;
                 font-weight: var(--font-semibold);
                 font-size: var(--text-sm);
                 margin-bottom: var(--space-2);
@@ -85,11 +83,10 @@ export class FrontendEmbedCodeModal extends PlatformModal {
             }
             ol { padding-left: var(--space-5); margin: var(--space-2) 0; color: var(--text-secondary); font-size: var(--text-sm); }
             ol li { margin-bottom: var(--space-1); }
-            .actions { display: flex; gap: var(--space-3); justify-content: flex-end; width: 100%; }
             .copy-btn {
-                font-size: var(--text-xs);
-                padding: 4px 10px;
-                margin-bottom: var(--space-3);
+                position: absolute;
+                inset-inline-end: 0;
+                top: 0;
             }
         `,
     ];
@@ -99,23 +96,22 @@ export class FrontendEmbedCodeModal extends PlatformModal {
         this.embedId = '';
         this.size = 'lg';
         this._code = this.useOp('frontend/embed_code');
-        this._loaded = false;
     }
-    private _code: OpController;
-    private _loaded: boolean;
-
+    private readonly _code: OpController;
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
         this.title = this.t('embed_code_modal.header');
-        if (changed.has('open') && this.open && this.embedId && !this._loaded) {
-            this._loaded = true;
-            this._code.run({ embed_id: this.embedId, public_origin: window.location.origin });
-        }
-        if (changed.has('embedId')) {
-            this._loaded = false;
+        if ((changed.has('open') || changed.has('embedId')) && this.open && this.embedId) {
+            this._load();
         }
     }
+
+    private readonly _load = () => {
+        if (!this._isLoading()) {
+            void this._code.run({ embed_id: this.embedId, public_origin: window.location.origin });
+        }
+    };
 
     _entry(): Record<string, unknown> | null {
         if (typeof this.embedId !== 'string' || this.embedId.length === 0) return null;
@@ -133,21 +129,29 @@ export class FrontendEmbedCodeModal extends PlatformModal {
         return Boolean(loading);
     }
 
-    _copy(text: string, successKey: string) {
+    private _copyButton(text: string, label: string) {
+        return html`<platform-button class="copy-btn" icon="copy" icon-only variant="ghost"
+            aria-label=${label} ?disabled=${!text} @click=${() => this._copy(text)}></platform-button>`;
+    }
+
+    _copy(text: string) {
         if (!text) {
             this.toast('embed_code_modal.err_no_code', { type: 'error' });
             return;
         }
         this.copyToClipboard(text, {
-            success_i18n_key: successKey,
+            success_i18n_key: 'embed_code_modal.toast_copied',
             error_i18n_key: 'embed_code_modal.err_copy_failed',
         });
     }
 
     override renderBody() {
         const entry = this._entry();
-        if (this._isLoading() || entry === null) {
+        if (this._isLoading()) {
             return html`<platform-empty-state loading></platform-empty-state>`;
+        }
+        if (entry === null) {
+            return renderLoadError(this.t('embed_code_modal.load_error'), this.t('embed_code_modal.retry'), this._load);
         }
         const html_code = typeof entry.html_code === 'string' ? entry.html_code : '';
         const page_url = typeof entry.page_url === 'string' ? entry.page_url : '';
@@ -162,9 +166,7 @@ export class FrontendEmbedCodeModal extends PlatformModal {
                 <div class="section-title">${this.t('embed_code_modal.page_url_title')}</div>
                 <div class="section-desc">${this.t('embed_code_modal.page_url_description')}</div>
                 <div class="endpoint">${page_url}</div>
-                <button class="btn btn-primary copy-btn"
-                    @click=${() => this._copy(page_url, 'embed_code_modal.toast_copied')}
-                >${this.t('embed_code_modal.copy_page_url')}</button>
+                ${this._copyButton(page_url, this.t('embed_code_modal.copy_page_url'))}
             </div>
             ` : ''}
 
@@ -172,9 +174,7 @@ export class FrontendEmbedCodeModal extends PlatformModal {
                 <div class="section-title">${this.t('embed_code_modal.snippet_title')}</div>
                 <div class="section-desc">${this.t('embed_code_modal.description')}</div>
                 <pre>${html_code}</pre>
-                <button class="btn btn-primary copy-btn"
-                    @click=${() => this._copy(html_code, 'embed_code_modal.toast_copied')}
-                >${this.t('embed_code_modal.copy_title')}</button>
+                ${this._copyButton(html_code, this.t('embed_code_modal.copy_title'))}
             </div>
 
             <div class="section">
@@ -186,9 +186,7 @@ export class FrontendEmbedCodeModal extends PlatformModal {
                 </ol>
                 <div class="section-desc">${this.t('embed_code_modal.token_endpoint_description')}</div>
                 <div class="endpoint">${token_endpoint}</div>
-                <button class="btn copy-btn"
-                    @click=${() => this._copy(token_endpoint, 'embed_code_modal.toast_copied')}
-                >${this.t('embed_code_modal.copy_token_endpoint')}</button>
+                ${this._copyButton(token_endpoint, this.t('embed_code_modal.copy_token_endpoint'))}
             </div>
 
             <div class="section">
@@ -204,28 +202,14 @@ export class FrontendEmbedCodeModal extends PlatformModal {
             <div class="section">
                 <div class="section-title">${this.t('embed_code_modal.backend_proxy_example_title')}</div>
                 <pre>${backendExample}</pre>
-                <button class="btn copy-btn"
-                    @click=${() => this._copy(backendExample, 'embed_code_modal.toast_copied')}
-                >${this.t('embed_code_modal.copy_backend_proxy_example')}</button>
+                ${this._copyButton(backendExample, this.t('embed_code_modal.copy_backend_proxy_example'))}
             </div>
 
             <div class="section">
                 <div class="section-title">${this.t('embed_code_modal.client_backend_example_title')}</div>
                 <div class="section-desc">${this.t('embed_code_modal.client_backend_example_description')}</div>
                 <pre>${clientExample}</pre>
-                <button class="btn copy-btn"
-                    @click=${() => this._copy(clientExample, 'embed_code_modal.toast_copied')}
-                >${this.t('embed_code_modal.copy_client_backend_example')}</button>
-            </div>
-        `;
-    }
-
-    override renderFooter() {
-        return html`
-            <div class="actions">
-                <button class="btn btn-primary" @click=${() => this.close()}>
-                    ${this.t('embed_create_modal.cancel')}
-                </button>
+                ${this._copyButton(clientExample, this.t('embed_code_modal.copy_client_backend_example'))}
             </div>
         `;
     }

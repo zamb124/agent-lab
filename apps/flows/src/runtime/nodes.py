@@ -111,7 +111,10 @@ from apps.flows.src.runtime.llm_context_memory import (
     resolve_memory_context_source_for_runtime,
 )
 from apps.flows.src.runtime.llm_context_rag import resolve_rag_context_source_registry_for_runtime
-from apps.flows.src.runtime.llm_context_resource import resolve_llm_context_policy_for_runtime
+from apps.flows.src.runtime.llm_context_resource import (
+    is_employee_meeting,
+    resolve_llm_context_policy_for_runtime,
+)
 from apps.flows.src.runtime.llm_resource_config import resolve_llm_config_with_resource_key
 from apps.flows.src.runtime.runners import LlmNodeRunner
 from apps.flows.src.runtime.tool_call_context import active_tool_call_context
@@ -148,7 +151,7 @@ from apps.flows.src.streaming.emitter import EmitterFactory
 from apps.flows.src.tasks.task_names import TASK_FLOWS_REMOTE_TASK_FINISHED
 from apps.flows.src.tools.base import BaseTool
 from apps.flows.src.tools.materialize import ToolMaterializeInput
-from apps.flows.tools.tables.tables import TABLES_TOOLS
+from apps.flows.tools.builtin_catalog import builtin_tools
 from core.a2a import artifact_from_json_dict, mapping_from_struct, struct_from_mapping
 from core.a2a.remote_headers import seal_remote_headers
 from core.a2a.submit import a2a_task_outcome, submit_a2a_call
@@ -965,6 +968,7 @@ class LlmNode(BaseNode):
             redis_client=redis_client,
         )
         self.flow_factory: FlowFactoryProtocol = flow_factory
+        self.resource_maps: tuple[ResourceMapInput, ResourceMapInput | None] | None = None
         self.crm_client: CrmClient = crm_client
         self._memory_capture_placement: MemoryCapturePlacement | None = None
         self.rag_client: RagClient = rag_client
@@ -1099,6 +1103,17 @@ class LlmNode(BaseNode):
 
         return {"response": state.response} if state.response else None
 
+    async def resolve_resource_maps(self, state: ExecutionState | None) -> tuple[ResourceMapInput, ResourceMapInput | None]:
+        # An assembled graph owns its exact resource set, including an empty one.
+        # Only standalone nodes look up their session's version in storage.
+        if self.resource_maps is not None:
+            return self.resource_maps
+        if state is None:
+            return {}, None
+        return await self.flow_factory.get_resource_maps(
+            state.session_flow_id, state.branch_id, state.flow_config_version,
+        )
+
     async def get_runner(self, state: ExecutionState | None = None) -> LlmNodeRunner:
         """Возвращает runner для LlmNode."""
         if self._runner is not None:
@@ -1108,12 +1123,7 @@ class LlmNode(BaseNode):
         prompt = self.llm_node_prompt or ""
 
         base = self._node_config or self._create_default_config()
-        flow_resources: ResourceMapInput = {}
-        skill_resources: ResourceMapInput | None = None
-        if state is not None:
-            flow_resources, skill_resources = await self.flow_factory.get_resource_maps(
-                state.session_flow_id, state.branch_id, state.flow_config_version,
-            )
+        flow_resources, skill_resources = await self.resolve_resource_maps(state)
         config = await self._resolve_effective_node_config(base, state, flow_resources, skill_resources)
         llm_context_policy, llm_context_source_registry = await self._resolve_llm_context(
             config, state, flow_resources, skill_resources,
@@ -1145,15 +1155,10 @@ class LlmNode(BaseNode):
 
     async def get_tools(self, state: ExecutionState | None = None) -> list[BaseTool]:
         """Возвращает список tools."""
-        if self._loaded_tools is not None:
-            tools = await self._ensure_agent_skill_meta_tools(self._loaded_tools)
-            tools = await self._ensure_data_table_tools(tools, state)
-            tools = await self._ensure_memory_reflect_tool(tools, state)
-            self._loaded_tools = tools
-            return tools
-
         tools: list[BaseTool]
-        if self.tool_refs:
+        if self._loaded_tools is not None:
+            tools = self._loaded_tools
+        elif self.tool_refs:
             tools = await self._load_tools(state)
         else:
             tools = list(self.tools)
@@ -1206,13 +1211,7 @@ class LlmNode(BaseNode):
             for ref in (self._node_config.resources or {}).values():
                 if self._is_data_table_resource_ref(ref):
                     return True
-        if state is None:
-            return False
-        flow_resources, skill_resources = await self.flow_factory.get_resource_maps(
-            state.session_flow_id,
-            state.branch_id,
-            state.flow_config_version,
-        )
+        flow_resources, skill_resources = await self.resolve_resource_maps(state)
         for mapping in (flow_resources, skill_resources):
             if mapping is None:
                 continue
@@ -1230,7 +1229,9 @@ class LlmNode(BaseNode):
             return tools
         known = {tool.name for tool in tools}
         merged = list(tools)
-        for table_tool in TABLES_TOOLS:
+        for table_tool in builtin_tools().values():
+            if "tables" not in table_tool.get_tags():
+                continue
             if table_tool.name in known:
                 continue
             known.add(table_tool.name)
@@ -1244,14 +1245,7 @@ class LlmNode(BaseNode):
         if self._node_config is not None:
             for key, ref in (self._node_config.resources or {}).items():
                 _ = merged_node.setdefault(key, ref)
-        flow_resources: Mapping[str, ResourceReferenceInput] = {}
-        skill_resources: Mapping[str, ResourceReferenceInput] | None = None
-        if state is not None:
-            flow_resources, skill_resources = await self.flow_factory.get_resource_maps(
-                state.session_flow_id,
-                state.branch_id,
-                state.flow_config_version,
-            )
+        flow_resources, skill_resources = await self.resolve_resource_maps(state)
         banks = await resolve_agent_memory_settings_for_runtime(
             flow_resources=flow_resources or {},
             skill_resources=skill_resources,
@@ -1323,6 +1317,7 @@ class LlmNode(BaseNode):
             skill_resources=skill_resources,
             node_resources_raw=node_resources_raw,
             node=base.llm_context,
+            employee_meeting=state is not None and is_employee_meeting(state.context_id, state.user_id),
         )
         if policy.mode == "off" or state is None:
             return policy, None

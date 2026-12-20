@@ -4,11 +4,12 @@
  * Мутации — worktracker/work_item_* фабрики.
  */
 
+import { before } from '../utils/instant.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
+import { WorkItemLookup } from '../base/work-item-lookup.js';
 import { TEAM_EVENTS } from '../events/reducers/team.js';
 import { openWorkItemDetail, navigateToWorkItemPage } from '../utils/work-item-deeplink.js';
-import { normalizeIsoDateTimeForField } from '../utils/format-platform-date.js';
 import { buildWorkItemFileCreateSpecJson } from '../utils/file-create-spec.js';
 import './platform-icon.js';
 import './platform-button.js';
@@ -118,7 +119,7 @@ export class PlatformWorkItemDetail extends PlatformElement {
     static override properties: PropertyDeclarations = {
         workItemId: { type: String, attribute: 'work-item-id' },
         item: { attribute: false },
-        layout: { type: String },
+        layout: { type: String, reflect: true },
         showGraphLink: { type: Boolean, attribute: 'show-graph-link' },
         _titleDraft: { state: true },
         _descriptionDraft: { state: true },
@@ -136,7 +137,10 @@ export class PlatformWorkItemDetail extends PlatformElement {
     declare _attachmentsDraft: FileRefRecord[];
     declare _draftsReadyForId: string;
 
-    private _getOp: OpController | null;
+    private readonly lookup = new WorkItemLookup(this, () => {
+        const id = this.workItemId;
+        return !id || this.item?.work_item_id === id || this._items?.byId[id] ? '' : id;
+    });
     private _items: ResourceController | null;
     private _moveOp: OpController | null;
     private _assignOp: OpController | null;
@@ -312,7 +316,6 @@ export class PlatformWorkItemDetail extends PlatformElement {
         this._dueDraft = '';
         this._attachmentsDraft = [];
         this._draftsReadyForId = '';
-        this._getOp = null;
         this._items = null;
         this._moveOp = null;
         this._assignOp = null;
@@ -322,31 +325,14 @@ export class PlatformWorkItemDetail extends PlatformElement {
 
     override connectedCallback(): void {
         super.connectedCallback();
-        this._getOp = this.useOp('worktracker/work_item_get');
-        this._items = this.useResource('worktracker/work_items', { autoload: false });
-        this._moveOp = this.useOp('worktracker/work_item_move');
-        this._assignOp = this.useOp('worktracker/work_item_assign');
-        this.setAttribute('layout', this.layout);
+        this._items ??= this.useResource('worktracker/work_items', { autoload: false });
+        this._moveOp ??= this.useOp('worktracker/work_item_move');
+        this._assignOp ??= this.useOp('worktracker/work_item_assign');
         this._ensureTeamMembers();
     }
 
-    override updated(changed: PropertyValues): void {
-        super.updated(changed);
-        if (changed.has('layout')) {
-            this.setAttribute('layout', this.layout);
-        }
-        if (
-            (changed.has('workItemId') || changed.has('item'))
-            && !this._hasLiveItem()
-            && typeof this.workItemId === 'string'
-            && this.workItemId.length > 0
-        ) {
-            const getOp = this._getOp;
-            if (getOp === null) {
-                throw new Error('platform-work-item-detail: get op required');
-            }
-            void getOp.run({ work_item_id: this.workItemId });
-        }
+    protected override willUpdate(changed: PropertyValues): void {
+        super.willUpdate(changed);
         if (changed.has('workItemId') || changed.has('item')) {
             this._ensureTeamMembers();
         }
@@ -364,33 +350,22 @@ export class PlatformWorkItemDetail extends PlatformElement {
         }
     }
 
-    _hasLiveItem(): boolean {
-        const item = this.item;
-        return item !== null && typeof item.work_item_id === 'string';
-    }
-
     _resolved(): WorkItemRecord | null {
-        if (isWorkItem(this.item)) {
-            return this.item;
-        }
-        const id = this.workItemId;
-        const cached = this._items ? this._items.byId[id] : undefined;
-        if (isWorkItem(cached)) {
-            return cached;
-        }
-        const result = this._getOp ? this._getOp.lastResult : null;
-        if (isWorkItem(result) && result.work_item_id === id) {
-            return result;
-        }
-        return null;
+        const supplied = this.item;
+        const id = this.workItemId || supplied?.work_item_id;
+        const cached = id ? this._items?.byId[id] : null;
+        if (isWorkItem(cached) && (!isWorkItem(supplied) || supplied.work_item_id !== id
+            || (typeof supplied.updated_at === 'string' && typeof cached.updated_at === 'string'
+                && !before(cached.updated_at, supplied.updated_at)))) return cached;
+        if (isWorkItem(supplied) && supplied.work_item_id === id) return supplied;
+        const loaded = this.lookup.value;
+        return isWorkItem(loaded) ? loaded : null;
     }
 
     _hydrateDrafts(item: WorkItemRecord): void {
         this._titleDraft = typeof item.title === 'string' ? item.title : '';
         this._descriptionDraft = typeof item.description === 'string' ? item.description : '';
-        this._dueDraft = normalizeIsoDateTimeForField(
-            typeof item.due_date === 'string' ? item.due_date : null,
-        );
+        this._dueDraft = typeof item.due_date === 'string' ? item.due_date : '';
         this._attachmentsDraft = _cloneFileRefs(item.attachments);
         this._draftsReadyForId = typeof item.work_item_id === 'string' ? item.work_item_id : '';
     }
@@ -458,11 +433,9 @@ export class PlatformWorkItemDetail extends PlatformElement {
             return;
         }
         const normalized = typeof value === 'string' && value.length > 0
-            ? normalizeIsoDateTimeForField(value)
+            ? value
             : null;
-        const current = item.due_date !== null && item.due_date !== undefined && typeof item.due_date === 'string'
-            ? normalizeIsoDateTimeForField(item.due_date)
-            : null;
+        const current = typeof item.due_date === 'string' ? item.due_date : null;
         this._dueDraft = normalized === null ? '' : normalized;
         if (normalized === current) {
             return;
@@ -574,8 +547,8 @@ export class PlatformWorkItemDetail extends PlatformElement {
             ? null
             : requireWorkItemMoveRecords(this._moveOp.state);
         const pending = moves === null ? undefined : moves.pendingMoves[item.work_item_id];
-        const moving = pending !== undefined && pending.state !== state;
-        const shownState = moving ? pending.state : state;
+        const moving = pending !== undefined;
+        const shownState = pending?.state ?? state;
         const failure = moves === null || moving ? undefined : moves.moveErrors[item.work_item_id];
 
         return html`
@@ -655,7 +628,7 @@ export class PlatformWorkItemDetail extends PlatformElement {
     override render(): TemplateResult {
         const item = this._resolved();
         if (!item) {
-            const loading = Boolean(this._getOp && this._getOp.busy);
+            const loading = this.lookup.busy;
             return loading
                 ? html`<div class="loading"><platform-spinner></platform-spinner></div>`
                 : html`<div class="empty">${this.t('work_item_badge.loading')}</div>`;

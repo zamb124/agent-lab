@@ -1,33 +1,33 @@
 # Sync: scheduled meeting with a guest link
 
-**What for:** Schedule a meeting in Sync and create a guest link.
+**Purpose:** schedule a Sync video meeting with a guest link.
 
-**Problems it solves:** without a link guests don't know where to go, and the meetings list keeps your scheduled calls in one place.
+**Problem:** check the time and join link before sending the invitation.
 
-**Result:** the meeting is created, visible in Scheduled meetings, and can be opened for editing.
+**Result:** the calendar entry contains a link that guests can use to join.
 
 ## Step 1. Open Scheduled meetings
 
-Open the meetings list from the mobile bottom navigation or via Calls → Scheduled. The list is empty until you create a meeting.
+Open Meetings in Sync. On a phone, choose a day from the week strip.
 
-![Open Scheduled meetings](scheduled-call-link--01-scheduled-empty.png)
+![Open Scheduled meetings](scheduled-call-link--01-schedule.png)
 
-## Step 2. Fill in title, date and duration
+## Step 2. Set the meeting title, start and end
 
-Click Create meeting, enter a title, pick the date and time, and adjust the duration in minutes if needed.
+Click the plus button, enter a title and select the start and end dates and times.
 
-![Fill in title, date and duration](scheduled-call-link--02-create-modal-filled.png)
+![Set the meeting title, start and end](scheduled-call-link--02-create-modal-filled.png)
 
-## Step 3. Meeting appears in the list
+## Step 3. Meeting appears in the calendar
 
-Once created, the meeting appears in the list with its date. Share the link with guests — they can join without an account.
+Once created, the meeting appears in the calendar with its date. Share the link with guests — they can join without an account.
 
-![Meeting appears in the list](scheduled-call-link--03-meeting-in-list.png)
+![Meeting appears in the calendar](scheduled-call-link--03-meeting-in-calendar.png)
 
 ## Step 4. Verify the created meeting
 
-**Result demonstration.** Click the meeting in the list. Its saved title is visible in the settings, where you can rename, reschedule, or delete the meeting.
+**Result demonstration.** Open the calendar entry. Check the title and time, then locate the Sync link.
 
-**Summary.** You can now schedule a meeting, find it in the list, and open its saved settings.
+**Summary.** The meeting is saved. You can copy the link and invite your guests.
 
 ![Verify the created meeting](scheduled-call-link--04-edit-modal.png)

@@ -3,23 +3,17 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
 import hashlib
 import json
 import os
+import re
 import subprocess
-import sys
 import tarfile
 import tempfile
-import uuid
+import time
 from pathlib import Path
 
-from pydantic import TypeAdapter
-
-from apps.sandbox.worker import CTR, KATA_RUNTIME, PROGRAM_IMAGE, KataClient
-from core.sandbox.build import BuildEnvironment, Environment, ProgramBuild
-from core.sandbox.program import Digest, ProgramStore
-from core.types import parse_json_object
+KATA_RUNTIME = "/opt/kata/bin/containerd-shim-kata"
 
 _VM = "linnex-sandbox"
 _ROOT = Path(__file__).resolve().parents[2]
@@ -28,10 +22,19 @@ _UBUNTU = "acb311a9343b123eab094ffd2bc21ba29dea96a39d40f24f0aff3feef1492a89"
 _KATA = "9dd4407d4b756858fe9ce33322a605f5a932743839a8ec47108e8513dcc3aaa3"
 _CTR = "31c76b73c798aab4917ffd8664df0b97e9f378ad217b1edde81cc3bff1bcf19b"
 _LIMA = ("limactl", "shell", "--workdir", "/tmp", _VM)
-LOCAL_NODE_PYTHON = (*_LIMA, "sudo", "python3")
-LOCAL_WORKER_COMMAND = (*LOCAL_NODE_PYTHON, "/opt/linnex/worker.py")
+_LOCAL = Path.home() / ".lima" / _VM
+_SOCKET = _LOCAL / "worker.sock"
 _CONFIG = "configuration-clh-runtime-rs.toml"
 _GIC_CONFIG = "90-linnex-kvm.cfg"
+_CONTROLLER = "/opt/linnex/bin/sandbox-controller"
+
+
+def _controller_digest() -> str:
+    manifest = _ROOT / "docs/research/sandbox/kata-arm64.sha256"
+    entries = [line.split()[0] for line in manifest.read_text().splitlines() if line.endswith(f"  {_CONTROLLER}")]
+    if len(entries) != 1:
+        raise ValueError("expected one controller checksum")
+    return entries[0]
 
 
 def _verify(file: Path, expected: str) -> None:
@@ -107,6 +110,7 @@ def _bundle(cache: Path, destination: Path) -> None:
     kata, ctr = cache / "kata-verified.tar.zst", cache / "ctr.tar.gz"
     _verify(kata, _KATA)
     _verify(ctr, _CTR)
+    _verify(cache / "sandbox-controller", _controller_digest())
     share = "opt/kata/share/kata-containers"
     with tarfile.open(destination, "w") as tar:
         _extract_members(kata, tar, {
@@ -123,16 +127,18 @@ def _bundle(cache: Path, destination: Path) -> None:
             "bin/ctr": "opt/linnex/bin/ctr",
         })
         for file, name in (
+            (cache / "sandbox-controller", _CONTROLLER.removeprefix("/")),
             (_PROFILE / _CONFIG, "etc/kata-containers/runtime-rs/configuration.toml"),
             (_PROFILE / _GIC_CONFIG, f"etc/default/grub.d/{_GIC_CONFIG}"),
             (_PROFILE / "linnex-containerd.service", "etc/systemd/system/linnex-containerd.service"),
             (_PROFILE / "containerd.toml", "etc/linnex/containerd.toml"),
             (_PROFILE / "capacity.toml", "etc/linnex/capacity.toml"),
-            (_ROOT / "apps/sandbox/worker.py", "opt/linnex/worker.py"),
+            (_PROFILE / "linnex-worker.socket", "etc/systemd/system/linnex-worker.socket"),
+            (_PROFILE / "linnex-worker.service", "etc/systemd/system/linnex-worker.service"),
         ):
             header = tarfile.TarInfo(name)
             header.size = file.stat().st_size
-            header.mode = 0o644
+            header.mode = 0o755 if file.name == "sandbox-controller" else 0o644
             with file.open("rb") as reader:
                 tar.addfile(header, reader)
 
@@ -142,7 +148,13 @@ def _install(bundle: Path) -> None:
     _ = _vm("sudo", "test", "!", "-e", "/opt/linnex/bin/containerd")
     _copy(bundle, "tar", "-xf", "-", "-C", "/")
     _ = _vm("sudo", "update-grub")
-    _ = _vm("sudo", "systemctl", "enable", "linnex-containerd")
+    dropin = "/etc/systemd/system/linnex-worker.socket.d"
+    _ = _vm("sudo", "mkdir", "-p", dropin)
+    _ = subprocess.run(
+        [*_LIMA, "sudo", "tee", f"{dropin}/lima.conf"],
+        input=b"[Socket]\nSocketUser=" + _vm("id", "-un"), check=True, stdout=subprocess.DEVNULL,
+    )
+    _ = _vm("sudo", "systemctl", "enable", "linnex-containerd", "linnex-worker.socket")
     _ = subprocess.run(["limactl", "stop", _VM], check=True, timeout=120)
     _start_node()
     _verify_node()
@@ -170,52 +182,103 @@ def ensure_local_node() -> None:
     _verify_node()
 
 
+def _update_controller(kit: Path) -> None:
+    """Replace only the controller on an existing local node. Leave programs and VM images in place."""
+    _check_node()
+    binary = kit / "sandbox-controller"
+    digest = _controller_digest()
+    _verify(binary, digest)
+    if _vm("sha256sum", _CONTROLLER).split()[0].decode() != digest:
+        staged = _vm("sudo", "mktemp", f"{_CONTROLLER}.XXXXXXXX").decode().strip()
+        try:
+            _copy(binary, "tee", staged)
+            if _vm("sudo", "sha256sum", staged).split()[0].decode() != digest:
+                raise ValueError("controller transfer checksum mismatch")
+            _ = _vm("sudo", "chmod", "755", staged)
+            _ = _vm("sudo", staged, "check")
+            _ = _vm("sudo", "mv", "-T", staged, _CONTROLLER)
+        finally:
+            _ = _vm("sudo", "rm", "-f", staged)
+    unit = "linnex-worker.service"
+    pid = _vm("systemctl", "show", "--value", "-p", "MainPID", unit).decode().strip()
+    if pid == "0" or _vm("sudo", "sha256sum", f"/proc/{pid}/exe").split()[0].decode() != digest:
+        _ = _vm("sudo", "systemctl", "restart", unit, timeout=720)
+    _verify_node()
+
+
 def _verify_node() -> None:
     _check_node()
-    _verify(_ROOT / "apps/sandbox/worker.py", _vm("sha256sum", "/opt/linnex/worker.py").split()[0].decode())
+    _ = _vm("sudo", "systemctl", "is-active", "linnex-worker.socket")
+    if not _SOCKET.is_socket():
+        _ = subprocess.run([
+            "ssh", "-F", str(_LOCAL / "ssh.config"), "-O", "forward",
+            "-L", f"{_SOCKET}:/run/linnex/operator/worker.sock", f"lima-{_VM}",
+        ], check=True, timeout=15)
     _ = _vm("sudo", "systemctl", "is-active", "linnex-containerd")
-    _ = _vm("sudo", *CTR, "version")
+    if _vm("sha256sum", _CONTROLLER).split()[0].decode() != _controller_digest():
+        raise ValueError("unexpected Sandbox controller digest")
+    _ = _vm("sudo", _CONTROLLER, "check")
 
 
 def local_kit() -> Path:
-    location = os.environ.get("LINNEX_KATA_KIT", ".sandbox-cache/kata/arm64-4.4.0")
+    location = os.environ.get("LINNEX_KATA_KIT", ".sandbox-cache/rust-kit")
     return Path(location).resolve(strict=True)
 
 
-def local_sandbox_env(*, testing: bool) -> dict[str, str]:
-    kit = local_kit()
-    return {
-        "SANDBOX_EXEC__WORKER_COMMAND": json.dumps(LOCAL_WORKER_COMMAND),
-        "SANDBOX_EXEC__ENVIRONMENTS_DIR": str((kit / "sdk").resolve(strict=True)),
-        "SANDBOX_EXEC__PROGRAMS_DIR": str(kit / ("test-programs" if testing else "programs")),
-    }
-
-
-def local_worker(store: ProgramStore) -> KataClient:
-    return KataClient(LOCAL_WORKER_COMMAND, scope=store.scope)
-
-
-def evict(worker: KataClient, digest: str) -> None:
-    pinned = TypeAdapter(Digest).validate_python(digest)
-    _ = _vm(
-        "sudo", *CTR, "--namespace", f"linnex-{worker.scope}",
-        "images", "remove", f"{PROGRAM_IMAGE}@{pinned}",
+def node_probe(plan: dict[str, object]) -> None:
+    env = os.environ | local_sandbox_env(testing=True)
+    _ = subprocess.run(
+        ["cargo", "run", "--release", "--locked", "--package", "sandbox", "--target-dir", str(_ROOT / ".sandbox-cache/rust-target"),
+         "--example", "probe"],
+        input=json.dumps(plan).encode(), env=env, cwd=_ROOT / "apps/sandbox", check=True,
     )
 
 
-def check_idle(worker: KataClient) -> None:
-    for resource in ("tasks", "containers"):
-        remaining = _vm(
-            "sudo", *CTR, "--namespace", f"linnex-{worker.scope}",
-            resource, "list", "-q",
-        )
-        if remaining.strip():
-            raise RuntimeError(f"residual {resource} after termination")
+def sandbox_binary() -> Path:
+    """Сборка того же бинарника для dev и локального стека."""
+    target = _ROOT / ".sandbox-cache/rust-target"
+    _ = subprocess.run(
+        ["cargo", "build", "--locked", "--package", "sandbox", "--target-dir", str(target)],
+        cwd=_ROOT / "apps/sandbox", check=True,
+    )
+    return target / "debug/sandbox"
 
 
-async def _run(store: ProgramStore, digest: str, payload: bytes) -> bytes:
-    async with local_worker(store).reserve(digest, build=False, timeout=60) as attempt:
-        return await attempt.assign(payload)
+def local_sandbox_env(*, testing: bool) -> dict[str, str]:
+    from core.capabilities.runtime_executables import platform_runtime_bin_dir
+    from core.capabilities.tokens import active_execution_token_public_key_b64
+    from core.config import get_settings
+
+    kit = local_kit()
+    settings = get_settings()
+    values = {
+        "SANDBOX_EXEC__SOCKET": str(_SOCKET),
+        "SANDBOX_EXEC__EXECUTION_TOKEN_PUBLIC_KEY": active_execution_token_public_key_b64(),
+        "SANDBOX_EXEC__ENVIRONMENTS_DIR": str((kit / "sdk").resolve(strict=True)),
+        "SANDBOX_EXEC__PROGRAMS_DIR": str(kit / ("test-programs" if testing else "programs")),
+        "SANDBOX_EXEC__LSP_CACHE": str(_ROOT / ".sandbox-cache"),
+        "BILLING__BALANCE_ENFORCEMENT_ENABLED": str(settings.billing.balance_enforcement_enabled).lower(),
+        "BILLING__BALANCE_ENFORCEMENT_EXEMPT_COMPANY_IDS": json.dumps(
+            settings.billing.balance_enforcement_exempt_company_ids,
+        ),
+        "PATH": f"{platform_runtime_bin_dir()}{os.pathsep}{os.environ['PATH']}",
+    }
+    if not testing:
+        database = settings.database
+        if not database.shared_url or not database.tracing_url:
+            raise ValueError("Sandbox requires shared and tracing databases")
+        values.update({
+            "DATABASE__SHARED_URL": database.shared_url,
+            "DATABASE__TRACING_URL": database.tracing_url,
+            "DATABASE__REDIS_URL": database.redis_url,
+            "SERVER__FLOWS_SERVICE_URL": settings.server.get_flows_service_url(),
+            "SERVER__FRONTEND_SERVICE_URL": settings.server.get_service_url("frontend"),
+            "SERVER__OFFICE_SERVICE_URL": settings.server.get_service_url("office"),
+            "SERVER__WIKI_SERVICE_URL": settings.server.get_service_url("wiki"),
+            "SERVER__SEARCH_SERVICE_URL": settings.server.get_service_url("search"),
+            "SERVER__WORKTRACKER_SERVICE_URL": settings.server.get_service_url("worktracker"),
+        })
+    return values
 
 
 def _check_node() -> None:
@@ -224,6 +287,45 @@ def _check_node() -> None:
     for register in ("group0", "group1", "common"):
         if f"kvm-arm.vgic_v3_{register}_trap=1" not in cmdline:
             raise RuntimeError("missing GICv3 trap on the nested KVM host")
+
+
+class LocalReplica:
+    """A digest already published into the local test store."""
+
+    def __init__(self, company_id: str, digest: str) -> None:
+        if not company_id or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            raise ValueError("expected a company and an OCI digest")
+        self.scope: str = hashlib.sha256(company_id.encode()).hexdigest()
+        self.image: str = f"localhost/linnex/program@{digest}"
+        name = digest.removeprefix("sha256:")
+        _verify(local_kit() / "test-programs" / self.scope / "published" / name, name)
+
+    def _images(self, *args: str) -> bytes:
+        return _vm(
+            "sudo", "/opt/linnex/bin/ctr", "-a", "/run/linnex/containerd.sock",
+            "-n", f"linnex-{self.scope}", "images", *args,
+        )
+
+    def assert_installed(self) -> None:
+        _ = self._images("inspect", self.image)
+
+    def evict(self) -> None:
+        """Wait for the warm pool to drain before simulating loss of the node copy."""
+        self.assert_installed()
+        deadline = time.monotonic() + 90
+        while True:
+            check = subprocess.run(
+                [*_LIMA, "sudo", _CONTROLLER, "idle", self.scope],
+                capture_output=True, timeout=15,
+            )
+            if check.returncode == 0:
+                break
+            if b"incomplete cleanup" not in check.stderr or time.monotonic() >= deadline:
+                raise RuntimeError(check.stderr.decode())
+            time.sleep(1)
+        _ = self._images("rm", "--sync", self.image)
+        if self.image in self._images("list", "-q").decode().splitlines():
+            raise RuntimeError("test replica still installed")
 
 
 def read_project(project: Path) -> dict[str, bytes]:
@@ -252,111 +354,34 @@ def read_project(project: Path) -> dict[str, bytes]:
     return files
 
 
-def _publish(
-    cache: Path, project: Path, environment: BuildEnvironment, store: ProgramStore
-) -> str:
-    _check_node()
-    if environment.architecture != "arm64":
-        raise ValueError("local node requires linux/arm64")
-    build = ProgramBuild.from_environment(cache, environment, store, read_project(project))
-    return asyncio.run(build.deploy(local_worker(store), timeout=90))
-
-
-def _verify_runtime(cache: Path, base_digest: str) -> None:
-    owner = uuid.uuid4().hex
-    root = cache / "programs"
-    base = Environment(digest=base_digest, packages=frozenset())
-    environment = BuildEnvironment(
-        architecture="arm64", builder=base, runtime=base,
-        shim_digest="sha256:" + hashlib.sha256((cache / "task-arm64").read_bytes()).hexdigest(),
-    )
-    published = _publish(
-        cache, _ROOT / "docs/research/sandbox/php-semver", environment,
-        ProgramStore(root, company_id=owner, max_bytes=1 << 30),
-    )
-    cold = ProgramStore(root, company_id=owner, max_bytes=1 << 30)
-    cold.export(published, cache / "published.tar", architecture="arm64")
-    _check_program(cold, published)
-
-
-def _restore(cache: Path, published: str) -> None:
-    _check_node()
-    if _vm("ip", "-4", "route", "show", "default") or _vm("ip", "-6", "route", "show", "default"):
-        raise RuntimeError("restore requires a worker without an external route")
-    if _vm("sudo", *CTR, "namespaces", "list", "-q").strip():
-        raise RuntimeError("restore requires a clean containerd node")
-    owner = uuid.uuid4().hex
-    with tempfile.TemporaryDirectory() as workspace:
-        staging = Path(workspace)
-        store = ProgramStore(staging, company_id=owner, max_bytes=1 << 30)
-        _ = store.publish(cache / "published.tar", digest=published, architecture="arm64")
-        archive = staging / "program.tar"
-        store.export(published, archive, architecture="arm64")
-        asyncio.run(local_worker(store).install(archive))
-        _check_program(store, published)
-
-
-def _check_program(store: ProgramStore, published: str) -> None:
-    boots = {_vm("cat", "/proc/sys/kernel/random/boot_id").decode().strip()}
-    host = _vm("uname", "-r").decode().strip()
-    for version, expected in (("2.5.1", True), ("3.0.0", False)):
-        payload = json.dumps({"args": {"version": version}, "state": {"n": 5}, "metadata": {}})
-        raw = asyncio.run(_run(store, published, payload.encode()))
-        response = parse_json_object(raw, "PHP proof")
-        boot = response.get("boot")
-        if (
-            not isinstance(boot, str) or not boot or boot in boots
-            or response.get("kernel") in {None, host} or response.get("ok") is not expected
-            or response.get("state") != {"n": 5} or response.get("routes") != 0
-            or response.get("source") is not False or response.get("writable") is not False
-        ):
-            raise RuntimeError(f"unexpected Kata result {response}")
-        check_idle(local_worker(store))
-        boots.add(boot)
-        print(json.dumps({"program": published, "version": version, **response}))
-
-
 class _Args(argparse.Namespace):
     cpus: int = 4
     memory_gib: int = 4
     command: str = ""
     cache: Path = Path()
-    digest: str = ""
-    project: Path = Path()
-    environment: Path = Path()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     _ = parser.add_argument("--cache", type=Path, required=True)
     commands = parser.add_subparsers(dest="command", required=True)
+    _ = commands.add_parser("update-controller")
     up = commands.add_parser("up")
     _ = up.add_argument("--cpus", type=int, default=4, choices=range(1, 33))
     _ = up.add_argument("--memory-gib", type=int, default=4, choices=range(2, 65))
-    publish = commands.add_parser("publish")
-    _ = publish.add_argument("--project", type=Path, required=True)
-    _ = publish.add_argument("--environment", type=Path, required=True)
-    for command in ("verify", "restore", "run"):
-        _ = commands.add_parser(command).add_argument("--digest", required=True)
     args = parser.parse_args(namespace=_Args())
     cache = args.cache.resolve(strict=True)
-    store = ProgramStore(cache / "programs", company_id="local", max_bytes=1 << 30)
-    if args.command == "publish":
-        environment = BuildEnvironment.model_validate_json(args.environment.read_bytes())
-        print(_publish(cache, args.project, environment, store))
-    elif args.command == "run":
-        raw = asyncio.run(_run(store, args.digest, sys.stdin.buffer.read((1 << 20) + 1)))
-        _ = sys.stdout.buffer.write(raw)
-    elif args.command == "up":
-        with tempfile.TemporaryDirectory() as workspace:
-            bundle = Path(workspace) / "node.tar"
-            _bundle(cache, bundle)
-            _create(cache, cpus=args.cpus, memory_gib=args.memory_gib)
-            _install(bundle)
-    elif args.command == "restore":
-        _restore(cache, args.digest)
-    else:
-        _verify_runtime(cache, args.digest)
+    if args.command == "update-controller":
+        from scripts.testing.stack_lock import acquire_stack
+
+        with acquire_stack(wait=True):
+            _update_controller(cache)
+        return
+    with tempfile.TemporaryDirectory() as workspace:
+        bundle = Path(workspace) / "node.tar"
+        _bundle(cache, bundle)
+        _create(cache, cpus=args.cpus, memory_gib=args.memory_gib)
+        _install(bundle)
 
 
 if __name__ == "__main__":

@@ -577,10 +577,17 @@ class A2AChannel(BaseChannel):
     async def _start_message(
         self, params: SendMessageRequest, metadata: JsonObject | None, grant: FlowUIShareGrant | None,
         *, files: list[FileRef] | None = None, schedule_task_id: str | None = None,
+        trial_version: str | None = None,
     ) -> tuple[Task, int | None]:
         """Кадр хода и позиция, с которой читать его обновления."""
         limit = _history_limit(params.configuration)
         prepared = await self._prepare_a2a_params(params, metadata, grant, files)
+        if trial_version is not None and (
+            prepared.flow_id != self.flow_id or prepared.context_id != params.message.context_id
+            or prepared.task_id != params.message.task_id or prepared.branch_id != "default"
+            or grant is not None or prepared.is_resume or prepared.takeover_work_item_id is not None
+        ):
+            raise ValueError("Assistant trial requires its own task and context")
         task_id = prepared.task_id
         await self._register_push_from_send_configuration(params, task_id=task_id)
         if prepared.takeover_work_item_id is not None:
@@ -589,15 +596,17 @@ class A2AChannel(BaseChannel):
             parked = await self._handle_takeover_user_reply(prepared)
             return _limit_history(parked, limit), None
 
-        snapshot, sequence = await self._enqueue_task(prepared, schedule_task_id=schedule_task_id)
+        snapshot, sequence = await self._enqueue_task(
+            prepared, schedule_task_id=schedule_task_id, trial_version=trial_version,
+        )
         return _limit_history(task_for_share_viewer(snapshot, grant), limit), sequence
 
     async def on_message_send(
-        self, params: SendMessageRequest
+        self, params: SendMessageRequest, *, trial_version: str | None = None,
     ) -> Task:
         metadata = _message_metadata(params)
         grant = await self._authorize_message_or_permissions(params, metadata)
-        task, sequence = await self._start_message(params, metadata, grant)
+        task, sequence = await self._start_message(params, metadata, grant, trial_version=trial_version)
         if sequence is None or params.configuration.return_immediately:
             return task
         async for _ in self._task_updates(task.id, after_sequence=sequence, grant=grant):

@@ -19,9 +19,19 @@ function ownsHost(profile: MobileProduct, url: URL): boolean {
         && profile.domains.some(host => url.hostname === host || url.hostname.endsWith('.' + host));
 }
 
+/** Shared by store discovery, app links and native push navigation. */
+export function isMobilePaymentPath(pathname: string): boolean {
+    try {
+        const decoded = decodeURIComponent(pathname).replaceAll('\\', '/');
+        return /\/(?:payments?|checkout|topup)(?:\/|$)/i.test(decoded);
+    } catch {
+        return true;
+    }
+}
+
 export function ownsMobileLink(key: string, url: URL): boolean {
     const profile = Object.entries(catalog).find(([id]) => id === key)?.[1];
-    return !!profile && ownsHost(profile, url) && profile.links.some(root =>
+    return !!profile && ownsHost(profile, url) && !isMobilePaymentPath(url.pathname) && profile.links.some(root =>
         url.pathname === root || (root !== '/' && url.pathname.startsWith(root + '/')));
 }
 
@@ -29,7 +39,8 @@ export function mobilePage(url: URL): MobileProduct | undefined {
     if (url.pathname.includes('//')) return;
     const path = url.pathname.replace(/\/$/, '') || '/';
     const landing = path.replace(/^\/en(?=\/|$)/, '') || '/';
-    if (/\/(?:api|auth|embed|login|join|invite|share|payment|checkout|oauth|preview)(?:\/|$)/.test(path)) return;
+    if (isMobilePaymentPath(path)) return;
+    if (/\/(?:api|auth|embed|login|join|invite|share|oauth|preview)(?:\/|$)/.test(path)) return;
     return Object.values(catalog).find(profile => ownsHost(profile, url) && (
         profile.landing.includes(landing) || profile.services.some(root => path === root || path.startsWith(root + '/'))
     ));

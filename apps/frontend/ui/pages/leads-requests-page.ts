@@ -7,6 +7,7 @@
  * Каждая заявка содержит: lead_request_id, contact_name, email, phone,
  * organization_name, comment, created_at.
  */
+import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { pageMessage } from '../styles/frontend-shared.styles.js';
 import { html, css } from 'lit';
 
@@ -147,7 +148,7 @@ export class FrontendLeadsRequestsPage extends PlatformPage {
                 <tbody>
                     ${list.map((l) => html`
                         <tr>
-                            <td class="created">${new Date(l.created_at).toLocaleString()}</td>
+                            <td class="created">${formatPlatformDateTime(l.created_at, this.platformLocale)}</td>
                             <td>${l.contact_name}</td>
                             <td>
                                 ${l.email

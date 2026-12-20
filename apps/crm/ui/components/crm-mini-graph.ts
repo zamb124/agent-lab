@@ -450,44 +450,43 @@ export class CRMMiniGraph extends PlatformElement {
         this._hasGraphRoute = this.select((state) => Array.isArray(state.router.routes)
             && state.router.routes.some((route) => isPlainRecord(route) && route.key === 'graph'));
         this._entityTypes = this.useResource('crm/entity_types', { autoload: false });
-        this._relationshipTypes = this.useResource('crm/relationship_types', { autoload: true });
+        this._relationshipTypes = this.useResource('crm/relationship_types');
         /** Ответ GET influence-graph только для текущего экземпляра (общий slice lastResult перетирается чужими запросами). */
         this._graphPayload = null;
     }
 
+    private _namespace(): string {
+        return typeof this.namespace === 'string' ? this.namespace.trim() : '';
+    }
+
     _syncEntityTypesForNamespace() {
-        const raw = typeof this.namespace === 'string' ? this.namespace.trim() : '';
+        const raw = this._namespace();
         if (raw.length === 0) {
             return;
         }
         this._entityTypes.load({ namespace: raw });
     }
 
-    override firstUpdated(changed: PropertyValues<this>): void {
-        super.firstUpdated?.(changed);
-        this._syncHostAriaLabel();
-        this._syncEntityTypesForNamespace();
-        if (this._trimEntityId().length > 0) {
-            this._loadGraph();
-        }
-    }
-
-    override updated(changed: PropertyValues<this>): void {
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (changed.has('embedChrome') || changed.has('showViewModeToggle')) {
             this._syncHostAriaLabel();
+        }
+        if (!this.hasUpdated && !this._relationshipTypes.loading && this._relationshipTypes.listTotal === null) {
+            this._relationshipTypes.load(null);
         }
         if (changed.has('namespace')) {
             this._syncEntityTypesForNamespace();
         }
-        if (changed.has('entityId')) {
+        if (changed.has('entityId') || changed.has('namespace')) {
             const prevRaw = changed.get('entityId');
             const prev = typeof prevRaw === 'string' ? prevRaw.trim() : '';
             const cur = this._trimEntityId();
             this._compactZoom = 1;
             if (cur.length === 0) {
                 this._destroyGraphState();
-            } else if (prev !== cur) {
-                this._loadGraph();
+            } else if (prev !== cur || changed.has('namespace')) {
+                void this._loadGraph();
             }
             return;
         }
@@ -699,14 +698,14 @@ export class CRMMiniGraph extends PlatformElement {
         // Wire-контракт команды — snake_case как в graph workspace: entity_id + max_depth
         // верхним уровнем; namespace пробрасываем — иначе обход идёт вслепую по всем
         // пространствам компании, а embed банка памяти обязан жить внутри своего банка
-        const ns = typeof this.namespace === 'string' ? this.namespace.trim() : '';
+        const ns = this._namespace();
+        const isCurrent = () => this.isConnected && this._trimEntityId() === id && this._namespace() === ns;
         const graphResult = await this._graphOp.run({
             entity_id: id,
             max_depth: this._getFetchDepth(),
             namespace: ns.length > 0 ? ns : null,
         });
-        const current = this._trimEntityId();
-        if (current !== id) {
+        if (!isCurrent()) {
             return;
         }
         if (!isPlainRecord(graphResult)) {
@@ -723,21 +722,12 @@ export class CRMMiniGraph extends PlatformElement {
         }
         this._graphPayload = graphResult;
         this._clampInitialDisplayDepth();
+        if (this._resolvedViewMode() === 'mindmap') this._fitNonce += 1;
         this.requestUpdate();
         await this.updateComplete;
-        if (this._trimEntityId() !== id) {
-            return;
-        }
-        const vm = this._resolvedViewMode();
-        if (vm === '3d') {
-            await this._ensureThree();
-            if (this._trimEntityId() !== id) {
-                return;
-            }
-            this._initGraph();
-        } else {
-            this._fitNonce += 1;
-        }
+        if (!isCurrent() || this.viewMode !== '3d') return;
+        await this._ensureThree();
+        if (isCurrent() && this.viewMode === '3d') this._initGraph();
     }
 
     _normalizeSceneNodes() {

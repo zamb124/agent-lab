@@ -11,7 +11,15 @@
 # Этап 1: базовый образ (предсобранный, содержит весь Python-стек)
 # ============================================
 ARG BASE_IMAGE=linnex.cr.cloud.ru/agent-lab-base:latest
+FROM rust:1.100.1-bookworm AS sandbox-builder
+WORKDIR /source
+COPY apps/sandbox/ ./apps/sandbox/
+COPY core/capabilities/sandbox_libraries.json ./core/capabilities/
+COPY core/billing/sandbox_included_ms ./core/billing/
+RUN --mount=type=cache,target=/usr/local/cargo/registry     cargo build --manifest-path apps/sandbox/Cargo.toml --release --locked --package sandbox
+
 FROM ${BASE_IMAGE} AS base-final
+COPY --from=sandbox-builder /source/apps/sandbox/target/release/sandbox /usr/local/bin/sandbox
 ARG PIP_INDEX_URL=https://pypi-mirror.gitverse.ru/simple
 ARG NPM_REGISTRY=https://npm-mirror.gitverse.ru
 
@@ -41,37 +49,28 @@ RUN --mount=type=cache,id=linnex-sandbox-uv,target=/var/cache/sdk-python,sharing
     --mount=type=cache,id=linnex-sandbox-npm,target=/var/cache/sdk-node,sharing=locked \
     groupadd --system --gid 10001 sandbox \
     && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin sandbox \
-    && mkdir -p /opt/sandbox/python-site /opt/sandbox/node-modules \
+    && mkdir -p /opt/sandbox/sandbox-python-site /opt/sandbox/sandbox-node-modules \
     && UV_HTTP_TIMEOUT=300 uv pip install --cache-dir /var/cache/sdk-python --link-mode copy \
-        --python /opt/venv/bin/python --index-url "${PIP_INDEX_URL}" --target /opt/sandbox/python-site \
+        --python /opt/venv/bin/python --index-url "${PIP_INDEX_URL}" --target /opt/sandbox/sandbox-python-site \
         -r apps/sandbox/sdk/requirements.txt \
-    && cp apps/sandbox/sdk/package*.json /opt/sandbox/node-modules/ \
-    && npm ci --cache /var/cache/sdk-node --prefer-offline --ignore-scripts --prefix /opt/sandbox/node-modules \
+    && cp apps/sandbox/sdk/package*.json /opt/sandbox/sandbox-node-modules/ \
+    && npm ci --cache /var/cache/sdk-node --prefer-offline --ignore-scripts --prefix /opt/sandbox/sandbox-node-modules \
         --omit=dev --no-audit --no-fund --registry "${NPM_REGISTRY}" --replace-registry-host=npmjs \
-    && python -c "import hashlib, pathlib; src=pathlib.Path('apps/sandbox/sdk/requirements.txt').read_bytes(); pathlib.Path('/opt/sandbox/python-site/.requirements.sha256').write_text(hashlib.sha256(src).hexdigest())" \
-    && python -c "import hashlib, pathlib; src=pathlib.Path('apps/sandbox/sdk/package.json').read_bytes()+pathlib.Path('apps/sandbox/sdk/package-lock.json').read_bytes(); pathlib.Path('/opt/sandbox/node-modules/.package.sha256').write_text(hashlib.sha256(src).hexdigest())" \
+    && python -c "import hashlib, pathlib; src=pathlib.Path('apps/sandbox/sdk/requirements.txt').read_bytes(); pathlib.Path('/opt/sandbox/sandbox-python-site/.requirements.sha256').write_text(hashlib.sha256(src).hexdigest())" \
+    && python -c "import hashlib, pathlib; src=pathlib.Path('apps/sandbox/sdk/package.json').read_bytes()+pathlib.Path('apps/sandbox/sdk/package-lock.json').read_bytes(); pathlib.Path('/opt/sandbox/sandbox-node-modules/.package.sha256').write_text(hashlib.sha256(src).hexdigest())" \
     && chmod -R a+rX /opt/sandbox
 
 COPY core/ ./core/
 COPY mobile/config/products.json ./mobile/config/products.json
 COPY apps/ ./apps/
 COPY scripts/ ./scripts/
-ENV TREE_SITTER_LANGUAGE_PACK_CACHE_DIR=/opt/sandbox/grammars
-# Архивы остаются в кэше BuildKit. В образ входят только парсеры установленной версии.
-RUN --mount=type=cache,id=linnex-tree-sitter,target=/var/cache/parsers,sharing=locked \
-    env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u ALL_PROXY -u all_proxy \
-    TREE_SITTER_LANGUAGE_PACK_CACHE_DIR=/var/cache/parsers python - <<'PYTHON'
-import shutil
-from pathlib import Path
-from tree_sitter_language_pack import cache_dir
-from apps.sandbox.services.syntax import install_grammars
-
-install_grammars()
-libs = Path(cache_dir())
-shutil.copytree(libs, Path("/opt/sandbox/grammars") / libs.relative_to("/var/cache/parsers"))
-PYTHON
-RUN --network=none chmod -R a+rX /opt/sandbox/grammars \
-    && python -c "from apps.sandbox.services.syntax import install_grammars; install_grammars()"
+COPY apps/sandbox/lsp/package*.json /opt/sandbox/sandbox-node-lsp-modules/
+RUN npm ci --ignore-scripts --omit=dev --prefix /opt/sandbox/sandbox-node-lsp-modules --no-audit --no-fund \
+    && uv venv /opt/sandbox/sandbox-python-lsp-venv --python /opt/venv/bin/python \
+    && uv pip install --python /opt/sandbox/sandbox-python-lsp-venv/bin/python basedpyright==1.39.4 \
+    && GOBIN=/opt/sandbox/sandbox-go-lsp/bin go install golang.org/x/tools/gopls@v0.24.0 \
+    && dotnet tool install csharp-ls --version 0.28.0 --tool-path /opt/sandbox/sandbox-csharp-lsp \
+    && chmod -R a+rX /opt/sandbox
 COPY migrations/ ./migrations/
 COPY conf/ ./conf/
 COPY tests/ui/design-system/catalog.yaml ./tests/ui/design-system/catalog.yaml

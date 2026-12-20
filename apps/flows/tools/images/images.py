@@ -5,50 +5,15 @@ images_generate — capability images.generate (prompt → file_ids);
 images_edit — capability images.edit (prompt + references → file_ids).
 """
 
-from typing import Literal
 
-from pydantic import BaseModel
 
-from apps.flows.config import get_settings as get_flows_settings
-from apps.flows.src.files.state_file_refs import upsert_state_file
-from apps.flows.src.runners.capability_context import capability_execution_context
-from apps.flows.src.services.flow_ui_cards import show_files
-from apps.flows.src.state import ExecutionState
-from apps.flows.src.tools.decorator import tool
+from apps.flows.src.tools.sandbox_tool import sandbox_tool
 from apps.flows.tools.tool_access import STANDARD_USER_TOOL_GROUPS
-from core.capabilities import CapabilityCallRequest
-from core.clients.image_gen import ImageGenReference, ImagesEditArgs, ImagesGenerateArgs
-from core.clients.sandbox_client import SandboxClient
-from core.files.file_ref import FileRef
-from core.types import JsonObject, require_json_object
+from core.clients.image_gen import ImagesEditArgs, ImagesGenerateArgs
 
-
-def _image_gen_kwargs(args: BaseModel) -> JsonObject:
-    return require_json_object(
-        args.model_dump(mode="json", exclude_none=True),
-        "images.args",
-    )
-
-
-def _apply_image_result(state: ExecutionState, response: JsonObject) -> JsonObject:
-    files = response.get("files")
-    file_refs: list[FileRef] = []
-    if isinstance(files, list):
-        for item in files:
-            payload = (
-                {k: v for k, v in item.items() if k != "bytes_b64"}
-                if isinstance(item, dict)
-                else item
-            )
-            file_refs.append(FileRef.model_validate(payload))
-    for file_ref in file_refs:
-        upsert_state_file(state, file_ref)
-    if file_refs:
-        _ = show_files(state, file_refs)
-    return response
-
-
-@tool(
+images_generate = sandbox_tool(
+    timeout_seconds=None,
+    present_files=True,
     name="images_generate",
     description=(
         "Generate images from a text prompt via universal image API "
@@ -63,49 +28,11 @@ def _apply_image_result(state: ExecutionState, response: JsonObject) -> JsonObje
     permission=list(STANDARD_USER_TOOL_GROUPS),
     effects=["create"],
 )
-async def images_generate(
-    *,
-    state: ExecutionState,
-    prompt: str,
-    model: str | None = None,
-    count: int = 1,
-    aspect_ratio: str | None = None,
-    image_size: Literal["1K", "2K", "4K"] | None = None,
-    output_format: Literal["png", "jpeg", "webp"] | None = None,
-    seed: int | None = None,
-    negative_prompt: str | None = None,
-    include_bytes_b64: bool = False,
-    sandbox_client: SandboxClient,
-) -> JsonObject:
-    args = ImagesGenerateArgs(
-        prompt=prompt,
-        model=model,
-        count=count,
-        aspect_ratio=aspect_ratio,
-        image_size=image_size,
-        output_format=output_format,
-        seed=seed,
-        negative_prompt=negative_prompt,
-        include_bytes_b64=include_bytes_b64,
-    )
-    timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
-    execution_context = capability_execution_context(
-        state,
-        allowed_capabilities=["images.generate"],
-    )
-    response = await sandbox_client.call(
-        CapabilityCallRequest(
-            context=execution_context,
-            name="images.generate",
-            kwargs=_image_gen_kwargs(args),
-        ),
-        timeout=timeout,
-    )
-    result = require_json_object(response.result, "images_generate.result")
-    return _apply_image_result(state, result)
 
 
-@tool(
+images_edit = sandbox_tool(
+    timeout_seconds=None,
+    present_files=True,
     name="images_edit",
     description=(
         "Edit images from a prompt plus reference images via "
@@ -120,47 +47,3 @@ async def images_generate(
     permission=list(STANDARD_USER_TOOL_GROUPS),
     effects=["create"],
 )
-async def images_edit(
-    *,
-    state: ExecutionState,
-    prompt: str,
-    model: str | None = None,
-    references: list[ImageGenReference],
-    mask_file_id: str | None = None,
-    count: int = 1,
-    aspect_ratio: str | None = None,
-    image_size: Literal["1K", "2K", "4K"] | None = None,
-    output_format: Literal["png", "jpeg", "webp"] | None = None,
-    seed: int | None = None,
-    negative_prompt: str | None = None,
-    include_bytes_b64: bool = False,
-    sandbox_client: SandboxClient,
-) -> JsonObject:
-    args = ImagesEditArgs(
-        prompt=prompt,
-        model=model,
-        references=references,
-        mask_file_id=mask_file_id,
-        count=count,
-        aspect_ratio=aspect_ratio,
-        image_size=image_size,
-        output_format=output_format,
-        seed=seed,
-        negative_prompt=negative_prompt,
-        include_bytes_b64=include_bytes_b64,
-    )
-    timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
-    execution_context = capability_execution_context(
-        state,
-        allowed_capabilities=["images.edit"],
-    )
-    response = await sandbox_client.call(
-        CapabilityCallRequest(
-            context=execution_context,
-            name="images.edit",
-            kwargs=_image_gen_kwargs(args),
-        ),
-        timeout=timeout,
-    )
-    result = require_json_object(response.result, "images_edit.result")
-    return _apply_image_result(state, result)

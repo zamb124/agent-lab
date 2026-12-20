@@ -1,17 +1,17 @@
 """Короткая ссылка. Таблица ``platform_short_links`` в ``platform_shared``."""
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import execute_raw
 from oxyde.exceptions import IntegrityError
-from pydantic import field_validator
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.short_links.kinds import SHORT_LINK_KIND_SYNC_CALL_JOIN
 from core.short_links.payloads import ShortLinkPayload
 from core.types import JsonObject, require_json_object
+from core.utils.time import utcnow
 
 
 class PlatformShortLink(PlatformModel):
@@ -28,13 +28,9 @@ class PlatformShortLink(PlatformModel):
 
     kind: str = DbField(db_index=True, max_length=64)
     payload: JsonObject = DbField(db_type="JSONB")
-    expires_at: datetime = DbField(db_index=True)
-    created_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
+    expires_at: datetime = instant_field(db_index=True)
+    created_at: datetime = instant_field(default_factory=utcnow)
 
-    @field_validator("expires_at", "created_at")
-    @classmethod
-    def as_utc(cls, value: datetime) -> datetime:
-        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
     @classmethod
     async def insert_try(

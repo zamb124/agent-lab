@@ -31,7 +31,9 @@ from core.billing.service import (
     BillingService,
 )
 from core.config.models import CallsConfig
+from core.identity.flow_employee import is_flow_employee_user_id
 from core.logging import get_logger
+from core.models.identity_models import User
 from core.platform_brand.resolver import resolve_context_host, resolve_livekit_public_url
 from core.tracing.operation_span import traced_operation
 from core.types import OtelAttributeValue
@@ -371,19 +373,41 @@ class LiveKitClient:
             async with LiveKitAPI(self._api_url(), self._api_key, self._api_secret) as inner:
                 return await inner.egress.stop_egress(request)
 
-    def generate_token(self, *, room_name: str, identity: str, can_publish: bool = True) -> str:
+    def employee_token(self, *, room_name: str, employee: User, metadata: str) -> str:
+        """Server-only credentials. Selective mic subscription and audio publishing."""
+        grants = VideoGrants(
+            room_join=True, room=room_name, can_publish_sources=["microphone"],
+            can_update_own_metadata=True,
+        )
+        # Admit with an AI label from the very first participant update.
+        return (
+            AccessToken(self._api_key, self._api_secret)
+            .with_identity(employee.user_id)
+            .with_name(employee.name)
+            .with_metadata(metadata)
+            .with_grants(grants)
+            .to_jwt()
+        )
+
+    def generate_token(self, *, room_name: str, identity: str, display_name: str) -> str:
         """
         Генерирует JWT access token для подключения клиента к LiveKit комнате.
 
         Токен подписывается api_secret и содержит VideoGrants.
         """
+        if is_flow_employee_user_id(identity):
+            raise PermissionError("Employees require explicit server-side admission")
         grants = VideoGrants(
             room_join=True,
             room=room_name,
-            can_publish=can_publish,
+            can_publish=True,
             can_subscribe=True,
+            can_update_own_metadata=False,
         )
         token = (
-            AccessToken(self._api_key, self._api_secret).with_identity(identity).with_grants(grants)
+            AccessToken(self._api_key, self._api_secret)
+            .with_identity(identity)
+            .with_name(display_name)
+            .with_grants(grants)
         )
         return token.to_jwt()

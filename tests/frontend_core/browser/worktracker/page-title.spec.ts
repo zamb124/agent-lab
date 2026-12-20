@@ -8,7 +8,6 @@ import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-button.js';
-import '../../../../apps/worktracker/ui/components/worktracker-page-header.js';
 import { metrics, titleOf } from '../helpers/page-header.js';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
@@ -38,9 +37,9 @@ describe('worktracker page title', function () {
                     <page-header id="island" title=${TITLE} subtitle="Остров"></page-header>
                 </platform-island>
                 <platform-island style="display:block;width:640px;height:180px;">
-                    <worktracker-page-header id="inbox" title=${TITLE}>
-                        <platform-button slot="actions" variant="primary" density="compact">Новая задача</platform-button>
-                    </worktracker-page-header>
+                    <page-header id="inbox" title=${TITLE}>
+                        <platform-button slot="actions" variant="primary" icon="plus" aria-label="Новая задача"></platform-button>
+                    </page-header>
                 </platform-island>
             </div>
         `);
@@ -56,12 +55,14 @@ describe('worktracker page title', function () {
         expect(inbox.tracking).to.equal(island.tracking);
 
         const islandHost = document.querySelector('#island');
-        const inboxHost = document.querySelector('#inbox')?.shadowRoot?.querySelector('page-header');
+        const inboxHost = document.querySelector('#inbox');
         if (!(islandHost instanceof HTMLElement) || !(inboxHost instanceof HTMLElement)) {
             throw new Error('headers required');
         }
         expect(getComputedStyle(inboxHost).marginBottom).to.equal(getComputedStyle(islandHost).marginBottom);
 
+        const action = inboxHost.querySelector('platform-button');
+        expect(action?.shadowRoot?.querySelector('button')?.getAttribute('aria-label')).to.equal('Новая задача');
         const box = stage.getBoundingClientRect();
         await executeServerCommand('review-screenshot', {
             path: SHOT,

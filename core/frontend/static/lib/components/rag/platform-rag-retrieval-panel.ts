@@ -144,6 +144,8 @@ export class PlatformRagRetrievalPanel extends PlatformElement {
 
     _patch(field: string, rawValue: unknown): void {
         const current = this._panelValue();
+        if (this.disabled || (this.showPlatformDefaultsToggle && current.usePlatformDefaults === true
+            && field !== 'usePlatformDefaults') || current[field] === rawValue) return;
         const next = { ...current, [field]: rawValue };
         this._emitValue(next);
     }

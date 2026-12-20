@@ -195,11 +195,17 @@ def write_next_migration(
     return path
 
 
-def generate_migration_files(service: str | None = None) -> None:
-    """Пишет миграцию по дифу моделей и уже лежащих файлов ``migrations/<db>/``."""
+def registered_migration_tables() -> dict[str, set[str]]:
+    """Единый реестр для генератора и сверки схемы."""
     register_migration_services()
     _load_tables()
     _assert_aliases_registered()
+    return {svc.name: _tables_for_alias(svc.name) for svc in get_all_services()}
+
+
+def generate_migration_files(service: str | None = None) -> None:
+    """Пишет миграцию по дифу моделей и уже лежащих файлов."""
+    tables = registered_migration_tables()
     services = [get_service_by_name(service)] if service is not None else get_all_services()
     vector_databases = set(load_migration_manifest().postgres.vector_extensions)
     root = get_project_root()
@@ -208,7 +214,7 @@ def generate_migration_files(service: str | None = None) -> None:
         directory.mkdir(parents=True, exist_ok=True)
         operations = _diff_operations(
             _replayed_schema_json(directory),
-            _schema_json(_tables_for_alias(svc.name)),
+            _schema_json(tables[svc.name]),
         )
         if not operations:
             logger.info("oxyde_migration_unchanged", service=svc.name)

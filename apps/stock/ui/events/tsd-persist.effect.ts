@@ -11,6 +11,7 @@
  * чтобы перезагрузка терминала не стирала набранные строки.
  */
 
+import { readInstantMilliseconds } from '@platform/lib/utils/instant.js';
 import { CoreEvents } from '@platform/lib/events/index.js';
 import type { EffectCtx, PlatformEvent } from '@platform/lib/events/contract.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -83,19 +84,18 @@ function _contextSnapshot(getState: () => unknown): Record<string, unknown> {
     };
 }
 
+function _fresh(value: unknown, now: number): boolean {
+    const at = readInstantMilliseconds(value);
+    return at !== null && now - at <= TSD_OUTBOX_TTL_MS;
+}
+
 function _snapshotFresh(value: unknown): value is Record<string, unknown> {
-    return isPlainRecord(value)
-        && typeof value.at === 'string'
-        && Date.now() - Date.parse(value.at) <= TSD_OUTBOX_TTL_MS;
+    return isPlainRecord(value) && _fresh(value.at, Date.now());
 }
 
 function _freshItems(items: unknown[]): unknown[] {
     const now = Date.now();
-    return items.filter((item) => {
-        if (!isPlainRecord(item) || typeof item.enqueued_at !== 'string') return false;
-        const enqueued = Date.parse(item.enqueued_at);
-        return Number.isFinite(enqueued) && now - enqueued <= TSD_OUTBOX_TTL_MS;
-    });
+    return items.filter(item => isPlainRecord(item) && _fresh(item.enqueued_at, now));
 }
 
 export function createTsdPersistEffect() {

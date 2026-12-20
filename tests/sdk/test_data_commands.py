@@ -5,7 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from platform_sdk.commands import _poll_document, cmd_rag_index, cmd_rag_ns, cmd_rag_search, cmd_search_providers
+from platform_sdk.commands import (
+    _poll_document,
+    cmd_rag_index,
+    cmd_rag_ns,
+    cmd_rag_search,
+    cmd_search_providers,
+)
 from platform_sdk.context_store import PlatformContext
 from platform_sdk.errors import EXIT_CONFLICT, EXIT_UNAVAILABLE, PlatformCliError
 from platform_sdk.http import PlatformClient

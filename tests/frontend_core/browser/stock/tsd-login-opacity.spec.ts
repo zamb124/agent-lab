@@ -1,6 +1,6 @@
 /**
  * Вход на терминал склада: камера бейджа в простое на общей непрозрачности.
- * Пока бейдж проверяется, форма уступает спиннеру; отказ возвращает поле и причину.
+ * При проверке бейджа поле и камера остаются на месте. Отказ допускает повторный ввод.
  */
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
@@ -134,6 +134,18 @@ describe('tsd login opacity', function () {
         fixtureCleanup();
     });
 
+    it('оставляет поле бейджа и камеру над нижней навигацией в альбомной ориентации', async () => {
+        await setViewport({ width: 740, height: 360 });
+        const root = await fixture<TestEl>(html`
+            <stock-tsd-login-page style="height:calc(100dvh - var(--app-content-bottom-padding-mobile))"></stock-tsd-login-page>
+        `);
+        await elementUpdated(root);
+        const bottom = root.getBoundingClientRect().bottom;
+        for (const control of [badgeInput(page()), cameraButton(page())]) {
+            expect(control.getBoundingClientRect().bottom).to.be.at.most(bottom);
+        }
+    });
+
     it('камера бейджа в простое берёт общую непрозрачность', async () => {
         const bodies: string[] = [];
         const resolvers: Array<(response: Response) => void> = [];
@@ -208,11 +220,16 @@ describe('tsd login opacity', function () {
         cameraButton(login).disabled = false;
         await waitUntil(() => getComputedStyle(cameraButton(login)).opacity === '1', 'camera restored', { timeout: 3000 });
 
+        const initialTop = input.getBoundingClientRect().top;
         input.value = '  B-14  ';
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         await waitUntil(() => shadow(login).querySelector('platform-spinner') instanceof HTMLElement, 'badge busy', { timeout: 3000 });
-        expect(shadow(login).querySelector('button.manual-btn')).to.equal(null);
-        expect(input.isConnected).to.equal(false);
+        expect(cameraButton(login).disabled).to.equal(true);
+        expect(badgeInput(login)).to.equal(input);
+        expect(input.readOnly).to.equal(true);
+        expect(input.getBoundingClientRect().top).to.equal(initialTop);
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        expect(bodies).to.have.length(1);
         const busyWrap = shadow(login).querySelector('.wrap');
         if (!(busyWrap instanceof HTMLElement)) throw new Error('tsd login wrap required');
         await shoot(busyWrap, BUSY_SHOT);
@@ -241,17 +258,15 @@ describe('tsd login opacity', function () {
         if (!(errorWrap instanceof HTMLElement)) throw new Error('tsd login wrap required');
         await shoot(errorWrap, ERROR_SHOT);
 
-        const beforeEmpty = bodies.length;
-        const again = badgeInput(login);
-        again.value = '';
-        again.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-        await waitUntil(() => bodies.length > beforeEmpty, 'empty badge', { timeout: 3000 });
-        const lastBody = bodies[bodies.length - 1];
-        if (lastBody === undefined) throw new Error('empty badge body required');
-        const emptyBody: unknown = JSON.parse(lastBody);
-        if (typeof emptyBody !== 'object' || emptyBody === null || !('code' in emptyBody)) {
-            throw new Error('empty badge body required');
-        }
-        expect(emptyBody.code).to.equal('');
+        expect(bodies).to.have.length(1);
+        expect(input.readOnly).to.equal(false);
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        expect(bodies).to.have.length(1);
+        input.value = 'B-15';
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        await waitUntil(() => bodies.length === 2, 'retry with another badge');
+        await waitUntil(() => !input.readOnly, 'field restored after retry');
+        expect(bodies).to.have.length(2);
+        expect(shadow(login).querySelector('.error')).to.exist;
     });
 });

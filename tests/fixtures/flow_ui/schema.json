@@ -1693,6 +1693,11 @@
           "title": "Show Files Panel",
           "type": "boolean"
         },
+        "show_memory": {
+          "default": true,
+          "title": "Show Memory",
+          "type": "boolean"
+        },
         "show_reasoning": {
           "default": false,
           "title": "Show Reasoning",
@@ -5566,6 +5571,15 @@
       }
     },
     "JsonValue": {},
+    "Language": {
+      "description": "Поддерживаемые языки",
+      "enum": [
+        "ru",
+        "en"
+      ],
+      "title": "Language",
+      "type": "string"
+    },
     "WorkItemState": {
       "description": "Движковое состояние задачи (стейт-машина ядра).",
       "enum": [
@@ -5598,6 +5612,29 @@
       "pattern": "^[a-z][a-z0-9_-]*$",
       "title": "Start Page Id",
       "type": "string"
+    },
+    "translations": {
+      "additionalProperties": {
+        "patternProperties": {
+          "^[^{}]+$": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "pattern": "^[^{}]+$",
+            "type": "string"
+          }
+        },
+        "propertyNames": {
+          "maxLength": 4096,
+          "minLength": 1
+        },
+        "type": "object"
+      },
+      "description": "Переводы статических заголовков, подписей выбора задачи и текста диалога по исходной строке.",
+      "propertyNames": {
+        "$ref": "#/$defs/Language"
+      },
+      "title": "Translations",
+      "type": "object"
     }
   },
   "required": [

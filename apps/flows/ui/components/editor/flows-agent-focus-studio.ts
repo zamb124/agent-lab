@@ -180,12 +180,16 @@ export class FlowsAgentFocusStudio extends PlatformElement {
                 padding-bottom: var(--space-8);
             }
 
-            @media (max-width: 520px) {
-                .studio-nav, .studio-stage { padding-inline: var(--space-2); }
-                .studio-stage-inner { padding: var(--space-2); }
-            }
             .studio-stage-inner[data-section='prompt'] {
                 padding: var(--space-3);
+            }
+
+            @media (max-width: 520px) {
+                /* Имя уже доступно в редактируемой шапке. */
+                .studio-title { display: none; }
+                .studio-chrome, .studio-nav { padding: var(--space-1) var(--space-2); }
+                .studio-stage { padding: 0 var(--space-2) var(--space-2); }
+                .studio-stage-inner, .studio-stage-inner[data-section='prompt'] { padding: var(--space-2); }
             }
 
             flows-property-panel {

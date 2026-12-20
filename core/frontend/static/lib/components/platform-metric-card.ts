@@ -11,6 +11,7 @@ export class PlatformMetricCard extends PlatformElement {
     static override properties: PropertyDeclarations = {
         label: { type: String },
         value: { type: Number },
+        displayValue: { type: String, attribute: 'display-value' },
         locale: { type: String },
         tone: { type: String },
         refreshing: { type: Boolean },
@@ -18,6 +19,7 @@ export class PlatformMetricCard extends PlatformElement {
 
     declare label: string;
     declare value: number;
+    declare displayValue: string | null;
     declare locale: string;
     declare tone: string;
     declare refreshing: boolean;
@@ -28,6 +30,7 @@ export class PlatformMetricCard extends PlatformElement {
             :host {
                 display: block;
                 height: 100%;
+                min-width: 0;
             }
             .card {
                 position: relative;
@@ -58,10 +61,11 @@ export class PlatformMetricCard extends PlatformElement {
                 color: var(--text-tertiary);
                 text-transform: uppercase;
                 letter-spacing: var(--tracking-wide);
-                display: -webkit-box;
-                -webkit-box-orient: vertical;
-                -webkit-line-clamp: 2;
-                overflow: hidden;
+                overflow-wrap: anywhere;
+                text-wrap: balance;
+            }
+            @media (max-width: 480px) {
+                .label { text-transform: none; letter-spacing: normal; }
             }
             .value-row {
                 flex: 0 0 auto;
@@ -70,7 +74,11 @@ export class PlatformMetricCard extends PlatformElement {
                 gap: var(--space-2);
                 margin-top: var(--space-2);
             }
+            ::slotted(*) { margin-block-start: var(--space-2); }
             .value {
+                min-width: 0;
+                overflow-wrap: anywhere;
+                font-variant-numeric: tabular-nums;
                 font-size: var(--text-xl);
                 font-weight: var(--font-semibold);
                 color: var(--text-primary);
@@ -89,7 +97,11 @@ export class PlatformMetricCard extends PlatformElement {
             }
             .refresh-indicator.active {
                 opacity: 1;
-                animation: metric-card-pulse 1.2s ease-in-out infinite;
+                animation: metric-card-pulse var(--motion-duration-loading) var(--motion-ease-standard) infinite;
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .refresh-indicator { transition: none; transform: none; }
+                .refresh-indicator.active { animation: none; }
             }
             @keyframes metric-card-pulse {
                 0%, 100% { transform: scale(0.85); opacity: 0.35; }
@@ -102,6 +114,7 @@ export class PlatformMetricCard extends PlatformElement {
         super();
         this.label = '';
         this.value = 0;
+        this.displayValue = null;
         this.locale = 'en';
         this.tone = '';
         this.refreshing = false;
@@ -112,15 +125,15 @@ export class PlatformMetricCard extends PlatformElement {
         return html`
             <div class="card ${toneClass}">
                 <div class="label">${this.label}</div>
-                <div class="value-row">
+                <div class="value-row" aria-busy=${String(this.refreshing)}>
                     <div class="value">
-                        <platform-animated-number
-                            .value=${this.value}
-                            .locale=${this.locale}
-                        ></platform-animated-number>
+                        ${this.displayValue ?? html`
+                            <platform-animated-number .value=${this.value} .locale=${this.locale}></platform-animated-number>
+                        `}
                     </div>
                     <span class="refresh-indicator ${this.refreshing ? 'active' : ''}"></span>
                 </div>
+                <slot></slot>
             </div>
         `;
     }

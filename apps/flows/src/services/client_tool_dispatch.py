@@ -22,7 +22,7 @@ from apps.flows.src.models.client_tool_wave import ClientToolWave, ClientToolWav
 from core.errors.boundary import PlatformNotFoundError
 from core.logging import get_logger
 from core.pagination import ListResponse
-from core.utils.time import utcnow
+from core.utils.time import format_instant, utcnow
 
 logger = get_logger(__name__)
 
@@ -84,7 +84,7 @@ def record_from_wave(wave: ClientToolWave) -> ClientToolPendingRecord:
         question=wave.question,
         calls=wave.call_specs(),
         device_name=wave.device_name,
-        created_at=wave.parked_at.isoformat(),
+        created_at=format_instant(wave.parked_at),
     )
 
 

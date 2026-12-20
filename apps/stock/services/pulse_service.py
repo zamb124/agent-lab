@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 from apps.stock.models import (
@@ -24,7 +24,7 @@ from apps.stock.models.api import (
 from apps.stock.models.enums import StockMoveLineKind
 from apps.stock.models.valuation import quantize
 from core.errors.boundary import PlatformNotFoundError
-from core.utils.time import utcnow
+from core.utils.time import format_instant, utcnow
 
 
 class PulseService:
@@ -53,10 +53,10 @@ class PulseService:
                 operation_code=op_code_by_id.get(t.operation_type_id, "internal"),
                 state=t.state,
                 scheduled_at=(
-                    t.scheduled_at.isoformat() if t.scheduled_at is not None else None
+                    format_instant(t.scheduled_at) if t.scheduled_at is not None else None
                 ),
                 age_seconds=(
-                    now - t.created_at.replace(tzinfo=UTC)
+                    now - t.created_at
                 ).total_seconds(),
             )
             for t in transfers
@@ -78,7 +78,7 @@ class PulseService:
                     avg_by_product.get(q.product_id, Decimal("0")) * q.quantity
                 ),
                 last_move_at=(
-                    last_moves[q.product_id].isoformat()
+                    format_instant(last_moves[q.product_id])
                     if q.product_id in last_moves
                     else None
                 ),
@@ -137,8 +137,8 @@ class PulseService:
                 1 for line in lines if line.kind == StockMoveLineKind.CONTAINER
             ),
             lines_per_hour=quantize(pace),
-            first_done_at=done_ats[0].isoformat() if done_ats else None,
-            last_done_at=done_ats[-1].isoformat() if done_ats else None,
+            first_done_at=format_instant(done_ats[0]) if done_ats else None,
+            last_done_at=format_instant(done_ats[-1]) if done_ats else None,
         )
 
     async def _avg_costs(

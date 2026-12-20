@@ -8,16 +8,15 @@ from typing import ClassVar, Literal, Self
 
 from oxyde import Field as DbField
 from oxyde import Index
-from pydantic import SerializationInfo, field_serializer, model_validator
+from pydantic import SerializationInfo, field_serializer
 
 from apps.flows.src.models.evaluation_lab.contracts import (
     EvaluationTargetFlow,
     EvaluationTargetNode,
     EvaluationTurn,
-    as_utc,
 )
 from core.models import StrictBaseModel
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 from core.types import JsonObject
 
 
@@ -41,8 +40,8 @@ class EvaluationCase(CompanyScopedModel):
     name: str = DbField()
     branch_ids: Literal["*"] | list[str] = DbField(db_type="JSONB")
     turns: list[EvaluationTurn] = DbField(min_length=1, db_type="JSONB")
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     company_id: str = DbField(default="", db_index=True)
     description: str = DbField(default="", db_type="TEXT")
     target: EvaluationTargetFlow | EvaluationTargetNode = DbField(
@@ -68,11 +67,6 @@ class EvaluationCase(CompanyScopedModel):
             return json.dumps(value)
         return value
 
-    @model_validator(mode="after")
-    def bind_utc_timestamps(self) -> Self:
-        self.created_at = as_utc(self.created_at)
-        self.updated_at = as_utc(self.updated_at)
-        return self
 
     @classmethod
     async def by_suite_and_name(cls, suite_id: str, name: str) -> Self | None:

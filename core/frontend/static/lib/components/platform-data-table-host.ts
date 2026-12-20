@@ -2,6 +2,8 @@
  * platform-data-table-host — native Lit grid for FileCategory.DATA_TABLE (.sqlite).
  * Rows come from office paging API; SQLite is never loaded in the browser.
  */
+import { utcInstant } from '../utils/instant.js';
+import { repeat } from 'lit/directives/repeat.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
@@ -190,6 +192,7 @@ export class PlatformDataTableHost extends PlatformElement {
     private _mutateBaseUrl: string;
     private _bootstrappedFileId: string;
     private _filterTimer: number | null;
+    private _rowsRequest = 0;
     private _ignoreBlurCommit: boolean;
     private _editDraft: string;
 
@@ -290,8 +293,12 @@ export class PlatformDataTableHost extends PlatformElement {
             tbody tr:nth-child(even) td {
                 background: var(--bg-secondary);
             }
-            tbody tr:hover td {
-                background: var(--glass-tint-strong);
+            @media (hover: hover) and (pointer: fine) {
+                tbody tr:hover td { background: var(--glass-tint-medium); }
+                td.cell-editable:hover {
+                    outline: 1px solid var(--accent);
+                    outline-offset: -1px;
+                }
             }
             th.sys, td.sys {
                 color: var(--text-tertiary);
@@ -338,9 +345,13 @@ export class PlatformDataTableHost extends PlatformElement {
                 cursor: cell;
                 min-height: 2rem;
             }
-            td.cell-editable:hover {
-                outline: 1px solid var(--accent);
-                outline-offset: -1px;
+            td.cell-editable:focus-visible {
+                outline: var(--focus-outline);
+                outline-offset: -2px;
+            }
+            td.cell-editable:active {
+                background: var(--glass-tint-strong);
+                box-shadow: var(--platform-btn-edge-pressed);
             }
             td.cell-editing {
                 padding: 0;
@@ -424,6 +435,7 @@ export class PlatformDataTableHost extends PlatformElement {
     }
 
     override disconnectedCallback(): void {
+        this._rowsRequest++;
         if (this._filterTimer !== null) {
             window.clearTimeout(this._filterTimer);
             this._filterTimer = null;
@@ -458,12 +470,35 @@ export class PlatformDataTableHost extends PlatformElement {
         });
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
+    protected override update(changed: PropertyValues<this>): void {
+        // Lit repeat moves a keyed row through a detached fragment. Its temporary blur
+        // is not a user commit. Preserve selection only if this exact editor survives.
+        const active = this.shadowRoot?.activeElement;
+        if (changed.has('_rows') && this._editing && !changed.has('_editing')
+            && active instanceof HTMLInputElement && active.closest('td.cell-editing')) {
+            const { selectionStart, selectionEnd, selectionDirection } = active;
+            this._ignoreBlurCommit = true;
+            try {
+                super.update(changed);
+            } finally {
+                this._ignoreBlurCommit = false;
+            }
+            if (active.isConnected && this.shadowRoot?.activeElement !== active) {
+                active.focus({ preventScroll: true });
+                active.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? 'none');
+            }
+            return;
+        }
+        super.update(changed);
+    }
+
+    protected override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (this.suspended) {
             return;
         }
-        if (changed.has('openConfig') && this.openConfig) {
+        const payloadChanged = changed.has('openConfig') && this.openConfig;
+        if (payloadChanged) {
             this._bootstrapFromPayload();
         } else if (
             (changed.has('fileId') || changed.has('openConfig'))
@@ -476,7 +511,8 @@ export class PlatformDataTableHost extends PlatformElement {
         }
         if (
             (
-                changed.has('tableName')
+                payloadChanged
+                || changed.has('tableName')
                 || changed.has('pageSize')
                 || changed.has('viewMode')
             )
@@ -485,7 +521,11 @@ export class PlatformDataTableHost extends PlatformElement {
         ) {
             void this._reloadRows();
         }
-        if (changed.has('_editing') && this._editing) {
+    }
+
+    override updated(changed: PropertyValues<this>): void {
+        super.updated(changed);
+        if (!this.suspended && changed.has('_editing') && this._editing) {
             const editing = this._editing;
             const previous = changed.get('_editing');
             const sameCell = Boolean(
@@ -524,9 +564,6 @@ export class PlatformDataTableHost extends PlatformElement {
             }
         }
         this.emit('data-table-schema', { schema: snapshot, tableName: this.tableName });
-        if (this.viewMode === 'data') {
-            void this._reloadRows();
-        }
     }
 
     _bootstrapFromPayload(): void {
@@ -551,7 +588,12 @@ export class PlatformDataTableHost extends PlatformElement {
             }
             this._rowsBaseUrl = `/documents/api/v1/data-tables/${fileId}/tables`;
             this._mutateBaseUrl = `/documents/api/v1/data-tables/${fileId}`;
+            const previousTable = this.tableName;
             this._applySchema(snap.schema_snapshot);
+            // A new table triggers willUpdate. An unchanged name still needs fresh rows.
+            if (this.viewMode === 'data' && this.tableName === previousTable) {
+                await this._reloadRows();
+            }
         } catch (exc) {
             this._error = exc instanceof Error ? exc.message : String(exc);
             this.emit('editor-error', { message: this._error });
@@ -616,45 +658,44 @@ export class PlatformDataTableHost extends PlatformElement {
     }
 
     async _reloadRows(): Promise<void> {
-        if (!this.tableName) {
+        await this._requestRows(null);
+    }
+
+    async loadMore(): Promise<void> {
+        if (this._loading || !this._hasMore || this._nextCursor === null) return;
+        await this._requestRows(this._nextCursor);
+    }
+
+    private async _requestRows(cursor: string | null): Promise<void> {
+        const request = ++this._rowsRequest;
+        const table = this.tableName;
+        if (!table) {
             this._rows = [];
             this._hasMore = false;
             this._nextCursor = null;
+            this._loading = false;
             return;
         }
         this._loading = true;
         this._error = '';
         try {
-            const url = `${this._rowsUrl()}/${encodeURIComponent(this.tableName)}/rows?${this._pageQuery()}`;
-            const page = rowsPage(await this._fetchJson(url));
-            this._rows = page.items;
+            const extra = cursor === null ? '' : `cursor=${encodeURIComponent(cursor)}`;
+            const url = `${this._rowsUrl()}/${encodeURIComponent(table)}/rows?${this._pageQuery(extra)}`;
+            const result = await this._fetchJson(url);
+            if (request !== this._rowsRequest || this.tableName !== table) return;
+            const page = rowsPage(result);
+            if (cursor === null && this._editing && !page.items.some(row => row.row_id === this._editing?.rowId)) {
+                this._cancelEdit();
+            }
+            this._rows = cursor === null ? page.items : [...this._rows, ...page.items];
             this._nextCursor = page.nextCursor;
             this._hasMore = page.hasMore;
         } catch (exc) {
+            if (request !== this._rowsRequest || this.tableName !== table) return;
             this._error = exc instanceof Error ? exc.message : String(exc);
             this.emit('editor-error', { message: this._error });
         } finally {
-            this._loading = false;
-        }
-    }
-
-    async loadMore(): Promise<void> {
-        if (!this._hasMore || this._nextCursor === null || !this.tableName) {
-            return;
-        }
-        this._loading = true;
-        try {
-            const extra = `cursor=${encodeURIComponent(this._nextCursor)}`;
-            const url = `${this._rowsUrl()}/${encodeURIComponent(this.tableName)}/rows?${this._pageQuery(extra)}`;
-            const page = rowsPage(await this._fetchJson(url));
-            this._rows = [...this._rows, ...page.items];
-            this._nextCursor = page.nextCursor;
-            this._hasMore = page.hasMore;
-        } catch (exc) {
-            this._error = exc instanceof Error ? exc.message : String(exc);
-            this.emit('editor-error', { message: this._error });
-        } finally {
-            this._loading = false;
+            if (request === this._rowsRequest) this._loading = false;
         }
     }
 
@@ -829,11 +870,12 @@ export class PlatformDataTableHost extends PlatformElement {
             throw invalid();
         }
         if (columnType === 'datetime') {
-            const parsed = Date.parse(trimmed);
-            if (Number.isNaN(parsed)) {
-                throw invalid();
+            try {
+                return utcInstant(trimmed);
+            } catch (error) {
+                if (error instanceof RangeError) throw invalid();
+                throw error;
             }
-            return trimmed;
         }
         if (columnType === 'json') {
             try {
@@ -1022,6 +1064,7 @@ export class PlatformDataTableHost extends PlatformElement {
     }
 
     _onColumnFilterInput(columnName: string, value: string): void {
+        this._rowsRequest++;
         this._columnFilters = { ...this._columnFilters, [columnName]: value };
         if (this._filterTimer !== null) {
             window.clearTimeout(this._filterTimer);
@@ -1089,9 +1132,12 @@ export class PlatformDataTableHost extends PlatformElement {
         if (!(event.target instanceof HTMLInputElement)) {
             return;
         }
+        if (event.isComposing) return;
+        const cell = this._editing;
         if (event.key === 'Enter') {
             event.preventDefault();
             this._commitEdit(event.target.value);
+            void this._restoreCell(cell);
             return;
         }
         if (event.key === 'Tab') {
@@ -1111,7 +1157,18 @@ export class PlatformDataTableHost extends PlatformElement {
         if (event.key === 'Escape') {
             event.preventDefault();
             this._cancelEdit();
+            void this._restoreCell(cell);
         }
+    }
+
+    private async _restoreCell(cell: EditingCell | null): Promise<void> {
+        if (!cell) return;
+        await this.updateComplete;
+        if (!this.isConnected || this._editing || this.shadowRoot?.activeElement) return;
+        const row = this._rows.findIndex(item => item.row_id === cell.rowId);
+        const column = this._activeTable()?.columns.findIndex(item => item.name === cell.column);
+        if (row < 0 || column === undefined || column < 0) return;
+        this.renderRoot.querySelectorAll('tbody tr')[row]?.querySelectorAll<HTMLElement>('td.cell-editable')[column]?.focus();
     }
 
     _onEditBlur(event: Event): void {
@@ -1144,7 +1201,7 @@ export class PlatformDataTableHost extends PlatformElement {
     }
 
     _onCellKeydown(event: KeyboardEvent, rowId: RowId, columnName: string): void {
-        if (event.ctrlKey || event.metaKey || event.altKey) {
+        if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) {
             return;
         }
         if (event.key === 'Enter' || event.key === 'F2') {
@@ -1424,7 +1481,7 @@ export class PlatformDataTableHost extends PlatformElement {
                         </tr>
                     </thead>
                     <tbody>
-                        ${this._rows.map((row) => html`
+                        ${repeat(this._rows, row => row.row_id ?? row, row => html`
                             <tr>
                                 <td class="sys">${row.row_id}</td>
                                 ${columns.map((column) => {

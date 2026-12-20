@@ -10,7 +10,7 @@ from apps.flows.src.runtime.nodes import BaseNode
 from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.base import BaseTool
-from apps.flows.src.tools.decorator import tool
+from apps.flows.src.tools.decorator import FunctionTool
 from apps.flows.tools.flows.agent_skill_tools import read_agent_skill_reference
 from core.clients.llm import LLMToolCall
 from core.config import get_settings
@@ -44,7 +44,7 @@ class _StrictArgs(BaseModel):
     required_field: str = Field(..., min_length=1)
 
 
-@tool(
+@FunctionTool.declare(
     name="strict_args_tool",
     description="Requires required_field",
     tags=["test"],
@@ -194,8 +194,8 @@ async def test_base_node_absorbs_run_impl_error_when_enabled(app, unique_id: str
     assert len(state.execution_exceptions) == 1
     assert state.execution_exceptions[0].source == "node_run"
     assert state.execution_exceptions[0].exception_type == "ValueError"
-    assert state.error is True
-    assert state.error_type == "ValueError"
+    assert state["error"] is True
+    assert state["error_type"] == "ValueError"
 
 
 @pytest.mark.asyncio

@@ -37,6 +37,11 @@ class TestBillingAPI:
         assert "monthly_budget" in data
         assert "current_month_spent" in data
         assert "billing_period_start" in data
+        quota = data["sandbox"]
+        assert quota["included_ms"] == 600_000
+        assert 0 <= quota["remaining_ms"] <= quota["included_ms"]
+        assert quota["price_per_second"] == 0.01
+        assert quota["renews_at"][8:19] == "01T00:00:00"
 
         # Проверяем типы
         assert isinstance(data["balance"], (int, float))
@@ -63,6 +68,7 @@ class TestBillingAPI:
 
         token_service = get_token_service()
         token_data = token_service.validate_token(auth_headers["Authorization"].replace("Bearer ", ""))
+        assert token_data is not None
         company_id = token_data.company_id
         user_id = token_data.user_id
 
@@ -72,7 +78,9 @@ class TestBillingAPI:
         from core.models.identity_models import User
 
         company = await Company.get(company_id)
+        assert company is not None
         user = await User.get(user_id)
+        assert user is not None
 
         context = Context(
             user=user,
@@ -178,7 +186,7 @@ class TestBillingAPI:
         company = Company(
             company_id=company_id,
             name="Test Company",
-            owner_id="owner_user",
+            owner_user_id="owner_user",
             members={"viewer_user": ["viewer"]}
         )
         await Company.set(company)
@@ -217,11 +225,13 @@ class TestBillingAPI:
 
         token_service = get_token_service()
         token_data = token_service.validate_token(auth_headers["Authorization"].replace("Bearer ", ""))
+        assert token_data is not None
         company_id = token_data.company_id
         user_id = token_data.user_id
 
         # Убеждаемся что пользователь owner
         company = await Company.get(company_id)
+        assert company is not None
         if user_id not in company.members or "owner" not in company.members[user_id]:
             company.owner_user_id = user_id
             await Company.set(company)
@@ -246,6 +256,7 @@ class TestBillingAPI:
 
         # Проверяем что план действительно изменился в БД
         updated_company = await Company.get(company_id)
+        assert updated_company is not None
         assert updated_company.tariff_plan.value == "premium"
 
     async def test_change_plan_invalid_plan(
@@ -260,11 +271,13 @@ class TestBillingAPI:
 
         token_service = get_token_service()
         token_data = token_service.validate_token(auth_headers["Authorization"].replace("Bearer ", ""))
+        assert token_data is not None
         company_id = token_data.company_id
         user_id = token_data.user_id
 
         # Убеждаемся что owner
         company = await Company.get(company_id)
+        assert company is not None
         company.owner_user_id = user_id
         await Company.set(company)
         await set_test_company_member_roles(
@@ -350,10 +363,12 @@ class TestBillingAPI:
 
         token_service = get_token_service()
         token_data = token_service.validate_token(auth_headers["Authorization"].replace("Bearer ", ""))
+        assert token_data is not None
         company_id = token_data.company_id
         user_id = token_data.user_id
 
         company = await Company.get(company_id)
+        assert company is not None
         company.owner_user_id = user_id
         company.tariff_plan = TariffPlan.FREE
         await Company.set(company)
@@ -408,7 +423,7 @@ class TestBillingAPI:
         company1 = Company(
             company_id=company1_id,
             name="Company 1",
-            owner_id="user1",
+            owner_user_id="user1",
             members={"user1": ["owner"]},
             tariff_plan=TariffPlan.FREE,
             balance=100.0,
@@ -417,7 +432,7 @@ class TestBillingAPI:
         company2 = Company(
             company_id=company2_id,
             name="Company 2",
-            owner_id="user2",
+            owner_user_id="user2",
             members={"user2": ["owner"]},
             tariff_plan=TariffPlan.PREMIUM,
             balance=5000.0,

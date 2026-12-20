@@ -10,6 +10,8 @@ import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 const STORAGE_KEY = platformStorageKey('wiki', 'split.tree');
 
+const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+
 async function mountSplit(props: any = {}) {
     const el = await fixture<TestEl>(html`
         <platform-resizable-split
@@ -103,6 +105,7 @@ describe('platform-resizable-split', () => {
 
         handleOf(el).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300 }));
         window.dispatchEvent(new PointerEvent('pointermove', { clientX: 360 }));
+        await frame();
         await elementUpdated(el);
 
         expect(el.size).to.equal(320);
@@ -115,10 +118,12 @@ describe('platform-resizable-split', () => {
 
         handleOf(el).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300 }));
         window.dispatchEvent(new PointerEvent('pointermove', { clientX: 900 }));
+        await frame();
         await elementUpdated(el);
         expect(el.size).to.equal(400);
 
         window.dispatchEvent(new PointerEvent('pointermove', { clientX: 0 }));
+        await frame();
         await elementUpdated(el);
         expect(el.size).to.equal(200);
     });
@@ -134,6 +139,59 @@ describe('platform-resizable-split', () => {
         const event = await resized;
 
         expect((event as CustomEvent).detail.size).to.equal(290);
+    });
+
+    it('объединяет перемещения за кадр и игнорирует другой указатель', async () => {
+        const el = await mountSplit({ storageKey: 'tree' });
+        const handle = handleOf(el);
+        let changes = 0;
+        el.addEventListener('split-resize', () => { changes += 1; });
+        handle.dispatchEvent(new PointerEvent('pointerdown', { clientX: 250, pointerId: 1 }));
+        for (let x = 251; x <= 350; x++) {
+            window.dispatchEvent(new PointerEvent('pointermove', { clientX: x, pointerId: 1 }));
+        }
+        window.dispatchEvent(new PointerEvent('pointermove', { clientX: 450, pointerId: 2 }));
+        window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 2 }));
+        expect(changes).to.equal(0);
+        await frame();
+        expect(changes).to.equal(1);
+        expect(el.size).to.equal(360);
+        window.dispatchEvent(new PointerEvent('pointermove', { clientX: 410, pointerId: 1 }));
+        window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1 }));
+        await frame();
+        expect(el.size).to.equal(260);
+        expect(handle.classList.contains('is-active')).to.equal(false);
+        expect(window.localStorage.getItem(STORAGE_KEY)).to.equal(null);
+    });
+
+    it('при потере фокуса отменяет жест и сохраняет рабочую клавиатуру', async () => {
+        const el = await mountSplit({ side: 'right' });
+        const handle = handleOf(el);
+        handle.dispatchEvent(new PointerEvent('pointerdown', { clientX: 300 }));
+        window.dispatchEvent(new PointerEvent('pointermove', { clientX: 340 }));
+        await frame();
+        expect(el.size).to.equal(220);
+        window.dispatchEvent(new Event('blur'));
+        window.dispatchEvent(new PointerEvent('pointermove', { clientX: 100 }));
+        await frame();
+        expect(el.size).to.equal(260);
+        handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+        expect(el.size).to.equal(276);
+    });
+
+    it('Escape отменяет жест, даже если фокус остался в другой панели', async () => {
+        const el = await mountSplit();
+        handleOf(el).dispatchEvent(new PointerEvent('pointerdown', { clientX: 300 }));
+        window.dispatchEvent(new PointerEvent('pointermove', { clientX: 320 }));
+        await frame();
+        expect(el.size).to.equal(280);
+        const escape = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' });
+        document.body.dispatchEvent(escape);
+        expect(escape.defaultPrevented).to.equal(true);
+        expect(el.size).to.equal(260);
+        expect(document.body.dispatchEvent(new KeyboardEvent('keydown', {
+            bubbles: true, cancelable: true, key: 'Escape',
+        }))).to.equal(true);
     });
 
     it('стрелки двигают границу с клавиатуры', async () => {

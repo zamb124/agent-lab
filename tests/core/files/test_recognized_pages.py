@@ -12,7 +12,7 @@ from zipfile import ZipFile
 import pytest
 from docx import Document
 
-from apps.sandbox.di import SandboxDi
+from core.clients.sandbox_client import SandboxClient
 from core.errors.boundary import PlatformAccessDeniedError
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.file_ref import FileRef
@@ -52,7 +52,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("file_reader_billing_
 @pytest.mark.parametrize("live", [False, pytest.param(True, marks=pytest.mark.network)], ids=["local", "live"])
 async def test_archive_scan_memory_proof_reopens_and_revokes(
     live: bool, mock_llm_with_queue,
-    sandbox_di: SandboxDi, crm_client, office_client, auth_headers_system, auth_headers_system_user2,
+    sandbox_client: SandboxClient, crm_client, office_client, auth_headers_system, auth_headers_system_user2,
     system_user_id: str, system_user2_id: str, unique_id: str,
 ) -> None:
     owner, peer = auth_headers_system, auth_headers_system_user2
@@ -76,7 +76,7 @@ async def test_archive_scan_memory_proof_reopens_and_revokes(
     )
     assert bind.status_code == 200, bind.text
     root = FileSelection(file_id=fid, checksum=compute_content_checksum_sha256(data))
-    call = file_caller(sandbox_di, capability_files_read_request(
+    call = file_caller(sandbox_client.call, capability_files_read_request(
         user_id=system_user_id, file_ids=[fid], context_id=unique_id,
     ))
     directory = ReadFileEnvelope.model_validate(await call("read", {"refs": [root.model_dump(mode="json")]}))
@@ -111,7 +111,7 @@ async def test_archive_scan_memory_proof_reopens_and_revokes(
     await patch_access_members(
         office_client, owner, resource_path=path, members=[{"user_id": system_user2_id, "relation": "viewer"}],
     )
-    read_as_peer = file_caller(sandbox_di, capability_files_read_request(
+    read_as_peer = file_caller(sandbox_client.call, capability_files_read_request(
         user_id=system_user2_id, file_ids=[fid], context_id=unique_id,
     ))
     visible = await recall_evidence(crm_client, peer, namespace)

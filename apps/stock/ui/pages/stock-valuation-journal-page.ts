@@ -6,6 +6,8 @@
  * Корректировка записи — через модалку сторно (новый слой, история не правится).
  */
 
+import { dayLimitUTC } from '@platform/lib/utils/instant.js';
+import { browserTimeZone, normalizeIsoDateForField } from '@platform/lib/utils/format-platform-date.js';
 import { documentLink } from '../styles/stock-shared.styles.js';
 import { html, css } from 'lit';
 import type { PropertyValues, TemplateResult } from 'lit';
@@ -13,7 +15,6 @@ import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { ComboboxOption } from '@platform/lib/components/platform-searchable-combobox.js';
-import type { SegmentItem } from '@platform/lib/components/platform-segmented-control.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import {
     VALUE_ENTRY_KINDS,
@@ -31,10 +32,10 @@ import type { StockValueLayer, ValueEntryKind } from '@platform/lib/events/wire/
 import { StockValuationCorrectionModal } from '../modals/stock-valuation-correction-modal.js';
 import { StockValuationRevalueModal } from '../modals/stock-valuation-revalue-modal.js';
 import { stockPageStyles } from '../styles/stock-page.styles.js';
+import '@platform/lib/components/platform-filter-bar.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-searchable-combobox.js';
 import '@platform/lib/components/platform-modal-search-field.js';
-import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-date-picker.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-icon.js';
@@ -55,6 +56,7 @@ interface JournalGroup {
 
 export class StockValuationJournalPage extends PlatformPage {
     static i18nNamespace = 'stock';
+    static override properties = { _groupBy: { state: true } };
 
     private _layers: OpController;
     private _warehouses: ResourceController;
@@ -65,7 +67,7 @@ export class StockValuationJournalPage extends PlatformPage {
     private _warehouseId: string;
     private _dateFrom: string;
     private _dateTo: string;
-    private _groupBy: GroupBy;
+    declare private _groupBy: GroupBy;
     private _limit: number;
     private _productId: string;
     private _appliedRouteSearch: string;
@@ -76,19 +78,6 @@ export class StockValuationJournalPage extends PlatformPage {
         stockPageStyles,
         css`
             .wrap { max-width: 1280px; }
-            .grouping {
-                display: flex;
-                align-items: center;
-                gap: var(--space-3);
-                margin-bottom: var(--space-4);
-                flex-wrap: wrap;
-            }
-            .grouping-label {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-                text-transform: uppercase;
-                letter-spacing: var(--tracking-wide);
-            }
             .chip {
                 display: inline-flex;
                 align-items: center;
@@ -137,7 +126,7 @@ export class StockValuationJournalPage extends PlatformPage {
             }
             .kind-badge.tone-in { background: var(--success-bg); color: var(--success); }
             .kind-badge.tone-out { background: var(--error-bg); color: var(--error); }
-            .kind-badge.tone-adj { background: var(--info-bg); color: var(--info); }
+            .kind-badge.tone-adj { background: var(--info-bg); color: var(--text-blue); }
             .doc-link { ${documentLink} }
             .doc-link:hover { text-decoration: underline; }
             .more {
@@ -218,12 +207,13 @@ export class StockValuationJournalPage extends PlatformPage {
     }
 
     private _payload() {
+        const zone = browserTimeZone();
         return {
             product_id: this._productId === '' ? null : this._productId,
             warehouse_id: this._warehouseId === '' ? null : this._warehouseId,
             entry_kinds: this._entryKindsPayload(),
-            date_from: this._dateFrom === '' ? null : new Date(`${this._dateFrom}T00:00:00`).toISOString(),
-            date_to: this._dateTo === '' ? null : new Date(`${this._dateTo}T23:59:59.999`).toISOString(),
+            date_from: this._dateFrom === '' ? null : dayLimitUTC(this._dateFrom, zone, 'first'),
+            date_to: this._dateTo === '' ? null : dayLimitUTC(this._dateTo, zone, 'last'),
             open_only: false,
             search: this._search.trim() === '' ? null : this._search.trim(),
             limit: this._limit,
@@ -269,7 +259,7 @@ export class StockValuationJournalPage extends PlatformPage {
         return options;
     }
 
-    private _groupOptions(): Array<Partial<SegmentItem>> {
+    private _groupOptions(): { value: GroupBy; label: string }[] {
         return [
             { value: 'none', label: this.t('valuation.group_none') },
             { value: 'product', label: this.t('valuation.group_product') },
@@ -337,7 +327,7 @@ export class StockValuationJournalPage extends PlatformPage {
                 };
             case 'day':
                 return {
-                    key: `day:${typeof layer.created_at === 'string' ? layer.created_at.slice(0, 10) : ''}`,
+                    key: `day:${normalizeIsoDateForField(layer.created_at)}`,
                     label: formatLayerDate(layer.created_at, locale),
                     sublabel: '',
                 };
@@ -453,8 +443,8 @@ export class StockValuationJournalPage extends PlatformPage {
                     >${this.t('valuation.action_revalue')}</platform-button>
                 </page-header>
 
-                <div class="toolbar">
-                    <platform-modal-search-field
+                <platform-filter-bar .activeCount=${[this._kind, this._warehouseId, this._dateFrom || this._dateTo, this._groupBy !== 'none', productChip].filter(Boolean).length}>
+                    <platform-modal-search-field slot="search"
                         layout="toolbar"
                         data-valuation-search
                         .placeholder=${this.t('valuation.search_placeholder')}
@@ -462,7 +452,7 @@ export class StockValuationJournalPage extends PlatformPage {
                         @change=${(e: CustomEvent) => this._onSearchInput(e)}
                     ></platform-modal-search-field>
                     <platform-searchable-combobox
-                        density="dense"
+                        density="compact"
                         .value=${this._kind}
                         .options=${this._kindOptions()}
                         .placeholder=${this.t('valuation.filter_kind')}
@@ -473,7 +463,7 @@ export class StockValuationJournalPage extends PlatformPage {
                         }}
                     ></platform-searchable-combobox>
                     <platform-searchable-combobox
-                        density="dense"
+                        density="compact"
                         .value=${this._warehouseId}
                         .options=${this._warehouseOptions()}
                         .placeholder=${this.t('valuation.filter_warehouse')}
@@ -483,7 +473,7 @@ export class StockValuationJournalPage extends PlatformPage {
                             this._resetAndLoad();
                         }}
                     ></platform-searchable-combobox>
-                    <platform-date-picker
+                    <platform-date-picker compact
                         mode="date"
                         selection="range"
                         value-format="date"
@@ -492,29 +482,22 @@ export class StockValuationJournalPage extends PlatformPage {
                         data-date-filter
                         @change=${(e: CustomEvent<{ value?: unknown }>) => this._onRangeChange(e)}
                     ></platform-date-picker>
-                </div>
-
-                <div class="grouping">
-                    <span class="grouping-label">${this.t('valuation.group_by')}</span>
-                    <platform-segmented-control
-                        density="compact"
+                    <platform-searchable-combobox density="compact"
+                        .label=${this.t('valuation.group_by')}
                         .value=${this._groupBy}
-                        .items=${this._groupOptions()}
+                        .options=${this._groupOptions()}
                         data-group-by
                         @change=${(e: CustomEvent<{ value?: unknown }>) => {
-                            const value = e.detail.value;
-                            if (typeof value === 'string' && ['none', 'product', 'document', 'kind', 'day'].includes(value)) {
-                                this._groupBy = value as GroupBy;
-                            }
+                            this._groupBy = this._groupOptions().find(({ value }) => value === e.detail.value)?.value ?? 'none';
                         }}
-                    ></platform-segmented-control>
+                    ></platform-searchable-combobox>
                     ${productChip ? html`
                         <button type="button" class="chip" data-product-chip @click=${() => this._clearProduct()}>
                             ${this._productName(page, this._productId)}
                             <platform-icon name="close" size="12"></platform-icon>
                         </button>
                     ` : ''}
-                </div>
+                </platform-filter-bar>
 
                 ${this._layers.busy && page.items.length === 0
                     ? html`<platform-empty-state loading></platform-empty-state>`

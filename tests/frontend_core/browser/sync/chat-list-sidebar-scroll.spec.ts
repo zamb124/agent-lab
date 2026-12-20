@@ -3,50 +3,16 @@
  */
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
-import { resetPlatformState } from '../helpers/reset.js';
-import { bootstrapPlatformBus, collectFactories, getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
-import { registerFactory } from '@platform/lib/events/factory-registry.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { getPlatformBus } from '@platform/lib/events/index.js';
+import { bootstrapChatList } from './chat-list-fixture.js';
 import { channelsResource } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
 import { companyMembersResource } from '../../../../apps/sync/ui/events/resources/members.resource.js';
-import { chatUiResource } from '../../../../apps/sync/ui/events/resources/chat-ui.resource.js';
-import {
-    callUiResource,
-    channelCreateAdhocCallOp,
-    callInviteOp,
-} from '../../../../apps/sync/ui/events/resources/calls.resource.js';
-import { presenceResource } from '../../../../apps/sync/ui/events/resources/presence.resource.js';
 import syncEn from '../../../../core/i18n/translations/en/sync.json' with { type: 'json' };
 import '../../../../apps/sync/ui/components/sync-chat-list.js';
 import { ensureTokensLoaded, q, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import '@platform/lib/components/layout/platform-island.js';
 import '../../../../apps/sync/ui/components/sync-channel-picker.js';
-
-const FACTORIES = [
-    channelsResource,
-    companyMembersResource,
-    chatUiResource,
-    callUiResource,
-    channelCreateAdhocCallOp,
-    callInviteOp,
-    presenceResource,
-];
-
-function seedSyncTranslations() {
-    const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.en;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, sync: syncEn } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'en', default_namespace: 'sync' },
-        { source: 'system' },
-    );
-}
 
 function seedChannels(count: any) {
     const items: any[] = [];
@@ -85,20 +51,51 @@ function hitStackHasChannelRow(x: any, y: any) {
 
 describe('Sync channel list and sidebar', () => {
     beforeEach(() => {
-        resetPlatformState();
-        setDefaultI18nNamespace('sync');
-        for (const factory of FACTORIES) registerFactory(factory);
-        const collected = collectFactories(FACTORIES);
-        bootstrapPlatformBus({
-            baseUrl: '',
-            routes: [],
-            slices: collected.slices,
-            effects: [],
-        });
-        seedSyncTranslations();
+        bootstrapChatList();
     });
 
     afterEach(() => fixtureCleanup());
+
+    it('distinguishes a pending channel list from a confirmed empty result', async () => {
+        const list = await fixture<TestEl>(html`<sync-chat-list></sync-chat-list>`);
+        const picker = await fixture<TestEl>(html`<sync-channel-picker></sync-channel-picker>`);
+        getPlatformBus().dispatch(channelsResource.events.LIST_REQUESTED, null);
+        for (const view of [list, picker]) {
+            await elementUpdated(view);
+            expect(shadow(view).querySelector('platform-empty-state[loading]')).to.exist;
+        }
+        getPlatformBus().dispatch(channelsResource.events.LIST_FAILED, { message: 'unavailable' });
+        await elementUpdated(picker);
+        const retry = qs(shadow(picker), 'platform-empty-state[icon="alert-circle"] platform-button');
+        qs(shadow(retry), 'button').click();
+        await elementUpdated(picker);
+        expect(shadow(picker).querySelector('platform-empty-state[loading]')).to.exist;
+        seedChannels(0);
+        for (const view of [list, picker]) {
+            await elementUpdated(view);
+            expect(shadow(view).querySelector('platform-empty-state:not([loading])')).to.exist;
+        }
+    });
+
+    it('keeps channels accessible in the collapsed navigation', async () => {
+        await ensureTokensLoaded();
+        seedChannels(12);
+        const list = await fixture<TestEl>(html`<sync-chat-list compact style="width:56px;height:220px"></sync-chat-list>`);
+        const content = qs(shadow(list), '.section-content');
+        await waitUntil(() => content.scrollHeight > content.clientHeight);
+        const rows = qsa(content, 'sync-channel-row');
+        expect(rows).to.have.length(12);
+        const first = rows[0];
+        if (!first) throw new Error('Missing first channel in compact navigation');
+        const shortcut = qs(shadow(first), 'button.shortcut');
+        expect(shortcut.title).to.include('Meeting');
+        expect(shortcut.offsetWidth).to.be.greaterThan(0);
+        expect(content.scrollWidth).to.equal(content.clientWidth);
+        list.compact = false;
+        await elementUpdated(list);
+        await elementUpdated(first);
+        expect(qs(shadow(first), '.title').textContent).to.equal(shortcut.title);
+    });
 
     it('показывает список каналов с общей шапкой на поверхности острова в обеих темах', async () => {
         await ensureTokensLoaded();

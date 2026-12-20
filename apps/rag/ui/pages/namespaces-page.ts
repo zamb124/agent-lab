@@ -6,14 +6,14 @@
  * клик по карточке навигирует на `namespace_detail`.
  */
 
+import '@platform/lib/components/platform-button.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
-import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { requireNamespaceName } from '@platform/lib/utils/platform-namespace.js';
+import { pickerGridStyles } from '@platform/lib/components/platform-picker-card.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-empty-state.js';
-import '../components/namespace-card.js';
 
 export class NamespacesPage extends PlatformPage {
     static i18nNamespace = 'rag';
@@ -22,16 +22,9 @@ export class NamespacesPage extends PlatformPage {
 
     static override styles = [
         PlatformPage.styles,
-        buttonStyles,
+        pickerGridStyles,
         css`
             :host { display: flex; flex-direction: column; height: 100%; }
-            .grid {
-                display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
-                align-content: start;
-                gap: var(--space-6);
-                flex-grow: 1;
-            }
             platform-empty-state {
                 flex-grow: 1;
             }
@@ -59,14 +52,21 @@ export class NamespacesPage extends PlatformPage {
                 title=${this.t('namespace_list.header_title')}
                 subtitle=${this.t('namespace_list.header_subtitle')}
             >
-                <button slot="actions" class="btn btn-primary" @click=${() => this._openCreate()}>
-                    <platform-icon name="plus" size="18"></platform-icon>
-                    <span>${this.t('namespace_list.create_button')}</span>
-                </button>
+                <platform-button slot="actions" icon="plus"
+                    aria-label=${this.t('namespace_list.create_button')}
+                    variant="primary" @click=${() => this._openCreate()}></platform-button>
             </page-header>
             ${items.length > 0 ? html`
-                <div class="grid">
-                    ${items.map((ns) => html`<namespace-card .namespace=${ns}></namespace-card>`)}
+                <div class="picker-grid picker-grid--rows">
+                    ${items.map((ns) => {
+                        const name = requireNamespaceName(ns.name);
+                        return html`
+                            <platform-picker-card row icon="folder" .title=${name}
+                                .subtitle=${typeof ns.description === 'string' ? ns.description : ''}
+                                @select=${() => this.navigate('namespace_detail', { namespaceId: name })}>
+                            </platform-picker-card>
+                        `;
+                    })}
                 </div>
             ` : html`
                 <platform-empty-state

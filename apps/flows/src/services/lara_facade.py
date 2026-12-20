@@ -10,7 +10,7 @@ from urllib.parse import quote
 from apps.flows.src.models.execution_limits import get_remote_validate_http_timeout_seconds
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.models.node_config import GraphNodeConfig
-from apps.flows.src.services.lara_action_engine import LaraActionEngine, LaraPendingAction
+from core.capabilities.action_engine import ActionEngine, PendingAction
 from core.clients.crm_client import CrmClient
 from core.clients.crm_models import CrmCapabilityCreateNoteArgs
 from core.clients.service_client import ServiceClient
@@ -119,16 +119,16 @@ def flow_config_from_flow_api_response(response: JsonObject) -> FlowConfig:
 
 
 class LaraFacade:
-    """Безопасный фасад для тулов: preview/apply через LaraActionEngine."""
+    """Безопасный фасад для тулов: preview/apply через ActionEngine."""
 
     def __init__(
         self,
-        action_engine: LaraActionEngine,
+        action_engine: ActionEngine,
         *,
         crm_client: CrmClient,
         service_client: ServiceClient,
     ):
-        self._action_engine: LaraActionEngine = action_engine
+        self._action_engine: ActionEngine = action_engine
         self._crm: CrmClient = crm_client
         self._client: ServiceClient = service_client
 
@@ -185,7 +185,7 @@ class LaraFacade:
         namespace: str,
         state: LaraToolState,
         idempotency_key: str | None,
-    ) -> LaraPendingAction:
+    ) -> PendingAction:
         company_id, user_id, context_id = self._require_runtime_ids(state)
         payload: JsonObject = {
             "name": name,
@@ -219,10 +219,10 @@ class LaraFacade:
         pending_action_id: str,
         state: LaraToolState,
         idempotency_key: str | None,
-    ) -> LaraPendingAction:
+    ) -> PendingAction:
         company_id, user_id, context_id = self._require_runtime_ids(state)
 
-        async def _apply(action: LaraPendingAction) -> JsonObject:
+        async def _apply(action: PendingAction) -> JsonObject:
             note_args = CrmCapabilityCreateNoteArgs.model_validate(action.payload)
             created = await self._crm.create_note(note_args)
             return {
@@ -230,7 +230,7 @@ class LaraFacade:
                 "message": "Заметка создана",
             }
 
-        return await self._action_engine.apply_action(
+        return await self._action_engine.decide_action(
             company_id=company_id,
             user_id=user_id,
             context_id=context_id,
@@ -248,7 +248,7 @@ class LaraFacade:
         branch_id: str | None,
         state: LaraToolState,
         idempotency_key: str | None,
-    ) -> LaraPendingAction:
+    ) -> PendingAction:
         company_id, user_id, context_id = self._require_runtime_ids(state)
         encoded_flow_id = self._encode_flow_id(flow_id)
         flow_config = flow_config_from_flow_api_response(
@@ -307,10 +307,10 @@ class LaraFacade:
         pending_action_id: str,
         state: LaraToolState,
         idempotency_key: str | None,
-    ) -> LaraPendingAction:
+    ) -> PendingAction:
         company_id, user_id, context_id = self._require_runtime_ids(state)
 
-        async def _apply(action: LaraPendingAction) -> JsonObject:
+        async def _apply(action: PendingAction) -> JsonObject:
             flow_id_raw = action.target.get("flow_id")
             node_id_raw = action.target.get("node_id")
             branch_id_raw = action.target.get("branch_id")
@@ -348,7 +348,7 @@ class LaraFacade:
             await self._save_reviewed_flow(encoded_flow_id, flow_config)
             return {"flow_id": flow_id, "node_id": node_id, "patch": patch}
 
-        return await self._action_engine.apply_action(
+        return await self._action_engine.decide_action(
             company_id=company_id,
             user_id=user_id,
             context_id=context_id,
@@ -364,7 +364,7 @@ class LaraFacade:
         patch: JsonObject,
         state: LaraToolState,
         idempotency_key: str | None,
-    ) -> LaraPendingAction:
+    ) -> PendingAction:
         company_id, user_id, context_id = self._require_runtime_ids(state)
         encoded_flow_id = self._encode_flow_id(flow_id)
         flow_before = flow_config_from_flow_api_response(
@@ -401,10 +401,10 @@ class LaraFacade:
         pending_action_id: str,
         state: LaraToolState,
         idempotency_key: str | None,
-    ) -> LaraPendingAction:
+    ) -> PendingAction:
         company_id, user_id, context_id = self._require_runtime_ids(state)
 
-        async def _apply(action: LaraPendingAction) -> JsonObject:
+        async def _apply(action: PendingAction) -> JsonObject:
             flow_id_raw = action.target.get("flow_id")
             patch_raw = action.payload.get("patch")
             if not isinstance(flow_id_raw, str) or not flow_id_raw.strip():
@@ -428,7 +428,7 @@ class LaraFacade:
             await self._save_reviewed_flow(encoded_flow_id, flow_after)
             return {"flow_id": flow_id, "patch": patch}
 
-        return await self._action_engine.apply_action(
+        return await self._action_engine.decide_action(
             company_id=company_id,
             user_id=user_id,
             context_id=context_id,
@@ -439,9 +439,10 @@ class LaraFacade:
 
     async def reject_pending_action(
         self, *, pending_action_id: str, context_id: str,
-    ) -> LaraPendingAction:
+    ) -> PendingAction:
         company_id, user_id, context_id = self._require_runtime_ids(_MinimalLaraToolState(context_id))
-        return await self._action_engine.reject_action(
+        return await self._action_engine.decide_action(
+            apply_fn=None,
             company_id=company_id, user_id=user_id, context_id=context_id, pending_action_id=pending_action_id,
         )
 
@@ -451,7 +452,7 @@ class LaraFacade:
         pending_action_id: str,
         context_id: str,
         idempotency_key: str | None,
-    ) -> LaraPendingAction:
+    ) -> PendingAction:
         pid = pending_action_id.strip()
         if not pid:
             raise ValueError("pending_action_id is required")

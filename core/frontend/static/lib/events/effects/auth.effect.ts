@@ -1,6 +1,7 @@
+import { demoLoginTarget } from '../../utils/auth-redirect.js';
 import { isInternalProductNavigationUrl } from '../../utils/native-app-shell.js';
-import { mobileSessionRedirect } from '../../utils/auth-redirect.js';
-import { forgetMobileChat, mobileResumeHash } from '../../utils/mobile-chat.js';
+import { fetchCurrentUser, loadSession } from './auth-session.js';
+import { forgetMobileChat } from '../../utils/mobile-chat.js';
 import { clearMobileDrafts } from '../../utils/mobile-drafts.js';
 import { clearDeliveries } from '../../a2a/a2a-delivery.js';
 import { mobileShell, openMobileLogin, prepareMobileLogin } from '../../utils/mobile-shell.js';
@@ -21,17 +22,14 @@ import { mobileShell, openMobileLogin, prepareMobileLogin } from '../../utils/mo
  *   auth/service_attrs/update_requested   → PUT  /api/auth/me/attrs/<service>     → AUTH_SERVICE_ATTRS_UPDATED
  */
 
-import { forgetPushSubscription, pushSubscriptionId } from '../../pwa/push-registration.js';
+import { clearDeliveredPush, forgetPushSubscription, pushSubscriptionId } from '../../pwa/push-registration.js';
 import { CoreEvents } from '../contract.js';
 import { httpRequest, HttpError } from '../http.js';
 import { notificationPath } from '../../pwa/notification-url.js';
-import { COMPANIES_EVENTS } from '../reducers/companies.js';
-import { loadMyCompanies } from './companies.effect.js';
-import { companyListEntries, extractSubdomainFromHostname, resolveActiveCompanySubdomain } from '../../utils/company-host-guard.js';
-import { buildCompanySubdomainUrl, getPlatformApexOriginUrl } from '../../utils/company-url.js';
+import { PWA_EVENTS } from './pwa.effect.js';
+import { getPlatformApexOriginUrl } from '../../utils/company-url.js';
 import type { PlatformEvent, EffectCtx } from '../contract.js';
 import { isPlainRecord, payloadFields, stringField } from '../payload.js';
-import type { AuthUser } from '../reducers/auth.js';
 
 export const CoreAuthEvents = Object.freeze({
     USER_LOAD_REQUESTED:           'auth/user/load_requested',
@@ -69,23 +67,6 @@ function errorMessage(err: unknown): string {
     return String(err);
 }
 
-function isAuthMeResponse(value: unknown): value is AuthMeResponse {
-    if (!isPlainRecord(value) || typeof value.can_admin !== 'boolean') {
-        return false;
-    }
-    for (const key of ['user_id', 'name', 'email', 'avatar_url', 'company_id'] as const) {
-        const field = value[key];
-        // Поля str | None сериализуются в null — это «отсутствует», не ошибка типа.
-        if (field !== undefined && field !== null && typeof field !== 'string') {
-            return false;
-        }
-    }
-    if (value.roles !== undefined && (!Array.isArray(value.roles) || value.roles.some((role) => typeof role !== 'string'))) {
-        return false;
-    }
-    return true;
-}
-
 function requireAuthUrl(value: unknown, field: 'auth_url' | 'redirect_url'): string {
     const url = isPlainRecord(value) ? value[field] : undefined;
     if (typeof url !== 'string' || url.length === 0) {
@@ -110,33 +91,22 @@ function providerItems(value: unknown): { name: string; display_name: string; au
     });
 }
 
-interface AuthMeResponse extends Record<string, unknown> {
-    user_id?: string; name?: string; email?: string; avatar_url?: string;
-    company_id?: string; roles?: string[]; can_admin?: boolean;
-}
-
 export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: PlatformEvent, ctx: EffectCtx) => Promise<void> {
     const base = baseUrl === undefined ? '' : baseUrl;
 
-    async function fetchCurrentUser(): Promise<AuthUser> {
-        const data = await httpRequest({ method: 'GET', url: `${base}/api/auth/me` });
-        if (!isPlainRecord(data) || typeof data.can_admin !== 'boolean') {
-            throw new Error('auth/me: can_admin must be a boolean');
+    async function switchCompany(companyId: string, target: string | null, ctx: EffectCtx, event: PlatformEvent) {
+        const meta = { causation_id: event.id, source: 'http' as const };
+        const response = await httpRequest({
+            method: 'POST', url: `${base}/api/auth/switch-company`, body: { company_id: companyId },
+        });
+        if (!isPlainRecord(response) || response.success !== true || response.company_id !== companyId
+            || typeof response.subdomain !== 'string' || !response.subdomain.trim()) {
+            throw new Error('auth/switch-company: invalid destination');
         }
-        if (!isAuthMeResponse(data)) {
-            throw new Error('auth/me: response fields must be strings');
-        }
-        return {
-            id: data.user_id,
-            user_id: data.user_id,
-            name: data.name,
-            email: data.email,
-            avatar_url: data.avatar_url,
-            company_id: data.company_id,
-            roles: Array.isArray(data.roles) ? data.roles : [],
-            canAdmin: data.can_admin,
-            raw: data,
-        };
+        ctx.dispatch(CoreEvents.AUTH_COMPANY_SWITCHED, {
+            company_id: companyId, subdomain: response.subdomain,
+            ...(target ? { notification_path: target } : {}),
+        }, meta);
     }
 
     async function probeHasSession(): Promise<boolean> {
@@ -151,25 +121,24 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
         switch (event.type) {
             case CoreAuthEvents.USER_LOAD_REQUESTED: {
                 try {
-                    const user = await fetchCurrentUser();
-                    // A document we are leaving must not start authenticated effects
-                    // (socket, push, company resources) just before WebView cancels them.
-                    if (mobileShell) {
-                        const next = mobileSessionRedirect(new URL(location.href), user.user_id, user.company_id);
-                        if (next) {
-                            // The apex has no company storage. Resolve the authenticated
-                            // tenant before the server redirects an unscoped dashboard to the picker.
-                            if (location.pathname === '/login' && next.endsWith(mobileResumeHash)
-                                && !extractSubdomainFromHostname(location.hostname)) {
-                                const companies = companyListEntries(await loadMyCompanies(base));
-                                const active = resolveActiveCompanySubdomain(user, companies);
-                                location.replace(active ? buildCompanySubdomainUrl(active, next) : '/select-company');
+                    const session = await loadSession(base, error => {
+                        ctx.dispatch(PWA_EVENTS.PUSH_SUBSCRIBE_FAILED, { message: errorMessage(error) },
+                            { causation_id: event.id, source: 'system' });
+                    });
+                    if ('redirect' in session) {
+                        if (session.switchTo) {
+                            try {
+                                await switchCompany(session.switchTo.company, session.switchTo.path, ctx, event);
                                 return;
+                            } catch (error) {
+                                // Membership may have been revoked while the notification was in transit.
+                                if (!(error instanceof HttpError && (error.status === 403 || error.status === 404))) throw error;
                             }
-                            location.replace(next);
-                            return;
                         }
+                        location.replace(session.redirect);
+                        return;
                     }
+                    const { user } = session;
                     ctx.dispatch(CoreEvents.AUTH_USER_LOADED, { user }, { causation_id: event.id, source: 'http' });
                 } catch (err) {
                     if (err instanceof HttpError && err.status === 401) {
@@ -190,7 +159,7 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                         ctx.dispatch(CoreEvents.AUTH_ASSUMED_ANONYMOUS, null, { causation_id: event.id, source: 'http' });
                         return;
                     }
-                    const user = await fetchCurrentUser();
+                    const user = await fetchCurrentUser(base);
                     ctx.dispatch(CoreEvents.AUTH_USER_LOADED, { user }, { causation_id: event.id, source: 'http' });
                 } catch (err) {
                     if (err instanceof HttpError && err.status === 401) {
@@ -215,8 +184,14 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                 clearDeliveries();
                 forgetPushSubscription();
                 ctx.dispatch(CoreEvents.AUTH_LOGGED_OUT, null, { causation_id: event.id, source: 'http' });
-                if (typeof globalThis.window !== 'undefined' && globalThis.window.location) {
-                    globalThis.window.location.href = getPlatformApexOriginUrl();
+                // Invalidate the listener's session before awaiting the native bridge.
+                // A provider failure must never strand a signed-out user on a private page.
+                try {
+                    if (mobileShell && id) await clearDeliveredPush();
+                } finally {
+                    if (typeof globalThis.window !== 'undefined' && globalThis.window.location) {
+                        globalThis.window.location.href = getPlatformApexOriginUrl();
+                    }
                 }
                 return;
             }
@@ -224,19 +199,10 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
             case CoreEvents.AUTH_COMPANY_SWITCH_REQUESTED: {
                 const companyId = stringField(payloadFields(event).company_id);
                 if (companyId === null) throw new Error('auth.effect: company_id required');
-                const meta = { causation_id: event.id, source: 'http' as const };
                 const path = payloadFields(event).notification_path;
-                const result: { company_id: string; notification_path?: string } = { company_id: companyId };
-                if (path !== undefined) {
-                    const safePath = notificationPath(path, location.origin);
-                    if (!safePath) return;
-                    const items = await loadMyCompanies(base);
-                    if (!resolveActiveCompanySubdomain(result, companyListEntries(items))) return;
-                    ctx.dispatch(COMPANIES_EVENTS.LOADED, { items }, meta);
-                    result.notification_path = safePath;
-                }
-                await httpRequest({ method: 'POST', url: `${base}/api/auth/switch-company`, body: { company_id: companyId } });
-                ctx.dispatch(CoreEvents.AUTH_COMPANY_SWITCHED, result, meta);
+                const target = path === undefined ? null : notificationPath(path, location.origin);
+                if (path !== undefined && !target) return;
+                await switchCompany(companyId, target, ctx, event);
                 return;
             }
 
@@ -303,10 +269,11 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                 const password = stringField(fields.password);
                 if (email === null || password === null) throw new Error('auth.effect: email and password required');
                 try {
-                    const redirectUrl = requireAuthUrl(
+                    const dashboard = requireAuthUrl(
                         await httpRequest({ method: 'POST', url: `${base}/api/auth/login/demo`, body: { email, password } }),
                         'redirect_url',
                     );
+                    const redirectUrl = mobileShell ? demoLoginTarget(new URL(window.location.href), dashboard) : dashboard;
                     ctx.dispatch(CoreAuthEvents.DEMO_LOGIN_SUCCEEDED, { redirect_url: redirectUrl }, { causation_id: event.id, source: 'http' });
                     window.location.href = redirectUrl;
                 } catch (err) {

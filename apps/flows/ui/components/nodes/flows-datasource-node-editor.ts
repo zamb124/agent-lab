@@ -290,8 +290,8 @@ export class FlowsDatasourceNodeEditor extends PlatformElement {
         this._datasources.load({});
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         const datasourceId = this._selectedDatasourceId();
         const item = this._connectionById(datasourceId);
         if (datasourceId !== this._editBoundId) {

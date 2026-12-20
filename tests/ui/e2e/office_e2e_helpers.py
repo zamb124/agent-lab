@@ -193,7 +193,7 @@ async def office_e2e_confirm_delete(page: Page) -> None:
     confirm = page.locator("platform-confirm-modal")
     await expect(confirm).to_be_visible(timeout=15_000)
     delete_btn = confirm.locator("button.btn").filter(
-        has_text=re.compile(r"^\s*(?:Удалить|Delete)\s*$")
+        has_text=re.compile(r"^\s*(?:Удалить навсегда|Delete permanently)\s*$")
     ).first
     await expect(delete_btn).to_be_visible(timeout=10_000)
     await delete_btn.click()
@@ -271,7 +271,7 @@ async def office_e2e_set_view_mode(page: Page, mode: str) -> None:
     if mode not in {"list", "grid"}:
         raise ValueError("mode must be list or grid")
     toolbar = office_e2e_toolbar(page)
-    btn = toolbar.locator("button.view-btn").nth(0 if mode == "list" else 1)
+    btn = toolbar.locator(".view-toggle button.segment").nth(0 if mode == "list" else 1)
     await expect(btn).to_be_visible(timeout=10_000)
     await btn.click()
 
@@ -317,7 +317,7 @@ async def office_e2e_open_file_actions_menu(page: Page, title: str) -> None:
     card = page.locator("platform-file-card").filter(has_text=title).first
     target = row.or_(card)
     await expect(target).to_be_visible(timeout=15_000)
-    menu_host = target.locator("office-file-actions-menu").first
+    menu_host = target.locator("office-entry-actions-menu").first
     trigger = menu_host.locator("button.trigger").first
     await expect(trigger).to_be_visible(timeout=15_000)
     await trigger.click()
@@ -329,21 +329,13 @@ async def office_e2e_click_file_action(page: Page, title: str, *action_labels: s
     row = page.locator("platform-file-row").filter(has_text=title).first
     card = page.locator("platform-file-card").filter(has_text=title).first
     target = row.or_(card)
-    item = target.locator("office-file-actions-menu .item").filter(has_text=pattern).first
+    item = target.locator("office-entry-actions-menu .item").filter(has_text=pattern).first
     await expect(item).to_be_visible(timeout=10_000)
     await item.click()
 
 
 async def office_e2e_rename_document(page: Page, title: str, renamed_title: str) -> None:
-    row = page.locator("platform-file-row").filter(has_text=title).first
-    await expect(row).to_be_visible(timeout=15_000)
-    await row.click()
-    details = office_e2e_explorer(page).locator("office-file-details-panel")
-    rename_btn = details.get_by_role("button", name=re.compile(r"^Переименовать$|^Rename$"))
-    if await rename_btn.count() > 0:
-        await rename_btn.click()
-    else:
-        await office_e2e_click_file_action(page, title, "Переименовать", "Rename")
+    await office_e2e_click_file_action(page, title, "Переименовать", "Rename")
     modal = page.locator("office-document-rename-modal")
     await expect(modal).to_be_visible(timeout=30_000)
     await modal.locator("input.field-pill-input").first.fill(renamed_title)
@@ -352,34 +344,27 @@ async def office_e2e_rename_document(page: Page, title: str, renamed_title: str)
 
 
 async def office_e2e_delete_document(page: Page, title: str) -> None:
-    row = page.locator("platform-file-row").filter(has_text=title).first
-    await expect(row).to_be_visible(timeout=15_000)
-    await row.click()
-    details = office_e2e_explorer(page).locator("office-file-details-panel")
-    delete_btn = details.get_by_role("button", name=re.compile(r"^Удалить$|^Delete$"))
-    if await delete_btn.count() > 0:
-        await delete_btn.click()
-    else:
-        await office_e2e_click_file_action(page, title, "Удалить", "Delete")
+    await office_e2e_click_file_action(page, title, "Удалить", "Delete")
     confirm = page.locator("platform-confirm-modal")
     await expect(confirm).to_be_visible(timeout=15_000)
     await office_e2e_click_modal_button(confirm, "Удалить", "Delete")
     await expect(confirm).to_be_hidden(timeout=30_000)
 
 
-async def office_e2e_open_catalog_context_menu(page: Page, title: str) -> None:
+async def office_e2e_open_catalog_context_menu(page: Page, title: str) -> Locator:
     row = office_e2e_tree(page).locator(".tree-row").filter(has_text=title).first
-    menu_btn = row.locator("button.mini-btn").filter(
-        has=page.locator("platform-icon[name='more-vertical']")
-    ).first
-    await expect(menu_btn).to_be_visible(timeout=15_000)
-    await menu_btn.click()
+    menu = row.locator("office-entry-actions-menu")
+    await expect(menu).to_be_attached(timeout=15_000)
+    await row.hover()
+    await menu.locator("button.trigger").click()
+    await expect(menu.locator("platform-menu")).to_be_visible(timeout=15_000)
+    return menu
 
 
 async def office_e2e_catalog_context_action(page: Page, title: str, *labels: str) -> None:
-    await office_e2e_open_catalog_context_menu(page, title)
+    menu = await office_e2e_open_catalog_context_menu(page, title)
     pattern = re.compile("|".join(re.escape(label) for label in labels))
-    item = page.locator("office-catalog-context-menu button.item").filter(has_text=pattern).first
+    item = menu.locator("button.item").filter(has_text=pattern).first
     await expect(item).to_be_visible(timeout=10_000)
     await item.click()
 

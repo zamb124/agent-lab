@@ -70,6 +70,12 @@ public sealed partial class UserCode
         }
     }
 
+    static void FinishSDK(object body)
+    {
+        var frame = "result " + JsonSerializer.Serialize(body);
+        lock (Send) Send.WriteLine(frame);
+    }
+
     public static async Task Main()
     {
         using var input = JsonDocument.Parse(Console.ReadLine()!);
@@ -77,28 +83,27 @@ public sealed partial class UserCode
         foreach (var item in ObjectValue(input.RootElement.GetProperty("state"))) Current.Add(item.Key, item.Value);
         if (Current.TryGetValue("variables", out var raw) && raw is Dictionary<string, object?> values)
             variables = values;
-        var output = Console.Out;
         Console.SetOut(Console.Error);
         try
         {
             var result = await new UserCode().ENTRYPOINT(args, Current);
             var same = ReferenceEquals(result, Current);
-            output.WriteLine(JsonSerializer.Serialize(new {status = "completed", state = Current,
-                state_returned = same, result = same ? null : result}));
+            FinishSDK(new {status = "completed", state = Current,
+                state_returned = same, result = same ? null : result});
         }
         catch (FlowInterrupt error)
         {
             var interrupt = new {kind = error.Body["kind"], body = error.Body};
-            output.WriteLine(JsonSerializer.Serialize(new {status = "interrupted", state = Current, interrupt}));
+            FinishSDK(new {status = "interrupted", state = Current, interrupt});
         }
         catch (Interrupted error)
         {
-            output.WriteLine(JsonSerializer.Serialize(new {status = "interrupted", state = Current, interrupt = error.Body}));
+            FinishSDK(new {status = "interrupted", state = Current, interrupt = error.Body});
         }
         catch (Exception error)
         {
             var failure = new {message = error.Message, exception_type = error.GetType().Name, traceback = error.ToString()};
-            output.WriteLine(JsonSerializer.Serialize(new {failure}));
+            FinishSDK(new {failure});
         }
     }
 }

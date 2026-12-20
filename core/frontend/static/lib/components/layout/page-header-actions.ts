@@ -5,7 +5,17 @@ import type { PlatformPopover } from '../platform-popover.js';
  * обработчики, disabled и связь с владельцем шаблона.
  */
 export class PageHeaderActions {
-    private readonly changes = new MutationObserver(() => this.fit());
+    private widths = new WeakMap<HTMLElement, number>();
+    private share = 0;
+    private readonly changes = new MutationObserver(records => {
+        for (const { target } of records) {
+            if (target === this.host) continue;
+            let item: Node | null = target;
+            while (item && item.parentNode !== this.host) item = item.parentNode;
+            if (item instanceof HTMLElement) this.widths.delete(item);
+        }
+        this.fit();
+    });
     private readonly size = new ResizeObserver(() => this.fit());
     private row?: HTMLElement;
     private group?: HTMLElement;
@@ -21,15 +31,19 @@ export class PageHeaderActions {
         this.host.addEventListener('slotchange', this.onSlotChange);
         this.changes.observe(this.host, {
             subtree: true, childList: true, characterData: true,
-            attributes: true, attributeFilter: ['hidden', 'class', 'style', 'disabled', 'aria-label'],
+            attributes: true, attributeFilter: ['hidden', 'class', 'style', 'aria-label', 'density', 'icon', 'icon-only'],
         });
         this.fit();
     }
 
-    private readonly onSlotChange = (): void => this.fit();
+    private readonly onSlotChange = (event: Event): void => {
+        if (event.target instanceof HTMLSlotElement) this.widths.delete(event.target);
+        this.fit();
+    };
 
     disconnect(): void {
         this.host.removeEventListener('slotchange', this.onSlotChange);
+        this.widths = new WeakMap();
         this.size.disconnect();
         this.changes.disconnect();
     }
@@ -41,33 +55,50 @@ export class PageHeaderActions {
         const items = Array.from(this.host.children).filter((el): el is HTMLElement =>
             el instanceof HTMLElement && (el.slot === 'actions' || el.slot === 'overflow'));
         const pinned = this.host.querySelector(':scope > [slot="more"]') !== null;
-        for (const item of items) {
-            if (item.slot === 'overflow') item.slot = 'actions';
+        if (!items.length && !pinned) {
+            group.hidden = true;
+            more.hidden = true;
+            group.querySelector<PlatformPopover>('platform-popover')?.hide();
+            return;
         }
-        group.hidden = false;
         const style = getComputedStyle(group);
         const share = parseFloat(style.getPropertyValue('--action-share'));
-        const budget = share ? row.getBoundingClientRect().width * share : Infinity;
-        const gap = parseFloat(style.columnGap) || 0;
+        const budget = row.clientWidth * share;
+        if (!budget) return;
+        const gap = parseFloat(style.columnGap);
+        // При переходе между компактным и полным видом меняется ширина подписей.
+        if (this.share !== share) {
+            this.widths = new WeakMap();
+            this.share = share;
+        }
+        if (group.hidden) group.hidden = false;
+        // Повторный замер скрытой команды нужен только при изменении её содержимого.
+        for (const item of items) {
+            if (item.slot === 'overflow' && !this.widths.has(item)) item.slot = 'actions';
+        }
         const combined = (widths: number[]): number => widths.reduce(
             (sum, width) => width ? sum + (sum ? gap : 0) + width : sum, 0);
-        const widths = items.map(item => item instanceof HTMLSlotElement
-            ? combined(item.assignedElements({ flatten: true }).map(child => child.getBoundingClientRect().width))
-            : item.getBoundingClientRect().width);
+        const widths = items.map(item => {
+            const cached = this.widths.get(item);
+            if (item.slot === 'overflow' && cached !== undefined) return cached;
+            const width = item instanceof HTMLSlotElement
+                ? combined(item.assignedElements({ flatten: true }).map(child => child.getBoundingClientRect().width))
+                : item.getBoundingClientRect().width;
+            this.widths.set(item, width);
+            return width;
+        });
         const total = combined(widths);
-        more.hidden = !pinned && total <= budget;
-        if (!more.hidden) {
-            let used = more.getBoundingClientRect().width;
-            let full = false;
-            items.forEach((item, index) => {
-                const width = widths[index];
-                if (!width) return;
-                used += gap + width;
-                full = full || used > budget;
-                if (full) item.slot = 'overflow';
-            });
-        }
-        group.hidden = more.hidden && total === 0;
-        if (more.hidden) group.querySelector<PlatformPopover>('platform-popover')?.hide();
+        const overflow = pinned || total > budget;
+        let used = overflow ? parseFloat(getComputedStyle(more).width) : 0;
+        // Все чтения геометрии закончены. Стабильный ряд не меняет ни один слот.
+        items.forEach((item, index) => {
+            const width = widths[index];
+            if (width) used += (used ? gap : 0) + width;
+            const slot = width && overflow && used > budget ? 'overflow' : 'actions';
+            if (slot !== item.slot) item.slot = slot;
+        });
+        if (more.hidden === overflow) more.hidden = !overflow;
+        group.hidden = !overflow && total === 0;
+        if (!overflow) group.querySelector<PlatformPopover>('platform-popover')?.hide();
     }
 }

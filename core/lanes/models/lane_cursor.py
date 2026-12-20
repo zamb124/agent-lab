@@ -10,7 +10,7 @@ from oxyde import Field as DbField
 from oxyde import execute_raw
 
 from core.lanes.databases import LANE_DATABASES
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import require_json_object
 from core.utils.time import utcnow
 
@@ -51,7 +51,7 @@ class LaneCursor(PlatformModel):
     lane_id: str = DbField(db_pk=True, max_length=200)
     company_id: str = DbField(max_length=100)
     last_seq: int = DbField(default=0)
-    updated_at: datetime = DbField()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def next_seq(

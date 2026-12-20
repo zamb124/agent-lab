@@ -5,7 +5,7 @@
  * typing, addMember, notifications, members list) — отдельные `createAsyncOp`
  * с restMirror на соответствующие REST-эндпоинты `apps/sync/api/channels.py`.
  *
- * Push-события: 'sync/channel/created', 'sync/channel/typing',
+ * Push-события: 'sync/channel/created',
  * 'sync/channel/read_updated', 'sync/channel/member_added',
  * 'sync/channel/pins_changed' — обрабатываются в extraReducer.
  */
@@ -19,8 +19,6 @@ import type { ChannelRead } from '@platform/lib/events/wire/sync.gen.js';
 function eventRecord(payload: unknown): Record<string, unknown> | null {
     return isPlainRecord(payload) ? payload : null;
 }
-
-const EMPTY_TYPING = Object.freeze({});
 
 function isChannelRead(value: unknown): value is ChannelRead {
     return isPlainRecord(value)
@@ -74,7 +72,6 @@ export const channelsResource = createResourceCollection({
     extraInitial: {
         selectedChannelId: null,
         readByChannelUser: Object.freeze({}),
-        typingByChannel: Object.freeze({}),
         membersByChannel: Object.freeze({}),
     },
     extraEvents: {
@@ -99,7 +96,6 @@ export const channelsResource = createResourceCollection({
                     lastError: Object.freeze({}),
                     selectedChannelId: null,
                     readByChannelUser: Object.freeze({}),
-                    typingByChannel: Object.freeze({}),
                     membersByChannel: Object.freeze({}),
                 };
             }
@@ -127,28 +123,6 @@ export const channelsResource = createResourceCollection({
                     readByChannelUser: Object.freeze({
                         ...s.readByChannelUser,
                         [p.channel_id]: Object.freeze(channelMap),
-                    }),
-                };
-            }
-            case 'sync/channel/typing': {
-                if (!isPlatformEventType(event, 'sync/channel/typing')) return state;
-                const p = event.payload;
-                const existing = s.typingByChannel[p.channel_id];
-                const cur = existing === undefined ? EMPTY_TYPING : existing;
-                const userId = p.user.user_id;
-                if (typeof userId !== 'string') return state;
-                const next: Record<string, { thread_id: string | null; ts: number }> = { ...cur };
-                if (p.typing) {
-                    const threadId = typeof p.thread_id === 'string' ? p.thread_id : null;
-                    next[userId] = { thread_id: threadId, ts: Date.now() };
-                } else {
-                    delete next[userId];
-                }
-                return {
-                    ...s,
-                    typingByChannel: Object.freeze({
-                        ...s.typingByChannel,
-                        [p.channel_id]: Object.freeze(next),
                     }),
                 };
             }

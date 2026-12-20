@@ -16,7 +16,6 @@
  * редактор; голосовой дуплекс при скрытии останавливается.
  * Разворот — кнопка в шапке: `position: fixed` + `nextModalLayerZIndex()`, иначе z-index
  * не выходит из `canvas-host` и панель свойств (`flows-floating-panel`, до 25100) перекрывает.
- * Снизу — `--flows-exec-fab-gutter`, чтобы поле ввода не заезжало на FAB чат-виджета.
  * Кнопки State / Tracing открывают модалки `flows.state`, `flows.tracing`.
  */
 
@@ -84,12 +83,10 @@ export class FlowsExecutionPanel extends PlatformElement {
         PlatformElement.styles,
         css`
             :host {
-                /* Зазор под FAB чат-виджета (56px + bottom 16px + запас), см. flow-ui-drawer launcher */
-                --flows-exec-fab-gutter: calc(56px + max(16px, env(safe-area-inset-bottom, 0px)) + 12px);
                 position: absolute;
                 top: 12px;
                 right: 12px;
-                bottom: calc(12px + var(--flows-exec-fab-gutter));
+                bottom: max(var(--space-3), env(safe-area-inset-bottom));
                 left: auto;
                 z-index: 5;
                 display: flex;
@@ -106,7 +103,6 @@ export class FlowsExecutionPanel extends PlatformElement {
                 position: fixed;
                 top: 12px;
                 right: 12px;
-                bottom: calc(12px + var(--flows-exec-fab-gutter));
                 left: 12px;
                 width: auto;
             }

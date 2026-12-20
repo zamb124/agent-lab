@@ -19,9 +19,9 @@ The component provides the shared platform interface for picker card. The implem
 
 ## Public contract
 
-- Public reactive properties: `selected`, `icon`, `iconBackground`, `title`, `subtitle`, `value`, `disabled`.
+- Public reactive properties: `row`, `selected`, `icon`, `iconBackground`, `title`, `subtitle`, `value`, `disabled`.
 - DOM events emitted by the implementation: `select`.
-- Significant rendered elements: `platform-icon`.
+- Significant rendered elements: `button`, `platform-icon`.
 
 ## Variants and states
 

@@ -1,3 +1,4 @@
+import { openPlatformLaraAssistant } from '@platform/lib/flow-ui/shell/preferences.js';
 import { workspacePanelStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import type { OpController, SliceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
@@ -15,7 +16,7 @@ import '../components/evaluation/flows-evaluation-transcript.js';
 import '../components/evaluation/flows-evaluation-case-editor.js';
 import '../components/evaluation/flows-evaluation-compare-panel.js';
 import '../components/evaluation/flows-evaluation-trace-panel.js';
-import '../modals/flows-embedded-tool-config-modal.js';
+import '../modals/editor-tools.js';
 import { evaluationCatalogDescriptionKey, evaluationCatalogNameKey } from '../_helpers/evaluation-catalog-labels.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 
@@ -192,7 +193,7 @@ export class FlowsEvaluationPage extends PlatformPage {
                 padding: 10px 18px;
                 border-bottom: 1px solid color-mix(in srgb, var(--border-subtle), transparent 18%);
                 background: var(--glass-solid-subtle);
-                box-shadow: 0 10px 26px color-mix(in srgb, var(--shadow-color), transparent 90%);
+                box-shadow: var(--glass-shadow-medium);
                 box-sizing: border-box;
             }
 
@@ -204,13 +205,18 @@ export class FlowsEvaluationPage extends PlatformPage {
                 min-width: 220px;
             }
 
+            .brand > platform-breadcrumbs { max-width: 100%; }
             .brand-row {
+                width: 100%;
+                min-width: 0;
                 display: flex;
                 align-items: center;
                 gap: var(--space-2);
             }
 
+            .brand-row platform-button { margin-inline-start: auto; flex: none; }
             .brand-mark {
+                flex: none;
                 width: var(--flows-chrome-control-size);
                 height: var(--flows-chrome-control-size);
                 display: inline-flex;
@@ -361,7 +367,8 @@ export class FlowsEvaluationPage extends PlatformPage {
             @media (max-width: 767px) {
                 .top {
                     min-height: 0;
-                    padding: 10px;
+                    padding: var(--space-2);
+                    gap: var(--space-2);
                 }
 
                 .brand {
@@ -1146,6 +1153,11 @@ export class FlowsEvaluationPage extends PlatformPage {
                                 <span class="brand-title">${this.t('evaluation.header.title')}</span>
                                 <span class="brand-sub">${flowLabel} · ${this._branchId()}</span>
                             </span>
+                            <platform-button variant="ghost" icon-only density="compact"
+                                aria-label=${this.t('editor_header.menu_lara')} title=${this.t('editor_header.menu_lara')}
+                                @click=${openPlatformLaraAssistant}>
+                                <platform-icon name="ai" size="18"></platform-icon>
+                            </platform-button>
                         </div>
                     </div>
                     <flows-evaluation-run-toolbar

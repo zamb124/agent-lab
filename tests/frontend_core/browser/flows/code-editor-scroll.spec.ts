@@ -8,6 +8,7 @@ import { collectFactories, registerFactory, getPlatformBus, CoreEvents } from '@
 import '@platform/lib/components/platform-modal-stack.js';
 import '@platform/lib/components/platform-code-editor.js';
 import '@platform/lib/components/platform-json-editor.js';
+import '@platform/lib/components/platform-markdown-editor.js';
 import { codeDebugOp, codeLspSessionOp } from '../../../../apps/flows/ui/events/resources/code.resource.js';
 import '../../../../apps/flows/ui/components/editors/flows-code-editor.js';
 import '../../../../apps/flows/ui/modals/flows-raw-json-modal.js';
@@ -54,24 +55,52 @@ describe('flows-code-editor scroll sizing', () => {
             root.dataset.theme = 'light';
             const host = await fixture<TestEl>(html`
                 <div>
-                    <span style="background:var(--island-panel-bg)"></span>
+                    <span style="background:var(--island-panel-bg);color:var(--text-primary)"></span>
                     <flows-code-editor language="json" .disableLsp=${true}></flows-code-editor>
                     <platform-code-editor language="json"></platform-code-editor>
                     <platform-json-editor></platform-json-editor>
+                    <platform-markdown-editor value="Prompt"></platform-markdown-editor>
                 </div>
             `);
             const editors = Array.from(host.children).slice(1);
             const sample = qs(host, 'span');
             await waitUntil(() => editors.every(el => q(shadow(el), '.cm-gutters')));
+            const markdown = qs(host, 'platform-markdown-editor');
+            const line = qs(shadow(markdown), '.cm-line');
             for (const theme of ['light', 'dark', 'light']) {
                 root.dataset.theme = theme;
                 await waitUntil(() => editors.every(el =>
                     getComputedStyle(qs(shadow(el), '.cm-gutters')).backgroundColor === getComputedStyle(sample).backgroundColor,
                 ));
+                await waitUntil(() => getComputedStyle(line).color === getComputedStyle(sample).color);
+                expect(line.textContent).to.equal('Prompt');
             }
         } finally {
             if (original === undefined) delete root.dataset.theme;
             else root.dataset.theme = original;
+        }
+    });
+
+    it('JSON выходит из обрезанного контейнера и возвращается по Escape без сброса прокрутки страницы', async () => {
+        const host = await fixture<TestEl>(html`<div style="contain:paint;height:120px;width:240px">
+            <platform-json-editor value="{}"></platform-json-editor>
+        </div>`);
+        const editor = qs(host, 'platform-json-editor');
+        const previous = document.body.style.overflow;
+        try {
+            document.body.style.overflow = 'clip';
+            qs(shadow(editor), '.editor-header-trailing').click();
+            await elementUpdated(editor);
+            expect(editor.matches(':popover-open')).to.equal(true);
+            expect(editor.getBoundingClientRect().height).to.equal(innerHeight);
+            const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+            document.dispatchEvent(escape);
+            await elementUpdated(editor);
+            expect(escape.defaultPrevented).to.equal(true);
+            expect(editor.matches(':popover-open')).to.equal(false);
+            expect(document.body.style.overflow).to.equal('clip');
+        } finally {
+            document.body.style.overflow = previous;
         }
     });
 

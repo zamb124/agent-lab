@@ -37,6 +37,7 @@ from core.ui_document.document import (
     iter_blocks,
 )
 from core.ui_document.protocol import FLOW_UI_ACTION_MEDIA_TYPE, FlowUIActionMessage
+from core.utils.time import format_instant, parse_utc_input
 
 FlowUIWritableBlock = FlowUIInputBase | FlowUIHtml
 
@@ -97,6 +98,8 @@ def validate_field_value(block: FlowUIWritableBlock, value: JsonValue) -> JsonVa
     ):
         if not isinstance(value, str):
             raise ValueError(f"{label}: expected string")
+        if isinstance(block, FlowUIDateTimeInput) and value:
+            return format_instant(parse_utc_input(value))
         return value
     if isinstance(block, FlowUINumberInput) and value is None and not block.required:
         return None  # Пустой number_input отправляет null при очистке значения.

@@ -11,6 +11,7 @@ from apps.sync.models.calls import (
     CallLinkCreate,
     CallsAcceptPayload,
     CallsDeclinePayload,
+    CallsEmployeeInvitePayload,
     CallsHangupPayload,
     CallsInvitePayload,
     CallsJoinAcceptPayload,
@@ -66,6 +67,7 @@ from apps.sync.realtime.operations import (
     op_calls_accept,
     op_calls_admin_transfer,
     op_calls_decline,
+    op_calls_employee_invite,
     op_calls_get,
     op_calls_hangup,
     op_calls_invite,
@@ -290,6 +292,7 @@ SYNC_OPERATIONS: dict[str, RegisteredOperation[SyncDi]] = {
         payload_model=CallsRecordingStopPayload,
         fn=op_calls_recording_stop,
     ),
+    "sync/calls/employee_invite_requested": Operation(payload_model=CallsEmployeeInvitePayload, fn=op_calls_employee_invite),
     "sync/calls/admin_transfer_requested": Operation(
         payload_model=CallsAdminTransferPayload,
         fn=op_calls_admin_transfer,

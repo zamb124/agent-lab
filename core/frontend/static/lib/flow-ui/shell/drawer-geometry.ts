@@ -3,6 +3,7 @@
  * Launcher + panel are one unit. No DOM.
  */
 
+import { MOBILE_MAX_WIDTH_PX } from '../../utils/viewport-breakpoints.js';
 import { isPlainRecord } from '../../events/payload.js';
 
 export interface DrawerViewport {
@@ -38,7 +39,6 @@ export const DEFAULT_PANEL_HEIGHT_PX = 720;
 export const MIN_PANEL_WIDTH_PX = 280;
 export const MIN_PANEL_HEIGHT_PX = 320;
 export const DRAG_THRESHOLD_PX = 6;
-export const MOBILE_MAX_WIDTH_PX = 520;
 export const VIEWPORT_MARGIN_DESKTOP_PX = 22;
 export const VIEWPORT_MARGIN_MOBILE_PX = 10;
 export const LAUNCHER_NAV_GAP_PX = 8;

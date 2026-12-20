@@ -53,9 +53,13 @@ class NativeApp:
         _ = stream.write((json.dumps({command: payload}) + "\n").encode())
         stream.flush()
 
+    def bring_to_front(self) -> None:
+        """Reactivate the window after an external browser handoff."""
+        self._send_input("focus")
+
     async def focus_window(self) -> None:
         """Wait until the real WebView has regained foreground keyboard focus."""
-        self._send_input("focus")
+        self.bring_to_front()
         async with asyncio.timeout(10):
             while await self.driver.execute("return document.hasFocus();") is not True:
                 await asyncio.sleep(0.1)
@@ -114,8 +118,20 @@ async def start_native_app(
             raise RuntimeError(f"WebDriver port {port} is already in use")
     config_dir = tmp_path / "native-config"
     config_dir.mkdir(parents=True, exist_ok=True)
+    # A test window can launch real MCP clients. Never let a profile override escape HOME.
     env = {
-        **os.environ,
+        **{
+            key: value for key, value in os.environ.items()
+            if not key.startswith(("CLAUDE_", "ANTHROPIC_", "OPENCODE_", "CODEX_"))
+        },
+        "OPENCODE_DISABLE_MODELS_FETCH": "1",
+        "OPENCODE_DISABLE_AUTOUPDATE": "1",
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        "CLAUDE_CONFIG_DIR": str(config_dir / ".claude"),
+        "CODEX_HOME": str(config_dir / ".codex"),
+        "XDG_STATE_HOME": str(config_dir / ".local/state"),
+        "XDG_DATA_HOME": str(config_dir / ".local/share"),
+        "XDG_CACHE_HOME": str(config_dir / ".cache"),
         # Сайдкар при старте ищет настройки IDE только в отдельном профиле теста.
         "HOME": str(config_dir),
         "XDG_CONFIG_HOME": str(config_dir),

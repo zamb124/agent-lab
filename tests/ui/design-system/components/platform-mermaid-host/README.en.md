@@ -29,7 +29,7 @@ The component provides the shared platform interface for mermaid host.
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- A valid diagram renders and exports as SVG after an invalid source.
 
 ## Keyboard and accessibility
 

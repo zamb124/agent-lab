@@ -8,6 +8,7 @@
  * хода остаются доступны настоящему устройству.
  */
 
+import { instantMilliseconds } from '@platform/lib/utils/instant.js';
 import type { ClientToolsHandler } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
 import type { ClientToolsInterruptWire } from '@platform/lib/flow-ui/runtime/client-tools-interrupt.js';
 import type { ClientToolResultItem } from '@platform/lib/a2a/contract.gen.js';
@@ -157,7 +158,7 @@ export function browserEditorTools(
         get clientToolNames() { return names(); },
         async execute(interrupt, _projectId, taskId, _leaseId, signal) {
             const results: ClientToolResultItem[] = [];
-            const deadline = interrupt.deadlineAt ? Date.parse(interrupt.deadlineAt) : Infinity;
+            const deadline = interrupt.deadlineAt ? instantMilliseconds(interrupt.deadlineAt) : Infinity;
             const controller = new AbortController();
             const stop = () => controller.abort();
             if (signal?.aborted || deadline <= Date.now() || interrupt.phase === 'closing') stop();

@@ -5,7 +5,7 @@ import time
 from core.clients.redis_client import RedisClient
 from core.events.contract import PlatformEvent
 from core.push.delivery import deliver_push
-from core.push.message import PushMessage
+from core.push.message import PUSH_LIFETIME_SECONDS, PushMessage
 from core.types import require_json_object
 from core.websocket.publisher import Notification
 
@@ -19,7 +19,7 @@ class PushConsumer:
             return
         if event.delivery is None or event.delivery.user_ids is None:
             return
-        if time.time() * 1000 - event.meta.ts >= 3_600_000:
+        if time.time() * 1000 - event.meta.ts >= PUSH_LIFETIME_SECONDS * 1000:
             return
 
         payload = require_json_object(event.payload, "notify payload")

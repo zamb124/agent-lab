@@ -4,7 +4,7 @@
 
 ## Purpose
 
-The component provides the shared platform interface for spinner. The implementation renders a `img` and its related child elements.
+The loading indicator shows the Linnex logo. Compact buttons use a circular mark in the text color.
 
 ## When to use
 
@@ -21,15 +21,17 @@ The component provides the shared platform interface for spinner. The implementa
 
 - Public reactive properties: `size`, `text`, `fullscreen`, `overlay`.
 - The implementation emits no component-specific DOM events.
-- Significant rendered elements: `img`.
+- Significant rendered elements: `img`, `span`.
 
 ## Variants and states
 
-- `default` — the manifest passes no properties; scenarios: `render`.
+- `default` uses `size="md"` and a caption.
+
+- Sizes `xs`, `sm`, `md`, `lg`, `xl` map to 32, 40, 48, 64 and 96 px. A positive pixel size is also valid. Below 32 px the indicator is a ring in the text color.
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Reduced motion leaves the logo still. A caption receives `role="status"`. The logo alone is decorative.
 
 ## Keyboard and accessibility
 

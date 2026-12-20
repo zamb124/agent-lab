@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import json
 import re
 import tomllib
 from pathlib import Path
 
+from core.types import require_json_object
 from scripts.gates.kit import REPO_ROOT, report
 
 _SECRET_MARKERS = (
@@ -54,6 +56,7 @@ _NODE_TOOLCHAIN_PACKAGES = frozenset({"typescript", "@types/lodash"})
 def collect_errors(root: Path = REPO_ROOT) -> list[str]:
     errors: list[str] = []
     errors.extend(_application(root))
+    errors.extend(check_guest_release(root))
     errors.extend(_helm(root))
     errors.extend(_process_boundary(root))
     errors.extend(_node_profile(root))
@@ -62,10 +65,47 @@ def collect_errors(root: Path = REPO_ROOT) -> list[str]:
     return errors
 
 
+def check_guest_release(root: Path) -> list[str]:
+    guest = root / "apps/sandbox/guest"
+    errors: list[str] = []
+    for path in guest.rglob("*"):
+        if path.relative_to(guest).parts[0] == "examples":
+            continue
+        if path.name in {"go.mod", "Cargo.toml", "main.rs"} and path not in {
+            guest / "Cargo.toml", guest / "src/main.rs",
+        }:
+            errors.append(f"{path}: unexpected guest entry point")
+    for name in ("Cargo.toml", "src/main.rs"):
+        if not (guest / name).is_file():
+            errors.append(f"{guest / name}: missing guest source")
+    digests: set[str] = set()
+    for name, directory in (("sdk-arm64", "sdk"), ("environments", "environments")):
+        manifest = root / f"docs/research/sandbox/{name}.sha256"
+        environments: set[str] = set()
+        binaries: set[str] = set()
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            digest, _, filename = line.partition("  ")
+            if not re.fullmatch(r"[0-9a-f]{64}", digest) or not filename:
+                errors.append(f"{manifest}: invalid checksum")
+                continue
+            if not filename.startswith(directory + "/"):
+                continue
+            folder, _, leaf = filename.rpartition("/")
+            environments.add(folder)
+            if leaf == "task-arm64":
+                binaries.add(folder)
+                digests.add(digest)
+        if not environments or environments != binaries:
+            errors.append(f"{manifest}: each environment must include the guest")
+    if len(digests) != 1:
+        errors.append("Sandbox ARM64 environments require one guest digest")
+    return errors
+
+
 def _function_policy(root: Path) -> list[str]:
     """Both SDK publication paths must use the shared resource policy."""
     errors: list[str] = []
-    for path in ("apps/flows/src/runners/remote.py", "apps/sandbox/capability/services/sandbox_codegen.py"):
+    for path in ("apps/flows/src/runners/remote.py", "core/capabilities/sandbox_codegen.py"):
         for node in ast.walk(ast.parse((root / path).read_text(encoding="utf-8"))):
             if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
                 continue
@@ -80,10 +120,14 @@ def _function_policy(root: Path) -> list[str]:
 def check_kata_profile(profile: bytes) -> list[str]:
     errors: list[str] = []
     try:
-        config = tomllib.loads(profile.decode())
-        clh = config["hypervisor"]["clh"]
-        params = clh["kernel_params"].split()
-        runtime = config["runtime"]
+        config = require_json_object(tomllib.loads(profile.decode()))
+        hypervisor = require_json_object(config["hypervisor"])
+        clh = require_json_object(hypervisor["clh"])
+        kernel = clh["kernel_params"]
+        if not isinstance(kernel, str):
+            return ["invalid Kata kernel parameters"]
+        params = kernel.split()
+        runtime = require_json_object(config["runtime"])
         if [arg for arg in params if arg.startswith("init=")] != ["init=/usr/bin/kata-agent"]:
             errors.append("Kata requires kata-agent as PID 1")
         if runtime["hypervisor_name"] != "clh" or runtime["agent_name"] != "kata":
@@ -103,7 +147,8 @@ def _node_profile(root: Path) -> list[str]:
     checksums = (root / "docs/research/sandbox/kata-arm64.sha256").read_text().splitlines()
     for path, destination in (
         (profile, "/etc/kata-containers/runtime-rs/configuration.toml"),
-        (root / "apps/sandbox/worker.py", "/opt/linnex/worker.py"),
+        (root / "deploy/sandbox/linnex-worker.service", "/etc/systemd/system/linnex-worker.service"),
+        (root / "deploy/sandbox/linnex-worker.socket", "/etc/systemd/system/linnex-worker.socket"),
         (root / "deploy/sandbox/capacity.toml", "/etc/linnex/capacity.toml"),
     ):
         expected = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -116,7 +161,6 @@ def _node_profile(root: Path) -> list[str]:
 def _application(root: Path) -> list[str]:
     errors: list[str] = []
     sandbox = root / "apps/sandbox"
-    applications: list[Path] = []
     contract = ast.parse((root / "core/capabilities/models.py").read_text())
     requests = [node for node in contract.body if isinstance(node, ast.ClassDef) and node.name == "CodeExecutionRequest"]
     fields = {stmt.target.id for cls in requests for stmt in cls.body
@@ -146,24 +190,11 @@ def _application(root: Path) -> list[str]:
         ):
             errors.append("Flows execution must consume a program_id without publication")
     for path in sandbox.rglob("*.py"):
-        if "node_modules" in path.parts:
-            continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call):
-                name = ast.unparse(node.func).split(".")[-1]
-                if name in {"create_service_app", "FastAPI"}:
-                    applications.append(path)
-                if ast.unparse(node.func) in {"exec", "eval", "builtins.exec", "builtins.eval"}:
-                    errors.append(f"{path}:{node.lineno}: execution in the service process")
-                if name.endswith("SandboxExecutor"):
-                    errors.append(f"{path}:{node.lineno}: SDK programs must execute on the Kata worker")
-            if isinstance(node, ast.ImportFrom) and node.module == "core.clients.sandbox_client":
-                errors.append(f"{path}: Sandbox must use its own DI for nested execution")
-            if isinstance(node, ast.ImportFrom) and node.module and node.module.endswith(".services.executor"):
-                errors.append(f"{path}:{node.lineno}: SDK programs must execute on the Kata worker")
-    if applications != [sandbox / "main.py"]:
-        errors.append("Sandbox requires exactly one application in apps/sandbox/main.py")
+        if not {"target", "node_modules"}.intersection(path.parts):
+            errors.append(f"{path}: Sandbox service must be Rust")
+    for unit in ("src/main.rs", "src/server.rs", "controller/src/main.rs", "guest/src/main.rs"):
+        if not (sandbox / unit).is_file():
+            errors.append(f"Sandbox requires {unit}")
     return errors
 
 
@@ -181,7 +212,7 @@ def _helm(root: Path) -> list[str]:
     for marker in _SECRET_MARKERS:
         if marker in env:
             errors.append(f"agentlab.sandboxExecEnv содержит секрет платформы: {marker}")
-    if "/opt/sandbox/python-site" not in env or "/opt/sandbox/node-modules" not in env:
+    if "/opt/sandbox" not in env or "/run/linnex/operator/worker.sock" not in env:
         errors.append("agentlab.sandboxExecEnv: нет предсобранных sandbox-каталогов")
     for marker in _LEGACY_HELM_MARKERS:
         if marker in helpers:
@@ -200,40 +231,25 @@ def _helm(root: Path) -> list[str]:
         if "code-runner" in text or "capability-gateway" in text or "guest-runtime" in text:
             errors.append(f"{template.relative_to(root).as_posix()}: легаси-имя в helm-шаблоне")
     dockerfile = (root / "Dockerfile").read_text(encoding="utf-8")
-    if "/opt/sandbox/python-site" not in dockerfile or "/opt/sandbox/node-modules" not in dockerfile:
+    if "/opt/sandbox/sandbox-python-site" not in dockerfile or "/opt/sandbox/sandbox-node-modules" not in dockerfile:
         errors.append("Dockerfile: sandbox-зависимости Python и Node не предсобраны")
     return errors
 
 
 def _process_boundary(root: Path) -> list[str]:
     errors: list[str] = []
-    sources = [
-        *(root / "apps/sandbox/services").glob("*.py"),
-        *(root / "apps/sandbox/lsp").glob("*.py"),
-        root / "core/capabilities/lsp_session.py",
-        root / "core/capabilities/lsp_commands.py",
-    ]
-    for path in sources:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            name = ast.unparse(node.func)
-            if name in {"child_process_env", "dict"} and (
-                name == "child_process_env" or any(ast.unparse(arg) == "os.environ" for arg in node.args)
-            ):
-                errors.append(f"{path}:{node.lineno}: inherited service environment")
-            if name in {"asyncio.create_subprocess_exec", "subprocess.run", "subprocess.Popen"}:
-                if not any(k.arg == "env" and ast.unparse(k.value) not in {"None", "os.environ"} for k in node.keywords):
-                    errors.append(f"{path}:{node.lineno}: explicit process environment required")
+    for path in (root / "apps/sandbox/src").glob("*.rs"):
+        text = path.read_text()
+        if "Command::new(" in text and (path.name != "editor.rs" or ".env_clear()" not in text):
+            errors.append(f"{path}: service subprocess outside isolated editor")
     return errors
 
 
 def _libraries(root: Path) -> list[str]:
     errors: list[str] = []
-    libraries = (root / "core/capabilities/sandbox_libraries.py").read_text(encoding="utf-8")
-    allowed = _frozenset_literals(libraries, "PYTHON_ALLOWED_IMPORT_ROOTS")
-    node_allowed = _frozenset_literals(libraries, "NODE_ALLOWED_PACKAGES")
+    libraries = json.loads((root / "core/capabilities/sandbox_libraries.json").read_text())
+    allowed = set(libraries["PYTHON_ALLOWED_IMPORT_ROOTS"])
+    node_allowed = set(libraries["NODE_ALLOWED_PACKAGES"])
     requirements = (
         root / "apps/sandbox/sdk/requirements.txt"
     ).read_text(encoding="utf-8")
@@ -267,13 +283,6 @@ def _libraries(root: Path) -> list[str]:
         if name not in dependency_names or name not in node_allowed:
             errors.append(f"node sandbox: пакет {name} должен быть и в package.json, и в allowlist")
     return errors
-
-
-def _frozenset_literals(source: str, name: str) -> set[str]:
-    match = re.search(rf"{name}: frozenset\[str\] = frozenset\(\s*\{{(.*?)\}}\s*\)", source, flags=re.S)
-    if match is None:
-        return set()
-    return set(re.findall(r'"([^"]+)"', match.group(1)))
 
 
 def main() -> int:

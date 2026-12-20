@@ -10,15 +10,16 @@ Fan-out пайплайн (например CRM dedup по кандидатам):
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import StrEnum
 from typing import ClassVar, Self
 
 from oxyde import F, Index
 from oxyde import Field as DbField
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 
 class PendingJoinStatus(StrEnum):
@@ -56,9 +57,9 @@ class PlatformA2APendingJoin(PlatformModel):
     status: PendingJoinStatus = DbField(
         default=PendingJoinStatus.pending, db_index=True, max_length=32
     )
-    deadline_at: datetime = DbField(db_index=True)
-    created_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
+    deadline_at: datetime = instant_field(db_index=True)
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
 
     @classmethod
     async def register(
@@ -106,7 +107,7 @@ class PlatformA2APendingJoin(PlatformModel):
         """Атомарный join_remaining -= 1. Строка с новым счётчиком или None
         (группа уже fired/expired/все члены съели счётчик). Чей декремент
         дал 0 — тот и ставит ``join_task`` через ``fire``."""
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         updated = await cls.objects.filter(
             join_group=join_group,
             status=PendingJoinStatus.pending,
@@ -123,7 +124,7 @@ class PlatformA2APendingJoin(PlatformModel):
     @classmethod
     async def fire(cls, join_group: str) -> Self | None:
         """Атомарный pending → fired при join_remaining=0. Победитель один."""
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         updated = await cls.objects.filter(
             join_group=join_group,
             status=PendingJoinStatus.pending,
@@ -149,7 +150,7 @@ class PlatformA2APendingJoin(PlatformModel):
     @classmethod
     async def mark_expired(cls, join_group: str) -> Self | None:
         """Атомарный pending → expired."""
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         updated = await cls.objects.filter(
             join_group=join_group,
             status=PendingJoinStatus.pending,
@@ -165,7 +166,7 @@ class PlatformA2APendingJoin(PlatformModel):
     @classmethod
     async def restore_pending(cls, join_group: str) -> Self | None:
         """expired|fired → pending: join_task не поставился, ретрай тика."""
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         updated = await cls.objects.filter(
             join_group=join_group,
         ).filter(

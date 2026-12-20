@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import copy
-from typing import TYPE_CHECKING, ClassVar, override
+from typing import TYPE_CHECKING, override
 
 from apps.flows.src.models.enums import ReactToolRole
 from apps.flows.src.runners.remote import FunctionProgram, RemoteSandboxRunner
@@ -30,7 +30,7 @@ class CodeTool(BaseTool):
     экземпляры живут только в списке tools конкретной llm_node (materialize).
     """
 
-    listed_in_platform_tool_docs: ClassVar[bool] = False
+    listed_in_platform_tool_docs: bool = False
 
     def __init__(
         self,

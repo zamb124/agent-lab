@@ -545,7 +545,7 @@ async def test_code_agent_rebuild_without_argv_400(
     assert rebuilt.status_code == 400, rebuilt.text
 
 
-async def test_code_agent_rebuild_denies_torch(
+async def test_code_agent_rebuild_keeps_package_metadata_as_source(
     flows_client_http: AsyncClient,
     office_service,
     sandbox_service,
@@ -586,8 +586,8 @@ async def test_code_agent_rebuild_denies_torch(
             "invoke_argv": ["python", "main.py"],
         },
     )
-    assert rebuilt.status_code == 400, rebuilt.text
-    assert "torch" in rebuilt.text
+    assert rebuilt.status_code == 200, rebuilt.text
+    assert rebuilt.json()["program_id"]
 
 
 async def test_code_agent_import_git_nonexistent_repo_error_is_informative(

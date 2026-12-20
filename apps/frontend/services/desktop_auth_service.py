@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import secrets
 from urllib.parse import urlencode
@@ -18,6 +17,7 @@ from pydantic import Field
 
 from core.clients.redis_client import RedisClient
 from core.errors.boundary import PlatformAccessDeniedError
+from core.identity.pkce import verify_pkce_s256
 from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.models.api_key import ApiKeyRecord
@@ -29,20 +29,6 @@ DESKTOP_AUTH_HANDOFF_TTL_SECONDS = 60
 DESKTOP_AUTH_KEY_SCOPES: tuple[str, ...] = ("agents:read", "agents:write")
 
 _HANDOFF_KEY_PREFIX = "desktop_auth_handoff:"
-
-
-def pkce_challenge_s256(code_verifier: str) -> str:
-    """base64url без паддинга от sha256 верификатора — канон RFC 7636."""
-    if not code_verifier:
-        raise ValueError("code_verifier must be non-empty")
-    digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
-    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
-
-
-def verify_pkce_s256(*, code_verifier: str, code_challenge: str) -> bool:
-    if not code_challenge:
-        raise ValueError("code_challenge must be non-empty")
-    return secrets.compare_digest(pkce_challenge_s256(code_verifier), code_challenge)
 
 
 class DesktopAuthHandoff(StrictBaseModel):
@@ -190,6 +176,4 @@ __all__ = [
     "DesktopAuthHandoff",
     "DesktopAuthHandoffStore",
     "DesktopAuthService",
-    "pkce_challenge_s256",
-    "verify_pkce_s256",
 ]

@@ -14,7 +14,7 @@ from apps.flows.realtime.lara_operations import (
     LaraPendingActionApplyPayload,
     op_flows_lara_pending_actions_apply,
 )
-from apps.flows.src.services.lara_action_engine import LaraPendingAction
+from core.capabilities.action_engine import PendingAction
 from core.context import reset_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import User
@@ -114,7 +114,7 @@ async def test_lara_pending_actions_apply_http_equals_op_after_crm_propose(
             di=di,
         )
 
-    assert isinstance(op_result, LaraPendingAction)
+    assert isinstance(op_result, PendingAction)
     assert http_payload == op_result.model_dump(mode="json")
     assert op_result.status == "applied"
     assert op_result.result == result_payload

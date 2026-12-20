@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.base import tool_sdk_method_name
-from apps.flows.src.tools.decorator import FunctionTool, tool
+from apps.flows.src.tools.decorator import FunctionTool
 from core.authz.group_sync import sync_user_groups
 from core.context import clear_context, set_context
 from core.models.context_models import Context
@@ -22,7 +22,7 @@ class _EchoArgs(BaseModel):
     value: str = Field(..., min_length=1, description="Value to echo.")
 
 
-@tool(
+@FunctionTool.declare(
     name="contract_echo_tool",
     description="Echoes value for contract tests.",
     tags=["misc"],

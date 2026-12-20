@@ -11,24 +11,24 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from httpx2 import AsyncClient
 
-import core.config.base as config_base
+from core.models.calendar_models import CalendarEvent
+from core.types import JsonObject, parse_json_object
 
 
+@pytest.mark.usefixtures("sync_service")
+@pytest.mark.no_test_doubles
+@pytest.mark.no_service_client_patch
+@pytest.mark.real_taskiq
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
 async def test_platform_calendar_sync_meeting_creates_sync_link_and_delete_removes_it(
     unique_id: str,
-    frontend_client,
-    sync_service,
-    auth_headers_system,
-    monkeypatch,
+    frontend_client: AsyncClient,
+    auth_headers_system: dict[str, str],
 ) -> None:
-    monkeypatch.setenv("SERVER__PLATFORM_PUBLIC_BASE_URL", "http://127.0.0.1:9004")
-    config_base._settings_instance = None
-
     start_at = datetime.now(timezone.utc) + timedelta(hours=6)
     end_at = start_at + timedelta(hours=1)
-    create_payload = {
+    create_payload: JsonObject = {
         "title": f"Sync meeting {unique_id}",
         "kind": "meeting",
         "source": "platform",
@@ -55,20 +55,20 @@ async def test_platform_calendar_sync_meeting_creates_sync_link_and_delete_remov
         headers=auth_headers_system,
     )
     assert create_response.status_code == 200, create_response.text
-    created = create_response.json()
-    event_id = created["event_id"]
-    metadata = created.get("metadata") or {}
+    created = CalendarEvent.model_validate_json(create_response.content)
+    event_id = created.event_id
+    metadata = created.metadata
     token = metadata.get("sync_link_token")
     assert token is not None and token != ""
     assert metadata.get("sync_meeting") == "1"
-    deep_link = created.get("deep_link")
+    deep_link = created.deep_link
     assert isinstance(deep_link, str) and "/l/" in deep_link
 
     try:
         async with AsyncClient(timeout=30.0) as http:
             join_resp = await http.get(f"http://127.0.0.1:9005/sync/api/v1/calls/join/{token}")
             assert join_resp.status_code == 200
-            join_data = join_resp.json()
+            join_data = parse_json_object(join_resp.content)
             assert join_data.get("link_token") == token
 
         update_payload = {
@@ -82,8 +82,8 @@ async def test_platform_calendar_sync_meeting_creates_sync_link_and_delete_remov
             headers=auth_headers_system,
         )
         assert update_response.status_code == 200, update_response.text
-        updated = update_response.json()
-        updated_meta = updated.get("metadata") or {}
+        updated = CalendarEvent.model_validate_json(update_response.content)
+        updated_meta = updated.metadata
         assert updated_meta.get("sync_link_token") in (None, "")
         assert updated_meta.get("sync_meeting") not in ("1", 1)
 

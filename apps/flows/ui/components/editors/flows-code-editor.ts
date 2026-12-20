@@ -10,8 +10,8 @@
  *   - language: 'python' | 'javascript' | 'typescript' | 'go' | 'csharp' | 'json' | 'text'
  *   - readonly: boolean
  *   - placeholder: string (опц.)
- *   - showToolbar: boolean (шапка: полноэкран, подсказка про сохранение)
- *   - headerOnly: boolean — только шапка (слот + Save/Fullscreen), без CodeMirror (для соседнего контента под шапкой)
+ *   - showToolbar: boolean (шапка с переключателем полноэкранного режима)
+ *   - headerOnly: boolean — только шапка (слот), без CodeMirror (для соседнего контента под шапкой)
  *   - lineWrapping: boolean — принудительно переносить длинные строки; для JSON включено автоматически.
  *   - slot `toolbar-start` — светлый DOM слева в шапке (вкладки «Код»/«Схема» и т.п.).
  *   - completionContext: object (опц.) — `{ parameters_schema }` для typed `args` stub LSP.
@@ -27,9 +27,10 @@
 
 import { randomUuid } from '@platform/lib/a2a/a2a-codec.js';
 import type { DebugSession, DebugPause, DebugAction } from '@platform/lib/events/wire/flows.gen.js';
+import { EditorFullscreenController, editorFullscreenStyles } from '@platform/lib/codemirror/editor-fullscreen.js';
 import { EditorThemeController } from '@platform/lib/codemirror/editor-theme.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
@@ -189,7 +190,6 @@ function ensureFlowsCmTooltipMount() {
         el.id = FLOWS_CM_TOOLTIP_MOUNT_ID;
         document.body.appendChild(el);
     }
-    el.style.position = 'relative';
     el.style.pointerEvents = 'none';
     el.style.zIndex = String(editorBodyPortalZIndex());
     return el;
@@ -271,28 +271,6 @@ export class FlowsCodeEditor extends PlatformElement {
                 min-height: 0;
             }
             :host([header-only]) .editor-root {
-                min-height: 0;
-            }
-            :host([fullscreen]) {
-                position: fixed;
-                z-index: 10000;
-                top: 0;
-                right: 0;
-                bottom: 0;
-                left: 0;
-                width: 100vw;
-                height: 100vh;
-                min-height: 100vh;
-                margin: 0;
-                box-sizing: border-box;
-                padding: var(--space-3);
-                overflow: hidden;
-                background: var(--bg-primary);
-            }
-            :host([fullscreen]) .editor-root {
-                height: 100%;
-                display: flex;
-                flex-direction: column;
                 min-height: 0;
             }
             :host([fullscreen]) #cm-wrap {
@@ -381,37 +359,23 @@ export class FlowsCodeEditor extends PlatformElement {
                 flex-wrap: wrap;
                 align-items: center;
                 justify-content: space-between;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
+                gap: var(--space-1);
+                padding: var(--space-1);
                 background: var(--glass-tint-medium);
                 border-bottom: 1px solid var(--border-subtle);
                 overflow-x: auto;
                 scrollbar-width: thin;
             }
-            .editor-header-leading,
-            ::slotted([slot="toolbar-start"]) {
+            ::slotted(div[slot="toolbar-start"]) {
                 display: contents;
             }
             .editor-header-trailing {
                 margin-inline-start: auto;
-                display: flex;
-                flex-wrap: nowrap;
-                align-items: center;
-                gap: var(--space-2);
-                flex: 0 0 auto;
+                flex: none;
             }
             @container code-toolbar (max-width: 450px) {
                 .editor-header-trailing { order: -1; }
-            }
-            .header-actions {
-                display: flex;
-                flex-wrap: nowrap;
-                align-items: center;
-                gap: var(--space-1);
-            }
-            .hint {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
+                ::slotted(flows-code-language-segment) { order: -2; }
             }
             .editor-root {
                 display: flex;
@@ -468,8 +432,10 @@ export class FlowsCodeEditor extends PlatformElement {
                 overflow-wrap: anywhere;
             }
         `,
+        editorFullscreenStyles,
     ];
     private _lspSessionOp: OpController;
+    private readonly _fullscreen = new EditorFullscreenController(this, ensureFlowsCmTooltipMount);
     private readonly _editorTheme = new EditorThemeController(this, () => this._editorView);
     private _editorView: CodeMirrorEditorView | null;
     private _cm: CodeMirrorModule | null;
@@ -487,7 +453,7 @@ export class FlowsCodeEditor extends PlatformElement {
     /** Fingerprint language + schema + variable_keys активной LSP-сессии; рестарт только при смене содержимого. */
     private _lspSessionFingerprint: string;
     private _initInFlight: Promise<void> | null;
-    private _onWindowKeydown: (event: KeyboardEvent) => void;
+
 
     constructor() {
         super();
@@ -522,16 +488,10 @@ export class FlowsCodeEditor extends PlatformElement {
         this._lspRestartTimer = 0;
         this._lspSessionFingerprint = '';
         this._initInFlight = null;
-        this._onWindowKeydown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape' && this.fullscreen) {
-                this.fullscreen = false;
-            }
-        };
     }
 
     override connectedCallback(): void {
         super.connectedCallback();
-        this.useDomEvent(window, 'keydown', this._onWindowKeydown, true);
         this.updateComplete.then(() => {
             if (!this.isConnected || this.headerOnly) {
                 return;
@@ -627,10 +587,6 @@ export class FlowsCodeEditor extends PlatformElement {
                 effects: this._wrappingCompartment.reconfigure(this._buildWrappingExtension()),
             });
         }
-    }
-
-    _toggleFullscreen() {
-        this.fullscreen = !this.fullscreen;
     }
 
     async _ensureEditorMounted() {
@@ -880,6 +836,11 @@ export class FlowsCodeEditor extends PlatformElement {
         if (generation !== this._lspGeneration || !this.isConnected || !this._editorView) {
             return;
         }
+        // A failed transport resolves to null. Keep the editor usable and offer reconnect.
+        if (session === null) {
+            this._lspUnavailable = true;
+            return;
+        }
         if (!isPlainObject(session)) {
             throw new Error('code lsp session must be an object');
         }
@@ -977,14 +938,6 @@ export class FlowsCodeEditor extends PlatformElement {
         view.focus();
     }
 
-    _onSaveFromToolbar() {
-        if (this._editorView) {
-            this.emit('save', { value: this._editorView.state.doc.toString() });
-        } else {
-            this.emit('save', { value: asString(this.value) });
-        }
-    }
-
     private _lineNumbers(doc: CodeMirrorDoc) {
         const cm = this._cm;
         if (!cm) throw new Error('CodeMirror required');
@@ -1035,7 +988,8 @@ export class FlowsCodeEditor extends PlatformElement {
                 return;
             }
             this._debugTimer = window.setTimeout(() => void this._debugCommand(), 180);
-        } catch {
+        } catch (error) {
+            if (!(error instanceof Error)) throw error;
             if (this._debugId !== session_id) return;
             this._endDebug();
             this.toast('flows:code_editor.debug_error', { type: 'error' });
@@ -1073,41 +1027,13 @@ export class FlowsCodeEditor extends PlatformElement {
     }
 
     override render(): TemplateResult {
-        const fsLabel = this.fullscreen
-            ? this.t('code_editor.exit_fullscreen')
-            : this.t('code_editor.fullscreen');
         return html`
             <div class="editor-root glass-subtle">
                 ${this.showToolbar
                     ? html`
                         <div class="editor-header">
-                            <div class="editor-header-leading">
-                                <slot name="toolbar-start"></slot>
-                            </div>
-                            <div class="editor-header-trailing">
-                                <div class="header-actions">
-                                    <platform-button
-                                        variant="ghost"
-                                        icon-only
-                                        density="compact"
-                                        title=${this.t('editor_header.save')}
-                                        aria-label=${this.t('editor_header.save')}
-                                        @click=${this._onSaveFromToolbar}
-                                    >
-                                        <platform-icon name="save" size="16"></platform-icon>
-                                    </platform-button>
-                                    <platform-button
-                                        variant="ghost"
-                                        icon-only
-                                        density="compact"
-                                        title=${fsLabel}
-                                        aria-label=${fsLabel}
-                                        @click=${this._toggleFullscreen}
-                                    >
-                                        <platform-icon name=${this.fullscreen ? 'minimize' : 'fullscreen'} size="16"></platform-icon>
-                                    </platform-button>
-                                </div>
-                            </div>
+                            <slot name="toolbar-start"></slot>
+                            ${this.headerOnly ? nothing : this._fullscreen.renderButton()}
                         </div>
                     `
                     : ''}

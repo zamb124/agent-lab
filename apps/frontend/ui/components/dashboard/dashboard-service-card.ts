@@ -67,8 +67,7 @@ export class DashboardServiceCard extends PlatformElement {
                 animation-delay: calc(var(--enter-index, 0) * 40ms);
             }
             .card:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: 3px;
+                outline: var(--focus-outline);
             }
             .card__surface {
                 box-sizing: border-box;
@@ -230,8 +229,7 @@ export class DashboardServiceCard extends PlatformElement {
             }
             .info:active { transform: scale(0.92); }
             .info:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: 2px;
+                outline: var(--focus-outline);
             }
             @media (prefers-reduced-motion: reduce) {
                 .card {

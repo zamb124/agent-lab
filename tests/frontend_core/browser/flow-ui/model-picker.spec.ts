@@ -1,5 +1,6 @@
 /** Searchable picker модели композера: strict catalog, поиск, клавиатура и геометria меню. */
 
+import { setViewport } from '@web/test-runner-commands';
 import { elementUpdated, expect, fixture, fixtureCleanup, html, waitUntil } from '../helpers/render.js';
 import { q, qs, shadow } from '../helpers/dom.js';
 import '@platform/lib/flow-ui/components/flow-ui-model-picker.js';
@@ -42,6 +43,20 @@ describe('flow-ui-model-picker', () => {
         expect(options(el)).to.have.length(4);
         expect(options(el)[0]?.textContent).to.contain('Агент выбирает модель для каждого шага');
         expect(options(el).map((option) => option.textContent).join('\n')).to.contain('Claude Sonnet 4.5');
+    });
+
+    it('shows the raw provider and model once when they already form the label', async () => {
+        const el = await pickerFixture();
+        el.options = [{ selection: { provider: 'corp', model: 'beta' }, label: 'corp · beta' }];
+        qs<HTMLButtonElement>(shadow(el), '.trigger').click();
+        await elementUpdated(el);
+        const search = input(el);
+        search.value = 'beta';
+        search.dispatchEvent(new InputEvent('input', { bubbles: true }));
+        await elementUpdated(el);
+        const rows = options(el);
+        expect(rows).to.have.length(1);
+        expect(rows[0]?.textContent?.trim()).to.equal('corp · beta');
     });
 
     it('фильтрует по label, provider и model и не принимает free-form значение', async () => {
@@ -96,6 +111,31 @@ describe('flow-ui-model-picker', () => {
         await elementUpdated(el);
         expect(options(el)).to.have.length(0);
         expect(qs(shadow(el), '.empty').textContent).to.equal('Модели не найдены');
+    });
+
+    it('keeps the whole picker on screen beside attachment controls and after rotation', async () => {
+        const initial = { width: innerWidth, height: innerHeight };
+        try {
+            await setViewport({ width: 390, height: 740 });
+            const el = await pickerFixture();
+            el.style.cssText = 'position:fixed;left:112px;bottom:24px;max-width:140px';
+            const trigger = qs<HTMLButtonElement>(shadow(el), '.trigger');
+            trigger.click();
+            await elementUpdated(el);
+            const menu = qs(shadow(el), '.menu');
+            for (const [width, height] of [[390, 740], [320, 568], [568, 320]] as const) {
+                await setViewport({ width, height });
+                await waitUntil(() => {
+                    const box = menu.getBoundingClientRect();
+                    return box.width > 200 && box.left >= 8 && box.right <= innerWidth - 8
+                        && box.top >= 8 && box.bottom <= trigger.getBoundingClientRect().top;
+                }, 'model menu outside viewport');
+                expect(menu.scrollWidth).to.equal(menu.clientWidth);
+                expect(trigger.getAttribute('aria-expanded')).to.equal('true');
+            }
+        } finally {
+            await setViewport(initial);
+        }
     });
 
     it('меню открывается вверх от composer-trigger и остаётся в viewport', async () => {

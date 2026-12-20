@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from uuid import uuid4
 
 from apps.sync.events import event_thread_created
@@ -16,6 +15,7 @@ from core.authz.service import AuthzService
 from core.events import publish_events
 from core.models.identity_models import User
 from core.pagination import OffsetPage
+from core.utils.time import utcnow
 from core.websocket import WsCommandError
 
 
@@ -84,7 +84,7 @@ class SyncThreadService:
             channel_id=root.channel_id,
             root_message_id=body.root_message_id,
             title=body.title,
-            created_at=datetime.now(tz=UTC),
+            created_at=utcnow(),
             created_by_user_id=actor_user_id,
         )
         _ = await SyncThread.create(entity)

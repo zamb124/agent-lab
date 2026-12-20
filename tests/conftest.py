@@ -143,9 +143,6 @@ from core.tasks.registry import queue_broker  # noqa: E402
 
 wire_brokers()
 
-from apps.flows.main import (  # noqa: E402 — импорт задаёт settings процесса тестов (flows)
-    app as fastapi_app,  # noqa: F401
-)
 from apps.flows.src.models import FlowConfig, NodeConfig  # noqa: E402
 from apps.flows.src.tasks.flow_tasks import process_flow_task  # noqa: E402
 from core.clients.llm import MockLLM, get_global_mock_llm, setup_mock_responses  # noqa: E402
@@ -260,10 +257,11 @@ async def setup_database_before_tests():
 
     shared_url = str(get_settings().database.shared_url)
     async with oxyde_databases(default_url=shared_url, shared_url=shared_url, all_aliases=True):
-        from core.authz.factory import build_authz_service
+        from tests.fixtures.openfga import managed_authz
         from tests.fixtures.system_admin import ensure_test_system_admin
 
-        await ensure_test_system_admin(build_authz_service())
+        async with managed_authz() as authz:
+            await ensure_test_system_admin(authz)
         yield
 
 
@@ -288,6 +286,18 @@ def pytest_configure(config):
             config.add_cleanup(acquire_stack(wait=config.getoption("--wait-for-stack")).close)
         except RuntimeError as exc:
             raise pytest.UsageError(str(exc)) from exc
+
+        # Пока контроллер ждал стенд, test-up мог заменить store и модель.
+        # Дочерние процессы и приложения должны получить одинаковые настройки.
+        from tests.fixtures.test_database_env import load_openfga_test_env_overlay
+
+        overlay = load_openfga_test_env_overlay()
+        TEST_DATABASE_ENV.update(overlay)
+        os.environ.update(overlay)
+
+    # create_service_app фиксирует настройки DI при импорте. Замена глобального
+    # settings после этого не меняет уже созданное приложение Flows.
+    import apps.flows.main  # noqa: F401
 
     junitxml_path = config.getoption("--junitxml", default=None)
     if junitxml_path:
@@ -701,7 +711,8 @@ def platform_test_scope() -> Generator[str, None, None]:
 @pytest.fixture(autouse=True)
 def enforce_no_test_doubles(request: pytest.FixtureRequest) -> None:
     """Fail closed when a no_test_doubles test requests a known double fixture."""
-    if request.node.get_closest_marker("no_test_doubles") is None:
+    strict = request.node.get_closest_marker("no_test_doubles")
+    if strict is None:
         return
     forbidden = {
         "monkeypatch",
@@ -712,11 +723,9 @@ def enforce_no_test_doubles(request: pytest.FixtureRequest) -> None:
         "mock_llm_with_queue",
         "mocker",
     }
-    fixture_info = getattr(request.node, "_fixtureinfo", None)
-    if fixture_info is None:
-        return
-    direct_fixture_names = set(getattr(fixture_info, "argnames", ()))
-    requested = sorted(forbidden.intersection(direct_fixture_names))
+    if strict.kwargs.get("allow_mock_llm") is True:
+        forbidden.difference_update({"mock_llm_capture", "mock_llm_redis"})
+    requested = sorted(forbidden.intersection(request.fixturenames))
     if requested:
         pytest.fail(f"no_test_doubles test requested forbidden fixtures: {requested}")
 

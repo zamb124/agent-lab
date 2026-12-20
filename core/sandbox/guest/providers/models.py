@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -33,11 +34,48 @@ class SandboxTomlInvoke(StrictBaseModel):
     listen_port: int | None = Field(default=None, ge=1, le=65535)
 
 
-class SandboxTomlRuntime(StrictBaseModel):
+class SandboxPackage(StrictBaseModel):
+    url: str = Field(min_length=1, max_length=2048)
+    size: int = Field(gt=0, strict=True)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class SandboxPackages(StrictBaseModel):
+    dependencies: dict[str, SandboxPackage] = Field(default_factory=dict, max_length=1024)
     apt: list[str] = Field(default_factory=list)
+    executables: list[str] = Field(default_factory=list)
 
 
-class SandboxTomlBuild(SandboxTomlRuntime):
+class LockfileName(StrEnum):
+    UV = "uv.lock"
+    NPM = "package-lock.json"
+    CARGO = "Cargo.lock"
+    BUNDLER = "Gemfile.lock"
+
+    @property
+    def language(self) -> GuestLanguage:
+        match self:
+            case LockfileName.UV:
+                return GuestLanguage.PYTHON
+            case LockfileName.NPM:
+                return GuestLanguage.NODE
+            case LockfileName.CARGO:
+                return GuestLanguage.RUST
+            case LockfileName.BUNDLER:
+                return GuestLanguage.RUBY
+
+
+class SandboxLockfile(StrictBaseModel):
+    file: LockfileName
+    roots: list[str] | None = Field(default=None, min_length=1, max_length=1024)
+
+    @property
+    def language(self) -> GuestLanguage:
+        return LockfileName(self.file).language
+
+
+class SandboxTomlBuild(SandboxPackages):
+    lock: SandboxLockfile | None = None
     steps: list[list[str]] = Field(default_factory=list, max_length=64)
     outputs: list[str] = Field(default_factory=list, max_length=10_000)
 
@@ -45,5 +83,5 @@ class SandboxTomlBuild(SandboxTomlRuntime):
 class SandboxToml(StrictBaseModel):
     language: GuestLanguage | None = None
     build: SandboxTomlBuild = Field(default_factory=SandboxTomlBuild)
-    runtime: SandboxTomlRuntime = Field(default_factory=SandboxTomlRuntime)
+    runtime: SandboxPackages = Field(default_factory=SandboxPackages)
     invoke: SandboxTomlInvoke = Field(default_factory=SandboxTomlInvoke)

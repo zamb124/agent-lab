@@ -48,6 +48,7 @@ GATES: tuple[Gate, ...] = (
     Gate("backend.ratchet_counts", _py("scripts.gates.backend.ratchet_counts"), _LINT),
     Gate("backend.model_files", _py("scripts.gates.backend.model_files"), _LINT),
     Gate("backend.model_method_order_names", _py("scripts.gates.backend.model_method_order_names"), _LINT),
+    Gate("backend.instants", _py("scripts.gates.backend.instants"), _LINT),
     Gate("backend.migration_files", _py("scripts.gates.backend.migration_files"), _LINT),
     Gate("backend.stock_service_queries", _py("scripts.gates.backend.stock_service_queries"), _LINT),
     Gate("backend.redis_ttl", _py("scripts.gates.backend.redis_ttl"), _LINT),

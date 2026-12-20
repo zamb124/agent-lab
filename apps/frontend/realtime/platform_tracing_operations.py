@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-
 from pydantic import Field
 
 from apps.frontend.config import get_frontend_settings
@@ -27,6 +25,7 @@ from core.tracing.facet_query import ADMIN_FACETS_MAX_LIMIT
 from core.tracing.models import ADMIN_SPANS_MAX_LIMIT, Span
 from core.tracing.span_tree import build_span_tree
 from core.types import JsonObject
+from core.utils.time import UTCInput
 from core.websocket import raise_invalid
 
 _ID_SHORT_LEN = 8
@@ -44,8 +43,8 @@ class TracingSpansPayload(StrictBaseModel):
     company_id: str | None = None
     user_id: str | None = None
     namespace: str | None = None
-    from_time: datetime | None = None
-    to_time: datetime | None = None
+    from_time: UTCInput | None = None
+    to_time: UTCInput | None = None
     company_id_query: str | None = None
     user_id_query: str | None = None
     operation_name_query: str | None = None

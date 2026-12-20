@@ -135,7 +135,7 @@ export class FlowsParametersSchemaForm extends PlatformElement {
             const json = value === undefined || value === null
                 ? (it.type === 'array' ? '[]' : '{}')
                 : JSON.stringify(value, null, 2);
-            return html`<platform-json-editor validate-json show-toolbar="false"
+            return html`<platform-json-editor validate-json .showToolbar=${false}
                 ?readonly=${this.readonly}
                 .value=${json}
                 @change=${(e: CustomEvent) => {

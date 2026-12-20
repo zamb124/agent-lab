@@ -1,4 +1,11 @@
 {
+    "sandbox_time": {
+        "resource": "Code builds and runs",
+        "title": "Code · {minutes} free minutes every month",
+        "remaining": "{minutes} min {seconds} s left",
+        "empty": "Free time used up",
+        "terms": "Then ₽{price}/s. All builds and runs share one company allowance. Resets on {date} at 00:00 UTC."
+    },
     "agent_plan": {
         "status": {
             "completed": "completed",
@@ -80,19 +87,6 @@
             "menu_description": "Inbox, boards, queues, HITL",
             "name": "Tasks"
         }
-    },
-    "assistant_message_actions": {
-        "copy": "Copy",
-        "copy_aria": "Copy message text",
-        "edit": "Edit",
-        "edit_aria": "Put message text in composer to edit",
-        "play": "Play",
-        "play_aria": "Speak message",
-        "stop": "Stop",
-        "stop_aria": "Stop speaking",
-        "toast_copied": "Copied",
-        "toast_copy_failed": "Copy failed",
-        "toast_play_failed": "Playback failed: {detail}"
     },
     "audio_player": {
         "play": "Play",
@@ -333,6 +327,8 @@
         "barcode_empty": "Barcode value is empty",
         "barcode_not_found": "Barcode not found",
         "below_min_order": "Order total is below the minimum",
+        "program_capacity_exceeded": "Your company has reached its program image storage limit. Reduce build outputs or free up space.",
+        "sandbox_slot_busy": "Your company is already running code. Retry when that task finishes.",
         "billing_balance_blocked": "Insufficient company balance",
         "bot_token_required": "Bot token is required",
         "categories_reorder_incomplete": "Category order must include every shop category",
@@ -612,6 +608,8 @@
         "ws_unknown_type": "Unknown command"
     },
     "file_attachments": {
+        "failed": "Could not attach file",
+        "retry": "Retry",
         "attach": "Attach file",
         "empty": "No attachments",
         "open": "Open",
@@ -619,6 +617,9 @@
     },
     "file_sharing": {
         "download_notice": "Anyone with the link can download files. Turning off access won’t remove copies they already saved."
+    },
+    "file_table": {
+        "select_all": "Select all files"
     },
     "file_picker": {
         "cancel": "Cancel",
@@ -806,8 +807,6 @@
         "format_list": "Bulleted list",
         "format_toggle": "Show formatting",
         "format_toolbar": "Formatting",
-        "fullscreen_enter": "Fullscreen",
-        "fullscreen_exit": "Exit fullscreen",
         "insert_loop": "loop",
         "insert_state_ref": "Insert @state:path",
         "insert_var_ref": "Insert @var:name",
@@ -847,6 +846,8 @@
         "view_modes": "View mode"
     },
     "menu": {
+        "show_description": "Show description",
+        "hide_description": "Collapse description",
         "more_actions": "More actions",
         "agent_download": "Download {platformName} Desktop",
         "apps": "Apps",
@@ -980,6 +981,7 @@
         "type_object": "Object",
         "type_string": "Text"
     },
+    "filters": "Filters",
     "segmented_close": "Remove segment",
     "service_switcher": {
         "close": "Close",

@@ -4,7 +4,6 @@
 Работает для ВСЕХ entities (любого типа).
 """
 
-from datetime import UTC, datetime
 
 from apps.crm.constants_graph import NOTE_ROOT_ENTITY_TYPE_ID
 from apps.crm.models.crm_entity import CRMEntity, index_crm_entity
@@ -24,6 +23,7 @@ from core.files.service import FilesService
 from core.logging import get_logger
 from core.rag import BaseRAGProvider
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -119,7 +119,7 @@ class AttachmentService:
                 raw_text,
             )
 
-        entity.updated_at = datetime.now(UTC)
+        entity.updated_at = utcnow()
         merged = await CRMEntity.update_loaded(entity)
         await index_crm_entity(self._entity_rag, merged, replace=True)
         if entity.entity_type == NOTE_ROOT_ENTITY_TYPE_ID:
@@ -197,7 +197,7 @@ class AttachmentService:
         _ = await self._rag.delete_document_index(namespace, document_id)
 
         entity.attachment_ids.remove(document_id)
-        entity.updated_at = datetime.now(UTC)
+        entity.updated_at = utcnow()
         entity = await CRMEntity.update_loaded(entity)
         await index_crm_entity(self._entity_rag, entity, replace=True)
         if entity.entity_type == NOTE_ROOT_ENTITY_TYPE_ID:

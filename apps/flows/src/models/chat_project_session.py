@@ -84,7 +84,7 @@ class ChatProjectSession(CompanyScopedModel):
                 ORDER BY a.session_id, a.created_at DESC, a.task_id DESC
             ), page AS (
                 SELECT w.session_id, w.context_id, w.flow_id, coalesce(w.flow_branch_id, 'default') AS branch_id,
-                       w.user_id, w.updated_at AT TIME ZONE 'UTC' AS last_activity,
+                       w.user_id, w.updated_at AS last_activity,
                        p.project_id, m.snippet, m.task_id AS match_task_id,
                        count(*) OVER () AS total
                 FROM workflow_instances w

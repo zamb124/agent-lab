@@ -12,9 +12,9 @@
  * входящим событием клиента.
  *
  * `getToken` читает cookie `auth_token` (SESSION JWT = connection JWT).
- * На dev-хостах (localhost, *.localhost, lvh.me, *.lvh.me, 127.0.0.1) SDK
+ * На HTTP dev-хостах (localhost, *.localhost, lvh.me, *.lvh.me, 127.0.0.1) SDK
  * ходит на `:8000/connection/websocket` напрямую в Centrifugo, не через
- * Granian; в проде `/realtime/connection/websocket` снимает префикс ingress.
+ * Granian; на HTTPS `/realtime/connection/websocket` снимает префикс ingress.
  */
 
 import { CoreEvents, assertEventType, createEvent } from '../contract.js';
@@ -121,7 +121,7 @@ function _isLocalDevHostname(hostname: string): boolean {
 function _centrifugeUrl(): string {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const hostname = _hostname();
-    if (_isLocalDevHostname(hostname)) {
+    if (proto === 'ws:' && _isLocalDevHostname(hostname)) {
         return `${proto}//${hostname}:8000/connection/websocket`;
     }
     return `${proto}//${location.host}/realtime/connection/websocket`;

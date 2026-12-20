@@ -1,0 +1,14 @@
+language = "java"
+
+[build.dependencies."gson.jar"]
+url = "https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.11.0/gson-2.11.0.jar"
+sha256 = "57928d6e5a6edeb2abd3770a8f95ba44dce45f3b23b7a9dc2b309c581552a78b"
+size = 298435
+
+[build]
+steps = [["javac", "-encoding", "UTF-8", "-cp", "gson.jar", "Report.java"]]
+outputs = ["Report.class", "gson.jar"]
+
+[invoke]
+kind = "cli"
+argv = ["java", "-cp", ".:gson.jar", "Report"]

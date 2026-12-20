@@ -1,6 +1,5 @@
 """FastAPI entrypoint для scheduler control-plane."""
 
-from datetime import datetime, timezone
 
 from apps.crm.tasks.task_names import (
     CRM_RECONCILE_DAILY_SUMMARY,
@@ -75,6 +74,7 @@ from core.scheduler.models import (
 )
 from core.tasks import get_task_spec
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -344,7 +344,7 @@ async def _ensure_idle_interval_schedule(
                 interval_seconds=interval_seconds,
                 timezone="UTC",
                 payload=dict(payload),
-                run_at=datetime.now(timezone.utc),
+                run_at=utcnow(),
             )
             task = await scheduler_service.create(
                 company_id=SYSTEM_SCHEDULER_COMPANY_ID,
@@ -421,7 +421,7 @@ async def _ensure_stock_interval_schedule(
                 interval_seconds=interval_seconds,
                 timezone="UTC",
                 payload={},
-                run_at=datetime.now(timezone.utc),
+                run_at=utcnow(),
             )
             task = await scheduler_service.create(
                 company_id=SYSTEM_SCHEDULER_COMPANY_ID,

@@ -19,6 +19,7 @@ from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.push.message import PushMessage, PushOutcome
 from core.push.models import PushSubscription
+from core.push.preview import inline_preview
 from core.types import (
     parse_json_object,
     require_json_array,
@@ -45,18 +46,20 @@ class FcmNotification(TypedDict):
 class FcmAndroidNotification(TypedDict, total=False):
     sound: Required[Literal["default"]]
     tag: NotRequired[str]
+    image: NotRequired[str]
 
 
 class FcmAndroidConfig(TypedDict):
     priority: Literal["high", "normal"]
-    notification: FcmAndroidNotification
+    ttl: str
+    notification: NotRequired[FcmAndroidNotification]
 
 
 class FcmMessage(TypedDict, total=False):
     token: Required[str]
-    notification: Required[FcmNotification]
+    notification: NotRequired[FcmNotification]
     android: Required[FcmAndroidConfig]
-    data: NotRequired[dict[str, str]]
+    data: Required[dict[str, str]]
 
 
 class FcmSendRequest(TypedDict):
@@ -107,7 +110,16 @@ class FcmPushService:
         """Проверить обмен с Google без отправки сообщения или возврата токена."""
         if self._token_uri != "https://oauth2.googleapis.com/token":
             raise ValueError("Unexpected Google token endpoint")
-        _ = await self._ensure_access_token()
+        token = await self._ensure_access_token()
+        response = await self._get_http_client().post(
+            self._send_url,
+            headers={"Authorization": "Bearer " + token},
+            json={"validate_only": True, "message": {
+                "topic": "linnex-config-check", "data": {"check": "1"},
+            }},
+        )
+        if response.status_code != 200:
+            raise PermissionError(f"FCM validation status={response.status_code}")
 
     async def _ensure_access_token(self) -> str:
         now = time.time()
@@ -148,16 +160,34 @@ class FcmPushService:
         self._access_token_expires_at = now + token_data.expires_in
         return self._access_token
 
-    async def send(self, subscription: PushSubscription, message: PushMessage) -> PushOutcome:
+    @staticmethod
+    def payload(subscription: PushSubscription, message: PushMessage) -> FcmMessage:
+        android: FcmAndroidConfig = {
+            "priority": "high" if message.urgent else "normal",
+            "ttl": f"{message.ttl()}s",
+        }
+        data = message.native_metadata()
         payload: FcmMessage = {
             "token": subscription.endpoint.removeprefix("fcm:"),
-            "notification": {"title": message.title, "body": message.message},
-            "android": {
-                "priority": "high" if message.urgent else "normal",
-                "notification": {"sound": "default", "tag": message.event_id},
-            },
-            "data": message.native_metadata(),
+            "android": android,
+            "data": data,
         }
+        if message.presentation and "LinnexRichPush/1" in (subscription.user_agent or "").split():
+            # A notification block would bypass our renderer in the background.
+            android["priority"] = "high"
+            data.update(title=message.title, body=message.message, **message.presentation_fields())
+        else:
+            payload["notification"] = {"title": message.title, "body": message.message}
+            notice: FcmAndroidNotification = {"sound": "default", "tag": message.event_id}
+            if message.presentation and message.presentation.image_url:
+                notice["image"] = message.presentation.image_url
+            android["notification"] = notice
+        return payload
+
+    async def send(self, subscription: PushSubscription, message: PushMessage) -> PushOutcome:
+        payload = self.payload(subscription, message)
+        if preview := await inline_preview(payload["data"]):
+            payload["data"]["preview_jpeg"] = preview
         access_token = await self._ensure_access_token()
         response = await self._get_http_client().post(
             self._send_url,

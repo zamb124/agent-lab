@@ -3,6 +3,8 @@
  */
 
 import { html, css } from 'lit';
+import { CoreEvents } from '../../events/contract.js';
+import { repeat } from 'lit/directives/repeat.js';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { isPlainRecord } from '../../events/payload.js';
 import { PlatformElement } from '../../platform-element/index.js';
@@ -186,6 +188,7 @@ export class PlatformCompanyVariablesPanel extends PlatformElement {
     declare _historyKey: string;
     declare _historyItems: VariableHistoryItem[];
 
+    private _historyRevision = 0;
     private _variables: ResourceController;
     private _versionsLoad: OpController;
 
@@ -285,14 +288,28 @@ export class PlatformCompanyVariablesPanel extends PlatformElement {
         await this._variables.remove(item.variable_key);
     }
 
+    override connectedCallback(): void {
+        super.connectedCallback();
+        this.useEvent(CoreEvents.AUTH_COMPANY_SWITCHED, () => this._clearHistory());
+    }
+
+    private _clearHistory(): void {
+        this._historyRevision++;
+        this._historyKey = '';
+        this._historyItems = [];
+    }
+
     async _showHistory(variableKey: string): Promise<void> {
+        this._clearHistory();
+        const revision = this._historyRevision;
         const response = await this._versionsLoad.run({
             variable_key: variableKey,
             limit: 20,
             offset: 0,
         });
+        if (!this.isConnected || this._historyRevision !== revision || response === null) return;
         this._historyKey = variableKey;
-        this._historyItems = response === null ? [] : historyItems(this._versionsLoad.lastResult);
+        this._historyItems = historyItems(response);
     }
 
     _renderHelp(): TemplateResult | string {
@@ -386,7 +403,7 @@ export class PlatformCompanyVariablesPanel extends PlatformElement {
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            ${items.map((item) => html`
+                                            ${repeat(items, (item) => item.variable_key, (item) => html`
                                                 <tr>
                                                     <td data-label=${this.t('col_key')}><code>${item.variable_key}</code></td>
                                                     <td data-label=${this.t('col_title')}>${titleText(item.title)}</td>

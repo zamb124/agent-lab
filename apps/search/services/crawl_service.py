@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 from apps.search.models import (
     CrawlDomain,
     CrawlDomainCreateRequest,
@@ -25,6 +23,7 @@ from apps.search.models import (
 from apps.search.services.crawl.orchestrator_service import CrawlOrchestratorService
 from core.errors.boundary import PlatformNotFoundError
 from core.pagination import OffsetPage
+from core.utils.time import utcnow
 
 
 class SearchCrawlService:
@@ -53,7 +52,7 @@ class SearchCrawlService:
         domain = await CrawlDomain.create(
             crawl_profile_id,
             body,
-            next_crawl_after=datetime.now(UTC),
+            next_crawl_after=utcnow(),
         )
         if body.seed_urls:
             _ = await CrawlUrl.add_manual_urls(

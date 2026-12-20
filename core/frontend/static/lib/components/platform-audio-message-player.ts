@@ -1,4 +1,6 @@
 import { html, css } from 'lit';
+import { keyed } from 'lit/directives/keyed.js';
+import { buttonFeedbackStyles, surfaceActionStyles } from '../styles/shared/button.styles.js';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 function formatDuration(seconds: number): string {
@@ -41,12 +43,12 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
     declare _resolvedDuration: number;
     declare _playbackError: string;
 
-    private _onAudioTimeUpdate: () => void;
-    private _onAudioLoadedMetadata: () => void;
-    private _onAudioEnded: () => void;
+    private _playRequest = 0;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        buttonFeedbackStyles,
+        surfaceActionStyles,
         css`
             :host {
                 display: block;
@@ -54,14 +56,14 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
                 max-width: 100%;
                 min-width: min(220px, 100%);
                 box-sizing: border-box;
-                --platform-audio-bar-inactive: rgba(8, 105, 60, 0.33);
-                --platform-audio-bar-active: rgba(8, 105, 60, 0.88);
-                --platform-audio-time: rgba(6, 95, 70, 0.95);
-                --platform-audio-transcribe-border: rgba(6, 95, 70, 0.38);
-                --platform-audio-transcribe-bg: rgba(255, 255, 255, 0.56);
-                --platform-audio-transcribe-fg: rgba(6, 95, 70, 0.95);
-                --platform-audio-transcription-text: rgba(6, 95, 70, 0.95);
-                --platform-audio-transcription-muted: rgba(6, 95, 70, 0.62);
+                --platform-audio-bar-inactive: color-mix(in srgb, var(--text-secondary) 38%, transparent);
+                --platform-audio-bar-active: var(--accent);
+                --platform-audio-time: var(--text-secondary);
+                --platform-audio-transcribe-border: var(--glass-border-medium);
+                --platform-audio-transcribe-bg: var(--glass-tint-medium);
+                --platform-audio-transcribe-fg: var(--text-primary);
+                --platform-audio-transcription-text: var(--text-primary);
+                --platform-audio-transcription-muted: var(--text-secondary);
             }
 
             .root {
@@ -88,8 +90,6 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
                 height: 32px;
                 border-radius: 50%;
                 border: none;
-                background: #13a75d;
-                color: #fff;
                 cursor: pointer;
                 display: flex;
                 align-items: center;
@@ -98,13 +98,9 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
                 flex-shrink: 0;
             }
 
-            .play-btn:hover {
-                filter: brightness(1.05);
-            }
-
             .wave-wrap {
                 flex: 1;
-                min-width: min(120px, 100%);
+                min-width: 0;
                 display: flex;
                 flex-direction: column;
                 gap: 3px;
@@ -148,7 +144,7 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
             input[type='range'] {
                 width: 100%;
                 margin: 0;
-                accent-color: var(--platform-audio-range-accent, #0d7a45);
+                accent-color: var(--platform-audio-range-accent, var(--accent));
             }
 
             .actions {
@@ -201,7 +197,7 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
             }
 
             .transcription.error {
-                color: #b91c1c;
+                color: var(--error);
             }
         `,
     ];
@@ -219,34 +215,27 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
         this._currentTime = 0;
         this._resolvedDuration = 0;
         this._playbackError = '';
-        this._onAudioTimeUpdate = this._handleAudioTimeUpdate.bind(this);
-        this._onAudioLoadedMetadata = this._handleAudioLoadedMetadata.bind(this);
-        this._onAudioEnded = this._handleAudioEnded.bind(this);
-    }
-
-    override connectedCallback(): void {
-        super.connectedCallback();
-        this._bindAudioListeners();
     }
 
     override disconnectedCallback(): void {
-        super.disconnectedCallback?.();
-        this._unbindAudioListeners();
+        this._stopPlayback();
+        super.disconnectedCallback();
     }
 
-    override firstUpdated(changed: PropertyValues<this>): void {
-        this._bindAudioListeners();
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (changed.has('src')) {
-            this._isPlaying = false;
+            this._stopPlayback();
             this._currentTime = 0;
             this._resolvedDuration = 0;
             this._playbackError = '';
-            this._bindAudioListeners();
         }
+    }
+
+    private _stopPlayback(): void {
+        this._playRequest++;
+        this._audioEl()?.pause();
+        this._isPlaying = false;
     }
 
     _audioEl(): HTMLAudioElement | null {
@@ -254,27 +243,6 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
         if (root === undefined || root === null) return null;
         const audio = root.querySelector('audio');
         return audio instanceof HTMLAudioElement ? audio : null;
-    }
-
-    _bindAudioListeners() {
-        this._unbindAudioListeners();
-        const audio = this._audioEl();
-        if (!audio) {
-            return;
-        }
-        audio.addEventListener('timeupdate', this._onAudioTimeUpdate);
-        audio.addEventListener('loadedmetadata', this._onAudioLoadedMetadata);
-        audio.addEventListener('ended', this._onAudioEnded);
-    }
-
-    _unbindAudioListeners() {
-        const audio = this._audioEl();
-        if (!audio) {
-            return;
-        }
-        audio.removeEventListener('timeupdate', this._onAudioTimeUpdate);
-        audio.removeEventListener('loadedmetadata', this._onAudioLoadedMetadata);
-        audio.removeEventListener('ended', this._onAudioEnded);
     }
 
     _handleAudioTimeUpdate() {
@@ -295,14 +263,15 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
         }
     }
 
-    _handleAudioEnded() {
+    _handleAudioEnded(event: Event) {
+        if (event.target !== this._audioEl()) return;
         this._isPlaying = false;
         this._currentTime = 0;
     }
 
     _onAudioError(e: Event) {
         const el = e.target;
-        if (!(el instanceof HTMLAudioElement)) {
+        if (!(el instanceof HTMLAudioElement) || el !== this._audioEl() || !this.isConnected) {
             return;
         }
         const me = el.error;
@@ -338,15 +307,16 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
             throw new Error('Audio element not found.');
         }
         if (this._isPlaying) {
-            audio.pause();
-            this._isPlaying = false;
+            this._stopPlayback();
             return;
         }
         this._playbackError = '';
+        const request = ++this._playRequest;
+        this._isPlaying = true;
         try {
             await audio.play();
-            this._isPlaying = true;
         } catch (err) {
+            if (request !== this._playRequest) return;
             this._isPlaying = false;
             const name = err && typeof err === 'object' && 'name' in err ? err.name : '';
             const text =
@@ -440,17 +410,23 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
 
         return html`
             <div class="root">
-                <audio
+                ${keyed(this.src, html`<audio
                     preload="metadata"
                     playsinline
                     src=${this.src}
+                    @timeupdate=${this._handleAudioTimeUpdate}
+                    @loadedmetadata=${this._handleAudioLoadedMetadata}
+                    @ended=${this._handleAudioEnded}
+                    @pause=${(event: Event) => {
+                        if (event.target === this._audioEl() && this._audioEl()?.paused) this._isPlaying = false;
+                    }}
                     @error=${this._onAudioError}
-                ></audio>
+                ></audio>`)}
                 ${this._playbackError
                     ? html`<div class="transcription error">${this._playbackError}</div>`
                     : ''}
                 <div class="row">
-                    <button class="play-btn" type="button"
+                    <button class="play-btn btn primary" type="button"
                         aria-label=${this._isPlaying ? this.t('audio_player.pause') : this.t('audio_player.play')}
                         @click=${this._togglePlay}>
                         ${this._isPlaying ? 'II' : '▶'}
@@ -458,7 +434,7 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
                     <div class="wave-wrap">
                         <div class="wave" aria-hidden="true">
                             ${bars.map((h, idx) => html`
-                                <span class="bar ${idx <= activeBarsCount ? 'active' : ''}" style=${`height:${h}px`}></span>
+                                <span class="bar ${idx < activeBarsCount ? 'active' : ''}" style=${`height:${h}px`}></span>
                             `)}
                         </div>
                         <input
@@ -475,12 +451,12 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
                             <span class="time">${formatDuration(current)} / ${formatDuration(Math.ceil(duration))}</span>
                         </div>
                     </div>
-                    ${!transcribeDone
+                    ${!this.hideTranscription && !transcribeDone
                         ? html`
                     <div class="actions">
                         <button
                             type="button"
-                            class="transcribe-btn"
+                            class="transcribe-btn surface-action"
                             title=${this.t('audio_player.transcribe_aria')}
                             aria-label=${this.t('audio_player.transcribe_aria')}
                             ?disabled=${transcribeLoading}

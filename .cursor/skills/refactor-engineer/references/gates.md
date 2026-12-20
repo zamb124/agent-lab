@@ -32,6 +32,8 @@
 
 ## Чтение вывода
 
+Проверь, что реальная команда из `scripts/gates/registry.py` запускает детектор на нужном расширении и каталоге. Подай нарушающую и допустимую фикстуры. Снимай метку только с доказанно проверенной части нормы.
+
 - Гейт собирает нарушения и выходит с 1. `python -m scripts.gates --suite` не останавливается на первом гейте: в конце строка `gates: N ran, M failed`.
 - `make lint` останавливается, если упал ruff, сьют или basedpyright. Полный отчёт по шагам — `gates_report.py`: он читает `--list`, а не рецепт Makefile.
 - Мягкие режимы: `scripts/gates/frontend/i18n_keys.py` без `--strict`, `scripts/gates/backend/command_rest_mirror.py` и `scripts/gates/frontend/ui_factories.py` без `--strict` печатают предупреждения без fail. В сьют `lint_ts` ключи i18n входят с `--mode missing --strict`.

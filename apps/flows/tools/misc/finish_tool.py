@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.flows.src.models.enums import ReactToolRole
-from apps.flows.src.tools.decorator import tool
-
-if TYPE_CHECKING:
-    from apps.flows.src.state import ExecutionState
+from apps.flows.src.tools.sandbox_tool import sandbox_tool
 
 
 class FinishArgs(BaseModel):
@@ -19,16 +16,13 @@ class FinishArgs(BaseModel):
     answer: str = Field(..., min_length=1, description="Финальный текст, который увидит пользователь.")
 
 
-@tool(
+finish = sandbox_tool(
     name="finish",
     description="Завершает выполнение и возвращает финальный ответ пользователю",
     tags=["misc"],
     react_role=ReactToolRole.EXIT,
     parameters_model=FinishArgs,
 )
-async def finish(answer: str, *, state: "ExecutionState") -> str:
-    _ = state
-    return answer
 
 
 __all__ = ["FinishArgs", "finish"]

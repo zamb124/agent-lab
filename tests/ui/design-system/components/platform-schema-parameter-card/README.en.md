@@ -29,7 +29,7 @@ The component provides the shared platform interface for schema parameter card. 
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The schema editor rejects duplicate names and accepts corrections without replacing the neighboring row.
 
 ## Keyboard and accessibility
 

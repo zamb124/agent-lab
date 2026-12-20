@@ -377,7 +377,7 @@ async def get_mail_thread(
 ) -> MailThreadResult:
     try:
         company_id = _require_company_context()
-        result = await di.mail_service.get_thread(payload, company_id=company_id)
+        result = await di.mail_service.get_thread(payload, company_id=company_id, mark_seen=True)
         ctx = get_context()
         if ctx is None or ctx.active_company is None:
             raise MailConfigError("active_company is required for mail operations")
@@ -407,6 +407,7 @@ async def get_mail_message(
             uid=uid,
             folder=folder,
             company_id=company_id,
+            mark_seen=True,
         )
         ctx = get_context()
         if ctx is None or ctx.active_company is None:

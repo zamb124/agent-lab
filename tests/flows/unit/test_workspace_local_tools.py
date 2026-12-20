@@ -9,17 +9,19 @@ from apps.flows.src.runtime.tool_call_context import active_tool_call_context
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import ClientToolsInterrupt, InterruptKind
 from apps.flows.tools.workspace import local_tools as lt
+from core.clients.service_client import ServiceClientError
+from core.context import require_context
 
 
 def _state() -> ExecutionState:
-    return ExecutionState(task_id="t", context_id="c", user_id="u", session_id="s:c")
+    return ExecutionState(task_id="t", context_id="c", user_id=require_context().user.user_id, session_id="s:c")
 
 
-async def _invoke(func, expected_name: str, **kwargs):
+async def _invoke(client, func, expected_name: str, **kwargs):
     state = _state()
     with active_tool_call_context(tool_name=expected_name, tool_call_id="call-42", node_id="node-1", state=state):
         with pytest.raises(FlowInterrupt) as exc_info:
-            await func._run_impl(kwargs, state)
+            await func.with_dependencies((client,)).run(kwargs, state)
     body = exc_info.value.body
     assert isinstance(body, ClientToolsInterrupt)
     assert body.kind == InterruptKind.CLIENT_TOOLS
@@ -31,6 +33,7 @@ async def _invoke(func, expected_name: str, **kwargs):
     return spec
 
 
+@pytest.mark.usefixtures("signed_tool_actor")
 class TestParkingContract:
     @pytest.mark.parametrize(
         ("func", "name", "kwargs"),
@@ -49,38 +52,39 @@ class TestParkingContract:
             (lt.local_download_file, "local_download_file", {"file_id": "f-1", "path": "out.bin"}),
         ],
     )
-    async def test_tool_parks_wave(self, func, name, kwargs):
-        spec = await _invoke(func, name, **kwargs)
+    async def test_tool_parks_wave(self, sandbox_client, func, name, kwargs):
+        spec = await _invoke(sandbox_client, func, name, **kwargs)
         assert spec.arguments, f"{name}: arguments must not be empty"
 
-    async def test_arguments_carry_wire_names(self):
-        spec = await _invoke(lt.local_move, "local_move", **{"from": "a.txt", "to": "b.txt"})
+    async def test_arguments_carry_wire_names(self, sandbox_client):
+        spec = await _invoke(sandbox_client, lt.local_move, "local_move", **{"from": "a.txt", "to": "b.txt"})
         assert spec.arguments["from"] == "a.txt"
         assert spec.arguments["to"] == "b.txt"
 
-    async def test_edit_carries_replace_all(self):
-        spec = await _invoke(
+    async def test_edit_carries_replace_all(self, sandbox_client):
+        spec = await _invoke(sandbox_client,
             lt.local_edit, "local_edit", path="a.txt", search_text="x", replacement_text="y", replace_all=True
         )
         assert spec.arguments["replace_all"] is True
 
-    async def test_shell_carries_timeout_and_readonly(self):
-        spec = await _invoke(lt.local_shell, "local_shell", command="ls", timeout_seconds=30, read_only=True)
+    async def test_shell_carries_timeout_and_readonly(self, sandbox_client):
+        spec = await _invoke(sandbox_client, lt.local_shell, "local_shell", command="ls", timeout_seconds=30, read_only=True)
         assert spec.arguments["timeout_seconds"] == 30
         assert spec.arguments["read_only"] is True
 
-    async def test_question_present(self):
+    async def test_question_present(self, sandbox_client):
         state = _state()
         with active_tool_call_context(tool_name="local_read", tool_call_id="c", node_id="n", state=state):
             with pytest.raises(FlowInterrupt) as exc_info:
-                await lt.local_read._run_impl({"path": "x"}, state)
+                await lt.local_read.with_dependencies((sandbox_client,)).run({"path": "x"}, state)
         assert exc_info.value.body.question
 
-    async def test_missing_context_is_runtime_error(self):
+    async def test_missing_context_is_rejected(self, sandbox_client):
         state = _state()
-        with pytest.raises((RuntimeError, Exception)) as exc_info:
-            await lt.local_read._run_impl({"path": "x"}, state)
-        assert "context" in str(exc_info.value).lower() or "tool_call" in str(exc_info.value).lower()
+        with pytest.raises(ServiceClientError) as exc_info:
+            await lt.local_read.with_dependencies((sandbox_client,)).run({"path": "x"}, state)
+        assert exc_info.value.status_code == 400
+        assert "source_node_id" in (exc_info.value.response_text or "")
 
 
 class TestConfirmationFloors:

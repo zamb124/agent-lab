@@ -8,7 +8,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 
 
 class EvaluationGatePolicy(CompanyScopedModel):
@@ -32,8 +32,8 @@ class EvaluationGatePolicy(CompanyScopedModel):
     branch_id: str = DbField()
     name: str = DbField()
     min_pass_rate: float = DbField(ge=0.0, le=1.0)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     company_id: str = DbField(default="", db_index=True)
     min_average_score: float | None = DbField(default=None, ge=0.0, le=10.0)
     max_failed_case_runs: int = DbField(default=0, ge=0)
@@ -42,7 +42,7 @@ class EvaluationGatePolicy(CompanyScopedModel):
     require_baseline: bool = DbField(default=False)
     min_baseline_score_delta: float | None = DbField(default=None)
     max_baseline_duration_delta_ms: int | None = DbField(default=None, ge=0)
-    archived_at: datetime | None = DbField(default=None)
+    archived_at: datetime | None = instant_field(default=None)
 
     @classmethod
     async def list_by_branch_id_and_name_asc(cls, suite_id: str) -> list[Self]:

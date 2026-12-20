@@ -22,7 +22,6 @@
 - [Голосовой ввод](../platform-voice-dictation/)
 - [График-линия тренда](../platform-sparkline/)
 - [Графики и диаграммы](../platform-echarts-host/)
-- [Действия с ответом ассистента](../platform-assistant-message-actions/)
 - [Дерево данных](../platform-json-tree/)
 - [Дерево разделов](../platform-sidebar-nav-tree/)
 - [Дерево](../platform-tree/)

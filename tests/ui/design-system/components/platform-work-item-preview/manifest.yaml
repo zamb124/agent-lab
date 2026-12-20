@@ -10,10 +10,12 @@ variants:
       preview-open: true
       work-item-id: "wi-1"
       item:
-              work_item_id: "wi-1"
-              title: "Подготовить договор поставки"
-              state: "in_progress"
-              description: "Согласовать условия с юристами и отправить клиенту на подпись"
+        work_item_id: "wi-1"
+        title: "Подготовить договор поставки"
+        state: "in_progress"
+        kind: "generic"
+        priority: "normal"
+        description: "Согласовать условия с юристами и отправить клиенту на подпись"
     scenarios: [render]
 playwright:
   min_steps: 2

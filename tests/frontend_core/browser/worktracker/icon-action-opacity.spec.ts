@@ -1,6 +1,6 @@
 /**
  * Кнопка действия задач: выключенное состояние на общей непрозрачности.
- * Обычная, активная, заблокированная и без подписи.
+ * Обычная, активная, заблокированная и поиск.
  */
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated } from '../helpers/render.js';
@@ -8,20 +8,18 @@ import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 import '@platform/lib/components/layout/platform-island.js';
-import '../../../../apps/worktracker/ui/components/worktracker-icon-action.js';
+import '@platform/lib/components/platform-button.js';
 
-const SHOT = '/tmp/worktracker-icon-action.png';
+const SHOT = '/tmp/worktracker-actions.png';
 
 type ActionEl = HTMLElement & {
     disabled: boolean;
-    active: boolean;
     title: string;
-    size: number;
     icon: string;
 };
 
 function actions(): ActionEl[] {
-    return [...document.querySelectorAll('worktracker-icon-action')].filter((el): el is ActionEl => {
+    return [...document.querySelectorAll('platform-button[icon-only]')].filter((el): el is ActionEl => {
         return el instanceof HTMLElement;
     });
 }
@@ -65,11 +63,11 @@ describe('worktracker icon action opacity', function () {
                 <span id="muted" style="display:none;opacity:var(--opacity-disabled);"></span>
                 <platform-island style="display:block;width:280px;">
                     <div style="display:flex;gap:var(--space-2);align-items:center;">
-                        <worktracker-icon-action icon="plus" title="New task" disabled @action=${() => { fired.push('new'); }}></worktracker-icon-action>
-                        <worktracker-icon-action icon="layers" title="New board" @action=${() => { fired.push('board'); }}></worktracker-icon-action>
-                        <worktracker-icon-action icon="settings" title="Board settings" active @action=${() => { fired.push('settings'); }}></worktracker-icon-action>
-                        <worktracker-icon-action icon="trash" title="Delete board" disabled active @action=${() => { fired.push('delete'); }}></worktracker-icon-action>
-                        <worktracker-icon-action icon="search" title="" .size=${14} @action=${() => { fired.push('search'); }}></worktracker-icon-action>
+                        <platform-button icon-only density="compact" variant="ghost" icon="plus" title="New task" disabled @click=${() => { fired.push('new'); }}></platform-button>
+                        <platform-button icon-only density="compact" variant="ghost" icon="layers" title="New board" @click=${() => { fired.push('board'); }}></platform-button>
+                        <platform-button icon-only density="compact" variant="ghost" icon="settings" title="Board settings" aria-expanded="true" @click=${() => { fired.push('settings'); }}></platform-button>
+                        <platform-button icon-only density="compact" variant="ghost" icon="trash" title="Delete board" disabled aria-expanded="true" @click=${() => { fired.push('delete'); }}></platform-button>
+                        <platform-button icon-only density="compact" variant="ghost" icon="search" title="Search" @click=${() => { fired.push('search'); }}></platform-button>
                     </div>
                 </platform-island>
             </div>
@@ -82,20 +80,18 @@ describe('worktracker icon action opacity', function () {
         const board = byTitle('New board');
         const settings = byTitle('Board settings');
         const remove = byTitle('Delete board');
-        const search = actions().find((item) => item.title === '');
-        if (search === undefined || search.shadowRoot === null) throw new Error('untitled action required');
+        const search = byTitle('Search');
 
         expect(create.hasAttribute('disabled')).to.equal(true);
         expect(remove.hasAttribute('disabled')).to.equal(true);
-        expect(remove.hasAttribute('active')).to.equal(true);
-        expect(settings.hasAttribute('active')).to.equal(true);
+        expect(remove.hasAttribute('aria-expanded')).to.equal(true);
+        expect(settings.hasAttribute('aria-expanded')).to.equal(true);
         expect(getComputedStyle(buttonOf(board)).opacity).to.equal('1');
         expect(getComputedStyle(buttonOf(create)).opacity).to.equal(getComputedStyle(muted).opacity);
         expect(getComputedStyle(buttonOf(remove)).opacity).to.equal(getComputedStyle(muted).opacity);
         expect(buttonOf(create).getAttribute('aria-label')).to.equal('New task');
-        expect(buttonOf(search).getAttribute('aria-label')).to.equal('');
-        expect(search.size).to.equal(14);
-        expect(buttonOf(search).querySelector('platform-icon')?.getAttribute('size')).to.equal('14');
+        expect(buttonOf(search).getAttribute('aria-label')).to.equal('Search');
+        expect(buttonOf(search).querySelector('platform-icon')?.getAttribute('size')).to.equal('18');
         expect(getComputedStyle(buttonOf(board)).width).to.equal('32px');
         expect(getComputedStyle(buttonOf(board)).height).to.equal('32px');
 

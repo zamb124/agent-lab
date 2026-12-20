@@ -11,198 +11,120 @@ E2E тесты для Push Notifications API.
     pytest tests/e2e/push/ -v -m e2e
 """
 
+from secrets import token_hex
+from typing import TypedDict
+
 import httpx2
 import pytest
 
-# Базовый URL frontend сервиса
+from core.push.models import PushSubscription
+from core.push.schemas import SubscribeResponse, VapidPublicKeyResponse
+
 FRONTEND_URL = "http://localhost:9004"
+pytestmark = [
+    pytest.mark.e2e, pytest.mark.usefixtures("frontend_service"),
+    pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch, pytest.mark.real_taskiq,
+]
+
+
+class WebSubscription(TypedDict):
+    transport: str
+    endpoint: str
+    keys: dict[str, str]
+    platform: str
+    user_agent: str
+
+
+def _subscription_id(response: httpx2.Response) -> str:
+    assert response.status_code == 200
+    data = SubscribeResponse.model_validate_json(response.content)
+    assert data.success and data.subscription_id
+    return data.subscription_id
 
 
 class TestPushAPIEndpoints:
-    """
-    E2E тесты Push API endpoints.
-    Требуют запущенный frontend_service.
-    """
-
-    @pytest.mark.e2e
-    def test_get_vapid_public_key(self, frontend_service):
-        """
-        GET /frontend/api/push/vapid-public-key
-
-        Реальный запрос к сервису.
-        """
-        with httpx2.Client(base_url=FRONTEND_URL, timeout=30.0) as client:
+    def test_get_vapid_public_key(self) -> None:
+        with httpx2.Client(base_url=FRONTEND_URL, timeout=30.0, trust_env=False) as client:
             response = client.get("/frontend/api/push/vapid-public-key")
+            assert response.status_code == 200
+            key = VapidPublicKeyResponse.model_validate_json(response.content)
+            assert len(key.publicKey) > 50
 
-            assert response.status_code == 200, f"Response: {response.text}"
+    def test_subscribe_requires_auth(self, push_subscription_data: WebSubscription) -> None:
+        with httpx2.Client(base_url=FRONTEND_URL, timeout=30.0, trust_env=False) as client:
+            payload = {k: v for k, v in push_subscription_data.items() if k != "user_agent"}
+            response = client.post("/frontend/api/push/subscribe", json=payload)
+            assert response.status_code == 401
 
-            data = response.json()
-            assert "publicKey" in data
-
-            # VAPID public key должен быть base64url строкой ~87 символов
-            public_key = data["publicKey"]
-            assert isinstance(public_key, str)
-            assert len(public_key) > 50, f"Key too short: {public_key}"
-
-    @pytest.mark.e2e
-    def test_subscribe_requires_auth(self, frontend_service, push_subscription_data):
-        """
-        POST /frontend/api/push/subscribe без авторизации
-
-        Должен вернуть 401.
-        """
-        with httpx2.Client(base_url=FRONTEND_URL, timeout=30.0) as client:
-            response = client.post(
-                "/frontend/api/push/subscribe",
-                json=push_subscription_data
-            )
-
-            assert response.status_code == 401, f"Expected 401, got {response.status_code}: {response.text}"
-
-    @pytest.mark.e2e
-    def test_subscribe_with_auth(self, frontend_service, push_subscription_data, auth_token_system, unique_id):
-        """
-        POST /frontend/api/push/subscribe с авторизацией
-
-        Успешная подписка.
-        """
-        subscription_data = {
-            "transport": push_subscription_data["transport"],
-            "endpoint": f"{push_subscription_data['endpoint']}_{unique_id}",
-            "keys": push_subscription_data["keys"],
-            "platform": push_subscription_data["platform"],
-        }
-
-        with httpx2.Client(base_url=FRONTEND_URL, timeout=30.0) as client:
-            response = client.post(
-                "/frontend/api/push/subscribe",
-                json=subscription_data,
-                headers={
-                    "Authorization": f"Bearer {auth_token_system}",
-                    "User-Agent": push_subscription_data["user_agent"],
-                },
-            )
-
-            assert response.status_code == 200, f"Subscribe failed: {response.text}"
-            data = response.json()
-            assert data.get("success") is True
-            assert "subscription_id" in data
-
-            # Новый клиент передаёт только ID, токен в URL не попадает.
-            removed = client.delete(
-                f"/frontend/api/push/subscriptions/{data['subscription_id']}",
-                headers={
-                    "Authorization": f"Bearer {auth_token_system}",
-                    "User-Agent": push_subscription_data["user_agent"],
-                },
-            )
-            assert removed.status_code == 200 and removed.json() == {"success": True}
-
-    @pytest.mark.e2e
+    @pytest.mark.parametrize("by_id", [True, False])
     def test_subscribe_and_unsubscribe_cycle(
-        self,
-        frontend_service,
-        push_subscription_data,
-        auth_token_system,
-        unique_id
-    ):
-        """
-        Полный цикл подписки/отписки.
-        """
+        self, push_subscription_data: WebSubscription, auth_token_system: str, unique_id: str, by_id: bool,
+    ) -> None:
         endpoint = f"{push_subscription_data['endpoint']}_cycle_{unique_id}"
-        subscription_data = {
+        payload = {
             "transport": push_subscription_data["transport"],
             "endpoint": endpoint,
             "keys": push_subscription_data["keys"],
             "platform": push_subscription_data["platform"],
         }
+        headers = {"Authorization": f"Bearer {auth_token_system}", "User-Agent": push_subscription_data["user_agent"]}
+        with httpx2.Client(base_url=FRONTEND_URL, headers=headers, timeout=30.0, trust_env=False) as client:
+            url = "/frontend/api/push/subscribe"
+            subscription_id = _subscription_id(client.post(url, json=payload))
+            try:
+                assert _subscription_id(client.post(url, json=payload)) == subscription_id
+            finally:
+                if by_id:
+                    removed = client.delete(f"/frontend/api/push/subscriptions/{subscription_id}")
+                else:
+                    removed = client.delete("/frontend/api/push/unsubscribe", params={"endpoint": endpoint})
+                assert removed.status_code == 200 and removed.json() == {"success": True}
 
-        with httpx2.Client(base_url=FRONTEND_URL, timeout=30.0) as client:
-            headers = {
-                "Authorization": f"Bearer {auth_token_system}",
-                "User-Agent": push_subscription_data["user_agent"],
-            }
-
-            # 1. Подписываемся
-            response = client.post(
-                "/frontend/api/push/subscribe",
-                json=subscription_data,
-                headers=headers
-            )
-            assert response.status_code == 200
-            subscription_id = response.json().get("subscription_id")
-
-            # 2. Повторная подписка - должен вернуть тот же ID (upsert)
-            response2 = client.post(
-                "/frontend/api/push/subscribe",
-                json=subscription_data,
-                headers=headers
-            )
-            assert response2.status_code == 200
-            assert response2.json().get("subscription_id") == subscription_id
-
-            # 3. Отписываемся
-            response3 = client.delete(
-                "/frontend/api/push/unsubscribe",
-                params={"endpoint": endpoint},
-                headers=headers
-            )
-            assert response3.status_code == 200
-            assert response3.json().get("success") is True
-
-    @pytest.mark.e2e
-    def test_subscribe_multiple_devices(
-        self,
-        frontend_service,
-        auth_token_system,
-        unique_id
-    ):
-        """
-        Подписка с нескольких устройств одного пользователя.
-        """
+    def test_subscribe_multiple_devices(self, auth_token_system: str, unique_id: str) -> None:
         devices = [
             {"endpoint": f"https://fcm.googleapis.com/desktop-{unique_id}", "platform": "desktop"},
             {"endpoint": f"https://web.push.apple.com/ios-{unique_id}", "platform": "ios"},
             {"endpoint": f"https://fcm.googleapis.com/android-{unique_id}", "platform": "android"},
         ]
 
-        with httpx2.Client(base_url=FRONTEND_URL, timeout=30.0) as client:
+        with httpx2.Client(base_url=FRONTEND_URL, timeout=30.0, trust_env=False) as client:
             headers = {"Authorization": f"Bearer {auth_token_system}"}
-            subscription_ids = []
-
-            for device in devices:
-                response = client.post(
-                    "/frontend/api/push/subscribe",
-                    json={
-                        "transport": "web_vapid",
-                        "endpoint": device["endpoint"],
-                        "keys": {"p256dh": "key", "auth": "auth"},
-                        "platform": device["platform"]
-                    },
-                    headers=headers
-                )
-                assert response.status_code == 200, f"Failed for {device['platform']}: {response.text}"
-                subscription_ids.append(response.json()["subscription_id"])
-
-            # Все ID должны быть уникальными
-            assert len(set(subscription_ids)) == 3
-
-            # Cleanup
-            for device in devices:
-                client.delete(
-                    "/frontend/api/push/unsubscribe",
-                    params={"endpoint": device["endpoint"]},
-                    headers=headers
-                )
+            subscription_ids: list[str] = []
+            try:
+                for device in devices:
+                    response = client.post(
+                        "/frontend/api/push/subscribe", headers=headers,
+                        json={**device, "transport": "web_vapid", "keys": {"p256dh": "key", "auth": "auth"}},
+                    )
+                    subscription_ids.append(_subscription_id(response))
+                assert len(set(subscription_ids)) == len(devices)
+            finally:
+                for subscription_id in subscription_ids:
+                    removed = client.delete(f"/frontend/api/push/subscriptions/{subscription_id}", headers=headers)
+                    assert removed.status_code == 200 and removed.json() == {"success": True}
 
 
 class TestPushAPIValidation:
     """Тесты валидации входных данных."""
 
-    @pytest.mark.e2e
-    def test_subscribe_missing_keys(self, frontend_service, auth_token_system):
+    @pytest.mark.parametrize("presentation", [
+        {"image_url": "https://linnex.io/static/banner.png?token=private"},
+        {"countdown_until": "2030-01-01T12:30:00"},
+        {"url": "https://external.test"},
+    ])
+    def test_reject_unsafe_preview_before_delivery(
+        self, auth_token_system: str, presentation: dict[str, str],
+    ) -> None:
+        with httpx2.Client(base_url=FRONTEND_URL, timeout=30.0, trust_env=False) as client:
+            response = client.post(
+                "/frontend/api/push/test-send", json={"presentation": presentation},
+                headers={"Authorization": f"Bearer {auth_token_system}"},
+            )
+            assert response.status_code == 422
+
+    def test_subscribe_missing_keys(self, auth_token_system: str) -> None:
         """Отсутствующие keys должны вернуть 422."""
-        with httpx2.Client(base_url=FRONTEND_URL, timeout=30.0) as client:
+        with httpx2.Client(base_url=FRONTEND_URL, timeout=30.0, trust_env=False) as client:
             response = client.post(
                 "/frontend/api/push/subscribe",
                 json={
@@ -214,47 +136,70 @@ class TestPushAPIValidation:
 
             assert response.status_code == 422
 
-    @pytest.mark.e2e
-    def test_subscribe_ios_apns(self, frontend_service, auth_token_system):
-        """Регистрация нативного APNs-токена (endpoint apns:<hex>)."""
-        token = "a" * 64
-        endpoint = f"apns:{token}"
-        with httpx2.Client(base_url=FRONTEND_URL, timeout=30.0) as client:
-            headers = {"Authorization": f"Bearer {auth_token_system}"}
-            response = client.post(
-                "/frontend/api/push/subscribe",
-                json={
-                    "transport": "ios_apns",
-                    "keys": {"device_token": token},
-                },
-                headers=headers,
-            )
-            assert response.status_code == 200, response.text
-            client.delete(
-                "/frontend/api/push/unsubscribe",
-                params={"endpoint": endpoint},
-                headers=headers,
-            )
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("app_id", ["io.linnex.app", "io.linnex.agents.app"])
+    async def test_subscribe_ios_apns(
+        self, auth_token_system: str, auth_token_system_user2: str, app_id: str,
+    ) -> None:
+        """Устройство меняет активность и владельца без дубликатов и старых ключей."""
+        device = {"device_token": token_hex(32), "app_id": app_id}
+        activity = {**device, "activity_token": token_hex(32), "timer_thread": token_hex(32)}
+        endpoint = "apns:" + device["device_token"]
+        headers = {"Authorization": f"Bearer {auth_token_system}"}
+        other = {"Authorization": f"Bearer {auth_token_system_user2}"}
+        url = "/frontend/api/push/subscribe"
 
-    @pytest.mark.e2e
+        async def stored() -> PushSubscription:
+            subscription, = await PushSubscription.objects.filter(endpoint=endpoint).all()
+            return subscription
+
+        async with httpx2.AsyncClient(base_url=FRONTEND_URL, timeout=30.0, trust_env=False) as client:
+            response = await client.post(url, headers=headers, json={"transport": "ios_apns", "keys": device})
+            subscription_id = _subscription_id(response)
+            remove = f"/frontend/api/push/subscriptions/{subscription_id}"
+            owner = headers
+            try:
+                initial = await stored()
+                assert initial.keys == device and initial.push_subscription_id == subscription_id
+                for keys in (activity, activity, {**activity, "activity_token": token_hex(32)}, device, activity):
+                    response = await client.post(url, headers=headers, json={"transport": "ios_apns", "keys": keys})
+                    assert response.status_code == 200
+                    assert response.json() == {"success": True, "subscription_id": subscription_id}
+                    row = await stored()
+                    assert row.keys == keys and row.user_id == initial.user_id
+                invalid = {**device, "timer_thread": activity["timer_thread"]}
+                response = await client.post(url, headers=headers, json={"transport": "ios_apns", "keys": invalid})
+                assert response.status_code == 422 and (await stored()).keys == activity
+                response = await client.post(url, headers=other, json={"transport": "ios_apns", "keys": device})
+                assert response.status_code == 200
+                owner = other
+                assert response.json()["subscription_id"] == subscription_id
+                denied = await client.delete(remove, headers=headers)
+                assert denied.status_code == 200 and denied.json() == {"success": True}
+                rebound = await stored()
+                assert rebound.user_id != initial.user_id and rebound.keys == device
+            finally:
+                removed = await client.delete(remove, headers=owner)
+                assert removed.status_code == 200 and removed.json() == {"success": True}
+            assert await PushSubscription.objects.filter(endpoint=endpoint).count() == 0
+
     def test_android_subscription_requires_correct_platform_app_id(
-        self, frontend_service, auth_token_system, unique_id,
-    ):
-        """Android принимает package из каталога и отклоняет iOS Bundle ID Agents."""
+        self, auth_token_system: str, unique_id: str,
+    ) -> None:
+        """Android принимает package из каталога и отклоняет незарегистрированный пакет."""
         token = "device-" + unique_id.replace(".", "-") + "abcdef0123456789"
         headers = {"Authorization": f"Bearer {auth_token_system}"}
-        with httpx2.Client(base_url=FRONTEND_URL, headers=headers, timeout=30.0) as client:
+        with httpx2.Client(base_url=FRONTEND_URL, headers=headers, timeout=30.0, trust_env=False) as client:
             url = "/frontend/api/push/subscribe"
             response = client.post(url, json={
                 "transport": "android_fcm",
-                "keys": {"device_token": token, "app_id": "io.linnex-agents.app"},
+                "keys": {"device_token": token, "app_id": "io.test.unknown.app"},
             })
             assert response.status_code == 422
             response = client.post(url, json={
                 "transport": "android_fcm",
                 "keys": {"device_token": token, "app_id": "io.linnex.agents.app"},
             })
-            assert response.status_code == 200 and response.json()["success"] is True
-            subscription_id = response.json()["subscription_id"]
+            subscription_id = _subscription_id(response)
             removed = client.delete(f"/frontend/api/push/subscriptions/{subscription_id}")
             assert removed.status_code == 200 and removed.json() == {"success": True}

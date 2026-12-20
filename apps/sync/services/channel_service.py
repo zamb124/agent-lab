@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
 from uuid import uuid4
 
 from apps.sync.channel_read_helpers import (
@@ -41,6 +40,7 @@ from core.logging import get_logger
 from core.models.identity_models import Company, User
 from core.namespace import NamespaceService
 from core.pagination import ListResponse, OffsetPage
+from core.utils.time import utcnow
 from core.websocket import WsCommandError
 
 logger = get_logger(__name__)
@@ -136,12 +136,6 @@ async def _create_channel_row(
     Возвращает (ChannelRead, created_new). Для direct с тем же собеседником
     и namespace возвращается существующий канал с created_new=False (без дублей).
     """
-    if body.type == ChannelType.TOPIC:
-        if body.namespace is None or body.namespace == "":
-            raise ValueError("topic requires namespace.")
-        if body.name is None:
-            raise ValueError("topic requires name.")
-
     if body.type == ChannelType.DIRECT:
         mids = body.member_ids
         if mids is None or len(mids) != 1:
@@ -192,7 +186,7 @@ async def _create_channel_row(
         channel_type=body.type.value,
         name=body.name,
         is_private=body.is_private,
-        created_at=datetime.now(tz=UTC),
+        created_at=utcnow(),
         created_by_user_id=actor_user_id,
         pinned_message_ids=[],
         transcribe_voice_messages=transcribe_voice,
@@ -370,7 +364,7 @@ class SyncChannelService:
     async def mark_read(self, *, channel_id: str, user_id: str) -> None:
         scope = await require_channel_scope(channel_id, user_id=user_id, authz=self._authz)
         max_at = await SyncMessage.max_root_lane_sent_at(channel_id)
-        read_at = max_at if max_at is not None else datetime.now(UTC)
+        read_at = max_at if max_at is not None else utcnow()
         # Ленивая материализация: первый mark_read каскадного участника создаёт member-строку.
         await SyncChannelMember.ensure_member(
             channel_id, user_id, company_id=scope.tenant_company_id

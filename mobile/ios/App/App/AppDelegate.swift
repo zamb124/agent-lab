@@ -1,10 +1,34 @@
+import ActivityKit
 import UIKit
+import UserNotifications
 import Capacitor
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
 
     var window: UIWindow?
+
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        let russian = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+        let open = UNNotificationAction(identifier: "LINNEX_OPEN", title: russian ? "Открыть" : "Open",
+                                        options: [.foreground, .authenticationRequired])
+        let category = UNNotificationCategory(identifier: "LINNEX_OPEN", actions: [open],
+                                               intentIdentifiers: [], options: [])
+        var actions = [open]
+        if #available(iOS 16.2, *), ActivityAuthorizationInfo().areActivitiesEnabled {
+            actions.append(UNNotificationAction(identifier: PushActions.track,
+                title: russian ? "Запустить таймер" : "Start timer",
+                options: [.foreground, .authenticationRequired], icon: .init(systemImageName: "timer")))
+            actions.append(UNNotificationAction(identifier: PushActions.openAndTrack,
+                title: russian ? "Открыть с таймером" : "Open with timer",
+                options: [.foreground, .authenticationRequired], icon: .init(systemImageName: "timer.circle")))
+        }
+        let timer = UNNotificationCategory(identifier: "LINNEX_TIMER", actions: actions,
+                                            intentIdentifiers: [], options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([category, timer])
+        return true
+    }
 
     func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
         // Вызывается, когда приложение запущено через URL. Дополнительную обработку можно добавить здесь,

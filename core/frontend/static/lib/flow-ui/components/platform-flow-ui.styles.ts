@@ -1,9 +1,11 @@
 /** Shared theme is compiled into the standalone widget. */
 import { css, unsafeCSS } from 'lit';
+import { skeletonStyles } from '../../styles/shared/motion.styles.js';
 import theme from '../shell/tokens.css?standalone';
 
 export const platformFlowUIStyles = css`
         ${unsafeCSS(theme)}
+        ${skeletonStyles}
         :host {
             display: flex;
             flex-direction: column;
@@ -131,11 +133,10 @@ export const platformFlowUIStyles = css`
         .dot.error { background: var(--flow-ui-danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--flow-ui-danger) 20%, transparent); }
         /* Скелет ленты: реплика пользователя справа, два абзаца ответа слева. */
         .skeleton { min-height: 320px; width: min(100% - 32px, var(--flow-ui-feed-width)); margin: 0 auto; padding: 28px 0; box-sizing: border-box; display: grid; align-content: start; gap: 14px; }
-        .shimmer { height: 44px; border-radius: var(--flow-ui-radius-xl); background: linear-gradient(90deg, var(--flow-ui-surface-hover), color-mix(in srgb, var(--flow-ui-surface-hover) 40%, transparent), var(--flow-ui-surface-hover)); background-size: 220% 100%; animation: shimmer 1.4s infinite linear; }
-        .shimmer:nth-child(1) { width: 42%; justify-self: end; }
-        .shimmer:nth-child(2) { width: 88%; height: 64px; border-radius: var(--flow-ui-radius-md); }
-        .shimmer:nth-child(3) { width: 64%; height: 40px; border-radius: var(--flow-ui-radius-md); }
-        @keyframes shimmer { to { background-position: -220% 0; } }
+        .skeleton .motion-skeleton { height: 44px; border-radius: var(--flow-ui-radius-xl); background-color: var(--flow-ui-surface-hover); }
+        .skeleton .motion-skeleton:first-child { width: 42%; justify-self: end; }
+        .skeleton .motion-skeleton:nth-child(2) { width: 88%; height: 64px; border-radius: var(--flow-ui-radius-md); }
+        .skeleton .motion-skeleton:nth-child(3) { width: 64%; height: 40px; border-radius: var(--flow-ui-radius-md); }
         /*
          * Drawer/panel: never put box-shadow on the same box as overflow:hidden.
          * Chromium/WebKit then paint dark triangular nicks in the rounded corners.
@@ -185,7 +186,7 @@ export const platformFlowUIStyles = css`
             flex: none;
             overflow: visible;
         }
-        @media (prefers-reduced-motion: reduce) { .shimmer { animation: none; } nav button { transition: none; } }
+        @media (prefers-reduced-motion: reduce) { nav button { transition: none; } }
         @media (max-width: 680px) {
             .topbar:has(> .brand) { flex-wrap: wrap; padding-block: 6px; }
             .brand + nav { order: 3; width: 100%; }

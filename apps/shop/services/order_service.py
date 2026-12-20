@@ -8,7 +8,6 @@ submit формы возвращает тот же заказ без дубля 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from apps.shop.config import ShopSettings
@@ -74,7 +73,7 @@ from core.tasks import enqueue
 from core.types import JsonObject
 from core.utils.geo import is_valid_delivery_zone, point_in_polygon, polygon_ring
 from core.utils.ids import generate_id
-from core.utils.time import utcnow
+from core.utils.time import format_instant, utcnow
 
 
 @dataclass
@@ -531,7 +530,7 @@ class ShopOrderService:
             created_at=now,
             updated_at=now,
             status_changed_at=now,
-            status_history=[{"status": ShopOrderStatus.NEW.value, "at": now.isoformat()}],
+            status_history=[{"status": ShopOrderStatus.NEW.value, "at": format_instant(now)}],
         )
         try:
             _ = await ShopOrder.create(order)
@@ -625,7 +624,7 @@ class ShopOrderService:
             tz = ZoneInfo(shop.timezone)
         except Exception:
             tz = ZoneInfo("Europe/Moscow")
-        return evaluate(promos, lines, delivery_fee_minor=delivery_fee, now=datetime.now(tz))
+        return evaluate(promos, lines, delivery_fee_minor=delivery_fee, now=utcnow().astimezone(tz))
 
     async def price_cart(
         self, shop: Shop, payload: ShopCartPriceRequest, *, customer_id: str = ""
@@ -720,7 +719,7 @@ class ShopOrderService:
         order.status_changed_at = now
         order.updated_at = now
         history = list(order.status_history or [])
-        history.append({"status": ShopOrderStatus(status).value, "at": now.isoformat()})
+        history.append({"status": ShopOrderStatus(status).value, "at": format_instant(now)})
         order.status_history = history
         _ = await order.save()
         await self._after_status_change(company_shop, order)
@@ -830,7 +829,7 @@ class ShopOrderService:
             promos=[ShopPromoAppliedResponse.model_validate(p) for p in order.promos],
             currency=order.currency,
             source=order.source,
-            created_at=order.created_at.isoformat(),
+            created_at=format_instant(order.created_at),
             items=[
                 ShopOrderItemResponse(
                     product_id=i.product_id,
@@ -944,8 +943,8 @@ class ShopOrderService:
             public_code=order.public_code,
             status=status,
             status_label=order_status_label(status, order.delivery_type),
-            status_changed_at=order.status_changed_at.isoformat(),
-            created_at=order.created_at.isoformat(),
+            status_changed_at=format_instant(order.status_changed_at),
+            created_at=format_instant(order.created_at),
             active=self._active(status),
             total_minor=order.total_minor,
             currency=order.currency,

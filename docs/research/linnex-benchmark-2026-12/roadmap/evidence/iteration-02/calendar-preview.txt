@@ -1,0 +1,98 @@
+2026-12-20 • iPhone 17 / iOS Simulator 26.3, Android API 35 / Google APIs
+1. LINNEX_PREVIEW_SIMULATOR=<temporary simulator> uv run python -m mobile.scripts.check_preview
+JPEG 2048x2048 691667 bytes, rejected both cuts and wrong type
+full 1.732216416 seconds png 192
+full 26424 encrypted bytes connections 1 {'connected_ms': 399, 'first_ms': 784, 'last_ms': 1628, 'past_cut_ms': 1277}
+cached 0.01215725 seconds png 192
+cached 0 encrypted bytes connections 0 {}
+changed one bit at offset 10229 of 20423
+interrupt 1.712573042 seconds jpg 96
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 679, 'first_ms': 1107, 'last_ms': 1531}
+full 1.5021625 seconds png 192
+full 26424 encrypted bytes connections 1 {'connected_ms': 416, 'first_ms': 748, 'last_ms': 1460, 'past_cut_ms': 1088}
+slow 3.017831125 seconds jpg 96
+slow 4096 encrypted bytes connections 1 {'connected_ms': 357, 'first_ms': 1257, 'last_ms': 2763}
+interrupt 1.066432916 seconds jpg 96
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 347, 'first_ms': 695, 'last_ms': 1043}
+full 1.36512175 seconds png 192
+full 26424 encrypted bytes connections 1 {'connected_ms': 322, 'first_ms': 652, 'last_ms': 1327, 'past_cut_ms': 1005}
+cached 0.009299333 seconds png 192
+cached 0 encrypted bytes connections 0 {}
+2. LINNEX_SIM_ACTIVITY=1 LINNEX_SIM_OPEN_TIMER=1 LINNEX_SIM_SLOW=1 make mobile-ios-delivery
+io.linnex.app timer registration active → cleared
+io.linnex.app · таймер запущен и остановлен
+io.linnex.agents.app timer registration active → cleared
+io.linnex.agents.app · таймер запущен и остановлен
+JPEG 2048x2048 691667 bytes, rejected both cuts and wrong type
+full 1.997290917 seconds png 192
+full 26424 encrypted bytes connections 1 {'connected_ms': 794, 'first_ms': 1262, 'last_ms': 1961, 'past_cut_ms': 1644}
+cached 0.014848917 seconds png 192
+cached 0 encrypted bytes connections 0 {}
+changed one bit at offset 10229 of 20423
+interrupt 1.157883875 seconds jpg 96
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 392, 'first_ms': 737, 'last_ms': 1089}
+full 1.530107125 seconds png 192
+full 26402 encrypted bytes connections 1 {'connected_ms': 427, 'first_ms': 798, 'last_ms': 1462, 'past_cut_ms': 1147}
+slow 3.023824 seconds jpg 96
+slow 4096 encrypted bytes connections 1 {'connected_ms': 396, 'first_ms': 1256, 'last_ms': 2767}
+interrupt 1.122144083 seconds jpg 96
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 340, 'first_ms': 748, 'last_ms': 1086}
+full 1.680416417 seconds png 192
+full 26402 encrypted bytes connections 1 {'connected_ms': 459, 'first_ms': 801, 'last_ms': 1635, 'past_cut_ms': 1306}
+cached 0.011607333 seconds png 192
+cached 0 encrypted bytes connections 0 {}
+APNs Sandbox direct, then separate real TLS pass-through with the same shipping Swift decoder.
+3. LINNEX_ANDROID_GPU=host LINNEX_SIM_CACHE=1 make mobile-android-delivery
+slow 4794 encrypted bytes connections 1 {'connected_ms': 609, 'first_ms': 1883, 'last_ms': 3765}
+io.linnex.app slow 0 cache bytes
+full 4794 encrypted bytes connections 1 {'connected_ms': 432, 'first_ms': 2421, 'last_ms': 2421}
+FAIL: full expected 192x192, only 4794 encrypted bytes, original not confirmed.
+4. Reverse order, invalid run. Bash file changed mid-run, unexpected EOF before transport, no results.
+5. Reverse order. Emulator readiness failure before FCM. No deliveries.
+6. LINNEX_ANDROID_GPU=host LINNEX_SIM_FIRST=agents LINNEX_SIM_CACHE=1 make mobile-android-delivery
+slow 4794 encrypted bytes connections 1 {'connected_ms': 521, 'first_ms': 1409, 'last_ms': 3295}
+io.linnex.agents.app slow 0 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 426, 'first_ms': 1001, 'last_ms': 2215, 'past_cut_ms': 1632}
+io.linnex.agents.app full 20311 cache bytes
+cached 0 encrypted bytes connections 0 {}
+io.linnex.agents.app cached 20311 cache bytes
+io.linnex.agents.app changed one bit at offset 10174 of 20311
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 344, 'first_ms': 971, 'last_ms': 2144}
+io.linnex.agents.app interrupt 20311 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 323, 'first_ms': 733, 'last_ms': 1456, 'past_cut_ms': 1135}
+io.linnex.agents.app full 20311 cache bytes
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 388, 'first_ms': 835, 'last_ms': 1173}
+io.linnex.agents.app interrupt 4 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 346, 'first_ms': 912, 'last_ms': 1827, 'past_cut_ms': 1405}
+FAIL: Agents 6/7, last 192x192 assertion failed after 25350 bytes crossed the tunnel. Linnex not reached.
+Calendar: first iOS harness stopped before pytest. First Android harness failed readiness after install.
+7. LINNEX_ANDROID_GPU=host LINNEX_SIM_CACHE=1 make mobile-android-delivery
+slow 4794 encrypted bytes connections 1 {'connected_ms': 494, 'first_ms': 1404, 'last_ms': 3252}
+io.linnex.app slow 0 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 351, 'first_ms': 872, 'last_ms': 1717, 'past_cut_ms': 1374}
+io.linnex.app full 20311 cache bytes
+cached 0 encrypted bytes connections 0 {}
+io.linnex.app cached 20311 cache bytes
+io.linnex.app changed one bit at offset 10174 of 20311
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 319, 'first_ms': 820, 'last_ms': 1238}
+io.linnex.app interrupt 20311 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 398, 'first_ms': 1066, 'last_ms': 1977, 'past_cut_ms': 1465}
+io.linnex.app full 20311 cache bytes
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 335, 'first_ms': 872, 'last_ms': 1494}
+io.linnex.app interrupt 4 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 546, 'first_ms': 1083, 'last_ms': 2004, 'past_cut_ms': 1589}
+io.linnex.app full 20311 cache bytes
+slow 4794 encrypted bytes connections 1 {'connected_ms': 376, 'first_ms': 1216, 'last_ms': 3068}
+io.linnex.agents.app slow 0 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 387, 'first_ms': 739, 'last_ms': 1784, 'past_cut_ms': 1443}
+io.linnex.agents.app full 20311 cache bytes
+cached 0 encrypted bytes connections 0 {}
+io.linnex.agents.app cached 20311 cache bytes
+io.linnex.agents.app changed one bit at offset 10174 of 20311
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 473, 'first_ms': 802, 'last_ms': 1203}
+io.linnex.agents.app interrupt 20311 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 364, 'first_ms': 995, 'last_ms': 1973, 'past_cut_ms': 1633}
+io.linnex.agents.app full 20311 cache bytes
+interrupt 11762 encrypted bytes connections 1 {'connected_ms': 342, 'first_ms': 835, 'last_ms': 2963}
+FAIL: Linnex 7/7. Agents 5/7; second cut only 11762 bytes; valid 96x96 bitmap, not a confirmed interruption at 12288 bytes.
+8. Reverse order. Check-in succeeded. Android System UI not responding before transport.

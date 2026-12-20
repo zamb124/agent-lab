@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import os
+import socket
 import sys
 import time
 from dataclasses import dataclass
@@ -14,7 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 TEST_HTTP_HOST = "127.0.0.1"
 
 
-def _conflicts_with_http_bind(address: str) -> bool:
+def conflicts_with_http_bind(address: str) -> bool:
     # Granian binds the IPv4 loopback only. Wildcards can cover it too,
     # including a dual-stack IPv6 socket, unlike a specific external address.
     return address in {TEST_HTTP_HOST, "0.0.0.0", "::", f"::ffff:{TEST_HTTP_HOST}"}
@@ -62,19 +64,31 @@ def _protected_pids() -> set[int]:
     return protected
 
 
-def _listening_test_ports_by_pid(catalog: ProcessCatalog) -> dict[int, set[int]]:
-    by_pid: dict[int, set[int]] = {}
-    for process in psutil.process_iter(["pid"]):
+def busy_ports_for_catalog(catalog: ProcessCatalog) -> set[int]:
+    """Check the loopback listener, including wildcard and dual-stack bindings."""
+    busy: set[int] = set()
+    for port in catalog.ports:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.settimeout(0.2)
+            # Only an explicit refusal establishes that no service is listening.
+            if probe.connect_ex((TEST_HTTP_HOST, port)) != errno.ECONNREFUSED:
+                busy.add(port)
+    return busy
+
+
+def _owned_ports(candidates: dict[int, Candidate]) -> set[int]:
+    ports: set[int] = set()
+    for pid in candidates:
         try:
-            connections = process.net_connections(kind="inet")
+            connections = psutil.Process(pid).net_connections(kind="inet")
         except (psutil.AccessDenied, psutil.NoSuchProcess, psutil.ZombieProcess):
             continue
         for conn in connections:
             if conn.status != psutil.CONN_LISTEN:
                 continue
-            if conn.laddr and conn.laddr.port in catalog.ports and _conflicts_with_http_bind(conn.laddr.ip):
-                by_pid.setdefault(process.pid, set()).add(conn.laddr.port)
-    return by_pid
+            if conn.laddr and conflicts_with_http_bind(conn.laddr.ip):
+                ports.add(conn.laddr.port)
+    return ports
 
 
 # Порт-форварды docker compose (Centrifugo :19000, Postgres, Redis, SeaweedFS) держит Docker Desktop:
@@ -134,6 +148,16 @@ def _collect_candidates(catalog: ProcessCatalog) -> dict[int, Candidate]:
     return dict(sorted(candidates.items()))
 
 
+def is_live(process: psutil.Process) -> bool:
+    """A zombie has no sockets and only its parent can reap it."""
+    try:
+        return process.is_running() and process.status() != psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return False
+    except psutil.AccessDenied:
+        return True
+
+
 def _terminate(candidates: dict[int, Candidate], *, grace_seconds: float) -> tuple[int, int]:
     processes: list[psutil.Process] = []
     for pid in candidates:
@@ -148,25 +172,17 @@ def _terminate(candidates: dict[int, Candidate], *, grace_seconds: float) -> tup
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
 
-    gone, alive = psutil.wait_procs(processes, timeout=grace_seconds)
+    _, alive = psutil.wait_procs(processes, timeout=grace_seconds)
+    alive = [process for process in alive if is_live(process)]
     for process in alive:
         try:
             process.kill()
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
 
-    killed_alive, still_alive = psutil.wait_procs(alive, timeout=2.0)
-    return len(gone) + len(killed_alive), len(still_alive)
-
-
-def _ports_still_listening(catalog: ProcessCatalog) -> dict[int, set[int]]:
-    by_pid = _listening_test_ports_by_pid(catalog)
-    busy: dict[int, set[int]] = {}
-    for pid, ports in by_pid.items():
-        if pid in _protected_pids():
-            continue
-        busy[pid] = ports
-    return busy
+    _, still_alive = psutil.wait_procs(alive, timeout=2.0)
+    live = sum(is_live(process) for process in still_alive)
+    return len(processes) - live, live
 
 
 def cleanup(catalog: ProcessCatalog, *, dry_run: bool, grace_seconds: float = 3.0) -> int:
@@ -174,9 +190,9 @@ def cleanup(catalog: ProcessCatalog, *, dry_run: bool, grace_seconds: float = 3.
     if not dry_run:
         # A port is evidence of a conflict, never of ownership. Do not reset
         # shared databases while another checkout is running.
-        conflicts = set(_ports_still_listening(catalog)).difference(candidates)
+        conflicts = busy_ports_for_catalog(catalog) - _owned_ports(candidates)
         if conflicts:
-            print(f"test_process_preflight_cleanup: порты заняты сторонними процессами {sorted(conflicts)}", file=sys.stderr)
+            print(f"test_process_preflight_cleanup: заняты HTTP-порты {sorted(conflicts)}", file=sys.stderr)
             return 1
     if not candidates:
         print("test_process_preflight_cleanup: процессов нет")
@@ -198,23 +214,12 @@ def cleanup(catalog: ProcessCatalog, *, dry_run: bool, grace_seconds: float = 3.
         round_killed, alive = _terminate(leftovers, grace_seconds=grace_seconds)
         killed += round_killed
     time.sleep(0.25)
-    busy_ports = _ports_still_listening(catalog)
+    busy_ports = busy_ports_for_catalog(catalog)
     print(
         f"test_process_preflight_cleanup: killed={killed}, alive={alive}"
     )
     if busy_ports:
-        print("test_process_preflight_cleanup: тестовые HTTP-порты всё ещё заняты:", file=sys.stderr)
-        for pid, ports in sorted(busy_ports.items()):
-            try:
-                command = _command(psutil.Process(pid))
-            except (psutil.NoSuchProcess, psutil.AccessDenied):
-                command = ""
-            short_command = command[:220]
-            port_list = ",".join(str(port) for port in sorted(ports))
-            print(
-                f"  pid={pid} ports={port_list} cmd={short_command!r}",
-                file=sys.stderr,
-            )
+        print(f"test_process_preflight_cleanup: заняты HTTP-порты {sorted(busy_ports)}", file=sys.stderr)
         return 1
     if alive:
         return 1

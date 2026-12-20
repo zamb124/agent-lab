@@ -1,4 +1,11 @@
 {
+    "sandbox_time": {
+        "resource": "Сборка и выполнение кода",
+        "title": "Код · {minutes} мин бесплатно каждый месяц",
+        "remaining": "Осталось {minutes} мин {seconds} с",
+        "empty": "Бесплатное время закончилось",
+        "terms": "Далее {price} ₽/с. Сборка и запуск любого кода расходуют общее время компании. Обновление {date} в 00:00 UTC."
+    },
     "agent_plan": {
         "status": {
             "completed": "готово",
@@ -80,19 +87,6 @@
             "menu_description": "Inbox, доски, очереди, HITL",
             "name": "Задачи"
         }
-    },
-    "assistant_message_actions": {
-        "copy": "Копировать",
-        "copy_aria": "Копировать текст сообщения",
-        "edit": "Исправить",
-        "edit_aria": "Подставить текст сообщения в поле ввода",
-        "play": "Озвучить",
-        "play_aria": "Озвучить сообщение",
-        "stop": "Стоп",
-        "stop_aria": "Остановить озвучку",
-        "toast_copied": "Скопировано",
-        "toast_copy_failed": "Не удалось скопировать",
-        "toast_play_failed": "Озвучивание не удалось: {detail}"
     },
     "audio_player": {
         "play": "Воспроизвести",
@@ -333,6 +327,8 @@
         "barcode_empty": "Штрихкод пуст",
         "barcode_not_found": "Штрихкод не найден",
         "below_min_order": "Сумма заказа меньше минимальной",
+        "program_capacity_exceeded": "Превышен лимит образов компании. Уменьшите размер результатов сборки или освободите место.",
+        "sandbox_slot_busy": "Компания уже выполняет код. Повторите запуск после завершения текущей задачи.",
         "billing_balance_blocked": "Недостаточно средств на балансе компании",
         "bot_token_required": "Требуется токен бота",
         "categories_reorder_incomplete": "В порядок категорий должны входить все категории магазина",
@@ -612,6 +608,8 @@
         "ws_unknown_type": "Неизвестная команда"
     },
     "file_attachments": {
+        "failed": "Не удалось прикрепить файл",
+        "retry": "Повторить",
         "attach": "Прикрепить файл",
         "empty": "Нет вложений",
         "open": "Открыть",
@@ -619,6 +617,9 @@
     },
     "file_sharing": {
         "download_notice": "По ссылке можно скачать файлы. Если вы отключите доступ, уже скачанные копии останутся у получателей."
+    },
+    "file_table": {
+        "select_all": "Выбрать все файлы"
     },
     "file_picker": {
         "cancel": "Отмена",
@@ -806,8 +807,6 @@
         "format_list": "Маркированный список",
         "format_toggle": "Показать форматирование",
         "format_toolbar": "Форматирование",
-        "fullscreen_enter": "Полноэкранный режим",
-        "fullscreen_exit": "Выйти из полноэкранного режима",
         "insert_loop": "цикл",
         "insert_state_ref": "Вставить @state:path",
         "insert_var_ref": "Вставить @var:name",
@@ -847,6 +846,8 @@
         "view_modes": "Режим отображения"
     },
     "menu": {
+        "show_description": "Показать описание",
+        "hide_description": "Свернуть описание",
         "more_actions": "Ещё действия",
         "agent_download": "Скачать {platformName} Desktop",
         "apps": "Apps",
@@ -980,6 +981,7 @@
         "type_object": "Объект",
         "type_string": "Текст"
     },
+    "filters": "Фильтры",
     "segmented_close": "Удалить",
     "service_switcher": {
         "close": "Закрыть",

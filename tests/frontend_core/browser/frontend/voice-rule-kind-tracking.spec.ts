@@ -189,7 +189,7 @@ describe('voice rule kind badges', function () {
             <div style="width:760px;">
                 <span id="size" style="display:none;font-size:var(--text-xs);font-weight:var(--font-semibold);"></span>
                 <span id="pad" style="display:none;padding:var(--space-1) var(--space-2);"></span>
-                <span id="info" style="display:none;color:var(--info);background:var(--info-bg);"></span>
+                <span id="info" style="display:none;color:var(--text-blue);background:var(--info-bg);"></span>
                 <span id="warn" style="display:none;color:var(--warning);background:var(--warning-bg);"></span>
                 <span id="ok" style="display:none;color:var(--success);background:var(--success-bg);"></span>
                 <span id="accent" style="display:none;color:var(--accent);background:var(--accent-subtle);"></span>

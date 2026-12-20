@@ -1,3 +1,4 @@
+import { fieldFeedback, type FieldFeedback } from '../../platform-element/field-feedback.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import '../platform-icon.js';
@@ -16,7 +17,10 @@ function decimalPlaces(value: number): number {
 export class PlatformFieldNumber extends PlatformElement {
     static i18nNamespace = 'platform';
 
+    declare fieldFeedback: FieldFeedback | undefined;
+
     static override properties: PropertyDeclarations = {
+        fieldFeedback: { attribute: false },
         value: {},
         mode: { type: String },
         disabled: { type: Boolean },
@@ -154,6 +158,7 @@ export class PlatformFieldNumber extends PlatformElement {
                 <input
                     type="number"
                     aria-label=${this.ariaLabel}
+                    ${fieldFeedback(this.fieldFeedback)}
                     class="field-pill-input field-pill-number-input"
                     step=${this.integer ? '1' : 'any'}
                     .value=${this.value != null ? String(this.value) : ''}

@@ -57,7 +57,8 @@ export class PlatformIcon extends PlatformElement {
     declare colored: boolean;
     declare fileIcon: boolean;
 
-    _iconSel: SelectController<IconState>;
+    private readonly _iconSel: SelectController<IconState>;
+    private _renderedSvg = '';
 
     constructor() {
         super();
@@ -68,6 +69,11 @@ export class PlatformIcon extends PlatformElement {
         this.colored = false;
         this.fileIcon = false;
         this._iconSel = this.select((state) => state.icon);
+    }
+
+    // Кэш нужен целиком при смене name, но чужие загрузки не меняют разметку.
+    override shouldUpdate(changed: PropertyValues<this>): boolean {
+        return !this.hasUpdated || changed.size > 0 || this._resolveSvg() !== this._renderedSvg;
     }
 
     override updated(changed: PropertyValues<this>): void {
@@ -109,10 +115,14 @@ export class PlatformIcon extends PlatformElement {
         }
         if (this.fileIcon) {
             const basename = resolveFileIconBasename(this.name);
-            this.dispatch(ICON_EVENTS.FILE_LOAD_REQUESTED, { basename });
+            if (!this._iconSel.value.loading[`file:${basename}`]) {
+                this.dispatch(ICON_EVENTS.FILE_LOAD_REQUESTED, { basename });
+            }
             return;
         }
-        this.dispatch(ICON_EVENTS.UI_LOAD_REQUESTED, { name: this.name });
+        if (!this._iconSel.value.loading[`ui:${this.name}`]) {
+            this.dispatch(ICON_EVENTS.UI_LOAD_REQUESTED, { name: this.name });
+        }
     }
 
     _resolveSvg(): string {
@@ -123,12 +133,12 @@ export class PlatformIcon extends PlatformElement {
     }
 
     override render(): TemplateResult {
+        this._renderedSvg = this._resolveSvg();
         if (this.imageUrl) {
             if (this.name || this.fileIcon) throw new Error('platform-icon: expected one source');
             return html`<img src=${platformFileImageVariantUrl(this.imageUrl, 'sm!sq')} alt="" loading="lazy" />`;
         }
-        const svg = this._resolveSvg();
-        return html`${unsafeHTML(svg)}`;
+        return html`${unsafeHTML(this._renderedSvg)}`;
     }
 }
 

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 from apps.search.crawl.report_projection import filter_metadata_from_rag_metadata
 from apps.search.models import (
     CrawlDomain,
@@ -20,6 +18,7 @@ from core.clients.rag_client import RagClient
 from core.clients.service_client import ServiceClientError
 from core.logging import get_logger
 from core.pagination import OffsetPage
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -49,7 +48,7 @@ class CrawlReportService:
 
     async def get_profile_summary(self, crawl_profile_id: str) -> CrawlProfileSummary:
         profile = await CrawlProfile.require_with_index(crawl_profile_id)
-        now = datetime.now(UTC)
+        now = utcnow()
         domain_counts = await CrawlDomain.status_counts(crawl_profile_id)
         url_counts = await CrawlUrl.status_counts_for_profile(crawl_profile_id)
         domains_total = await CrawlDomain.count_for_profile(crawl_profile_id)

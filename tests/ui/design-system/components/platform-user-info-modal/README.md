@@ -20,7 +20,7 @@
 ## Публичный контракт
 
 - Публичные реактивные свойства: `userId`.
-- Внутренние состояния рендера: `_roles`, `_rolesDirty`, `_avatarLgFallback`, `_sharedChannels`, `_sharedChannelsLoading`, `_sharedChannelsError`.
+- Внутренние состояния рендера: `_roles`, `_rolesDirty`, `_sharedChannels`, `_sharedChannelsLoading`, `_sharedChannelsError`.
 - Реализация не отправляет собственных DOM-событий.
 - Значимые элементы шаблона: `img`, `form`, `input`, `textarea`, `select`, `a`, `platform-user-chip`, `button`, `platform-icon`, `platform-button`.
 
@@ -30,7 +30,7 @@
 
 Контрактные проверки:
 
-- Контрактный тест проверяет регистрацию custom element; отдельное интерактивное поведение тестом не закреплено.
+- [Профиль AI-сотрудника и переход к куратору](../../../../frontend_core/browser/components/platform-user-info-modal.spec.ts).
 
 ## Клавиатура и доступность
 

@@ -2,7 +2,12 @@ import { flowsVoiceProvidersCatalogLoadOp } from '@platform/lib/events/resources
 import '../../../../apps/flows/ui/components/editor/flows-flow-property-panel.js';
 import '@platform/lib/components/platform-modal-stack.js';
 import type { PlatformModal } from '@platform/lib/components/glass-modal.js';
-import { qs } from '../helpers/dom.js';
+// Загрузка графа CodeMirror не входит в таймер проверки ответа LSP после смены языка.
+import '@platform/lib/codemirror/codemirror-lazy.js';
+import { mockApiFetch } from '../helpers/fake-fetch.js';
+import { sendKeys, setViewport } from '@web/test-runner-commands';
+import '../../../../apps/flows/ui/modals/flows-tool-create-modal.js';
+import { ensureTokensLoaded, shadow, qs, qsa } from '../helpers/dom.js';
 import { elementUpdated, expect, fixture, fixtureCleanup, html, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
@@ -45,7 +50,7 @@ async function openDialog(name: string, props: Record<string, unknown>) {
 
 function picker(dialog: Element, choice: string): HTMLElement {
     const card = dialog.shadowRoot?.querySelector(`platform-picker-card[value="${choice}"]`);
-    const button = card?.shadowRoot?.querySelector('[role=button]');
+    const button = card?.shadowRoot?.querySelector('button.picker-card');
     if (!(button instanceof HTMLElement)) throw new Error(`Choice unavailable: ${choice}`);
     return button;
 }
@@ -63,6 +68,7 @@ describe('Editing steps and inspecting results', () => {
             if (type === offline) throw new WsTransportError('offline', 'unavailable');
             switch (type) {
                 case 'flows/voice_providers/catalog_requested': return { stt_tts_provider_ids: ['cloud_ru'] };
+                case 'flows/code/validate_requested': return { valid: true };
                 case 'flows/code/documentation_requested': return { markdown: '# Working with inputs\n\nOrder total' };
                 case 'flows/sessions/state_requested': return { customer: 'North' };
                 case 'flows/durable/branches_requested': return { branches: [] };
@@ -113,7 +119,8 @@ describe('Editing steps and inspecting results', () => {
                 onNew: () => calls.push('blank'),
                 onChooseTemplates: () => calls.push('templates'),
             });
-            picker(dialog, choice).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true }));
+            picker(dialog, choice).focus();
+            await sendKeys({press:'Enter'});
             await waitUntil(() => calls.length > 0, 'picker did not activate');
             expect(calls).to.deep.equal([choice]);
         });
@@ -195,6 +202,7 @@ describe('Editing steps and inspecting results', () => {
         const dialog = await openDialog('durable_history', { sessionId: 'order' });
         await waitUntil(() => calls.includes('flows/durable/history_requested')
             && !!dialog.shadowRoot?.querySelector('platform-empty-state[icon="scroll-text"]'), 'empty history');
+        expect(dialog.shadowRoot?.querySelectorAll('platform-empty-state')).to.have.length(1);
         expect(dialog.shadowRoot?.querySelector('.action-rail')).to.equal(null);
     });
 
@@ -247,4 +255,64 @@ describe('Editing steps and inspecting results', () => {
             expect(dialog.isConnected).to.equal(true);
         });
     }
+
+    it('keeps all five tool languages visible at 320px and sends one change per tap', async () => {
+        const initial = { width: window.innerWidth, height: window.innerHeight };
+        const restoreApi = mockApiFetch(async () => new Response(null, { status: 503 }));
+        try {
+            await ensureTokensLoaded();
+            await setViewport({ width: 320, height: 600 });
+            const dialog = await openDialog('tool_create', {});
+            const picker = qs(shadow(dialog), 'flows-code-language-segment');
+            const control = qs(shadow(picker), 'platform-segmented-control');
+            const bar = qs(shadow(control), '.root');
+            const buttons = qsa(bar, '.segment');
+            expect(buttons.length).to.equal(5);
+            expect(bar.clientWidth).to.be.greaterThan(0);
+            expect(bar.scrollWidth).to.equal(bar.clientWidth);
+            let changes = 0;
+            picker.addEventListener('change', () => { changes += 1; });
+            buttons[4]!.click();
+            await elementUpdated(dialog);
+            expect(changes).to.equal(1);
+            expect(buttons[4]!.getAttribute('aria-pressed')).to.equal('true');
+            await waitUntil(() => !!shadow(dialog).querySelector('.code-validation-status[data-state="valid"]'));
+            expect(bar.scrollWidth).to.equal(bar.clientWidth);
+            const editor = qs(shadow(dialog), 'flows-code-editor');
+            const source = editor.value;
+            expect(source).to.contain('run(');
+            const expand = qs(shadow(qs(shadow(editor), '.editor-header-trailing')), 'button');
+            const header = qs(shadow(editor), '.editor-header');
+            const sizes = [...buttons, expand].map(el => el.getBoundingClientRect());
+            const target = expand.getBoundingClientRect();
+            expect(header.scrollWidth).to.equal(header.clientWidth);
+            expect(target.height).to.be.at.least(44);
+            expect(editor.hasAttribute('line-wrapping')).to.equal(true);
+            const modalButtons = qsa(shadow(dialog), '.modal-header .header-btn');
+            expect(modalButtons.length).to.equal(2);
+            for (const button of modalButtons) {
+                expect(button.getBoundingClientRect().height).to.equal(target.height);
+                expect(button.getBoundingClientRect().width).to.equal(target.width);
+            }
+            for (const rect of sizes) {
+                expect(rect.y).to.be.closeTo(target.y, 0.5);
+                expect(rect.height).to.equal(target.height);
+                expect(rect.width).to.equal(target.width);
+            }
+            expand.click();
+            await elementUpdated(editor);
+            expect(editor.matches(':popover-open')).to.equal(true);
+            expect(editor.getBoundingClientRect().height).to.equal(window.innerHeight);
+            expect(expand.getBoundingClientRect().top).to.be.at.least(0);
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            await elementUpdated(editor);
+            expect(editor.matches(':popover-open')).to.equal(false);
+            expect(dialog.open).to.equal(true);
+            expect(editor.value).to.equal(source);
+            await waitUntil(() => !!shadow(editor).querySelector('.lsp-status platform-button'), 'reconnect action');
+        } finally {
+            restoreApi();
+            await setViewport(initial);
+        }
+    });
 });

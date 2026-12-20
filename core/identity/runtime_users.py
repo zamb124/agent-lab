@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime, timezone
 
 from core.authz.company_sync import sync_company_member_roles
 from core.authz.group_sync import sync_user_groups
@@ -11,6 +10,7 @@ from core.authz.ids import is_openfga_user_subject_id
 from core.authz.service import AuthzService
 from core.models.identity_models import User, UserStatus
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 
 def _clean_roles(roles: Sequence[str]) -> list[str]:
@@ -59,7 +59,7 @@ async def ensure_persisted_runtime_user(
         raise ValueError("runtime user name must be non-empty")
 
     clean_roles = _clean_roles(roles)
-    now = datetime.now(timezone.utc)
+    now = utcnow()
     existing = await User.get(clean_user_id)
     runtime_attrs: JsonObject = dict(attributes) if attributes is not None else {}
     runtime_attrs["runtime_identity"] = True

@@ -29,7 +29,7 @@ The component provides the shared platform interface for variable scopes editor.
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Changing the second scope clears its old reference and leaves the first scope intact.
 
 ## Keyboard and accessibility
 

@@ -1,0 +1,82 @@
+{
+  "android16-metal-agents": {
+    "count": {
+      "worktracker/work_items/mine_summary_succeeded": 8
+    },
+    "first": "2026-12-19T13:11:05.957733Z",
+    "host_load1_range": [
+      739.23,
+      776.91
+    ],
+    "last": "2026-12-19T13:12:56.883343Z",
+    "samples": 22,
+    "swap_range_mb": [
+      15817,
+      16383
+    ]
+  },
+  "android16-metal-linnex": {
+    "count": {
+      "worktracker/work_items/mine_summary_succeeded": 8
+    },
+    "first": "2026-12-19T13:06:44.873613Z",
+    "host_load1_range": [
+      679.39,
+      825.59
+    ],
+    "last": "2026-12-19T13:10:26.667980Z",
+    "samples": 44,
+    "swap_range_mb": [
+      15336,
+      16785
+    ]
+  },
+  "android16-swiftshader-agents": {
+    "count": {
+      "worktracker/work_items/mine_summary_succeeded": 9
+    },
+    "first": "2026-12-19T12:47:03.798454Z",
+    "host_load1_range": [
+      218.65,
+      349.33
+    ],
+    "last": "2026-12-19T12:49:17.329889Z",
+    "samples": 27,
+    "swap_range_mb": [
+      14815,
+      16132
+    ]
+  },
+  "ios-agents": {
+    "count": {
+      "worktracker/work_items/mine_summary_succeeded": 9
+    },
+    "first": "2026-12-19T12:54:15.915675Z",
+    "host_load1_range": [
+      323.4,
+      433.41
+    ],
+    "last": "2026-12-19T12:56:59.736626Z",
+    "samples": 32,
+    "swap_range_mb": [
+      15507,
+      17052
+    ]
+  },
+  "ios-linnex": {
+    "count": {
+      "worktracker/work_items/mine_summary_succeeded": 9
+    },
+    "first": "2026-12-19T12:50:02.579611Z",
+    "host_load1_range": [
+      255.91,
+      502.03
+    ],
+    "last": "2026-12-19T12:53:27.909378Z",
+    "samples": 40,
+    "swap_range_mb": [
+      13310,
+      18125
+    ]
+  }
+}

@@ -17,6 +17,7 @@ pub mod file_transfer;
 pub mod http;
 pub mod local_tools;
 pub mod login;
+pub mod mcp_install;
 pub mod os_sandbox;
 pub mod paths;
 pub mod permission;

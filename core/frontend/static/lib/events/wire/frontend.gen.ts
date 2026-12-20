@@ -399,6 +399,7 @@ export interface BillingSubscription {
     "monthly_budget": number;
     "current_month_spent": number;
     "billing_period_start": string;
+    "sandbox": SandboxAllowance;
     [key: string]: unknown;
 }
 
@@ -1137,6 +1138,7 @@ export interface FlowUIConversationSettings {
     "suggested_prompts"?: string[] | undefined;
     "placeholder"?: string | undefined;
     "show_reasoning"?: boolean | undefined;
+    "show_memory"?: boolean | undefined;
     "tool_calls"?: "hidden" | "compact" | "detailed" | undefined;
     "show_activity"?: boolean | undefined;
     "show_skill_loads"?: boolean | undefined;
@@ -1864,6 +1866,17 @@ export interface PlatformTracingSpanItem {
     "events"?: TraceSpanEvent[] | undefined;
     "company_name"?: string | null | undefined;
     "user_display_name"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * SandboxAllowance
+ */
+export interface SandboxAllowance {
+    "included_ms": number;
+    "remaining_ms": number;
+    "price_per_second": number;
+    "renews_at": string;
     [key: string]: unknown;
 }
 

@@ -288,7 +288,7 @@ export class FlowsRemoteFlowEditor extends PlatformElement {
                         <p class="field-hint">${this.t('remote_flow_editor.metadata_hint')}</p>
                         <platform-json-editor
                             validate-json
-                            show-toolbar="false"
+                            .showToolbar=${false}
                             .readonly=${false}
                             .value=${metadataTemplateStr}
                             @change=${(e: CustomEvent) => {

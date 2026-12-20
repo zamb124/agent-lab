@@ -504,6 +504,10 @@ async def _setup_recording_stop(ctx: LiveCtx) -> JsonObject:
     return {"call_id": call_id}
 
 
+async def _setup_invalid_employee(ctx: LiveCtx) -> JsonObject:
+    return {**await _setup_solo_invite_call(ctx), "employee_user_id": ctx.system_user2_id}
+
+
 async def _setup_admin_transfer(ctx: LiveCtx) -> JsonObject:
     channel_id = await _create_topic(ctx, member_user_id=ctx.system_user2_id)
     call = await _invite_call(ctx, channel_id)
@@ -864,6 +868,10 @@ _CASES: dict[str, OpCase] = {
         "none",
         _setup_recording_stop,
         same=False,
+    ),
+    "sync/calls/employee_invite_requested": _op(
+        "POST", f"{_API}/calls/{{call_id}}/employees", "body",
+        _setup_invalid_employee, same=True, expect="failed",
     ),
     "sync/calls/admin_transfer_requested": _op(
         "POST",

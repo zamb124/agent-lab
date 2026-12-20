@@ -89,7 +89,7 @@ async def capture_page(page: Page, svc: str, url: str, shell: str, tag: str, the
         )
     await page.wait_for_load_state("networkidle", timeout=15_000)
     if url == f"{CO}:{TEST_CRM_PORT}/crm/namespace_imports":
-        await app.locator("crm-namespace-tasks-page page-header .reload-btn:has(platform-icon[name=refresh]):enabled").wait_for()
+        await app.locator("crm-namespace-tasks-page page-header platform-button:has(platform-icon[name=refresh]) button:enabled").wait_for()
     if url == f"{CO}:9004/company-variables":
         variables = app.locator("platform-company-variables-panel")
         await variables.locator(".records-table, .empty").first.wait_for(state="visible")

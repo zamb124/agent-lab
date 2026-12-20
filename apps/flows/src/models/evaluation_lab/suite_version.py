@@ -8,7 +8,7 @@ from typing import ClassVar
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 from core.types import JsonObject
 
 
@@ -32,7 +32,7 @@ class EvaluationSuiteVersion(CompanyScopedModel):
     version: int = DbField()
     suite_snapshot: JsonObject = DbField(db_type="JSONB")
     cases_snapshot: list[JsonObject] = DbField(db_type="JSONB")
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
     company_id: str = DbField(default="", db_index=True)
 
     @classmethod

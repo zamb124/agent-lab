@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import ast
-import importlib
 import json
 from pathlib import Path
 from typing import cast
@@ -12,8 +10,8 @@ from uuid import uuid4
 import pytest
 from httpx2 import AsyncClient
 
-from apps.flows.tools.builtin_specs import BUILTIN_TOOL_SPECS
-from apps.sandbox.services.sdk import sdk_member_name
+from apps.flows.tools.builtin_catalog import builtin_tools
+from apps.flows.tools.builtin_specs import builtin_tool_ids
 from core.capabilities import (
     CAPABILITY_LANGUAGES,
     CapabilityExecutionContext,
@@ -32,46 +30,20 @@ from tests.sandbox.publication import publish_function
 
 # Сценарий последовательно публикует программы нескольких SDK в отдельных VM.
 pytestmark = pytest.mark.timeout(600)
-TOOLS_PACKAGE_ROOT = Path(__file__).resolve().parents[2] / "apps" / "flows" / "tools"
-SRC_TOOLS_PACKAGE_ROOT = Path(__file__).resolve().parents[2] / "apps" / "flows" / "src" / "tools"
 BUNDLES_ROOT = Path(__file__).resolve().parents[2] / "apps" / "flows" / "bundles"
-
-_TOOL_PACKAGE_SCAN_ROOTS: tuple[tuple[Path, str], ...] = (
-    (TOOLS_PACKAGE_ROOT, "apps.flows.tools"),
-    (SRC_TOOLS_PACKAGE_ROOT, "apps.flows.src.tools"),
-)
-
 
 def _documented_builtin_tool_ids() -> set[str]:
     tool_ids: set[str] = set()
-    for module_name, attr_name in BUILTIN_TOOL_SPECS:
-        tool = getattr(importlib.import_module(module_name), attr_name)
-        if getattr(tool, "listed_in_platform_tool_docs", True):
+    for tool in builtin_tools().values():
+        if tool.listed_in_platform_tool_docs:
             tool_ids.add(tool.name)
     return tool_ids
 
 
-def _decorated_tool_specs() -> set[tuple[str, str]]:
-    specs: set[tuple[str, str]] = set()
-    for package_root, module_prefix in _TOOL_PACKAGE_SCAN_ROOTS:
-        for path in sorted(package_root.rglob("*.py")):
-            if path.name in {"__init__.py", "builtin_specs.py"}:
-                continue
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            relative_module = ".".join(path.relative_to(package_root).with_suffix("").parts)
-            module_name = f"{module_prefix}.{relative_module}"
-            for node in tree.body:
-                if not isinstance(node, (ast.AsyncFunctionDef, ast.FunctionDef)):
-                    continue
-                for decorator in node.decorator_list:
-                    if isinstance(decorator, ast.Call) and getattr(decorator.func, "id", None) == "tool":
-                        specs.add((module_name, node.name))
-                        break
-    return specs
-
-
-def test_builtin_tool_specs_include_every_decorated_tool() -> None:
-    assert set(BUILTIN_TOOL_SPECS) == _decorated_tool_specs()
+@pytest.mark.no_test_doubles
+@pytest.mark.no_service_client_patch
+def test_builtin_ids_match_the_executable_catalog() -> None:
+    assert builtin_tool_ids() == builtin_tools().keys()
 
 
 def _stable_capability_names() -> set[str]:
@@ -85,32 +57,6 @@ def _stable_capability_names() -> set[str]:
         "voice.synthesize_speech",
         "tools.calculator",
     } | {f"tools.{tool_id}" for tool_id in _documented_builtin_tool_ids()}
-
-
-def _sdk_pairs(
-    manifest: dict[str, object],
-    *,
-    capability_names: set[str] | None = None,
-) -> list[tuple[str, str]]:
-    capabilities = manifest.get("capabilities")
-    assert isinstance(capabilities, list)
-    pairs: set[tuple[str, str]] = set()
-    for item in capabilities:
-        assert isinstance(item, dict)
-        raw_name = item["name"]
-        assert isinstance(raw_name, str)
-        if capability_names is not None and raw_name not in capability_names:
-            continue
-        default_namespace, default_method = raw_name.split(".", 1)
-        namespace = item.get("sdk_namespace")
-        method = item.get("sdk_method")
-        pairs.add(
-            (
-                namespace if isinstance(namespace, str) and namespace else default_namespace,
-                method if isinstance(method, str) and method else default_method,
-            )
-        )
-    return sorted(pairs)
 
 
 def _sdk_presence_code(language: str, pairs: list[tuple[str, str]]) -> str:
@@ -143,7 +89,7 @@ def _sdk_presence_code(language: str, pairs: list[tuple[str, str]]) -> str:
             "    checks := 0",
         ]
         for namespace, method in pairs:
-            lines.append(f"    _ = {namespace}.{sdk_member_name(method)}")
+            lines.append(f"    _ = {namespace}.{method}")
             lines.append("    checks++")
         lines.append('    return map[string]any{"sdk_method_count": checks}, nil')
         lines.append("}")
@@ -162,7 +108,7 @@ def _sdk_presence_code(language: str, pairs: list[tuple[str, str]]) -> str:
         for index, (namespace, method) in enumerate(pairs):
             lines.append(
                 "    Func<Dictionary<string, object?>, Task<object?>> "
-                f"methodRef{index} = {namespace}.{sdk_member_name(method)};"
+                f"methodRef{index} = {namespace}.{method};"
             )
             lines.append(f"    _ = methodRef{index};")
             lines.append("    checks++;")
@@ -299,6 +245,8 @@ def _bundle_tool_args(tool_id: str) -> JsonObject:
 
 
 @pytest.mark.asyncio
+@pytest.mark.no_test_doubles
+@pytest.mark.no_service_client_patch
 async def test_capability_manifest_and_docs_are_served_by_gateway(sandbox_services) -> None:
     async with AsyncClient(timeout=30.0) as client:
         manifest_response = await client.get(
@@ -326,6 +274,17 @@ async def test_capability_manifest_and_docs_are_served_by_gateway(sandbox_servic
         stable_capability_names = _stable_capability_names()
         assert capability_names >= stable_capability_names
         assert tool_capability_names >= builtin_tool_capability_names
+        by_name = {cap["name"]: cap for cap in manifest["capabilities"]}
+        assert len(by_name) == len(manifest["capabilities"])
+        assert {name for name in by_name if name.startswith("tools.")} == builtin_tool_capability_names
+        for cap in manifest["capabilities"]:
+            key = cap.get("tool_id")
+            if key and f"tools.{key}" in builtin_tool_capability_names:
+                alias = by_name[f"tools.{key}"]
+                assert alias["input_schema"] == cap["input_schema"]
+                assert alias["output_schema"] == cap["output_schema"]
+                assert alias["sdk_namespace"] == "tools"
+                assert alias.get("tool_id") is None
         assert "tools.call" not in capability_names
         assert "tools.call_builtin" not in capability_names
 
@@ -396,26 +355,20 @@ async def test_capability_manifest_and_docs_are_served_by_gateway(sandbox_servic
 
 
 @pytest.mark.asyncio
+@pytest.mark.no_test_doubles
+@pytest.mark.no_service_client_patch
 async def test_all_manifest_capabilities_have_sdk_methods_in_every_language(
-    sandbox_services,
+    sandbox_client,
     flows_client_http,
     auth_headers_system,
 ) -> None:
-    async with AsyncClient(timeout=30.0) as client:
-        manifest_response = await client.get(
-            f"{sandbox_services['sandbox']}/sandbox/api/v1/capabilities/manifest",
-            headers={"X-Request-Id": "test-request-id", "X-Trace-Id": "test-trace-id"},
-        )
-        manifest_response.raise_for_status()
-        stable_capability_names = _stable_capability_names()
-        pairs = _sdk_pairs(
-            manifest_response.json(),
-            capability_names=stable_capability_names,
-        )
-
-    assert pairs
-
+    names = _stable_capability_names()
+    assert names <= {item.name for item in (await sandbox_client.manifest()).capabilities}
     for language in CAPABILITY_LANGUAGES:
+        docs = await sandbox_client.get_documentation(language)
+        methods = [m for m in docs.capabilities if m.capability_name in names]
+        assert {m.capability_name for m in methods} == names
+        pairs = [(m.namespace, m.method) for m in methods]
         response = await flows_client_http.post(
             "/flows/api/v1/code/execute",
             json={

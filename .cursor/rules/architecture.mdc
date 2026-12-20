@@ -5,7 +5,7 @@ alwaysApply: true
 
 # Архитектура взаимодействия
 
-Один транспорт команд, один объект композиции, одна форма ошибок. Куда писать код → `main.mdc`.
+Один транспорт, DI и ошибки → `main.mdc` § Единый контракт действия.
 
 ## Транспорт
 
@@ -53,7 +53,7 @@ alwaysApply: true
 
 1. У пользователя один сокет: Centrifugo `wss://{host}/realtime/connection/websocket`; кадр — `PlatformEvent`.
 2. Путь команды: RPC `platform.event` → `POST /realtime/api/v1/internal/centrifugo/inbound` → `RealtimeBusService.ingest` (`platform_event_log` идемпотентно по `event_id`, XADD `platform:events`, publish) → ack. Исполнение — не в пути ack: outbox-диспетчер realtime (`CommandDispatcher`) фоном делает `POST /{owner}/api/internal/realtime/command` → `dispatch_ws_command` → `op_*`; claim `received` → `dispatched` атомарный, retry только при connect-ошибке владельца, stranded-команды в `received` подхватывает backstop sweeper'а. Порядок исполнения команд не гарантирован (независимые команды одного пользователя исполняются конкурентно); сериализация леджерных эффектов — только `run_in_lanes`.
-3. Только RPC принимает команды. Диспетчер подписывает компанию и автора из принятой команды при каждой отправке, включая восстановление из журнала. Владелец заново проверяет права. Команда — не UI-доставляемое событие: `delivery=None` всегда (inbound), `_publish_to_centrifugo` не публикует `*_requested`, клиент не диспатчит `*_requested`-кадры в bus (`ws.effect.ts`). Иначе — петля эхо команды.
+3. Только RPC принимает команды. Диспетчер подписывает компанию и автора из принятой команды при каждой отправке, включая восстановление из журнала. Владелец заново проверяет права. Команда — не UI-доставляемое событие: `delivery=None` всегда (inbound), `RealtimeBusService` не отправляет в Centrifugo `*_requested`, клиент не диспатчит `*_requested`-кадры в bus (`ws.effect.ts`). Иначе — петля эхо команды.
 4. При приёме шина задаёт единый `deadline_at` для очереди, подключения и исполнения. Запуск кода получает бюджет Sandbox с запасом HTTP, остальные команды — `realtime.command_deadline_seconds`. По истечении срока `sweep_expired_commands` публикует `*_failed` с `deadline_exceeded`. Уникальный индекс `terminal_of_event_id` принимает только первый терминал с типом исходной команды.
 5. Connection JWT — это SESSION JWT (cookie `auth_token`, `iss=platform.session`, `channels`, `meta.company_id`); connect-proxy и `connection_token` запрещены.
 6. Клиент — `core/frontend/static/lib/events/effects/ws.effect.ts` (`centrifuge-js`); `wsTimeoutMs` обязателен. Обрыв или timeout RPC ≠ `*_failed`: клиент читает `GET /realtime/api/v1/events/{event_id}/terminal`; повтор команды через HTTP запрещён.

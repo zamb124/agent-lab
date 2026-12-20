@@ -1,11 +1,7 @@
-/**
- * platform-field-string — L1 contract (T0 backlog): module registration smoke.
- */
 import { expect } from '../../../../frontend_core/browser/helpers/render.js';
-import '@platform/lib/components/fields/platform-field-string.js';
+import { checkFieldFeedback } from '../../helpers/field-feedback.js';
 
-describe('platform-field-string', () => {
-    it('registers custom element', async () => {
-        expect(customElements.get('platform-field-string')).to.exist;
-    });
+it('string / input exposes feedback, keeps focus, and disables the native control', async () => {
+    const control = await checkFieldFeedback('string', ['platform-field-string', 'input']);
+    expect(control.matches(':disabled')).to.be.true;
 });

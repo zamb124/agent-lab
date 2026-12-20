@@ -29,7 +29,7 @@ The component provides the shared platform interface for variable input. The imp
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- [Variable highlighting and document change notifications](../../../../frontend_core/browser/components/platform-variable-input.spec.ts).
 
 ## Keyboard and accessibility
 

@@ -8,7 +8,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class WikiComment(PlatformModel):
@@ -29,12 +29,12 @@ class WikiComment(PlatformModel):
     company_id: str = DbField(max_length=100)
     namespace: str = DbField(max_length=100)
     author_user_id: str = DbField(max_length=100)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     parent_comment_id: str | None = DbField(default=None, max_length=64)
     body_markdown: str = DbField(default="", db_type="TEXT")
     anchor_text: str = DbField(default="", db_type="TEXT")
-    resolved_at: datetime | None = DbField(default=None)
+    resolved_at: datetime | None = instant_field(default=None)
     resolved_by_user_id: str | None = DbField(default=None, max_length=100)
 
     @classmethod

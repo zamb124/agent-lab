@@ -54,6 +54,7 @@ async def test_task_lookups_return_task_or_none(unique_id: str) -> None:
     assert with_answer is not None
     assert [item.message_id for item in with_answer.history] == [answer.message_id]
     assert with_answer.history[-1].parts[0].text == "создай"
+    assert await A2ATaskProjection.rebuild_task(company_id=company_id, task_id=task_id) == with_answer
 
     found = await A2ATaskProjection.any_task_in_company(company_id=company_id, task_id=task_id)
     assert found is not None

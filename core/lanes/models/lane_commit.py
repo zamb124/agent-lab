@@ -13,7 +13,7 @@ from oxyde import Index
 
 from core.events.contract import PlatformEvent
 from core.lanes.databases import LANE_DATABASES
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonArray, JsonObject, require_json_object
 from core.utils.time import utcnow
 
@@ -53,8 +53,8 @@ class LaneCommit(PlatformModel):
     actor_user_id: str = DbField(max_length=100)
     result_payload: JsonObject = DbField(db_type="JSONB")
     events: JsonArray = DbField(db_type="JSONB")
-    published_at: datetime | None = DbField(default=None)
-    created_at: datetime = DbField()
+    published_at: datetime | None = instant_field(default=None)
+    created_at: datetime = instant_field()
 
     def platform_events(self) -> list[PlatformEvent]:
         return [

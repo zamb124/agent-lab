@@ -19,7 +19,7 @@ The component provides the shared platform interface for file row. The implement
 
 ## Public contract
 
-- Public reactive properties: `fileName`, `mimeType`, `fileSize`, `sizeLabel`, `dateLabel`, `retentionLabel`, `typeLabel`, `authorUserId`, `authorName`, `selected`, `selectable`, `draggable`, `dropTarget`, `itemKind`, `itemKey`, `indexStatus`, `indexStatusLabel`, `hintIcon`, `hintIconLabel`.
+- Public reactive properties: `action`, `fileName`, `mimeType`, `fileSize`, `sizeLabel`, `dateLabel`, `retentionLabel`, `typeLabel`, `authorUserId`, `authorName`, `selected`, `selectable`, `checked`, `draggable`, `dropTarget`, `itemKind`, `itemKey`, `indexStatus`, `indexStatusLabel`, `hintIcon`, `hintIconLabel`.
 - DOM events emitted by the implementation: `open`, `activate`, `select-toggle`, `row-dragstart`, `row-dragover`, `row-dragleave`, `row-drop`.
 - Significant rendered elements: `platform-icon`, `input`, `platform-user-chip`.
 
@@ -29,15 +29,19 @@ The component provides the shared platform interface for file row. The implement
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- [Folder row, size label and drop target](../../../../frontend_core/browser/components/platform-file-row.spec.ts).
 
 ## Keyboard and accessibility
 
-There is no component-specific key handler; input and focus rely on the native `<input>`. The implementation declares no additional shortcuts. Template accessibility is expressed through `role`, `aria-label`, role `img`, role `row`, role `cell`.
+The file name is a button. Enter or Space emits `open` by default. With `action="browse"`, click or Space selects and Enter or double-click emits `activate`. With `action="preview"` the name is static. Actions in the `actions` slot stay independent.
+
+[Shared interaction test](../../../../frontend_core/browser/components/file-entry.spec.ts)
+
+In browse mode `selected` identifies the inspected file. Set `selectable` to show a native checkbox and bind `checked` to the bulk selection. On `select-toggle`, use `detail.itemKey` and `detail.selected` as the requested state. Checking a file does not open it. Preview omits the checkbox.
 
 ## Mobile
 
-The implementation contains responsive rules for `(max-width: 767px)`. Those conditions change CSS layout only; properties and events remain the same.
+On coarse pointers and devices without hover the checkbox label expands to the platform tap target. The table and row hide metadata columns at the same container widths of 57rem and 34rem.
 
 ## Short example
 

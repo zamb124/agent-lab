@@ -1,0 +1,28 @@
+[
+  {
+    "timestamp": "2026-12-19T11:08:52.279069Z",
+    "message": "flows.dispatch.delivery_failed",
+    "service.name": "flows",
+    "error": "redis.exceptions.ConnectionError"
+  },
+  {
+    "timestamp": "2026-12-19T11:08:52.309360Z",
+    "message": "flow_task_enqueued",
+    "service.name": "flows"
+  },
+  {
+    "timestamp": "2026-12-19T11:09:24.061632Z",
+    "message": "task_lock_acquired",
+    "service.name": "flows"
+  },
+  {
+    "timestamp": "2026-12-19T11:09:39.710959Z",
+    "message": "flow_terminal",
+    "service.name": "flows"
+  },
+  {
+    "timestamp": "2026-12-19T11:09:39.786675Z",
+    "message": "task_finished",
+    "service.name": "flows"
+  }
+]

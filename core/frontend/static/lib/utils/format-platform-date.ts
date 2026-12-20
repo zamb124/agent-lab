@@ -5,13 +5,9 @@
  * `this.select((s) => s.i18n.locale).value`); жёсткий хардкод `'ru-RU'` запрещён.
  */
 
-const _SUPPORTED_LOCALES = Object.freeze(new Set(['ru', 'en']));
-const _CANONICAL_ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const _CANONICAL_ISO_DATETIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
+import { calendarDay, dateAt, instantMilliseconds, plainDay } from './instant.js';
 
-function _pad2(value: number): string {
-    return String(value).padStart(2, '0');
-}
+const _SUPPORTED_LOCALES = Object.freeze(new Set(['ru', 'en']));
 
 function _resolveLocale(locale: string): string {
     if (typeof locale !== 'string' || locale.length === 0) {
@@ -24,103 +20,65 @@ function _resolveLocale(locale: string): string {
     return lc === 'ru' ? 'ru-RU' : 'en-US';
 }
 
-function _toDate(input: unknown): Date | null {
-    if (input instanceof Date) {
-        return Number.isNaN(input.getTime()) ? null : input;
-    }
-    if (typeof input === 'string' && input.length > 0) {
-        const d = new Date(input);
-        return Number.isNaN(d.getTime()) ? null : d;
-    }
-    if (typeof input === 'number' && Number.isFinite(input)) {
-        const d = new Date(input);
-        return Number.isNaN(d.getTime()) ? null : d;
-    }
-    return null;
+
+const SHORT_DATE: Intl.DateTimeFormatOptions = { day: '2-digit', month: '2-digit', year: 'numeric' };
+const SHORT_TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
+
+export function browserTimeZone(): string {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
-/**
- * @param {Date|string|number} input
- * @param {string} locale  'ru' | 'en'
- * @param {Intl.DateTimeFormatOptions} [options]  по умолчанию — короткая дата
- * @returns {string}
- */
-export function formatPlatformDate(input: unknown, locale: string, options: Intl.DateTimeFormatOptions = { day: '2-digit', month: '2-digit', year: 'numeric' }): string {
-    const d = _toDate(input);
-    if (d === null) {
+/** Один снимок местной даты для всей операции, включая дни перехода часов. */
+export function calendarToday(zone = browserTimeZone(), now = Date.now()) {
+    return dateAt(now, zone);
+}
+
+function display(
+    input: unknown, locale: string, options: Intl.DateTimeFormatOptions, dateAllowed: boolean,
+): string {
+    const language = _resolveLocale(locale);
+    let millis: number;
+    if (typeof input === 'string') {
+        try {
+            const day = dateAllowed ? plainDay(input) : null;
+            if (day) {
+                // DATE не участвует в проекции момента в зону просмотра.
+                const { timeZone: _zone, ...calendarOptions } = options;
+                return day.toLocaleString(language, calendarOptions);
+            }
+            millis = instantMilliseconds(input);
+        } catch (error) {
+            if (error instanceof RangeError) return '—';
+            throw error;
+        }
+    } else if (input instanceof Date) {
+        millis = input.getTime();
+    } else if (typeof input === 'number') {
+        millis = input;
+    } else {
         return '—';
     }
-    return new Intl.DateTimeFormat(_resolveLocale(locale), options).format(d);
+    if (!Number.isSafeInteger(millis) || Math.abs(millis) > 8.64e15) return '—';
+    return new Intl.DateTimeFormat(language, {
+        ...options, timeZone: options.timeZone ?? browserTimeZone(),
+    }).format(millis);
 }
 
-/**
- * @param {Date|string|number} input
- * @param {string} locale  'ru' | 'en'
- * @returns {string}  "DD.MM.YYYY HH:MM" или "MM/DD/YYYY, HH:MM" в зависимости от локали
- */
-export function formatPlatformDateTime(input: unknown, locale: string): string {
-    return formatPlatformDate(input, locale, {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-    });
+export function formatPlatformDate(
+    input: unknown, locale: string, options: Intl.DateTimeFormatOptions = SHORT_DATE,
+): string {
+    return display(input, locale, options, true);
 }
 
-/**
- * @param {Date|string|number} input
- * @param {string} locale
- * @returns {string}  "HH:MM"
- */
-export function formatPlatformTime(input: Date | string | number, locale: string): string {
-    return formatPlatformDate(input, locale, { hour: '2-digit', minute: '2-digit' });
+export function formatPlatformDateTime(input: unknown, locale: string, timeZone = browserTimeZone()): string {
+    return display(input, locale, { ...SHORT_DATE, ...SHORT_TIME, timeZone }, false);
 }
 
-/**
- * @param {string|null|undefined} value
- * @returns {string}
- */
-export function normalizeIsoDateTimeForField(value: string | null | undefined): string {
-    if (value === null || value === undefined) {
-        return '';
-    }
-    if (typeof value !== 'string') {
-        throw new Error('normalizeIsoDateTimeForField: value must be string');
-    }
-    if (value.length === 0) {
-        return '';
-    }
-    if (_CANONICAL_ISO_DATETIME.test(value)) {
-        return value;
-    }
-    const parsed = _toDate(value);
-    if (parsed === null) {
-        throw new Error(`normalizeIsoDateTimeForField: invalid datetime: ${value}`);
-    }
-    return `${parsed.getFullYear()}-${_pad2(parsed.getMonth() + 1)}-${_pad2(parsed.getDate())}T${_pad2(parsed.getHours())}:${_pad2(parsed.getMinutes())}`;
+export function formatPlatformTime(input: unknown, locale: string, timeZone = browserTimeZone()): string {
+    return display(input, locale, { ...SHORT_TIME, timeZone }, false);
 }
 
-/**
- * @param {string|null|undefined} value
- * @returns {string}
- */
-export function normalizeIsoDateForField(value: string | null | undefined): string {
-    if (value === null || value === undefined) {
-        return '';
-    }
-    if (typeof value !== 'string') {
-        throw new Error('normalizeIsoDateForField: value must be string');
-    }
-    if (value.length === 0) {
-        return '';
-    }
-    if (_CANONICAL_ISO_DATE.test(value)) {
-        return value;
-    }
-    const parsed = _toDate(value);
-    if (parsed === null) {
-        throw new Error(`normalizeIsoDateForField: invalid date: ${value}`);
-    }
-    return `${parsed.getFullYear()}-${_pad2(parsed.getMonth() + 1)}-${_pad2(parsed.getDate())}`;
+export function normalizeIsoDateForField(value: string | null | undefined, zone = browserTimeZone()): string {
+    if (value === null || value === undefined || value === '') return '';
+    return plainDay(value)?.toString() ?? calendarDay(value, zone);
 }

@@ -33,7 +33,7 @@ CODE_ROOTS = (
 BASENAME_ROOTS = (*CODE_ROOTS, ".cursor", "conf", "blog")
 ROOT_FILES = (
     "Makefile", "README.md", "conf.json", "package.json", "pyproject.toml", "mprocs.yaml", "pytest.ini",
-    "tsconfig.json", "tsconfig.base.json", "vitest.config.ts", "web-test-runner.config.ts",
+    "tsconfig.json", "tsconfig.base.json", "vitest.config.ts", "web-test-runner.config.ts", "web-test-runner.touch.config.ts",
     "Dockerfile", "Dockerfile.gpu", "docker-compose-dev.yaml", "docker-compose-test.yaml",
 )
 SKIP_DIRS = frozenset({
@@ -650,6 +650,8 @@ def collect(root: Path = REPO_ROOT) -> tuple[list[str], list[str]]:
         errors += script_name_errors(label, text, scan.basenames)
         if path.name == "SKILL.md":
             errors += skill_frontmatter_errors(root, path)
+            if "`main.mdc` § Единый контракт действия" not in FENCE_RE.sub("", text):
+                errors.append(f"{label}: нет ссылки на единый контракт действия")
     errors += symbol_errors("AGENTS.md", _file_text(root / "AGENTS.md"), scan.idents)
     for name, text in rule_texts.items():
         errors += ref_errors(name, text, rule_names, headings)

@@ -7,17 +7,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from pydantic import ConfigDict
 
-from core.models.platform_model import PlatformModel
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 
 class CustomerAddress(PlatformModel):
@@ -35,8 +32,8 @@ class CustomerAddress(PlatformModel):
     address: str = DbField(default="", max_length=500)
     lat: float | None = DbField(default=None)
     lng: float | None = DbField(default=None)
-    created_at: datetime = DbField(default_factory=_now)
-    last_used_at: datetime = DbField(default_factory=_now)
+    created_at: datetime = instant_field(default_factory=utcnow)
+    last_used_at: datetime = instant_field(default_factory=utcnow)
 
     class Meta:
         is_table: bool = True
@@ -61,7 +58,7 @@ class CustomerAddress(PlatformModel):
     async def touch_used(cls, customer_address_id: str) -> None:
         _ = await cls.objects.filter(
             customer_address_id=customer_address_id
-        ).update(last_used_at=_now())
+        ).update(last_used_at=utcnow())
 
     @classmethod
     async def delete_for_customer(

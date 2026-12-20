@@ -8,6 +8,7 @@ from typing import cast
 import pytest
 from playwright.async_api import Page, Response, expect
 
+from tests.sandbox.guest.repositories import CHEETAH_WEB_URL
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
     flows_doc_flow_id,
@@ -21,9 +22,6 @@ from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
 
 _ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
-
-_CHEETAH_GIT = "https://github.com/zub123123123/cheetah-agent"
-_CHEETAH_SHA = "70eb6c3c6909d1f975d9c7e6c723bae5db897478"
 
 
 async def _open_code_agent_editor(
@@ -120,7 +118,7 @@ async def test_flows_code_agent_inspector(
 
     # Вставка git-ссылки и импорт реального репозитория.
     url_field = page.get_by_test_id("code-agent-source-url")
-    await flows_set_platform_field(url_field, f"{_CHEETAH_GIT}/tree/main")
+    await flows_set_platform_field(url_field, CHEETAH_WEB_URL)
     await page.get_by_test_id("code-agent-import-source").click()
     await expect(editor.locator(".tree")).to_contain_text("main.py", timeout=120_000)
     if code_agent_404:
@@ -204,7 +202,7 @@ async def test_flows_code_agent_scenario(
     )
 
     url_field = page.get_by_test_id("code-agent-source-url")
-    await flows_set_platform_field(url_field, f"{_CHEETAH_GIT}/tree/main")
+    await flows_set_platform_field(url_field, CHEETAH_WEB_URL)
     await scenario.step(
         "Нажмите «Импорт»",
         page,

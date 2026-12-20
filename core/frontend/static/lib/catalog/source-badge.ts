@@ -46,8 +46,8 @@ export class PlatformCatalogSourceBadge extends PlatformElement {
                 background: transparent;
             }
             .badge:not([data-source='base']) {
-                color: var(--accent-primary);
-                border-color: var(--accent-primary);
+                color: var(--accent);
+                border-color: var(--accent);
             }
             button.reset {
                 display: inline-flex; align-items: center; justify-content: center;

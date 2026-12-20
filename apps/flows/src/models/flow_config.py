@@ -17,7 +17,7 @@ from __future__ import annotations
 from asyncio import CancelledError
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import Enum
 from typing import Annotated, ClassVar, Literal, Self, override
 
@@ -33,9 +33,10 @@ from core.context.context import get_context, require_active_company
 from core.errors.boundary import PlatformConflictError
 from core.logging import get_logger
 from core.models import StrictBaseModel
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
 from core.ui_document.document import FlowUIDocument
+from core.utils.time import utcnow
 from core.variables.models import VariableEntry, normalize_variables_map_as
 
 from .enums import MergeMode
@@ -397,7 +398,7 @@ class FlowConfig(CompanyScopedModel):
     status: ExternalAgentStatus = Field(
         default=ExternalAgentStatus.INACTIVE, description="Статус внешнего flow (A2A)"
     )
-    last_health_check: datetime | None = Field(
+    last_health_check: datetime | None = instant_field(
         default=None, description="Время последней проверки здоровья"
     )
     agent_card: JsonObject | None = Field(default=None, description="Кэш agent-card.json")
@@ -456,8 +457,8 @@ class FlowConfig(CompanyScopedModel):
     )
     max_retries: int = Field(default=0, description="Максимум повторов")
     source: str = Field(default="manual", description="Источник создания")
-    created_at: datetime | None = Field(default=None)
-    updated_at: datetime | None = Field(default=None)
+    created_at: datetime | None = instant_field(default=None)
+    updated_at: datetime | None = instant_field(default=None)
     hidden: bool = Field(default=False, description="Скрытый flow (не отображается в UI)")
 
     depends_on_flow_ids: list[str] = Field(
@@ -760,8 +761,8 @@ class FlowConfig(CompanyScopedModel):
                 entity.flow_row_id = previous.flow_row_id
                 logger.info("flows.repo.unchanged", flow_id=entity.flow_id, version=previous.version)
                 return True
-            version = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S%f")
-            now = datetime.now(timezone.utc)
+            version = utcnow().strftime("%Y%m%d%H%M%S%f")
+            now = utcnow()
             entity.version = version
             entity.is_current = True
             entity.company_id = require_active_company().company_id

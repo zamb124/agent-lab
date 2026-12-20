@@ -16,7 +16,6 @@ import { renderManualScan } from './scan/manual-scan.js';
 import { TsdScanInput } from './scan/scan-input.js';
 import { tsdScanFeedback } from './scan/scan-feedback.js';
 import { tsdCameraScanSupported } from './scan/scan-camera.js';
-import { tsdOpRetry } from './scan/tsd-scan-lock.js';
 import './scan/scan-camera.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-spinner.js';
@@ -26,8 +25,6 @@ export class StockTsdLoginPage extends PlatformPage {
 
     private _login: ControllerFor<'stock/operator_login'>;
     private _scanInput: TsdScanInput | null = null;
-    private _error = '';
-    private _busy = false;
     private _cameraOpen = false;
     private readonly _cameraSupported = tsdCameraScanSupported();
 
@@ -35,7 +32,7 @@ export class StockTsdLoginPage extends PlatformPage {
         PlatformPage.styles,
         manualScanStyles,
         css`
-            :host { display: block; height: 100%; }
+            :host { display: block; height: 100%; overflow-y: auto; }
             .wrap {
                 display: flex;
                 flex-direction: column;
@@ -69,8 +66,14 @@ export class StockTsdLoginPage extends PlatformPage {
                 color: var(--text-secondary);
                 max-width: 480px;
             }
+            @media (max-height: 480px) {
+                .badge-hero { display: none; }
+                .wrap { gap: var(--space-2); padding: var(--space-2); }
+                h1 { font-size: var(--text-xl); }
+            }
             .manual { width: min(100%, 480px); }
             .manual-input { text-align: center; }
+            .feedback { display: grid; place-items: center; min-height: var(--tsd-touch-min); }
             .error {
                 display: flex;
                 align-items: center;
@@ -103,40 +106,34 @@ export class StockTsdLoginPage extends PlatformPage {
     }
 
     private async _submit(code: string): Promise<void> {
-        if (this._busy) return;
-        this._busy = true;
-        this._error = '';
-        this.requestUpdate();
-        try {
-            const result = await tsdOpRetry(() => this._login.run({ code }));
-            if (result === null) throw new Error('stock/operator_login: empty response');
-            tsdScanFeedback('ok');
-            window.location.reload();
-        } catch {
-            this._error = this.t('login.badge_rejected');
-            tsdScanFeedback('error');
-            this._busy = false;
-            this.requestUpdate();
-        }
+        if (!code || this._login.busy || this._login.lastResult !== null) return;
+        const result = await this._login.run({ code });
+        if (!this.isConnected) return;
+        tsdScanFeedback(result ? 'ok' : 'error');
+        if (result) window.location.reload();
     }
 
     override render(): TemplateResult {
+        const checking = this._login.busy || this._login.lastResult !== null;
         return html`
             <div class="wrap">
                 <div class="badge-hero"><platform-icon name="user" size="56"></platform-icon></div>
                 <h1>${this.t('login.title')}</h1>
                 <p class="sub">${this.t('login.hint')}</p>
-                ${this._busy
-                    ? html`<platform-spinner size="l"></platform-spinner>`
-                    : renderManualScan({
-                        label: this.t('login.badge_placeholder'),
-                        onSubmit: (code) => void this._submit(code),
-                        cameraLabel: this.t('home.camera_open'),
-                        onCamera: this._cameraSupported ? () => { this._cameraOpen = true; this.requestUpdate(); } : undefined,
-                    })}
-                ${this._error !== '' ? html`
-                    <div class="error"><platform-icon name="close" size="20"></platform-icon>${this._error}</div>
-                ` : ''}
+                ${renderManualScan({
+                    label: this.t('login.badge_placeholder'),
+                    busy: checking,
+                    onSubmit: (code) => void this._submit(code),
+                    cameraLabel: this.t('home.camera_open'),
+                    onCamera: this._cameraSupported ? () => { this._cameraOpen = true; this.requestUpdate(); } : undefined,
+                })}
+                <div class="feedback" role="status">
+                    ${checking ? html`<platform-spinner></platform-spinner>` : this._login.error ? html`
+                        <div class="error">
+                            <platform-icon name="close" size="20"></platform-icon>${this.t('login.badge_rejected')}
+                        </div>
+                    ` : ''}
+                </div>
             </div>
             <stock-tsd-camera-scanner
                 ?active=${this._cameraOpen}

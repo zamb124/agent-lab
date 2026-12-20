@@ -17,9 +17,17 @@ from apps.flows.tools.web.web_browser import (
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
 from core.types import require_json_object
+from tests.core.files.corpus.e2e_helpers import bind_persisted_user
 
-_PEER_CLIENTS = (BrowserClient(SandboxClient(ServiceClient())),)
+_SANDBOX = SandboxClient(ServiceClient())
+_PEER_CLIENTS = (BrowserClient(_SANDBOX), _SANDBOX)
 
+
+
+@pytest.fixture
+def state(unique_id: str, system_user_id: str) -> ExecutionState:
+    bind_persisted_user(system_user_id)
+    return ExecutionState(task_id=unique_id, context_id=unique_id, user_id=system_user_id, session_id=f"web:{unique_id}")
 
 
 def test_bounded_markdown_keeps_short_text_unchanged() -> None:

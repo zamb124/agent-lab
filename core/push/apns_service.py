@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import time
+from typing import Literal
 
 import httpx2
 import jwt
@@ -13,6 +14,8 @@ from jwt import PyJWTError
 from core.logging import get_logger
 from core.push.message import PushMessage, PushOutcome
 from core.push.models import PushSubscription
+from core.push.preview import inline_preview
+from core.types import JsonObject
 
 logger = get_logger(__name__)
 
@@ -91,18 +94,36 @@ class ApnsPushService:
         if topic is None:
             logger.warning("push.apns.unknown_topic")
             return PushOutcome.SKIPPED
+        activity = subscription.keys.get("activity_token")
+        if (activity and message.recipient_id == subscription.user_id
+                and subscription.keys.get("timer_thread") == message.timer_thread()
+                and (payload := message.activity_payload(int(time.time()))) is not None):
+            result = await self._post(activity, topic + ".push-type.liveactivity", message, "liveactivity", payload)
+            # ActivityKit tokens expire independently. Never delete the device subscription.
+            if result != PushOutcome.EXPIRED:
+                return result
         token = subscription.endpoint.removeprefix("apns:")
+        alert = message.apns_payload()
+        if preview := await inline_preview(alert):
+            alert["preview_jpeg"] = preview
+        return await self._post(token, topic, message, "alert", alert)
+
+    async def _post(
+        self, token: str, topic: str, message: PushMessage, kind: Literal["alert", "liveactivity"], payload: JsonObject,
+    ) -> PushOutcome:
         bearer = self._ensure_jwt()
         response = await self._get_http_client().post(
             f"{self._base_url}/3/device/{token}",
             headers={
                 "authorization": f"bearer {bearer}",
                 "apns-topic": topic,
-                "apns-push-type": "alert",
-                "apns-priority": "10" if message.urgent else "5",
+                "apns-expiration": str(int(time.time()) + message.ttl()),
+                "apns-collapse-id": message.event_id,
+                "apns-push-type": kind,
+                "apns-priority": "10" if message.urgent or kind == "liveactivity" else "5",
                 "content-type": "application/json",
             },
-            json=message.apns_payload(),
+            json=payload,
         )
         if response.status_code == 200:
             return PushOutcome.ACCEPTED

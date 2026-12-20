@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
@@ -10,11 +10,8 @@ from oxyde import Index, Q
 
 from apps.sync.models.channel_company_grant import SyncChannelCompanyGrant
 from apps.sync.models.channel_member import SyncChannelMember
-from core.models.platform_model import PlatformModel
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 
 class SyncChannel(PlatformModel):
@@ -44,7 +41,7 @@ class SyncChannel(PlatformModel):
     name: str | None = DbField(default=None, max_length=255)
     is_private: bool = DbField(default=False)
     avatar_url: str | None = DbField(default=None, db_type="TEXT")
-    created_at: datetime = DbField(default_factory=_utcnow)
+    created_at: datetime = instant_field(default_factory=utcnow)
     pinned_message_ids: list[str] = DbField(default_factory=list, db_type="JSONB")
     transcribe_voice_messages: bool = DbField(default=False)
     speech_to_chat_enabled: bool = DbField(default=False)

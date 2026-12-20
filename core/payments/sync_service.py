@@ -2,7 +2,7 @@
 Сервис синхронизации транзакций с платежными провайдерами.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 from core.clients.payment.factory import PaymentProvider, PaymentProviderFactory
 from core.config.models import PaymentProvidersConfig
@@ -15,6 +15,7 @@ from core.models.payment_models import (
     PaymentSyncStats,
 )
 from core.models.payment_transaction import PaymentTransaction
+from core.utils.time import utcnow
 
 from .service import PaymentService
 
@@ -104,7 +105,7 @@ class PaymentSyncService:
         return total_stats
 
     async def _sync_company(self, company_id: str | None) -> tuple[PaymentSyncStats, set[str]]:
-        window_start = datetime.now(timezone.utc) - timedelta(
+        window_start = utcnow() - timedelta(
             hours=self._payment_providers.sync_pending_max_age_hours
         )
         check_limit = self._payment_providers.sync_check_order_limit

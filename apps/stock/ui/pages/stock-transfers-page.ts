@@ -2,6 +2,7 @@
  * Список переводов склада.
  */
 
+import { stockStateLabel } from '../_helpers/stock-names.js';
 import { html } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
@@ -44,11 +45,11 @@ export class StockTransfersPage extends PlatformPage {
                 ${this._transfers.loading
                     ? html`<platform-empty-state loading></platform-empty-state>`
                     : html`
-                        <div class="table-card"><div class="scroll">
+                        <div class="records-table-scroll">
                         ${items.length === 0
                             ? html`<platform-empty-state icon="truck" title=${this.t('transfers.empty')}></platform-empty-state>`
                             : html`
-                                <table>
+                                <table class="records-table">
                                     <thead><tr>
                                         <th>${this.t('fields.name')}</th>
                                         <th>${this.t('fields.state')}</th>
@@ -57,15 +58,15 @@ export class StockTransfersPage extends PlatformPage {
                                     <tbody>
                                         ${items.map((row) => html`
                                             <tr class="clickable" data-id=${row.transfer_id === undefined || row.transfer_id === null ? '' : String(row.transfer_id)} @click=${(event: Event) => this._open(event)}>
-                                                <td>${row.name}</td>
-                                                <td>${row.state}</td>
-                                                <td>${typeof row.scheduled_at === 'string' ? row.scheduled_at : ''}</td>
+                                                <td data-label=${this.t('fields.name')}>${row.name}</td>
+                                                <td data-label=${this.t('fields.state')}>${stockStateLabel(this, row.state)}</td>
+                                                <td data-label=${this.t('fields.scheduled')}>${typeof row.scheduled_at === 'string' ? row.scheduled_at : ''}</td>
                                             </tr>
                                         `)}
                                     </tbody>
                                 </table>
                             `}
-                        </div></div>
+                        </div>
                     `}
             </div>
         `;

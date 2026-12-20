@@ -169,7 +169,7 @@ describe('wiki page delete failure', function () {
         seedWikiTranslations();
         await waitUntil(() => {
             const input = shadow(viewRoot()).querySelector('[data-wiki-title]');
-            return input instanceof HTMLInputElement && input.value === TITLE;
+            return input instanceof HTMLTextAreaElement && input.value === TITLE;
         }, 'page open', { timeout: 4000 });
         seedWikiTranslations();
 
@@ -191,7 +191,7 @@ describe('wiki page delete failure', function () {
             { timeout: 4000 },
         );
         seedWikiTranslations();
-        expect(qs<HTMLInputElement>(shadow(viewRoot()), '[data-wiki-title]').value).to.equal(TITLE);
+        expect(qs<HTMLTextAreaElement>(shadow(viewRoot()), '[data-wiki-title]').value).to.equal(TITLE);
         await shootTitle(SHOT_PENDING);
 
         await waitUntil(
@@ -202,7 +202,7 @@ describe('wiki page delete failure', function () {
         seedWikiTranslations();
         expect(listCalls).to.equal(listsBefore);
         expect(document.querySelector('wiki-page-view')).to.exist;
-        expect(qs<HTMLInputElement>(shadow(viewRoot()), '[data-wiki-title]').value).to.equal(TITLE);
+        expect(qs<HTMLTextAreaElement>(shadow(viewRoot()), '[data-wiki-title]').value).to.equal(TITLE);
         expect(qs(shadow(viewRoot()), '.delete-state').textContent).to.include(FAILURE);
         expect(qs(shadow(viewRoot()), '.delete-state').getAttribute('data-state')).to.equal('failed');
         await shootTitle(SHOT_FAILED);

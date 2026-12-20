@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import datetime
 from enum import StrEnum
 from typing import ClassVar, Literal, TypeAlias
 
@@ -20,6 +19,7 @@ from apps.flows.src.state.execution_state import (
 from apps.flows.src.state.interrupt import HandoffMode
 from core.models import StrictBaseModel
 from core.types import JsonArray, JsonObject, JsonValue, require_json_object
+from core.utils.time import Instant, InstantText
 
 
 class DurableStrictBaseModel(StrictBaseModel):
@@ -546,7 +546,7 @@ class ActivityLifecyclePayload(DurableStrictBaseModel):
     idempotency_key: str | None = Field(default=None, min_length=1)
     side_effect_policy: SideEffectPolicy
     attempt: int = Field(..., ge=1)
-    lease_until: str | None = None
+    lease_until: InstantText | None = None
     error: str | None = None
 
 
@@ -723,7 +723,7 @@ class WorkflowBranchRecord(DurableStrictBaseModel):
     base_sequence: int
     base_state_hash: str | None
     reason: ExecutionBranchReason
-    created_at: str
+    created_at: InstantText
     is_active: bool
 
 
@@ -737,7 +737,7 @@ class WorkflowEventRecord(DurableStrictBaseModel):
     state_delta: ExecutionStateDelta
     prev_state_hash: str | None
     next_state_hash: str
-    created_at: str
+    created_at: InstantText
 
 
 class ActivityRecord(DurableStrictBaseModel):
@@ -756,7 +756,7 @@ class ActivityRecord(DurableStrictBaseModel):
     side_effect_policy: SideEffectPolicy
     result_json: JsonObject | None
     error: str | None
-    lease_until: datetime | None
+    lease_until: Instant | None
     was_created: bool = False
 
 

@@ -1,11 +1,2 @@
-/**
- * platform-icon — L1 contract (T0 backlog): module registration smoke.
- */
-import { expect } from '../../../../frontend_core/browser/helpers/render.js';
-import '@platform/lib/components/platform-icon.js';
-
-describe('platform-icon', () => {
-    it('registers custom element', async () => {
-        expect(customElements.get('platform-icon')).to.exist;
-    });
-});
+/** Проверки общей загрузки, размеров и доступного имени собраны в браузерном наборе. */
+import '../../../../frontend_core/browser/components/platform-icon.spec.js';

@@ -14,6 +14,7 @@ from core.clients.wiki_models import (
     WikiCreatePageArgs,
     WikiImportMarkdownArgs,
     WikiListRevisionsArgs,
+    WikiMarkdownResponse,
     WikiMoveNamespaceArgs,
     WikiMovePageArgs,
     WikiPageIdArgs,
@@ -24,11 +25,13 @@ from core.clients.wiki_models import (
     WikiRotatePublicLinkArgs,
     WikiSearchArgs,
     WikiSetMemberArgs,
+    WikiTreeArgs,
     WikiUpdateMarkdownArgs,
     WikiUpdatePropertiesArgs,
 )
 from core.context import resolve_namespace_or_raise
 from core.types import JsonObject, JsonValue, require_json_array, require_json_object
+from core.utils.time import format_instant
 
 _API = "/wiki/api/v1"
 
@@ -128,17 +131,18 @@ class WikiClient:
             return wiki_comment_id.wiki_comment_id.strip()
         return wiki_comment_id.strip()
 
-    async def list_tree(self) -> JsonObject:
+    async def list_tree(self, args: WikiTreeArgs | None = None) -> JsonObject:
         raw = await self._http.get("wiki", f"{_API}/pages", headers=self._ns_headers())
         body = require_json_object(raw, "wiki.list_tree")
-        items = [
-            self._summary_brief(item)
-            for item in self._as_objects(body.get("items"), "wiki.list_tree.items")
-        ]
+        rows = self._as_objects(body.get("items"), "wiki.list_tree.items")
+        window = args or WikiTreeArgs()
+        stop = window.offset + window.limit if window.limit is not None else len(rows)
+        items = [self._summary_brief(item) for item in rows[window.offset:stop]]
         return {
             "namespace": body.get("namespace"),
             "count": len(items),
             "items": items,
+            "next_offset": stop if stop < len(rows) else None,
         }
 
     async def list_namespaces(self) -> JsonObject:
@@ -148,7 +152,7 @@ class WikiClient:
         return {"count": len(items), "items": items, "total": body.get("total")}
 
     async def get_page(self, wiki_page_id: str | WikiPageIdArgs) -> JsonObject:
-        page_id = self._page_id(wiki_page_id)
+        page_id = WikiPageIdArgs.resolve_page_id(self._page_id(wiki_page_id))
         raw = await self._http.get(
             "wiki",
             f"{_API}/pages/{quote(page_id, safe='')}",
@@ -162,18 +166,15 @@ class WikiClient:
         }
 
     async def get_markdown(self, wiki_page_id: str | WikiPageIdArgs) -> JsonObject:
-        page_id = self._page_id(wiki_page_id)
+        page_id = WikiPageIdArgs.resolve_page_id(self._page_id(wiki_page_id))
         raw = await self._http.get(
             "wiki",
             f"{_API}/pages/{quote(page_id, safe='')}/markdown",
             headers=self._ns_headers(),
         )
-        body = require_json_object(raw, "wiki.markdown")
-        return {
-            "wiki_page_id": body.get("wiki_page_id"),
-            "title": body.get("title"),
-            "markdown": body.get("markdown"),
-        }
+        return require_json_object(
+            WikiMarkdownResponse.model_validate(raw).model_dump(mode="json"), "wiki.markdown"
+        )
 
     async def create_page(
         self,
@@ -181,6 +182,8 @@ class WikiClient:
         markdown: str = "",
         parent_page_id: str | None = None,
         icon: str = "",
+        *,
+        request_id: str | None = None,
     ) -> JsonObject:
         if isinstance(title, WikiCreatePageArgs):
             args = title
@@ -196,6 +199,8 @@ class WikiClient:
             "icon": args.icon,
             "markdown": args.markdown,
         }
+        if request_id is not None:
+            payload["request_id"] = request_id
         if args.parent_page_id is not None and args.parent_page_id.strip() != "":
             payload["parent_page_id"] = args.parent_page_id.strip()
         raw = await self._http.post(
@@ -218,6 +223,8 @@ class WikiClient:
         markdown: str = "",
         title: str | None = None,
         create_revision: bool = True,
+        *,
+        request_id: str | None = None,
     ) -> JsonObject:
         if isinstance(wiki_page_id, WikiUpdateMarkdownArgs):
             args = wiki_page_id
@@ -233,6 +240,10 @@ class WikiClient:
             "markdown": args.markdown,
             "create_revision": args.create_revision,
         }
+        if args.expected_updated_at is not None:
+            payload["expected_updated_at"] = format_instant(args.expected_updated_at)
+        if request_id is not None:
+            payload["request_id"] = request_id
         if args.title is not None:
             payload["title"] = args.title
         raw = await self._http.put(

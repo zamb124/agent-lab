@@ -84,9 +84,9 @@ def _request(
 
 @pytest.mark.asyncio
 async def test_manifest_exposes_new_capabilities(
-    sandbox_di,
+    sandbox_client,
 ) -> None:
-    manifest = await sandbox_di.capability_registry.manifest()
+    manifest = await sandbox_client.manifest()
     by_name = {capability.name: capability for capability in manifest.capabilities}
     for name, namespace, method in (
         ("files.materialize_image_regions", "files", "materialize_image_regions"),
@@ -102,11 +102,11 @@ async def test_manifest_exposes_new_capabilities(
 
 @pytest.mark.asyncio
 async def test_files_materialize_image_regions_rejects_non_array_sections(
-    sandbox_di,
+    documents,
     system_user_id: str,
 ) -> None:
     with pytest.raises(ValidationError, match="sections"):
-        _ = await sandbox_di.capability_registry.call(
+        _ = await documents.invoke(
             _request(
                 "files.materialize_image_regions",
                 {"sections": "oops"},
@@ -118,7 +118,7 @@ async def test_files_materialize_image_regions_rejects_non_array_sections(
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
 async def test_files_materialize_image_regions_crops_pdf_page(
-    sandbox_di,
+    documents,
     frontend_di,
     system_user_id: str,
     unique_id: str,
@@ -128,7 +128,7 @@ async def test_files_materialize_image_regions_crops_pdf_page(
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     assert file_ref.file_id is not None
 
-    response = await sandbox_di.capability_registry.call(
+    response = await documents.invoke(
         _request(
             "files.materialize_image_regions",
             {
@@ -173,22 +173,22 @@ async def test_files_materialize_image_regions_crops_pdf_page(
 
 @pytest.mark.asyncio
 async def test_images_generate_rejects_missing_prompt(
-    sandbox_di,
+    documents,
     system_user_id: str,
 ) -> None:
     with pytest.raises(Exception, match="prompt"):
-        _ = await sandbox_di.capability_registry.call(
+        _ = await documents.invoke(
             _request("images.generate", {}, user_id=system_user_id)
         )
 
 
 @pytest.mark.asyncio
 async def test_images_edit_rejects_empty_references(
-    sandbox_di,
+    documents,
     system_user_id: str,
 ) -> None:
     with pytest.raises(ValidationError, match="references"):
-        _ = await sandbox_di.capability_registry.call(
+        _ = await documents.invoke(
             _request(
                 "images.edit",
                 {"prompt": "crop it", "references": []},
@@ -199,11 +199,11 @@ async def test_images_edit_rejects_empty_references(
 
 @pytest.mark.asyncio
 async def test_images_edit_rejects_reference_without_file_id(
-    sandbox_di,
+    documents,
     system_user_id: str,
 ) -> None:
     with pytest.raises(ValidationError, match="file_id"):
-        _ = await sandbox_di.capability_registry.call(
+        _ = await documents.invoke(
             _request(
                 "images.edit",
                 {"prompt": "crop it", "references": [{"page": 0}]},
@@ -214,11 +214,11 @@ async def test_images_edit_rejects_reference_without_file_id(
 
 @pytest.mark.asyncio
 async def test_files_fill_docx_template_rejects_missing_file_id(
-    sandbox_di,
+    documents,
     system_user_id: str,
 ) -> None:
     with pytest.raises(Exception, match="file_id"):
-        _ = await sandbox_di.capability_registry.call(
+        _ = await documents.invoke(
             _request(
                 "files.fill_docx_template",
                 {"variables": {}, "output_original_name": "out.docx"},
@@ -230,7 +230,7 @@ async def test_files_fill_docx_template_rejects_missing_file_id(
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
 async def test_files_fill_docx_template_e2e(
-    sandbox_di,
+    documents,
     frontend_di,
     system_user_id: str,
     unique_id: str,
@@ -254,7 +254,7 @@ async def test_files_fill_docx_template_e2e(
         content_type=_DOCX_MIME,
     )
 
-    response = await sandbox_di.capability_registry.call(
+    response = await documents.invoke(
         _request(
             "files.fill_docx_template",
             {
@@ -275,11 +275,11 @@ async def test_files_fill_docx_template_e2e(
 
 @pytest.mark.asyncio
 async def test_sandbox_codegen_rejects_positional_args(
-    sandbox_di,
+    sandbox_client,
     system_user_id: str,
 ) -> None:
     with pytest.raises(ValueError, match="keyword arguments only"):
-        _ = await sandbox_di.capability_registry.call(
+        _ = await sandbox_client.call(
             _request(
                 "sandbox.codegen",
                 {},
@@ -291,11 +291,11 @@ async def test_sandbox_codegen_rejects_positional_args(
 
 @pytest.mark.asyncio
 async def test_sandbox_codegen_validates_kwargs(
-    sandbox_di,
+    sandbox_client,
     system_user_id: str,
 ) -> None:
     with pytest.raises(ValidationError):
-        _ = await sandbox_di.capability_registry.call(
+        _ = await sandbox_client.call(
             _request(
                 "sandbox.codegen",
                 {
@@ -312,11 +312,11 @@ async def test_sandbox_codegen_validates_kwargs(
 
 @pytest.mark.asyncio
 async def test_sandbox_codegen_denied_by_allowed_capabilities(
-    sandbox_di,
+    sandbox_client,
     system_user_id: str,
 ) -> None:
     with pytest.raises(Exception, match="sandbox.codegen|not allowed|capabilit"):
-        _ = await sandbox_di.capability_registry.call(
+        _ = await sandbox_client.call(
             _request(
                 "sandbox.codegen",
                 {
@@ -334,7 +334,7 @@ async def test_sandbox_codegen_denied_by_allowed_capabilities(
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
 async def test_sandbox_codegen_executes_generated_python_in_runner(
-    sandbox_di,
+    sandbox_client,
     sandbox_service,
     mock_llm_redis,
     system_user_id: str,
@@ -345,7 +345,7 @@ async def test_sandbox_codegen_executes_generated_python_in_runner(
     await mock_llm_redis(
         [{"type": "text", "content": json.dumps({"code": code})}]
     )
-    response = await sandbox_di.capability_registry.call(
+    response = await sandbox_client.call(
         _request(
             "sandbox.codegen",
             {
@@ -371,7 +371,7 @@ async def test_sandbox_codegen_executes_generated_python_in_runner(
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
 async def test_sandbox_codegen_retries_on_runner_failure(
-    sandbox_di,
+    sandbox_client,
     sandbox_service,
     mock_llm_redis,
     system_user_id: str,
@@ -386,7 +386,7 @@ async def test_sandbox_codegen_retries_on_runner_failure(
             {"type": "text", "content": json.dumps({"code": good_code})},
         ]
     )
-    response = await sandbox_di.capability_registry.call(
+    response = await sandbox_client.call(
         _request(
             "sandbox.codegen",
             {
@@ -442,7 +442,7 @@ async def test_sandbox_codegen_retries_on_runner_failure(
     ],
 )
 async def test_sandbox_codegen_executes_generated_code_per_language(
-    sandbox_di,
+    sandbox_client,
     sandbox_services,
     mock_llm_redis,
     system_user_id: str,
@@ -455,7 +455,7 @@ async def test_sandbox_codegen_executes_generated_code_per_language(
     _ = sandbox_services
     if not ready:
         await mock_llm_redis([{"type": "text", "content": json.dumps({"code": code})}])
-    response = await sandbox_di.capability_registry.call(
+    response = await sandbox_client.call(
         _request(
             "sandbox.codegen",
             {
@@ -481,7 +481,7 @@ async def test_sandbox_codegen_executes_generated_code_per_language(
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
 async def test_sandbox_codegen_fails_after_max_iterations(
-    sandbox_di,
+    sandbox_client,
     sandbox_service,
     mock_llm_redis,
     system_user_id: str,
@@ -493,7 +493,7 @@ async def test_sandbox_codegen_fails_after_max_iterations(
         [{"type": "text", "content": json.dumps({"code": bad_code})}]
     )
     with pytest.raises(Exception, match="max_iterations|sandbox.codegen|failed"):
-        _ = await sandbox_di.capability_registry.call(
+        _ = await sandbox_client.call(
             _request(
                 "sandbox.codegen",
                 {
@@ -511,10 +511,10 @@ async def test_sandbox_codegen_fails_after_max_iterations(
 
 @pytest.mark.asyncio
 async def test_existing_crop_requires_authorized_source_before_returning_bytes(
-    sandbox_di, system_user_id: str, unique_id: str,
+    documents, system_user_id: str, unique_id: str,
 ) -> None:
     with pytest.raises(PlatformNotFoundError):
-        _ = await sandbox_di.capability_registry.call(_request(
+        _ = await documents.invoke(_request(
             "files.materialize_image_regions",
             {
                 "sections": [{"items": [{"photo": {"file_id": unique_id, "already_cropped": True}}]}],

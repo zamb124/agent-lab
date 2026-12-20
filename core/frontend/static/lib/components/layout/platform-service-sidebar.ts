@@ -1,38 +1,28 @@
 /**
  * PlatformServiceSidebar — единая оболочка shell-сайдбара сервисов.
- * Делегирует разметку и поведение в platform-sidebar; отражает collapsed / mobile-open на хосте для стилей приложения.
- *
- * Слоты (пробрасываются в platform-sidebar): header, default (nav), footer.
- * Слот logo пробрасывается только если у хоста есть дочерний узел со slot="logo" (иначе пустой <slot> ломал бы logo-src/logo-text).
- * События: collapse-change, mobile-change (проброс с внутреннего platform-sidebar).
- * Десктоп collapsed: начальное значение и запись в localStorage — shell-sidebar-preference.
- *
- * Методы: toggleMobile(), closeMobile() — для вызова из родительского App (меню).
+ * Передаёт слоты в platform-sidebar и сохраняет состояние сворачивания для текущей ширины.
  */
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import {
+    COMPACT_SIDEBAR_QUERY,
     readShellSidebarCollapsed,
     writeShellSidebarCollapsed,
 } from '../../utils/shell-sidebar-preference.js';
-import { PlatformSidebar } from './platform-sidebar.js';
+import './platform-sidebar.js';
 
 export class PlatformServiceSidebar extends PlatformElement {
     static override properties: PropertyDeclarations = {
         collapsed: { type: Boolean, reflect: true },
-        mobileOpen: { type: Boolean, reflect: true, attribute: 'mobile-open' },
         logoSrc: { type: String, attribute: 'logo-src' },
         logoText: { type: String, attribute: 'logo-text' },
-        mobileBreakpoint: { type: Number, attribute: 'mobile-breakpoint' },
         logoOpensServices: { type: Boolean, attribute: 'logo-opens-services' },
     };
 
     declare collapsed: boolean;
-    declare mobileOpen: boolean;
     declare logoSrc: string;
     declare logoText: string;
-    declare mobileBreakpoint: number;
     declare logoOpensServices: boolean;
 
     static override styles: CSSResultGroup = [
@@ -51,30 +41,19 @@ export class PlatformServiceSidebar extends PlatformElement {
     constructor() {
         super();
         this.collapsed = readShellSidebarCollapsed();
-        this.mobileOpen = false;
         this.logoSrc = '';
         this.logoText = '';
-        this.mobileBreakpoint = 768;
         this.logoOpensServices = false;
     }
 
-    _innerSidebar(): PlatformSidebar | null {
-        const root = this.renderRoot;
-        if (root === undefined || root === null) return null;
-        const sidebar = root.querySelector('platform-sidebar');
-        if (sidebar === null) return null;
-        if (!(sidebar instanceof PlatformSidebar)) {
-            throw new Error('platform-service-sidebar: inner sidebar must be platform-sidebar');
-        }
-        return sidebar;
-    }
-
-    toggleMobile(): void {
-        this._innerSidebar()?.toggleMobile();
-    }
-
-    closeMobile(): void {
-        this._innerSidebar()?.closeMobile();
+    override connectedCallback(): void {
+        super.connectedCallback();
+        this.useDomEvent(window.matchMedia(COMPACT_SIDEBAR_QUERY), 'change', () => {
+            const collapsed = readShellSidebarCollapsed();
+            if (collapsed === this.collapsed) return;
+            this.collapsed = collapsed;
+            this.emit('collapse-change', { collapsed });
+        });
     }
 
     _onCollapseChange(e: CustomEvent<{ collapsed?: unknown }>): void {
@@ -86,16 +65,6 @@ export class PlatformServiceSidebar extends PlatformElement {
         this.collapsed = next;
         writeShellSidebarCollapsed(next);
         this.emit('collapse-change', { collapsed: next });
-    }
-
-    _onMobileChange(e: CustomEvent<{ open?: unknown }>): void {
-        e.stopPropagation();
-        const open = e.detail?.open;
-        if (typeof open !== 'boolean') {
-            throw new Error('platform-sidebar mobile-change: expected detail.open boolean');
-        }
-        this.mobileOpen = open;
-        this.emit('mobile-change', { open });
     }
 
     _userLogoSlotPresent(): boolean {
@@ -111,11 +80,8 @@ export class PlatformServiceSidebar extends PlatformElement {
                 logo-src=${this.logoSrc}
                 logo-text=${this.logoText}
                 ?logo-opens-services=${this.logoOpensServices}
-                mobile-breakpoint=${this.mobileBreakpoint}
                 ?collapsed=${this.collapsed}
-                ?mobile-open=${this.mobileOpen}
                 @collapse-change=${this._onCollapseChange}
-                @mobile-change=${this._onMobileChange}
             >
                 ${logoBridge}
                 <slot name="header" slot="header"></slot>

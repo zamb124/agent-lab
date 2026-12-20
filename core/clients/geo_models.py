@@ -6,6 +6,7 @@ from typing import Literal
 
 from core.models import StrictBaseModel
 from core.types import JsonObject
+from core.utils.time import InstantText
 
 
 class GeoAddressHit(StrictBaseModel):
@@ -67,9 +68,9 @@ class GeoImportStatusResult(StrictBaseModel):
     current_generation: int
     status: str
     source_name: str = ""
-    source_modified_at: str | None = None
+    source_modified_at: InstantText | None = None
     rows_addresses: int = 0
     rows_vertices: int = 0
     rows_edges: int = 0
     last_error: str = ""
-    finished_at: str | None = None
+    finished_at: InstantText | None = None

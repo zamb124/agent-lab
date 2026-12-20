@@ -5,9 +5,10 @@
 
 import { setViewport } from '@web/test-runner-commands';
 import '@platform/lib/components/layout/platform-island.js';
-import { fixture, html, expect, waitUntil } from '../helpers/render.js';
+import { fixture, html, expect, waitUntil, nextFrame } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/layout/page-header.js';
+import '@platform/lib/components/platform-button.js';
 import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 describe('page-header', () => {
@@ -39,6 +40,28 @@ describe('page-header', () => {
         } finally {
             await setViewport(viewport);
         }
+    });
+
+    it('folds long descriptions only on a narrow header and restores the full text on demand', async () => {
+        await ensureTokensLoaded();
+        const header = await fixture<TestEl>(html`
+            <page-header style="width:300px" title="Каталог"
+                subtitle=${'Настройки товаров и способов доставки. '.repeat(5)}>
+            </page-header>`);
+        const root = shadow(header);
+        const text = qs(root, '#description');
+        const toggle = qs(root, '.description-toggle');
+        await waitUntil(() => toggle.clientHeight > 0);
+        expect(text.clientHeight).to.be.lessThan(24);
+        toggle.click();
+        await waitUntil(() => toggle.getAttribute('aria-expanded') === 'true');
+        expect(text.clientHeight).to.equal(text.scrollHeight);
+        header.style.width = '940px';
+        await waitUntil(() => toggle.clientHeight === 0);
+        expect(text.clientHeight).to.equal(text.scrollHeight);
+        header.setAttribute('subtitle', 'Два товара');
+        header.style.width = '300px';
+        await waitUntil(() => text.textContent === 'Два товара' && toggle.clientHeight === 0);
     });
 
     it('moves tools below the title and actions on medium islands', async () => {
@@ -126,5 +149,53 @@ describe('page-header', () => {
         await waitUntil(() => !trigger.hidden, 'narrow again');
         el.replaceChildren();
         await waitUntil(() => trigger.hidden, 'empty slot');
+    });
+
+    it('compacts named commands by container width and restores menu labels without slot churn', async () => {
+        await ensureTokensLoaded();
+        const el = await fixture<TestEl>(html`
+            <page-header style="width:320px" title="Библиотека навыков">
+                <platform-button slot="actions" icon="plus" aria-label="Создать навык"></platform-button>
+                <platform-button slot="actions" icon="upload" aria-label="Импортировать"></platform-button>
+                <button slot="actions" style="width:180px">Настройки доступа</button>
+            </page-header>
+        `);
+        const create = qs(el, 'platform-button');
+        const command = qs(shadow(create), 'button');
+        const label = qs(shadow(create), '.command-label');
+        const more = qs(shadow(el), '.more');
+        const extra = qs(el, 'button');
+        await waitUntil(() => extra.slot === 'overflow');
+        expect(create.slot).to.equal('actions');
+        expect(command.offsetWidth).to.equal(32);
+        expect(command.offsetHeight).to.equal(32);
+        expect(label.offsetWidth).to.equal(0);
+        expect(command.getAttribute('aria-label')).to.equal('Создать навык');
+        expect(command.title).to.equal('Создать навык');
+        create.loading = true;
+        await create.updateComplete;
+        expect(command.offsetWidth).to.equal(32);
+        expect(command.disabled).to.equal(true);
+        create.loading = false;
+        await create.updateComplete;
+        const moves: MutationRecord[] = [];
+        const observer = new MutationObserver(records => moves.push(...records));
+        observer.observe(extra, { attributes: true, attributeFilter: ['slot'] });
+        el.style.width = '340px';
+        await nextFrame();
+        await nextFrame();
+        observer.disconnect();
+        expect(moves).to.have.length(0);
+        el.style.width = '168px';
+        const upload = qs(el, '[icon="upload"]');
+        await waitUntil(() => upload.slot === 'overflow');
+        more.click();
+        await waitUntil(() => qs(shadow(upload), '.command-label').offsetWidth > 0);
+        expect(qs(shadow(upload), 'button').matches(':focus')).to.equal(true);
+        more.click();
+        el.style.width = '1080px';
+        await waitUntil(() => more.hidden);
+        expect(label.offsetWidth).to.be.greaterThan(0);
+        expect(upload.slot).to.equal('actions');
     });
 });

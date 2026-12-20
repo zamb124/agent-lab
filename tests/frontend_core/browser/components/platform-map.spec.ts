@@ -303,6 +303,48 @@ describe('platform-map', function () {
         }
     });
 
+    it('keeps map tools reachable on a short phone and returns focus after selection', async () => {
+        await ensureTokensLoaded();
+        const el = await mapEl({
+            interactive: true, layers: { fetch: false },
+            controls: { zoom: true, locate: true, ruler: true, rulerArea: true, fit: true,
+                compass: true, scheme: true, export: true, tilt: true, share: true, fullscreen: true },
+        });
+        el.style.width = '304px';
+        el.style.height = '320px';
+        await waitUntil(() => !!el.shadowRoot.querySelector('[aria-haspopup="menu"]'));
+        const controls = qs(el.shadowRoot, '.pm-controls');
+        const more = qs<HTMLButtonElement>(controls, '[aria-haspopup="menu"]');
+        expect(controls.scrollHeight).to.be.at.most(controls.clientHeight);
+        expect(more.getBoundingClientRect().bottom).to.be.at.most(controls.getBoundingClientRect().bottom);
+        more.click();
+        await waitUntil(() => more.getAttribute('aria-expanded') === 'true');
+        const menu = qs(controls, 'platform-menu');
+        if (!menu.shadowRoot) throw new Error('map tool menu required');
+        const ruler = qs<HTMLButtonElement>(menu.shadowRoot, '[data-menu-item="ruler"]');
+        expect(ruler.getBoundingClientRect().width).to.be.greaterThan(0);
+        ruler.click();
+        await waitUntil(() => more.getAttribute('aria-expanded') === 'false');
+        expect(el.shadowRoot.activeElement).to.equal(more);
+        expect(el.shadowRoot.querySelector('.pm-wrap.ruler')).to.exist;
+        more.click();
+        await waitUntil(() => more.getAttribute('aria-expanded') === 'true');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await waitUntil(() => more.getAttribute('aria-expanded') === 'false');
+        expect(el.shadowRoot.activeElement).to.equal(more);
+        el.style.width = '780px';
+        await waitUntil(() => !!controls.querySelector('.pm-tools'));
+        expect(controls.querySelector('[aria-haspopup="menu"]')).to.equal(null);
+        expect(qs(controls, '[data-action="ruler"]').getAttribute('aria-pressed')).to.equal('true');
+        el.style.height = '160px';
+        await waitUntil(() => !!controls.querySelector('[aria-haspopup="menu"]'));
+        const menuButton = qs(controls, '[aria-haspopup="menu"]').getBoundingClientRect();
+        const zoom = qs(controls, '.pm-zoom').getBoundingClientRect();
+        expect(menuButton.top).to.equal(zoom.top);
+        expect(menuButton.left).to.be.greaterThan(zoom.right);
+        expect(controls.scrollHeight).to.be.at.most(controls.clientHeight);
+    });
+
     it('при недоступном WebGL снимает загрузку и даёт повторить запуск карты', async () => {
         const getContext = HTMLCanvasElement.prototype.getContext;
         let el: MapEl;
@@ -355,6 +397,10 @@ describe('platform-map', function () {
         const layerPanel = el.shadowRoot.querySelector('.pm-layers');
         expect(layerPanel, 'панель слоёв').to.exist;
         expect(layerPanel!.textContent).to.include('Дороги');
+        el.style.setProperty('--platform-launcher-inline-end-inset', '80px');
+        const sources = qs(el.shadowRoot, '.maplibregl-ctrl-bottom-right').getBoundingClientRect();
+        expect(sources.right).to.be.at.most(el.getBoundingClientRect().right - 80);
+        expect(qs(el.shadowRoot, '.pm-controls').getBoundingClientRect().bottom).to.be.at.most(sources.top);
     });
 
     it('на узкой карте панель адресов оставляет карту видимой и раскрывается по кнопке', async () => {
@@ -397,6 +443,15 @@ describe('platform-map', function () {
             'кнопки слоёв',
             { timeout: 10_000 },
         );
+        el.style.width = '320px';
+        const layers = qs(el.shadowRoot, '.pm-layers');
+        const toggle = el.shadowRoot.querySelector<HTMLButtonElement>('.pm-layers-toggle')!;
+        await waitUntil(() => toggle.clientWidth > 0);
+        expect(layers.getBoundingClientRect().width).to.equal(0);
+        toggle.click();
+        await elementUpdated(el);
+        expect(toggle.getAttribute('aria-expanded')).to.equal('true');
+        expect(layers.getBoundingClientRect().width).to.be.greaterThan(0);
         const toggles: string[] = [];
         el.addEventListener('pm-layer-toggle', (e) =>
             toggles.push((e as CustomEvent<{ name: string }>).detail.name),
@@ -404,6 +459,12 @@ describe('platform-map', function () {
         const btn = [...el.shadowRoot.querySelectorAll<HTMLButtonElement>('.pm-layers button')][0]!;
         btn.click();
         expect(toggles).to.deep.equal(['roads']);
+        toggle.click();
+        await elementUpdated(el);
+        expect(layers.getBoundingClientRect().width).to.equal(0);
+        el.style.width = '900px';
+        await waitUntil(() => toggle.clientWidth === 0);
+        expect(layers.getBoundingClientRect().width).to.be.greaterThan(0);
     });
 
     it('markers + overlays из config → geojson-источники на карте', async () => {
@@ -825,7 +886,12 @@ describe('platform-map', function () {
     });
 
     it('statusBar → строка координат и zoom', async () => {
-        const el = await mapEl({ interactive: true, layers: { fetch: false }, statusBar: true });
+        const el = await mapEl({ interactive: true, layers: { fetch: false }, statusBar: true,
+            controls: { ruler: true, rulerArea: true, fit: true, compass: true } });
+        el.style.width = '300px';
+        await waitUntil(() => !!el.shadowRoot.querySelector('platform-menu'));
+        const menu = qs<HTMLElement & { items: unknown[] }>(el.shadowRoot, 'platform-menu');
+        const initial = menu.items;
         const bar = el.shadowRoot.querySelector('.pm-status');
         expect(bar, 'statusbar').to.exist;
         const map = el.getMap()!;
@@ -835,6 +901,7 @@ describe('platform-map', function () {
         await elementUpdated(el);
         expect(el.shadowRoot.querySelector('.pm-status-coords')!.textContent!.trim()).to.not.equal('');
         expect(el.shadowRoot.querySelector('.pm-status-zoom')!.textContent).to.include('z');
+        expect(menu.items, 'pointer movement must not rebuild tools').to.equal(initial);
     });
 
     it('fit + fullscreen контролы рендерятся и не падают', async () => {
@@ -850,7 +917,7 @@ describe('platform-map', function () {
         expect(fs, 'fullscreen-контрол').to.exist;
         const before = el.getMap()!.getCenter?.();
         fit!.click();
-        await aTimeout(700);
+        await waitUntil(() => !el.getMap()!.isMoving(), 'завершение перемещения камеры', { timeout: 5000 });
         const after = el.getMap()!.getCenter?.();
         if (before && after) {
             const moved = Math.abs(before.lng - after.lng) + Math.abs(before.lat - after.lat);
@@ -893,8 +960,15 @@ describe('platform-map', function () {
         await elementUpdated(el);
         const chip = el.shadowRoot.querySelector('.pm-route-chip');
         expect(chip, 'чип маршрута').to.exist;
+        const sources = qs(el.shadowRoot, '.maplibregl-ctrl-bottom-right');
+        expect(chip!.getBoundingClientRect().bottom).to.be.at.most(sources.getBoundingClientRect().top);
         expect(el._routeInfo?.distanceM, 'дистанция из ответа').to.equal(900);
         expect(routes.length, 'pm-route эмитнут').to.equal(1);
+        el.style.width = '304px';
+        const modes = qs(el.shadowRoot, '.pm-route-modes');
+        const scooter = qs(modes, '[data-mode="scooter"]');
+        expect(scooter.getBoundingClientRect().right).to.be.at.most(modes.getBoundingClientRect().right);
+        expect(chip!.scrollWidth).to.be.at.most(chip!.clientWidth);
     });
 
     it('route: build-режим → два клика ставят A/B и строят линию', async () => {
@@ -995,12 +1069,14 @@ describe('platform-map', function () {
     });
 
     it('scheme-контрол → setStyle(dark) и обратно', async () => {
+        getPlatformBus().dispatch(CoreEvents.THEME_CHANGED, { mode: 'light', source: 'user' });
         const el = await mapEl({
             interactive: true,
             layers: { fetch: false },
             controls: { scheme: true },
             markers: [{ key: 'a', lngLat: [37.6, 55.75] }],
         });
+        expect(el._scheme).to.equal('light');
         const btn = el.shadowRoot.querySelector<HTMLButtonElement>("button[data-action='scheme']");
         expect(btn, 'переключатель схемы').to.exist;
         btn!.click();
@@ -1016,6 +1092,23 @@ describe('platform-map', function () {
         );
         btn!.click();
         await waitUntil(() => el._scheme === 'light', 'обратно в light', { timeout: 5_000 });
+    });
+
+    it('restores fetched layers once after rapid scheme changes', async () => {
+        getPlatformBus().dispatch(CoreEvents.THEME_CHANGED, { mode: 'light', source: 'user' });
+        const el = await mapEl({ interactive: true, layers: { fetch: true }, controls: { scheme: true } });
+        expect(el._scheme).to.equal('light');
+        const map = el.getMap()!;
+        const source = () => map.getSource('pm-src-addresses');
+        await waitUntil(() => !!source(), 'исходный слой адресов');
+        const initial = source();
+        const toggle = qs(el.shadowRoot, 'button[data-action="scheme"]');
+        toggle.click();
+        toggle.click();
+        toggle.click();
+        await waitUntil(() => !!source() && initial !== source(), 'данные нового стиля', { timeout: 15000 });
+        expect(el._scheme).to.equal('dark');
+        expect(map.getLayer('pm-lyr-addresses-point')).to.exist;
     });
 
     it('compass → клик сбрасывает bearing на север', async () => {
@@ -1070,10 +1163,10 @@ describe('platform-map', function () {
         expect(typeof moves[0]!.zoom).to.equal('number');
     });
 
-    it("scheme:'platform' синхронизирует карту с выбором пользователя", async () => {
+    it('карта без явной схемы следует теме платформы', async () => {
         const bus = getPlatformBus();
         bus.dispatch(CoreEvents.THEME_CHANGED, { mode: 'dark', source: 'user' });
-        const el = await mapEl({ interactive: true, layers: { fetch: false }, scheme: 'platform' });
+        const el = await mapEl({ interactive: true, layers: { fetch: false } });
         await waitUntil(() => el._ready, 'map ready', { timeout: 10_000 });
         expect(el._scheme).to.equal('dark');
         bus.dispatch(CoreEvents.THEME_CHANGED, { mode: 'light', source: 'user' });
@@ -1280,7 +1373,14 @@ describe('platform-map', function () {
             'viewport-rect в inset',
             { timeout: 15_000 },
         );
-        expect(el.shadowRoot.querySelectorAll('canvas.maplibregl-canvas').length, 'два canvas').to.equal(2);
+        const canvases = () => el.shadowRoot.querySelectorAll('canvas.maplibregl-canvas').length;
+        expect(canvases(), 'два canvas').to.equal(2);
+        el.style.height = '218px';
+        await waitUntil(() => canvases() === 1);
+        expect(el.shadowRoot.querySelector('.pm-minimap')).to.equal(null);
+        expect(miniEl?.querySelector('canvas')).to.equal(null);
+        el.style.height = '480px';
+        await waitUntil(() => canvases() === 2, 'миникарта восстановилась', { timeout: 10_000 });
     });
 
     it('locateWatch → синяя точка + круг точности + pm-locate', async () => {

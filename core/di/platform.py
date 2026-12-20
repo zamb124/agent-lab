@@ -48,6 +48,7 @@ from core.files.image_variants.service import ImageVariantService
 from core.files.service import FilesService
 from core.identity.auth_service import AuthService
 from core.identity.badge_service import BadgeService
+from core.identity.mcp_access import McpAccess
 from core.integrations.company_credentials import CompanyIntegrationCredentialService
 from core.integrations.oauth_service import OAuthService
 from core.mail.attachment_index import MailAttachmentFileIndex
@@ -239,6 +240,7 @@ class PlatformDi(
     namespace_service: NamespaceService
     oauth_service: OAuthService
     redis_client: RedisClient
+    mcp_access: McpAccess
 
 
 Di = Annotated[PlatformDi, http_di(PlatformDi), task_di(PlatformDi)]

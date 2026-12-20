@@ -50,6 +50,8 @@ from core.ai.llm_models_service import LLMModelsService
 from core.ai.runtime import LLMRuntime
 from core.authz.service import AuthzService
 from core.billing.service import BillingService
+from core.capabilities.catalog import PlatformDomains
+from core.capabilities.reviews import ActionReviews
 from core.clients.a2a_client import A2AClient
 from core.clients.loki_client import LokiClient
 from core.clients.rag_client import RagClient
@@ -100,7 +102,6 @@ def channel_registry() -> ChannelRegistryProtocol:
 
 @recipe
 def tool_registry(
-    work_item_service: WorkItemService,
     schedule_service: ScheduleService,
     hitl_work_item_service: HitlWorkItemService,
     oauth_service: OAuthService,
@@ -109,7 +110,6 @@ def tool_registry(
     node_constructor: NodeConstructor,
     flow_factory: FlowFactory,
     billing_service: BillingService,
-    mail_service: MailService,
     service_client: ServiceClient,
     rag_client: RagClient,
     sandbox_client: SandboxClient,
@@ -118,14 +118,12 @@ def tool_registry(
     registry = ToolRegistry(
         sandbox_runner=sandbox_runner,
         clients=builtin_tool_clients(
-            work_item_service=work_item_service,
             schedule_service=schedule_service,
             hitl_work_item_service=hitl_work_item_service,
             oauth_service=oauth_service,
             company_credentials=company_credentials,
             lara_facade=lara_facade,
             billing_service=billing_service,
-            mail_service=mail_service,
             service_client=service_client,
             rag_client=rag_client,
             sandbox_client=sandbox_client,
@@ -254,6 +252,8 @@ class FlowsDi(
     a2a_task_projection_service: A2ATaskProjectionService
     browser_preview_sessions: BrowserPreviewSessions
     hitl_conversation_service: HitlConversationService
+    action_reviews: ActionReviews
+    platform_domains: PlatformDomains
     mcp_branding_service: MCPServerBrandingService
     evaluation_lab_service: EvaluationLabService
     lara_facade: LaraFacade

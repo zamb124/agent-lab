@@ -15,13 +15,9 @@ from apps.flows.di import FlowsDi
 from apps.flows.src.services.lara_client import LaraClient
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.decorator import FunctionTool
-from apps.flows.tools.crm.crm_tools import (
-    crm_analyze_note_text,
-    crm_create_note,
-    crm_create_note_and_analyze,
-    crm_search_entities,
-)
-from core.clients.crm_client import CrmClient
+from apps.flows.tools.builtin_catalog import builtin_tools
+from apps.flows.tools.crm.crm_tools import crm_create_note
+from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
 from core.context import reset_context, set_context
 from core.models.context_models import Context
@@ -76,11 +72,11 @@ def _tool_state(*, unique_id: str, system_user_id: str) -> ExecutionState:
 
 
 def _crm_note(di: FlowsDi):
-    return crm_create_note.with_dependencies([LaraClient(di.lara_facade)])
+    return crm_create_note.with_dependencies([di.sandbox_client, LaraClient(di.lara_facade)])
 
 
 def _crm_http(tool: FunctionTool) -> FunctionTool:
-    return tool.with_dependencies((CrmClient(ServiceClient()),))
+    return tool.with_dependencies((SandboxClient(ServiceClient()),))
 
 
 def _as_object(raw: JsonValue) -> JsonObject:
@@ -170,7 +166,7 @@ async def test_crm_search_entities_tool(
     )
 
     state = _tool_state(unique_id=unique_id, system_user_id=system_user_id)
-    raw = await _crm_http(crm_search_entities).run(
+    raw = await _crm_http(builtin_tools()["crm_search_entities"]).run(
         {"query": marker, "entity_type": "organization", "namespace": "default", "limit": 5},
         state,
     )
@@ -255,7 +251,7 @@ async def test_crm_analyze_note_text_tool_returns_blocks_for_chat(
     note_id = created["entity_id"]
     assert isinstance(note_id, str) and note_id
 
-    analyze_raw = await _crm_http(crm_analyze_note_text).run({"note_id": note_id}, state)
+    analyze_raw = await _crm_http(builtin_tools()["crm_analyze_note_text"]).run({"note_id": note_id}, state)
     analyzed = _as_object(analyze_raw)
     blocks_out = analyzed.get("blocks")
     assert isinstance(blocks_out, list) and len(blocks_out) >= 1
@@ -320,7 +316,7 @@ async def test_crm_create_note_and_analyze_tool_chains(
     )
 
     state = _tool_state(unique_id=unique_id, system_user_id=system_user_id)
-    combo_raw = await _crm_http(crm_create_note_and_analyze).run(
+    combo_raw = await _crm_http(builtin_tools()["crm_create_note_and_analyze"]).run(
         {
             "name": note_title,
             "description": "Полный текст для создания и анализа.",

@@ -351,7 +351,7 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
                 flex-shrink: 0;
             }
 
-            .kind-alias  { background: var(--info-bg); color: var(--info); }
+            .kind-alias  { background: var(--info-bg); color: var(--text-blue); }
             .kind-regex  { background: var(--warning-bg); color: var(--warning); }
             .kind-stress { background: var(--success-bg); color: var(--success); }
 

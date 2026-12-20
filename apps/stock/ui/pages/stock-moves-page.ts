@@ -4,19 +4,20 @@
  * `?location_id=` / `?product_id=` из эксплорера и отчёта.
  */
 
+import { stockMoveStates, stockStateLabel } from '../_helpers/stock-names.js';
 import { modeToggle, stockBadge } from '../styles/stock-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { CursorListController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type { StockLocation, StockMove } from '@platform/lib/events/wire/stock.gen.js';
+import '@platform/lib/components/platform-filter-bar.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-searchable-combobox.js';
 import '@platform/lib/components/platform-empty-state.js';
 import { stockPageStyles } from '../styles/stock-page.styles.js';
 
-const STATES = ['all', 'draft', 'confirmed', 'assigned', 'done', 'cancel'] as const;
+const STATES = ['all', ...stockMoveStates] as const;
 
 export class StockMovesPage extends PlatformPage {
     static override properties = {
@@ -101,7 +102,7 @@ export class StockMovesPage extends PlatformPage {
         return html`
             <div class="wrap">
                 <page-header title=${this.t('moves.title')}></page-header>
-                <div class="toolbar">
+                <platform-filter-bar .activeCount=${[str('warehouse_id'), str('location_id'), str('product_id'), this._state !== 'all', this._subtree].filter(Boolean).length}>
                     <platform-searchable-combobox density="dense"
                         .label=${this.t('report.warehouse')}
                         .value=${str('warehouse_id')}
@@ -120,24 +121,24 @@ export class StockMovesPage extends PlatformPage {
                         .options=${[{ value: '', label: this.t('report.all_products') }, ...this._combo(this._products.items, 'product_id')]}
                         @change=${(e: CustomEvent) => this._apply({ product_id: typeof e.detail.value === 'string' && e.detail.value !== '' ? e.detail.value : null })}
                     ></platform-searchable-combobox>
-                    <platform-segmented-control
-                        density="compact"
+                    <platform-searchable-combobox density="dense"
+                        .label=${this.t('moves.col_state')}
                         .value=${this._state}
-                        .items=${STATES.map((s) => ({ value: s, label: this.t(`moves.state_${s}`) }))}
+                        .options=${STATES.map((s) => ({ value: s, label: this.t(`moves.state_${s}`) }))}
                         @change=${(e: CustomEvent) => {
-                            this._state = typeof e.detail.value === 'string' ? e.detail.value : 'all';
+                            this._state = STATES.find((state) => state === e.detail.value) ?? 'all';
                             this._apply({});
                         }}
-                    ></platform-segmented-control>
+                    ></platform-searchable-combobox>
                     <label class="toggle">
                         <input type="checkbox" ?checked=${this._subtree}
                             @change=${(e: Event) => { this._subtree = (e.target as HTMLInputElement).checked; this._apply({}); }} />
                         ${this.t('moves.include_subtree')}
                     </label>
-                </div>
+                </platform-filter-bar>
                 ${this._moves.items.length === 0 && !this._moves.loading
                     ? html`<platform-empty-state icon="truck" title=${this.t('moves.empty')}></platform-empty-state>`
-                    : html`<div class="table-card"><div class="scroll"><table><thead><tr>
+                    : html`<div class="records-table-scroll"><table class="records-table"><thead><tr>
                         <th>${this.t('moves.col_date')}</th>
                         <th>${this.t('moves.col_product')}</th>
                         <th>${this.t('moves.col_from_to')}</th>
@@ -146,14 +147,14 @@ export class StockMovesPage extends PlatformPage {
                         <th>${this.t('moves.col_transfer')}</th>
                     </tr></thead><tbody>
                         ${this._moves.items.map((m) => html`<tr>
-                            <td>${String(m.date).slice(0, 16).replace('T', ' ')}</td>
-                            <td>${this._productName(m.product_id)}</td>
-                            <td>${this._locationName(m.location_id)} → ${this._locationName(m.location_dest_id)}</td>
-                            <td class="num">${m.product_qty}</td>
-                            <td><span class="badge ${m.state === 'done' ? 'done' : m.state === 'cancel' ? 'cancel' : ''}">${this.t(`moves.state_${m.state ?? 'draft'}`)}</span></td>
-                            <td>${typeof m.transfer_id === 'string' && m.transfer_id !== '' ? html`<a class="link" @click=${() => this.navigate('stock_transfer', { transferId: m.transfer_id ?? '' })}>${m.transfer_id.slice(0, 8)}</a>` : '—'}</td>
+                            <td data-label=${this.t('moves.col_date')}>${String(m.date).slice(0, 16).replace('T', ' ')}</td>
+                            <td data-label=${this.t('moves.col_product')}>${this._productName(m.product_id)}</td>
+                            <td data-label=${this.t('moves.col_from_to')}>${this._locationName(m.location_id)} → ${this._locationName(m.location_dest_id)}</td>
+                            <td class="num" data-label=${this.t('moves.col_qty')}>${m.product_qty}</td>
+                            <td data-label=${this.t('moves.col_state')}><span class="badge ${m.state === 'done' ? 'done' : m.state === 'cancel' ? 'cancel' : ''}">${stockStateLabel(this, m.state)}</span></td>
+                            <td data-label=${this.t('moves.col_transfer')}>${typeof m.transfer_id === 'string' && m.transfer_id !== '' ? html`<a class="link" @click=${() => this.navigate('stock_transfer', { transferId: m.transfer_id ?? '' })}>${m.transfer_id.slice(0, 8)}</a>` : '—'}</td>
                         </tr>`)}
-                    </tbody></table></div></div>`}
+                    </tbody></table></div>`}
                 ${this._moves.hasMore ? html`<button class="more" ?disabled=${this._moves.loadingMore} @click=${() => this._moves.loadMore()}>${this.t('moves.load_more')}</button>` : ''}
             </div>
         `;

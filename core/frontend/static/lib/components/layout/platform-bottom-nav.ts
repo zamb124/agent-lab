@@ -26,11 +26,12 @@
  * hide-on-routes (атрибут JSON-массива routeKeys) — на этих маршрутах капсула скрыта
  * (полноэкранный редактор, OnlyOffice iframe и т.д.).
  */
+import { MOBILE_MAX_WIDTH_PX } from '../../utils/viewport-breakpoints.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import { CoreEvents } from '../../events/contract.js';
-import type { RouterRoute } from '../../events/reducers/router.js';
+import { routeChain, type RouterRoute } from '../../events/reducers/router.js';
 import type { SelectController } from '../../events/select-controller.js';
 import '../platform-icon.js';
 
@@ -41,7 +42,7 @@ interface BottomNavItem {
     sheet?: string;
     sheetProps?: Record<string, unknown> | null;
     icon?: string;
-    labelKey?: string;
+    labelKey: string;
     badge?: string | number;
 }
 
@@ -50,42 +51,13 @@ interface RouterSnapshot {
     routes: readonly RouterRoute[];
 }
 
-function buildParentMap(routes: readonly RouterRoute[]): Map<string, RouterRoute> {
-    const byKey = new Map();
-    for (const r of routes) {
-        if (r && typeof r.key === 'string') byKey.set(r.key, r);
-    }
-    return byKey;
-}
-
-function routeAncestorKeys(routes: readonly RouterRoute[], currentKey: string | null | undefined): string[] {
-    if (!currentKey || typeof currentKey !== 'string') return [];
-    const byKey = buildParentMap(routes);
-    const keys = [];
-    let k = currentKey;
-    const visited = new Set();
-    while (k && typeof k === 'string') {
-        if (visited.has(k)) return keys;
-        visited.add(k);
-        keys.push(k);
-        const node = byKey.get(k);
-        if (!node || typeof node.parent !== 'string' || node.parent.length === 0) break;
-        k = node.parent;
-    }
-    return keys;
-}
-
 export class PlatformBottomNav extends PlatformElement {
     static override properties: PropertyDeclarations = {
         items: { type: Array },
         hideOnRoutes: { type: Array, attribute: 'hide-on-routes' },
-        _routeKey: { state: true },
-        _routes: { state: true },
     };
     declare items: BottomNavItem[];
     declare hideOnRoutes: string[];
-    declare _routeKey: string | null;
-    declare _routes: readonly RouterRoute[];
 
     private _routerSelect: SelectController<RouterSnapshot>;
 
@@ -96,7 +68,7 @@ export class PlatformBottomNav extends PlatformElement {
                 display: none;
             }
 
-            @media (max-width: 767px) {
+            @media (max-width: ${MOBILE_MAX_WIDTH_PX}px) {
                 :host {
                     display: block;
                     position: fixed;
@@ -129,8 +101,8 @@ export class PlatformBottomNav extends PlatformElement {
             }
 
             .nav-tab {
-                flex: 1 1 0;
-                min-width: 0;
+                flex: 1 1 max-content;
+                min-width: min(20%, var(--platform-bottom-nav-tap-target));
                 min-height: var(--platform-bottom-nav-tap-target);
                 display: flex;
                 flex-direction: column;
@@ -139,7 +111,7 @@ export class PlatformBottomNav extends PlatformElement {
                 gap: 2px;
                 padding: var(--space-1) 0;
                 background: transparent;
-                border: 1px solid transparent;
+                border: 0;
                 border-radius: var(--radius-xl);
                 color: var(--text-secondary);
                 font-family: inherit;
@@ -147,9 +119,8 @@ export class PlatformBottomNav extends PlatformElement {
                 font-weight: var(--font-medium);
                 line-height: 1.1;
                 cursor: pointer;
-                transition: background var(--motion-duration-micro) var(--motion-ease-standard),
+                transition: background-color var(--motion-duration-micro) var(--motion-ease-standard),
                             color var(--motion-duration-micro) var(--motion-ease-standard),
-                            border-color var(--motion-duration-micro) var(--motion-ease-standard),
                             transform var(--motion-duration-micro) var(--motion-ease-standard);
                 -webkit-tap-highlight-color: transparent;
             }
@@ -164,14 +135,13 @@ export class PlatformBottomNav extends PlatformElement {
             }
 
             .nav-tab:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: 2px;
+                outline: var(--focus-outline);
             }
 
             .nav-tab.active {
                 color: var(--accent);
                 background: var(--accent-subtle);
-                border-color: var(--glass-border-subtle);
+
             }
 
             .nav-tab-icon {
@@ -184,17 +154,32 @@ export class PlatformBottomNav extends PlatformElement {
             }
 
             .nav-tab-label {
-                width: 100%;
+                max-width: 100%;
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
                 font-size: var(--text-xs);
             }
             @media (max-width: 374px) {
-                .nav-capsule:has(.nav-tab:nth-child(5)) .nav-tab-label {
+                .nav-tab-label {
                     font-size: 0.6875rem;
                     letter-spacing: var(--tracking-tight);
                 }
+            }
+
+            @media (max-height: 600px) {
+                .nav-tab { padding-block: 0; }
+            }
+            @media (min-width: 600px) and (max-height: 480px) {
+                .nav-tab {
+                    flex-direction: row;
+                    gap: var(--space-1);
+                }
+                .nav-tab-icon { flex-shrink: 0; }
+                .nav-tab-icon:has(.nav-tab-badge) { margin-inline-end: var(--space-2); }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .nav-tab:active { transform: none; }
             }
 
             .nav-tab-badge {
@@ -223,75 +208,31 @@ export class PlatformBottomNav extends PlatformElement {
         super();
         this.items = [];
         this.hideOnRoutes = [];
-        this._routeKey = null;
-        this._routes = [];
         this._routerSelect = this.select((s) => ({
             routeKey: s.router.routeKey,
             routes: s.router.routes,
         }));
     }
 
-    /**
-     * Снимок роутера нужен до render(): updated() вызывается после render(),
-     * иначе активная вкладка один цикл отстаёт от state.router (Dashboard подсвечен на Team).
-     */
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
-        const v = this._routerSelect ? this._routerSelect.value : null;
-        if (v) {
-            this._routeKey = v.routeKey;
-            this._routes = Array.isArray(v.routes) ? v.routes : [];
-        } else {
-            this._routeKey = null;
-            this._routes = [];
-        }
+        const { routeKey } = this._routerSelect.value;
+        this.hidden = !this.items.length || (routeKey !== null && this.hideOnRoutes.includes(routeKey));
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
-        const hide = this._shouldHide();
-        if (hide && !this.hasAttribute('hidden')) {
-            this.setAttribute('hidden', '');
-        } else if (!hide && this.hasAttribute('hidden')) {
-            this.removeAttribute('hidden');
+    private _activeTab(): BottomNavItem | undefined {
+        const { routeKey, routes } = this._routerSelect.value;
+        if (!routeKey) return undefined;
+        const direct = this.items.find(item => !item.sheet && item.routeKey === routeKey);
+        if (direct) return direct;
+        const chain = routeChain(routes, routeKey);
+        for (let i = chain.length - 2; i >= 0; i--) {
+            const ancestor = chain[i];
+            if (!ancestor) continue;
+            const tab = this.items.find(item => !item.sheet && item.routeKey === ancestor.key);
+            if (tab) return tab;
         }
-    }
-
-    _shouldHide(): boolean {
-        if (!Array.isArray(this.items) || this.items.length === 0) return true;
-        if (!Array.isArray(this.hideOnRoutes) || this.hideOnRoutes.length === 0) return false;
-        const cur = this._routeKey;
-        if (!cur) return false;
-        return this.hideOnRoutes.includes(cur);
-    }
-
-    _computeBottomNavActiveRouteKey(): string | null {
-        const cur = this._routeKey;
-        if (!cur || typeof cur !== 'string' || !Array.isArray(this.items)) return null;
-        const navRouteKeys = new Set();
-        for (const it of this.items) {
-            if (
-                it
-                && typeof it.routeKey === 'string'
-                && it.routeKey.length > 0
-                && !(typeof it.sheet === 'string' && it.sheet.length > 0)
-            ) {
-                navRouteKeys.add(it.routeKey);
-            }
-        }
-        if (navRouteKeys.size === 0) return null;
-        const chain = routeAncestorKeys(this._routes, cur);
-        for (const k of chain) {
-            if (navRouteKeys.has(k)) return k;
-        }
-        return null;
-    }
-
-    _isActive(item: BottomNavItem, activeRouteKey: string | null): boolean {
-        if (typeof item.sheet === 'string' && item.sheet.length > 0) return false;
-        if (!item || typeof item.routeKey !== 'string' || item.routeKey.length === 0) return false;
-        if (!activeRouteKey) return false;
-        return item.routeKey === activeRouteKey;
+        return undefined;
     }
 
     _onTap(item: BottomNavItem): void {
@@ -310,9 +251,8 @@ export class PlatformBottomNav extends PlatformElement {
         this.dispatch(CoreEvents.ROUTER_NAVIGATE_REQUESTED, { routeKey: item.routeKey, params });
     }
 
-    _renderTab(item: BottomNavItem, activeRouteKey: string | null): TemplateResult {
-        const active = this._isActive(item, activeRouteKey);
-        const label = this.t(item.labelKey || ' ');
+    _renderTab(item: BottomNavItem, active: boolean): TemplateResult {
+        const label = this.t(item.labelKey);
         const badge = item.badge;
         return html`
             <button
@@ -321,6 +261,7 @@ export class PlatformBottomNav extends PlatformElement {
                 role="tab"
                 aria-selected=${active ? 'true' : 'false'}
                 aria-label=${label}
+                title=${label}
                 @click=${() => this._onTap(item)}
             >
                 <span class="nav-tab-icon">
@@ -338,10 +279,10 @@ export class PlatformBottomNav extends PlatformElement {
         if (!Array.isArray(this.items) || this.items.length === 0) {
             return html``;
         }
-        const activeRouteKey = this._computeBottomNavActiveRouteKey();
+        const activeTab = this._activeTab();
         return html`
             <nav class="nav-capsule" role="tablist" aria-label=${this.t('mobile_nav.aria', null, 'platform')}>
-                ${this.items.map((it) => this._renderTab(it, activeRouteKey))}
+                ${this.items.map((it) => this._renderTab(it, it === activeTab))}
             </nav>
         `;
     }

@@ -31,7 +31,7 @@ The component provides the shared platform interface for map. The implementation
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- [Narrow search layout, focus restoration and retry after a WebGL failure](../../../../frontend_core/browser/components/platform-map.spec.ts).
 
 ## Keyboard and accessibility
 

@@ -32,7 +32,7 @@ from apps.stock.models.enums import (
 from apps.stock.models.value_layer import StockValueLayer
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.lanes import LaneCursor
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.utils.time import utcnow
 
@@ -79,8 +79,8 @@ class StockProduct(PlatformModel):
     removal_days: int | None = DbField(default=None)
     alert_days: int | None = DbField(default=None)
     removal_strategy: StockRemovalStrategy | None = DbField(default=None)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def create(cls, row: Self) -> Self:

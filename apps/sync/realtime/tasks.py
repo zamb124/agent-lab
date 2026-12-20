@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -67,6 +66,7 @@ from core.models.identity_models import Company, User
 from core.tasks import enqueue, platform_task
 from core.tracing.operation_span import traced_operation
 from core.types import parse_json_object
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -751,7 +751,7 @@ async def transcribe_audio_message_core(
                 await SyncMessage.replace_contents(
                     message_id=message_id,
                     contents=done_contents,
-                    edited_at=datetime.now(tz=UTC),
+                    edited_at=utcnow(),
                 )
                 done_message = await _load_message_read(message_id=message_id)
                 done_recipients = await di.channel_access_service.list_member_user_ids(channel_id)
@@ -774,7 +774,7 @@ async def transcribe_audio_message_core(
             await SyncMessage.replace_contents(
                 message_id=message_id,
                 contents=failed_contents,
-                edited_at=datetime.now(tz=UTC),
+                edited_at=utcnow(),
             )
             failed_message = await _load_message_read(message_id=message_id)
             fail_audio_recipients = await di.channel_access_service.list_member_user_ids(channel_id)
@@ -885,7 +885,7 @@ async def transcribe_video_message_core(
             await SyncMessage.replace_contents(
                 message_id=message_id,
                 contents=done_contents,
-                edited_at=datetime.now(tz=UTC),
+                edited_at=utcnow(),
             )
             done_message = await _load_message_read(message_id=message_id)
             done_video_recipients = await di.channel_access_service.list_member_user_ids(channel_id)
@@ -908,7 +908,7 @@ async def transcribe_video_message_core(
         await SyncMessage.replace_contents(
             message_id=message_id,
             contents=failed_contents,
-            edited_at=datetime.now(tz=UTC),
+            edited_at=utcnow(),
         )
         failed_message = await _load_message_read(message_id=message_id)
         fail_video_recipients = await di.channel_access_service.list_member_user_ids(channel_id)

@@ -1,4 +1,4 @@
-"""Инструменты редактора FLOWS. Применение требует подтверждённого действия LaraActionEngine."""
+"""Инструменты редактора FLOWS. Применение требует подтверждённого действия ActionEngine."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pydantic import Field, model_validator
 
 from apps.flows.src.services.flows_client import FlowsClient
 from apps.flows.src.state import ExecutionState
-from apps.flows.src.tools.decorator import tool
+from apps.flows.src.tools.sandbox_tool import SandboxTool
 from core.capabilities import match_capability_language
 from core.clients.sandbox_client import SandboxClient
 from core.models import StrictBaseModel
@@ -101,7 +101,7 @@ class FlowsPatchFlowArgs(_FlowsPatchArgs):
     )
 
 
-@tool(
+@SandboxTool.declare(
     name="flows_get_node",
     description=(
         "Точечно возвращает одну ноду flow по flow_id + branch_id + node_id "
@@ -150,7 +150,7 @@ async def flows_get_node(
     return json.dumps(payload, ensure_ascii=False)
 
 
-@tool(
+@SandboxTool.declare(
     name="flows_list_nodes",
     description=(
         "Индекс нод ветки flow: node_id, name, node_type, description, tools[]. "
@@ -171,7 +171,7 @@ async def flows_list_nodes(
     return json.dumps(payload, ensure_ascii=False)
 
 
-@tool(
+@SandboxTool.declare(
     name="flows_read_context",
     description=(
         "Лёгкий обзор flow: метаданные + индекс нод выбранной ветки. "
@@ -196,7 +196,7 @@ async def flows_read_context(
     return json.dumps(payload, ensure_ascii=False)
 
 
-@tool(
+@SandboxTool.declare(
     name="flows_patch_node",
     description=(
         "Предлагает изменение шага. В режиме propose показывает карточку, "
@@ -241,7 +241,7 @@ async def flows_patch_node(
     return json.dumps(payload, ensure_ascii=False)
 
 
-@tool(
+@SandboxTool.declare(
     name="flows_patch_flow",
     description=(
         "Предлагает изменение агента (name, description, tags, variables). В режиме propose показывает карточку, "

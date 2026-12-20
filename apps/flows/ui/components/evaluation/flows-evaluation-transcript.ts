@@ -223,7 +223,7 @@ export class FlowsEvaluationTranscript extends PlatformElement {
                 border-radius: 18px;
                 border: 1px solid var(--border-subtle);
                 background: color-mix(in srgb, var(--glass-solid-medium), transparent 6%);
-                box-shadow: 0 8px 28px color-mix(in srgb, var(--shadow-color), transparent 82%);
+                box-shadow: var(--glass-shadow-strong);
             }
 
             .message[data-role="user"] .bubble {
@@ -270,7 +270,7 @@ export class FlowsEvaluationTranscript extends PlatformElement {
                 border: 1px solid var(--border-subtle);
                 border-radius: var(--radius-lg);
                 background: color-mix(in srgb, var(--glass-solid-medium), transparent 12%);
-                box-shadow: 0 10px 34px color-mix(in srgb, var(--shadow-color), transparent 88%);
+                box-shadow: var(--glass-shadow-strong);
             }
 
             .event-card[data-tone="danger"] {

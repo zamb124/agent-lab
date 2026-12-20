@@ -17,7 +17,8 @@
  * `edges[edgeIndex].condition` + `setDirty: true`.
  */
 
-import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
+import { CodeValidation, codeField, codeFieldStyles } from '../components/common/code-validation.js';
+import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import type { TemplateResult } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
@@ -25,20 +26,17 @@ import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-segmented-control.js';
-import '../components/editors/flows-code-editor.js';
 import { getEdgeEndpoints, isPlainObject } from '../_helpers/flows-resolvers.js';
 import {
     listReflectionExits,
     syncReflectionEdgeFromPort,
 } from '../_helpers/flows-reflection-defaults.js';
 import {
-    FLOW_CODE_LANGUAGES,
     edgeConditionStarterCodeForLanguage,
     isKnownEdgeConditionStarterCode,
     normalizeFlowCodeLanguage,
 } from '../_helpers/flows-code-languages.js';
 import { glassStyles } from '@platform/lib/styles/shared/glass.styles.js';
-import { formStyles } from '@platform/lib/styles/shared/form.styles.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
 
 function branchRecord(value: unknown): Record<string, unknown> | null {
@@ -81,8 +79,6 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
         _conditionCode: { state: true },
         _codeLanguage: { state: true },
         _hydrated: { state: true },
-        _codeValidationStatus: { state: true },
-        _codeValidationMessage: { state: true },
     }
     declare edgeIndex: number;
     declare _mode: string;
@@ -92,32 +88,13 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
     declare _conditionCode: string;
     declare _codeLanguage: string;
     declare _hydrated: boolean;
-    declare _codeValidationStatus: string;
-    declare _codeValidationMessage: string;
 
     static override styles: CSSResultGroup = [
-        ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
+        PlatformFormModal.styles,
         glassStyles,
-        ...formStyles,
+        codeFieldStyles,
         css`
             .modal-content { container: condition / inline-size; }
-
-            .condition-header {
-                margin-bottom: var(--space-4);
-                padding-bottom: var(--space-3);
-                border-bottom: 1px solid var(--border-subtle);
-            }
-            .condition-header h3 {
-                margin: 0 0 var(--space-1);
-                font-size: var(--text-sm);
-                font-weight: var(--font-semibold);
-                color: var(--text-primary);
-            }
-            .condition-subtitle {
-                font-size: var(--text-sm);
-                color: var(--text-tertiary);
-                font-family: var(--font-mono);
-            }
 
             .condition-mode {
                 margin-bottom: var(--space-4);
@@ -139,44 +116,7 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
                 gap: var(--space-1);
             }
 
-            .code-mode { margin-top: var(--space-2); }
-            .code-mode-head {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-2);
-                margin-bottom: var(--space-2);
-            }
-            .code-validation-status {
-                display: inline-flex;
-                align-items: center;
-                gap: 5px;
-                min-width: 0;
-                max-width: 260px;
-                height: 28px;
-                padding: 0 9px;
-                box-sizing: border-box;
-                border-radius: var(--radius-full);
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                line-height: 1;
-                white-space: nowrap;
-            }
-            .code-validation-status[data-state='valid'] {
-                color: var(--success);
-                background: var(--success-bg);
-                border-color: var(--success-border);
-            }
-            .code-validation-status[data-state='invalid'] {
-                color: var(--error);
-                background: var(--error-bg);
-                border-color: var(--error-border);
-            }
-            .code-validation-text {
-                overflow: hidden;
-                text-overflow: ellipsis;
-            }
-            flows-code-editor { display: block; min-height: 200px; }
+            .code-mode { display: grid; gap: var(--space-1); grid-template-columns: minmax(0, 1fr); margin-top: var(--space-2); }
             .code-hint {
                 margin-top: var(--space-2);
                 font-size: var(--text-xs);
@@ -209,14 +149,6 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
             .preview-code.empty { color: var(--text-tertiary); font-style: italic; }
 
             .skip-condition { margin-top: var(--space-3); text-align: center; }
-            .skip-link {
-                font-size: var(--text-sm);
-                color: var(--text-secondary);
-                cursor: pointer;
-                text-decoration: underline;
-            }
-            .skip-link:hover { color: var(--text-primary); }
-
             .variables-hint {
                 overflow-wrap: anywhere;
                 margin-top: var(--space-2);
@@ -230,9 +162,7 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
         `,
     ];
     private _editor: ControllerFor<'flows/editor'>;
-    private _codeValidateOp: OpController;
-    private _codeValidationTimer: number;
-    private _codeValidationSeq: number;
+    private readonly _validation: CodeValidation;
 
     constructor() {
         super();
@@ -244,32 +174,21 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
         this._codeLanguage = 'python';
         this._conditionCode = edgeConditionStarterCodeForLanguage(this._codeLanguage);
         this._hydrated = false;
-        this._codeValidationStatus = 'idle';
-        this._codeValidationMessage = '';
-        this._codeValidationTimer = 0;
-        this._codeValidationSeq = 0;
         this._editor = this.useOp('flows/editor');
-        this._codeValidateOp = this.useOp('flows/code_validate');
+        this._validation = new CodeValidation(this);
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
-        if (changed.has('_conditionCode') || changed.has('_codeLanguage') || changed.has('_mode')) {
-            this._scheduleCodeValidation();
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        if (!this._hydrated && this.edgeIndex >= 0) {
+            const edge = this._currentEdges()[this.edgeIndex];
+            if (isPlainObject(edge)) {
+                this._loadCondition(edge.condition);
+                this._hydrated = true;
+            }
         }
-        if (this._hydrated || this.edgeIndex < 0) return;
-        const edges = this._currentEdges();
-        const edge = edges[this.edgeIndex];
-        if (!isPlainObject(edge)) return;
-        this._loadCondition(edge.condition);
-        this._hydrated = true;
-    }
-
-    override disconnectedCallback(): void {
-        super.disconnectedCallback();
-        if (this._codeValidationTimer) {
-            window.clearTimeout(this._codeValidationTimer);
-            this._codeValidationTimer = 0;
+        if (changed.has('_conditionCode') || changed.has('_codeLanguage') || changed.has('_mode')) {
+            this._validation.schedule(this._mode === 'code' && this._conditionCode.trim() ? this._validationPayload() : null);
         }
     }
 
@@ -392,10 +311,10 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
         } else if (this._mode === 'code') {
             if (this._conditionCode.trim().length === 0) {
                 errors.code = this.t('edge_condition_modal.err_code');
-            } else if (this._codeValidationStatus === 'pending') {
+            } else if (this._validation.status === 'pending') {
                 errors.code = this.t('code_workbench.validation_checking');
-            } else if (this._codeValidationStatus === 'invalid') {
-                errors.code = this._codeValidationMessage;
+            } else if (this._validation.status === 'invalid') {
+                errors.code = this._validation.message;
             }
         }
         return errors;
@@ -484,13 +403,6 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
         this.isDirty = true;
     }
 
-    _onConditionCodeChange(e: CustomEvent) {
-        const next = e.detail?.value;
-        if (typeof next !== 'string') return;
-        this._conditionCode = next;
-        this.isDirty = true;
-    }
-
     _setCodeLanguage(language: unknown) {
         const normalized = normalizeFlowCodeLanguage(language);
         if (this._codeLanguage === normalized) {
@@ -514,124 +426,24 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
         };
     }
 
-    _scheduleCodeValidation() {
-        if (this._codeValidationTimer) {
-            window.clearTimeout(this._codeValidationTimer);
-            this._codeValidationTimer = 0;
-        }
-        if (this._mode !== 'code' || this._conditionCode.trim().length === 0) {
-            this._codeValidationSeq += 1;
-            this._codeValidationStatus = 'idle';
-            this._codeValidationMessage = '';
-            return;
-        }
-        this._codeValidationStatus = 'pending';
-        this._codeValidationMessage = this.t('code_workbench.validation_checking');
-        this._codeValidationTimer = window.setTimeout(() => {
-            this._codeValidationTimer = 0;
-            void this._runCodeValidation();
-        }, 650);
-    }
-
-    async _runCodeValidation() {
-        const seq = this._codeValidationSeq + 1;
-        this._codeValidationSeq = seq;
-        let result;
-        try {
-            result = await this._codeValidateOp.run(this._validationPayload());
-        } catch (err) {
-            if (seq !== this._codeValidationSeq) {
-                return;
-            }
-            this._codeValidationStatus = 'invalid';
-            this._codeValidationMessage = err instanceof Error ? err.message : String(err);
-            return;
-        }
-        if (seq !== this._codeValidationSeq) {
-            return;
-        }
-        const outcome = isPlainObject(result) ? result : null;
-        if (outcome === null || outcome.valid !== true) {
-            const error = outcome === null ? undefined : outcome.error;
-            const message = typeof error === 'string'
-                ? error
-                : this.t('code_workbench.validation_invalid');
-            this._codeValidationStatus = 'invalid';
-            this._codeValidationMessage = message;
-            return;
-        }
-        this._codeValidationStatus = 'valid';
-        this._codeValidationMessage = this.t('code_workbench.validation_valid');
-    }
-
-    _renderValidationStatus() {
-        const status = this._codeValidationStatus;
-        if (status === 'idle') {
-            return '';
-        }
-        let iconName = 'circle';
-        let label = this._codeValidationMessage;
-        if (status === 'pending') {
-            label = this.t('code_workbench.validation_checking');
-        } else if (status === 'valid') {
-            iconName = 'check';
-            label = this.t('code_workbench.validation_valid');
-        } else if (status === 'invalid') {
-            iconName = 'alert-triangle';
-            if (typeof label !== 'string' || label.length === 0) {
-                label = this.t('code_workbench.validation_invalid');
-            }
-        }
-        return html`
-            <span class="code-validation-status glass-subtle" data-state=${status} title=${label}>
-                <platform-icon name=${iconName} size="14"></platform-icon>
-                <span class="code-validation-text">${label}</span>
-            </span>
-        `;
-    }
-
-    _renderCodeLanguageSegment() {
-        const current = normalizeFlowCodeLanguage(this._codeLanguage);
-        return html`
-            <platform-segmented-control
-                density="compact"
-                .value=${current}
-                .items=${FLOW_CODE_LANGUAGES.map((lang) => ({
-                    value: lang.value,
-                    label: lang.label,
-                    title: lang.label,
-                }))}
-                aria-label=${this.t('code_workbench.language_aria')}
-                @change=${(e: CustomEvent) => this._setCodeLanguage(e.detail.value)}
-            ></platform-segmented-control>
-        `;
-    }
-
     _onSkip() {
         this._persist(null);
     }
 
     override renderHeader() {
-        return html`<span>${this.t('edge_condition_modal.title')}</span>`;
-    }
-
-    override _saveHeaderTitle() {
-        return this.t('edge_condition_modal.save_header_title');
+        const edge = this._currentEdge();
+        const title = this.t('edge_condition_modal.heading');
+        if (!edge) return title;
+        const { from_node, to_node } = getEdgeEndpoints(edge);
+        if (!from_node || !to_node) return title;
+        return html`${title}
+            <span class="modal-subtitle">${from_node} ${this.t('edge_condition_modal.subtitle_separator')} ${to_node}</span>
+        `;
     }
 
     override renderBody() {
-        const edge = this._currentEdge();
-        const { from_node: fromId, to_node: toId } = edge
-            ? getEdgeEndpoints(edge)
-            : { from_node: '', to_node: '' };
         const preview = this._previewText();
-        const sep = this.t('edge_condition_modal.subtitle_separator');
         return html`
-            <div class="condition-header">
-                <h3>${this.t('edge_condition_modal.heading')}</h3>
-                <div class="condition-subtitle">${fromId} ${sep} ${toId}</div>
-            </div>
-
             <platform-segmented-control
                 class="condition-mode"
                 full-width
@@ -654,7 +466,9 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
                 </div>
 
                 <div class="skip-condition">
-                    <span class="skip-link" @click=${this._onSkip}>${this.t('edge_condition_modal.skip_no_condition')}</span>
+                    <platform-button variant="ghost" @click=${this._onSkip}>
+                        ${this.t('edge_condition_modal.skip_no_condition')}
+                    </platform-button>
                 </div>
             </form>
         `;
@@ -718,18 +532,17 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
     _renderCode() {
         return html`
             <div class="code-mode">
-                <div class="code-mode-head">
-                    ${this._renderValidationStatus()}
-                    ${this._renderCodeLanguageSegment()}
-                </div>
-                <flows-code-editor
-                    .value=${this._conditionCode}
-                    .language=${normalizeFlowCodeLanguage(this._codeLanguage)}
-                    @change=${this._onConditionCodeChange}
-                ></flows-code-editor>
+                ${codeField(this, {
+                    label: this.t('edge_condition_modal.field_condition'),
+                    language: this._codeLanguage,
+                    code: this._conditionCode,
+                    status: this._validation.status,
+                    message: this._validation.message,
+                    setLanguage: value => this._setCodeLanguage(value),
+                    setCode: value => { this._conditionCode = value; this.isDirty = true; },
+                })}
                 <div class="code-hint">
                     ${this.t('edge_condition_modal.code_hint_1')}
-                    <br>${this.t('edge_condition_modal.code_hint_2')}
                 </div>
                 ${this.renderFieldError('code')}
             </div>

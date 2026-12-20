@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-
 from pydantic import Field
 
 from apps.frontend.di import Di
@@ -30,6 +28,7 @@ from core.pagination import OffsetPage
 from core.request_scope import require_system_admin
 from core.tracing.facet_query import ADMIN_FACETS_MAX_LIMIT, facet_query_fragment
 from core.types import JsonObject, require_json_object
+from core.utils.time import UTCInput
 from core.websocket import EmptyPayload, raise_invalid
 
 BILLING_COMPANY_LIST_CAP = 2000
@@ -78,8 +77,8 @@ class PlatformBillingUsageReportPayload(StrictBaseModel):
     company_id: str | None = None
     usage_type: str | None = None
     resource_name: str | None = None
-    from_time: datetime | None = None
-    to_time: datetime | None = None
+    from_time: UTCInput | None = None
+    to_time: UTCInput | None = None
     limit: int = Field(default=200, ge=1, le=5000)
     offset: int = Field(default=0, ge=0)
 
@@ -116,6 +115,8 @@ def company_matches_billing_facet_query(company: Company, frag_lower: str) -> bo
 def validate_price_catalog(catalog: JsonObject) -> PriceCatalog:
     out: PriceCatalog = {}
     for category, resources in catalog.items():
+        if category == "sandbox":
+            raise_invalid(ValueError("Sandbox uses a fixed platform rate"))
         if category == "tool":
             raise_invalid(
                 ValueError("price catalog category 'tool' is not supported: tools are not billed")

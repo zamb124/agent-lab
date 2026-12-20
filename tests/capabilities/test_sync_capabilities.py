@@ -7,7 +7,6 @@ from contextlib import contextmanager
 
 import pytest
 
-from apps.sandbox.capability.services.sync_capabilities import SYNC_CLIENT_METHOD_NAMES
 from core.capabilities import (
     CapabilityCallRequest,
     CapabilityExecutionContext,
@@ -15,6 +14,7 @@ from core.capabilities import (
     execution_token_exp,
     issue_execution_token,
 )
+from core.capabilities.sync_capabilities import SYNC
 from core.clients.sync_client import SyncClient
 from core.context import clear_context, get_context, set_context
 from core.context.job_context import build_job_context
@@ -73,23 +73,23 @@ def _execution_context(*, namespace: str) -> CapabilityExecutionContext:
     )
 
 
-async def test_sync_capabilities_cover_every_client_method(sandbox_di) -> None:
-    manifest = await sandbox_di.capability_registry.manifest()
+async def test_sync_capabilities_cover_every_client_method(sandbox_client) -> None:
+    manifest = await sandbox_client.manifest()
     names = {item.name for item in manifest.capabilities}
-    expected = {f"sync.{method}" for method in SYNC_CLIENT_METHOD_NAMES}
+    expected = {f"sync.{method}" for method in SYNC.names}
     assert expected <= names
     public_methods = {
         name
         for name in dir(SyncClient)
         if not name.startswith("_") and callable(getattr(SyncClient, name))
     }
-    assert SYNC_CLIENT_METHOD_NAMES <= public_methods
+    assert SYNC.names <= public_methods
 
 
 async def test_sync_capability_create_channel_send_and_list_messages(
     frontend_di,
     unique_id: str,
-sandbox_di) -> None:
+sandbox_client) -> None:
     company = await Company.get("system")
     assert company is not None
     user = await User.get("system")
@@ -97,12 +97,11 @@ sandbox_di) -> None:
     namespace = f"sync-cap-{unique_id}"
     await seed_namespace_via_repo(frontend_di, "system", namespace)
 
-    registry = sandbox_di.capability_registry
     context = _execution_context(namespace=namespace)
     text = f"hello from capability {unique_id}"
 
     with _namespace_context(user=user, company=company, namespace=namespace):
-        created_response = await registry.call(
+        created_response = await sandbox_client.call(
             CapabilityCallRequest(
                 context=context,
                 name="sync.create_channel",
@@ -119,7 +118,7 @@ sandbox_di) -> None:
     channel_id = created.get("channel_id")
     assert isinstance(channel_id, str) and channel_id.strip()
 
-    send_response = await registry.call(
+    send_response = await sandbox_client.call(
         CapabilityCallRequest(
             context=context,
             name="sync.send_message",
@@ -128,7 +127,7 @@ sandbox_di) -> None:
     )
     assert send_response.status == "ok", send_response
 
-    listed_response = await registry.call(
+    listed_response = await sandbox_client.call(
         CapabilityCallRequest(
             context=context,
             name="sync.list_messages",

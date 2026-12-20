@@ -21,10 +21,10 @@ export function renderManualScan(options: ManualScanOptions) {
         options.onSubmit(code);
     }
     return html`
-        <div class="manual">
+        <div class="manual" aria-busy=${Boolean(options.busy)}>
             <input ${ref(field)}
                 class="manual-input" type="text" inputmode="text" data-canon="scanner"
-                autocomplete="off" spellcheck="false"
+                autocomplete="off" spellcheck="false" ?readonly=${options.busy}
                 aria-label=${options.label} placeholder=${options.label}
                 @keydown=${(event: KeyboardEvent) => {
                     if (event.key !== 'Enter' || event.isComposing || event.repeat) return;

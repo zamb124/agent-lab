@@ -32,6 +32,11 @@ import { createZoneDraw } from '@platform/lib/map/zone-draw.js';
 import type { ZoneDraw } from '@platform/lib/map/zone-draw.js';
 import { ringAreaM2, ringPerimeterM, haversineM, fmtArea } from '@platform/lib/map/geo-math.js';
 import { renderFeatureCard, featureTitle } from '@platform/lib/map/feature-card.js';
+import { MOBILE_MAX_WIDTH_PX } from '../utils/viewport-breakpoints.js';
+import './platform-icon.js';
+import { PlatformMenu } from './platform-menu.js';
+import { PlatformPopover } from './platform-popover.js';
+
 import './platform-zone-address-panel.js';
 import '../events/resources/geo-layers.resource.js';
 import '../events/resources/geo-addresses.resource.js';
@@ -52,6 +57,14 @@ import type {
 } from 'geojson';
 
 export type LngLat = [number, number];
+
+interface MapAction {
+    id: string;
+    icon: string;
+    label: string;
+    run: () => void;
+    selected?: boolean;
+}
 
 export interface PlatformMapMarker {
     key?: string;
@@ -83,7 +96,7 @@ export interface PlatformMapConfig {
     interactive?: boolean;
     /** Безопасные поля камеры — панели хоста не перекрывают контент. */
     padding?: number;
-    /** Схема базовой карты: platform следует теме SPA, auto — системной теме. */
+    /** По умолчанию карта следует теме приложения. Для системной темы задайте auto. */
     scheme?: 'light' | 'dark' | 'auto' | 'platform';
     /** Поворот/наклон камеры жестами (dragRotate/two-finger); нужен для compass. */
     rotate?: boolean;
@@ -229,8 +242,8 @@ export class PlatformMapEl extends PlatformElement {
         _suggestItems: { state: true },
         _suggestOpen: { state: true },
         _suggestBusy: { state: true },
-        _cursorText: { state: true },
         _fullscreen: { state: true },
+        _layersOpen: { state: true },
         _menu: { state: true },
         _searchPin: { state: true },
         _bearing: { state: true },
@@ -241,6 +254,8 @@ export class PlatformMapEl extends PlatformElement {
         _toast: { state: true },
         _tilted: { state: true },
         _panelCollapsed: { state: true },
+        _compactPanel: { state: true },
+        _shortPanel: { state: true },
     };
 
     declare config: PlatformMapConfig;
@@ -252,8 +267,9 @@ export class PlatformMapEl extends PlatformElement {
     declare _suggestItems: GeoAddressHit[];
     declare _suggestOpen: boolean;
     declare _suggestBusy: boolean;
-    declare _cursorText: string;
+    private _cursorText = '';
     declare _fullscreen: boolean;
+    declare _layersOpen: boolean;
     declare _menu: { x: number; y: number; lngLat: LngLat } | null;
     declare _searchPin: LngLat | null;
     declare _bearing: number;
@@ -265,10 +281,13 @@ export class PlatformMapEl extends PlatformElement {
     declare _tilted: boolean;
     declare _panelCollapsed: boolean;
 
-    private _compactPanel = false;
+    declare private _compactPanel: boolean;
+    declare private _shortPanel: boolean;
     private readonly _panelSize = new ResizeObserver(([entry]) => {
         if (!entry || entry.contentRect.width === 0) return;
-        const compact = entry.contentRect.width < 640;
+        const { width, height } = entry.contentRect;
+        this._shortPanel = width >= 520 && height < 300;
+        const compact = width < 640 || this._shortPanel;
         if (compact === this._compactPanel) return;
         this._compactPanel = compact;
         this._panelCollapsed = compact;
@@ -308,6 +327,7 @@ export class PlatformMapEl extends PlatformElement {
     private _rulerPoints: LngLat[] = [];
     private _configLayersApplied = false;
     private _mapLayers = new Set<string>();
+    private _pendingStyle: symbol | null = null;
 
     constructor() {
         super();
@@ -320,8 +340,8 @@ export class PlatformMapEl extends PlatformElement {
         this._suggestItems = [];
         this._suggestOpen = false;
         this._suggestBusy = false;
-        this._cursorText = '';
         this._fullscreen = false;
+        this._layersOpen = false;
         this._menu = null;
         this._searchPin = null;
         this._bearing = 0;
@@ -332,6 +352,8 @@ export class PlatformMapEl extends PlatformElement {
         this._toast = '';
         this._tilted = false;
         this._panelCollapsed = false;
+        this._compactPanel = false;
+        this._shortPanel = false;
     }
 
     /** MapLibre-карта — для потребителей, которым нужен прямой API (fitBounds и т.п.). */
@@ -381,15 +403,19 @@ export class PlatformMapEl extends PlatformElement {
         return (this._layersOp?.lastResult?.layers ?? []).find((l) => l.name === name)?.min_zoom ?? 0;
     }
 
+    private get _showMiniMap(): boolean {
+        return this.config.controls?.miniMap === true && this._ready && !this._compactPanel;
+    }
+
     private get _interactive(): boolean {
         return this.config.interactive !== false;
     }
 
     override connectedCallback(): void {
         super.connectedCallback();
-        if (this.config.addressesPanel) this._panelSize.observe(this);
+        if (this.config.addressesPanel || this.config.controls) this._panelSize.observe(this);
         const syncScheme = () => {
-            if (this._ready && this.config.scheme === 'platform') this._applyScheme(this._resolveScheme());
+            if (this._ready && this._schemeSource === 'platform') this._applyScheme(this._resolveScheme());
         };
         this.useEvent(CoreEvents.THEME_CHANGED, syncScheme);
         this.useEvent(CoreEvents.THEME_SYSTEM_CHANGED, syncScheme);
@@ -414,7 +440,7 @@ export class PlatformMapEl extends PlatformElement {
     }
 
     override render() {
-        const cls = `pm-wrap${this._interactive ? ' interactive' : ''}${this._ready ? ' ready' : ''}${this._mode === 'ruler' || this._mode === 'area' ? ' ruler' : ''}${this._mode === 'route' ? ' route-build' : ''}`;
+        const cls = `pm-wrap${this._shortPanel ? ' short' : ''}${this._interactive ? ' interactive' : ''}${this._ready ? ' ready' : ''}${this._mode === 'ruler' || this._mode === 'area' ? ' ruler' : ''}${this._mode === 'route' ? ' route-build' : ''}`;
         const panel = this.config.addressesPanel;
         return html`
             ${maplibreCssLink()}
@@ -434,7 +460,7 @@ export class PlatformMapEl extends PlatformElement {
                 ${this._renderRouteChip()}
                 ${this.config.draw ? this._renderZoneStats() : nothing}
                 ${panel ? this._renderAddressesPanel(panel) : nothing}
-                ${this.config.controls?.miniMap === true && this._ready ? html`<div class="pm-minimap" @click=${(e: Event) => e.stopPropagation()}></div>` : nothing}
+                ${this._showMiniMap ? html`<div class="pm-minimap" @click=${(e: Event) => e.stopPropagation()}></div>` : nothing}
                 ${this._menu ? this._renderMenu() : nothing}
                 ${this._toast !== '' ? html`<div class="pm-toast" role="status">${this._toast}</div>` : nothing}
                 ${!this._ready && this._error === null ? html`<div class="pm-overlay pm-loading"><span class="pm-spinner"></span>${this.t('map.loading')}</div>` : nothing}
@@ -493,25 +519,28 @@ export class PlatformMapEl extends PlatformElement {
         const zoom = c.zoom !== false && this._ready && this._interactive;
         const layers = c.layers !== false && this._ready && this._layerNames.length > 0;
         const locate = c.locate === true && this._ready && this._interactive;
-        const ruler = c.ruler === true && this._ready && this._interactive;
-        const rulerArea = c.rulerArea === true && this._ready && this._interactive;
-        const fit = c.fit === true && this._ready;
-        const compass = c.compass === true && this._ready;
-        const scheme = c.scheme === true && this._ready;
-        const route = c.route === true && this._ready && this._interactive && this._routeCfg?.build === true;
-        const exportBtn = c.export === true && this._ready;
-        const tilt = c.tilt === true && this._ready;
-        const share = c.share === true && this._ready;
-        const fullscreen = c.fullscreen === true && this._ready;
+        const actions: MapAction[] = [];
+        if (this._ready) {
+            if (c.ruler && this._interactive) actions.push({ id: 'ruler', icon: 'ruler', label: this.t('map.ruler'), selected: this._mode === 'ruler', run: () => this._toggleRuler('ruler') });
+            if (c.rulerArea && this._interactive) actions.push({ id: 'ruler-area', icon: 'square', label: this.t('map.ruler_area'), selected: this._mode === 'area', run: () => this._toggleRuler('area') });
+            if (c.fit) actions.push({ id: 'fit', icon: 'expand', label: this.t('map.fit'), run: this._fitContent });
+            if (c.compass) actions.push({ id: 'compass', icon: 'rotate-ccw', label: this.t('map.compass'), run: this._resetNorth });
+            if (c.scheme) actions.push({ id: 'scheme', icon: this._scheme === 'dark' ? 'sun' : 'moon', label: this.t(this._scheme === 'dark' ? 'map.scheme_light' : 'map.scheme_dark'), run: this._toggleScheme });
+            if (c.route && this._interactive && this._routeCfg?.build) actions.push({ id: 'route', icon: 'git-branch', label: this.t('map.route_build'), selected: this._mode === 'route', run: this._toggleRouteBuild });
+            if (c.export) actions.push({ id: 'export-png', icon: 'download', label: this.t('map.export_png'), run: this._exportPng });
+            if (c.tilt) actions.push({ id: 'tilt', icon: 'box', label: this.t('map.tilt'), selected: this._tilted, run: this._toggleTilt });
+            if (c.share) actions.push({ id: 'share', icon: 'share', label: this.t('map.share'), run: this._shareLink });
+            if (c.fullscreen) actions.push({ id: 'fullscreen', icon: this._fullscreen ? 'minimize' : 'fullscreen', label: this.t(this._fullscreen ? 'map.exit_fullscreen' : 'map.fullscreen'), run: this._toggleFullscreen });
+        }
         const status = this.config.statusBar === true && this._ready;
-        if (!status && !zoom && !layers && !locate && !ruler && !rulerArea && !fit && !compass && !scheme && !route && !exportBtn && !tilt && !share && !fullscreen) return nothing;
+        if (!status && !zoom && !layers && !locate && !actions.length) return nothing;
         const hidden = this._mapCtl?.value.hidden ?? {};
         return html`
             <div class="pm-controls">
                 ${zoom
                     ? html`<div class="pm-ctrl pm-zoom">
-                          <button type="button" aria-label=${this.t('map.zoom_in')} title=${this.t('map.zoom_in')} @click=${() => this._map?.zoomIn()}>+</button>
-                          <button type="button" aria-label=${this.t('map.zoom_out')} title=${this.t('map.zoom_out')} @click=${() => this._map?.zoomOut()}>−</button>
+                          <button type="button" aria-label=${this.t('map.zoom_in')} title=${this.t('map.zoom_in')} @click=${() => this._map?.zoomIn()}><platform-icon name="plus" size="18"></platform-icon></button>
+                          <button type="button" aria-label=${this.t('map.zoom_out')} title=${this.t('map.zoom_out')} @click=${() => this._map?.zoomOut()}><platform-icon name="minus" size="18"></platform-icon></button>
                       </div>`
                     : nothing}
                 ${locate
@@ -522,126 +551,27 @@ export class PlatformMapEl extends PlatformElement {
                           aria-label=${this.t('map.locate')} title=${this.t('map.locate')}
                           @click=${this._onLocate}
                       >
-                          ◎
+                          <platform-icon name="target" size="18"></platform-icon>
                       </button>`
                     : nothing}
-                ${ruler
-                    ? html`<button
-                          type="button"
-                          class=${`pm-ctrl pm-icon-btn${this._mode === 'ruler' ? ' active' : ''}`}
-                          data-action="ruler"
-                          aria-label=${this.t('map.ruler')} title=${this.t('map.ruler')}
-                          @click=${() => this._toggleRuler('ruler')}
-                      >
-                          ⟋
-                      </button>`
-                    : nothing}
-                ${rulerArea
-                    ? html`<button
-                          type="button"
-                          class=${`pm-ctrl pm-icon-btn${this._mode === 'area' ? ' active' : ''}`}
-                          data-action="ruler-area"
-                          aria-label=${this.t('map.ruler_area')} title=${this.t('map.ruler_area')}
-                          @click=${() => this._toggleRuler('area')}
-                      >
-                          ⬠
-                      </button>`
-                    : nothing}
-                ${fit
-                    ? html`<button
-                          type="button"
-                          class="pm-ctrl pm-icon-btn"
-                          data-action="fit"
-                          aria-label=${this.t('map.fit')} title=${this.t('map.fit')}
-                          @click=${this._fitContent}
-                      >
-                          ⤢
-                      </button>`
-                    : nothing}
-                ${compass
-                    ? html`<button
-                          type="button"
-                          class="pm-ctrl pm-icon-btn pm-compass"
-                          data-action="compass"
-                          aria-label=${this.t('map.compass')} title=${this.t('map.compass')}
-                          @click=${this._resetNorth}
-                      >
-                          <span class="pm-compass-arrow" style="transform:rotate(${-this._bearing}deg)">▲</span>
-                      </button>`
-                    : nothing}
-                ${scheme
-                    ? html`<button
-                          type="button"
-                          class="pm-ctrl pm-icon-btn"
-                          data-action="scheme"
-                          aria-label=${this.t(this._scheme === 'dark' ? 'map.scheme_light' : 'map.scheme_dark')} title=${this.t(this._scheme === 'dark' ? 'map.scheme_light' : 'map.scheme_dark')}
-                          @click=${this._toggleScheme}
-                      >
-                          ${this._scheme === 'dark' ? '☀' : '☾'}
-                      </button>`
-                    : nothing}
-                ${route
-                    ? html`<button
-                          type="button"
-                          class=${`pm-ctrl pm-icon-btn${this._mode === 'route' ? ' active' : ''}`}
-                          data-action="route"
-                          aria-label=${this.t('map.route_build')} title=${this.t('map.route_build')}
-                          @click=${this._toggleRouteBuild}
-                      >
-                          ⤳
-                      </button>`
-                    : nothing}
-                ${exportBtn
-                    ? html`<button
-                          type="button"
-                          class="pm-ctrl pm-icon-btn"
-                          data-action="export-png"
-                          aria-label=${this.t('map.export_png')} title=${this.t('map.export_png')}
-                          @click=${this._exportPng}
-                      >
-                          ⇩
-                      </button>`
-                    : nothing}
-                ${tilt
-                    ? html`<button
-                          type="button"
-                          class=${`pm-ctrl pm-icon-btn${this._tilted ? ' active' : ''}`}
-                          data-action="tilt"
-                          aria-label=${this.t('map.tilt')} title=${this.t('map.tilt')}
-                          @click=${this._toggleTilt}
-                      >
-                          ⬒
-                      </button>`
-                    : nothing}
-                ${share
-                    ? html`<button
-                          type="button"
-                          class="pm-ctrl pm-icon-btn"
-                          data-action="share"
-                          aria-label=${this.t('map.share')} title=${this.t('map.share')}
-                          @click=${this._shareLink}
-                      >
-                          ⧉
-                      </button>`
-                    : nothing}
-                ${fullscreen
-                    ? html`<button
-                          type="button"
-                          class="pm-ctrl pm-icon-btn"
-                          data-action="fullscreen"
-                          aria-label=${this.t('map.fullscreen')} title=${this.t('map.fullscreen')}
-                          @click=${this._toggleFullscreen}
-                      >
-                          ${this._fullscreen ? '⤡' : '⛶'}
-                      </button>`
-                    : nothing}
+                ${this._renderMapActions(actions)}
                 ${layers
-                    ? html`<div class="pm-ctrl pm-layers">
+                    ? html`<button
+                          type="button"
+                          class="pm-ctrl pm-icon-btn pm-layers-toggle"
+                          aria-label=${this.t('map.layers')}
+                          title=${this.t('map.layers')}
+                          aria-expanded=${String(this._layersOpen)}
+                          aria-controls="pm-layers"
+                          @click=${() => { this._layersOpen = !this._layersOpen; }}
+                      ><platform-icon name="layers" size="18"></platform-icon></button>
+                      <div id="pm-layers" class="pm-ctrl pm-layers">
                           ${(this._layersOp!.lastResult!.layers ?? []).map(
                               (layer: GeoLayerInfo) => html`
                                   <button
                                       type="button"
                                       class=${hidden[layer.name] ? '' : 'active'}
+                                      aria-pressed=${String(!hidden[layer.name])}
                                       style="--swatch:${layer.color}"
                                       @click=${() => this._toggleLayer(layer.name)}
                                   >
@@ -657,10 +587,70 @@ export class PlatformMapEl extends PlatformElement {
         `;
     }
 
-    private _renderStatusBar() {
+    private _renderMapActions(actions: MapAction[]) {
+        if (!actions.length) return nothing;
+        if (!this._compactPanel || actions.length <= (this._shortPanel ? 1 : 3)) {
+            const buttons = actions.map(action => html`
+                <button type="button" class=${`pm-ctrl pm-icon-btn${action.selected ? ' active' : ''}`}
+                    data-action=${action.id} title=${action.label} aria-label=${action.label}
+                    aria-pressed=${action.selected === undefined ? nothing : String(action.selected)}
+                    @click=${action.run}>
+                    ${action.id === 'compass'
+                        ? html`<span class="pm-compass-arrow" style="transform:rotate(${-this._bearing}deg)">▲</span>`
+                        : html`<platform-icon name=${action.icon} size="18"></platform-icon>`}
+                </button>
+            `);
+            return actions.length <= 3 ? buttons : html`<div class="pm-ctrl pm-tools">${buttons}</div>`;
+        }
+        const label = this.t('map.tools');
+        return html`
+            <button type="button" class=${`pm-ctrl pm-icon-btn${actions.some(action => action.selected) ? ' active' : ''}`} aria-haspopup="menu" aria-expanded="false"
+                title=${label} aria-label=${label} @click=${this._toggleTools}>
+                <platform-icon name="more-vert" size="18"></platform-icon>
+            </button>
+            <platform-popover placement="bottom-end"
+                @popover-open=${this._toolsOpened}
+                @popover-close=${this._toolsClosed}>
+                <platform-menu aria-label=${label} .items=${actions}
+                    @menu-select=${(event: CustomEvent<{ id: string }>) => {
+                        const action = actions.find(item => item.id === event.detail.id);
+                        if (!action) throw new Error('platform-map: unknown tool');
+                        this.renderRoot.querySelector<PlatformPopover>('platform-popover')?.hide();
+                        action.run();
+                    }}></platform-menu>
+            </platform-popover>
+        `;
+    }
+
+    private _toggleTools(event: MouseEvent): void {
+        if (!(event.currentTarget instanceof HTMLButtonElement)) return;
+        this.renderRoot.querySelector<PlatformPopover>('platform-popover')?.toggle(event.currentTarget);
+    }
+
+    private _toolsOpened(event: Event): void {
+        const popup = event.currentTarget;
+        if (!(popup instanceof PlatformPopover) || !(popup.anchor instanceof HTMLElement)) return;
+        popup.anchor.setAttribute('aria-expanded', 'true');
+        const menu = popup.querySelector('platform-menu');
+        if (menu instanceof PlatformMenu) menu.focusFirstItem();
+    }
+
+    private _toolsClosed(event: Event): void {
+        const popup = event.currentTarget;
+        if (!(popup instanceof PlatformPopover) || !(popup.anchor instanceof HTMLElement)) return;
+        popup.anchor.setAttribute('aria-expanded', 'false');
+        const focused = this.shadowRoot?.activeElement;
+        if (!focused || popup.contains(focused)) popup.anchor.focus({ preventScroll: true });
+    }
+
+    private _zoomLabel() {
         const zoom = this._map ? Math.round(this._map.getZoom() * 10) / 10 : 0;
         const bearing = Math.abs(this._bearing) >= 1 ? ` ↻${Math.round(this._bearing)}°` : '';
-        return html`<div class="pm-status"><span class="pm-status-coords">${this._cursorText}</span><span class="pm-status-zoom">${bearing} z${zoom}</span></div>`;
+        return `${bearing} z${zoom}`;
+    }
+
+    private _renderStatusBar() {
+        return html`<div class="pm-status"><span class="pm-status-coords" .textContent=${this._cursorText}></span><span class="pm-status-zoom" .textContent=${this._zoomLabel()}></span></div>`;
     }
 
     private _renderMenu() {
@@ -700,6 +690,8 @@ export class PlatformMapEl extends PlatformElement {
                                   type="button"
                                   class=${m === cur ? 'active' : ''}
                                   data-mode=${m}
+                                  aria-label=${this.t(`map.mode_${m}`)}
+                                  aria-pressed=${String(m === cur)}
                                   title=${this.t(`map.mode_${m}`)}
                                   @click=${() => this._setRouteMode(m)}
                               >
@@ -767,9 +759,8 @@ export class PlatformMapEl extends PlatformElement {
     private _renderZoneStats() {
         const s = this._zoneStats;
         if (!s) return nothing;
-        const raised = this.config.controls?.miniMap === true;
         return html`
-            <div class="pm-stats${raised ? ' pm-stats-raised' : ''}">
+            <div class="pm-stats${this._showMiniMap ? ' pm-stats-raised' : ''}">
                 <span>${this.t('zone_editor.area')} <b>${this._fmtAreaM2(s.areaM2)}</b></span>
                 <span>${this.t('zone_editor.perimeter')} <b>${this._fmtDist(s.perimeterM)}</b></span>
                 ${!s.valid ? html`<span class="pm-stats-err">${this.t('zone_editor.self_intersection')}</span>` : nothing}
@@ -1288,19 +1279,23 @@ export class PlatformMapEl extends PlatformElement {
         this._map?.easeTo({ bearing: 0, pitch: 0, duration: 400 });
     };
 
+    private get _schemeSource() {
+        return this.config.scheme ?? 'platform';
+    }
+
     /** Схема по config: 'auto' следует prefers-color-scheme. */
     private _resolveScheme(): BasemapScheme {
-        const s = this.config.scheme;
+        const s = this._schemeSource;
         if (s === 'platform') return this._theme.value;
         if (s === 'auto') {
             return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
         }
-        return s ?? 'light';
+        return s;
     }
 
     /** scheme:'auto' — подписка на смену системной темы. */
     private _watchAutoScheme(): void {
-        if (this.config.scheme !== 'auto' || this._schemeMedia) return;
+        if (this._schemeSource !== 'auto' || this._schemeMedia) return;
         this._schemeMedia = window.matchMedia('(prefers-color-scheme: dark)');
         this._schemeMedia.addEventListener('change', this._onSchemeMedia);
     }
@@ -1318,8 +1313,14 @@ export class PlatformMapEl extends PlatformElement {
         const map = this._map;
         if (!map || this._scheme === target) return;
         this._scheme = target;
-        this._mapLayers.clear();
+        // Повторное переключение может опередить style.load. Только последний
+        // обработчик устанавливает источники и запрашивает данные для нового стиля.
+        const pending = Symbol(target);
+        this._pendingStyle = pending;
         map.once('style.load', () => {
+            if (this._map !== map || this._pendingStyle !== pending) return;
+            this._pendingStyle = null;
+            this._mapLayers = new Set();
             this._installSources(map);
             // Миникарта следует схеме основной карты.
             this._mini?.setStyle(basemapStyleUrl(this._scheme));
@@ -1341,7 +1342,7 @@ export class PlatformMapEl extends PlatformElement {
                 this._refresh();
             }
         });
-        map.setStyle(basemapStyleUrl(this._scheme));
+        map.setStyle(basemapStyleUrl(target), { diff: false });
     };
 
     // ---- Fit / fullscreen / retry ----
@@ -1489,11 +1490,12 @@ export class PlatformMapEl extends PlatformElement {
     }
 
     override updated(changed: PropertyValues): void {
-        // Миникарта: контейнер отрендерился после _ready — создаём inset один раз
-        // (независимо от того, какое свойство вызвало update).
-        const miniEl = this.renderRoot.querySelector<HTMLElement>('.pm-minimap');
-        if (miniEl && !this._mini && this._map) {
-            void this._initMiniMap(miniEl);
+        if (changed.has('_ready') || changed.has('_compactPanel') || changed.has('config')) {
+            if (!this._showMiniMap) this._removeMiniMap();
+            else if (!this._mini) {
+                const miniEl = this.renderRoot.querySelector<HTMLElement>('.pm-minimap');
+                if (miniEl) void this._initMiniMap(miniEl);
+            }
         }
         if (!changed.has('config') || !this._ready) return;
         // Контроллеры op/slice при изменении состояния зовут host.requestUpdate —
@@ -1516,6 +1518,11 @@ export class PlatformMapEl extends PlatformElement {
         });
     }
 
+    private _removeMiniMap(): void {
+        this._mini?.remove();
+        this._mini = null;
+    }
+
     /** Inset-обзор: та же схема, zoom-5, прямоугольник viewport основной карты. */
     private async _initMiniMap(el: HTMLElement): Promise<void> {
         const main = this._map;
@@ -1527,7 +1534,7 @@ export class PlatformMapEl extends PlatformElement {
             interactive: false,
             scheme: this._scheme,
         });
-        if (this._map !== main || !this.isConnected || this._mini) {
+        if (this._map !== main || !el.isConnected || this._mini) {
             mini.remove();
             return;
         }
@@ -1670,37 +1677,29 @@ export class PlatformMapEl extends PlatformElement {
         if (this.config.controls?.scale === true) {
             map.addControl(new maplibre.ScaleControl({ maxWidth: 100, unit: 'metric' }), 'bottom-left');
         }
+        // Источники можно добавлять после style.load. Событие load ждёт ещё
+        // и тайлы, поэтому медленная сеть или недостающий глиф не должны
+        // превращать рабочую карту в экран ошибки.
         if (!map.isStyleLoaded()) {
-            // Источники и слои — только после load стиля; error отдаём
-            // наружу и завершаем init, иначе addSource бросает.
-            // 'error' отдельных тайлов/глифов НЕ фатален (404 за пределами
-            // coverage) — ждём 'load'; без него таймаут или повторяющиеся
-            // ошибки при незагруженном стиле → fail.
-            const ok = await new Promise<boolean>((resolve) => {
-                let settled = false;
-                const done = (v: boolean): void => {
-                    if (!settled) {
-                        settled = true;
-                        resolve(v);
-                    }
+            const ready = await new Promise<boolean>((resolve) => {
+                const finish = (loaded: boolean) => {
+                    window.clearTimeout(timeout);
+                    map.off('style.load', onStyle);
+                    map.off('remove', onRemove);
+                    resolve(loaded);
                 };
-                map.once('load', () => done(true));
-                map.on('error', () => {
-                    // Шум тайла при грузящемся стиле: даём 'load' ещё 3с;
-                    // мёртвый style.json — fail быстрее общего таймаута.
-                    if (!settled) {
-                        setTimeout(() => done(map.isStyleLoaded() === true), 3000);
-                    }
-                });
-                setTimeout(() => done(map.isStyleLoaded() === true), 15_000);
+                const onStyle = () => finish(true);
+                const onRemove = () => finish(false);
+                const timeout = window.setTimeout(() => finish(map.isStyleLoaded() === true), 15_000);
+                map.on('style.load', onStyle);
+                map.on('remove', onRemove);
             });
-            if (!ok || this._map !== map) {
+            if (this._map !== map) return;
+            if (!ready) {
+                this._map = null;
                 map.remove();
-                if (this._map === map) this._map = null;
-                if (!ok) {
-                    this._error = 'style';
-                    this.emit('pm-error', { stage: 'style' });
-                }
+                this._error = 'style';
+                this.emit('pm-error', { stage: 'style' });
                 return;
             }
         }
@@ -1731,7 +1730,7 @@ export class PlatformMapEl extends PlatformElement {
             });
         }
         this._watchAutoScheme();
-        if (this.config.scheme === 'platform') this._applyScheme(this._resolveScheme());
+        if (this._schemeSource === 'platform') this._applyScheme(this._resolveScheme());
         if (this.config.locateWatch === true && interactive) {
             this._startLocateWatch();
         }
@@ -1758,9 +1757,19 @@ export class PlatformMapEl extends PlatformElement {
         }
         if (this.config.statusBar === true) {
             map.on('mousemove', (e: { lngLat: { lng: number; lat: number } }) => {
-                this._cursorText = `${e.lngLat.lat.toFixed(5)}, ${e.lngLat.lng.toFixed(5)}`;
+                // The pointer moves independently of the layer list, tools and search.
+                const coords = `${e.lngLat.lat.toFixed(5)}, ${e.lngLat.lng.toFixed(5)}`;
+                if (coords === this._cursorText) return;
+                this._cursorText = coords;
+                const label = this.renderRoot.querySelector('.pm-status-coords');
+                if (label) label.textContent = coords;
             });
-            map.on('zoom', () => this.requestUpdate());
+            map.on('zoom', () => {
+                const label = this.renderRoot.querySelector('.pm-status-zoom');
+                if (!label) return;
+                const zoom = this._zoomLabel();
+                if (label.textContent !== zoom) label.textContent = zoom;
+            });
         }
         document.addEventListener('fullscreenchange', this._onFullscreenChange);
         // locateTo из стартового конфига — иначе перелёт, заказанный до _ready,
@@ -2536,7 +2545,8 @@ export class PlatformMapEl extends PlatformElement {
     private _refresh(): void {
         const map = this._map;
         const op = this._featuresOp;
-        if (!map || !op) return;
+        if (!map || !op || this._pendingStyle) return;
+        const layers = this._mapLayers;
         const b = map.getBounds();
         void op
             .run({
@@ -2548,7 +2558,7 @@ export class PlatformMapEl extends PlatformElement {
                 layers: [],
             })
             .then((res) => {
-                if (this._featuresOp !== op || !res) return;
+                if (this._featuresOp !== op || !res || this._pendingStyle || this._mapLayers !== layers) return;
                 const perLayer = new Map<string, Feature[]>();
                 for (const f of res.features ?? []) {
                     const feature: Feature = {
@@ -2580,7 +2590,7 @@ export class PlatformMapEl extends PlatformElement {
 
     private _syncOverlays(): void {
         const map = this._map;
-        if (!map) return;
+        if (!map || this._pendingStyle) return;
         const overlays = this.config.overlays ?? [];
         const wanted = new Set(overlays.map((o) => `pm-ov-${o.name}`));
         for (const id of this._overlayIds(map)) {
@@ -2797,14 +2807,14 @@ export class PlatformMapEl extends PlatformElement {
         if (this._locateWatchId !== null) navigator.geolocation.clearWatch(this._locateWatchId);
         this._locateWatchId = null;
         this._locateFlew = false;
-        this._mini?.remove();
-        this._mini = null;
+        this._removeMiniMap();
         this._balloonPopup = null;
         this._zoneDraw?.draw.stop();
         this._zoneDraw = null;
         for (const dm of this._domMarkers) dm.remove();
         this._domMarkers = [];
         this._map?.remove();
+        this._pendingStyle = null;
         this._map = null;
         this._el = null;
         this._hintPopup = null;
@@ -2824,6 +2834,9 @@ export class PlatformMapEl extends PlatformElement {
             border-radius: var(--platform-map-radius, var(--radius-lg));
         }
         .pm-wrap {
+            --pm-footer-space: var(--space-10);
+            --pm-minimap-width: 150px;
+            --pm-control-inset: var(--pm-footer-space);
             container-type: inline-size;
             position: relative;
             width: 100%;
@@ -2835,11 +2848,15 @@ export class PlatformMapEl extends PlatformElement {
             position: absolute;
             inset: 0;
         }
+        .map-canvas .maplibregl-ctrl-bottom-right {
+            right: min(var(--platform-launcher-inline-end-inset, 0px), 25cqi);
+        }
         .pm-controls {
             position: absolute;
             top: var(--space-3);
             right: var(--space-3);
-            bottom: var(--space-3);
+            /* Нижняя строка карты отведена под масштаб и ссылки на источники. */
+            bottom: var(--pm-control-inset);
             display: flex;
             flex-direction: column;
             gap: var(--space-2);
@@ -2847,7 +2864,9 @@ export class PlatformMapEl extends PlatformElement {
             z-index: 5;
             pointer-events: none;
         }
-        .pm-wrap:has(.pm-route-chip) .pm-controls { bottom: 76px; }
+        .pm-wrap:has(.pm-route-chip) {
+            --pm-control-inset: calc(var(--pm-footer-space) + 64px);
+        }
         .pm-controls:has(.pm-ctrl:nth-child(n+3)) {
             overflow-y: auto;
             overscroll-behavior: contain;
@@ -2855,7 +2874,7 @@ export class PlatformMapEl extends PlatformElement {
             scrollbar-width: thin;
         }
         .pm-controls > .pm-ctrl { flex-shrink: 0; }
-        .pm-controls > * {
+        .pm-controls > :not(platform-popover) {
             pointer-events: auto;
         }
         .pm-ctrl {
@@ -2871,6 +2890,13 @@ export class PlatformMapEl extends PlatformElement {
             display: flex;
             flex-direction: column;
         }
+        .pm-zoom button, .pm-icon-btn {
+            display: grid;
+            place-items: center;
+            box-sizing: border-box;
+            padding: 0;
+            transition: var(--motion-transition-interactive);
+        }
         .pm-zoom button {
             width: var(--platform-button-icon-size, 36px);
             height: var(--platform-button-icon-size, 36px);
@@ -2879,7 +2905,6 @@ export class PlatformMapEl extends PlatformElement {
             font-size: var(--icon-size-sm);
             cursor: pointer;
             color: var(--text-primary);
-            transition: background 0.15s ease;
         }
         .pm-zoom button:hover {
             background: var(--bg-secondary);
@@ -2893,26 +2918,44 @@ export class PlatformMapEl extends PlatformElement {
             font-size: var(--icon-size-sm);
             cursor: pointer;
             color: var(--text-primary);
-            transition: background 0.15s ease, color 0.15s ease;
+        }
+        .pm-tools {
+            display: grid;
+            grid-template-columns: repeat(5, auto);
+            gap: var(--space-1);
+            padding: var(--space-1);
+        }
+        .pm-tools .pm-icon-btn {
+            border: none;
+            box-shadow: none;
+            background: transparent;
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            border-radius: var(--radius-sm);
         }
         .pm-icon-btn:hover {
             background: var(--bg-secondary);
         }
-        .pm-icon-btn.active {
+        .pm-icon-btn.active, .pm-icon-btn[aria-expanded="true"] {
             background: var(--accent-subtle);
             color: var(--accent);
         }
         .pm-wrap.ruler .map-canvas {
             cursor: crosshair;
         }
-        .pm-layers {
+        .pm-layers-toggle { display: none; }
+        @container (max-width: 420px) {
+            .pm-layers-toggle { display: grid; place-items: center; }
+            .pm-layers-toggle[aria-expanded="false"] + .pm-layers { display: none; }
+        }
+        .pm-controls > .pm-layers {
             display: flex;
             flex-direction: column;
             padding: 4px;
             max-height: 240px;
             overflow-y: auto;
             flex-shrink: 1;
-            min-height: 0;
+            min-height: var(--control-height);
         }
         .pm-layers button {
             display: flex;
@@ -2949,7 +2992,7 @@ export class PlatformMapEl extends PlatformElement {
         .pm-stats {
             position: absolute;
             left: var(--space-3);
-            bottom: var(--space-3);
+            bottom: var(--pm-control-inset);
             display: flex;
             gap: 14px;
             padding: 8px 12px;
@@ -2979,10 +3022,15 @@ export class PlatformMapEl extends PlatformElement {
             display: flex;
         }
         .pm-panel.collapsed { width: 44px; height: fit-content; }
-        .pm-panel:not(.collapsed) { bottom: 76px; }
+        .pm-panel:not(.collapsed) { bottom: max(76px, var(--pm-control-inset)); }
         .pm-panel:has(~ .pm-minimap):not(.collapsed) { bottom: 134px; }
-        .pm-wrap:has(.pm-panel:not(.collapsed)) .pm-stats { left: 324px; bottom: 78px; }
-        .pm-wrap:has(.pm-route-chip) .maplibregl-ctrl-bottom-left { bottom: 68px; }
+        .pm-wrap:has(.pm-panel:not(.collapsed)) .pm-stats { left: 324px; bottom: max(78px, var(--pm-control-inset)); }
+        @container (min-width: 640px) {
+            .pm-wrap:has(.pm-panel:not(.collapsed)) .pm-stats-raised {
+                left: calc(var(--pm-minimap-width) + 2 * var(--space-3));
+                bottom: max(64px, var(--pm-control-inset));
+            }
+        }
         .pm-panel platform-zone-address-panel {
             flex: 1;
             min-height: 0;
@@ -3222,13 +3270,64 @@ export class PlatformMapEl extends PlatformElement {
             width: min(320px, calc(100% - 150px));
         }
         @container (max-width: 639px) {
-            .pm-panel { width: min(300px, calc(100% - 80px)); bottom: 76px; z-index: 7; }
-            .pm-panel:has(~ .pm-minimap):not(.collapsed) { bottom: 76px; }
+            .pm-controls > .pm-layers { max-height: min(40%, 240px); }
+            .pm-panel { width: min(300px, calc(100% - 80px)); z-index: 7; }
+            .pm-panel:has(~ .pm-minimap):not(.collapsed) { bottom: max(76px, var(--pm-control-inset)); }
             .pm-wrap:has(.pm-panel:not(.collapsed)) .pm-stats { display: none; }
             .pm-search.with-panel:has(~ .pm-panel:not(.collapsed)) { display: none; }
-            .pm-wrap .pm-minimap { display: none; }
-            .pm-wrap .pm-route-chip { max-width: calc(100% - 20px); box-sizing: border-box; overflow-x: auto; }
+            .pm-wrap .pm-stats {
+                box-sizing: border-box;
+                max-width: calc(100% - var(--platform-button-icon-size, 36px) - 3 * var(--space-3));
+                flex-wrap: wrap;
+                padding: var(--space-2);
+                gap: var(--space-1) var(--space-2);
+            }
+            .pm-wrap .pm-route-chip {
+                max-width: calc(100% - 2 * var(--space-2));
+                box-sizing: border-box;
+                overflow-x: auto;
+                padding: var(--space-1);
+                gap: var(--space-1);
+            }
+            .pm-wrap .pm-route-modes button, .pm-wrap .pm-route-clear {
+                padding: 0;
+                width: var(--control-height-dense);
+                height: var(--control-height-dense);
+                flex: none;
+            }
         }
+        /* На низких картах инструменты делят верхнюю строку с поиском. */
+        .short .pm-controls {
+            flex-direction: row;
+            align-items: flex-start;
+            gap: var(--space-1);
+            overflow: visible;
+        }
+        .short .pm-zoom { flex-direction: row; }
+        .short .pm-zoom button + button {
+            border-top: 0;
+            border-inline-start: 1px solid var(--border-default);
+        }
+        .short .pm-layers-toggle { display: grid; }
+        .short .pm-layers-toggle[aria-expanded="false"] + .pm-layers,
+        .short .pm-search.with-panel:has(~ .pm-panel:not(.collapsed)),
+        .short:has(.pm-panel:not(.collapsed)) .pm-stats { display: none; }
+        .short .pm-controls > .pm-layers {
+            position: absolute;
+            top: calc(var(--platform-button-icon-size, 36px) + var(--space-2));
+            right: 0;
+            max-height: calc(100% - var(--platform-button-icon-size, 36px) - var(--space-2));
+            box-sizing: border-box;
+        }
+        .short .pm-status {
+            position: absolute;
+            right: 0;
+            bottom: 0;
+            white-space: nowrap;
+        }
+        .short .pm-controls:has([aria-expanded="true"]) .pm-status { display: none; }
+        .short .pm-search { max-width: calc(100% - 5 * var(--platform-button-icon-size, 36px) - 100px); }
+        .short .pm-panel:not(.collapsed) { bottom: var(--pm-footer-space); }
         .pm-search-input {
             width: 100%;
             box-sizing: border-box;
@@ -3242,12 +3341,12 @@ export class PlatformMapEl extends PlatformElement {
             font-size: var(--text-sm);
             color: var(--text-primary);
             outline: none;
-            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+            transition: var(--motion-transition-interactive);
         }
-        @media (max-width: 767px) {
+        @media (max-width: ${MOBILE_MAX_WIDTH_PX}px) {
             /* iOS увеличивает страницу при фокусе на мелком тексте. */
             .pm-search-input { font-size: max(16px, var(--text-sm)); min-height: var(--platform-bottom-nav-tap-target); }
-            .pm-controls { --platform-button-icon-size: var(--platform-bottom-nav-tap-target); }
+            .pm-wrap { --platform-button-icon-size: var(--platform-bottom-nav-tap-target); }
             .pm-search:not(.with-panel) {
                 width: min(320px, calc(100% - var(--platform-bottom-nav-tap-target) - 3 * var(--space-3)));
             }
@@ -3331,7 +3430,7 @@ export class PlatformMapEl extends PlatformElement {
             position: absolute;
             left: var(--space-3);
             bottom: var(--space-3);
-            width: 150px;
+            width: var(--pm-minimap-width);
             height: 105px;
             border-radius: var(--radius-md);
             overflow: hidden;
@@ -3382,7 +3481,7 @@ export class PlatformMapEl extends PlatformElement {
         .pm-route-chip {
             position: absolute;
             left: 50%;
-            bottom: 14px;
+            bottom: var(--pm-footer-space);
             transform: translateX(-50%);
             display: flex;
             align-items: center;
@@ -3401,6 +3500,7 @@ export class PlatformMapEl extends PlatformElement {
         }
         .pm-route-modes {
             display: flex;
+            flex: none;
             border-radius: 9px;
             background: var(--bg-secondary);
             overflow: hidden;
@@ -3411,17 +3511,15 @@ export class PlatformMapEl extends PlatformElement {
             padding: 4px 9px;
             font-size: 14px;
             cursor: pointer;
-            opacity: 0.55;
-            transition:
-                background 0.12s ease,
-                opacity 0.12s ease;
+            color: var(--text-primary);
+            transition: var(--motion-transition-interactive);
         }
         .pm-route-modes button:hover {
-            opacity: 0.9;
+            background: var(--glass-tint-medium);
         }
         .pm-route-modes button.active {
+            color: var(--text-on-accent);
             background: var(--accent);
-            opacity: 1;
         }
         .pm-route-text {
             font-weight: var(--font-semibold);

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 from apps.crm.constants_graph import NOTE_ROOT_ENTITY_TYPE_ID
 from apps.crm.di import Di
 from apps.crm.models.crm_entity import CRMEntity, index_crm_entity
@@ -18,6 +16,7 @@ from core.tasks import platform_task
 from core.text_transforms.chunking import split_text_into_markdown_chunks
 from core.text_transforms.strip_outer_markdown_fence import strip_outer_markdown_code_fence
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -35,7 +34,7 @@ async def _journal_terminal_markdown(
 ) -> None:
     if not task_id:
         return
-    now = datetime.now(timezone.utc)
+    now = utcnow()
     await CRMTask.patch_progress(
         task_id,
         company_id,
@@ -83,7 +82,7 @@ async def format_note_description_markdown_task(
             status="running",
             stage="format_markdown",
             progress_pct=25,
-            started_at=datetime.now(timezone.utc),
+            started_at=utcnow(),
         )
         await publish_crm_task_snapshot_for_user(
             user_id=snapshot_user_id,

@@ -11,13 +11,14 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 OVERRIDABLE_MODES: tuple[str, ...] = ("car", "foot", "bike", "scooter")
 
@@ -37,7 +38,7 @@ class GeoEdgeOverride(PlatformModel):
     cost_masks: JsonObject = DbField(default_factory=dict, db_type="JSONB")
     reason: str = DbField(default="", db_type="TEXT")
     updated_by: str = DbField(default="", max_length=64)
-    updated_at: datetime = DbField()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def by_way(cls, *, osm_way_id: int) -> Self | None:
@@ -49,12 +50,12 @@ class GeoEdgeOverride(PlatformModel):
         """Merge по osm_way_id."""
         existing = await cls.by_way(osm_way_id=item.osm_way_id)
         if existing is None:
-            item.updated_at = datetime.now(UTC)
+            item.updated_at = utcnow()
             return await cls.objects.create(instance=item)
         existing.cost_masks = item.cost_masks
         existing.reason = item.reason
         existing.updated_by = item.updated_by
-        existing.updated_at = datetime.now(UTC)
+        existing.updated_at = utcnow()
         _ = await existing.save()
         return existing
 

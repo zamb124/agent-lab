@@ -4,11 +4,12 @@
  */
 
 import { html, css, nothing } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
-import { workItemLabels, isWorkItemState, isLoadedWorkItem, workItemAssigneeUserId, type WorkItemLite } from '../utils/work-item-display.js';
+import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
+import { workItemLabels, isWorkItemState, workItemAssigneeUserId, type WorkItemLite } from '../utils/work-item-display.js';
 import { PlatformElement } from '../platform-element/index.js';
 import { buildWorkItemUrl, openWorkItemDetail, isMobileViewport } from '../utils/work-item-deeplink.js';
-import type { OpController } from '../base/use-resource.js';
+import { WorkItemLookup } from '../base/work-item-lookup.js';
+import { surfaceActionStyles } from '../styles/shared/button.styles.js';
 import { formatPlatformDate, formatPlatformDateTime } from '../utils/format-platform-date.js';
 import './platform-icon.js';
 import './platform-user-chip.js';
@@ -34,19 +35,16 @@ export class PlatformWorkItemRow extends PlatformElement {
         item: { attribute: false },
         workItemId: { type: String, attribute: 'work-item-id' },
         selected: { type: Boolean, reflect: true },
-        showPreview: { type: Boolean, attribute: 'show-preview' },
-        _loadedItem: { state: true },
     };
     declare displayLocale: string;
     declare platformOrigin: string;
     declare item: WorkItemLite | null;
     declare workItemId: string;
     declare selected: boolean;
-    declare showPreview: boolean;
-    declare _loadedItem: WorkItemLite | null;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        surfaceActionStyles,
         css`
             :host {
                 display: block;
@@ -60,10 +58,9 @@ export class PlatformWorkItemRow extends PlatformElement {
                 padding: var(--space-3) var(--space-4);
                 border-radius: var(--radius-md);
                 border: 1px solid transparent;
-                cursor: pointer;
-                transition: background 120ms ease, border-color 120ms ease;
+                position: relative;
             }
-            .row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+            .side, ::slotted([slot="meta"]) { position: relative; }
             :host([snapshot]) .title, :host([data-no-default-nav]) .title {
                 white-space: normal;
                 overflow-wrap: anywhere;
@@ -79,9 +76,6 @@ export class PlatformWorkItemRow extends PlatformElement {
             .snapshot .title { font-size: var(--text-lg); font-weight: var(--font-semibold); }
             .snapshot .status { display: flex; align-items: center; gap: var(--space-2); font-weight: var(--font-semibold); }
             .snapshot a { color: var(--accent); font-size: var(--text-sm); justify-self: start; }
-            .row:hover {
-                background: var(--glass-tint-subtle);
-            }
             :host([selected]) .row {
                 background: var(--accent-subtle);
                 border-color: color-mix(in srgb, var(--accent) 40%, transparent);
@@ -143,60 +137,13 @@ export class PlatformWorkItemRow extends PlatformElement {
         this.item = null;
         this.workItemId = '';
         this.selected = false;
-        this.showPreview = false;
-        this._loadedItem = null;
-        this._getOp = null;
     }
 
-    private _getOp: OpController | null;
     private readonly locale = this.select(s => s.i18n.locale);
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
-        if (
-            (changed.has('workItemId') || changed.has('item'))
-            && !this.item
-            && typeof this.workItemId === 'string'
-            && this.workItemId.length > 0
-            && this._resolvedItem() === null
-        ) {
-            this._getOp ??= this.useOp('worktracker/work_item_get');
-            void this._ensureLoaded();
-        }
-    }
-
-    _resolvedItem(): WorkItemLite | null {
-        if (isLoadedWorkItem(this.item)) {
-            return this.item;
-        }
-        const mine = this._loadedItem;
-        if (isLoadedWorkItem(mine) && mine.work_item_id === this.workItemId) {
-            return mine;
-        }
-        const op = this._getOp;
-        const result = op === null ? null : op.lastResult;
-        if (isLoadedWorkItem(result) && result.work_item_id === this.workItemId) {
-            return result;
-        }
-        return null;
-    }
-
-    // lastResult op'а общий для всех инстансов — результат кладём в
-    // instance-поле, иначе список строк рендерит один и тот же item.
-    async _ensureLoaded(): Promise<void> {
-        const id = this.workItemId;
-        const op = this._getOp;
-        if (!id || !op) {
-            return;
-        }
-        const result = await op.run({ work_item_id: id });
-        if (isLoadedWorkItem(result) && result.work_item_id === id) {
-            this._loadedItem = result;
-        }
-    }
+    private readonly lookup = new WorkItemLookup(this, () => this.item ? '' : this.workItemId);
 
     _onOpen(): void {
-        const item = this._resolvedItem();
+        const item = this.item ?? this.lookup.value;
         const id = item
             ? item.work_item_id
             : (typeof this.workItemId === 'string' ? this.workItemId : '');
@@ -215,7 +162,7 @@ export class PlatformWorkItemRow extends PlatformElement {
     }
 
     override render(): TemplateResult {
-        const item = this._resolvedItem();
+        const item = this.item ?? this.lookup.value;
         if (!item) {
             return html`<div class="loading">${this.t('work_item_badge.loading')}</div>`;
         }
@@ -237,18 +184,14 @@ export class PlatformWorkItemRow extends PlatformElement {
         }
         const assignee = workItemAssigneeUserId(item);
         return html`
-            <div class="row" role="button" tabindex="0"
-                @click=${() => this._onOpen()}
-                @keydown=${(e: KeyboardEvent) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        this._onOpen();
-                    }
-                }}>
+            <div class="row">
+                <button class="row-action surface-action" type="button" aria-labelledby="title"
+                    aria-describedby="meta" aria-current=${this.selected ? 'true' : nothing}
+                    @click=${this._onOpen}></button>
                 <span class="state-dot" data-state=${state}></span>
                 <div class="main">
-                    <p class="title" title=${item.title}>${item.title}</p>
-                    <div class="meta">
+                    <p id="title" class="title" title=${item.title}>${item.title}</p>
+                    <div id="meta" class="meta">
                         <span>${status}</span>
                         <slot name="meta"></slot>
                         ${due ? html`<span>· ${due}</span>` : ''}

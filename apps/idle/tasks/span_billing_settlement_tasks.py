@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 from apps.idle.di import Di
 from apps.idle.tasks.task_names import (
@@ -21,6 +21,7 @@ from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.tasks import enqueue, platform_task
 from core.tracing.models import Span
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -43,7 +44,7 @@ async def span_billing_settlement_tick(
             "billing.span_settlement.enabled requires tracing.postgres_enabled and database.tracing_url"
         )
 
-    now = datetime.now(timezone.utc)
+    now = utcnow()
     from_time = now - timedelta(minutes=cfg.lookback_minutes)
     spans = await Span.list_pending_billing_settlement_by_start_time_and_span_id_asc(
         from_time=from_time,
@@ -103,9 +104,7 @@ async def span_billing_settle(span_id: str, *, di: Di) -> dict[str, int]:
         )
         if settled > 0 and span.end_time is not None:
             end_time = span.end_time
-            if end_time.tzinfo is None:
-                end_time = end_time.replace(tzinfo=timezone.utc)
-            settlement_lag_ms = int((datetime.now(timezone.utc) - end_time).total_seconds() * 1000)
+            settlement_lag_ms = int((utcnow() - end_time).total_seconds() * 1000)
             logger.info(
                 EVENT_BILLING_SETTLEMENT_LAG,
                 **{

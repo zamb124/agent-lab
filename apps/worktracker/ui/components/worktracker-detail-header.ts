@@ -7,7 +7,7 @@ import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
 import { TERMINAL_STATES, queueUnclaimed } from '../_helpers/work-item-detail-shared.js';
 import type { WorkItemLike } from '../_helpers/work-item-detail-shared.js';
-import './worktracker-icon-action.js';
+import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 
 export class WorktrackerDetailHeader extends PlatformElement {
@@ -97,32 +97,32 @@ export class WorktrackerDetailHeader extends PlatformElement {
             <div class="spacer"></div>
             <div class="actions">
                 ${this.showProperties ? html`
-                    <worktracker-icon-action
+                    <platform-button icon-only density="compact" variant="ghost"
                         icon="settings"
-                        title=${this.t('detail_page.open_properties')}
-                        @action=${() => this.emit('wt-open-properties', null)}
-                    ></worktracker-icon-action>
+                        aria-label=${this.t('detail_page.open_properties')}
+                        @click=${() => this.emit('wt-open-properties', null)}
+                    ></platform-button>
                 ` : nothing}
                 ${showClaim ? html`
-                    <worktracker-icon-action
+                    <platform-button icon-only density="compact" variant="ghost"
                         icon="user-plus"
-                        title=${this.t('detail_panel.claim')}
-                        @action=${() => this.emit('wt-claim', null)}
-                    ></worktracker-icon-action>
+                        aria-label=${this.t('detail_panel.claim')}
+                        @click=${() => this.emit('wt-claim', null)}
+                    ></platform-button>
                 ` : nothing}
                 ${this.showLifecycleActions && item && !isTerminal ? html`
                     ${this.showComplete ? html`
-                    <worktracker-icon-action
+                    <platform-button icon-only density="compact" variant="ghost"
                         icon="check"
-                        title=${this.t('detail_panel.complete')}
-                        @action=${() => this.emit('wt-complete', null)}
-                    ></worktracker-icon-action>
+                        aria-label=${this.t('detail_panel.complete')}
+                        @click=${() => this.emit('wt-complete', null)}
+                    ></platform-button>
                     ` : nothing}
-                    <worktracker-icon-action
+                    <platform-button icon-only density="compact" variant="ghost"
                         icon="close"
-                        title=${this.t('detail_panel.cancel')}
-                        @action=${() => this.emit('wt-cancel', null)}
-                    ></worktracker-icon-action>
+                        aria-label=${this.t('detail_panel.cancel')}
+                        @click=${() => this.emit('wt-cancel', null)}
+                    ></platform-button>
                 ` : nothing}
                 <slot name="actions"></slot>
             </div>

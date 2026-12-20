@@ -10,7 +10,7 @@
 
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState } from '../helpers/reset.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { emulateMedia, executeServerCommand, setViewport } from '@web/test-runner-commands';
 import '../../../../core/frontend/static/lib/flow-ui/components/flow-ui-memory-brains.js';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
@@ -71,7 +71,6 @@ describe('lara chat — memory brain', function () {
                 <flow-ui-memory-brains
                     .banks=${BANKS}
                     .events=${EVENTS}
-                    .active=${true}
                     locale="ru"
                     .networkleHref=${(namespace: string) => `/crm/${namespace}/entities`}
                 ></flow-ui-memory-brains>
@@ -90,8 +89,16 @@ describe('lara chat — memory brain', function () {
         const badge = brains.shadowRoot!.querySelector('.badge');
         if (!(badge instanceof HTMLElement)) throw new Error('activity badge required');
         expect(badge.textContent?.trim()).to.equal('2');
-        // активный мозг пульсирует — агент обращается к памяти прямо сейчас
-        expect(brainBtn.getAttribute('data-active')).to.equal('true');
+        await emulateMedia({ reducedMotion: 'no-preference' });
+        expect(getComputedStyle(badge).animationName).to.equal('brain-pulse');
+        try {
+            await emulateMedia({ reducedMotion: 'reduce' });
+            expect(getComputedStyle(badge).animationName).to.equal('none');
+            expect(badge.textContent?.trim()).to.equal('2');
+        } finally {
+            await emulateMedia({ reducedMotion: 'no-preference' });
+        }
+        expect(brainBtn.getAttribute('aria-expanded')).to.equal('false');
 
         // Кадр 1: кластер мозга в шапке чата
         const boxCluster = brains.getBoundingClientRect();
@@ -106,6 +113,8 @@ describe('lara chat — memory brain', function () {
         // Клик — панель с живым графом памяти
         brainBtn.click();
         await waitUntil(() => brains.shadowRoot!.querySelector('.panel') instanceof HTMLElement, 'memory panel opened', { timeout: 8000 });
+
+        expect(brainBtn.getAttribute('aria-expanded')).to.equal('true');
 
         const panel = brains.shadowRoot!.querySelector('.panel') as HTMLElement;
         const panelText = panel.textContent ?? '';

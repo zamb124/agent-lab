@@ -15,7 +15,7 @@
     width: min(192px, 45vmin);
     aspect-ratio: 1;
     background: url('/static/core/assets/service_logos/linnex_spinner_logo.png') center / contain no-repeat;
-    animation: platform-boot-spin var(--spinner-duration, 1.2s) linear infinite;
+    animation: platform-boot-spin var(--motion-duration-loading, 1.2s) linear infinite;
 }
 
 [data-platform-app]:defined + #platform-boot {

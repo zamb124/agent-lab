@@ -4,17 +4,24 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import StrEnum
 from typing import ClassVar, Self, override
 
 from oxyde import Field as DbField
 from oxyde import Index, execute_raw
-from pydantic import ConfigDict, Field
+from oxyde.queries.select import Query
+from pydantic import ConfigDict, Field, field_validator
 
 from core.models.base import StrictBaseModel
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import require_json_object
+from core.utils.time import (
+    Instant,
+    TimeZoneName,
+    time_zone,
+    utcnow,
+)
 
 
 class CalendarProvider(StrEnum):
@@ -54,8 +61,7 @@ class CalendarExternalRef(StrictBaseModel):
     calendar_id: str
     external_event_id: str
     etag: str | None = None
-    last_synced_at: datetime | None = None
-
+    last_synced_at: Instant | None = None
 
 
 def _calendar_required(value: str, field_name: str) -> str:
@@ -98,8 +104,9 @@ class CalendarEvent(PlatformModel):
     status: CalendarEventStatus = DbField(default=CalendarEventStatus.CONFIRMED, db_index=True, max_length=32)
     timezone: str = DbField(max_length=64)
     all_day: bool = DbField(default=False)
-    start_at: datetime = DbField(db_index=True)
-    end_at: datetime = DbField(db_index=True)
+    start_at: datetime = instant_field(db_index=True)
+    end_at: datetime = instant_field(db_index=True)
+    sync_join_reminder_sent_at: datetime | None = instant_field(default=None)
     attendees: list[CalendarAttendee] = DbField(default_factory=list, db_type="JSONB")
     recurrence_rule: str | None = DbField(default=None, db_type="TEXT")
     recurrence_id: str | None = DbField(default=None, db_index=True, max_length=255)
@@ -110,18 +117,16 @@ class CalendarEvent(PlatformModel):
     mailbox_binding_id: str | None = DbField(default=None, db_index=True, max_length=255)
     created_by_user_id: str | None = DbField(default=None, db_index=True, max_length=255)
     updated_by_user_id: str | None = DbField(default=None, db_index=True, max_length=255)
-    created_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
 
     @override
     async def pre_save(self, *, is_create: bool, update_fields: set[str] | None = None) -> None:
         _ = is_create, update_fields
         if self.event_id == "" or self.company_id == "" or self.source_id == "" or self.title == "":
             raise ValueError("event_id, company_id, source_id and title are required")
-        if self.timezone == "":
-            raise ValueError("timezone cannot be empty.")
-        self.updated_at = datetime.now(timezone.utc)
-
+        _ = time_zone(self.timezone)
+        self.updated_at = utcnow()
 
     @classmethod
     async def by_event_id(cls, company_id: str, event_id: str) -> Self | None:
@@ -168,14 +173,43 @@ class CalendarEvent(PlatformModel):
 
     @classmethod
     async def list_overlapping_by_start_at_asc(
-        cls, company_id: str, start_at: datetime, end_at: datetime, limit: int
+        cls,
+        company_id: str,
+        start_at: datetime,
+        end_at: datetime,
+        limit: int,
+        *,
+        meeting_ids: set[str] | None = None,
     ) -> list[Self]:
         """События, пересекающие окно, ORDER BY start_at ASC, не больше limit. Пустой company_id — ValueError company_id cannot be empty. limit в теле не проверяется."""
-        return await cls.objects.filter(
+        query = cls.objects.filter(
             company_id=_calendar_required(company_id, "company_id"),
             start_at__lt=end_at,
             end_at__gt=start_at,
-        ).order_by("start_at").limit(limit).all()
+        )
+        if meeting_ids is not None:
+            if not meeting_ids:
+                return []
+            query = query.filter(
+                source=CalendarEventSource.PLATFORM, kind="meeting", event_id__in=list(meeting_ids)
+            )
+        return await query.order_by("start_at").limit(limit).all()
+
+    def _unsent_revision(self) -> Query[CalendarEvent]:
+        return CalendarEvent.objects.filter(
+            company_id=self.company_id, event_id=self.event_id, updated_at=self.updated_at,
+            sync_join_reminder_sent_at__isnull=True,
+        )
+
+    async def reminder_pending(self) -> bool:
+        """За время получения ссылки встреча могла измениться или исчезнуть."""
+        return self.sync_join_reminder_sent_at is None and await self._unsent_revision().exists()
+
+    async def mark_reminder_sent_if_unchanged(self) -> bool:
+        """Обновляем только отметку и версию, не перезаписывая метаданные встречи."""
+        now = utcnow()
+        changed = await self._unsent_revision().update(sync_join_reminder_sent_at=now, updated_at=now)
+        return changed == 1
 
     @classmethod
     async def list_unsent_platform_meeting_reminders_by_start_at_asc(
@@ -188,29 +222,29 @@ class CalendarEvent(PlatformModel):
         """События платформы в полуинтервале start_at, с sync_link_token, sync_meeting = 1 и без sync_join_reminder_sent_at. ORDER BY start_at ASC, не больше limit. limit в теле не проверяется."""
         rows = await execute_raw(
             """
-            SELECT event_id, company_id, source, source_id, namespace, kind, title,
-                   description, location, status, timezone, all_day, start_at, end_at,
+            SELECT event_id, company_id, source::text AS source, source_id, namespace, kind, title,
+                   description, location, status::text AS status, timezone, all_day, start_at, end_at,
                    attendees, recurrence_rule, recurrence_id, series_id, deep_link,
                    external_refs, metadata, mailbox_binding_id, created_by_user_id,
-                   updated_by_user_id, created_at, updated_at
+                   updated_by_user_id, created_at, updated_at, sync_join_reminder_sent_at
             FROM calendar_events
             WHERE source::text = $1
               AND start_at >= $2
               AND start_at < $3
-              AND metadata->>'sync_link_token' IS NOT NULL
+              AND status::text <> $5
+              AND metadata->>'sync_link_token' <> ''
               AND metadata->>'sync_meeting' = '1'
-              AND metadata->>'sync_join_reminder_sent_at' IS NULL
+              AND sync_join_reminder_sent_at IS NULL
             ORDER BY start_at ASC
             LIMIT $4
             """,
-            [CalendarEventSource.PLATFORM.value, window_start, window_end, limit],
+            [CalendarEventSource.PLATFORM.value, window_start, window_end, limit, CalendarEventStatus.CANCELLED.value],
             using="shared",
         )
         return [
             cls.model_validate(require_json_object(row, "calendar_events"))
             for row in rows
         ]
-
 
 
 class CalendarEventUpsertPayload(StrictBaseModel):
@@ -222,10 +256,10 @@ class CalendarEventUpsertPayload(StrictBaseModel):
     description: str | None = None
     location: str | None = None
     status: CalendarEventStatus = CalendarEventStatus.CONFIRMED
-    timezone: str = "UTC"
+    timezone: TimeZoneName
     all_day: bool = False
-    start_at: datetime
-    end_at: datetime
+    start_at: Instant
+    end_at: Instant
     attendees: list[CalendarAttendee] = Field(default_factory=list)
     recurrence_rule: str | None = None
     recurrence_id: str | None = None
@@ -234,12 +268,19 @@ class CalendarEventUpsertPayload(StrictBaseModel):
     metadata: dict[str, str] = Field(default_factory=dict)
     mailbox_binding_id: str | None = None
 
+    @field_validator("metadata")
+    @classmethod
+    def _only_scheduler_marks_delivery(cls, metadata: dict[str, str]) -> dict[str, str]:
+        if "sync_join_reminder_sent_at" in metadata:
+            raise ValueError("Reminder receipt is managed by the scheduler")
+        return metadata
+
 
 class CalendarIntegrationCredentials(StrictBaseModel):
     username: str | None = None
     access_token: str
     refresh_token: str | None = None
-    expires_at: datetime | None = None
+    expires_at: Instant | None = None
     scope: str | None = None
     token_type: str | None = None
 
@@ -266,8 +307,8 @@ class CalendarIntegration(StrictBaseModel):
     mailbox_binding_id: str | None = None
     credentials: CalendarIntegrationCredentials = Field(exclude=True)
     settings: CalendarIntegrationSettings = Field(default_factory=CalendarIntegrationSettings)
-    created_at: datetime
-    updated_at: datetime
+    created_at: Instant
+    updated_at: Instant
 
 
 class CalendarAutolinkStatus(StrEnum):
@@ -297,7 +338,7 @@ class CalendarIntegrationConnectPayload(StrictBaseModel):
     username: str | None = None
     access_token: str
     refresh_token: str | None = None
-    expires_at: datetime | None = None
+    expires_at: Instant | None = None
     scope: str | None = None
     token_type: str | None = None
     default_calendar_id: str | None = None

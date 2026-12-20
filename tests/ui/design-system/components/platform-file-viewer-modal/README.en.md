@@ -30,7 +30,7 @@ The component provides the shared platform interface for file viewer modal. The 
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The contract runs the browser scenarios in [`platform-file-viewer-modal.spec.ts`](../../../../frontend_core/browser/components/platform-file-viewer-modal.spec.ts).
 
 ## Keyboard and accessibility
 

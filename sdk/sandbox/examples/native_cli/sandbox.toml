@@ -1,0 +1,10 @@
+language = "generic"
+
+[runtime]
+executables = ["bin/report"]
+
+[invoke]
+kind = "cli"
+argv = ["./bin/report"]
+input = "stdin_json"
+output = "json"

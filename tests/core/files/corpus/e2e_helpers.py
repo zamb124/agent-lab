@@ -6,9 +6,9 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from apps.flows.src.state import ExecutionState
-from apps.sandbox.di import SandboxDi
 from core.capabilities import (
     CapabilityCallRequest,
+    CapabilityCallResponse,
     CapabilityExecutionContext,
     CapabilityExecutionTokenClaims,
     execution_token_exp,
@@ -81,10 +81,10 @@ def capability_files_read_request(
 
 
 def file_caller(
-    sandbox_di: SandboxDi, req: CapabilityCallRequest
+    invoke: Callable[[CapabilityCallRequest], Awaitable[CapabilityCallResponse]], req: CapabilityCallRequest
 ) -> Callable[[str, JsonObject], Awaitable[JsonObject]]:
     async def call(name: str, kwargs: JsonObject) -> JsonObject:
-        response = await sandbox_di.capability_registry.call(
+        response = await invoke(
             req.model_copy(update={"name": "files." + name, "kwargs": kwargs})
         )
         assert response.status == "ok"

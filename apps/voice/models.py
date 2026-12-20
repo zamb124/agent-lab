@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Annotated, Literal, NotRequired, Required, TypeAlias, TypedDict
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from core.models import StrictBaseModel
 from core.types import JsonObject, SpeechProvider, VadProvider
+from core.utils.time import Instant
 
 
 class VoiceProvidersHealth(BaseModel):
@@ -19,7 +19,7 @@ class VoiceProvidersHealth(BaseModel):
     stt_provider: SpeechProvider = Field(description="Deployment-default STT provider.")
     tts_provider: SpeechProvider = Field(description="Deployment-default TTS provider.")
     vad_provider: VadProvider = Field(description="Deployment-default VAD provider.")
-    checked_at: datetime = Field(description="Время проверки health snapshot.")
+    checked_at: Instant = Field(description="Время проверки health snapshot.")
 
 
 class VoiceMediaUplinkConfig(TypedDict):

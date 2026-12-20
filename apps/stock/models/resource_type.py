@@ -17,7 +17,7 @@ from oxyde import Field as DbField
 from oxyde import Index
 
 from apps.stock.models.common import MONEY_DB, STOCK_DB
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class StockResourceType(PlatformModel):
@@ -58,8 +58,8 @@ class StockResourceType(PlatformModel):
     max_load_weight: Decimal | None = DbField(default=None, db_type=MONEY_DB)
     storage_type_ids: list[str] = DbField(default_factory=list)
     """Доступные типы хранения (зоны); пусто — весь склад."""
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def create(cls, row: Self) -> Self:

@@ -14,7 +14,7 @@ Start a conversation. Two memory icons appear at the top right. Hover over each 
 
 ## Step 2. Ask about the Friday report
 
-Type ‘When is the Friday report due?’ Look above the reply for ‘Recalled 1 from memory’. Each bank has its own label. If the search turns up nothing, try words from the record title.
+Type ‘When is the Friday report due?’ Expand Activity above the reply and look for ‘Recalled 1 from memory’. Each bank has its own label. If the search turns up nothing, try words from the record title.
 
 ![Ask about the Friday report](chat-memory-brain--02-chat-memory-chip-in-feed.png)
 

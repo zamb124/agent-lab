@@ -8,7 +8,6 @@ Zero-Guess: все ошибки обнаруживаются на этапе к�
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
 from typing import ClassVar, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -20,6 +19,7 @@ from core.errors import (
 from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.types import JsonObject, require_json_object
+from core.utils.time import Instant, utcnow
 
 logger = get_logger(__name__)
 
@@ -79,8 +79,8 @@ class CompiledGraph(StrictBaseModel):
     variables: JsonObject = Field(default_factory=dict, description="Резолвнутые переменные")
 
     # Метаданные компиляции
-    compiled_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc), description="Время компиляции"
+    compiled_at: Instant = Field(
+        default_factory=utcnow, description="Время компиляции"
     )
     checksum: str = Field(..., description="Хеш конфига для кеширования")
 

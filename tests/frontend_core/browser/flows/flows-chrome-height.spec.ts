@@ -7,8 +7,7 @@ import { PLATFORM_LARA_TOGGLE_EVENT } from '@platform/lib/flow-ui/shell/preferen
 import flowsRu from '../../../../core/i18n/translations/ru/flows.json' with { type: 'json' };
 import { fixture, fixtureCleanup, html, expect, elementUpdated, nextFrame } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { CoreEvents, collectFactories, getPlatformBus } from '@platform/lib/events/index.js';
-import { registerFactory } from '@platform/lib/events/factory-registry.js';
+import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { editorResource } from '../../../../apps/flows/ui/events/resources/editor.resource.js';
 import {
     flowsResource,
@@ -24,6 +23,16 @@ import {ensureTokensLoaded, q, qs, qsa, shadow, type TestEl} from '../helpers/do
 
 const FACTORIES = [editorResource, flowsResource, flowUpdateOp, flowReloadFromBundleOp, branchRemoveOp, interfaceEditorSlice];
 
+async function setupEditor(width: number) {
+    await setViewport({ width, height: 844 });
+    await ensureTokensLoaded();
+    const bus = bootstrapTestBus({ factories: FACTORIES });
+    const locale = bus.getState().i18n.locale;
+    bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale, bundle: { flows: flowsRu } }, { source: 'system' });
+    bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale, default_namespace: 'flows' }, { source: 'system' });
+    return bus;
+}
+
 function buttonHeight(platformButton: TestEl) {
     return qs(shadow(platformButton), 'button').getBoundingClientRect().height;
 }
@@ -33,16 +42,14 @@ describe('flows chrome height canon', () => {
         resetPlatformState();
     });
 
-    afterEach(() => {
+    const viewport = { width: innerWidth, height: innerHeight };
+    afterEach(async () => {
         fixtureCleanup();
+        await setViewport(viewport);
     });
 
     it('editor header icon-only buttons stay within chrome tier (28–32px)', async () => {
-        for (const factory of FACTORIES) {
-            registerFactory(factory);
-        }
-        const collected = collectFactories(FACTORIES);
-        bootstrapTestBus({ slices: collected.slices, effects: [] });
+        await setupEditor(1440);
 
         const el = await fixture<TestEl>(html`
             <flows-editor-header flow-id="flow-demo" branch-id="base"></flows-editor-header>
@@ -64,11 +71,7 @@ describe('flows chrome height canon', () => {
     });
 
     it('editor header stack height stays within desktop chrome rhythm (≤64px)', async () => {
-        for (const factory of FACTORIES) {
-            registerFactory(factory);
-        }
-        const collected = collectFactories(FACTORIES);
-        bootstrapTestBus({ slices: collected.slices, effects: [] });
+        await setupEditor(1440);
 
         const wrap = await fixture<TestEl>(html`
             <div style="width: 1440px;">
@@ -88,11 +91,7 @@ describe('flows chrome height canon', () => {
     });
 
     it('unified chrome with interface tools stays one bar (≤64px) without a second publish', async () => {
-        for (const factory of FACTORIES) {
-            registerFactory(factory);
-        }
-        const collected = collectFactories(FACTORIES);
-        bootstrapTestBus({ slices: collected.slices, effects: [] });
+        await setupEditor(1440);
         getPlatformBus().dispatch('flows/editor/workspace_set', { workspace: 'interface' });
 
         const wrap = await fixture<TestEl>(html`
@@ -116,12 +115,7 @@ describe('flows chrome height canon', () => {
 
     for (const width of [1440, 390, 320]) {
         it(`opens only the platform Lara assistant in the interface editor at ${width}px`, async () => {
-            await setViewport({ width, height: 844 });
-            await ensureTokensLoaded();
-            const bus = bootstrapTestBus({ factories: FACTORIES });
-            const locale = bus.getState().i18n.locale;
-            bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale, bundle: { flows: flowsRu } }, { source: 'system' });
-            bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale, default_namespace: 'flows' }, { source: 'system' });
+            const bus = await setupEditor(width);
             bus.dispatch('flows/editor/workspace_set', { workspace: 'interface' });
 
             const header = await fixture<TestEl>(html`

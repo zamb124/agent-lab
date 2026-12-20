@@ -10,6 +10,7 @@
  */
 
 import { mobileResumeHash } from '@platform/lib/utils/mobile-chat.js';
+import { billingReadOnly } from './billing-access.js';
 import { mobileShell } from '@platform/lib/utils/mobile-shell.js';
 import { html, css } from 'lit';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -37,6 +38,7 @@ import { PlatformApp } from '@platform/lib/base/PlatformApp.js';
 import { mobileBrowser, mobilePage } from '@platform/lib/utils/mobile-product.js';
 import { isStandaloneOrNativeAppShell } from '@platform/lib/utils/native-app-shell.js';
 import { createRouterEffect } from '@platform/lib/events/effects/router.effect.js';
+import { CoreEvents } from '@platform/lib/events/contract.js';
 import { CoreAuthEvents } from '@platform/lib/events/effects/auth.effect.js';
 import type { CompanyRecord } from '@platform/lib/events/reducers/companies.js';
 import { FRONTEND_ROUTES, LANDING_ROUTE_KEYS, PUBLIC_ROUTE_KEYS } from './frontend-routes.js';
@@ -211,9 +213,9 @@ import '../pages/billing/billing-page.js';
 import '../pages/scheduler-tasks-page.js';
 import '../pages/settings/settings-page.js';
 import '../pages/leads-requests-page.js';
-import '../pages/admin/tracing-page.js';
-import '../pages/admin/crawl-report-page.js';
-import '../pages/admin/billing-admin-page.js';
+const tracingPage = routeModule(() => import('../pages/admin/tracing-page.js'));
+const crawlPage = routeModule(() => import('../pages/admin/crawl-report-page.js'));
+const billingAdminPage = routeModule(() => import('../pages/admin/billing-admin-page.js'));
 import type {CSSResultGroup, PropertyValues} from 'lit';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -301,8 +303,7 @@ export class FrontendApp extends PlatformApp {
         billingSubscriptionLoadOp,
         billingUsageLoadOp,
         billingHistoryLoadOp,
-        billingPlanChangeOp,
-        billingTopupOp,
+        ...(billingReadOnly ? [] : [billingPlanChangeOp, billingTopupOp]),
         settingsLoadOp,
         companyStoragesLoadOp,
         companyStoragesProbeOp,
@@ -378,6 +379,13 @@ export class FrontendApp extends PlatformApp {
 
     constructor() {
         super();
+        // Только новый переход. При возврате по истории позицию восстанавливает браузер.
+        this.useEvent(CoreEvents.ROUTER_ROUTE_CHANGED, ({ payload }) => {
+            if (isPlainRecord(payload) && payload.replace === false
+                && typeof payload.routeKey === 'string' && LANDING_ROUTE_KEYS.has(payload.routeKey)) {
+                window.scrollTo({ top: 0, behavior: 'instant' });
+            }
+        });
         this._deferredAuthMeRequested = false;
         this._lastPublicMetaSig = '';
         this._publicSiteBundle = this.useOp('frontend/public_site_bundle');
@@ -731,9 +739,9 @@ export class FrontendApp extends PlatformApp {
             case 'scheduler-tasks':   content = html`<frontend-scheduler-tasks-page></frontend-scheduler-tasks-page>`; break;
             case 'settings':          content = html`<frontend-settings-page></frontend-settings-page>`; break;
             case 'lead-requests':     content = html`<frontend-leads-requests-page></frontend-leads-requests-page>`; break;
-            case 'platform-tracing':  content = html`<frontend-tracing-page></frontend-tracing-page>`; break;
-            case 'crawl-report':      content = html`<frontend-crawl-report-page></frontend-crawl-report-page>`; break;
-            case 'platform-billing':  content = html`<frontend-billing-admin-page></frontend-billing-admin-page>`; break;
+            case 'platform-tracing':  content = tracingPage(html`<frontend-tracing-page></frontend-tracing-page>`); break;
+            case 'crawl-report':      content = crawlPage(html`<frontend-crawl-report-page></frontend-crawl-report-page>`); break;
+            case 'platform-billing':  content = billingAdminPage(html`<frontend-billing-admin-page></frontend-billing-admin-page>`); break;
             default:                  content = html`<dashboard-page></dashboard-page>`; break;
         }
         return this.renderIsland(content, { sidebar: html`<frontend-sidebar></frontend-sidebar>` });

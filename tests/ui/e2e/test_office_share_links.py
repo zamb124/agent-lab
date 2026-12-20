@@ -175,8 +175,8 @@ async def test_office_share_catalog_and_document(
     await access_modal.get_by_role("button", name=re.compile("Сохранить|Save")).click()
     await expect(access_modal).to_be_hidden(timeout=45000)
     row = ui_page_system.locator("platform-file-row").filter(has_text=doc_title).first
-    await row.locator("office-file-actions-menu button.trigger").click()
-    await ui_page_system.locator("office-file-actions-menu .item").filter(has_text="Доступ").click()
+    await row.locator("office-entry-actions-menu button.trigger").click()
+    await ui_page_system.locator("office-entry-actions-menu .item").filter(has_text="Доступ").click()
     doc_access = ui_page_system.locator("office-access-modal")
     await expect(doc_access).to_be_visible(timeout=30000)
     await scenario.step(

@@ -133,16 +133,16 @@ describe('wiki page save failure', function () {
         seedWikiTranslations();
         await waitUntil(() => {
             const input = shadow(viewRoot()).querySelector('[data-wiki-title]');
-            return input instanceof HTMLInputElement && input.value === CONFIRMED_TITLE;
+            return input instanceof HTMLTextAreaElement && input.value === CONFIRMED_TITLE;
         });
         seedWikiTranslations();
 
-        const title = qs<HTMLInputElement>(shadow(viewRoot()), '[data-wiki-title]');
+        const title = qs<HTMLTextAreaElement>(shadow(viewRoot()), '[data-wiki-title]');
         title.value = PENDING_TITLE;
         title.dispatchEvent(new Event('input', { bubbles: true }));
         await waitUntil(() => shadow(viewRoot()).textContent?.includes('Saving…') === true);
         seedWikiTranslations();
-        expect(qs<HTMLInputElement>(shadow(viewRoot()), '[data-wiki-title]').value).to.equal(PENDING_TITLE);
+        expect(qs<HTMLTextAreaElement>(shadow(viewRoot()), '[data-wiki-title]').value).to.equal(PENDING_TITLE);
         await shootTitle(SHOT_PENDING);
 
         await waitUntil(
@@ -151,7 +151,7 @@ describe('wiki page save failure', function () {
             { timeout: 5000 },
         );
         seedWikiTranslations();
-        expect(qs<HTMLInputElement>(shadow(viewRoot()), '[data-wiki-title]').value).to.equal(PENDING_TITLE);
+        expect(qs<HTMLTextAreaElement>(shadow(viewRoot()), '[data-wiki-title]').value).to.equal(PENDING_TITLE);
         expect(qs(shadow(viewRoot()), '.save-state').textContent).to.include(FAILURE);
         expect(qs(shadow(viewRoot()), '.save-state').getAttribute('data-state')).to.equal('failed');
         await shootTitle(SHOT_FAILED);

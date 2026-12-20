@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
 
 from apps.frontend.config import DesktopReleaseConfig
 from core.errors.boundary import PlatformNotFoundError
 from core.files.object_store.gate import FileGate, PlatformObjectHandle
+from core.utils.time import Instant
 
 UPDATER_MANIFEST_NAME = "latest.json"
 UPDATER_MANIFEST_CONTENT_TYPE = "application/json"
@@ -86,7 +86,7 @@ class DesktopReleaseObject:
     cache_control: str
     content_length: int
     etag: str
-    last_modified: datetime
+    last_modified: Instant
     handle: PlatformObjectHandle
 
 

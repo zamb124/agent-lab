@@ -19,7 +19,7 @@ The component provides the shared platform interface for file table. The impleme
 
 ## Public contract
 
-- Public reactive properties: `columns`, `sortKey`, `sortDir`, `selectable`, `allSelected`, `ariaLabel`.
+- Public reactive properties: `columns`, `sortKey`, `sortDir`, `selectable`, `someSelected`, `allSelected`, `ariaLabel`.
 - DOM events emitted by the implementation: `sort-change`, `select-all-toggle`.
 - Significant rendered elements: `platform-icon`, `input`.
 
@@ -29,11 +29,11 @@ The component provides the shared platform interface for file table. The impleme
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The header buttons sort on Enter and Space. `aria-sort` marks the active column. `someSelected` gives the select-all checkbox its mixed state.
 
 ## Keyboard and accessibility
 
-There is no component-specific key handler; input and focus rely on the native `<input>`. The implementation declares no additional shortcuts. Template accessibility is expressed through `role`, `aria-label`, role `columnheader`, role `grid`, role `row`, role `rowgroup`.
+The table uses `role="table"`. Tab visits the available buttons and checkboxes. Non-sortable headers remain plain text.
 
 ## Mobile
 

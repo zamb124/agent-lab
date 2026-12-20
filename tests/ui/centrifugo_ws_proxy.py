@@ -1,6 +1,6 @@
-"""Прокси WS браузера UI E2E: dev-порт Centrifugo → тестовый инстанс.
+"""Один прокси Centrifugo для браузера и нативных WebView.
 
-`ws.effect.ts` на локальных dev-хостах (*.localhost, *.lvh.me) открывает
+`ws.effect.ts` на локальных HTTP-хостах (*.localhost, *.lvh.me) открывает
 `ws://<host>:8000/connection/websocket` — dev-инстанс Centrifugo. Тестовый стек
 держит свой Centrifugo (CENTRIFUGO_WS_URL, по умолчанию :19000) под тестовым
 JWT-секретом. Прокси слушает :8000 на loopback и перенаправляет кадры на
@@ -8,7 +8,7 @@ JWT-секретом. Прокси слушает :8000 на loopback и пер�
 ведёт на Centrifugo: реальное сетевое соединение, без перехвата протокола
 Playwright (`route_web_socket`) и без подмены транспорта.
 
-Прокси работает в отдельном daemon-потоке со своим event loop: будь он на
+На HTTPS маршрут входит в общий TLS-шлюз. Браузерный прокси работает в отдельном daemon-потоке со своим event loop: будь он на
 session-loop воркера pytest, занятый тестом loop голодал бы и WS-кадры
 остальных xdist-воркеров вставали бы в очередь за его задачами.
 """
@@ -18,123 +18,114 @@ from __future__ import annotations
 import asyncio
 import errno
 import logging
-import os
-import ssl
 import threading
-from contextlib import suppress
+from collections.abc import Callable
+from typing import cast
 
-import websockets
+from aiohttp import WSMsgType, web
 from websockets.asyncio.client import ClientConnection, connect
-from websockets.asyncio.server import Server, ServerConnection, serve
-from websockets.http11 import Request, Response
+from websockets.exceptions import ConnectionClosed
 from websockets.typing import Subprotocol
+
+from tests.realtime.centrifugo_ws import CENTRIFUGO_WS_URL, parse_frames
 
 logger = logging.getLogger(__name__)
 
 _LISTEN_PORT = 8000
 _HEALTH_PATH = "/__ui_e2e_ws_health"
 _HEALTH_BODY = "ui-e2e-centrifugo-ws-proxy"
-_DEFAULT_UPSTREAM_URL = "ws://127.0.0.1:19000/connection/websocket"
 
 _proxy_loop: asyncio.AbstractEventLoop | None = None
-_proxy_server: Server | None = None
+_stop: asyncio.Event | None = None
 _proxy_thread: threading.Thread | None = None
 _proxy_foreign_owned = False
 _bind_done = threading.Event()
 _bind_error: OSError | None = None
 
 
-def _client_subprotocols(client: ServerConnection) -> list[Subprotocol]:
-    """Субпротоколы из handshake клиента — прозрачно пробрасываются upstream."""
-    if client.request is None:
-        raise RuntimeError("UI E2E: WebSocket handshake is missing")
-    raw = client.request.headers.get("Sec-WebSocket-Protocol", "")
-    return [Subprotocol(v.strip()) for v in raw.split(",") if v.strip()]
+async def _pump(source: web.WebSocketResponse, upstream: ClientConnection) -> None:
+    async for message in source:
+        if message.type in (WSMsgType.TEXT, WSMsgType.BINARY):
+            await upstream.send(cast(str | bytes, message.data))
+        elif message.type == WSMsgType.ERROR:
+            raise ConnectionError("WebSocket read failed") from source.exception()
 
 
-async def _pump(
-    source: ClientConnection | ServerConnection,
-    sink: ClientConnection | ServerConnection,
+async def _deliver(
+    upstream: ClientConnection, client: web.WebSocketResponse, connected: Callable[[], None] | None,
 ) -> None:
-    try:
-        async for message in source:
-            await sink.send(message)
-    except websockets.ConnectionClosed:
-        pass
+    async for message in upstream:
+        if isinstance(message, str):
+            await client.send_str(message)
+        else:
+            await client.send_bytes(message)
+        if connected is not None:
+            for frame in parse_frames(message):
+                result = frame.get("connect")
+                if isinstance(result, dict) and result.get("client"):
+                    connected()
+                    connected = None
+                    break
 
 
-async def _proxy_connection(client: ServerConnection, upstream_url: str) -> None:
-    try:
-        upstream = await connect(
-            upstream_url,
-            subprotocols=_client_subprotocols(client) or None,
-            ping_interval=None,
-            max_size=None,
-        )
-    except OSError as exc:
-        logger.warning("ui e2e ws proxy: upstream %s unreachable: %s", upstream_url, exc)
-        with suppress(websockets.ConnectionClosed):
-            await client.close(1011, "test Centrifugo unreachable")
-        return
-
-    client_to_upstream = asyncio.create_task(_pump(client, upstream))
-    upstream_to_client = asyncio.create_task(_pump(upstream, client))
-    try:
-        _, pending = await asyncio.wait(
-            {client_to_upstream, upstream_to_client},
-            return_when=asyncio.FIRST_COMPLETED,
-        )
-        for task in pending:
-            _ = task.cancel()
-        _ = await asyncio.gather(*pending, return_exceptions=True)
-    finally:
-        await upstream.close()
+async def relay_centrifugo(
+    request: web.Request, *, connected: Callable[[], None] | None = None,
+) -> web.WebSocketResponse:
+    """Forward frames unchanged. A successful Centrifugo connect is distinct from HTTP 101."""
+    offered = request.headers.get("Sec-WebSocket-Protocol", "")
+    protocols = [Subprotocol(v.strip()) for v in offered.split(",") if v.strip()]
+    async with connect(CENTRIFUGO_WS_URL, subprotocols=protocols or None, ping_interval=None, max_size=None, proxy=None) as upstream:
+        selected = [upstream.subprotocol] if upstream.subprotocol else []
+        client = web.WebSocketResponse(protocols=selected, max_msg_size=0)
+        _ = await client.prepare(request)
+        tasks = (asyncio.create_task(_pump(client, upstream)), asyncio.create_task(_deliver(upstream, client, connected)))
+        try:
+            done, _pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
+        except (ConnectionClosed, ConnectionError):
+            _ = await client.close(code=1011)
+        finally:
+            for task in tasks:
+                _ = task.cancel()
+            _ = await asyncio.gather(*tasks, return_exceptions=True)
+            _ = await client.close()
+        return client
 
 
-def _maybe_health_response(
-    connection: ServerConnection,
-    request: Request,
-) -> Response | None:
-    """HTTP healthz на WS-порту — отличает наш прокси от чужого процесса."""
-    if request.path == _HEALTH_PATH:
-        return connection.respond(200, _HEALTH_BODY)
-    return None
-
-
-async def centrifugo_proxy(tls: ssl.SSLContext | None = None) -> Server:
-    """Same frame relay for browser WS and native WebView WSS."""
-    upstream_url = os.environ.get("CENTRIFUGO_WS_URL", _DEFAULT_UPSTREAM_URL)
-
-    async def handle(client: ServerConnection) -> None:
-        await _proxy_connection(client, upstream_url)
-
-    return await serve(
-        handle, "127.0.0.1", _LISTEN_PORT, ssl=tls,
-        select_subprotocol=lambda _conn, offered: offered[0] if offered else None,
-        process_request=_maybe_health_response,
-        ping_interval=None, max_size=None,
-    )
+async def _health(_request: web.Request) -> web.Response:
+    return web.Response(text=_HEALTH_BODY)
 
 
 def _thread_main() -> None:
     """Тело daemon-потока прокси: свой event loop, независимый от воркера."""
 
     async def _main() -> None:
-        global _proxy_loop, _proxy_server, _bind_error
+        global _proxy_loop, _stop, _bind_error
         _proxy_loop = asyncio.get_running_loop()
+        app = web.Application()
+        _ = app.router.add_get(_HEALTH_PATH, _health)
+        _ = app.router.add_get("/connection/websocket", relay_centrifugo)
+        runner = web.AppRunner(app)
+        await runner.setup()
         try:
             # Только IPv4: bind «localhost» под гонкой воркеров
             # фрагментируется по семьям (::1 одному, 127.0.0.1 другому) —
             # проигравший raise-ит и закрывает свой частичный bind.
             # Браузер по Happy Eyeballs сам перебирает ::1 → 127.0.0.1.
-            _proxy_server = await centrifugo_proxy()
+            await web.TCPSite(runner, "127.0.0.1", _LISTEN_PORT).start()
         except OSError as exc:
+            await runner.cleanup()
             _bind_error = exc
             _bind_done.set()
             return
+        _stop = asyncio.Event()
         logger.info("ui e2e ws proxy: localhost:%s", _LISTEN_PORT)
         _bind_done.set()
-        await _proxy_server.serve_forever()
+        try:
+            _ = await _stop.wait()
+        finally:
+            await runner.cleanup()
 
     asyncio.run(_main())
 
@@ -181,7 +172,7 @@ async def ensure_centrifugo_ws_proxy() -> None:
     daemon-потоке, остальные проверяют healthz и переиспользуют его.
     """
     global _proxy_thread, _proxy_foreign_owned, _bind_error
-    if _proxy_server is not None and _proxy_thread is not None and _proxy_thread.is_alive():
+    if _stop is not None and _proxy_thread is not None and _proxy_thread.is_alive():
         return
     if _proxy_foreign_owned:
         # Владелец мог завершиться раньше остальных xdist-воркеров. Не
@@ -228,9 +219,9 @@ async def ensure_centrifugo_ws_proxy() -> None:
 
 async def stop_centrifugo_ws_proxy() -> None:
     """Гасит прокси, если его держит поток этого процесса."""
-    global _proxy_server, _proxy_loop
-    if _proxy_server is None or _proxy_loop is None:
+    global _stop, _proxy_loop
+    if _stop is None or _proxy_loop is None:
         return
-    _ = _proxy_loop.call_soon_threadsafe(_proxy_server.close)
-    _proxy_server = None
+    _ = _proxy_loop.call_soon_threadsafe(_stop.set)
+    _stop = None
     _proxy_loop = None

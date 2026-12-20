@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import secrets
 from datetime import datetime
+from uuid import UUID
 
 from apps.wiki.content.markdown_file import (
     WikiMarkdownFrontMatter,
@@ -88,7 +89,7 @@ from core.files.object_store.policy import can_publish_file
 from core.files.object_store.principals import SessionPrincipal
 from core.logging import get_logger
 from core.models.i18n_models import Language
-from core.utils.ids import generate_id
+from core.utils.ids import generate_id, request_entity_id
 from core.utils.time import utcnow
 
 logger = get_logger(__name__)
@@ -280,6 +281,7 @@ class WikiService:
         icon: str = "",
         *,
         wiki_page_id: str | None = None,
+        request_id: UUID | None = None,
     ) -> WikiPage:
         parent: WikiPage | None = None
         if parent_page_id is not None:
@@ -289,6 +291,21 @@ class WikiService:
 
         document = normalize_document_in_serialization_order(content) if content is not None else empty_document()
         now = utcnow()
+        if request_id is not None:
+            # The unique page PK is the owner receipt. Concurrent inserts cannot create a second page.
+            if wiki_page_id is not None:
+                raise ValueError("Page identity and request id are mutually exclusive")
+            wiki_page_id = "wpg_" + request_entity_id(request_id, "wiki", company_id, namespace, user_id)
+            previous = await WikiPage.alive_page(company_id, namespace, wiki_page_id)
+            if previous is not None:
+                previous = await self.require_editable_page(company_id, namespace, wiki_page_id, user_id)
+                if (
+                    previous.created_by_user_id != user_id or previous.title != title
+                    or previous.icon != icon or previous.parent_page_id != parent_page_id
+                    or previous.text_markdown != document_to_markdown(document)
+                ):
+                    raise ValueError("Creation request no longer matches the page")
+                return previous
         if wiki_page_id is None:
             wiki_page_id = generate_id("wpg")
         position = await WikiPage.next_position(company_id, namespace, parent_page_id)
@@ -344,6 +361,9 @@ class WikiService:
         content: ProseMirrorNode,
         title: str | None = None,
         create_revision: bool = True,
+        *,
+        expected_updated_at: datetime | None = None,
+        request_id: UUID | None = None,
     ) -> WikiPage:
         """Записать новое содержимое страницы.
 
@@ -352,18 +372,27 @@ class WikiService:
         """
         page = await self.require_editable_page(company_id, namespace, wiki_page_id, user_id)
 
-        if create_revision:
-            await self._store_revision(page)
+        if request_id is not None and (not create_revision or expected_updated_at is None):
+            raise ValueError("A retryable edit requires a base version and revision history")
 
         document = normalize_document_in_serialization_order(content)
         page.content = document
         page.text_markdown = document_to_markdown(document)
         page.last_edited_by_user_id = user_id
-        page.revision_count = page.revision_count + 1 if create_revision else page.revision_count
         if title is not None:
             page.title = title
 
-        stored = await WikiPage.update_in_namespace(page)
+        revision_id = generate_id("wrv") if create_revision else None
+        if request_id is not None and expected_updated_at is not None:
+            revision_id = "wrv_" + request_entity_id(
+                request_id, "wiki.edit", company_id, namespace, wiki_page_id, user_id,
+                expected_updated_at.isoformat(), page.title, document.model_dump_json(),
+            )
+        stored, changed = await WikiPage.update_in_namespace(
+            page, expected_updated_at=expected_updated_at, revision_id=revision_id
+        )
+        if not changed:
+            return stored
         await self._index_content(stored)
         await publish_wiki_page_event(
             WIKI_PAGE_UPDATED, WikiPage.summary(stored, False), company_id
@@ -401,7 +430,7 @@ class WikiService:
             page.is_full_width = is_full_width
         page.last_edited_by_user_id = user_id
 
-        stored = await WikiPage.update_in_namespace(page)
+        stored, _ = await WikiPage.update_in_namespace(page)
         await self._rag.index_page(stored)
         await publish_wiki_page_event(
             WIKI_PAGE_UPDATED, WikiPage.summary(stored, False), company_id
@@ -665,7 +694,7 @@ class WikiService:
         )
         page = await self.require_page(company_id, namespace, wiki_page_id)
         page.last_edited_by_user_id = user_id
-        stored = await WikiPage.update_in_namespace(page)
+        stored, _ = await WikiPage.update_in_namespace(page)
         try:
             await self._access.sync_page_created(
                 stored,
@@ -687,20 +716,6 @@ class WikiService:
         return stored
 
     # --- ревизии ---
-
-    async def _store_revision(self, page: WikiPage) -> None:
-        revision = WikiRevision(
-            wiki_revision_id=generate_id("wrv"),
-            wiki_page_id=page.wiki_page_id,
-            company_id=page.company_id,
-            namespace=page.namespace,
-            title=page.title,
-            content=page.content,
-            text_markdown=page.text_markdown,
-            author_user_id=page.last_edited_by_user_id,
-            created_at=utcnow(),
-        )
-        _ = await WikiRevision.create(revision)
 
     async def list_revisions(
         self, company_id: str, namespace: str, user_id: str, wiki_page_id: str, limit: int = 50

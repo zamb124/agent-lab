@@ -18,7 +18,7 @@
 - search.provider.* — Search MCP provider calls; BYOK/company credentials create
   zero-cost usage via platform.billing.cost_origin=company, system/public main search is not marked pending
 
-Категория биллинга tool не используется: вызовы инструментов не тарифицируются.
+Для sandbox.compute действует единое правило вне редактируемого каталога. Платы за сам вызов инструмента нет.
 
 OpenRouter: при platform.llm.provider_reported_cost на span пишется
 platform.billing.settlement_quantity_rub; правило llm_openrouter_usd_to_rub (first_win, приоритет 5)
@@ -35,6 +35,19 @@ from core.billing.settlement_rules import (
     SettlementRulesDocument,
 )
 from core.models.billing_models import UsageType
+from core.models.sandbox_month import COMPUTE_RESOURCE
+
+SANDBOX_COMPUTE_RULE = SettlementRule(
+    rule_id="sandbox_compute",
+    priority=40,
+    resource_name=COMPUTE_RESOURCE,
+    usage_type=UsageType.AGENT_EXECUTION,
+    quantity_from=f"attr:{trace_attr.ATTR_BILLING_QUANTITY}",
+    match=SettlementRuleMatch(
+        operation_name_equals="sandbox.compute",
+        attribute_keys_present=[trace_attr.ATTR_BILLING_QUANTITY],
+    ),
+)
 
 
 def default_settlement_rules_document() -> SettlementRulesDocument:
@@ -225,39 +238,6 @@ def default_settlement_rules_document() -> SettlementRulesDocument:
                         trace_attr.ATTR_BILLING_QUANTITY,
                         trace_attr.ATTR_BILLING_RESOURCE_NAME,
                     ],
-                ),
-            ),
-            SettlementRule(
-                rule_id="sandbox_guest_start",
-                priority=40,
-                resource_name="guest:start",
-                usage_type=UsageType.AGENT_EXECUTION,
-                quantity_from=f"attr:{trace_attr.ATTR_BILLING_QUANTITY}",
-                match=SettlementRuleMatch(
-                    operation_name_equals="sandbox.guest.start",
-                    attribute_keys_present=[trace_attr.ATTR_BILLING_QUANTITY],
-                ),
-            ),
-            SettlementRule(
-                rule_id="sandbox_guest_session_seconds",
-                priority=41,
-                resource_name="guest:runtime_second",
-                usage_type=UsageType.AGENT_EXECUTION,
-                quantity_from=f"attr:{trace_attr.ATTR_BILLING_QUANTITY}",
-                match=SettlementRuleMatch(
-                    operation_name_equals="sandbox.guest.session_usage",
-                    attribute_keys_present=[trace_attr.ATTR_BILLING_QUANTITY],
-                ),
-            ),
-            SettlementRule(
-                rule_id="sandbox_guest_build_seconds",
-                priority=42,
-                resource_name="guest:build_second",
-                usage_type=UsageType.AGENT_EXECUTION,
-                quantity_from=f"attr:{trace_attr.ATTR_BILLING_QUANTITY}",
-                match=SettlementRuleMatch(
-                    operation_name_equals="sandbox.guest.build_usage",
-                    attribute_keys_present=[trace_attr.ATTR_BILLING_QUANTITY],
                 ),
             ),
         ],

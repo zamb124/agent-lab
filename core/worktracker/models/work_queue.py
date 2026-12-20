@@ -7,7 +7,7 @@ from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class WorkQueue(PlatformModel):
@@ -21,8 +21,8 @@ class WorkQueue(PlatformModel):
     name: str = DbField(max_length=255, min_length=1)
     work_queue_slug: str = DbField(max_length=120, min_length=1)
     owner_user_id: str = DbField(max_length=100, min_length=1)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     description: str | None = DbField(default=None, db_type="TEXT")
 
     class Meta:

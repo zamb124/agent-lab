@@ -14,7 +14,7 @@ from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.runtime.tool_call_context import get_active_tool_call_context
 from apps.flows.src.services.hitl_client import HitlClient
 from apps.flows.src.state.interrupt import HandoffMode, OperatorTaskInterrupt
-from apps.flows.src.tools.decorator import tool
+from apps.flows.src.tools.sandbox_tool import SandboxTool, sandbox_tool
 from apps.flows.tools.tool_access import STANDARD_USER_TOOL_GROUPS
 from core.types import JsonObject
 
@@ -84,7 +84,7 @@ class FinalAnswerArgs(BaseModel):
     )
 
 
-@tool(
+@SandboxTool.declare(
     name="reason",
     description="Запиши свои рассуждения перед принятием решения. Опиши: что наблюдаешь, анализ ситуации, план действий, следующий шаг.",
     tags=["misc"],
@@ -111,7 +111,7 @@ async def reason(
     return f"Рассуждения записаны. Выполняй: {next_action}"
 
 
-@tool(
+ask_user = sandbox_tool(
     name="ask_user",
     codegen_capability="flow.ask_user",
     description="Задает вопрос пользователю и ожидает ответ. Используй когда нужна информация от пользователя.",
@@ -119,12 +119,9 @@ async def reason(
     parameters_model=AskUserArgs,
     permission=list(STANDARD_USER_TOOL_GROUPS),
 )
-async def ask_user(question: str, *, state: "ExecutionState") -> str:
-    _ = state
-    raise FlowInterrupt(question=question)
 
 
-@tool(
+@SandboxTool.declare(
     name="hitl_operator_task",
     description="Ставит выполнение на паузу до обработки оператором: заголовок задачи, очередь назначения, текст статуса для пользователя в чате. При возобновлении после ответа оператора возвращает его текст — повторный вызов в той же re-execution генерации не паркует flow заново.",
     tags=["misc"],
@@ -177,25 +174,10 @@ async def hitl_operator_task(
     )
 
 
-@tool(
+final_answer = sandbox_tool(
     name="final_answer",
     description="Формирует финальный обоснованный ответ. Требует указать ответ, обоснование, уверенность и источники.",
     tags=["misc"],
     react_role=ReactToolRole.EXIT,
     parameters_model=FinalAnswerArgs,
 )
-async def final_answer(
-    answer: str,
-    justification: str,
-    confidence: float,
-    sources: list[str] | None = None,
-    *,
-    state: "ExecutionState",
-) -> JsonObject:
-    _ = state
-    return {
-        "answer": answer,
-        "justification": justification,
-        "confidence": confidence,
-        "sources": sources or [],
-    }

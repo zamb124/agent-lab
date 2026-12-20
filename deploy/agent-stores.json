@@ -1,0 +1,22 @@
+{
+  "claude": {
+    "patch": 0,
+    "sha256": "6223c2f37d7d1f93cd9873bbbe3c14934c04007d2624e68b838aaa8117b36f01"
+  },
+  "codex": {
+    "patch": 0,
+    "sha256": "df73c04cbf8c2f8576bc4f1d6d4817fb15b2d94d58f8f233b18c15e5cf0ceba7"
+  },
+  "cursor": {
+    "patch": 0,
+    "sha256": "c22613c82fcb67ea62c950367ffc30f14cd57aab641efff0a1b9248baef0fa0d"
+  },
+  "gemini": {
+    "patch": 0,
+    "sha256": "e902db1f5f311ab9bd2e966e3a419d8cd1390735c1e61e96fb9dc930e2321c8b"
+  },
+  "registry": {
+    "patch": 0,
+    "sha256": "abcc82780e513c9970e5af77d95494533b05c1aaa34fb984db2d40bf7908ea64"
+  }
+}

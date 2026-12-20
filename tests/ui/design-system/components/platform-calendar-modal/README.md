@@ -4,7 +4,7 @@
 
 ## Назначение
 
-Компонент предоставляет единый платформенный интерфейс для календаря модального окна. Реализация строит интерфейс на `button` и связанных дочерних элементах.
+Модальное окно открывает календарь Core. Сетка, навигация по датам и форма встречи общие для всей платформы.
 
 ## Когда использовать
 
@@ -19,17 +19,13 @@
 
 ## Публичный контракт
 
-- Внутренние состояния рендера: `_view`, `_anchorDate`, `_saving`, `_syncing`, `_selectedEventId`, `_activeProvider`, `_activeIntegrationId`, `_integrationsMenuOpen`, `_integrationModalProvider`, `_eventDialogOpen`, `_showDescriptionField`, `_uploadingAttachments`, `_eventAttachments`, `_eventMetadata`, `_selectedEventSource`, `_selectedEventKind`, `_selectedEventNamespace`, `_attendeeDraft`, `_attendeeDropdownOpen`, `_eventForm`, `_integrationForm`, `_isCompactLayout`, `_dateSheetOpen`, `_dateSheetMonthRef`, `_eventDeepLink`, `_dragEvent`, `_dragGhostTop`, `_dragGhostLeft`, `_pendingAttachmentUploads`.
-- Реализация не отправляет собственных DOM-событий.
-- Значимые элементы шаблона: `button`, `platform-icon`, `img`, `input`, `textarea`, `platform-date-picker`, `platform-switch`, `platform-timezone-picker`, `select`, `a`, `platform-mail-calendar-rail`.
+Откройте весь календарь вызовом `this.openModal('platform.calendar')`. Внутри окна работает `<platform-calendar dismissible>`. Событие `dismiss` закрывает окно.
+
+На странице встреч Sync подключите `@platform/lib/components/platform-calendar.js` и разместите `<platform-calendar meetings-only></platform-calendar>`. Сервер отбирает встречи по членству в каналах. Страница и модальное окно независимо загружают выбранные периоды.
 
 ## Варианты и состояния
 
-- `default` — манифест не передаёт свойства; сценарии: `render`.
-
-Контрактные проверки:
-
-- Контрактный тест проверяет регистрацию custom element; отдельное интерактивное поведение тестом не закреплено.
+Вариант `default` открывает окно. Тесты проверяют расположение и контраст событий в обеих темах, пересекающиеся встречи, навигацию и встроенную форму.
 
 ## Клавиатура и доступность
 
@@ -37,16 +33,13 @@
 
 ## Мобильные устройства
 
-В реализации есть responsive-правила: `(max-width: 768px)`, `(max-width: 1100px)`, `(max-width: 1279px)`, `(max-width: 767px)`. На этих условиях меняется только CSS-компоновка; свойства и события остаются теми же.
+До 767 пикселей календарь показывает один день и полосу недели. При выборе другого дня загруженной недели повторный запрос не нужен.
 
 ## Короткий пример
 
-```js
-const element = document.createElement('platform-calendar-modal');
-container.append(element);
+```ts
+this.openModal('platform.calendar');
 ```
-
-Пример использует только свойства варианта `default` из `manifest.yaml`.
 
 ## Визуальная демонстрация
 

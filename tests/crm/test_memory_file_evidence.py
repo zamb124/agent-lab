@@ -9,13 +9,13 @@ import pytest
 from apps.crm.models.crm_entity import CRMEntity
 from apps.crm.models.relationship import Relationship
 from apps.flows.src.runtime.llm_context_memory import CRMContextMemorySource
-from apps.flows.tools.crm.crm_memory_tools import crm_memory_import, crm_memory_recall
-from apps.sandbox.capability.services.crm_capabilities import invoke_crm_client
+from apps.flows.tools.builtin_catalog import builtin_tools
+from core.capabilities.crm_capabilities import CRM
 from core.clients.crm_client import CrmClient
 from core.clients.crm_models import CrmMemoryReflectArgs
-from core.clients.service_client import ServiceClient
+from core.clients.sandbox_client import SandboxClient
+from core.clients.service_client import ServiceClient, ServiceClientError
 from core.context import require_context
-from core.errors.boundary import PlatformAccessDeniedError
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.reader.extract_cache import extract_cache_key
 from core.files.reader.models import ReadFileEnvelope
@@ -135,7 +135,7 @@ async def test_correction_preserves_independent_support(crm_client, office_clien
 
 async def test_source_revocation_keeps_bank_but_hides_quotes(
     crm_client, office_client, frontend_client, auth_headers_system, auth_headers_system_user2, system_user2_id, unique_id,
-    monkeypatch, crm_di, sandbox_di,
+    monkeypatch, crm_di, sandbox_client, frontend_di,
 ):
     owner, peer = auth_headers_system, auth_headers_system_user2
     namespace = f"memaccess-{unique_id}"
@@ -177,7 +177,7 @@ async def test_source_revocation_keeps_bank_but_hides_quotes(
     quote, = quotes
     assert quote["quote"] == FIRST and quote["file_evidence"] == [item["evidence"]]
     ref = selection["ref"]
-    call = file_caller(sandbox_di, capability_files_read_request(
+    call = file_caller(sandbox_client.call, capability_files_read_request(
         user_id=system_user2_id, file_ids=[fid], context_id=unique_id,
     ))
     part = ReadFileEnvelope.model_validate(await call("read", {"refs": [ref], "budget": 5}))
@@ -186,7 +186,7 @@ async def test_source_revocation_keeps_bank_but_hides_quotes(
     assert "Payment" in str(await call("grep", {"refs": [ref], "pattern": "Payment"}))
     with service_client_asgi_auth_context(peer):
         key = extract_cache_key(file_id=fid, checksum=ref["checksum"])
-    assert key and await sandbox_di.redis_client.get(key) is not None
+    assert key and await frontend_di.redis_client.get(key) is not None
     await patch_access_members(office_client, owner, resource_path=path, members=[])
 
     async def check_revoked():
@@ -201,8 +201,9 @@ async def test_source_revocation_keeps_bank_but_hides_quotes(
             ("grep", {"refs": [ref], "pattern": "Payment"}),
             ("create", {"original_name": "export.txt", "parts": [ref]}),
         ):
-            with pytest.raises(PlatformAccessDeniedError):
+            with pytest.raises(ServiceClientError) as error:
                 await call(operation, params)
+            assert error.value.status_code == 403
         assert item["fact_id"] not in await recall_evidence(crm_client, peer, namespace)
         entities = "/crm/api/v1/entities"
         mentions = await crm_client.post(
@@ -222,9 +223,9 @@ async def test_source_revocation_keeps_bank_but_hides_quotes(
             assert fid not in view.text and ref["checksum"] not in view.text and FIRST not in view.text
 
     await check_revoked()
-    assert await sandbox_di.redis_client.delete(key) == 1
+    assert await frontend_di.redis_client.delete(key) == 1
     await check_revoked()
-    assert await sandbox_di.redis_client.get(key) is None
+    assert await frontend_di.redis_client.get(key) is None
     assert item["fact_id"] in await recall_evidence(crm_client, owner, namespace)
 
 
@@ -277,14 +278,15 @@ async def test_import_tool_sdk_and_read_only_policy(
     assert denied.status_code in (403, 404), denied.text
     with service_client_asgi_auth_context(headers):
         client = CrmClient(ServiceClient())
+        gateway = SandboxClient(ServiceClient())
         state = execution_state_for_files(files=[], user_id=require_context().user.user_id)
-        preview = await crm_memory_import.with_dependencies([client]).run(args, state)
+        preview = await builtin_tools()["crm_memory_import"].with_dependencies([gateway]).run(args, state)
         assert not preview["committed"], preview
         confirm = {**args, "preview_digest": preview["preview_digest"]}
-        saved = await invoke_crm_client(client, "import_memory", confirm)
+        saved = await CRM["import_memory"].call(client, confirm)
         assert saved["committed"] and saved["items"][0]["excerpt"] == FIRST
         query = {"namespace": ns, "read_scope": "bank", "query": SUBJECT, "include_source": True}
-        recalled = await crm_memory_recall.with_dependencies([client]).run(query, state)
+        recalled = await builtin_tools()["crm_memory_recall"].with_dependencies([gateway]).run(query, state)
         assert recalled["items"][0]["file_evidence"] == [saved["items"][0]["evidence"]]
         for include in (True, False):
             source = CRMContextMemorySource(

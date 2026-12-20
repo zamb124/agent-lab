@@ -2,13 +2,13 @@
 Модели для системы платежей и пополнения баланса.
 """
 
-from datetime import datetime
 from enum import Enum
 from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from core.types import JsonObject, JsonValue
+from core.utils.time import Instant
 
 
 class PaymentStatus(str, Enum):
@@ -71,7 +71,7 @@ class PaymentSyncCandidate(BaseModel):
 
     transaction_id: str
     amount: float
-    created_at: datetime
+    created_at: Instant
 
 
 class PaymentSyncOperation(BaseModel):
@@ -148,8 +148,8 @@ class TransactionResponse(BaseModel):
     status: PaymentStatus
     payment_provider: PaymentProviderType
     external_payment_id: str | None
-    created_at: datetime
-    completed_at: datetime | None
+    created_at: Instant
+    completed_at: Instant | None
     metadata: JsonObject = Field(
         default_factory=dict,
         description="Аудит и комментарии (для гранта: granted_by_user_id, note)",

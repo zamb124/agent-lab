@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Request
@@ -19,6 +19,7 @@ from core.identity.runtime_users import ensure_persisted_runtime_user
 from core.logging import get_logger
 from core.models.embed_models import EmbedConfig, EmbedStatus
 from core.models.identity_models import Company
+from core.utils.time import Instant, format_instant, utcnow
 from core.utils.tokens import get_token_service
 from core.websocket import WsCommandError
 
@@ -39,7 +40,7 @@ class EmbedPageSessionRequest(BaseModel):
 class EmbedPageSessionResponse(BaseModel):
     token: str
     token_type: str
-    expires_at: datetime
+    expires_at: Instant
     flow_id: str
     branch_id: str
     flows_base_url: str
@@ -104,7 +105,7 @@ async def issue_embed_page_session(
 
     guest_id = f"embed_page_guest_{uuid.uuid4().hex}"
     embed_session_id = generate_embed_session_id()
-    expires_at = datetime.now(timezone.utc) + timedelta(seconds=body.expires_in_seconds)
+    expires_at = utcnow() + timedelta(seconds=body.expires_in_seconds)
     _ = await ensure_persisted_runtime_user(
         di.authz_service,
         user_id=guest_id,
@@ -117,7 +118,7 @@ async def issue_embed_page_session(
             "embed_flow_id": config.flow_id,
             "embed_branch_id": config.branch_id,
             "issued_by": EMBED_PAGE_PUBLIC_SESSION_ISSUER,
-            "token_expires_at": expires_at.isoformat(),
+            "token_expires_at": format_instant(expires_at),
             EMBED_SESSION_ID_METADATA_KEY: embed_session_id,
         },
     )

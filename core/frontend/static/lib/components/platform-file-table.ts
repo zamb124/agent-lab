@@ -2,8 +2,9 @@
  * platform-file-table — таблица файлов с заголовком колонок и sortable headers.
  */
 
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
+import { surfaceActionStyles } from '../styles/shared/button.styles.js';
 import { fileTableLayout } from '../styles/shared/file-table.styles.js';
 import { PlatformElement } from '../platform-element/index.js';
 import './platform-icon.js';
@@ -16,11 +17,14 @@ export interface FileTableColumn {
 }
 
 export class PlatformFileTable extends PlatformElement {
+    static i18nNamespace = 'platform';
+
     static override properties: PropertyDeclarations = {
         columns: { type: Array },
         sortKey: { type: String, attribute: 'sort-key' },
         sortDir: { type: String, attribute: 'sort-dir' },
         selectable: { type: Boolean, reflect: true },
+        someSelected: { type: Boolean, attribute: 'some-selected' },
         allSelected: { type: Boolean, attribute: 'all-selected' },
         ariaLabel: { type: String, attribute: 'aria-label' },
     };
@@ -29,12 +33,14 @@ export class PlatformFileTable extends PlatformElement {
     declare sortKey: string;
     declare sortDir: string;
     declare selectable: boolean;
+    declare someSelected: boolean;
     declare allSelected: boolean;
     declare ariaLabel: string;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         fileTableLayout,
+        surfaceActionStyles,
         css`
             :host {
                 display: flex;
@@ -71,12 +77,26 @@ export class PlatformFileTable extends PlatformElement {
                 text-overflow: ellipsis;
                 white-space: nowrap;
             }
-            .head-cell.sortable {
+            .sort-command {
+                display: flex;
+                align-items: center;
+                width: 100%;
+                min-height: var(--control-height-compact);
+                padding: 0;
+                background: transparent;
+                border: 0;
+                border-radius: var(--radius-sm);
+                color: inherit;
+                font: inherit;
+                text-transform: inherit;
+                letter-spacing: inherit;
                 cursor: pointer;
-                user-select: none;
+                transition: var(--motion-transition-colors);
             }
-            .head-cell.sortable:hover {
-                color: var(--text-secondary);
+            .sort-command span {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
             }
             .head-cell .sort-icon {
                 margin-left: var(--space-1);
@@ -102,6 +122,7 @@ export class PlatformFileTable extends PlatformElement {
         this.sortKey = 'updated_at';
         this.sortDir = 'desc';
         this.selectable = false;
+        this.someSelected = false;
         this.allSelected = false;
         this.ariaLabel = '';
     }
@@ -126,7 +147,7 @@ export class PlatformFileTable extends PlatformElement {
     }
 
     _renderHeaderCell(col: FileTableColumn): TemplateResult {
-        const sortable = col.sortable === true && typeof col.key === 'string';
+        const sortable = col.sortable === true && typeof col.key === 'string' && col.key.trim().length > 0;
         const sorted = sortable && this.sortKey === col.key;
         const hideMobile = col.hideMobile === true ? 'cell-hide-mobile' : '';
         if (!sortable) {
@@ -141,10 +162,12 @@ export class PlatformFileTable extends PlatformElement {
             <div
                 class="head-cell sortable ${sorted ? 'sorted' : ''} ${hideMobile}"
                 role="columnheader"
-                @click=${() => this._onSort(col.key)}
+                aria-sort=${sorted ? (this.sortDir === 'asc' ? 'ascending' : 'descending') : nothing}
             >
-                ${col.label}
-                <platform-icon class="sort-icon" name=${icon} size="12"></platform-icon>
+                <button class="sort-command surface-action" type="button" @click=${() => this._onSort(col.key)}>
+                    <span>${col.label}</span>
+                    <platform-icon class="sort-icon" name=${icon} size="12" aria-hidden="true"></platform-icon>
+                </button>
             </div>
         `;
     }
@@ -152,16 +175,18 @@ export class PlatformFileTable extends PlatformElement {
     override render(): TemplateResult {
         const cols = Array.isArray(this.columns) ? this.columns : [];
         return html`
-            <div class="table-wrap" role="grid" aria-label=${this.ariaLabel}>
+            <div class="table-wrap" role="table" aria-label=${this.ariaLabel}>
                 <div class="head-row" role="row">
                     <div class="head-cell checkbox-col" role="columnheader">
                         ${this.selectable ? html`
-                            <input
-                                type="checkbox"
-                                .checked=${this.allSelected}
-                                @change=${this._onSelectAll}
-                                aria-label="Select all"
-                            />
+                            <label class="file-select">
+                                <input type="checkbox"
+                                    .checked=${this.allSelected}
+                                    .indeterminate=${this.someSelected && !this.allSelected}
+                                    @change=${this._onSelectAll}
+                                    aria-label=${this.t('file_table.select_all')}
+                                />
+                            </label>
                         ` : ''}
                     </div>
                     ${cols.map((col) => this._renderHeaderCell(col))}

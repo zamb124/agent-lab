@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from typing import Protocol
 from uuid import uuid4
 
@@ -37,6 +36,7 @@ from core.datasources.models import (
 from core.datasources.sql_policy import assert_operation_allowed
 from core.secrets.crypto import decrypt_secret, encrypt_secret
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 
 class DatasourceRemoteExecutor(Protocol):
@@ -150,7 +150,7 @@ class DatasourceService:
         user_id = _user_id()
         await self._authz.require_can_view(AuthzObject.company(company_id))
         spec = await self._require_spec(company_id, payload.connector_id)
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         datasource_id = f"ds_{uuid4().hex}"
         password_encrypted = _encrypt_optional(payload.password, spec)
         connection = DatasourceConnection(
@@ -244,7 +244,7 @@ class DatasourceService:
                     if payload.flow_branch_id is not None
                     else current.flow_branch_id
                 ),
-                "updated_at": datetime.now(timezone.utc),
+                "updated_at": utcnow(),
             }
         )
         _assert_stored_shape(spec, patched)

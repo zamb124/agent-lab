@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import StrEnum
 from typing import ClassVar, Self, override
 
@@ -12,8 +12,9 @@ from oxyde import Field as DbField
 from pydantic import ConfigDict, SerializerFunctionWrapHandler, model_serializer
 
 from core.models.base import StrictBaseModel
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, require_serializer_json_object
+from core.utils.time import Instant, utcnow
 
 
 class IntegrationProvider(StrEnum):
@@ -48,12 +49,12 @@ class IntegrationCredential(PlatformModel):
     mailbox_binding_id: str | None = DbField(default=None, db_index=True, max_length=255)
     access_token: str = DbField(db_type="TEXT")
     refresh_token: str | None = DbField(default=None, db_type="TEXT")
-    expires_at: datetime | None = DbField(default=None)
+    expires_at: datetime | None = instant_field(default=None)
     scope: str | None = DbField(default=None, db_type="TEXT")
     token_type: str | None = DbField(default=None, max_length=64)
     metadata: JsonObject = DbField(default_factory=dict, db_type="JSONB")
-    created_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
 
     @model_serializer(mode="wrap", when_used="json")
     def _json_without_tokens(self, handler: SerializerFunctionWrapHandler) -> JsonObject:
@@ -71,15 +72,13 @@ class IntegrationCredential(PlatformModel):
             raise ValueError("credential_id, company_id, user_id and service are required")
         if self.access_token == "":
             raise ValueError("access_token cannot be empty.")
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = utcnow()
 
     def is_expired(self) -> bool:
         if self.expires_at is None:
             return False
         expires_at = self.expires_at
-        if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=timezone.utc)
-        return datetime.now(timezone.utc) >= expires_at
+        return utcnow() >= expires_at
 
     @classmethod
     async def by_natural_key(
@@ -232,7 +231,7 @@ class CredentialInfo(StrictBaseModel):
 
     provider: str
     service: str
-    created_at: datetime
+    created_at: Instant
 
 
 class IntegrationCredentialRefPayload(StrictBaseModel):

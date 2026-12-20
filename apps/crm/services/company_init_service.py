@@ -10,7 +10,6 @@
 """
 
 import uuid
-from datetime import UTC, datetime
 
 from oxyde.exceptions import UniqueViolationError
 
@@ -43,6 +42,7 @@ from core.models.identity_models import Company, User
 from core.namespace import NamespaceService, ensure_personal_namespace_for_user
 from core.rag import BaseRAGProvider
 from core.types import require_json_object
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -210,7 +210,7 @@ class CompanyInitService:
                 is_context_anchor=template.get("is_context_anchor", False),
                 is_voice_target=template.get("is_voice_target", False),
                 extractable=template.get("extractable", True),
-                created_at=datetime.now(UTC),
+                created_at=utcnow(),
             )
             try:
                 _ = await EntityType.create(entity_type)
@@ -268,7 +268,7 @@ class CompanyInitService:
                 color=template.get("color"),
                 is_system=True,
                 weight_default=template.get("weight_default", 1.0),
-                created_at=datetime.now(UTC),
+                created_at=utcnow(),
             )
             try:
                 _ = await RelationshipType.create(rel_type)
@@ -307,7 +307,7 @@ class CompanyInitService:
                 existing.icon = seed.get("icon")
                 existing.is_system = True
                 existing.crm_settings = seed_crm_settings
-                existing.updated_at = datetime.now(UTC)
+                existing.updated_at = utcnow()
                 existing = await existing.save(using="crm")
             else:
                 try:

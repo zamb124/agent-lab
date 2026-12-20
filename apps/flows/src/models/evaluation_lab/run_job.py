@@ -12,7 +12,7 @@ from oxyde.exceptions import IntegrityError
 from apps.flows.src.models.evaluation_lab.contracts import (
     EvaluationRunJobState,
 )
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 from core.types import JsonObject
 
 
@@ -37,12 +37,12 @@ class EvaluationRunJob(CompanyScopedModel):
     taskiq_task_id: str = DbField()
     state: EvaluationRunJobState = DbField()
     context_data: JsonObject = DbField(db_type="JSONB")
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     company_id: str = DbField(default="", db_index=True)
     trace_context: JsonObject | None = DbField(default=None, db_type="JSONB")
     error: str | None = DbField(default=None, db_type="TEXT")
-    enqueued_at: datetime | None = DbField(default=None)
+    enqueued_at: datetime | None = instant_field(default=None)
 
     @classmethod
     async def any_for_run(cls, run_id: str) -> Self | None:

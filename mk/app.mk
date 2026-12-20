@@ -31,3 +31,12 @@ app: runtime-bootstrap ui-build
 # Только зачистка сирот: порты HTTP-сервисов + процессы прошлых запусков (без запуска).
 kill-ports:
 	uv run python -m scripts.dev.run kill-ports
+
+.PHONY: sandbox-build
+sandbox-build:
+	@uv run python -m scripts.build.capabilities
+	@cd apps/sandbox && cargo build --locked --release -p sandbox
+	@cd apps/sandbox && for package in sandbox-guest sandbox-controller; do \
+		cargo build --locked --release -p "$$package" \
+			--target aarch64-unknown-linux-musl --target x86_64-unknown-linux-musl || exit 1; \
+	done

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Literal
 
 from pydantic import Field
 
 from core.files.file_ref import FileRef
 from core.models import StrictBaseModel
+from core.utils.time import UTCInput
 from core.variables.models import VariableMap
 from core.worktracker.models import (
     BoardColumn,
@@ -50,7 +50,7 @@ class WorkItemCreateRequest(WorktrackerModel):
     board_id: str | None = None
     board_column_id: str | None = None
     priority: WorkItemPriority = WorkItemPriority.NORMAL
-    due_date: datetime | None = None
+    due_date: UTCInput | None = None
     labels: list[str] = Field(default_factory=list)
     assignment: WorkItemAssignment | None = None
     blocking: bool = False
@@ -63,7 +63,7 @@ class WorkItemUpdateRequest(WorktrackerModel):
     title: str | None = None
     description: str | None = None
     priority: WorkItemPriority | None = None
-    due_date: datetime | None = None
+    due_date: UTCInput | None = None
     labels: list[str] | None = None
     links: list[WorkItemLink] | None = None
     variables: VariableMap | None = None

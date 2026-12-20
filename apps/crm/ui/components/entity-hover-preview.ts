@@ -17,10 +17,6 @@ import type { SelectController } from '@platform/lib/events/select-controller.js
 
 const PREVIEW_WIDTH = 320;
 
-function _isIsoDateLike(value: unknown): value is string {
-    return typeof value === 'string' && value.length > 0 && !Number.isNaN(Date.parse(value));
-}
-
 const ENTITY_PREVIEW_CSS = `
         .crm-entity-preview-portal {
             display: flex;
@@ -124,17 +120,6 @@ export class CRMEntityHoverPreview extends PlatformElement {
         this._locale = this.select((s) => typeof s.i18n.locale === 'string' && s.i18n.locale.length > 0 ? s.i18n.locale : 'en');
     }
 
-    _formatDate(value: unknown): string {
-        if (!_isIsoDateLike(value)) {
-            return '';
-        }
-        const parsed = new Date(value);
-        if (Number.isNaN(parsed.getTime())) {
-            return '';
-        }
-        return formatPlatformDate(parsed, this._locale.value ?? 'en', { day: '2-digit', month: '2-digit', year: 'numeric' });
-    }
-
     override updated(changed: PropertyValues<this>): void {
         super.updated && super.updated(changed);
         if (!this.previewOpen) {
@@ -185,7 +170,7 @@ export class CRMEntityHoverPreview extends PlatformElement {
             ? this._entities.byId[this.entityId]
             : null;
         const hasEntity = entity !== undefined && entity !== null;
-        const createdAt = hasEntity && typeof entity.created_at === 'string' ? this._formatDate(entity.created_at) : '';
+        const createdAt = hasEntity && typeof entity.created_at === 'string' ? formatPlatformDate(entity.created_at, this._locale.value) : '';
         const description = hasEntity ? this._description(entity) : '';
         return hasEntity
             ? html`

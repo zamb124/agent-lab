@@ -20,7 +20,6 @@ The component provides the shared platform interface for user chip. The implemen
 ## Public contract
 
 - Public reactive properties: `userId`, `size`, `interactive`, `showWorkCount`.
-- Internal render state: `_chipAvatarFallback`.
 - The implementation emits no component-specific DOM events.
 - Significant rendered elements: `button`, `img`.
 
@@ -30,11 +29,11 @@ The component provides the shared platform interface for user chip. The implemen
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Space opens the profile once. The count links to `/worktracker/inbox`. An unknown user ID stays hidden.
 
 ## Keyboard and accessibility
 
-The implementation explicitly matches `KeyboardEvent.key` against `Enter`, ` `; this is its keyboard contract. Template accessibility is expressed through `aria-label`.
+The profile button requires `interactive=true` and a known user. The task count is a separate focus target.
 
 ## Mobile
 

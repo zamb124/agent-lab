@@ -20,7 +20,7 @@ The component provides the shared platform interface for work item badge. The im
 ## Public contract
 
 - Public reactive properties: `workItemId`, `item`, `size`, `variant`, `interactive`, `showPreview`, `embedded`.
-- Internal render state: `_previewOpen`, `_previewAnchorRect`, `_previewPinned`, `_loadedItem`.
+- Internal render state: `_previewOpen`, `_previewAnchorRect`, `_previewPinned`.
 - The implementation emits no component-specific DOM events.
 - Significant rendered elements: `platform-work-item-preview`, `platform-user-chip`, `button`.
 
@@ -30,7 +30,7 @@ The component provides the shared platform interface for work item badge. The im
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The contract runs the browser scenarios in [`platform-work-item-badge.spec.ts`](../../../../frontend_core/browser/components/platform-work-item-badge.spec.ts).
 
 ## Keyboard and accessibility
 

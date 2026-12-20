@@ -1,5 +1,5 @@
 """
-Декоратор @tool для создания tools из функций.
+Контракт функции инструмента и привязка типизированных зависимостей.
 
 Zero-Guess: все tools принимают ExecutionState.
 """
@@ -7,11 +7,10 @@ Zero-Guess: все tools принимают ExecutionState.
 from __future__ import annotations
 
 import inspect
-import re
 from collections.abc import Callable, Mapping, Sequence
 from copy import copy
 from types import FunctionType
-from typing import TYPE_CHECKING, TypeAlias, TypeVar, get_type_hints, override
+from typing import TYPE_CHECKING, Self, TypeAlias, TypeVar, get_type_hints, override
 
 from pydantic import BaseModel
 
@@ -49,14 +48,14 @@ F = TypeVar("F", bound=ToolFunction)
 
 class FunctionTool(BaseTool):
     """
-    Tool созданный из функции через декоратор @tool.
+    Tool с моделью параметров и зависимостями из реестра.
 
     Хранит ссылку на оригинальную функцию для извлечения кода.
     """
 
     def __init__(
         self,
-        func: ToolFunction,
+        func: ToolFunction | None,
         name: str,
         description: str,
         tags: list[str],
@@ -78,7 +77,8 @@ class FunctionTool(BaseTool):
         self._codegen_capability: str | None = codegen_capability
         self._defaults: JsonObject = {}
         self._conditions: JsonObject = {}
-        self._func: ToolFunction = func
+        self._func: ToolFunction | None = func
+        self._declaration: object = object()
         self._clients: tuple[BuiltinToolClient, ...] = tuple(clients)
         self.name: str = name
         self.description: str = description
@@ -96,6 +96,53 @@ class FunctionTool(BaseTool):
         self.billing_name: str = billing_name or name
         self.free_for_plans: list[str] = free_for_plans or []
         self.tariff_limits: dict[str, int] = tariff_limits or {}
+
+    @classmethod
+    def declare(
+        cls,
+        name: str,
+        description: str,
+        tags: list[str],
+        parameters_model: type[BaseModel],
+        permission: Permission = None,
+        react_role: ReactToolRole = ReactToolRole.STANDARD,
+        cost: float = 0.0,
+        billing_name: str | None = None,
+        free_for_plans: list[str] | None = None,
+        tariff_limits: dict[str, int] | None = None,
+        listed_in_platform_tool_docs: bool = True,
+        output_schema: JsonObject | None = None,
+        effects: list[str] | None = None,
+        confirmation_floor: str = "none",
+        idempotency: str = "none",
+        argument_sources: dict[str, str] | None = None,
+        codegen_capability: str | None = None,
+    ) -> Callable[[F], Self]:
+        """Declare an action with one argument schema for the UI, SDK and graph."""
+        def decorator(func: F) -> Self:
+            action = cls(
+                func=func,
+                name=name,
+                description=description,
+                tags=tags,
+                permission=permission,
+                react_role=react_role,
+                cost=cost,
+                billing_name=billing_name,
+                free_for_plans=free_for_plans,
+                tariff_limits=tariff_limits,
+                parameters_model=parameters_model,
+                output_schema=output_schema,
+                effects=effects,
+                confirmation_floor=confirmation_floor,
+                idempotency=idempotency,
+                argument_sources=argument_sources,
+                codegen_capability=codegen_capability,
+            )
+            action.listed_in_platform_tool_docs = listed_in_platform_tool_docs
+            return action
+
+        return decorator
 
     @property
     @override
@@ -174,18 +221,23 @@ class FunctionTool(BaseTool):
                 merged[key] = profile
         return merged
 
-    @override
-    async def _run_impl(self, args: ToolArguments, state: "ExecutionState") -> ToolResult:
-        """Выполняет функцию. State передается как ExecutionState."""
-        sig = inspect.signature(self._func)
+    def validated_arguments(self, args: ToolArguments) -> JsonObject:
         if self.parameters_model is None:
             raise RuntimeError(f"Tool '{self.name}' requires parameters_model")
         validated = self.parameters_model.model_validate(self.effective_arguments(args))
-        call_kw = require_json_object(
+        return require_json_object(
             validated.model_dump(mode="json"),
             f"tool.{self.name}.validated_args",
         )
 
+    @override
+    async def _run_impl(self, args: ToolArguments, state: "ExecutionState") -> ToolResult:
+        return await self._invoke_validated(self.validated_arguments(args), state)
+
+    async def _invoke_validated(self, call_kw: JsonObject, state: ExecutionState) -> ToolResult:
+        if self._func is None:
+            raise RuntimeError(f"Tool {self.name} has no flow operation")
+        sig = inspect.signature(self._func)
         injected: dict[str, BuiltinToolClient] = {}
         missing: list[str] = []
         names_with_defaults = _parameter_names_with_defaults(self.source_function)
@@ -217,9 +269,9 @@ class FunctionTool(BaseTool):
             result = await result
         return require_json_value(result, f"tool.{self.name}.result")
 
-    def get_source_code(self) -> str:
-        """Возвращает исходный код функции."""
-        return inspect.getsource(self._func)
+    def same_declaration(self, other: FunctionTool) -> bool:
+        """Only dependency and settings bindings retain the original identity."""
+        return self._declaration is other._declaration
 
     def with_dependencies(
         self,
@@ -233,28 +285,8 @@ class FunctionTool(BaseTool):
         }
         for client in clients:
             by_type[type(client)] = client
-        bound = type(self)(
-            func=self._func,
-            name=self.name,
-            description=self.description,
-            tags=list(self.tags),
-            parameters_model=self.parameters_model,
-            permission=self.permission,
-            react_role=self.react_role,
-            cost=self.cost,
-            billing_name=self.billing_name,
-            free_for_plans=list(self.free_for_plans),
-            tariff_limits=dict(self.tariff_limits),
-            output_schema=self.output_schema,
-            effects=list(self.effects),
-            confirmation_floor=self.confirmation_floor,
-            idempotency=self.idempotency,
-            argument_sources=dict(self.argument_sources),
-            clients=tuple(by_type.values()),
-            codegen_capability=self._codegen_capability,
-        )
-        bound._defaults = self._defaults.copy()
-        bound._conditions = self._conditions.copy()
+        bound = copy(self)
+        bound._clients = tuple(by_type.values())
         return bound
 
     @property
@@ -285,86 +317,3 @@ def _client_of_type(
         if type(client) is annotation:
             return client
     return None
-
-
-def tool(
-    name: str,
-    description: str,
-    tags: list[str],
-    parameters_model: type[BaseModel],
-    permission: Permission = None,
-    react_role: ReactToolRole = ReactToolRole.STANDARD,
-    cost: float = 0.0,
-    billing_name: str | None = None,
-    free_for_plans: list[str] | None = None,
-    tariff_limits: dict[str, int] | None = None,
-    listed_in_platform_tool_docs: bool = True,
-    output_schema: JsonObject | None = None,
-    effects: list[str] | None = None,
-    confirmation_floor: str = "none",
-    idempotency: str = "none",
-    argument_sources: dict[str, str] | None = None,
-    codegen_capability: str | None = None,
-) -> Callable[[F], FunctionTool]:
-    """
-    Декоратор для создания tool из функции.
-
-    Аргументы:
-        name: Имя tool (обязательный)
-        description: Описание для LLM (обязательный)
-        tags: Теги/категории (обязательный)
-        permission: Группа с доступом к tool
-        codegen_capability: Имя метода SDK, разрешённого генератору при подключении этого builtin.
-        react_role: Роль в ReAct (standard, reason, exit)
-        cost: Стоимость использования tool (для биллинга)
-        billing_name: Имя для биллинга (по умолчанию = name)
-        free_for_plans: Список тарифов с бесплатным доступом
-        tariff_limits: Лимиты использования по тарифам
-        parameters_model: Pydantic-модель аргументов — JSON Schema для LLM (`Field(description=...)`)
-            и `model_validate` перед вызовом функции.
-        listed_in_platform_tool_docs: участие в разделе platform tools у markdown-документации `/code/documentation`.
-
-    Использование:
-        @tool(
-            name="calculator",
-            description="Вычисляет математические выражения",
-            tags=["math"],
-            cost=0.1,
-            billing_name="math_calculator"
-        )
-        async def calculator(expression: str, state: dict = None) -> str:
-            import math
-            result = eval(expression, {'__builtins__': {}}, {'sin': math.sin})
-            return f"Результат: {result}"
-    """
-
-    def decorator(func: F) -> FunctionTool:
-        tool_cls: type[FunctionTool] = FunctionTool
-        if not listed_in_platform_tool_docs:
-            safe = re.sub(r"[^0-9a-zA-Z_]", "_", name).strip("_") or "tool"
-            tool_cls = type(
-                f"_FunctionTool_{safe}",
-                (FunctionTool,),
-                {"listed_in_platform_tool_docs": False},
-            )
-        return tool_cls(
-            func=func,
-            name=name,
-            description=description,
-            tags=tags,
-            permission=permission,
-            react_role=react_role,
-            cost=cost,
-            billing_name=billing_name,
-            free_for_plans=free_for_plans,
-            tariff_limits=tariff_limits,
-            parameters_model=parameters_model,
-            output_schema=output_schema,
-            effects=effects,
-            confirmation_floor=confirmation_floor,
-            idempotency=idempotency,
-            argument_sources=argument_sources,
-            codegen_capability=codegen_capability,
-        )
-
-    return decorator

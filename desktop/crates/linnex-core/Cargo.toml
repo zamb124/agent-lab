@@ -38,6 +38,7 @@ gethostname = "0.5"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+nix = { version = "0.29", default-features = false, features = ["term"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [

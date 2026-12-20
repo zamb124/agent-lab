@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
 from core.config.models import FilesConfig
 from core.files.models import FileRecord
 from core.files.storage import FileStorage
 from core.logging import get_logger
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -33,7 +33,7 @@ class FilePurgeService:
             return PurgeBatchResult(purged_count=0, failed_file_ids=[])
 
         batch_limit = self._purge_batch_size
-        now = datetime.now(UTC)
+        now = utcnow()
         expired = await FileRecord.list_unordered_expired(before=now, limit=batch_limit)
         failed: list[str] = []
         purged = 0

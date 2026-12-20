@@ -9,7 +9,6 @@ import './app/frontend-app.js';
 
 import '@platform/lib/utils/viewport-app-vh.js';
 import '@platform/lib/utils/platform-deeplink-init.js';
-import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/glass-button.js';
 import '@platform/lib/components/glass-card.js';
@@ -39,20 +38,5 @@ import './modals/balance-grant-modal.js';
 import './modals/crawl-url-detail-modal.js';
 import './modals/ai-custom-provider-modal.js';
 import './modals/namespace-create-modal.js';
-
-import './components/landing/landing-header.js';
-import './components/landing/landing-hero.js';
-import './components/landing/landing-home-demo-agents.js';
-import './components/landing/landing-about.js';
-import './components/landing/landing-abilities.js';
-import './components/landing/landing-advantages.js';
-import './components/landing/landing-plans.js';
-import './components/landing/landing-faq.js';
-import './components/landing/landing-cta.js';
-import './components/landing/landing-footer.js';
-import './components/landing/landing-trust.js';
-import './components/landing/landing-roi-calculator.js';
-import './components/landing/landing-cases.js';
-import './components/landing/landing-floating-cta.js';
 
 export { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';

@@ -10,7 +10,7 @@ alwaysApply: false
 
 # Platform Index Search
 
-`apps/search` (порт 8010, внутренний, без ingress) + `search_worker` (очередь `search`) владеют реестром индексов и краулом; векторы индекса живут в RAG (→ `rag.mdc`). Flows ищет только через tools `index_search`/`runet_search` → `SearchClient`.
+`apps/search` (порт 8010, внутренний, без ingress) + `search_worker` (очередь `search`) владеют реестром индексов и краулом; векторы индекса живут в RAG (→ `rag.mdc`). Инструменты `index_search`, `runet_search` и `web_search` вызывают через Sandbox операцию `op_query_search`, общую с UI и REST. Search проверяет одноразовое поручение и выполняет запрос с правами пользователя.
 
 ## Модель
 

@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import date
 
 from apps.crm.constants_graph import NOTE_ROOT_ENTITY_TYPE_ID
 from apps.crm.integrations.external_ref import external_ref_now, merge_external_refs
@@ -14,6 +14,7 @@ from apps.crm.models.crm_entity import CRMEntity, entity_namespace, index_crm_en
 from apps.crm.services.crm_entity_access_service import CrmEntityAccessService
 from core.rag import BaseRAGProvider
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 
 async def upsert_canonical_by_external_ref(
@@ -62,13 +63,13 @@ async def upsert_canonical_by_external_ref(
         ent.name = name
         ent.attributes = merged_attrs
         ent.namespace = namespace
-        ent.updated_at = datetime.now(UTC)
+        ent.updated_at = utcnow()
         if description is not None:
             ent.description = description
         if note_date is not None:
             ent.note_date = note_date
         elif entity_type == NOTE_ROOT_ENTITY_TYPE_ID and ent.note_date is None:
-            ent.note_date = datetime.now(UTC).date()
+            ent.note_date = utcnow().date()
         updated = await CRMEntity.update_loaded(ent)
         await index_crm_entity(rag, updated, replace=True)
         return updated, False
@@ -78,7 +79,7 @@ async def upsert_canonical_by_external_ref(
         initial_attrs[key] = value
     effective_note_date = note_date
     if entity_type == NOTE_ROOT_ENTITY_TYPE_ID and effective_note_date is None:
-        effective_note_date = datetime.now(UTC).date()
+        effective_note_date = utcnow().date()
     ent = CRMEntity(
         entity_id=uuid.uuid4().hex,
         company_id=company_id,

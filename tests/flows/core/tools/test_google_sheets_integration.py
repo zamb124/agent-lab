@@ -84,7 +84,7 @@ def _make_state(unique_id: str, flow_id: str) -> ExecutionState:
     return ExecutionState(
         task_id=f"task-sheets-{unique_id}",
         context_id=context_id,
-        user_id="u1",
+        user_id="system",
         session_id=f"{flow_id}:{context_id}",
         content="Выполни",
         variables=sheets_execution_variables(),

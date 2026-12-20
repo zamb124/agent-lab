@@ -7,13 +7,14 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index, execute_raw
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 
 class GeoStats(PlatformModel):
@@ -36,7 +37,7 @@ class GeoStats(PlatformModel):
     region: str = DbField(default="", max_length=64)
     entity: str = DbField(max_length=64)
     rows: int = DbField(default=0, db_type="BIGINT")
-    updated_at: datetime = DbField()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def set_rows(
@@ -49,7 +50,7 @@ class GeoStats(PlatformModel):
         rows: int,
     ) -> None:
         """Точный счётчик ключа; повтор в то же поколение — перезапись."""
-        now = datetime.now(UTC)
+        now = utcnow()
         _ = await execute_raw(
             """
             INSERT INTO geo_stats (generation, source, region, entity, rows, updated_at)

@@ -19,7 +19,7 @@ The component provides the shared platform interface for sparkline.
 
 ## Public contract
 
-- Public reactive properties: `points`, `stroke`, `fill`, `emptyLabel`.
+- Public reactive properties: `locale`, `points`, `stroke`, `fill`, `emptyLabel`.
 - The implementation emits no component-specific DOM events.
 
 ## Variants and states
@@ -28,7 +28,7 @@ The component provides the shared platform interface for sparkline.
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- A single value appears as a dot. A `null` breaks the line. The accessible name lists the values in order.
 
 ## Keyboard and accessibility
 

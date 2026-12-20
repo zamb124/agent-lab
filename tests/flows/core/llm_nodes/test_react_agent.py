@@ -55,11 +55,11 @@ class _InterruptingTool(BaseTool):
 
 
 @pytest.fixture
-def runner(di) -> LlmNodeRunner:
+def runner(di, sandbox_client) -> LlmNodeRunner:
     services = di.node_constructor
     return LlmNodeRunner(
         node_config=NodeConfig(node_id="agent", node_type="llm_node", name="Agent", prompt="Calculate"),
-        tools=[calculator],
+        tools=[calculator.with_dependencies([sandbox_client])],
         llm=None,
         prompt="Calculate",
         workflow_runtime=di.workflow_runtime,
@@ -75,8 +75,9 @@ def runner(di) -> LlmNodeRunner:
 
 
 @pytest.fixture
-async def started_state(di, unique_id: str) -> ExecutionState:
-    state = workflow_state(flow_id="agent", unique_id=unique_id, user_id="test-user")
+async def started_state(di, unique_id: str, system_user_id: str) -> ExecutionState:
+    bind_persisted_user(system_user_id)
+    state = workflow_state(flow_id="agent", unique_id=unique_id, user_id=system_user_id)
     await ensure_workflow_started(di=di, state=state, flow_id="agent", branch_id=state.branch_id)
     return state
 
@@ -145,73 +146,32 @@ async def test_completed_llm_stream_is_replayed_without_second_publication(runne
     assert await read(2) == [second[-1]]
 
 
-class TestToolExecution:
-    """Тесты выполнения отдельных tools."""
+@pytest.mark.asyncio
+async def test_parallel_tool_interrupt_keeps_completed_sibling_state(runner, started_state):
+    """Прерывание не теряет результаты других инструментов той же волны."""
+    runner.tools = [_InterruptingTool(), _StateWritingTool()]
+    runner._session_emitter = InMemoryEmitter(started_state)
 
-    @pytest.mark.asyncio
-    async def test_calculator_tool_executes_correctly(self, unique_id):
-        """Calculator tool выполняет вычисления корректно."""
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
+    with pytest.raises(FlowInterrupt) as exc_info:
+        await runner._execute_tools_parallel(
+            [
+                LLMToolCall(
+                    name="ask_user",
+                    arguments={"question": "Need input"},
+                    id="call_interrupt",
+                ),
+                LLMToolCall(
+                    name="state_writer",
+                    arguments={"value": "done"},
+                    id="call_writer",
+                ),
+            ],
+            started_state,
         )
-        result = await calculator.run({"expression": "2 + 2"}, state=state)
-        assert "4" in result
 
-    @pytest.mark.asyncio
-    async def test_calculator_tool_handles_complex_math(self, unique_id):
-        """Calculator tool обрабатывает сложные выражения."""
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
-        result = await calculator.run({"expression": "sin(pi/2)"}, state=state)
-        # sin(pi/2) = 1.0
-        assert "1" in result
-
-    @pytest.mark.asyncio
-    async def test_parallel_tool_interrupt_keeps_completed_sibling_state(self, runner, started_state):
-        """Прерывание не теряет результаты других инструментов той же волны."""
-        runner.tools = [_InterruptingTool(), _StateWritingTool()]
-        runner._session_emitter = InMemoryEmitter(started_state)
-
-        with pytest.raises(FlowInterrupt) as exc_info:
-            await runner._execute_tools_parallel(
-                [
-                    LLMToolCall(
-                        name="ask_user",
-                        arguments={"question": "Need input"},
-                        id="call_interrupt",
-                    ),
-                    LLMToolCall(
-                        name="state_writer",
-                        arguments={"value": "done"},
-                        id="call_writer",
-                    ),
-                ],
-                started_state,
-            )
-
-        assert started_state.variables["state_writer"] == "done"
-        assert exc_info.value.tool_call is not None
-        assert exc_info.value.tool_call.name == "ask_user"
-
-    @pytest.mark.asyncio
-    async def test_calculator_tool_raises_on_invalid_expression(self, unique_id):
-        """Calculator tool бросает исключение на невалидное выражение."""
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
-        with pytest.raises(Exception):
-            await calculator.run({"expression": "invalid_func()"}, state=state)
-
+    assert started_state.variables["state_writer"] == "done"
+    assert exc_info.value.tool_call is not None
+    assert exc_info.value.tool_call.name == "ask_user"
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)

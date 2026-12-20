@@ -39,7 +39,7 @@ from core.errors.boundary import (
 from core.events.contract import PlatformEvent
 from core.lanes import LaneOutcome, LaneRun, LaneScope, run_in_lanes
 from core.models import StrictBaseModel
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
@@ -120,16 +120,16 @@ class StockMoveLine(PlatformModel):
     location_dest_id: str = DbField(max_length=64)
     assigned_user_id: str | None = DbField(default=None, max_length=64)
     resource_id: str | None = DbField(default=None, max_length=64)
-    claimed_at: datetime | None = DbField(default=None)
+    claimed_at: datetime | None = instant_field(default=None)
     wave_id: str | None = DbField(default=None, max_length=64)
     sequence: int = DbField(default=0)
     """Порядок обхода — ``pick_sequence`` рабочей ячейки строки."""
     stop_order: int = DbField(default=0)
     """Остановка рейса волны — индекс ``transfer_id`` в ``wave.stops``."""
     priority: int = DbField(default=0)
-    done_at: datetime | None = DbField(default=None)
+    done_at: datetime | None = instant_field(default=None)
     done_by_user_id: str | None = DbField(default=None, max_length=64)
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
 
     @classmethod
     async def create(cls, row: Self) -> Self:

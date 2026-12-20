@@ -15,7 +15,7 @@ from tests.ui.e2e.sync_e2e_helpers import (
     sync_sidebar_channel_nav,
 )
 from tests.ui.e2e.ui_gallery import capture_dialog
-from tests.ui.harness import AppUI, ui_set_platform_field
+from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
 
 
@@ -53,7 +53,9 @@ async def test_user_starts_channel_call_overlay(
     )
 
     await _click_channel_call_button(ui_page_system)
-    await expect(ui_page_system.locator("sync-app")).to_have_attribute("data-call-active", "", timeout=90_000)
+    await expect(ui_page_system.locator("sync-app")).to_have_attribute(
+        "data-call-active", "", timeout=90_000
+    )
     overlay = ui_page_system.locator("sync-call-overlay-modal")
     await expect(overlay).to_be_visible(timeout=15_000)
     # Звонок обязан дойти до активного состояния: room.connect завершён,
@@ -64,6 +66,15 @@ async def test_user_starts_channel_call_overlay(
     )
     await expect(overlay.locator(".stage")).to_be_visible()
     await capture_dialog(ui_page_system, "sync", "sync.call_overlay", "desktop")
+    await ui_page_system.set_viewport_size({"width": 320, "height": 568})
+    controls = overlay.locator(".controls--compact")
+    await expect(controls.locator("button.ctrl")).to_have_count(6)
+    bounds = await controls.locator("button.ctrl").evaluate_all(
+        "els => els.map(el => el.getBoundingClientRect().toJSON())",
+    )
+    assert all(0 <= r["left"] and r["right"] <= 320 and r["width"] >= 44 for r in bounds), bounds
+    assert len({round(r["top"]) for r in bounds}) == 1, bounds
+    await capture_dialog(ui_page_system, "sync", "sync.call_overlay", "320")
 
 
 @pytest.mark.asyncio
@@ -103,16 +114,18 @@ async def test_call_overlay_channel_chat_syncs_with_main_chat(
     composer = ui_page_system.locator("sync-message-composer")
     await expect(composer).to_be_visible()
     await composer.locator('textarea[data-canon="composer"]').fill(main_text)
-    await composer.locator('button.send').click()
-    await expect(ui_page_system.locator("sync-message-bubble").get_by_text(main_text, exact=True)).to_be_visible(
-        timeout=30_000
-    )
+    await composer.locator("button.send").click()
+    await expect(
+        ui_page_system.locator("sync-message-bubble").get_by_text(main_text, exact=True)
+    ).to_be_visible(timeout=30_000)
 
     await _click_channel_call_button(ui_page_system)
     overlay = ui_page_system.locator("sync-call-overlay-modal")
     await expect(overlay).to_be_visible(timeout=30_000)
     await _ensure_overlay_chat_open(overlay)
-    await expect(overlay.locator(".chat-text").get_by_text(main_text, exact=True)).to_be_visible(timeout=30_000)
+    await expect(overlay.locator(".chat-text").get_by_text(main_text, exact=True)).to_be_visible(
+        timeout=30_000
+    )
 
     await overlay.locator("textarea.chat-input").fill(overlay_text)
     await overlay.locator("button.chat-send").click()
@@ -121,10 +134,12 @@ async def test_call_overlay_channel_chat_syncs_with_main_chat(
     )
 
     await overlay.locator("button.ctrl.hangup").click()
-    await expect(ui_page_system.locator("sync-app")).not_to_have_attribute("data-call-active", "", timeout=30_000)
-    await expect(ui_page_system.locator("sync-message-bubble").get_by_text(overlay_text, exact=True)).to_be_visible(
-        timeout=30_000
+    await expect(ui_page_system.locator("sync-app")).not_to_have_attribute(
+        "data-call-active", "", timeout=30_000
     )
+    await expect(
+        ui_page_system.locator("sync-message-bubble").get_by_text(overlay_text, exact=True)
+    ).to_be_visible(timeout=30_000)
 
 
 @pytest.mark.asyncio
@@ -145,11 +160,11 @@ async def test_adhoc_call_channel_is_visible_and_survives_channel_switch(
         channel_prefix="Основной канал",
     )
 
-    await ui_page_system.locator(
-        "sync-chat-list .header-action-btn"
-    ).filter(
-        has=ui_page_system.locator("platform-icon[name='phone-plus']")
-    ).first.click()
+    await (
+        ui_page_system.locator("sync-chat-list .header-action-btn")
+        .filter(has=ui_page_system.locator("platform-icon[name='phone-plus']"))
+        .first.click()
+    )
     overlay = ui_page_system.locator("sync-call-overlay-modal")
     await expect(overlay).to_be_visible(timeout=30_000)
     await _ensure_overlay_chat_open(overlay)
@@ -167,14 +182,16 @@ async def test_adhoc_call_channel_is_visible_and_survives_channel_switch(
     assert any(ch.isdigit() for ch in header_title)
 
     await overlay.locator("button.ctrl.hangup").click()
-    await expect(ui_page_system.locator("sync-app")).not_to_have_attribute("data-call-active", "", timeout=30_000)
+    await expect(ui_page_system.locator("sync-app")).not_to_have_attribute(
+        "data-call-active", "", timeout=30_000
+    )
 
     await sync_sidebar_channel_nav(ui_page_system, base_channel_name).click()
     await expect(ui_page_system.locator("sync-channel-page")).to_be_visible()
     await sync_sidebar_channel_nav(ui_page_system, header_title).click()
-    await expect(ui_page_system.locator("sync-message-bubble").get_by_text(adhoc_text, exact=True)).to_be_visible(
-        timeout=30_000
-    )
+    await expect(
+        ui_page_system.locator("sync-message-bubble").get_by_text(adhoc_text, exact=True)
+    ).to_be_visible(timeout=30_000)
 
 
 @pytest.mark.scenario(
@@ -184,18 +201,15 @@ async def test_adhoc_call_channel_is_visible_and_survives_channel_switch(
     title="Sync: встреча по расписанию с гостевой ссылкой",
     title_en="Sync: scheduled meeting with a guest link",
     description=(
-        "**Для чего:** Назначьте время встречи в Sync и создайте ссылку для гостя.\n\n"
-        "**Какие проблемы решает:** без ссылки гости не знают, куда заходить, а список встреч "
-        "помогает не потерять запланированный звонок.\n\n"
-        "**Результат:** встреча создана и видна в списке «Запланированные встречи», её можно открыть "
-        "и изменить."
+        "**Для чего:** назначить видеовстречу в Sync и получить ссылку для гостей.\n\n"
+        "**Какие проблемы решает:** перед отправкой приглашения можно сверить время "
+        "и убедиться, что у встречи есть ссылка.\n\n"
+        "**Результат:** в календаре сохранена встреча, а в её карточке есть ссылка для подключения."
     ),
     description_en=(
-        "**What for:** Schedule a meeting in Sync and create a guest link.\n\n"
-        "**Problems it solves:** without a link guests don't know where to go, and the meetings list "
-        "keeps your scheduled calls in one place.\n\n"
-        "**Result:** the meeting is created, visible in Scheduled meetings, and can be opened for "
-        "editing."
+        "**Purpose:** schedule a Sync video meeting with a guest link.\n\n"
+        "**Problem:** check the time and join link before sending the invitation.\n\n"
+        "**Result:** the calendar entry contains a link that guests can use to join."
     ),
 )
 @pytest.mark.asyncio
@@ -214,103 +228,206 @@ async def test_scheduled_call_link_create_and_edit(
     await flows_seed_ui_mail_mailbox(frontend_di, unique_id=unique_id)
 
     await page.goto(f"{sync_ui.origin}/sync/calls/scheduled", wait_until="domcontentloaded")
-    scheduled = page.locator("sync-calls-scheduled-page")
-    await expect(scheduled).to_be_visible(timeout=30_000)
+    scheduled = page.locator("platform-calendar[meetings-only]")
+    await expect(scheduled.locator(".calendar-panel[aria-busy=false]")).to_be_visible(
+        timeout=30_000
+    )
     await scenario.step(
-        "Откройте «Запланированные встречи»",
+        "Откройте календарь встреч",
         page,
-        screenshot_name="scheduled-empty",
+        screenshot_name="schedule",
         label_en="Open Scheduled meetings",
+        details="В Sync откройте раздел «Встречи». На телефоне выберите день в полосе недели.",
+        details_en="Open Meetings in Sync. On a phone, choose a day from the week strip.",
+        focus=None,
+    )
+
+    create_btn = scheduled.locator(".toolbar-create, .day-empty platform-button").first
+    await expect(create_btn).to_be_visible(timeout=15_000)
+    await create_btn.click()
+    create_modal = scheduled.locator(".event-dialog")
+    await expect(create_modal).to_be_visible(timeout=15_000)
+
+    meeting_title = f"Планёрка {unique_id[:6]}"
+    title_input = create_modal.locator(".event-compose-title-input")
+    await title_input.fill(meeting_title)
+    when = (datetime.now(timezone.utc) + timedelta(days=4)).replace(
+        hour=14,
+        minute=0,
+        second=0,
+        microsecond=0,
+    )
+    pickers = create_modal.locator('platform-date-picker[mode="datetime"]')
+    for index, value in enumerate((when, when + timedelta(minutes=45))):
+        await pickers.nth(index).evaluate(
+            """(el, value) => {
+                el.value = value;
+                el.dispatchEvent(new CustomEvent("change", { detail: { value }, bubbles: true, composed: true }));
+            }""",
+            value.strftime("%Y-%m-%dT%H:%M"),
+        )
+    await scenario.step(
+        "Укажите название, начало и конец встречи",
+        page,
+        screenshot_name="create-modal-filled",
+        label_en="Set the meeting title, start and end",
         details=(
-            "В мобильной нижней навигации или по адресу «Звонки → "
-            "Запланированные» откройте список встреч. Пока встреч нет — "
-            "список пуст."
+            "Нажмите «+», введите название и выберите дату и время начала и окончания встречи."
         ),
         details_en=(
-            "Open the meetings list from the mobile bottom navigation or via "
-            "Calls → Scheduled. The list is empty until you create a meeting."
+            "Click the plus button, enter a title and select the start and end dates and times."
+        ),
+        focus=title_input,
+    )
+
+    await create_modal.locator(".event-compose-submit-btn").click()
+    await expect(create_modal).to_be_hidden()
+    item = scheduled.locator(".event-chip").filter(has_text=meeting_title)
+    await expect(item).to_be_visible(timeout=30_000)
+    await scenario.step(
+        "Встреча появилась в календаре",
+        page,
+        screenshot_name="meeting-in-calendar",
+        label_en="Meeting appears in the calendar",
+        details=(
+            "После создания встреча сразу видна в календаре с датой проведения. "
+            "Ссылку можно отправить гостям — они подключатся без аккаунта."
+        ),
+        details_en=(
+            "Once created, the meeting appears in the calendar with its date. "
+            "Share the link with guests — they can join without an account."
         ),
         focus=None,
     )
 
-    create_btn = scheduled.locator(".actions-row platform-button").first
-    await expect(create_btn).to_be_visible(timeout=15_000)
-    await create_btn.locator("button").click()
-    create_modal = page.locator("sync-call-link-create-modal")
-    await expect(create_modal).to_be_visible(timeout=15_000)
-
-    meeting_title = f"Планёрка {unique_id[:6]}"
-    fields = create_modal.locator("platform-field")
-    await ui_set_platform_field(fields.nth(0), meeting_title)
-    when = (datetime.now(timezone.utc) + timedelta(days=1)).replace(second=0, microsecond=0)
-    await ui_set_platform_field(fields.nth(1), when.strftime("%Y-%m-%dT%H:%M"))
-    await fields.nth(2).evaluate(
-        """el => {
-            el.value = 45;
-            if (typeof el.requestUpdate === 'function') el.requestUpdate();
-            el.dispatchEvent(new CustomEvent('change', {
-                detail: { value: 45 }, bubbles: true, composed: true,
-            }));
-        }"""
-    )
-    await scenario.step(
-        "Заполните название, дату и длительность",
-        page,
-        screenshot_name="create-modal-filled",
-        label_en="Fill in title, date and duration",
-        details=(
-            "Нажмите «Создать встречу», введите название, выберите дату и "
-            "время и при необходимости измените длительность в минутах."
-        ),
-        details_en=(
-            "Click Create meeting, enter a title, pick the date and time, "
-            "and adjust the duration in minutes if needed."
-        ),
-        focus=fields.nth(0),
-    )
-
-    submit = create_modal.locator("platform-button[variant='primary']")
-    await submit.locator("button").click()
-    item = scheduled.locator("li.item").filter(has_text=meeting_title)
-    await expect(item).to_be_visible(timeout=30_000)
-    await scenario.step(
-        "Встреча появилась в списке",
-        page,
-        screenshot_name="meeting-in-list",
-        label_en="Meeting appears in the list",
-        details=(
-            "После создания встреча сразу видна в списке с датой проведения. "
-            "Ссылку можно отправить гостям — они подключатся без аккаунта."
-        ),
-        details_en=(
-            "Once created, the meeting appears in the list with its date. "
-            "Share the link with guests — they can join without an account."
-        ),
-        focus=item,
-    )
-
     await item.click()
-    edit_modal = page.locator("sync-call-link-edit-modal")
+    edit_modal = create_modal
     await expect(edit_modal).to_be_visible(timeout=15_000)
-    await expect(edit_modal.locator('platform-field[type="string"] input').first).to_have_value(meeting_title)
+    await expect(edit_modal.locator(".event-compose-join-link")).to_have_attribute(
+        "href", re.compile(r".+")
+    )
+    await expect(edit_modal.locator(".event-compose-title-input")).to_have_value(meeting_title)
     await scenario.step(
         "Проверьте созданную встречу",
         page,
         screenshot_name="edit-modal",
         label_en="Verify the created meeting",
         details=(
-            "**Демонстрация результата.** Нажмите на встречу в списке. "
-            "В открывшихся настройках видно сохранённое название; здесь встречу "
-            "можно переименовать, перенести или удалить.\n\n"
-            "**Итог.** Теперь вы умеете создать встречу заранее, найти её в "
-            "списке и открыть сохранённые настройки."
+            "**Демонстрация результата.** Откройте встречу в календаре. Сверьте время и название, "
+            "затем найдите ссылку Sync в карточке.\n\n"
+            "**Итог.** Встреча сохранена. Теперь можно скопировать ссылку и пригласить гостей."
         ),
         details_en=(
-            "**Result demonstration.** Click the meeting in the list. Its saved "
-            "title is visible in the settings, where you can rename, reschedule, "
-            "or delete the meeting.\n\n"
-            "**Summary.** You can now schedule a meeting, find it in the list, "
-            "and open its saved settings."
+            "**Result demonstration.** Open the calendar entry. Check the title and time, "
+            "then locate the Sync link.\n\n"
+            "**Summary.** The meeting is saved. You can copy the link and invite your guests."
         ),
         focus=None,
     )
+
+    updated_title = f"Итоги {unique_id[:6]}"
+    await edit_modal.locator(".event-compose-title-input").fill(updated_title)
+    await edit_modal.locator(".event-compose-submit-btn").click()
+    await expect(edit_modal).to_be_hidden(timeout=15_000)
+    updated_item = scheduled.locator(".event-chip").filter(has_text=updated_title)
+    await expect(updated_item).to_be_visible(timeout=15_000)
+    await page.reload(wait_until="domcontentloaded")
+    await expect(scheduled.locator(".calendar-panel[aria-busy=false]")).to_be_visible(
+        timeout=30_000
+    )
+    if await scheduled.locator(".week-strip").count():
+        if await scheduled.locator(".strip-day[aria-current=date]").evaluate(
+            "day => Array.from(day.parentElement.children).indexOf(day) + 4 >= 7"
+        ):
+            await scheduled.locator(".toolbar-right button.btn-icon").nth(1).click()
+        await scheduled.locator(".strip-day").nth(when.weekday()).click()
+    elif await scheduled.locator(f'.month-cell[data-iso="{when.date()}"]').count() == 0:
+        await scheduled.locator(".toolbar-left button.btn-icon").nth(1).click()
+    await expect(updated_item).to_have_count(1, timeout=30_000)
+    await updated_item.click()
+    await expect(edit_modal.locator(".event-compose-title-input")).to_have_value(
+        updated_title,
+        timeout=15_000,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.no_test_doubles
+@pytest.mark.timeout(180, func_only=True)
+async def test_employee_picker_two_tiles_and_removal(
+    sync_ui: AppUI, ui_user_system, ui_user_system_member, di, unique_id: str, tmp_path
+) -> None:
+    """No simulated devices. The meeting host can manage employees even without a microphone."""
+    from tests.sync.employee_helpers import employee_flow
+    from tests.ui.e2e.sync_employee_call import employee_call
+
+    company, owner = ui_user_system.company_id, ui_user_system.user_id
+    assert company and owner and ui_user_system.token
+    assert ui_user_system_member.token and ui_user_system_member.user_id
+    async with (
+        employee_flow(company, f"ui_a_{unique_id}", owner, di, name="Алиса") as first,
+        employee_flow(company, f"ui_b_{unique_id}", owner, di, name="Максим") as second,
+        employee_call(
+            sync_ui, ui_user_system, ui_user_system_member, unique_id, tmp_path, (first, second)
+        ) as call,
+    ):
+        page, overlay, channel, open_client = call
+        for width, height in ((320, 568), (844, 390), (1440, 900)):
+            await page.set_viewport_size({"width": width, "height": height})
+            await expect(overlay.locator(".ai-mark")).to_have_count(2)
+            for uid, name in ((first, "Алиса"), (second, "Максим")):
+                tile = overlay.locator(f'[data-tile-key="{uid}"]')
+                await expect(tile.locator(".employee-ask")).to_be_visible()
+                await expect(tile.locator(".ai-mark")).to_have_text(re.compile("ИИ|AI"))
+                label = tile.locator(".participant-name")
+                await expect(label).to_have_text(name)
+                assert await label.evaluate("el => el.scrollWidth <= el.clientWidth")
+                controls = []
+                for selector in (".employee-note", ".employee-ask"):
+                    control = tile.locator(selector)
+                    await expect(control).to_have_accessible_name(re.compile(name))
+                    await control.click(trial=True)
+                    rect = await control.bounding_box()
+                    assert rect and rect["width"] >= 40 and rect["height"] >= 40
+                    assert 0 <= rect["x"] <= width - rect["width"]
+                    assert 0 <= rect["y"] <= height - rect["height"]
+                    controls.append(rect)
+                note, ask = controls
+                assert note["y"] == ask["y"] and note["width"] == ask["width"]
+                assert note["x"] + note["width"] < ask["x"]
+            await page.screenshot(path=tmp_path / f"employee-call-{width}.png")
+            if width == 320:
+                # A denied mic must not leave an unfinishable recording open.
+                await overlay.locator(".employee-note").first.click()
+                await expect(
+                    page.get_by_text(
+                        re.compile("Включите микрофон встречи|Unmute the meeting microphone")
+                    ).first
+                ).to_be_visible()
+                await expect(
+                    overlay.locator(".employee-ask platform-icon[name=mic]")
+                ).to_have_count(2)
+                await expect(overlay.locator(".employee-note[data-filled]")).to_have_count(0)
+        peer = await open_client(ui_user_system_member.token, "member")
+        await sync_sidebar_channel_nav(peer, channel).click()
+        await peer.locator("sync-message-bubble button.call-join-btn").first.click()
+        peer_overlay = peer.locator("sync-call-overlay-modal")
+        await expect(peer_overlay.locator(".ai-mark")).to_have_count(2, timeout=30_000)
+        await expect(peer_overlay.locator(".employee-picker")).to_have_count(0)
+        await expect(peer_overlay.locator(".employee-ask")).to_have_count(2)
+        await expect(peer_overlay.locator(".employee-note")).to_have_count(2)
+        await expect(overlay.locator(".tile")).to_have_count(4, timeout=15_000)
+        host_label = peer_overlay.locator(f'[data-tile-key="{owner}"] .participant-name')
+        await expect(host_label).to_have_text("System User 1")
+        await peer.screenshot(path=tmp_path / "employee-call-member.png")
+        await page.emulate_media(reduced_motion="reduce")
+        first_tile = overlay.locator(f'[data-tile-key="{first}"]')
+        await first_tile.locator(".tile-actions").click()
+        await first_tile.locator(".tile-action-menu button").click()
+        await expect(first_tile).to_have_count(0, timeout=15_000)
+        await expect(overlay.locator(".ai-mark")).to_have_count(1)
+        await expect(peer_overlay.locator(f'[data-tile-key="{first}"]')).to_have_count(
+            0, timeout=15_000
+        )
+        await expect(peer_overlay.locator(".ai-mark")).to_have_count(1)

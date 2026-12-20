@@ -26,29 +26,10 @@ from tests.flows.durable_runtime_harness import run_flow, tool_result_contents, 
 
 
 @pytest.fixture(autouse=True)
-async def _system_context(di: FlowsDi):
-    """Tool authz gate требует active company; test_user имеет доступ к system (канон тест-стека)."""
-    from core.context import reset_context, set_context
-    from core.models.context_models import Context
-    from core.models.identity_models import User
-    from tests.fixtures.ai_provider_defaults import make_test_company
-
-    token = set_context(
-        Context(
-            user=User(user_id="test_user", name="Test User"),
-            active_company=make_test_company(company_id="system", name="System"),
-            session_id="test_session",
-            channel="test",
-            metadata={"user_id": "test_user", "email": "test@example.com", "grps": []},
-        )
+async def _system_context(di: FlowsDi, signed_tool_actor: str):
+    await di.client_tool_dispatch_service.presence.heartbeat(
+        company_id="system", user_id=signed_tool_actor, device_name="mixed-wave-desktop"
     )
-    try:
-        await di.client_tool_dispatch_service.presence.heartbeat(
-            company_id="system", user_id="test_user", device_name="mixed-wave-desktop"
-        )
-        yield
-    finally:
-        reset_context(token)
 
 
 _ECHO_TOOL_CODE = (
@@ -101,7 +82,7 @@ async def _build_flow(di: FlowsDi, config_json: JsonObject) -> Flow:
 
 @pytest.mark.asyncio
 class TestMixedWave:
-    async def test_server_completes_client_parks_single_batch(self, di: FlowsDi, unique_id: str):
+    async def test_server_completes_client_parks_single_batch(self, di: FlowsDi, unique_id: str, signed_tool_actor: str):
         """Смешанная волна: серверный echo исполняется, local_read паркуется одиночным батчем."""
         _ = setup_mock_responses(
             response_queue=[
@@ -117,7 +98,7 @@ class TestMixedWave:
         state = workflow_state(
             flow_id="mixed_wave_flow",
             unique_id=f"mixed-wave-{unique_id}",
-            user_id="test_user",
+            user_id=signed_tool_actor,
             content="прочитай файл и сделай echo",
         )
         result = await run_flow(di=di, flow=flow, state=state)
@@ -135,7 +116,7 @@ class TestMixedWave:
         echo_results = [c for c in contents.values() if c.startswith("echo:server-done")]
         assert len(echo_results) == 1, f"серверный результат обязан быть в messages: {contents}"
 
-    async def test_editor_and_desktop_split_preserves_server_result(self, di: FlowsDi, unique_id: str):
+    async def test_editor_and_desktop_split_preserves_server_result(self, di: FlowsDi, unique_id: str, signed_tool_actor: str):
         """Два разных исполнителя не делят батч. Серверный результат остаётся доступным модели."""
         editor = "flows_editor_get_selection"
         _ = setup_mock_responses(response_queue=[
@@ -153,7 +134,7 @@ class TestMixedWave:
         state = workflow_state(
             flow_id="mixed_wave_flow",
             unique_id=f"mixed-clients-{unique_id}",
-            user_id="test_user",
+            user_id=signed_tool_actor,
             content="start",
         )
         state.client_tool_names = [editor]
@@ -164,7 +145,7 @@ class TestMixedWave:
         assert contents.count("echo:done") == 1
         assert sum("отдельные шаги" in content for content in contents) == 2
 
-    async def test_resume_closes_wave_without_server_duplicate(self, di: FlowsDi, unique_id: str):
+    async def test_resume_closes_wave_without_server_duplicate(self, di: FlowsDi, unique_id: str, signed_tool_actor: str):
         """Resume результатами клиента: волна закрывается, серверный результат не дублируется."""
         _ = setup_mock_responses(
             response_queue=[
@@ -181,7 +162,7 @@ class TestMixedWave:
         state = workflow_state(
             flow_id="mixed_wave_flow",
             unique_id=f"mixed-resume-{unique_id}",
-            user_id="test_user",
+            user_id=signed_tool_actor,
             content="start",
         )
         state.device_name = "mixed-wave-desktop"
@@ -215,7 +196,7 @@ class TestMixedWave:
         assert len(echo_results) == 1, f"серверный результат ровно один раз: {contents}"
         assert len(contents) == echo_count_before + 1, "добавился только клиентский результат"
 
-    async def test_hitl_supersedes_client_calls_in_wave(self, di: FlowsDi, unique_id: str):
+    async def test_hitl_supersedes_client_calls_in_wave(self, di: FlowsDi, unique_id: str, signed_tool_actor: str):
         """ask_user в волне с клиентскими вызовами: клиентские закрываются синтетикой superseded."""
         ask_user_code = (
             '\nasync def run(args, state):'
@@ -248,7 +229,7 @@ class TestMixedWave:
         state = workflow_state(
             flow_id="mixed_wave_flow",
             unique_id=f"mixed-hitl-{unique_id}",
-            user_id="test_user",
+            user_id=signed_tool_actor,
             content="start",
         )
         result = await run_flow(di=di, flow=flow, state=state)

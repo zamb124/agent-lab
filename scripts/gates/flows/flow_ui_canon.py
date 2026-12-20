@@ -61,17 +61,12 @@ def _flow_ui_zone_files() -> list[Path]:
     return zone
 
 
-UI_CAPABILITY_KEY = re.compile(r"""["']ui\.([a-z_]+)["']\s*:""")
-ALLOWED_UI_CAPABILITIES = frozenset({"render", "navigate"})
-
-
 def _check_ui_capabilities(failures: list[str]) -> None:
-    for path in sorted((ROOT / "apps/sandbox/capability").rglob("*.py")):
-        if "__pycache__" in path.parts:
-            continue
-        for match in UI_CAPABILITY_KEY.finditer(path.read_text(encoding="utf-8")):
-            if match.group(1) not in ALLOWED_UI_CAPABILITIES:
-                failures.append(f"{_rel(path)}: capability ui.{match.group(1)} — допустимы только ui.render и ui.navigate")
+    path = ROOT / "apps/sandbox/capabilities.json"
+    definitions = json.loads(path.read_text(encoding="utf-8"))
+    names = {entry["name"] for entry in definitions if entry["name"].startswith("ui.")}
+    if names != {"ui.render", "ui.navigate"}:
+        failures.append(f"{_rel(path)}: ожидаются ui.render и ui.navigate, получены {sorted(names)}")
 
 
 def _check_unfinished_markers(failures: list[str]) -> None:

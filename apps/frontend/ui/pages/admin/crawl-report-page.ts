@@ -38,7 +38,7 @@ import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-help-hint.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-button.js';
-import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
+import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 import type { OpController, ResourceController} from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -226,7 +226,7 @@ export class FrontendCrawlReportPage extends PlatformPage {
             }
             .tab[aria-selected="true"] .tab-count {
                 background: color-mix(in srgb, var(--accent) 15%, transparent);
-                color: var(--accent);
+                color: inherit;
             }
 
             .confirm-text {
@@ -260,6 +260,8 @@ export class FrontendCrawlReportPage extends PlatformPage {
                 .control-panel { grid-template-columns: minmax(0, 1fr); }
                 .control-fields .field { min-width: 0; }
                 .control-actions { justify-content: flex-start; }
+                .control-panel { gap: var(--space-2); padding: var(--space-3); }
+                .tick-action { margin-inline-start: auto; }
             }
             tr.data-row:hover { background: var(--glass-solid-medium); }
             tr.data-row.row-updated {
@@ -325,7 +327,6 @@ export class FrontendCrawlReportPage extends PlatformPage {
         _domainStatusFilter: { state: true },
         _urlDomainFilter: { state: true },
         _runningDomainId: { state: true },
-        _loaded: { state: true },
         _rowHighlightIds: { state: true },
         _confirmDeleteDomainId: { state: true },
     }
@@ -338,7 +339,7 @@ export class FrontendCrawlReportPage extends PlatformPage {
     declare _domainStatusFilter: string;
     declare _urlDomainFilter: string;
     declare _runningDomainId: string | null;
-    declare _loaded: boolean;
+    private _loaded: boolean;
     declare _rowHighlightIds: string[];
     declare _confirmDeleteDomainId: string | null;
 ;
@@ -372,7 +373,7 @@ export class FrontendCrawlReportPage extends PlatformPage {
         this._urlDomainFilter = '';
         this._runningDomainId = null;
         this._loaded = false;
-        this._pollIntervalId = null;
+        this._refreshTimer = null;
         this._rowHighlightIds = [];
         this._confirmDeleteDomainId = null;
         this._rowSnapshots = {
@@ -392,48 +393,60 @@ export class FrontendCrawlReportPage extends PlatformPage {
     private _domainDelete: OpController;
     private _urlRecrawl: OpController;
     private _localeSel: SelectController<string>;
-    private _pollIntervalId: number | null;
+    private _refreshTimer: number | null;
+    private _highlightTimer: number | undefined;
     private _rowSnapshots: CrawlRowSnapshots;
 
 
     override connectedCallback(): void {
         super.connectedCallback();
-        this._syncPollTimer();
+        this.useDomEvent(document, 'visibilitychange', () => this._syncPollTimer());
     }
 
-    override disconnectedCallback(): void {
-        this._clearPollTimer();
-        super.disconnectedCallback();
-    }
-
-    override updated(changed: PropertyValues<this>): void {
+    override platformBusReady(): void {
         if (!this._loaded) {
             this._loaded = true;
             this._profilesOp.run({ limit: 200, offset: 0 });
             this._reloadAll();
         }
+        this._syncPollTimer();
+    }
+
+    override disconnectedCallback(): void {
+        this._clearPollTimer();
+        window.clearTimeout(this._highlightTimer);
+        if (this._rowHighlightIds.length) this._rowHighlightIds = [];
+        super.disconnectedCallback();
+    }
+
+    protected override willUpdate(): void {
+        if (!this._loaded || !this.isConnected) return;
         if (!this._domainRun.state.busy && this._runningDomainId !== null) {
             this._runningDomainId = null;
         }
-        if (this._loaded) {
-            this._trackRowHighlights();
-            this._syncPollTimer();
-        }
+        this._trackRowHighlights();
+        this._syncPollTimer();
     }
 
     _clearPollTimer() {
-        if (this._pollIntervalId !== null) {
-            window.clearInterval(this._pollIntervalId);
-            this._pollIntervalId = null;
+        if (this._refreshTimer !== null) {
+            window.clearTimeout(this._refreshTimer);
+            this._refreshTimer = null;
         }
     }
 
-    _syncPollTimer() {
-        this._clearPollTimer();
-        if (!this._shouldAutoRefresh()) {
+    private _syncPollTimer(): void {
+        const active = this._activeTab === 'domains' ? this._domains : this._activeTab === 'urls' ? this._urls : this._jobs;
+        if (document.hidden || !this.isConnected || this._summaryOp.busy ||
+            active.loading || active.refreshing || !this._shouldAutoRefresh()) {
+            this._clearPollTimer();
             return;
         }
-        this._pollIntervalId = window.setInterval(() => this._maybeAutoRefresh(), ACTIVE_POLL_MS);
+        if (this._refreshTimer !== null) return;
+        this._refreshTimer = window.setTimeout(() => {
+            this._refreshTimer = null;
+            if (this.isConnected && !document.hidden && this._shouldAutoRefresh()) this._reloadSummaryAndActiveTab();
+        }, ACTIVE_POLL_MS);
     }
 
     _shouldAutoRefresh() {
@@ -441,14 +454,6 @@ export class FrontendCrawlReportPage extends PlatformPage {
         if (summary === null) return false;
         if (summary.running_job) return true;
         return this._countFromSummary('url_fetching') > 0 || this._countFromSummary('url_pending') > 0;
-    }
-
-    _maybeAutoRefresh() {
-        if (!this._shouldAutoRefresh()) {
-            this._syncPollTimer();
-            return;
-        }
-        this._reloadSummaryAndActiveTab();
     }
 
     _formatDt(value: unknown) {
@@ -799,7 +804,8 @@ export class FrontendCrawlReportPage extends PlatformPage {
         ), highlights);
         if (highlights.length > 0) {
             this._rowHighlightIds = highlights;
-            window.setTimeout(() => {
+            window.clearTimeout(this._highlightTimer);
+            this._highlightTimer = window.setTimeout(() => {
                 this._rowHighlightIds = [];
             }, 1600);
         }
@@ -1151,25 +1157,20 @@ export class FrontendCrawlReportPage extends PlatformPage {
                         ` : null}
                     </div>
                     <div class="control-actions">
-                        <platform-button
+                        <platform-button icon-only icon="refresh"
+                            aria-label=${this.t('crawl_report_page.refresh')}
                             variant="secondary"
                             density="compact"
-                            aria-label=${this.t('crawl_report_page.refresh')}
                             ?disabled=${summaryRefreshing}
                             @click=${() => this._reloadSummaryAndActiveTab()}
-                        >
-                            <platform-icon name="refresh" size="16"></platform-icon>
-                            ${this.t('crawl_report_page.refresh')}
-                        </platform-button>
-                        <platform-button
+                        ></platform-button>
+                        <platform-button icon-only icon="settings"
+                            aria-label=${this.t('crawl_report_page.profile_settings')}
                             variant="secondary"
                             density="compact"
                             ?disabled=${!this._selectedProfileBundle()}
                             @click=${() => this._openProfileSettings()}
-                        >
-                            <platform-icon name="settings" size="16"></platform-icon>
-                            ${this.t('crawl_report_page.profile_settings')}
-                        </platform-button>
+                        ></platform-button>
                         <div class="tick-action">
                             <platform-button
                                 variant="primary"

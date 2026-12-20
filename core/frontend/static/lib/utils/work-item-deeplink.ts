@@ -2,6 +2,7 @@
  * Deep link для WorkItem в сервисе worktracker.
  */
 
+import { MOBILE_SHELL_MQ } from './viewport-breakpoints.js';
 import { CoreEvents } from '../events/contract.js';
 import type { PlatformBusLike } from '../events/bus-singleton.js';
 
@@ -21,7 +22,7 @@ export function isMobileViewport(): boolean {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
         return false;
     }
-    return window.matchMedia('(max-width: 767px)').matches;
+    return window.matchMedia(MOBILE_SHELL_MQ).matches;
 }
 
 export function readWorkItemIdFromPathname(pathname: string): string {

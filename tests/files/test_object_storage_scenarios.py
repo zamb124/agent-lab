@@ -352,7 +352,7 @@ async def test_file_gate_denies_foreign_principal_and_opens_public(frontend_di):
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(30)
-async def test_capability_get_bytes_denies_foreign_file(frontend_di, sandbox_di):
+async def test_capability_get_bytes_denies_foreign_file(frontend_di, sandbox_client):
     company_id = f"co_{uuid.uuid4().hex[:10]}"
     token = _bind_company(company_id)
     try:
@@ -393,7 +393,7 @@ async def test_capability_get_bytes_denies_foreign_file(frontend_di, sandbox_di)
         kwargs={"file_id": record.file_id},
     )
     with pytest.raises(PlatformAccessDeniedError):
-        _ = await sandbox_di.capability_registry._files_get_bytes(request)
+        _ = await sandbox_client.call(request)
 
 
 @pytest.mark.asyncio

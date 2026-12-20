@@ -1,14 +1,15 @@
 """API-ключ компании. Таблица ``api_keys`` в ``platform_shared``."""
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self, override
 
 from oxyde import Field as DbField
 from pydantic import SerializerFunctionWrapHandler, model_serializer
 
 from core.context import require_active_company
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, require_serializer_json_object
+from core.utils.time import utcnow
 
 
 class ApiKeyRecord(PlatformModel):
@@ -30,8 +31,8 @@ class ApiKeyRecord(PlatformModel):
     scopes: list[str] = DbField(default_factory=list, db_type="JSONB")
     created_by: str = DbField(db_index=True)
     revoked: bool = DbField(default=False, db_index=True)
-    created_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc), db_index=True)
-    last_used: datetime | None = DbField(default=None)
+    created_at: datetime = instant_field(default_factory=utcnow, db_index=True)
+    last_used: datetime | None = instant_field(default=None)
 
     @model_serializer(mode="wrap", when_used="json")
     def _json_without_key_hash(self, handler: SerializerFunctionWrapHandler) -> JsonObject:
@@ -44,7 +45,7 @@ class ApiKeyRecord(PlatformModel):
     async def pre_save(self, *, is_create: bool, update_fields: set[str] | None = None) -> None:
         _ = update_fields
         if is_create and "created_at" not in self.model_fields_set:
-            self.created_at = datetime.now(timezone.utc)
+            self.created_at = utcnow()
 
     @classmethod
     def _require_company(cls, company_id: str) -> str:
@@ -78,7 +79,7 @@ class ApiKeyRecord(PlatformModel):
     @classmethod
     async def touch_last_used(cls, key_id: str, company_id: str) -> None:
         affected = await cls.objects.filter(key_id=key_id, company_id=company_id).update(
-            last_used=datetime.now(timezone.utc)
+            last_used=utcnow()
         )
         if affected == 0:
             raise ValueError(f"API key {key_id} not found")

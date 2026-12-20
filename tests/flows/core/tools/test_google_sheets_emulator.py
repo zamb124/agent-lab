@@ -11,6 +11,7 @@ import pytest
 from apps.flows.di import FlowsDi
 from apps.flows.src.services.google_workspace_client import GoogleWorkspaceClient
 from apps.flows.src.state import ExecutionState
+from apps.flows.src.tools.decorator import FunctionTool
 from apps.flows.tools.google_sheets.google_sheets import (
     sheets_add_sheet,
     sheets_append_rows,
@@ -55,7 +56,7 @@ def _make_state(
     return ExecutionState(
         task_id=f"task-sheets-emu-{unique_id}",
         context_id=f"ctx-sheets-emu-{unique_id}",
-        user_id="u1",
+        user_id="system",
         session_id=f"flow-sheets-emu:{unique_id}",
         variables={"google_access_token": google_api_emulator.oauth_token},
     )
@@ -96,8 +97,8 @@ async def test_all_sheets_tools_via_run(
         company_credentials=di.company_integration_credential_service,
     )
 
-    def _bound(tool: object) -> object:
-        return tool.with_dependencies([client])  # type: ignore[attr-defined]
+    def _bound(tool: FunctionTool) -> FunctionTool:
+        return tool.with_dependencies([di.sandbox_client, client])
 
     created = _as_payload(
         await _bound(sheets_create_spreadsheet).run(

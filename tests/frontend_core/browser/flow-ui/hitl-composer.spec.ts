@@ -1,23 +1,70 @@
-import { elementUpdated, expect, fixture, fixtureCleanup, html } from '../helpers/render.js';
+import { elementUpdated, expect, fixture, fixtureCleanup, html, nextFrame, waitUntil } from '../helpers/render.js';
 import { qs, shadow } from '../helpers/dom.js';
 import { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
 import type { FlowUIConversation } from '@platform/lib/flow-ui/components/flow-ui-conversation.js';
 
+function operator(mode: string) {
+    const host = new PlatformFlowUI();
+    host.profile = 'operator_handoff';
+    host.locale = 'ru';
+    host.interactionPolicy = { mode, can_send: true };
+    host.store.setInterface({
+        document: { start_page_id: 'main', pages: [{ page_id: 'main', blocks: [] }] },
+        capabilities: { files: true, voice: false, cancel: false },
+    });
+    host.store.resetContext('operator-task');
+    return host;
+}
+
 describe('поле оператора с лентой и на отдельной странице', () => {
     afterEach(fixtureCleanup);
+
+    it('отмечает только первое видимое доступное поле, даже после смены прав', async () => {
+        const name = 'linnex.composer';
+        performance.clearMarks(name);
+        const marks = () => performance.getEntriesByName(name, 'mark');
+        const host = operator('takeover');
+        const chat = await fixture<FlowUIConversation>(html`<flow-ui-conversation
+            style="display:none" composer-only .host=${host}></flow-ui-conversation>`);
+        const root = shadow(chat);
+        const input = qs<HTMLTextAreaElement>(root, 'textarea');
+        await nextFrame();
+        await nextFrame();
+        expect(marks()).to.have.length(0);
+        host.readonly = true;
+        chat.requestUpdate();
+        await elementUpdated(chat);
+        expect(input.isConnected).to.equal(false);
+        chat.style.removeProperty('display');
+        await nextFrame();
+        expect(marks()).to.have.length(0);
+        host.readonly = false;
+        chat.requestUpdate();
+        await elementUpdated(chat);
+        const field = qs<HTMLTextAreaElement>(root, 'textarea');
+        expect(field.matches(':read-write')).to.equal(true);
+        await waitUntil(() => marks().length === 1);
+        expect((marks()[0] as PerformanceMark).detail).to.equal(null);
+        field.value = 'private draft';
+        field.dispatchEvent(new Event('input'));
+        await elementUpdated(chat);
+        chat.remove();
+        document.body.append(chat);
+        try {
+            await elementUpdated(chat);
+            await nextFrame();
+            await nextFrame();
+            expect(marks()).to.have.length(1);
+        } finally {
+            chat.remove();
+            performance.clearMarks(name);
+        }
+    });
 
     for (const mode of ['single_reply', 'takeover']) {
         for (const standalone of [true, false]) {
             it(`${mode}, отдельное поле ${standalone}: сохраняет текст и файл, проверяет доступ и сеть`, async () => {
-                const host = new PlatformFlowUI();
-                host.profile = 'operator_handoff';
-                host.locale = 'ru';
-                host.interactionPolicy = { mode, can_send: true };
-                host.store.setInterface({
-                    document: { start_page_id: 'main', pages: [{ page_id: 'main', blocks: [] }] },
-                    capabilities: { files: true, voice: false, cancel: false },
-                });
-                host.store.resetContext('operator-task');
+                const host = operator(mode);
                 const chat = await fixture<FlowUIConversation>(html`<flow-ui-conversation
                     ?composer-only=${standalone} .host=${host}></flow-ui-conversation>`);
                 const root = shadow(chat);

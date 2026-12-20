@@ -12,19 +12,21 @@
  * группы — sync.channel_edit, личные — platform.user_info.
  */
 
+import { browserTimeZone, calendarToday, formatPlatformDate, formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
+import { dateAt, readInstantMilliseconds } from '@platform/lib/utils/instant.js';
+import { readInstantDate } from '@platform/lib/utils/instant.js';
 import type { SyncCallUiSlice, SyncPresenceSlice } from '../events/sync.types.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
-import type { ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
+import type { ResourceController, ControllerFor, OpController } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
+import { chatShortcut, chatShortcutStyles } from './sync-chat-shortcut.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import { PlatformServiceSidebar } from '@platform/lib/components/layout/platform-service-sidebar.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
-import type { ModalStackItem } from '@platform/lib/events/reducers/modals.js';
 import type { ChannelRead } from '@platform/lib/events/wire/sync.gen.js';
 import '@platform/lib/components/platform-icon.js';
-import { channelDisplayTitle } from './_helpers/sync-channel-display.js';
+import { resolveChannelTitle } from '../_helpers/sync-id-resolvers.js';
 import { resolveAvatarImageSrc } from '@platform/lib/utils/placeholder-avatar.js';
 import { syncChannelPlaceholderCollection } from '../_helpers/sync-channel-placeholder-collection.js';
 import { initialsFromName, syncAvatarHueVar } from '../_helpers/sync-hue.js';
@@ -41,11 +43,13 @@ function isSyncCallUiSlice(value: unknown): value is SyncCallUiSlice {
 
 export class SyncChannelRow extends PlatformElement {
     static override properties: PropertyDeclarations = {
+        compact: { type: Boolean, reflect: true },
         channel: { type: Object },
         /** Режим выбора в модалке (клик не ведёт в канал, без шестерёнки и «Войти»). */
         pickMode: { type: Boolean, attribute: 'pick-mode' },
         _avatarImgFailed: { state: true },
     };
+    declare compact: boolean;
     declare channel: ChannelRead | null;
     declare pickMode: boolean;
     declare _avatarImgFailed: boolean;
@@ -223,8 +227,7 @@ export class SyncChannelRow extends PlatformElement {
             filter: brightness(1.06);
         }
         .call-pill:focus-visible {
-            outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent);
-            outline-offset: 2px;
+            outline: var(--focus-outline);
         }
 
         .gear {
@@ -240,37 +243,12 @@ export class SyncChannelRow extends PlatformElement {
         :host(:hover) .gear { opacity: 1; }
         .gear:hover { background: var(--glass-tint-medium); color: var(--text-primary); }
 
-        @media (min-width: 768px) {
-            :host-context(platform-service-sidebar[collapsed]) {
-                justify-content: center;
-                width: 100%;
-                max-width: 100%;
-                margin: 0 0 var(--space-2) 0;
-                padding: var(--space-2);
-                box-sizing: border-box;
-            }
-            :host-context(platform-service-sidebar[collapsed]) .row-body {
-                justify-content: center;
-                gap: 0;
-            }
-            :host-context(platform-service-sidebar[collapsed]) .text {
-                display: none;
-            }
-            :host-context(platform-service-sidebar[collapsed]) .avatar {
-                width: 40px;
-                height: 40px;
-                font-size: var(--text-xs);
-            }
-            :host-context(platform-service-sidebar[collapsed]) .presence-dot {
-                width: 12px;
-                height: 12px;
-            }
-        }
+        ${chatShortcutStyles}
     `;
     private _presenceSel: SelectController<SyncPresenceSlice | undefined>;
     private _callUiSel: SelectController<SyncCallUiSlice | undefined>;
+    private _accept: OpController;
     private _callUi: ControllerFor<'sync/call_ui'>;
-    private _modalsSel: SelectController<readonly ModalStackItem[]>;
     private _openChannel: SelectController<string | undefined>;
     private _authSel: SelectController<AuthUser | null>;
     private _members: ResourceController;
@@ -278,14 +256,15 @@ export class SyncChannelRow extends PlatformElement {
 
     constructor() {
         super();
+        this.compact = false;
         this.channel = null;
         this.pickMode = false;
         this._avatarImgFailed = false;
         this._avatarRowSig = '';
         this._presenceSel = this.select((s) => isSyncPresenceSlice(s.syncPresence) ? s.syncPresence : undefined);
         this._callUiSel = this.select((s) => isSyncCallUiSlice(s.syncCallUi) ? s.syncCallUi : undefined);
+        this._accept = this.useOp('sync/calls_accept');
         this._callUi = this.useSlice('sync/call_ui');
-        this._modalsSel = this.select((s) => s.modals.stack);
         this._openChannel = this.select(({ router }) => router.routeKey === 'channel' ? router.params.channelId : undefined);
         this._authSel = this.select((s) => s.auth.user);
         this._members = this.useResource('sync/company_members');
@@ -320,19 +299,10 @@ export class SyncChannelRow extends PlatformElement {
         this._avatarImgFailed = true;
     }
 
-    _closeSidebarMobile() {
-        const shell = this.closest('platform-service-sidebar');
-        if (!(shell instanceof PlatformServiceSidebar)) {
-            return;
-        }
-        shell.closeMobile();
-    }
-
     _onClick() {
         if (this.pickMode) return;
         if (!this.channel) return;
         this.navigate('channel', { channelId: this.channel.channel_id });
-        this._closeSidebarMobile();
     }
 
     _onJoinCall(callInfo: Record<string, unknown>, e: Event) {
@@ -341,26 +311,12 @@ export class SyncChannelRow extends PlatformElement {
         if (!this.channel || !callInfo || typeof callInfo.call_id !== 'string' || callInfo.call_id === '') {
             return;
         }
-        const stack = this._modalsSel.value;
-        const hasOverlay = stack.some(
-            (m) => m.kind === 'sync.call_overlay'
-                && m.props
-                && typeof m.props.callId === 'string'
-                && m.props.callId === callInfo.call_id,
-        );
-        this._callUi.expandOverlay(null);
-        if (!hasOverlay) {
-            const callType = typeof callInfo.call_type === 'string' && callInfo.call_type !== ''
-                ? callInfo.call_type
-                : 'video';
-            this.openModal('sync.call_overlay', {
-                callId: callInfo.call_id,
-                channelId: this.channel.channel_id,
-                callType,
-            });
+        if (this._callUiSel.value?.activeCall?.call_id === callInfo.call_id) {
+            this._callUi.expandOverlay(null);
+        } else if (!this._accept.busy) {
+            void this._accept.run({ call_id: callInfo.call_id });
         }
         this.navigate('channel', { channelId: this.channel.channel_id });
-        this._closeSidebarMobile();
     }
 
     _onGear(e: Event) {
@@ -421,6 +377,9 @@ export class SyncChannelRow extends PlatformElement {
 
     override render(): TemplateResult {
         if (!this.channel) return html``;
+        if (this.compact) {
+            return chatShortcut(resolveChannelTitle(this.channel), this._renderAvatar(), this._onClick, this.channel.unread_count);
+        }
         const presence = this._presenceSel.value;
         const typingByChannel = presence && presence.typingByChannel ? presence.typingByChannel : null;
         const me = this._authSel.value;
@@ -455,7 +414,7 @@ export class SyncChannelRow extends PlatformElement {
             ${this._renderAvatar()}
             <div class="text">
                 <div class="row-top">
-                    <span class="title">${channelDisplayTitle(this.channel)}</span>
+                    <span class="title">${resolveChannelTitle(this.channel)}</span>
                     ${timeLabel !== '' ? html`<span class="time">${timeLabel}</span>` : ''}
                 </div>
                 <div class="row-bottom">
@@ -499,26 +458,15 @@ export class SyncChannelRow extends PlatformElement {
     }
 
     _formatTime(iso: string) {
-        const dt = new Date(iso);
-        if (Number.isNaN(dt.getTime())) return '';
-        const now = new Date();
-        const sameDay = dt.getFullYear() === now.getFullYear()
-            && dt.getMonth() === now.getMonth()
-            && dt.getDate() === now.getDate();
-        if (sameDay) {
-            return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        }
-        const yesterday = new Date(now);
-        yesterday.setDate(now.getDate() - 1);
-        const wasYesterday = dt.getFullYear() === yesterday.getFullYear()
-            && dt.getMonth() === yesterday.getMonth()
-            && dt.getDate() === yesterday.getDate();
-        if (wasYesterday) return this.t('sidebar.time_yesterday');
-        const within7days = (now.getTime() - dt.getTime()) < 7 * 24 * 60 * 60 * 1000;
-        if (within7days) {
-            return dt.toLocaleDateString([], { weekday: 'short' });
-        }
-        return dt.toLocaleDateString([], { day: '2-digit', month: '2-digit' });
+        const ms = readInstantMilliseconds(iso);
+        if (ms === null) return '';
+        const zone = browserTimeZone();
+        const days = dateAt(ms, zone).until(calendarToday(zone)).days;
+        if (days === 0) return formatPlatformTime(ms, this.platformLocale, zone);
+        if (days === 1) return this.t('sidebar.time_yesterday');
+        const options: Intl.DateTimeFormatOptions = days > 1 && days < 7
+            ? { weekday: 'short' } : { day: '2-digit', month: '2-digit' };
+        return formatPlatformDate(ms, this.platformLocale, { ...options, timeZone: zone });
     }
 }
 

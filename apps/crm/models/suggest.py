@@ -8,7 +8,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.types import JsonObject
 
@@ -30,8 +30,8 @@ class CRMSuggest(PlatformModel):
     company_id: str = DbField(max_length=100, db_index=True)
     namespace: str = DbField(max_length=100, db_index=True)
     suggest_type: str = DbField(max_length=32)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     status: str = DbField(default="pending", max_length=32, db_index=True)
     target_entity_ids: list[str] = DbField(default_factory=list, db_type="JSONB")
     payload: JsonObject = DbField(default_factory=dict, db_type="JSONB")

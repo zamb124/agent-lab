@@ -2,7 +2,6 @@
 Модели данных для Frontend сервиса
 """
 import re
-from datetime import datetime
 from typing import ClassVar, Literal, Self, override
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -18,8 +17,10 @@ from core.ai.company_settings import CapabilityLiteral
 from core.ai.llm_config import LLMCallConfig
 from core.billing.settlement_rules import SettlementRulesDocument
 from core.config.models import LegalConfig, PublicSiteConfig
+from core.models.sandbox_month import SandboxAllowance
 from core.tracing.models import Span
 from core.types import JsonObject
+from core.utils.time import Instant, InstantText
 
 
 class ApiKeyCreate(BaseModel):
@@ -84,7 +85,7 @@ class CompanySettingsResponse(BaseModel):
     status: str
     monthly_budget: float
     tariff_plan: str
-    created_at: str
+    created_at: InstantText
     metadata: JsonObject
 
 
@@ -326,7 +327,8 @@ class BillingSubscription(BaseModel):
     balance: float
     monthly_budget: float
     current_month_spent: float
-    billing_period_start: datetime
+    billing_period_start: Instant
+    sandbox: SandboxAllowance
 
 
 class BillingUsageResourceBucket(BaseModel):

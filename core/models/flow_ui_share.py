@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Literal, Self
 
 from oxyde import Field as DbField
 from oxyde import Index
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field
 
 from core.models.base import StrictBaseModel
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import Instant, utcnow
 
 FlowUISharePermission = Literal["viewer", "editor"]
 
@@ -37,23 +38,14 @@ class FlowUIShareGrant(PlatformModel):
     context_id: str = DbField(min_length=1)
     permission: FlowUISharePermission = DbField(db_type="TEXT")
     created_by_user_id: str = DbField(min_length=1)
-    expires_at: datetime = DbField()
-    created_at: datetime = DbField()
+    expires_at: datetime = instant_field()
+    created_at: datetime = instant_field()
     redacted_paths: list[str] = DbField(
         default_factory=list,
         description="JSON Pointers полей state, скрытых от посетителя share",
     )
-    revoked_at: datetime | None = DbField(default=None)
+    revoked_at: datetime | None = instant_field(default=None)
 
-    @model_validator(mode="after")
-    def bind_utc_timestamps(self) -> Self:
-        if self.expires_at.tzinfo is None:
-            self.expires_at = self.expires_at.replace(tzinfo=UTC)
-        if self.created_at.tzinfo is None:
-            self.created_at = self.created_at.replace(tzinfo=UTC)
-        if self.revoked_at is not None and self.revoked_at.tzinfo is None:
-            self.revoked_at = self.revoked_at.replace(tzinfo=UTC)
-        return self
 
     @classmethod
     async def active_for_grant(cls, grant_id: str) -> Self | None:
@@ -62,7 +54,7 @@ class FlowUIShareGrant(PlatformModel):
         return await cls.objects.filter(
             grant_id=grant_id,
             revoked_at=None,
-            expires_at__gt=datetime.now(timezone.utc),
+            expires_at__gt=utcnow(),
         ).get_or_none()
 
     @classmethod
@@ -114,7 +106,7 @@ class FlowUIShareGrant(PlatformModel):
             return False
         if grant.revoked_at is not None:
             return False
-        grant.revoked_at = datetime.now(timezone.utc)
+        grant.revoked_at = utcnow()
         _ = await grant.save(update_fields=["revoked_at"])
         return True
 
@@ -135,7 +127,7 @@ class FlowUIShareCreateResponse(StrictBaseModel):
 class FlowUIShareExchangeResponse(StrictBaseModel):
     token: str = Field(min_length=1)
     token_type: Literal["Bearer"] = "Bearer"
-    expires_at: datetime
+    expires_at: Instant
     flow_id: str
     branch_id: str
     context_id: str

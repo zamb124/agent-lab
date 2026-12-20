@@ -1,12 +1,20 @@
 # Проверка Sandbox на Apple Silicon
 
-Стенд проверяет Flows, HTTP-контракт Sandbox, OCI, containerd, Kata, Cloud Hypervisor и гостевой процесс на Linux/arm64. Требуются macOS с поддержкой вложенной виртуализации, Lima с VZ, Go и Python проекта. Установка не обращается к облачному аккаунту, удалённому кластеру или Docker API. macOS и VZ относятся к машине разработчика. Для рабочего Linux-узла они не требуются.
+Стенд проверяет Flows, HTTP-контракт Sandbox, OCI, containerd, Kata, Cloud Hypervisor и гостевой процесс на Linux/arm64. Требуются macOS с поддержкой вложенной виртуализации, Lima с VZ, Rust и Python проекта. Установка не обращается к облачному аккаунту, удалённому кластеру или Docker API. macOS и VZ относятся к машине разработчика. Для рабочего Linux-узла они не требуются.
 
 ## Подготовка функций
 
-`make runtime-bootstrap` устанавливает грамматики из пакета проекта на машине подготовки. Сборка приложения вызывает ту же процедуру. Python использует `ast`. Вызов опубликованной функции не загружает грамматики. Для проверки на стенде выполни `SDK_MANIFEST="$PWD/docs/research/sandbox/sdk-arm64.sha256"
+Rust проверяет исходники при публикации через `syntax::prepare`. Грамматики пяти языков входят в бинарник Sandbox. Для исполнения нужен идентификатор опубликованной программы.
+
+```sh
+KIT="${LINNEX_KATA_KIT:-$PWD/.sandbox-cache/rust-kit}"
+SDK_MANIFEST="$PWD/docs/research/sandbox/sdk-arm64.sha256"
 (cd "$KIT" && shasum -a 256 -c "$SDK_MANIFEST")
-make test-up WORKERS=1`, затем `LINNEX_KATA_KIT="$KIT" uv run pytest -n1 -q tests/sandbox/test_sdk_project.py tests/sandbox/test_kata_publication.py`. Для испытаний с инструментами нужен работающий локальный шлюз и тестовый стек. Комплект окружений сам по себе проверяет только сборку и выполнение.
+LINNEX_KATA_KIT="$KIT" make test-up WORKERS=1 WAIT_FOR_STACK=1
+LINNEX_KATA_KIT="$KIT" uv run pytest -n1 -q tests/sandbox/test_sdk_project.py tests/sandbox/test_kata_publication.py
+```
+
+Для примеров с пакетами и инструментами нужны Wiki, RAG и доступ к реестрам при публикации. Запусти `uv run pytest -n0 -m network --reruns 0 tests/sandbox/test_kata_publication.py tests/flows/e2e/test_code_agent_e2e.py::test_code_agent_project_tool`.
 
 ## Профиль узла
 
@@ -24,10 +32,20 @@ make test-up WORKERS=1`, затем `LINNEX_KATA_KIT="$KIT" uv run pytest -n1 -q
 | `runtime.tar` | Экспорт платформенного окружения Linux/arm64 в формате OCI image layout 1.0.0 с одним манифестом и несжатыми слоями. Для проверки нужны PHP CLI, Composer Semver 3.4.4 с автозагрузчиком в `/src/vendor/autoload.php`, `mkdir` и `cp`. Переменная `RUNTIME_DIGEST` содержит проверенный `sha256:…` манифеста. |
 | `task-arm64` | Статический бинарный файл из исходников гостевого процесса. |
 
-Собери бинарный файл из корня проекта.
+Собери статический [гостевой процесс](../../../apps/sandbox/guest/src/main.rs) для Linux ARM64 и AMD64. У выбранного Rust toolchain должны быть установлены цели `aarch64-unknown-linux-musl` и `x86_64-unknown-linux-musl`, rustfmt и Clippy. Для сборки gRPC-клиента нужен `protoc` с базовыми определениями Google Protobuf. Зависимости поставляются по `apps/sandbox/Cargo.lock`. Для автономной сборки подготовь кеш Cargo и установи `CARGO_NET_OFFLINE=true`. Каталог `BASE` содержит проверенные окружения, `KIT` — отдельный каталог новой поставки. Команда не перезаписывает установленный каталог.
 
 ```sh
-(cd apps/sandbox/guest/shim && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "$KIT/task-arm64" .)
+make lint-sandbox test-sandbox-rust sandbox-build
+TARGET="${CARGO_TARGET_DIR:-$PWD/apps/sandbox/target}"
+mkdir -p "$KIT"
+cp "$TARGET/aarch64-unknown-linux-musl/release/sandbox-controller" "$KIT/"
+for catalog in sdk environments; do
+  "$TARGET/release/sandbox" release "$BASE/$catalog" "$TARGET" "$KIT/$catalog"
+done
+cp "$KIT/sdk/php-semver/task-arm64" "$KIT/sdk/php-semver/environment.json" "$KIT/"
+cp "$BASE/runtime.tar" "$BASE/runtime.digest" "$BASE/ubuntu.img" "$BASE/kata-verified.tar.zst" "$BASE/ctr.tar.gz" "$KIT/"
+cp -R "$BASE/notices" "$KIT/"
+export LINNEX_KATA_KIT="$KIT"
 ```
 
 ## Происхождение компонентов
@@ -46,38 +64,63 @@ make test-up WORKERS=1`, затем `LINNEX_KATA_KIT="$KIT" uv run pytest -n1 -q
 В `$KIT/notices` сохранены тексты лицензий основных проектов, файл блокировки Composer, список 670 пакетов Ubuntu и архив доступных файлов copyright с узла. Эти сведения относятся к конкретному измерению. Для выпуска ещё требуется полный состав гостевой ОС Kata, статических зависимостей и исходных пакетов, а также проверка обязательств по распространению каждого образа.
 
 ```sh
-(cd "$KIT" && shasum -a 256 -c SHA256SUMS && shasum -a 256 -c CONTENTS.sha256)
+DOCS="$PWD/docs/research/sandbox"
+(cd "$KIT" && shasum -a 256 -c "$DOCS/sdk-arm64.sha256" -c "$DOCS/environments.sha256")
 limactl shell --workdir /tmp linnex-sandbox sudo sha256sum -c - < docs/research/sandbox/kata-arm64.sha256
 ```
 
+## Проверка хранилища
+
+Выполни `"$TARGET/release/sandbox" audit "$KIT/programs" arm64` для непустого хранилища. Команда читает закреплённые манифесты и проверяет размеры, digest, конфигурацию, архитектуру и порядок слоёв OCI. Сумма байтов учитывает каждый объект один раз внутри компании.
+
+Для сверки с PostgreSQL выгрузи из согласованного снимка `platform_shared` по одному объекту JSON на строку. Храни файл вне Git рядом с соответствующей копией хранилища.
+
+```sql
+SELECT row_to_json(s)
+FROM (
+    SELECT company_id, program_id, build_key, architecture, manifest_digest, image_bytes,
+           source_digest, is_function, runtime_digest, builder_digest, shim_digest
+    FROM sandbox_programs
+    ORDER BY program_id
+) AS s;
+```
+
+Передай файл четвёртым аргументом команды `"$TARGET/release/sandbox" audit "$KIT/programs" arm64 "$KIT/registry.jsonl"`. Для каждой строки проверяются идентификатор программы, уникальность, архитектура, наличие публикации в хранилище компании и суммарный размер её объектов. Аудит читает задание из последнего слоя, сверяет гостевой бинарник и пересчитывает ключ сборки. Для проверки digest исходников требуется сам снимок проекта. Дополнительные манифесты могут принадлежать сборщикам и окружениям. Команда ничего не удаляет. Ссылки из Flows и история версий требуют отдельной проверки.
+
 ## Проверка
 
-Политика [capacity.toml](../../../deploy/sandbox/capacity.toml) устанавливается в `/etc/linnex/capacity.toml`. На стенде Lima допускается одна активная VM и 16 ожидающих заданий. Блокировки в `/run/linnex/slots` общие для всех процессов и пространств компании. Сборка и исполнение занимают слот до завершения уборки. Ожидание входит в дедлайн. Клиент не может менять политику узла. При переполнении очереди возвращается ошибка. Для измерений учитывай `queue_ms` отдельно от `startup_ms`.
+Политика [capacity.toml](../../../deploy/sandbox/capacity.toml) устанавливается в `/etc/linnex/capacity.toml`. На стенде Lima лимиты задаёт установленный файл `/etc/linnex/capacity.toml`. Блокировки в `/run/linnex/slots` общие для всех процессов и пространств компании. Сборка и исполнение занимают слот до завершения уборки. Ожидание входит в дедлайн. Клиент не может менять политику узла. При переполнении очереди возвращается ошибка. Для измерений учитывай `queue_ms` отдельно от `startup_ms`.
 
-Команда `up` предназначена для создания новой локальной VM `linnex-sandbox` с четырьмя CPU, 4 GiB памяти, виртуальным диском 12 GiB и без каталогов хоста. Системный сервис и агент устанавливаются только внутри неё. При установке скрипт записывает профиль Cloud Hypervisor в `/etc/kata-containers/runtime-rs/configuration.toml` внутри Ubuntu и перезагружает её. Для вложенного KVM профиль ядра [включает обработку регистров GICv3](https://twistco.github.io/foldyard/nested-virt/). Команда `verify` работает на запущенной VM и сохраняет `published.tar` в каталоге комплекта.
+Команда `up` предназначена для создания новой локальной VM `linnex-sandbox` с четырьмя CPU, 4 GiB памяти, виртуальным диском 28 GiB и без каталогов хоста. Системный сервис и агент устанавливаются только внутри неё. При установке скрипт записывает профиль Cloud Hypervisor в `/etc/kata-containers/runtime-rs/configuration.toml` внутри Ubuntu и перезагружает её. Для вложенного KVM профиль ядра [включает обработку регистров GICv3](https://twistco.github.io/foldyard/nested-virt/). Команда `verify` работает на запущенной VM и сохраняет `published.tar` в каталоге комплекта.
 
 ```sh
 uv run python -m scripts.testing.sandbox_kata --cache "$KIT" up
-uv run python -m scripts.testing.sandbox_kata --cache "$KIT" verify --digest "$RUNTIME_DIGEST"
+LINNEX_KATA_KIT="$KIT" make test-up WAIT_FOR_STACK=1
+LINNEX_KATA_KIT="$KIT" uv run pytest -n0 tests/sandbox/test_kata_publication.py::test_publication_and_isolation
 ```
 
-Ожидаются две строки JSON с одним digest, разными идентификаторами загрузки ядра, сохранённым состоянием и результатами `true` для 2.5.1 и `false` для 3.0.0. Сборка запускает PHP lint, в образ выполнения попадает только объявленный файл из проекта. Проверка отклоняет совпадение загрузки с ядром узла, наличие маршрута IPv4, исходного файла сборки или права записи в файл программы.
+Проверка публикует один проект дважды и выполняет три вызова по одному `program_id`. У каждой VM свой идентификатор загрузки, корень доступен только для чтения и нет сетевых маршрутов. Тест сверяет ответы, состояние и журнал.
 
 ## Локальные окружения SDK
 
-Собери бинарный файл для гостя, затем подготовь каталог `environments` с соответствующим `shim_digest` каждого образа. Перед установкой проверь базовые образы по манифесту репозитория. Используй Linux/arm64-пакеты для Python 3.12 и модули Node из lock-файла SDK. Команды выполняются из корня репозитория для нового комплекта.
+Для сборки SDK подготовь отдельный пустой каталог `BUILD`. Нужен локальный .NET SDK 10 с эталонными сборками. [Загрузчик C#](../../../apps/sandbox/sdk/launcher.csproj) собирается без внешнего источника пакетов. В слой SDK входят только `launcher.dll` и `launcher.runtimeconfig.json`. На узле исполнения достаточно .NET Runtime. Пользовательский код компилирует Roslyn внутри сборочной VM.
+
+Исходные окружения в `$KIT/environments` уже содержат проверенный гостевой процесс. Для проверки готовой поставки пропусти сборку библиотек. Перед установкой проверь базовые образы по манифесту репозитория. Используй Linux/arm64-пакеты для Python 3.12 и модули Node из lock-файла SDK. Команды выполняются из корня репозитория для нового комплекта.
 
 ```sh
-export LINNEX_KATA_KIT="$PWD/.sandbox-cache/kata/arm64-4.4.0"
-KIT="$LINNEX_KATA_KIT"
 MANIFEST="$PWD/docs/research/sandbox/environments.sha256"
 (cd "$KIT" && shasum -a 256 -c "$MANIFEST")
 make runtime-bootstrap
 uv pip install --python-version 3.12 --python-platform aarch64-manylinux_2_36 \
-    --only-binary :all: --target "$KIT/packages/python" -r apps/sandbox/sdk/requirements.txt
-uv run python -m scripts.dev.sandbox_sdk --kit "$KIT" --python "$KIT/packages/python" \
-    --node-modules .sandbox-cache/sandbox-node-modules/node_modules --destination "$KIT/sdk"
-make test-up WORKERS=1
+    --only-binary :all: --target "$BUILD/packages/python" -r apps/sandbox/sdk/requirements.txt
+uv run python -m scripts.dev.sandbox_sdk --kit "$KIT" --python "$BUILD/packages/python" \
+    --node-modules .sandbox-cache/sandbox-node-modules/node_modules --destination "$BUILD/sdk"
+```
+
+Для выпуска укажи полученный каталог как `$BASE/sdk` и проверь [контрольные суммы SDK](sdk-arm64.sha256). Изменение библиотек меняет digest окружения. Для проверок укажи полный каталог выпуска в `LINNEX_KATA_KIT`.
+
+```sh
+make test-up WORKERS=1 WAIT_FOR_STACK=1
 uv run pytest -n1 tests/flows/integration/test_code_agent_execution.py tests/flows/test_code_starter_templates.py
 uv run python -m scripts.testing.sandbox_load --count 10 --clients 1 4
 ```
@@ -86,11 +129,11 @@ uv run python -m scripts.testing.sandbox_load --count 10 --clients 1 4
 
 ## Проверка всех языков
 
-Для [матрицы](load.md) используй комплект с каталогом `environments`. На этом Mac он расположен в `.sandbox-cache/kata/arm64-4.4.0`. Файлы окружения находятся за пределами Git. Переноси комплект вместе с лицензиями, файлами окружений и [контрольными суммами](environments.sha256). Тесты запускаются после `make test-up` на действующем локальном узле.
+Для [матрицы](load.md) используй комплект с каталогом `environments`. По умолчанию стенд читает комплект из `.sandbox-cache/rust-kit`. Файлы окружения находятся за пределами Git. Переноси комплект вместе с лицензиями, файлами окружений и [контрольными суммами](environments.sha256). Тесты запускаются после `make test-up` на действующем локальном узле.
 
 ```sh
-KIT="$PWD/.sandbox-cache/kata/arm64-4.4.0"
-(cd "$KIT" && shasum -a 256 -c ENVIRONMENTS.sha256)
+MANIFEST="$PWD/docs/research/sandbox/environments.sha256"
+(cd "$KIT" && shasum -a 256 -c "$MANIFEST")
 LINNEX_KATA_KIT="$KIT" uv run pytest -q tests/sandbox/test_kata_publication.py
 ```
 
@@ -106,9 +149,31 @@ LINNEX_KATA_KIT="$KIT" uv run pytest -q tests/sandbox/test_kata_publication.py
 
 В ходе подготовки доверенных базовых образов использовались локальные экспорты Docker Desktop, SDK .NET на Mac и проверенные дистрибутивы Go и .NET. Docker Desktop не нужен worker для выполнения публикации. Автоматическая поставка всех базовых образов с нуля и полная лицензионная ведомость для распространения пока не проверены.
 
+### Проверка пакетов
+
+В проверке доставки 13 файлов из девяти источников SHA-256 внутри Kata совпали с выводом `sandbox lock`. Проверка `test_registry_artifacts_in_guest` читает в опубликованном образе образцы из Cargo, GitHub Codeload, Go Modules Proxy, Maven Central, npm и NuGet. Она подтверждает доставку байтов. Импорт и исполнение библиотек проверяют проекты Python, Node.js, Rust, Go, Java, .NET, PHP, Ruby и Lua.
+
+### Установка библиотек в сборочной VM
+
+`test_locked_project` публикует новый снимок для каждого проекта. Повторная публикация возвращает тот же ID. Два запуска должны обработать разные входы. [Node.js](../../../sdk/sandbox/examples/node_links) устанавливает `linkify-it` вместе с `uc.micro` и обращается к Wiki. [Rust](../../../sdk/sandbox/examples/rust_unicode) собирает программу нормализации Unicode через Cargo в автономном режиме. [Go](../../../sdk/sandbox/examples/go_wrap) собирает библиотеку переноса строк из архива модуля. [Java](../../../sdk/sandbox/examples/java_report) использует Gson из Maven Central. [PHP](../../../sdk/sandbox/examples/php_version) проверяет версии через установленный Composer Semver. [.NET](../../../sdk/sandbox/examples/dotnet_plural) загружает DLL пакета Humanizer.Core из NuGet. В `test_code_agent_project_tool[ruby]` Bundler устанавливает [зависимости отчёта](../../../sdk/sandbox/examples/ruby_report) из локального кэша RubyGems.
+
+[Манифест Cheetah](../../../sdk/sandbox/examples/cheetah/sandbox.toml) выбирает из `uv.lock` два корневых пакета. Сборочная VM устанавливает проверенные архивы в `vendor/`. Временная копия содержит только входы задания. Содержимое базового SDK остаётся в слое образа.
+
+На ARM64 [тест публикации](../../../tests/sandbox/test_kata_publication.py) проверил установку `jsonpatch` с `jsonpointer`, повторную публикацию и два вызова без архивов. [Тест Cheetah](../../../tests/flows/e2e/test_code_agent_cheetah_e2e.py) прошёл через Git, Documents, публикацию ноды, TaskIQ и FlowUI. В запросах к MockLLM проверены фрагменты двух статей Wikipedia.
+
+Первый запрос сборки занял 53,2 с, повторный — 3,8 с. При одновременной сборке второго проекта первый запуск агента превысил 120 с. При отдельном повторе задача Flows завершилась за 53 с. Эти измерения включают внешние запросы и работу сервисов. Для задержки старта используй [методику замеров](hot.md).
+
+### Инструмент на языке без встроенного SDK
+
+В [проекте Lua](../../../sdk/sandbox/examples/lua_tool) среда `generic` предоставляет Alpine Linux. Сборочная машина получает пять архивов, включая интерпретатор, компилятор и нативный модуль JSON. В её рабочем каталоге `assemble.sh` исполняется по праву из `build.executables`. В итоговый образ входят файлы из `app/`. Команды для подготовки проекта приведены в [руководстве](../../../sdk/sandbox/README.md).
+
+На локальном ARM64 две конкурентные публикации разных снимков с одинаковыми пакетами прошли проверку повторной публикации. Четыре вызова по сохранённым идентификаторам вернули ожидаемое число слов. Wiki зарегистрировал четыре успешных обращения к `/pages/markdown/parse`. Число загрузок из реестра в этом прогоне не измерялось. Для AMD64 проверены размеры и SHA-256 скачанных пакетов.
+
+В тесте вложенного инструмента Flows получает исходники через Documents, сохраняет `program_id` внутри ноды и вызывает программу по запросу MockLLM. Во втором запросе к модели тест сверяет HTML для Ruby или число слов для Lua, а также число замечаний Wiki. Для каждого варианта в журнале должен быть ровно один `guest.invoke.completed`.
+
 ## Протокол попытки
 
-Агент узла подтверждает готовность сборки или программы. CLI и A2A получают один `ProgramInput`. Для A2A образ фиксирует `invoke.listen_port`, процесс читает `GUEST_LISTEN_PORT` и принимает один POST на `/invoke` через loopback. После ответа процесс завершается. Адрес гостя остаётся внутри VM.
+Агент узла подтверждает готовность сборки или программы. Гость принимает один кадр `invoke` с данными вызова. Для A2A образ фиксирует `invoke.listen_port`, процесс читает `GUEST_LISTEN_PORT` и принимает один POST на `/invoke` через loopback. После ответа процесс завершается. Адрес гостя остаётся внутри VM.
 
 Поток containerd передаёт строки `<attempt>:<seq>:<kind> <json>`. Назначение получает номер 0. Каждый `call` увеличивает номер на единицу, `reply` повторяет номер запроса, `result` получает следующий. Один вызов допускает до 128 обращений к инструментам. Лимит тела кадра составляет 1 МиБ, для результата сборки он равен 128 МиБ. Данные после результата или ненулевой код выхода завершают попытку ошибкой.
 
@@ -180,42 +245,88 @@ send.Flush();
 Console.WriteLine(reply.ReadLine());
 ```
 
-## Запуск своего проекта на локальном узле
+## Локальный кэш образов
 
-На этом Mac комплект уже лежит в `.sandbox-cache/kata/arm64-4.4.0`. Пример [php-semver](php-semver/sandbox.toml) проходит тот же путь, что любой другой каталог. Укажи чистую папку проекта с `sandbox.toml` в корне. В снимок попадают все файлы, включая скрытые. Подготовь каталог без секретов. Ссылки, специальные файлы, `.git`, `.env` и деревья больше 50 МиБ отклоняются.
-
-```sh
-KIT="$PWD/.sandbox-cache/kata/arm64-4.4.0"
-PROGRAM_DIGEST=$(uv run python -m scripts.testing.sandbox_kata --cache "$KIT" publish \
-    --environment "$KIT/environment.json" --project docs/research/sandbox/php-semver)
-printf '%s\n' '{"args":{"version":"2.8.9"},"state":{"n":10},"metadata":{}}' | \
-    uv run python -m scripts.testing.sandbox_kata --cache "$KIT" run --digest "$PROGRAM_DIGEST"
-```
-
-Публикация печатает digest в stdout. Метрики поступают в stderr. Повторные вызовы `run` требуют только установленного образа и входного документа. Каждый получает новую VM. Проект может использовать любой интерпретатор или бинарный файл, доступный в его Linux/arm64-окружении. Для сборки задай `build.steps` и `build.outputs`. Для проекта без сборки достаточно `invoke.kind = "cli"` и `invoke.argv`. Форматы входа — `stdin_json` и `argv_text`, результата — `json` и `text`.
-
-Файл `environment.json` задаёт доверенный владелец стенда по [BuildEnvironment](../../../core/sandbox/build.py). Поле `shim_digest` закрепляет SHA-256 бинарника. Для `runtime` и `builder` нужны digest манифеста и список уже установленных пакетов. Отдельный builder с другим digest читается из `builder.tar`. Этот комплект использует один образ для обеих ролей. Для других комплектов сверяй значения с их источником.
-
-```json
-{
-  "architecture": "arm64",
-  "runtime": {"digest": "sha256:f12caa4f7354b3084c56ab39ff6d24027bd77f0d350b12578e6d835bd17d7c09", "packages": []},
-  "builder": {"digest": "sha256:f12caa4f7354b3084c56ab39ff6d24027bd77f0d350b12578e6d835bd17d7c09", "packages": []},
-  "shim_digest": "sha256:a61e6389ac6a1a0ef98a25d1030171b6a47a4dbe046045338fc32fa26a191884"
-}
-```
-
-Команды локального стенда работают в одном пространстве `local`. На этом пути проверены PHP с Composer и отдельный проект `sh` с `awk`. Для второго после публикации каталог переместили. Вызов по digest вернул `ALPHA BETA 42` для входа `alpha beta 42`.
-
-## Восстановление без внешней сети
-
-Создай независимую VM командой `up` в отдельном пустом `LIMA_HOME`. На этой тестовой машине отключи DNS и внешние маршруты, сохрани локальный канал управления. Передай на проверку только `published.tar` и digest из результата предыдущего запуска. `restore` требует пустой список namespace containerd и отсутствие маршрута по умолчанию для обеих версий IP. Содержимое архива проверяется заново в пустом хранилище.
+При обновлении контроллера на работающем узле проверь SHA-256 бинарника в комплекте по [манифесту](kata-arm64.sha256). Команда ждёт освобождения тестового стека, проверяет соединение с containerd до замены файла и перезапускает службу только при изменении запущенного бинарника.
 
 ```sh
-uv run python -m scripts.testing.sandbox_kata --cache "$KIT" restore --digest "$PROGRAM_DIGEST"
+uv run python -m scripts.testing.sandbox_kata --cache "$KIT" update-controller
+limactl shell linnex-sandbox -- df -h /var/lib/linnex/containerd
 ```
 
-Остановить тестовую VM в выбранном `LIMA_HOME` можно командой `limactl stop linnex-sandbox`.
+При установке отсутствующего образа контроллер проверяет свободное место до получения слоёв. Если доступно менее 3 ГиБ, он удаляет до 32 ссылок за проход, пока не станет доступно 5 ГиБ или не закончатся кандидаты. Резерв учитывает скачивание и распаковку образа до 1 ГиБ. Контроллер проверяет фактическое свободное место после каждой группы. Общие слои могут оставаться заняты другими программами. При остатке менее 3 ГиБ после очистки установка завершается ошибкой.
+
+Порядок очистки учитывает время обращения за время работы процесса. Для образов, к которым после запуска контроллера ещё не обращались, используется время создания записи в containerd. Занятые и прогреваемые VM держат образ до конца очистки окружения. Контроллер может освободить локальные копии разных компаний. У каждой записи проверяются пространство компании, имя и digest. Каталоги публикаций остаются в хранилище Sandbox.
+
+На заполненном тестовом узле проверь свободное место до и после публикации нового снимка, затем запусти по сохранённому `program_id` программу, чья локальная копия была удалена. Проверь результат и отсутствие новой сборки. Команда `df` измеряет диск узла. Квоту компании проверяй отдельно по публикациям в хранилище Sandbox.
+
+### Проверка кэша и запусков 20 декабря 2026 года
+
+На локальном узле ARM64 с двумя слотами после установки нового снимка свободное место выросло с 285 МиБ до 5,8 ГиБ. Из 1 176 записей образов по digest исчезли 320. Для 233 из них в тестовом каталоге публикаций нашлись манифесты. SHA-256 каждого совпал с digest. Проверку повторного запуска по ID после удаления копии выполняет [test_concurrent_publish_uses_one_builder](../../../tests/sandbox/test_kata_publication.py).
+
+В таблице время от запроса VM до результата в миллисекундах. [Измеритель](../../../apps/sandbox/examples/probe.rs) проверял результат `x + 1` и изменение состояния. В каждом режиме выполнено два запуска. Программа опубликована до замера. Для горячего запуска подготовка одноразовой VM завершилась заранее. Время Flows, HTTP и биллинга в измерение не входит.
+
+| SDK | Холодная VM | Готовая VM | Из них назначение готовой VM |
+| --- | ---: | ---: | ---: |
+| Python | 5 443,67 / 5 642,22 | 66,51 / 66,47 | 0,90 / 0,59 |
+| JavaScript | 5 278,72 / 5 143,43 | 48,71 / 47,15 | 0,99 / 0,70 |
+| TypeScript | 6 482,88 / 6 354,04 | 57,75 / 47,17 | 1,00 / 0,71 |
+| Go | 2 816,99 / 2 995,55 | 208,44 / 209,27 | 0,78 / 0,98 |
+| C# | 7 282,88 / 7 358,04 | 628,14 / 609,33 | 0,82 / 0,72 |
+
+До 50 мс завершились 3 из 10 горячих вызовов. Наибольшая часть времени после назначения приходится на передачу данных и выполнение внутри гостя. Go запускает скомпилированный процесс после назначения. [Загрузчик C#](../../../apps/sandbox/sdk/launcher.cs) прогревает CLR заранее и загружает пользовательскую сборку после получения входа. Для оценки стабильности и скорости пополнения пула нужна [нагрузочная серия](load.md).
+
+## Публикация проекта на локальном узле
+
+Добавь в `code_agent` каталог с [манифестом](../../../sdk/sandbox/README.md). Выбери среду, опубликуй и запусти ноду. Flows передаёт снимок при публикации и сохраняет `program_id`. В следующих вызовах исходники и архивы зависимостей не передаются.
+
+Для воспроизводимой проверки используй один запуск стека и pytest. Стек удерживает блокировку до завершения тестов. Нужны доступ к реестрам на этапе сборки и сетевой доступ к GitHub и Wikipedia для Cheetah.
+
+```sh
+LINNEX_KATA_KIT="$KIT" uv run python -m scripts.testing.stack up --infra --wait-for-stack --pytest-after \
+    -n0 -m 'network or not network' --reruns 0 \
+    tests/files/test_chunked_upload_api.py tests/files/test_docs_placement_paths.py \
+    tests/sandbox/test_kata_publication.py::test_registry_artifacts_in_guest \
+    tests/sandbox/test_kata_publication.py::test_locked_project \
+    tests/flows/e2e/test_code_agent_e2e.py::test_code_agent_project_tool \
+    tests/flows/e2e/test_code_agent_cheetah_e2e.py::test_code_agent_cheetah_flow_ui_chat
+```
+
+Остановить тестовую VM в выбранном `LIMA_HOME` можно командой `limactl stop linnex-sandbox` после завершения всех проверок на узле.
+
+## Инструменты на Kata, 20 декабря 2026 года
+
+На Linux/arm64 с двумя слотами прошли 1 698 уникальных проверок за 9 503,55 с. Пропусков, ошибок и повторов не было. У Python, JavaScript, TypeScript, Go и C# совпали все 273 имени инструментов.
+
+| Проверка | Пройдено | Что подтверждено |
+| --- | ---: | --- |
+| Аргументы и права | 1 365 | В каждом SDK шлюз отклоняет лишний аргумент или запрещает вызов инструмента за пределами графа. Тест сверяет этап и причину отказа. |
+| Результат и данные | 135 | Ответы инструментов, списки объектов, календарь, граф, запись и чтение файлов и страниц Wiki с последующим удалением. |
+| Продолжение работы | 195 | 105 запросов авторизации Google Workspace, 85 передач команд клиенту и 5 запросов пользователю. |
+| Публикация и изоляция | 3 | Одна сборка при трёх одновременных публикациях, восстановление локальной копии по тому же `program_id`, независимые загрузки VM и A2A. |
+
+При подсчёте успешных бизнес-операций исключай отказы и запросы на продолжение. Например, запрос авторизации Google подтверждает, что агент предлагает подключить аккаунт. Изменение данных в Google проверяется отдельно с подключённым аккаунтом.
+
+Для повторения на выделенном узле после `make test-up` выполни оба набора за один запуск. [Сценарии инструментов](../../../tests/sandbox/test_tool_matrix.py) получают имена из каталога во время сбора тестов.
+
+```sh
+uv run pytest -n0 --reruns 0 -v \
+  tests/sandbox/test_kata_publication.py::test_concurrent_publish_uses_one_builder \
+  tests/sandbox/test_kata_publication.py::test_publication_and_isolation \
+  tests/sandbox/test_kata_publication.py::test_kata_a2a \
+  tests/sandbox/test_tool_matrix.py --junitxml=.sandbox-cache/matrix.xml
+uv run python -m scripts.testing.sandbox_coverage .sandbox-cache/matrix.xml
+```
+
+Проверка сверяет наблюдения из успешно завершившихся тестов с актуальным каталогом. У каждого инструмента и SDK отдельно проверяется отказ на неверном входе. Сценарию нужен ожидаемый результат, запрос пользователю, OAuth, передача клиенту или отказ на отсутствующем почтовом подключении. Для инструмента, доступного только из графа, проверяется запрет вызова из гостевой программы. Любая пропущенная пара, сбой или пропуск теста приводит к ненулевому коду выхода.
+
+## Проверка публикации 20 декабря 2026 года
+
+На локальном Linux/arm64 с Kata прошли 47 проверок за 589,58 с без повторов. В их числе 35 проверок Files и 12 сценариев с VM. Семь проектов повторно получили тот же `program_id` и обработали по два разных входа. Восьмой сценарий сверил SHA-256 файлов из шести источников внутри VM.
+
+Через Flows проверены вложенные инструменты Ruby, Lua и Node.js. Перед сборкой тест сравнивает имена и размеры загруженных файлов с исходниками, включая `Gemfile` без расширения. После вызова проверяет результат Wiki в следующем запросе модели. Для Cheetah проверены импорт из GitHub и получение данных Wikipedia через FlowUI. Ответы модели задаёт MockLLM.
+
+Длительность прогона включает публикации и сетевые обращения. Для измерения задержки одного вызова и пропускной способности используй [отдельную методику](load.md).
 
 ## Результат 14 декабря 2026 года
 

@@ -13,7 +13,6 @@ from apps.wiki.models.api import (
     WikiMarkdownImportResponse,
     WikiMarkdownParseRequest,
     WikiMarkdownParseResponse,
-    WikiMarkdownResponse,
     WikiPageContentUpdateRequest,
     WikiPageCreateRequest,
     WikiPageMoveNamespaceRequest,
@@ -27,7 +26,6 @@ from apps.wiki.realtime.operations import (
     WikiChildrenPayload,
     WikiMarkdownImportPagePayload,
     WikiPageContentUpdatePayload,
-    WikiPageIdPayload,
     WikiPageMoveNamespacePayload,
     WikiPageMovePayload,
     WikiPagePropertiesUpdatePayload,
@@ -49,6 +47,7 @@ from apps.wiki.realtime.operations import (
     op_pages_remove,
     op_pages_restore,
 )
+from core.clients.wiki_models import WikiMarkdownResponse, WikiPageIdArgs
 from core.context import require_context
 from core.pagination import ListResponse
 from core.websocket import EmptyPayload
@@ -80,7 +79,7 @@ async def create_page(
 @router.get("/{wiki_page_id}", response_model=WikiPageResponse)
 async def get_page(di: Di, wiki_page_id: str) -> WikiPageResponse:
     return await op_pages_get(
-        WikiPageIdPayload(wiki_page_id=wiki_page_id),
+        WikiPageIdArgs(wiki_page_id=wiki_page_id),
         user=require_context().user,
         di=di,
     )
@@ -91,7 +90,7 @@ async def get_page_markdown(
     di: Di, wiki_page_id: str
 ) -> WikiMarkdownResponse:
     return await op_pages_markdown(
-        WikiPageIdPayload(wiki_page_id=wiki_page_id),
+        WikiPageIdArgs(wiki_page_id=wiki_page_id),
         user=require_context().user,
         di=di,
     )
@@ -100,7 +99,7 @@ async def get_page_markdown(
 @router.get("/{wiki_page_id}/markdown/file", response_class=PlainTextResponse)
 async def download_page_markdown(di: Di, wiki_page_id: str) -> PlainTextResponse:
     result = await op_pages_markdown_file(
-        WikiPageIdPayload(wiki_page_id=wiki_page_id),
+        WikiPageIdArgs(wiki_page_id=wiki_page_id),
         user=require_context().user,
         di=di,
     )
@@ -150,12 +149,8 @@ async def update_content(
     di: Di, wiki_page_id: str, request: WikiPageContentUpdateRequest
 ) -> WikiPageResponse:
     return await op_pages_content_update(
-        WikiPageContentUpdatePayload(
-            wiki_page_id=wiki_page_id,
-            content=request.content,
-            markdown=request.markdown,
-            title=request.title,
-            create_revision=request.create_revision,
+        WikiPageContentUpdatePayload.model_validate(
+            {**request.model_dump(), "wiki_page_id": wiki_page_id}
         ),
         user=require_context().user,
         di=di,
@@ -214,7 +209,7 @@ async def move_page_to_namespace(
 @router.delete("/{wiki_page_id}", status_code=204)
 async def delete_page(di: Di, wiki_page_id: str) -> None:
     await op_pages_remove(
-        WikiPageIdPayload(wiki_page_id=wiki_page_id),
+        WikiPageIdArgs(wiki_page_id=wiki_page_id),
         user=require_context().user,
         di=di,
     )
@@ -223,7 +218,7 @@ async def delete_page(di: Di, wiki_page_id: str) -> None:
 @router.post("/{wiki_page_id}/restore", response_model=WikiPageResponse)
 async def restore_page(di: Di, wiki_page_id: str) -> WikiPageResponse:
     return await op_pages_restore(
-        WikiPageIdPayload(wiki_page_id=wiki_page_id),
+        WikiPageIdArgs(wiki_page_id=wiki_page_id),
         user=require_context().user,
         di=di,
     )

@@ -1,0 +1,5 @@
+language = "php"
+
+[invoke]
+kind = "cli"
+argv = ["php", "version.php"]

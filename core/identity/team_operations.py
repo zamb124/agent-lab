@@ -3,21 +3,22 @@ Documents (`office/company_members/list_requested`) и REST `GET /{svc}/api/team
 
 from __future__ import annotations
 
-from datetime import datetime
+from typing import ClassVar
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from core.di.platform import PlatformDi
 from core.errors.boundary import PlatformNotFoundError
 from core.identity.flow_employee import (
+    active_employee,
     flow_employee_curator_user_ids,
-    is_flow_employee,
     require_flow_employee_flow_id,
 )
 from core.models.base import StrictBaseModel
 from core.models.identity_models import Company, User
 from core.pagination import OffsetPage
 from core.request_scope import require_company_viewer
+from core.utils.time import Instant
 from core.websocket import Operation
 
 
@@ -31,7 +32,7 @@ class TeamMemberResponse(BaseModel):
     name: str
     email: str | None = None
     roles: list[str] = Field(default_factory=list)
-    joined_at: datetime | None = None
+    joined_at: Instant | None = None
     avatar_url: str | None = None
     is_flow_employee: bool = False
     flow_id: str | None = None
@@ -47,13 +48,52 @@ async def op_team_members_list(
     company = await Company.get(scope.company_id)
     if company is None:
         raise PlatformNotFoundError(f"Company {scope.company_id} not found", error_code="not_found")
+    members = await team_members(company)
+    return OffsetPage[TeamMemberResponse](
+        items=members[payload.offset : payload.offset + payload.limit],
+        total=len(members),
+        limit=payload.limit,
+        offset=payload.offset,
+    )
+
+
+class TeamListMembersArgs(StrictBaseModel):
+    """Active company roster — no args."""
+
+
+class TeamResolveUserArgs(StrictBaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    query: str = Field(
+        ...,
+        min_length=1,
+        description=(
+            "Имя или email (фрагмент) для поиска среди members активной компании. "
+            "Не глобальный поиск по платформе."
+        ),
+    )
+    limit: int = Field(
+        default=10,
+        ge=1,
+        le=50,
+        description="Максимум кандидатов (1–50).",
+    )
+
+
+async def team_members(
+    company: Company, search: TeamResolveUserArgs | None = None,
+) -> list[TeamMemberResponse]:
+    needle = search.query.casefold() if search is not None else ""
     users_by_id = await User.get_many(list(company.members.keys()))
     members: list[TeamMemberResponse] = []
     for member_user_id, roles in company.members.items():
         member_user = users_by_id.get(member_user_id)
         if member_user is None:
             continue
-        member_is_employee = is_flow_employee(member_user)
+        if needle and needle not in member_user.name.casefold() and (
+            not member_user.emails or needle not in member_user.emails[0].casefold()
+        ):
+            continue
+        member_is_employee = active_employee(member_user, company)
         members.append(
             TeamMemberResponse(
                 user_id=member_user_id,
@@ -67,12 +107,9 @@ async def op_team_members_list(
                 curator_user_ids=flow_employee_curator_user_ids(member_user) if member_is_employee else [],
             )
         )
-    return OffsetPage[TeamMemberResponse](
-        items=members[payload.offset : payload.offset + payload.limit],
-        total=len(members),
-        limit=payload.limit,
-        offset=payload.offset,
-    )
+        if search is not None and len(members) >= search.limit:
+            break
+    return members
 
 
 TEAM_MEMBERS_LIST_OPERATION: Operation[TeamMembersListPayload, PlatformDi] = Operation(

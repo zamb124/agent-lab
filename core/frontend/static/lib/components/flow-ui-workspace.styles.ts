@@ -51,7 +51,17 @@ export const workspaceStyles = css`
         position: absolute; inset: 0 auto 0 0; z-index: 12; width: min(340px, 91%);
         box-shadow: var(--glass-shadow-strong);
     }
-    .shade { position: absolute; inset: 0; z-index: 11; background: color-mix(in srgb, var(--text-primary) 16%, transparent); }
+    .shade { position: absolute; inset: 0; z-index: 11; background: var(--modal-scrim); }
+    @media (prefers-reduced-motion: no-preference) {
+        .overlay { transition: transform var(--motion-duration-layout) var(--motion-ease-decelerate); }
+        .shade { transition: opacity var(--motion-duration-enter) var(--motion-ease-standard); }
+        .overlay[data-closing] { transform: translateX(-100%); transition: transform var(--motion-duration-exit) var(--motion-ease-accelerate); }
+        .shade[data-closing] { opacity: 0; }
+        @starting-style {
+            .overlay { transform: translateX(-100%); }
+            .shade { opacity: 0; }
+        }
+    }
     header, .heading, .context, .context > :not(dialog), button {
         display: flex; align-items: center; gap: var(--space-2); min-width: 0;
     }
@@ -220,7 +230,7 @@ export const workspaceStyles = css`
             max-width: calc(100% - 2 * var(--space-4));
             min-height: var(--platform-bottom-nav-tap-target);
         }
-        .resume-session strong { flex-shrink: 1; }
+        .resume-session strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 65%; }
         .context .device { display: none; }
         .context > button, .access-panel button { min-height: 44px; min-width: 44px; justify-content: center; }
         .context span.branch, .context button.branch span { display: none; }

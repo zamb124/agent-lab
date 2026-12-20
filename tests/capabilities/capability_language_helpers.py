@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any, cast
 
 from httpx2 import AsyncClient
+from pydantic import TypeAdapter
 
 from core.capabilities import (
     CAPABILITY_LANGUAGES,
@@ -22,6 +24,10 @@ from core.capabilities import (
 from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.ui_document.protocol import CONVERSATION_SLOT_ID
 from tests.sandbox.publication import publish_function
+
+SDK_POLICY = TypeAdapter(dict[str, list[str]]).validate_json(
+    (Path(__file__).resolve().parents[2] / "core/capabilities/sandbox_libraries.json").read_bytes()
+)
 
 STATIC_PLATFORM_CAPABILITIES = {
     "channel.send",

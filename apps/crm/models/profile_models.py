@@ -2,12 +2,12 @@
 Pydantic модели для профиля пользователя CRM.
 """
 
-from datetime import datetime
 from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.types import JsonObject
+from core.utils.time import Instant
 
 
 class SidebarItemConfig(BaseModel):
@@ -78,8 +78,8 @@ class UserProfileResponse(BaseModel):
     telegram_username: str | None = Field(default=None, title="Telegram Username")
     sidebar_config: JsonObject = Field(default_factory=dict, title="Настройки sidebar")
     widget_config: JsonObject = Field(default_factory=dict, title="Настройки виджетов")
-    created_at: datetime = Field(title="Дата создания")
-    updated_at: datetime = Field(title="Дата обновления")
+    created_at: Instant = Field(title="Дата создания")
+    updated_at: Instant = Field(title="Дата обновления")
 
     # Статистика
     notes_count: int = Field(default=0, title="Количество заметок")

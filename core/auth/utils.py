@@ -5,7 +5,7 @@
 import hashlib
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import TypedDict
 
 import bcrypt
@@ -14,13 +14,14 @@ from jwt import PyJWTError
 
 from core.logging import get_logger
 from core.types import JsonObject, JsonValue, require_json_object
+from core.utils.time import Instant, utcnow
 
 logger = get_logger(__name__)
 
 
 class RefreshTokenData(TypedDict):
     refresh_token: str
-    expires_at: datetime
+    expires_at: Instant
 
 
 def _string_claim_list(value: JsonValue | None) -> list[str]:
@@ -102,7 +103,7 @@ def generate_access_token(
         raise ValueError("access token user id must be str or int")
     if not isinstance(issuer, str) or not isinstance(email, str):
         raise ValueError("access token user claims must be strings")
-    expire = datetime.now(timezone.utc) + timedelta(minutes=token_exp_minutes)
+    expire = utcnow() + timedelta(minutes=token_exp_minutes)
     payload: dict[str, str | int | datetime | list[str]] = {
         "id": user_id,
         "iss": issuer,
@@ -139,7 +140,7 @@ def generate_refresh_token(token_exp_days: int) -> RefreshTokenData:
     """Генерирует refresh token"""
     return {
         "refresh_token": secrets.token_urlsafe(64),
-        "expires_at": datetime.now(timezone.utc) + timedelta(days=token_exp_days),
+        "expires_at": utcnow() + timedelta(days=token_exp_days),
     }
 
 

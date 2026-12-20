@@ -19,7 +19,8 @@ func descriptor(name string) *os.File {
 var (
     request struct { Args, State map[string]any }
     variables map[string]any
-    send = json.NewEncoder(descriptor("LINNEX_CALL_FD"))
+    calls = descriptor("LINNEX_CALL_FD")
+    send = json.NewEncoder(calls)
     receive = json.NewDecoder(descriptor("LINNEX_REPLY_FD"))
     rpcLock stdsync.Mutex
 )
@@ -54,16 +55,23 @@ func Capability(name string, kwargs map[string]any) (any, error) {
     return reply.Result, nil
 }
 
+func finishSDK(body any) {
+    frame, err := json.Marshal(body)
+    if err != nil { panic(err) }
+    rpcLock.Lock()
+    defer rpcLock.Unlock()
+    if _, err := fmt.Fprintf(calls, "result %s\n", frame); err != nil { panic(err) }
+}
+
 func main() {
     if err := json.NewDecoder(os.Stdin).Decode(&request); err != nil { panic(err) }
-    output := json.NewEncoder(os.Stdout)
     os.Stdout = os.Stderr
     defer func() {
         if cause := recover(); cause != nil {
             stack := make([]byte, 4096)
             size := runtime.Stack(stack, false)
             failure := map[string]string{"message": fmt.Sprint(cause), "exception_type": fmt.Sprintf("%T", cause), "traceback": string(stack[:size])}
-            if err := output.Encode(map[string]any{"failure": failure}); err != nil { panic(err) }
+            finishSDK(map[string]any{"failure": failure})
         }
     }()
     variables, _ = request.State["variables"].(map[string]any)
@@ -85,5 +93,5 @@ func main() {
         body["state_returned"] = same
         if !same { body["result"] = result }
     }
-    if err := output.Encode(body); err != nil { panic(err) }
+    finishSDK(body)
 }

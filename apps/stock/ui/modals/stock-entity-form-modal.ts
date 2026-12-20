@@ -18,18 +18,20 @@ import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import type { FactoryNameOfKind } from '@platform/lib/events/factory-registry.js';
 import '@platform/lib/components/fields/platform-field.js';
+import { InstantFields } from '@platform/lib/components/fields/platform-field-date.js';
 
 type Draft = Record<string, unknown>;
 
 export interface StockEntityFormField {
     key: string;
     label: string;
-    type?: 'string' | 'number' | 'boolean' | 'enum' | 'date' | undefined;
+    type?: 'string' | 'number' | 'boolean' | 'enum' | 'datetime' | undefined;
     required?: boolean | undefined;
     options?: { value: string; label: string }[] | undefined;
 }
 
 export class StockEntityFormModal extends PlatformFormModal {
+    private readonly times = new InstantFields(this);
     static modalKind = 'stock.entity_form';
     static i18nNamespace = 'stock';
 
@@ -84,6 +86,7 @@ export class StockEntityFormModal extends PlatformFormModal {
     }
 
     private get _valid(): boolean {
+        if (this.times.invalid) return false;
         return this.fields.every((f) => {
             if (f.required !== true) return true;
             const v = this._draft[f.key];
@@ -113,7 +116,7 @@ export class StockEntityFormModal extends PlatformFormModal {
             <form class="form-grid" @submit=${(e: Event) => { e.preventDefault(); this._performSave(); }}>
                 ${this.fields.map((f) => html`
                     <platform-field
-                        type=${f.type ?? 'string'} mode="edit"
+                        type=${f.type ?? 'string'} mode="edit" @instant-validity=${this.times.onValidity}
                         .label=${f.label}
                         .value=${this._draft[f.key] ?? (f.type === 'boolean' ? false : '')}
                         ?required=${f.required === true}

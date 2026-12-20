@@ -42,12 +42,12 @@ export class StockProductsPage extends PlatformPage {
             .ptag platform-icon { color: var(--text-secondary); }
             .pimg {
                 width: 28px; height: 28px; border-radius: var(--radius-md);
-                object-fit: cover; display: block; background: var(--bg-muted);
+                object-fit: cover; display: block; background: var(--bg-tertiary);
             }
             .pimg-ph {
                 width: 28px; height: 28px; border-radius: var(--radius-md);
                 display: flex; align-items: center; justify-content: center;
-                background: var(--bg-muted); color: var(--text-tertiary);
+                background: var(--bg-tertiary); color: var(--text-tertiary);
             }
             platform-empty-state { margin-top: var(--space-8); }
         `,
@@ -99,16 +99,16 @@ export class StockProductsPage extends PlatformPage {
         return html`
             <div class="wrap">
                 <page-header title=${this.t('products.title')}>
-                    <platform-button slot="actions" variant="primary" @click=${this._openCreate}>
-                        <platform-icon name="plus" size="14"></platform-icon> ${this.t('products.create')}
-                    </platform-button>
+                    <platform-button slot="actions" icon="plus"
+                        aria-label=${this.t('products.create')}
+                        variant="primary" @click=${this._openCreate}></platform-button>
                 </page-header>
                 ${this._products.loading
                     ? html`<platform-empty-state loading></platform-empty-state>`
                     : items.length === 0
                     ? html`<platform-empty-state icon="tag" title=${this.t('products.empty')}></platform-empty-state>`
                     : html`
-                        <div class="table-card"><div class="scroll"><table>
+                        <div class="records-table-scroll"><table class="records-table">
                             <thead><tr>
                                 <th></th>
                                 <th>${this.t('fields.sku')}</th>
@@ -123,21 +123,21 @@ export class StockProductsPage extends PlatformPage {
                                     <tr class=${row.is_archived || row.is_active === false ? 'off' : ''}
                                         data-product-id=${isPlainRecord(row) ? String(row.product_id ?? '') : ''}
                                         @click=${() => this._openEdit(row)}>
-                                        <td>${this._productImage(row)}</td>
-                                        <td>${row.sku}</td>
-                                        <td>${row.name}${row.is_archived
+                                        <td class="record-controls">${this._productImage(row)}</td>
+                                        <td data-label=${this.t('fields.sku')}>${row.sku}</td>
+                                        <td data-label=${this.t('fields.name')}>${row.name}${row.is_archived
                                             ? html`<span class="ptag"><platform-icon name="box" size="11"></platform-icon>${this.t('products.archived')}</span>`
                                             : nothing}${row.is_active === false
                                             ? html`<span class="ptag">${this.t('products.inactive')}</span>`
                                             : nothing}</td>
-                                        <td>${Array.isArray(row.barcodes) ? (row.barcodes as string[]).join(', ') : ''}</td>
-                                        <td>${row.valuation_method}</td>
-                                        <td class="num">${row.standard_price}</td>
-                                        <td>${row.tracking}</td>
+                                        <td data-label=${this.t('fields.barcodes')}>${Array.isArray(row.barcodes) ? (row.barcodes as string[]).join(', ') : ''}</td>
+                                        <td data-label=${this.t('fields.valuation_method')}>${row.valuation_method}</td>
+                                        <td class="num" data-label=${this.t('fields.standard_price')}>${row.standard_price}</td>
+                                        <td data-label=${this.t('fields.tracking')}>${row.tracking}</td>
                                     </tr>
                                 `)}
                             </tbody>
-                        </table></div></div>
+                        </table></div>
                     `}
             </div>
         `;

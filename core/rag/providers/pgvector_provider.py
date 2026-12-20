@@ -6,7 +6,7 @@ RAG провайдер на базе pgvector (PostgreSQL).
 import math
 import uuid
 from collections.abc import AsyncIterator
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Literal, override
 
 from core.ai.embedding_client import AIEmbeddingClient
@@ -51,6 +51,7 @@ from core.rag.ttl import ensure_ttl_seconds_in_metadata
 from core.rag.upload_profile_binding import UploadProfileBinding
 from core.rag_indexing_schema import IndexProfileConfig, IndexProfileSplitConfig
 from core.types import JsonObject, JsonValue, require_json_object
+from core.utils.time import parse_instant, utcnow
 
 logger = get_logger(__name__)
 # Значения из шаблонного conf.json — не отправлять в OpenRouter как ключ
@@ -326,12 +327,9 @@ def _parse_metadata_document_date(metadata: RAGMetadata, key: str) -> datetime |
     if not isinstance(raw_value, str) or not raw_value.strip():
         return None
     try:
-        parsed = datetime.fromisoformat(raw_value.strip())
+        return parse_instant(raw_value)
     except ValueError:
         return None
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
-    return parsed
 
 
 def _document_freshness_age_days(doc: VectorDocument, *, now: datetime) -> tuple[float, str]:
@@ -347,8 +345,6 @@ def _document_freshness_age_days(doc: VectorDocument, *, now: datetime) -> tuple
         if parsed is not None:
             return max(0.0, (now - parsed).total_seconds() / 86400.0), key
     created_at = doc.created_at
-    if created_at.tzinfo is None:
-        created_at = created_at.replace(tzinfo=timezone.utc)
     return max(0.0, (now - created_at).total_seconds() / 86400.0), "created_at"
 
 
@@ -687,7 +683,7 @@ class PgVectorProvider(BaseRAGProvider):
         if company_id_value is not None and not isinstance(company_id_value, str):
             raise ValueError("metadata.company_id must be a string")
 
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         rows: list[VectorDocument] = []
         for i, (chunk, emb) in enumerate(zip(rag_chunks, embeddings)):
             chunk_row_id = uuid.uuid5(
@@ -973,7 +969,7 @@ class PgVectorProvider(BaseRAGProvider):
         if not freshness_enabled or freshness_weight is None or freshness_half_life_days is None:
             return results
 
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         docs_by_chunk_id = {doc.vector_document_id: doc for doc, _similarity_score in rows}
         rescored: list[RAGSearchResult] = []
         for item in results:
@@ -1054,7 +1050,7 @@ class PgVectorProvider(BaseRAGProvider):
         candidate_ids = [doc_id for doc_id, _score in candidate_pairs]
         by_id = await VectorDocument.found_by_ids(candidate_ids)
         scored: list[tuple[str, float]] = []
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         freshness_provenance: dict[str, RAGMetadata] = {}
         for doc_id, rrf_score in candidate_pairs:
             doc = by_id.get(doc_id)

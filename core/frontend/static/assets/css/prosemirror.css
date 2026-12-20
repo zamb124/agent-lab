@@ -16,6 +16,8 @@
 }
 
 .pm-editor {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
     outline: none;
     min-height: 120px;
     color: var(--text-primary);
@@ -165,7 +167,7 @@
 
 .pm-editor .pm-callout--success { --wiki-callout-accent: var(--success); }
 .pm-editor .pm-callout--warning { --wiki-callout-accent: var(--warning); }
-.pm-editor .pm-callout--danger { --wiki-callout-accent: var(--danger); }
+.pm-editor .pm-callout--danger { --wiki-callout-accent: var(--error); }
 
 .pm-editor .pm-toggle {
     display: flex;
@@ -358,8 +360,7 @@
 }
 
 .pm-editor .pm-file-attachment:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
+    outline: var(--focus-outline);
 }
 
 .pm-editor .pm-file-attachment platform-icon {
@@ -458,8 +459,7 @@
 
 .pm-bubble-btn:focus-visible,
 .pm-slash-item:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
+    outline: var(--focus-outline);
 }
 
 .pm-link-editor {
@@ -498,8 +498,7 @@
 }
 
 .pm-highlight-swatch.is-active {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
+    outline: var(--focus-outline);
 }
 
 .pm-slash,
@@ -550,8 +549,8 @@
 .pm-error {
     padding: var(--space-3);
     border-radius: var(--radius-md);
-    background: color-mix(in srgb, var(--danger) 12%, transparent);
-    color: var(--danger);
+    background: color-mix(in srgb, var(--error) 12%, transparent);
+    color: var(--error);
     font-size: 14px;
 }
 
@@ -674,8 +673,7 @@
 
 .pm-block-handle-btn:focus-visible,
 .pm-block-add-btn:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
+    outline: var(--focus-outline);
     opacity: 1;
     pointer-events: auto;
 }

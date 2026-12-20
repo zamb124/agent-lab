@@ -665,6 +665,52 @@ export interface CrmLaraSummaryPayload {
 }
 
 /**
+ * Preview or confirm exactly the same source selection in a private bank.
+ */
+export interface CrmMemoryImportArgs {
+    /**
+     * Пространство памяти с правом записи.
+     */
+    "namespace": string;
+    /**
+     * Подтверждённые фрагменты страниц с точными границами текста и темами.
+     */
+    "selections": MemoryFactSelection[];
+    /**
+     * Оставьте пустым для просмотра. После подтверждения передайте отпечаток из просмотра.
+     */
+    "preview_digest"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * CrmMemoryReflectArgs
+ */
+export interface CrmMemoryReflectArgs {
+    /**
+     * Имя пространства памяти.
+     */
+    "namespace": string;
+    /**
+     * Вопрос или поисковый текст.
+     */
+    "query": string;
+    /**
+     * bank — только этот банк, bank_and_personal — также личная память, company — доступные пространства компании.
+     */
+    "read_scope"?: "bank" | "company" | "bank_and_personal" | undefined;
+    /**
+     * Глубина поиска по графу и число кандидатов.
+     */
+    "budget"?: "narrow" | "standard" | "wide" | undefined;
+    /**
+     * Бюджет доказательств для рассуждения.
+     */
+    "max_tokens"?: number | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * CrmNamespaceNamePayload
  */
 export interface CrmNamespaceNamePayload {
@@ -1354,6 +1400,23 @@ export interface FileRef {
     "is_public"?: boolean | null | undefined;
     "created_at"?: string | null | undefined;
     "capabilities"?: FileCapabilities | undefined;
+    "warnings"?: string[] | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Ссылка на снимок и окно внутри файла. Индексы начинаются с нуля.
+ */
+export interface FileSelection {
+    "file_id": string;
+    "checksum"?: string | null | undefined;
+    /**
+     * Снимок распознанной страницы из results[].ocr_ref. Требует доступа к исходнику.
+     */
+    "ocr_id"?: string | null | undefined;
+    "path"?: string[] | undefined;
+    "page_start"?: number | undefined;
+    "page_end"?: number | undefined;
     [key: string]: unknown;
 }
 
@@ -1628,6 +1691,71 @@ export interface MemoryEdition {
 }
 
 /**
+ * MemoryFactSelection
+ */
+export interface MemoryFactSelection {
+    "ref": FileSelection;
+    /**
+     * Начало фрагмента на странице Markdown, с нуля.
+     */
+    "start": number;
+    /**
+     * Граница после последнего символа.
+     */
+    "end": number;
+    /**
+     * Короткая тема для поиска, видимая участникам банка. Не включайте в неё текст документа.
+     */
+    "subject": string;
+    /**
+     * ID заменяемого подтверждения из того же файла.
+     */
+    "replaces"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * MemoryFileEvidence
+ */
+export interface MemoryFileEvidence {
+    "ref": FileSelection;
+    /**
+     * Начало фрагмента на странице Markdown, с нуля.
+     */
+    "start": number;
+    /**
+     * Граница после последнего символа.
+     */
+    "end": number;
+    "note_id": string;
+    "replaces"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * MemoryImportItem
+ */
+export interface MemoryImportItem {
+    "subject": string;
+    "excerpt": string;
+    "fact_id": string;
+    "evidence": MemoryFileEvidence;
+    "relationship_id"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * MemoryImportResponse
+ */
+export interface MemoryImportResponse {
+    "namespace": string;
+    "preview_digest": string;
+    "committed": boolean;
+    "items": MemoryImportItem[];
+    [key: string]: unknown;
+}
+
+/**
  * MemoryManifest
  */
 export interface MemoryManifest {
@@ -1695,6 +1823,8 @@ export interface MemoryRecallItem {
     "score": number;
     "match_types"?: string[] | undefined;
     "evidence_entity_ids"?: string[] | undefined;
+    "file_evidence"?: MemoryFileEvidence[] | undefined;
+    "alternative_fact_ids"?: string[] | undefined;
     "source_note_id"?: string | null | undefined;
     "source_excerpt"?: string | null | undefined;
     "source_url"?: string | null | undefined;
@@ -1702,21 +1832,35 @@ export interface MemoryRecallItem {
 }
 
 /**
- * Recall агента: четыре руки по названному и читаемым пространствам компании.
- * 
- * Триумвират скоупов (core/scopes): ``subject_user_id`` включает personal namespace
- * собеседника в веер чтения (user-scope слой), ``session_id`` открывает видимость
- * session-фактов этой сессии; без обоих — поведение чисто agent-scope, как прежде.
+ * Server-side request adds a time window. Identity and session come from the signed context.
  */
 export interface MemoryRecallRequest {
+    /**
+     * Имя пространства памяти.
+     */
     "namespace": string;
+    /**
+     * Вопрос или поисковый текст.
+     */
     "query": string;
+    /**
+     * bank — только этот банк, bank_and_personal — также личная память, company — доступные пространства компании.
+     */
     "read_scope"?: "bank" | "company" | "bank_and_personal" | undefined;
+    /**
+     * Глубина поиска по графу и число кандидатов.
+     */
     "budget"?: "narrow" | "standard" | "wide" | undefined;
+    /**
+     * Бюджет токенов ответа.
+     */
     "max_tokens"?: number | undefined;
+    /**
+     * Показать цитаты из заметок и ссылки на страницы файлов.
+     */
+    "include_source"?: boolean | undefined;
     "occurred_start"?: string | null | undefined;
     "occurred_end"?: string | null | undefined;
-    "include_source"?: boolean | undefined;
     [key: string]: unknown;
 }
 
@@ -1974,21 +2118,7 @@ export interface NamespacesReflectCitation {
     "entity_name": string;
     "entity_type": string;
     "quote": string;
-    [key: string]: unknown;
-}
-
-/**
- * Reflect: рассуждение над графом пространства с цитатами на сущности.
- * 
- * Универсальная операция любого namespace (досье по запросу); банк памяти
- * добавляет слои mental_model/observation/fact, миссию и disposition.
- */
-export interface NamespacesReflectRequest {
-    "namespace": string;
-    "query": string;
-    "read_scope"?: "bank" | "company" | "bank_and_personal" | undefined;
-    "budget"?: "narrow" | "standard" | "wide" | undefined;
-    "max_tokens"?: number | undefined;
+    "file_evidence"?: MemoryFileEvidence[] | undefined;
     [key: string]: unknown;
 }
 
@@ -2690,6 +2820,7 @@ export type WorkItemPriority = "low" | "normal" | "high" | "urgent";
  * WorkItemResolution
  */
 export interface WorkItemResolution {
+    "resolution_id"?: string | null | undefined;
     "text"?: string | undefined;
     "files"?: FileRef[] | undefined;
     "resolved_by"?: UserActor | SystemActor | null | undefined;
@@ -2761,6 +2892,7 @@ export interface CrmCommandMap {
     "crm/grants/list_requested": { payload: CrmGrantsListPayload; result: OffsetPage_AccessGrantResponse_ },
     "crm/grants/remove_requested": { payload: CrmGrantIdPayload; result: unknown },
     "crm/memory/catalog_requested": { payload: EmptyPayload; result: MemoryCatalog },
+    "crm/memory/import_requested": { payload: CrmMemoryImportArgs; result: MemoryImportResponse },
     "crm/memory/policy_get_requested": { payload: MemoryBankRef; result: MemoryBankPolicy },
     "crm/memory/policy_requested": { payload: MemoryBankPolicy; result: MemoryBankPolicy },
     "crm/memory/publish_requested": { payload: MemoryPublishRequest; result: MemoryPublication },
@@ -2779,7 +2911,7 @@ export interface CrmCommandMap {
     "crm/namespaces/ensure_requested": { payload: NamespaceCreateRequest; result: NamespaceResponse },
     "crm/namespaces/lara_summary_requested": { payload: CrmLaraSummaryPayload; result: LaraNamespaceSummaryResponse },
     "crm/namespaces/list_requested": { payload: CrmOffsetPagePayload; result: OffsetPage_NamespaceResponse_ },
-    "crm/namespaces/reflect_requested": { payload: NamespacesReflectRequest; result: NamespacesReflectResponse },
+    "crm/namespaces/reflect_requested": { payload: CrmMemoryReflectArgs; result: NamespacesReflectResponse },
     "crm/namespaces/update_requested": { payload: CrmNamespaceUpdatePayload; result: NamespaceResponse },
     "crm/notes/analysis_draft_discard_requested": { payload: CrmNoteIdPayload; result: unknown },
     "crm/notes/analysis_draft_repair_requested": { payload: CrmNoteIdPayload; result: NoteAnalysisDraftRepairQueuedResponse },
@@ -2954,6 +3086,9 @@ export interface CrmEventMap {
     "crm/memory/catalog_failed": PlatformCommandEventPayload,
     "crm/memory/catalog_requested": PlatformCommandEventPayload,
     "crm/memory/catalog_succeeded": PlatformCommandEventPayload,
+    "crm/memory/import_failed": PlatformCommandEventPayload,
+    "crm/memory/import_requested": PlatformCommandEventPayload,
+    "crm/memory/import_succeeded": PlatformCommandEventPayload,
     "crm/memory/policy_failed": PlatformCommandEventPayload,
     "crm/memory/policy_get_failed": PlatformCommandEventPayload,
     "crm/memory/policy_get_requested": PlatformCommandEventPayload,

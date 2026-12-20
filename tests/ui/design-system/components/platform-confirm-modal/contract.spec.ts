@@ -34,13 +34,14 @@ describe('platform-confirm-modal', () => {
         modal!._onConfirm();
         const result = await promise;
         expect(result).to.equal('https://example.com');
-        modal!.close();
+        expect(modal!.open).to.equal(false);
+        expect(modal!.closing).to.equal(false);
     });
 
     it('prompt cancel resolves undefined', async () => {
         const promise = platformPrompt('Введите URL', { inputLabel: 'URL' });
         const modal = document.querySelector('platform-confirm-modal') as TestEl | null;
-        modal!._onCancel();
+        modal!.close();
         expect(await promise).to.equal(undefined);
     });
 });

@@ -6,7 +6,7 @@ import hashlib
 import secrets
 import uuid
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 from core.auth.utils import compare_passwords
 from core.authz.group_sync import sync_user_groups
@@ -34,6 +34,7 @@ from core.models.identity_models import (
 )
 from core.models.identity_models.contracts import MobileLogin
 from core.platform_brand.resolver import resolve_auth_apple_client_id
+from core.utils.time import utcnow
 from core.utils.tokens import get_token_service
 
 logger = get_logger(__name__)
@@ -386,7 +387,7 @@ class AuthService:
             original_host=original_host,
             return_path=return_path,
             mobile=mobile,
-            created_at=datetime.now(timezone.utc),
+            created_at=utcnow(),
         )
         key = f"auth_state:{state}"
         _ = await self._redis.set(key, auth_state.model_dump_json(), ttl=600)
@@ -445,7 +446,7 @@ class AuthService:
                 logger.error("auth.user.index_orphaned", user_id=user_id)
                 raise ValueError(f"User {user_id} not found")
 
-            user.updated_at = datetime.now(timezone.utc)
+            user.updated_at = utcnow()
             _ = await self._persist_user(user)
 
             await self._update_provider_data(user.user_id, provider, user_info)
@@ -465,7 +466,7 @@ class AuthService:
                 )
             if len(existing_list) == 1:
                 user = existing_list[0]
-                user.updated_at = datetime.now(timezone.utc)
+                user.updated_at = utcnow()
                 if user_info.name and not (user.name or "").strip():
                     user.name = user_info.name
                 if user_info.avatar_url and not user.avatar_url:
@@ -589,9 +590,7 @@ class AuthService:
         settings = get_settings()
         session_id = f"session_{uuid.uuid4().hex[:16]}"
 
-        expires_at = (
-            datetime.now(timezone.utc) + timedelta(seconds=settings.auth.session_timeout)
-        ).isoformat()
+        expires_at = utcnow() + timedelta(seconds=settings.auth.session_timeout)
 
         session = AuthSession(
             session_id=session_id,

@@ -119,7 +119,7 @@ from core.namespace import (
 )
 from core.pagination import decode_cursor, encode_cursor
 from core.rag.models import RAGMetadata
-from core.utils.time import utcnow
+from core.utils.time import format_instant, utcnow
 
 logger = get_logger(__name__)
 
@@ -205,7 +205,7 @@ def stored_to_list_item(stored: StoredMailMessage) -> MailMessageListItem:
 
 
 def encode_mail_list_cursor(*, date_at: datetime | None, uid: int) -> str:
-    ts = date_at.isoformat() if date_at is not None else ""
+    ts = format_instant(date_at) if date_at is not None else ""
     return encode_cursor(
         date_at if date_at is not None else datetime.fromtimestamp(0, tz=timezone.utc),
         str(uid) if ts else f"null:{uid}",
@@ -1734,6 +1734,7 @@ class MailService:
         uid: str,
         folder: str = "INBOX",
         company_id: str,
+        mark_seen: bool,
     ) -> InboundMailMessage:
         if not uid.strip():
             raise ValueError("uid is required")
@@ -1752,7 +1753,7 @@ class MailService:
         )
         if stored is None:
             raise MailMessageNotFoundError(mailbox_binding_id, uid)
-        if stored.unread:
+        if mark_seen and stored.unread:
             _ = await StoredMailMessage.update_flags(
                 mailbox_binding_id,
                 folder=folder,
@@ -1767,6 +1768,7 @@ class MailService:
         payload: MailThreadPayload,
         *,
         company_id: str,
+        mark_seen: bool,
     ) -> MailThreadResult:
         if not payload.uid.strip():
             raise ValueError("uid is required")
@@ -1800,7 +1802,7 @@ class MailService:
         participants: set[str] = set()
         subject: str | None = anchor.subject if anchor.subject.strip() else None
         for row in thread_rows:
-            if row.folder == payload.folder and row.unread:
+            if mark_seen and row.folder == payload.folder and row.unread:
                 _ = await StoredMailMessage.update_flags(
                     payload.mailbox_binding_id,
                     folder=payload.folder,

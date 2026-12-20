@@ -85,7 +85,7 @@ export class PlatformHoverCard extends PlatformElement {
         return html`
             <platform-popover
                 trigger="manual"
-                role="tooltip"
+                role=${this.hasAttribute('interactive') ? 'dialog' : 'tooltip'}
                 placement=${this.placement}
                 offset=${HOVER_CARD_GAP}
                 viewport-padding=${HOVER_CARD_VIEWPORT_PADDING}
@@ -98,6 +98,10 @@ export class PlatformHoverCard extends PlatformElement {
                     class="card"
                     part="card"
                     style=${`width:${this.width}px;max-width:min(${this.width}px, calc(100vw - 24px))`}
+                    @focusin=${this._onEnter}
+                    @focusout=${(event: FocusEvent) => {
+                        if (!(event.relatedTarget instanceof Node && this.contains(event.relatedTarget))) this._onLeave();
+                    }}
                     @pointerenter=${this._onEnter}
                     @pointerleave=${this._onLeave}
                 >

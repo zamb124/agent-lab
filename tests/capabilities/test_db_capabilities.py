@@ -11,8 +11,8 @@ from tests.fixtures.datasources import CustomerDatasource
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(180)]
 
 
-async def test_db_capabilities_in_manifest(sandbox_di) -> None:
-    manifest = await sandbox_di.capability_registry.manifest()
+async def test_db_capabilities_in_manifest(sandbox_client) -> None:
+    manifest = await sandbox_client.manifest()
     names = {item.name for item in manifest.capabilities}
     assert "db.schema" in names
     assert "db.query" in names

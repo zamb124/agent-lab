@@ -8,6 +8,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from core.types import JsonObject, JsonValue, require_json_object, require_json_value
+from core.utils.time import format_instant
 
 
 def json_cell(value: object) -> JsonValue:
@@ -22,7 +23,7 @@ def json_cell(value: object) -> JsonValue:
     if isinstance(value, Decimal):
         return str(value)
     if isinstance(value, datetime):
-        return value.isoformat()
+        return format_instant(value)
     if isinstance(value, date):
         return value.isoformat()
     if isinstance(value, time):

@@ -2,7 +2,7 @@
  * auth-modal — окно входа в платформу.
  *
  * Открытие: dispatch CoreEvents.UI_MODAL_OPEN { kind: 'auth.login',
- *                                               props: { returnPath? } }.
+ *                                               props: { returnPath?, embedded? } }.
  * Закрытие: this.close() (dispatch CoreEvents.UI_MODAL_CLOSE).
  *
  * Логика входа: модалка только диспатчит auth/oauth/start_requested и
@@ -59,11 +59,15 @@ export class AuthModal extends PlatformModal {
 
     static override properties: PropertyDeclarations = {
         ...PlatformModal.properties,
+        embedded: { type: Boolean, attribute: false },
+        _browserPending: { state: true },
         returnPath: { type: String, attribute: 'return-path' },
         loading: { state: true },
         error: { state: true },
         _demoPassword: { state: true },
     };
+    declare embedded: boolean;
+    declare _browserPending: boolean;
     declare returnPath: string;
     declare loading: boolean;
     declare error: string;
@@ -120,6 +124,8 @@ export class AuthModal extends PlatformModal {
 
     constructor() {
         super();
+        this.embedded = false;
+        this._browserPending = false;
         this.returnPath = '';
         this.loading = false;
         this.error = '';
@@ -139,6 +145,11 @@ export class AuthModal extends PlatformModal {
         if (!providers.loading && providers.list.length === 0 && !providers.error) {
             this.dispatch(CoreAuthEvents.PROVIDERS_LOAD_REQUESTED, null);
         }
+        this.useEvent(CoreAuthEvents.OAUTH_REDIRECTED, (event) => {
+            if (this.embedded && isPlainRecord(event.payload) && event.payload.provider !== 'yandex') {
+                this._browserPending = true;
+            }
+        });
         this.useEvent(CoreAuthEvents.OAUTH_CANCELLED, () => { this.loading = false; });
         this.useEvent(CoreAuthEvents.OAUTH_FAILED, (event) => {
             this.loading = false;
@@ -159,6 +170,7 @@ export class AuthModal extends PlatformModal {
             this.loading = false;
             this.error = '';
             this._demoPassword = '';
+            this._browserPending = false;
         }
     }
 
@@ -176,6 +188,7 @@ export class AuthModal extends PlatformModal {
     }
 
     override renderHeaderActions(): TemplateResult {
+        if (this.embedded) return html``;
         const label = this.t('auth.support_link_aria');
         return html`
             <button
@@ -230,15 +243,17 @@ export class AuthModal extends PlatformModal {
                     ?colored=${colored}
                 ></platform-icon>
                 <span>${this._providerLabel(name)}</span>
+                ${this.embedded && name !== 'yandex'
+                    ? html`<platform-icon name="external-link" size="16" aria-label=${this.t('auth.in_browser')}></platform-icon>`
+                    : nothing}
             </button>
         `;
     }
 
     _renderProviders(): TemplateResult[] {
         const providers = this._providersSel.value;
-        const list = providers.list;
-        if (list.length > 0) {
-            return list.map((item: { name?: string }) => {
+        if (providers.list.length > 0) {
+            return providers.list.map((item: { name?: string }) => {
                 if (!item || typeof item.name !== 'string' || item.name.length === 0) {
                     throw new Error('auth-modal: provider item.name is required');
                 }
@@ -297,6 +312,9 @@ export class AuthModal extends PlatformModal {
     }
 
     override renderBody(): TemplateResult {
+        if (this._browserPending) {
+            return html`<p class="modal-subtitle" role="status">${this.t('auth.browser_pending')}</p>`;
+        }
         return html`
             <p class="modal-subtitle">${this.t('auth.subtitle')}</p>
             <div class="providers">

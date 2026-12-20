@@ -5,6 +5,7 @@
  * payment_url, поэтому модалка просто закрывается после dispatch.
  */
 import { html, css } from 'lit';
+import { billingReadOnly } from '../app/billing-access.js';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { formatPlatformCurrencyRub } from '@platform/lib/utils/format-platform-number.js';
@@ -81,10 +82,6 @@ export class FrontendTopupModal extends PlatformFormModal {
         this.title = this.t('topup_modal.header');
     }
 
-    override renderSaveHeaderButton() {
-        return html``;
-    }
-
     override validateForm() {
         const errors: Record<string, string> = {};
         const amount =
@@ -157,32 +154,16 @@ export class FrontendTopupModal extends PlatformFormModal {
         `;
     }
 
-    override renderFooter() {
-        const busy = this.loading || this._topup.busy;
-        const canSubmit =
-            typeof this._amount === 'number'
-            && Number.isFinite(this._amount)
-            && this._amount >= AMOUNT_MIN
-            && !busy;
-        return html`
-            <div class="form-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('topup_modal.cancel')}
-                </button>
-                <button
-                    type="button"
-                    class="btn btn-primary"
-                    ?disabled=${!canSubmit}
-                    @click=${() => this._performSave()}
-                >
-                    ${busy
-                        ? this.t('topup_modal.submitting')
-                        : this.t('topup_modal.submit')}
-                </button>
-            </div>
-        `;
+    protected override footerSubmit() {
+        return {
+            label: this.t('topup_modal.submit'),
+            disabled: typeof this._amount !== 'number' || !Number.isFinite(this._amount) || this._amount < AMOUNT_MIN,
+            busy: this._topup.busy,
+        };
     }
 }
 
-customElements.define('frontend-topup-modal', FrontendTopupModal);
-registerModalKind(FrontendTopupModal.modalKind, 'frontend-topup-modal');
+if (!billingReadOnly) {
+    customElements.define('frontend-topup-modal', FrontendTopupModal);
+    registerModalKind(FrontendTopupModal.modalKind, 'frontend-topup-modal');
+}

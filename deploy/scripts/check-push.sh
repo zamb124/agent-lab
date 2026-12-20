@@ -28,16 +28,8 @@ if os.environ["VERIFY_PUSH"] == "1":
                     assert provider.apns_push._ensure_jwt()
                     print(name, "APNs signing OK")
                 if provider.fcm_push:
-                    sender = provider.fcm_push
-                    token = await sender._ensure_access_token()
-                    result = await sender._get_http_client().post(
-                        sender._send_url,
-                        headers={"Authorization": "Bearer " + token},
-                        json={"validate_only": True, "message": {
-                            "topic": "linnex-config-check", "data": {"check": "1"}}},
-                    )
-                    print(name, "FCM validate_only", result.status_code)
-                    assert result.status_code == 200
+                    await provider.fcm_push.check_authorization()
+                    print(name, "FCM validate_only OK")
                 assert provider.fcm_push and provider.apns_push
         finally:
             await channels.aclose()

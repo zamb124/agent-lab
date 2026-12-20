@@ -10,7 +10,7 @@ from .speakable import (
     is_speakable_artifact,
     iter_speakable_text_parts,
 )
-from .subscriber import EventSubscriber, is_final_event, parse_event
+from .subscriber import EventSubscriber, is_final_event
 
 __all__ = [
     "BaseEmitter",
@@ -18,7 +18,6 @@ __all__ = [
     "Emitter",
     "InMemoryEmitter",
     "EventSubscriber",
-    "parse_event",
     "is_final_event",
     "SPEAKABLE_ARTIFACT_NAMES",
     "SPEAK_FLAG_KEY",

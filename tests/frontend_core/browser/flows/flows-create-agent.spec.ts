@@ -50,7 +50,7 @@ describe('Flows agent creation and publication', () => {
     it('создаёт помощника с ролью через штатную операцию и сохраняет ввод при ошибке', async () => {
         const modal = await openCreationWizard();
         const root = shadow(modal);
-        qs(shadow(qs(root, 'platform-picker-card[value="assistant"]')), 'article').click();
+        qs(shadow(qs(root, 'platform-picker-card[value="assistant"]')), 'button.picker-card').click();
         await elementUpdated(modal);
         const form = qs(root, 'flow-ui-assistant-create');
         const editor = shadow(form);
@@ -112,7 +112,7 @@ describe('Flows agent creation and publication', () => {
         const modal = await openCreationWizard();
         const root = shadow(modal);
         expect(q(root, 'platform-icon[name="save"]')).to.equal(null);
-        qs(shadow(qs(root, 'platform-picker-card[value="react"]')), 'article').click();
+        qs(shadow(qs(root, 'platform-picker-card[value="react"]')), 'button.picker-card').click();
         await elementUpdated(modal);
         expect(q(root, '[data-field="name"]')).to.exist;
         expect(q(root, '[data-field="description"]')).to.exist;
@@ -130,7 +130,7 @@ describe('Flows agent creation and publication', () => {
     it('creates an agent without opening the ID field and opens only the confirmed editor', async () => {
         const modal = await openCreationWizard();
         const root = shadow(modal);
-        qs(shadow(qs(root, 'platform-picker-card[value="react"]')), 'article').click();
+        qs(shadow(qs(root, 'platform-picker-card[value="react"]')), 'button.picker-card').click();
         await elementUpdated(modal);
         const field = qs(root, '[data-field="name"]');
         const input = qs(shadow(qs(shadow(field), 'platform-field-string')), 'input');
@@ -163,7 +163,7 @@ describe('Flows agent creation and publication', () => {
     it('requires the A2A address and creates a remote node with that endpoint', async () => {
         const modal = await openCreationWizard();
         const root = shadow(modal);
-        qs(shadow(qs(root, 'platform-picker-card[value="external"]')), 'article').click();
+        qs(shadow(qs(root, 'platform-picker-card[value="external"]')), 'button.picker-card').click();
         await elementUpdated(modal);
         const input = qs(shadow(qs(shadow(qs(root, '[data-field="endpoint"]')), 'platform-field-string')), 'input');
         const submit = qs(shadow(qs(root, 'platform-button[variant="primary"]')), 'button');
@@ -193,7 +193,7 @@ describe('Flows agent creation and publication', () => {
         const modal = await openCreationWizard();
         const root = shadow(modal);
         await waitUntil(() => q(root, 'platform-picker-card[value="garden"]') !== null, 'bundle loaded');
-        qs(shadow(qs(root, 'platform-picker-card[value="garden"]')), 'article').click();
+        qs(shadow(qs(root, 'platform-picker-card[value="garden"]')), 'button.picker-card').click();
         await elementUpdated(modal);
         let navigated = false;
         modal.navigate = () => { navigated = true; };
@@ -294,7 +294,7 @@ describe('Flows agent creation and publication', () => {
             if (calls.length === 1) throw new WsTransportError('offline', 'unavailable');
             return { items: [] };
         };
-        qs(shadow(qs(root, '[value="platform_event"]')), 'article').click();
+        qs(shadow(qs(root, '[value="platform_event"]')), 'button.picker-card').click();
         const retry = () => q(root, 'platform-empty-state[icon="alert-circle"] platform-button');
         await waitUntil(() => !!retry(), 'missing event catalog retry');
         await elementUpdated(modal);
@@ -317,7 +317,7 @@ describe('Flows agent creation and publication', () => {
         expect(q(root, '.form-footer platform-button[variant="ghost"]')).to.exist;
         qs(root, '[data-field="id"]').dispatchEvent(new CustomEvent('change', { detail: { value: 'daily' } }));
         qs(root, '[data-field="name"]').dispatchEvent(new CustomEvent('change', { detail: { value: 'Morning' } }));
-        qs(shadow(qs(root, '[value="cron"]')), 'article').click();
+        qs(shadow(qs(root, '[value="cron"]')), 'button.picker-card').click();
         await elementUpdated(modal);
         const sent: string[] = [];
         platformWs.request = async opts => {

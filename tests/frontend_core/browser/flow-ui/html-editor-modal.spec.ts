@@ -5,6 +5,7 @@
  */
 
 import { elementUpdated, expect, fixture, fixtureCleanup, html, waitUntil } from '../helpers/render.js';
+import { setViewport } from '@web/test-runner-commands';
 import { bootstrapTestBus, resetPlatformState } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { FLOW_UI_HTML_MIN_HEIGHT, FLOW_UI_HTML_THEME_TOKENS } from '@platform/lib/flow-ui/runtime/html-sandbox.js';
@@ -19,7 +20,8 @@ const BLOCK = {
     block_id: 'card',
     type: 'html',
     visible_when: null,
-    source: '<b data-bind="title"></b><i data-show="order.total"></i>',
+    // waitPreview observes the resize message above the sandbox minimum.
+    source: '<div style="min-height:48px"><b data-bind="title"></b><i data-show="order.total"></i></div>',
     height: 'auto',
     fields: ['items'],
     field: 'card',
@@ -177,6 +179,26 @@ describe('flows-interface-html-editor-modal', function () {
         expect(q(modal.renderRoot, '.layout-control')).to.equal(null);
     });
 
+    it('на низком экране доступны исходник, инспектор и кнопки редактора', async () => {
+        const viewport = { width: innerWidth, height: innerHeight };
+        try {
+            await setViewport({ width: 740, height: 360 });
+            const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: SAMPLE_STATE, statePaths: [], onApply: () => {} });
+            const body = qs(modal.renderRoot, '.modal-content');
+            const editor = qs(modal.renderRoot, '[data-html-source]');
+            const inspector = qs(modal.renderRoot, '.inspector');
+            const footer = qs(modal.renderRoot, '.modal-actions');
+            expect(editor.clientHeight).to.be.greaterThan(120);
+            expect(inspector.clientHeight).to.be.greaterThan(120);
+            expect(body.scrollHeight).to.be.greaterThan(body.clientHeight);
+            body.scrollTop = body.scrollHeight;
+            expect(inspector.getBoundingClientRect().bottom).to.be.at.most(footer.getBoundingClientRect().top);
+            expect(footer.getBoundingClientRect().bottom).to.be.at.most(innerHeight);
+        } finally {
+            await setViewport(viewport);
+        }
+    });
+
     it('restores a hidden preview from the panel switcher', async () => {
         const modal = await openModal({ source: BLOCK.source, block: BLOCK, sampleState: SAMPLE_STATE, statePaths: [], onApply: () => {} });
         qs(modal.renderRoot, '[data-collapse="preview"]').click();
@@ -244,6 +266,7 @@ describe('flows-interface-html-editor-modal', function () {
         expect(Number.parseInt(getComputedStyle(inspector).zIndex, 10)).to.be.at.least(1);
         const bg = getComputedStyle(inspector).backgroundColor;
         expect(bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent', `inspector background ${bg}`).to.equal(false);
+        inspector.scrollIntoView({ block: 'nearest', behavior: 'instant' });
         const box = inspector.getBoundingClientRect();
         const hit = document.elementFromPoint(box.left + Math.min(24, box.width / 2), box.top + 16);
         expect(hit, 'inspector hit target').to.exist;
@@ -432,7 +455,7 @@ describe('flows-interface-html-editor-modal', function () {
     });
 
     it('logs sandbox send events and clears them from the events tab', async () => {
-        const source = '<script>flowUi.onChange((state) => { if (state.ready) flowUi.send("submit", { source: "html" }); });</script>';
+        const source = '<div style="min-height:48px" data-bind="ready"></div><script>flowUi.onChange((state) => { if (state.ready) flowUi.send("submit", { source: "html" }); });</script>';
         const modal = await openModal({
             source,
             block: { ...BLOCK, source, fields: ['ready'] },

@@ -23,7 +23,7 @@ from apps.stock.models.enums import (
     StockDecisionStatus,
 )
 from core.lanes import LaneOutcome, LaneRun, LaneScope, run_in_lanes
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.utils.time import utcnow
 
 
@@ -60,8 +60,8 @@ class StockDecision(PlatformModel):
     candidate_location_ids: list[str] = DbField(db_type="JSONB", default_factory=list)
     chosen_location_id: str | None = DbField(default=None, max_length=64)
     status: StockDecisionStatus = DbField(default=StockDecisionStatus.SUGGESTED)
-    created_at: datetime = DbField()
-    applied_at: datetime | None = DbField(default=None)
+    created_at: datetime = instant_field()
+    applied_at: datetime | None = instant_field(default=None)
 
     @classmethod
     async def create(cls, row: Self) -> Self:

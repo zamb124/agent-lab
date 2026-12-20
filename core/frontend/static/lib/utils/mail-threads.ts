@@ -1,3 +1,4 @@
+import { readInstantMilliseconds } from './instant.js';
 /**
  * Группировка list-писем в треды (Message-ID / In-Reply-To / References / subject).
  */
@@ -113,16 +114,11 @@ export function threadRootId(msg: MailMessageLike): string {
     return `uid:${msg.uid}`;
 }
 
-/**
- * @param {unknown} dateValue
- * @returns {number}
- */
-function dateTs(dateValue: unknown): number {
-    if (typeof dateValue !== 'string' && typeof dateValue !== 'number') {
-        return 0;
-    }
-    const ts = Date.parse(String(dateValue));
-    return Number.isFinite(ts) ? ts : 0;
+function compareMailDates(left: unknown, right: unknown): number {
+    const a = readInstantMilliseconds(left);
+    const b = readInstantMilliseconds(right);
+    if (a === null) return b === null ? 0 : -1;
+    return b === null ? 1 : a - b;
 }
 
 /**
@@ -191,7 +187,7 @@ export function groupMailThreads(messages: MailMessageLike[]): MailThread[] {
     const threads: MailThread[] = [];
     for (const [threadId, items] of buckets) {
         const ordered = [...items].sort((left, right) => {
-            const delta = dateTs(left.date) - dateTs(right.date);
+            const delta = compareMailDates(left.date, right.date);
             if (delta !== 0) {
                 return delta;
             }
@@ -246,7 +242,7 @@ export function groupMailThreads(messages: MailMessageLike[]): MailThread[] {
         });
     }
     threads.sort((left, right) => {
-        const delta = dateTs(right.latest.date) - dateTs(left.latest.date);
+        const delta = compareMailDates(right.latest.date, left.latest.date);
         if (delta !== 0) {
             return delta;
         }

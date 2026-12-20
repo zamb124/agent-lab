@@ -14,7 +14,8 @@ export interface MemoryActivityEvent {
     namespaces: string[];
     hitCount: number;
     writtenCount: number;
-    entities: Array<{ name: string; entityType: string; id?: string; sourceUrl?: string }>;
+    durationMs: number;
+    entities: Array<{ name: string; entityType: string; score: number; id?: string; sourceUrl?: string }>;
     channels: string[];
 }
 
@@ -28,41 +29,44 @@ export function memoryBanksOfInterface(iface: unknown): MemoryBankInfo[] {
     });
 }
 
-/** Все memory-события сессии в порядке задач — пульс мозга и живая лента панели. */
+export function memoryActivity(id: unknown, name: string, payload: Record<string, unknown>): MemoryActivityEvent | null {
+    const isRecall = name.startsWith('memory:recall:');
+    if (!isRecall && !name.startsWith('memory:retain:')) return null;
+    const entities: MemoryActivityEvent['entities'] = [];
+    for (const item of Array.isArray(payload.top) ? payload.top : []) {
+        if (!isPlainRecord(item) || typeof item.name !== 'string' || !item.name) continue;
+        const hit: MemoryActivityEvent['entities'][number] = {
+            name: item.name, score: typeof item.score === 'number' ? item.score : 0,
+            entityType: typeof item.entity_type === 'string' ? item.entity_type : '',
+        };
+        if (typeof item.entity_id === 'string' && item.entity_id) hit.id = item.entity_id;
+        if (typeof item.source_url === 'string' && /^https?:\/\//i.test(item.source_url)) hit.sourceUrl = item.source_url;
+        entities.push(hit);
+    }
+    const namespaces = Array.isArray(payload.namespaces)
+        ? payload.namespaces.filter((entry): entry is string => typeof entry === 'string' && !!entry) : [];
+    return {
+        id: typeof id === 'string' ? id : name,
+        kind: isRecall ? 'recall' : 'retain',
+        namespace: typeof payload.namespace === 'string' ? payload.namespace : '',
+        namespaces,
+        hitCount: typeof payload.hit_count === 'number' ? payload.hit_count : 0,
+        durationMs: typeof payload.duration_ms === 'number' ? payload.duration_ms : 0,
+        writtenCount: typeof payload.written_count === 'number' ? payload.written_count : 0,
+        entities,
+        channels: isPlainRecord(payload.channels) ? Object.keys(payload.channels) : [],
+    };
+}
+
 export function memoryActivityOfTasks(tasks: readonly FlowUiTask[]): MemoryActivityEvent[] {
     const events: MemoryActivityEvent[] = [];
     for (const task of tasks) {
-        const artifacts = Array.isArray(task.artifacts) ? task.artifacts : [];
-        for (const artifact of artifacts) {
-            if (!isPlainRecord(artifact) || typeof artifact.name !== 'string') continue;
-            const name = artifact.name;
-            const isRecall = name.startsWith('memory:recall:');
-            const isRetain = name.startsWith('memory:retain:');
-            if (!isRecall && !isRetain) continue;
+        for (const artifact of Array.isArray(task.artifacts) ? task.artifacts : []) {
+            if (!isPlainRecord(artifact) || typeof artifact.name !== 'string' || !artifact.name.startsWith('memory:')) continue;
             const payload = firstDataFromParts(artifact.parts);
             if (!isPlainRecord(payload)) continue;
-            const entities: MemoryActivityEvent['entities'] = [];
-            for (const item of Array.isArray(payload.top) ? payload.top : []) {
-                if (!isPlainRecord(item) || typeof item.name !== 'string' || !item.name) continue;
-                const hit: MemoryActivityEvent['entities'][number] = {
-                    name: item.name, entityType: typeof item.entity_type === 'string' ? item.entity_type : '',
-                };
-                if (typeof item.entity_id === 'string' && item.entity_id) hit.id = item.entity_id;
-                if (typeof item.source_url === 'string' && /^https?:\/\//i.test(item.source_url)) hit.sourceUrl = item.source_url;
-                entities.push(hit);
-            }
-            const namespaces = Array.isArray(payload.namespaces)
-                ? payload.namespaces.filter((entry): entry is string => typeof entry === 'string' && !!entry) : [];
-            events.push({
-                id: typeof artifact.artifactId === 'string' ? artifact.artifactId : name,
-                kind: isRecall ? 'recall' : 'retain',
-                namespace: typeof payload.namespace === 'string' ? payload.namespace : '',
-                namespaces,
-                hitCount: typeof payload.hit_count === 'number' ? payload.hit_count : 0,
-                writtenCount: typeof payload.written_count === 'number' ? payload.written_count : 0,
-                entities,
-                channels: isPlainRecord(payload.channels) ? Object.keys(payload.channels) : [],
-            });
+            const event = memoryActivity(artifact.artifactId, artifact.name, payload);
+            if (event) events.push(event);
         }
     }
     return events;

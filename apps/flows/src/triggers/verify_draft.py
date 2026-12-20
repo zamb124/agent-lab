@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 
 from croniter import croniter
 from croniter.croniter import CroniterBadCronError
@@ -17,6 +17,7 @@ from core.mail.exceptions import MailConnectionNotFoundError
 from core.mail.models import MailConnectionStatus
 from core.mail.service import MailService
 from core.types import JsonObject, parse_json_object
+from core.utils.time import format_instant, utcnow
 
 logger = get_logger(__name__)
 
@@ -108,7 +109,7 @@ def verify_cron_config(config: JsonObject) -> VerifyResult:
     tz_name = config.get("timezone")
     if tz_name is not None and not str(tz_name).strip():
         return False, {}, "timezone_empty", "timezone не может быть пустой строкой."
-    now = datetime.now(timezone.utc)
+    now = utcnow()
     try:
         it = croniter(expr, now)
         next0 = it.get_next(datetime)
@@ -118,7 +119,7 @@ def verify_cron_config(config: JsonObject) -> VerifyResult:
     return True, {
         "expression": expr,
         "timezone": str(tz_name).strip() if tz_name is not None else "UTC",
-        "next_runs_utc": [next0.isoformat(), next1.isoformat()],
+        "next_runs_utc": [format_instant(next0), format_instant(next1)],
     }, None, None
 
 

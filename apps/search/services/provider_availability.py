@@ -7,7 +7,7 @@ from typing import ClassVar
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.clients.redis_client import RedisClient, RedisOperationError
-from core.utils.time import utcnow_iso
+from core.utils.time import InstantText, utcnow_iso
 
 
 class ProviderAvailabilityRecord(BaseModel):
@@ -17,7 +17,7 @@ class ProviderAvailabilityRecord(BaseModel):
 
     provider_id: str = Field(..., min_length=1)
     available: bool
-    checked_at: str = Field(..., min_length=1)
+    checked_at: InstantText = Field(..., min_length=1)
     consecutive_failures: int = Field(default=0, ge=0)
     last_error: str | None = None
 

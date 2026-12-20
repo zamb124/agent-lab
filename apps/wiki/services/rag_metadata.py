@@ -12,7 +12,6 @@ string/number/boolean, поэтому массивы в метаданные н�
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Final
 
 from pydantic import Field
@@ -21,6 +20,7 @@ from apps.wiki.base_model import WikiBaseModel
 from apps.wiki.models.domain import WikiVisibility
 from apps.wiki.models.page import WikiPage
 from core.rag.models import RAGMetadata, RAGMetadataFilter
+from core.utils.time import Instant
 
 WIKI_SOURCE_KIND: Final[str] = "wiki_page"
 """Значение `source_kind` у чанков wiki.
@@ -81,7 +81,7 @@ class WikiSearchFilter(WikiBaseModel):
     parent_page_id: str | None = None
     max_depth: int | None = Field(default=None, ge=0)
     published_only: bool = False
-    updated_after: datetime | None = None
+    updated_after: Instant | None = None
     editor_user_id: str | None = None
     visibility: WikiVisibility | None = None
     allowed_page_ids: list[str] | None = None

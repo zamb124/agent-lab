@@ -19,9 +19,8 @@ The component provides the shared platform interface for sidebar. The implementa
 
 ## Public contract
 
-- Public reactive properties: `collapsed`, `mobileOpen`, `logoSrc`, `logoText`, `logoOpensServices`, `mobileBreakpoint`.
-- Internal render state: `_isMobile`.
-- DOM events emitted by the implementation: `collapse-change`, `mobile-change`.
+- Public reactive properties: `collapsed`, `logoSrc`, `logoText`, `logoOpensServices`.
+- DOM events emitted by the implementation: `collapse-change`.
 - Significant rendered elements: `platform-bottom-nav`, `platform-top-bar`, `platform-bottom-sheet`, `button`, `platform-icon`, `img`.
 
 ## Variants and states
@@ -30,7 +29,7 @@ The component provides the shared platform interface for sidebar. The implementa
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Collapse retains button focus and reports the new state once.
 
 ## Keyboard and accessibility
 

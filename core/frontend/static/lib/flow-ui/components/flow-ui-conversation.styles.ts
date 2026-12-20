@@ -16,6 +16,7 @@ export const conversationStyles = css`
         scrollbar-gutter: stable;
     }
     .turns { display: flex; flex: 1 0 auto; flex-direction: column; gap: 22px; }
+    :host([data-empty]:not([editing])) .task-feed { container: welcome / size; }
     :host([editing]) .task-feed {
         flex: 1 1 auto; min-height: 160px; overflow: visible; scrollbar-gutter: auto;
     }
@@ -70,6 +71,10 @@ export const conversationStyles = css`
         }
         .greeting[data-start] .greeting-title { font-size: clamp(24px, 7cqi, 32px); font-weight: 600; margin: var(--flow-ui-space-1) 0; }
     }
+    @container welcome (max-height: 210px) {
+        .greeting[data-personal] .greeting-mark { display: none; }
+        .greeting[data-start] .greeting-title { font-size: var(--flow-ui-font-size-hero, 22px); }
+    }
     .greeting p {
         margin: 0; max-width: 36em; text-wrap: pretty; overflow-wrap: anywhere; font-size: var(--flow-ui-font-size-body, 15px);
         line-height: var(--flow-ui-line-height, 1.6); color: var(--flow-ui-text-secondary);
@@ -110,12 +115,6 @@ export const conversationStyles = css`
     }
     .author { font-size: var(--flow-ui-font-size-xs, 12px); font-weight: 600; color: var(--flow-ui-muted); margin-bottom: 6px; }
     .assistant-response { color: inherit; }
-    .streaming::after {
-        content: ''; display: inline-block; width: 2px; height: 1em; margin-left: 2px;
-        vertical-align: text-bottom; background: currentColor; border-radius: 1px;
-        animation: fu-blink 1s steps(2) infinite;
-    }
-    @keyframes fu-blink { to { opacity: 0; } }
     .cards { display: grid; gap: 12px; max-width: min(100%, 720px); }
     .files { display: flex; flex-wrap: wrap; gap: 6px; }
     .files.user { align-self: flex-end; justify-content: flex-end; }
@@ -131,23 +130,7 @@ export const conversationStyles = css`
         border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0;
         display: inline-grid; place-items: center;
     }
-    details.reasoning {
-        align-self: flex-start; max-width: min(78%, 620px);
-        font-size: var(--flow-ui-font-size-sm, 13px); color: var(--flow-ui-muted);
-    }
-    details.reasoning summary {
-        cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px;
-        padding: 4px 10px; border-radius: var(--flow-ui-radius-full, 9999px);
-        background: var(--flow-ui-card); border: 1px solid var(--flow-ui-border);
-        color: var(--flow-ui-text-secondary); font-weight: 550;
-    }
-    details.reasoning summary::-webkit-details-marker { display: none; }
-    details.reasoning[open] summary { margin-bottom: 8px; }
-    details.reasoning pre {
-        white-space: pre-wrap; margin: 0; font: inherit; line-height: 1.5;
-        padding: 10px 12px; border-radius: var(--flow-ui-radius-md, 12px);
-        background: var(--flow-ui-code-bg); color: var(--flow-ui-text-secondary);
-    }
+    .bubble.question { border-inline-start: 2px solid var(--flow-ui-accent); padding-inline-start: var(--flow-ui-space-3); box-sizing: border-box; }
     .bubble-observability-actions {
         display: flex; align-items: center; flex-wrap: wrap; gap: 2px;
         margin-top: 4px; margin-left: -6px;
@@ -173,17 +156,6 @@ export const conversationStyles = css`
     .msg-action:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
     .msg-action .fu-glyph { display: block; }
     .copy-btn[data-copied] { color: var(--flow-ui-success); }
-    .typing {
-        align-self: flex-start; display: inline-flex; align-items: center; gap: 5px;
-        padding: 8px 14px; border-radius: var(--flow-ui-radius-full, 9999px);
-        background: var(--flow-ui-card); border: 1px solid var(--flow-ui-border);
-    }
-    .typing i {
-        width: 5px; height: 5px; border-radius: 50%; background: var(--flow-ui-muted);
-        animation: fu-pulse 1.2s ease-in-out infinite;
-    }
-    .typing i:nth-child(2) { animation-delay: .2s; } .typing i:nth-child(3) { animation-delay: .4s; }
-    @keyframes fu-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .28; } }
     .composer {
         position: relative;
         flex: 0 0 auto; width: min(100% - 24px, var(--flow-ui-feed-width, 760px));
@@ -196,9 +168,10 @@ export const conversationStyles = css`
         transition: var(--flow-ui-transition);
     }
     .composer:focus-within, .composer[data-drop-active] {
-        border-color: color-mix(in srgb, var(--flow-ui-accent) 50%, var(--flow-ui-border));
-        box-shadow: var(--flow-ui-composer-shadow), var(--flow-ui-focus-ring);
+        border-color: var(--flow-ui-focus-border);
+        box-shadow: var(--flow-ui-field-ring), var(--flow-ui-composer-shadow);
     }
+    @media (forced-colors: active) { .composer:focus-within { outline: 2px solid Highlight; } }
     .composer[data-drop-active] { background: var(--flow-ui-accent-muted); }
     .composer-drop-hint {
         position: absolute; inset: 0; z-index: 1; pointer-events: none;
@@ -222,18 +195,42 @@ export const conversationStyles = css`
     .attachment-note button:hover { text-decoration: underline; }
     .attachment-note button:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
     .composer textarea {
-        width: 100%; min-height: 24px; max-height: 200px; resize: none; border: 0;
+        width: 100%; min-height: 24px; max-height: 200px; border: 0;
         background: transparent; color: var(--flow-ui-text); font: inherit;
-        line-height: 1.5; outline: none; padding: 4px 0 2px; box-sizing: border-box;
+        line-height: 1.5; outline: none; padding: 4px 0 2px;
     }
     @media (max-width: 520px), (pointer: coarse) {
         .composer textarea { font-size: max(16px, 1em); max-height: min(160px, calc(var(--embed-height, 100dvh) * .28)); }
-        .composer .icon-btn { width: 44px; height: 44px; }
+        .composer .icon-btn, .task .msg-action { width: var(--flow-ui-tap); height: var(--flow-ui-tap); }
+        .task-feed { padding-block: var(--flow-ui-space-2); scrollbar-gutter: auto; }
         .composer-file-chip { padding: 0 0 0 12px; gap: 0; }
         .composer-file-chip button { width: 44px; height: 44px; border-radius: 50%; }
-        .composer:focus-within { border-color: var(--flow-ui-accent); }
         .composer { padding: 8px 10px 8px 14px; margin-bottom: 10px; }
         .greeting { padding: 12px 4px 20px; gap: 12px; }
+    }
+    @media (max-width: 767px) {
+        .composer:where([data-inline-actions]) {
+            flex-direction: row;
+            flex-wrap: wrap;
+            align-items: flex-end;
+            width: calc(100% - 16px);
+            margin-bottom: 8px;
+            padding: 4px 4px 4px 12px;
+            gap: 4px;
+        }
+        .composer:where([data-inline-actions]) textarea {
+            flex: 1 1 104px;
+            min-width: 0;
+            min-height: 44px;
+            font-size: max(16px, 1em);
+            padding-block: 10px;
+        }
+        .composer[data-inline-actions] .actions .spacer { display: none; }
+        .composer[data-inline-actions] .icon-btn { width: 44px; height: 44px; }
+        .composer[data-inline-actions] :is(.files, .error, .attachment-note, .offline-note) {
+            flex: 1 0 100%;
+            min-width: 0;
+        }
     }
     @container style(--embed-compact: 1) {
         .composer {
@@ -241,7 +238,7 @@ export const conversationStyles = css`
             width: calc(100% - 180px); margin: 0 auto 0 8px; padding: 0 4px 0 12px; gap: 4px;
             border-radius: 18px; transition: none;
         }
-        .composer textarea { flex: 1; min-width: 80px; max-height: 38px; padding: 0; }
+        .composer textarea { flex: 1; min-width: 80px; min-height: 24px; max-height: 38px; padding: 0; }
         .composer .actions { flex: none; }
         .composer .files, .composer .error, .composer .offline-note { order: 1; }
         .composer .offline-note { flex-basis: 100%; }
@@ -271,7 +268,6 @@ export const conversationStyles = css`
     .icon-btn.stop .fu-glyph { filter: var(--flow-ui-glyph-on-accent-filter); }
     .icon-btn[aria-pressed='true'] { background: var(--flow-ui-accent-muted); color: var(--flow-ui-accent); }
     @media (prefers-reduced-motion: reduce) {
-        .streaming::after, .typing i { animation: none; }
         .composer, .icon-btn, .msg-action, .bubble-observability-actions { transition: none; }
     }
 `;

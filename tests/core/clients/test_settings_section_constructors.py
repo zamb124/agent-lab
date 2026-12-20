@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from apps.sandbox.capability.services.sandbox_codegen import codegen_provider
+from core.capabilities.sandbox_codegen import codegen_provider
 from apps.flows.src.runtime.nodes import (
     code_agent_capability_url,
     code_agent_flows_llm_url,

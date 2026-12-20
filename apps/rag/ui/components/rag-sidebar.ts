@@ -8,16 +8,8 @@
  */
 
 import { html, css } from 'lit';
-import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import type { SelectController } from '@platform/lib/events/select-controller.js';
+import { PlatformServiceNavigation } from '@platform/lib/components/layout/platform-service-navigation.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
-import { sidebarStyles, sidebarNavItemStyles } from '@platform/lib/styles/shared/sidebar.styles.js';
-import { readShellSidebarCollapsed } from '@platform/lib/utils/shell-sidebar-preference.js';
-import { PlatformServiceSidebar } from '@platform/lib/components/layout/platform-service-sidebar.js';
-import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/platform-user.js';
-import '@platform/lib/components/platform-deployment-version.js';
-import '@platform/lib/components/platform-notification-manager.js';
 import './rag-provider-status.js';
 
 const NAV_ITEMS = [
@@ -26,46 +18,26 @@ const NAV_ITEMS = [
     { route: 'settings',   icon: 'settings', label_key: 'sidebar.menu_settings' },
 ];
 
-const NAMESPACE_DETAIL_PARENT = 'namespaces';
-
-export class RagSidebar extends PlatformElement {
+export class RagSidebar extends PlatformServiceNavigation {
     static i18nNamespace = 'rag';
 
-    private _routeKeySel: SelectController<string | null>;
+    private readonly routeKey = this.select(s => s.router.routeKey);
     private _providers: OpController;
 
     static override styles = [
-        PlatformElement.styles,
-        sidebarStyles,
-        sidebarNavItemStyles,
+        PlatformServiceNavigation.styles,
         css`
-            :host { display: block; height: 100%; }
-            .nav-label { flex: 1; }
             .provider-section {
                 margin-top: auto;
                 padding-top: var(--space-4);
                 border-top: 1px solid var(--glass-border-subtle);
             }
-            platform-service-sidebar[collapsed] .nav-label,
             platform-service-sidebar[collapsed] .provider-section { display: none; }
-            platform-service-sidebar[collapsed] .nav-item { justify-content: center; padding: var(--space-3); }
-            platform-service-sidebar[collapsed] .nav-item:hover { transform: none; }
         `,
     ];
 
-    declare collapsed: boolean;
-    declare mobileOpen: boolean;
-
-    static override properties = {
-        collapsed: { type: Boolean, reflect: true },
-        mobileOpen: { type: Boolean, reflect: true, attribute: 'mobile-open' },
-    };
-
     constructor() {
         super();
-        this.collapsed = readShellSidebarCollapsed();
-        this.mobileOpen = false;
-        this._routeKeySel = this.select((s) => s.router.routeKey);
         this._providers = this.useOp('rag/providers');
     }
 
@@ -76,72 +48,18 @@ export class RagSidebar extends PlatformElement {
         }
     }
 
-    private _shell(): PlatformServiceSidebar | null {
-        const root = this.renderRoot;
-        if (!root) return null;
-        const shell = root.querySelector('platform-service-sidebar');
-        if (shell === null) return null;
-        if (!(shell instanceof PlatformServiceSidebar)) {
-            throw new Error('rag-sidebar: service sidebar required');
-        }
-        return shell;
-    }
-    closeMobile() {
-        this._shell()?.closeMobile();
-    }
-
-    private _navigate(routeKey: string) {
-        this.navigate(routeKey);
-        this.closeMobile();
-    }
-
-    private _isActive(route: string) {
-        const current = this._routeKeySel.value;
-        if (route === NAMESPACE_DETAIL_PARENT) {
-            return current === 'namespaces' || current === 'namespace_detail';
-        }
-        return current === route;
-    }
-
-    private _renderNavItem(item: { route: string; icon: string; label_key: string }) {
-        return html`
-            <button
-                class="nav-item ${this._isActive(item.route) ? 'active' : ''}"
-                @click=${() => this._navigate(item.route)}
-            >
-                <platform-icon name=${item.icon} size="18"></platform-icon>
-                <span class="nav-label">${this.t(item.label_key)}</span>
-            </button>
-        `;
-    }
-
     override render() {
-        return html`
-            <platform-service-sidebar
-                logo-src="/static/core/assets/service_logos/rag_logo.svg"
-                logo-text=${this.t('sidebar.title')}
-                ?logo-opens-services=${true}
-                ?collapsed=${this.collapsed}
-                ?mobile-open=${this.mobileOpen}
-                @collapse-change=${(e: CustomEvent<{ collapsed: boolean }>) => { this.collapsed = e.detail.collapsed; }}
-                @mobile-change=${(e: CustomEvent<{ open: boolean }>) => { this.mobileOpen = e.detail.open; }}
-            >
-                <nav>
-                    ${NAV_ITEMS.map((item) => this._renderNavItem(item))}
-                </nav>
-
+        const current = this.routeKey.value;
+        return this.renderServiceSidebar(
+            '/static/core/assets/service_logos/rag_logo.svg',
+            this.t('sidebar.title'),
+            html`
+                ${this.renderRouteMenu(NAV_ITEMS, current === 'namespace_detail' ? 'namespaces' : current)}
                 <div class="provider-section" data-hide-collapsed>
                     <rag-provider-status></rag-provider-status>
                 </div>
-
-                <div slot="footer">
-                    <platform-user block>
-                        <platform-notification-manager slot="user-toolbar"></platform-notification-manager>
-                    </platform-user>
-                    <platform-deployment-version base-url="/rag" footer></platform-deployment-version>
-                </div>
-            </platform-service-sidebar>
-        `;
+            `,
+        );
     }
 }
 

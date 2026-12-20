@@ -29,7 +29,7 @@ The component provides the shared platform interface for document binary viewer.
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The download link uses shared action styles. Long names wrap. Clearing the URL removes the link.
 
 ## Keyboard and accessibility
 

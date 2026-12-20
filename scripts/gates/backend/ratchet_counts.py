@@ -29,7 +29,7 @@ OS_ENVIRON_FILES: frozenset[str] = frozenset(
     }
 )
 OS_ENVIRON_PREFIXES: tuple[str, ...] = (
-    "apps/sandbox/guest/examples/",
+    "sdk/sandbox/examples/",
     "apps/test_a2a_sample/",
 )
 

@@ -13,6 +13,7 @@ import httpx2
 
 from core.logging import get_logger
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
+from core.utils.time import format_instant
 
 logger = get_logger(__name__)
 
@@ -97,7 +98,7 @@ def _ns_to_iso(ns_str: JsonValue) -> str | None:
     try:
         ns = int(ns_str)
         secs = ns / 1_000_000_000
-        return datetime.fromtimestamp(secs, tz=timezone.utc).isoformat()
+        return format_instant(datetime.fromtimestamp(secs, tz=timezone.utc))
     except (ValueError, TypeError, OSError):
         return None
 

@@ -880,7 +880,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                 border-radius: var(--radius-full);
                 border: 1px solid color-mix(in oklab, var(--node-accent) 18%, var(--glass-border-subtle));
                 background: color-mix(in oklab, var(--node-accent) 9%, transparent);
-                color: color-mix(in oklab, var(--node-accent) 44%, var(--text-secondary));
+                color: color-mix(in oklab, var(--node-accent) 36%, var(--text-primary));
                 font-size: 10px;
                 font-weight: var(--font-semibold);
                 line-height: 1.15;

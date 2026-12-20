@@ -45,7 +45,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from core.clients.process_store import ProcessStore
-from core.clients.speech_override import SpeechOverride
+from core.clients.speech_override import SpeechOverride, speech_provider_changed
 from core.clients.stt_client import (
     BaseSTTClient,
     STTClientFactory,
@@ -146,17 +146,21 @@ def _value_source(
 
 
 async def _load_company_override(
-    *, company_id: str, kind: Literal["stt", "tts"]
+    *, company_id: str, kind: Literal["stt", "tts"], provider: str | None
 ) -> CompanyVoiceProvider | None:
     """Прочитать запись `company_voice_providers` с TTL-кэшем."""
     cache_key = (company_id, kind)
     now = time.monotonic()
     cached = _company_cache.get(cache_key)
     if cached is not None and (now - cached[0]) < _COMPANY_CACHE_TTL_S:
-        return cached[1]
-
-    record = await CompanyVoiceProvider.by_kind(company_id=company_id, kind=kind)
-    _company_cache[cache_key] = (now, record)
+        record = cached[1]
+    else:
+        record = await CompanyVoiceProvider.by_kind(company_id=company_id, kind=kind)
+        _company_cache[cache_key] = (now, record)
+    # Filter after the cache lookup. The next employee may use the company provider.
+    # Credentials and provider-specific model/voice IDs must never cross backends.
+    if record and speech_provider_changed(record.provider, provider):
+        return None
     return record
 
 
@@ -290,6 +294,19 @@ def _resolve_float(
     return default_value
 
 
+def _tts_voice(override: SpeechOverride, company: CompanyVoiceProvider | None) -> str | None:
+    cfg = require_voice_resolver().voice.tts
+    provider = override.provider or (company.provider if company else None) or cfg.provider
+    default = cfg.default_voice
+    if speech_provider_changed(cfg.provider, provider):
+        default = cfg.cloud_ru.voice if provider == "cloud_ru" else None
+    return _resolve_optional_str(
+        override_value=override.voice.strip() if override.voice else None,
+        company_value=company.voice if company else None,
+        default_value=default,
+    )
+
+
 async def resolve_effective_tts_voice_for_ws(
     *,
     company_id: str | None,
@@ -303,21 +320,12 @@ async def resolve_effective_tts_voice_for_ws(
     нормализации query).
     """
     tts = _validate_override(flow_tts)
-    cfg = require_voice_resolver().voice.tts
-    raw_v = tts.voice
-    if isinstance(raw_v, str):
-        stripped = raw_v.strip()
-        flow_voice: str | None = stripped if stripped != "" else None
-    else:
-        flow_voice = raw_v
     company_row = None
     if company_id is not None and company_id.strip() != "":
-        company_row = await _load_company_override(company_id=company_id, kind="tts")
-    return _resolve_optional_str(
-        override_value=flow_voice,
-        company_value=company_row.voice if company_row else None,
-        default_value=cfg.default_voice,
-    )
+        company_row = await _load_company_override(
+            company_id=company_id, kind="tts", provider=tts.provider
+        )
+    return _tts_voice(tts, company_row)
 
 
 async def resolve_stt_settings(
@@ -335,7 +343,9 @@ async def resolve_stt_settings(
     _validate_company_id(company_id)
     override = _validate_override(override)
     settings_voice_stt = require_voice_resolver().voice.stt
-    company_row = await _load_company_override(company_id=company_id, kind="stt")
+    company_row = await _load_company_override(
+        company_id=company_id, kind="stt", provider=override.provider
+    )
 
     company_provider = company_row.provider if company_row else None
     company_model = company_row.model if company_row else None
@@ -387,7 +397,9 @@ async def get_stt_client(
     resolved = await resolve_stt_settings(company_id=company_id, override=override)
     settings_voice_stt = require_voice_resolver().voice.stt
     override_obj = _validate_override(override)
-    company_row = await _load_company_override(company_id=company_id, kind="stt")
+    company_row = await _load_company_override(
+        company_id=company_id, kind="stt", provider=resolved.provider
+    )
     timeout_s = override_obj.timeout_s
     sec = company_row.secrets if company_row else None
 
@@ -503,17 +515,22 @@ async def get_tts_client(
     _validate_company_id(company_id)
     override = _validate_override(override)
     cfg = require_voice_resolver().voice.tts
-    company_row = await _load_company_override(company_id=company_id, kind="tts")
+    company_row = await _load_company_override(
+        company_id=company_id, kind="tts", provider=override.provider
+    )
 
     provider_name = _resolve_str(
         override_value=override.provider,
         company_value=company_row.provider if company_row else None,
         default_value=cfg.provider,
     )
+    default_model = cfg.default_model
+    if speech_provider_changed(cfg.provider, provider_name):
+        default_model = cfg.cloud_ru.model if provider_name == "cloud_ru" else None
     model = _resolve_optional_str(
         override_value=override.model,
         company_value=company_row.model if company_row else None,
-        default_value=cfg.default_model,
+        default_value=default_model,
     )
     locale_for_tts = _resolve_optional_str(
         override_value=override.language,
@@ -530,11 +547,7 @@ async def get_tts_client(
                 tier_model=model or "",
             )
             model = _fallback_litserve_api_model_id(resolved=model, entries=entries.tts)
-    voice = _resolve_optional_str(
-        override_value=override.voice,
-        company_value=company_row.voice if company_row else None,
-        default_value=cfg.default_voice,
-    )
+    voice = _tts_voice(override, company_row)
     response_format = _resolve_optional_str(
         override_value=override.response_format,
         company_value=company_row.response_format if company_row else None,
@@ -708,7 +721,9 @@ async def get_tts_streamer(
     _validate_company_id(company_id)
     override = _validate_override(override)
     cfg = require_voice_resolver().voice.tts
-    company_row = await _load_company_override(company_id=company_id, kind="tts")
+    company_row = await _load_company_override(
+        company_id=company_id, kind="tts", provider=override.provider
+    )
 
     provider_name = _resolve_str(
         override_value=override.provider,

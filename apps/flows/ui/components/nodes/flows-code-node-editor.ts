@@ -3,10 +3,8 @@
  *
  * Поля: `code`, `parameters_schema`, `language` (NodeConfig / CodeNode).
  * Область кода — `flows-code-workbench` (общий UI с code-ресурсом).
- * Если в данных был только `tool_id` без `code`, при открытии подставляется исходник из реестра, `tool_id` сбрасывается.
  */
 
-import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import './flows-base-node-editor.js';
@@ -37,7 +35,6 @@ export class FlowsCodeNodeEditor extends PlatformElement {
         previewExecutionState: { type: Object },
         dataflowNode: { type: Object },
         embedded: { type: Boolean, reflect: true },
-        _hydrateKey: { state: true },
     }
     declare nodeId: string;
     declare flowId: string;
@@ -49,7 +46,6 @@ export class FlowsCodeNodeEditor extends PlatformElement {
     declare previewExecutionState: Record<string, unknown> | null;
     declare dataflowNode: Record<string, unknown> | null;
     declare embedded: boolean;
-    declare _hydrateKey: string;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -66,7 +62,6 @@ export class FlowsCodeNodeEditor extends PlatformElement {
             }
         `,
     ];
-    private _toolSource: OpController;
     private _completionVariableKeys: string[];
     private _completionVariableKeysFingerprint: string;
     private _parametersSchemaCache: Record<string, unknown>;
@@ -84,19 +79,14 @@ export class FlowsCodeNodeEditor extends PlatformElement {
         this.previewExecutionState = null;
         this.dataflowNode = null;
         this.embedded = false;
-        this._hydrateKey = '';
         this._completionVariableKeys = [];
         this._completionVariableKeysFingerprint = '';
         this._parametersSchemaCache = EMPTY_PARAMETERS_SCHEMA;
         this._parametersSchemaFingerprint = '';
-        this._toolSource = this.useOp('flows/code_tool_source');
     }
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate?.(changed);
-        if (changed.has('nodeId')) {
-            this._hydrateKey = '';
-        }
         if (changed.has('flowVariables')) {
             this._syncCompletionVariableKeys();
         }
@@ -130,39 +120,6 @@ export class FlowsCodeNodeEditor extends PlatformElement {
         }
         this._parametersSchemaCache = EMPTY_PARAMETERS_SCHEMA;
         this._parametersSchemaFingerprint = '';
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
-        if (changed.has('nodeConfig') || changed.has('nodeId')) {
-            void this._maybeHydrateCodeFromTool();
-        }
-    }
-
-    async _maybeHydrateCodeFromTool() {
-        const cfg = this.nodeConfig;
-        if (!isPlainObject(cfg)) {
-            return;
-        }
-        const tid = cfg.tool_id;
-        const c = typeof cfg.code === 'string' ? cfg.code : '';
-        if (typeof tid !== 'string' || tid.length === 0) {
-            return;
-        }
-        if (c.trim().length > 0) {
-            return;
-        }
-        const key = `${asString(this.nodeId)}:${tid}`;
-        if (this._hydrateKey === key) {
-            return;
-        }
-        this._hydrateKey = key;
-        const result = await this._toolSource.run({ tool_path: tid });
-        if (this._hydrateKey !== key || this.nodeConfig?.tool_id !== tid || this.nodeConfig.code !== cfg.code) return;
-        const source = isPlainObject(result) ? asString(result.source) : '';
-        if (source.length > 0) {
-            this._emitPatch({ code: source, tool_id: null });
-        }
     }
 
     _emitPatch(patch: Record<string, unknown>) {
@@ -237,7 +194,6 @@ export class FlowsCodeNodeEditor extends PlatformElement {
                     <flows-code-workbench
                         variant="node"
                         .scopeKey=${this.nodeId}
-                        documentation-perspective="node"
                         .code=${code}
                         .language=${language}
                         .parametersSchema=${this._parametersSchemaCache}

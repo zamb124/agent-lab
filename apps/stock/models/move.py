@@ -98,7 +98,7 @@ from core.catalog.models import CatalogProduct
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.events.contract import PlatformEvent
 from core.lanes import LaneOutcome, LaneRun, LaneScope, run_in_lanes
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import CursorPage, decode_cursor, encode_cursor
 from core.types import (
     JsonValue,
@@ -107,7 +107,7 @@ from core.types import (
     require_json_object,
 )
 from core.utils.ids import generate_id
-from core.utils.time import utcnow
+from core.utils.time import format_instant, parse_instant, utcnow, utcnow_iso
 
 _REMOVABLE_STATES = {StockMoveState.DRAFT, StockMoveState.CONFIRMED, StockMoveState.WAITING}
 _RESERVABLE_STATES = {
@@ -171,7 +171,7 @@ def move_done_event(
             returned_move_id=move.returned_move_id,
             origin_document_type=move.origin_document_type,
             origin_document_id=move.origin_document_id,
-            done_at=(move.done_at or utcnow()).isoformat(),
+            done_at=format_instant(move.done_at or utcnow()),
         ),
         company_id=company_id,
         actor_user_id=actor_user_id,
@@ -280,10 +280,10 @@ class StockMove(PlatformModel):
     """Следующее плечо цепочки — активируется, когда это done."""
     unit_price: Decimal | None = DbField(default=None, db_type=MONEY_DB)
     priority: int = DbField(default=0)
-    date: datetime = DbField()
-    date_deadline: datetime | None = DbField(default=None)
-    done_at: datetime | None = DbField(default=None)
-    created_at: datetime = DbField()
+    date: datetime = instant_field()
+    date_deadline: datetime | None = instant_field(default=None)
+    done_at: datetime | None = instant_field(default=None)
+    created_at: datetime = instant_field()
 
     @classmethod
     async def create(cls, row: Self) -> Self:
@@ -2139,7 +2139,7 @@ class StockMove(PlatformModel):
                     from_parent_id=from_parent_id,
                     to_parent_id=dest.location_id,
                     warehouse_id=dest.warehouse_id,
-                    moved_at=utcnow().isoformat(),
+                    moved_at=utcnow_iso(),
                 ),
                 company_id=company_id,
                 actor_user_id=actor_user_id,
@@ -2264,7 +2264,7 @@ class StockMove(PlatformModel):
             product_id = parsed.get("product_id")
             last_done_at = parsed.get("last_done_at")
             if isinstance(product_id, str) and isinstance(last_done_at, str):
-                result[product_id] = datetime.fromisoformat(last_done_at)
+                result[product_id] = parse_instant(last_done_at)
             elif isinstance(product_id, str) and isinstance(last_done_at, datetime):
                 result[product_id] = last_done_at
         return result

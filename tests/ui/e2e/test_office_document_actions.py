@@ -116,9 +116,9 @@ async def test_office_document_actions(
         .first,
     )
     row = ui_page_system.locator("platform-file-row").filter(has_text=renamed_title).first
-    menu = row.locator("office-file-actions-menu button.trigger").first
+    menu = row.locator("office-entry-actions-menu button.trigger").first
     await menu.click()
-    menu_dropdown = ui_page_system.locator("office-file-actions-menu .menu").first
+    menu_dropdown = ui_page_system.locator("office-entry-actions-menu [role=menu]").first
     await expect(menu_dropdown).to_be_visible()
     await scenario.step(
         "Меню действий файла",

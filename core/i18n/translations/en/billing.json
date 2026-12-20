@@ -88,7 +88,7 @@
             "livekit_room": "call room",
             "livekit_egress": "call recording",
             "search": "web search",
-            "sandbox_guest": "code agent"
+            "sandbox": "code execution"
         }
     }
 }

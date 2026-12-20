@@ -14,10 +14,9 @@ import {
     workItemsResource,
     worktrackerWorkItemFactories,
 } from '@platform/lib/events/resources/work-items.resource.js';
-import { buildCtx } from '../helpers/bus-fixtures.js';
+import { buildCtx, testEvent, type DispatchedRecord } from '../helpers/bus-fixtures.js';
 import { resetFactories } from '../helpers/factory-fixtures.js';
-import type { DispatchedRecord } from '../helpers/bus-fixtures.js';
-import { testEvent } from '../helpers/bus-fixtures.js';
+import { workItem } from '../helpers/work-item.js';
 
 beforeEach(() => {
     resetFactories();
@@ -100,16 +99,15 @@ describe('workItemCountsOp', () => {
 });
 
 describe('workItemsResource', () => {
-    function workItem(id: string, title: string) {
-        return {
-            work_item_id: id,
-            company_id: 'c-1',
-            title,
-            created_by: { kind: 'user', user_id: 'u-1' },
-            created_at: '2026-01-01T00:00:00Z',
-            updated_at: '2026-01-01T00:00:00Z',
-        };
-    }
+    it('does not let a delayed response overwrite a newer moved event', () => {
+        const earlier = { ...workItem('wi-1', 'B'), state: 'in_progress', updated_at: '2026-01-01T00:00:00.123455Z' };
+        const latest = { ...earlier, state: 'blocked', updated_at: '2026-01-01T00:00:00.123456Z' };
+        const moved = workItemsResource.reducer(workItemsResource.slice.initial,
+            testEvent('worktracker/work_item/moved', { work_item: latest }));
+        const afterReply = workItemsResource.reducer(moved, testEvent(workItemMoveOp.events.SUCCEEDED, { result: earlier }));
+        expect(afterReply.byId['wi-1']?.state).toBe('blocked');
+        expect(afterReply.items).toEqual([latest]);
+    });
 
     it('push created/updated мержит work_item в items и byId', () => {
         const initial = workItemsResource.slice.initial;
@@ -171,10 +169,10 @@ describe('workItemMoveOp intent', () => {
         expect(requireWorkItemMoveRecords(kept).pendingMoves.w1?.requestId).toBe(again.id);
         expect(requireWorkItemMoveRecords(kept).moveErrors.w1).toBeUndefined();
 
-        const confirmed = testEvent(workItemMoveOp.events.SUCCEEDED, { result: { work_item_id: 'w1' } });
-        confirmed.meta.causation_id = again.id;
-        const stillPending = workItemMoveOp.reducer(kept, confirmed);
-        expect(requireWorkItemMoveRecords(stillPending).pendingMoves.w1?.state).toBe('done');
+        const lateSuccess = testEvent(workItemMoveOp.events.SUCCEEDED, { result: { work_item_id: 'w1' } });
+        lateSuccess.meta.causation_id = requested.id;
+        const stillPending = workItemMoveOp.reducer(kept, lateSuccess);
+        expect(requireWorkItemMoveRecords(stillPending).pendingMoves.w1?.requestId).toBe(again.id);
 
         const failed = testEvent(workItemMoveOp.events.FAILED, { message: 'column is full' });
         failed.meta.causation_id = again.id;
@@ -184,9 +182,32 @@ describe('workItemMoveOp intent', () => {
         expect(returned.moveErrors.w1?.requestId).toBe(again.id);
     });
 
-    it('does not record a column move that has no target state', () => {
-        const requested = testEvent(workItemMoveOp.events.REQUESTED, { work_item_id: 'w1', board_column_id: 'col' });
-        const next = requireWorkItemMoveRecords(workItemMoveOp.reducer(undefined, requested));
-        expect(next.pendingMoves).toEqual({});
+    it('retires only the confirmed move before a later external state change', () => {
+        const first = testEvent(workItemMoveOp.events.REQUESTED, { work_item_id: 'w1', state: 'in_progress' });
+        const second = testEvent(workItemMoveOp.events.REQUESTED, { work_item_id: 'w2', state: 'done' });
+        second.id = 'second-move';
+        const both = workItemMoveOp.reducer(workItemMoveOp.reducer(undefined, first), second);
+        const success = testEvent(workItemMoveOp.events.SUCCEEDED, { result: { work_item_id: 'w1', state: 'in_progress' } });
+        success.meta.causation_id = first.id;
+        const confirmed = workItemMoveOp.reducer(both, success);
+        const duplicate = workItemMoveOp.reducer(confirmed, success);
+        const moves = requireWorkItemMoveRecords(duplicate);
+        expect(moves.pendingMoves.w1).toBeUndefined();
+        expect(moves.pendingMoves.w2?.requestId).toBe(second.id);
+    });
+
+    it('keeps a column target separate from state, including when both are supplied', () => {
+        for (const state of [undefined, 'open']) {
+            const request = testEvent(workItemMoveOp.events.REQUESTED, { work_item_id: 'w1', board_column_id: 'col', state });
+            const pending = workItemMoveOp.reducer(undefined, request);
+            expect(requireWorkItemMoveRecords(pending).pendingMoves.w1).toEqual({
+                boardColumnId: 'col', requestId: request.id,
+            });
+            const rejected = testEvent(workItemMoveOp.events.FAILED, { message: 'Denied' });
+            rejected.meta.causation_id = request.id;
+            const after = requireWorkItemMoveRecords(workItemMoveOp.reducer(pending, rejected));
+            expect(after.pendingMoves).toEqual({});
+            expect(after.moveErrors.w1?.message).toBe('Denied');
+        }
     });
 });

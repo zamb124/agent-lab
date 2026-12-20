@@ -7,8 +7,6 @@ TaskIQ: анализ заметки (analyze / apply / process).
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 from pydantic import ValidationError
 
 import core.tracing.attributes as trace_attributes
@@ -25,6 +23,7 @@ from core.logging import get_logger
 from core.tasks import platform_task
 from core.tracing.operation_span import traced_operation
 from core.types import JsonObject, require_json_object
+from core.utils.time import utcnow
 from core.websocket.publisher import Notification, NotificationType, notify_user
 
 logger = get_logger(__name__)
@@ -126,7 +125,7 @@ async def process_note_task(
             await CRMTask.patch_progress(
                 task_id, company_id,
                 status="cancelled", stage="cancelled", progress_pct=100,
-                completed_at=datetime.now(timezone.utc),
+                completed_at=utcnow(),
             )
             await _notify_analyze_stage(
                 user_id,
@@ -214,7 +213,7 @@ async def process_note_task(
             stage="failed",
             progress_pct=100,
             error_message=err_msg,
-            completed_at=datetime.now(timezone.utc),
+            completed_at=utcnow(),
         )
         await di.entity_service.record_note_analysis_failure(
             note_id,
@@ -238,7 +237,7 @@ async def process_note_task(
             task_id, company_id,
             status="failed", stage="failed", progress_pct=100,
             error_message=err_msg,
-            completed_at=datetime.now(timezone.utc),
+            completed_at=utcnow(),
         )
         await di.entity_service.record_note_analysis_failure(note_id, err_msg)
         await _notify_analyze_stage(
@@ -259,7 +258,7 @@ async def process_note_task(
             task_id, company_id,
             status="failed", stage="failed", progress_pct=100,
             error_message=err_msg,
-            completed_at=datetime.now(timezone.utc),
+            completed_at=utcnow(),
         )
         await di.entity_service.record_note_analysis_failure(note_id, err_msg)
         await _notify_analyze_stage(
@@ -277,7 +276,7 @@ async def process_note_task(
     await CRMTask.patch_progress(
         task_id, company_id,
         status="completed", stage="completed", progress_pct=100,
-        completed_at=datetime.now(timezone.utc),
+        completed_at=utcnow(),
         payload_patch={
             "result_entities_count": entities_count,
             "result_relationships_count": rel_count,

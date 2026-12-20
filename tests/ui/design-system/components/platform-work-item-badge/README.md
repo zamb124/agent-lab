@@ -20,7 +20,7 @@
 ## Публичный контракт
 
 - Публичные реактивные свойства: `workItemId`, `item`, `size`, `variant`, `interactive`, `showPreview`, `embedded`.
-- Внутренние состояния рендера: `_previewOpen`, `_previewAnchorRect`, `_previewPinned`, `_loadedItem`.
+- Внутренние состояния рендера: `_previewOpen`, `_previewAnchorRect`, `_previewPinned`.
 - Реализация не отправляет собственных DOM-событий.
 - Значимые элементы шаблона: `platform-work-item-preview`, `platform-user-chip`, `button`.
 
@@ -30,7 +30,7 @@
 
 Контрактные проверки:
 
-- Контрактный тест проверяет регистрацию custom element; отдельное интерактивное поведение тестом не закреплено.
+- Контракт запускает браузерные сценарии из [`platform-work-item-badge.spec.ts`](../../../../frontend_core/browser/components/platform-work-item-badge.spec.ts).
 
 ## Клавиатура и доступность
 

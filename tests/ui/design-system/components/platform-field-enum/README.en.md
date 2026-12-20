@@ -4,7 +4,7 @@
 
 ## Purpose
 
-The component provides the shared platform interface for field enum. The implementation renders a `select` and its related child elements.
+The component provides the shared platform interface for field enum. The control uses `input[role=combobox]`.
 
 ## When to use
 
@@ -19,7 +19,7 @@ The component provides the shared platform interface for field enum. The impleme
 
 ## Public contract
 
-- Public reactive properties: `value`, `mode`, `disabled`, `config`, `placeholder`.
+- Public reactive properties: `value`, `mode`, `disabled`, `config`, `placeholder`, `fieldFeedback`.
 - The list adds a blank option by default. Set `config.allowBlank: false` when a choice is required or the catalog provides its own reset option.
 - Internal render state: `_filterQuery`, `_listOpen`.
 - DOM events emitted by the implementation: `change`.
@@ -31,11 +31,11 @@ The component provides the shared platform interface for field enum. The impleme
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The test follows `platform-field` through to `input[role=combobox]`. Clearing the error preserves focus. Disabling the field blocks input.
 
 ## Keyboard and accessibility
 
-The implementation explicitly matches `KeyboardEvent.key` against `Escape`, `Enter`, `ArrowDown`, `ArrowUp`; this is its keyboard contract. Template accessibility is expressed through `role`, `aria-disabled`, `aria-selected`, `aria-label`, `aria-expanded`, `aria-controls`, `aria-autocomplete`, role `option`, role `listbox`, role `combobox`.
+In edit mode, `fieldFeedback` passes errors and hints through nested shadow roots to the focused control. An error takes priority and sets `aria-invalid`. Clearing it restores the hint in `aria-description` when present.
 
 ## Mobile
 

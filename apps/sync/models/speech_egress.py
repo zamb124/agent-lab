@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import PlatformModel
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 
 class SyncCallSpeechEgressTrack(PlatformModel):
@@ -44,7 +41,7 @@ class SyncCallSpeechEgressTrack(PlatformModel):
     egress_id: str = DbField(max_length=128, db_unique=True)
     storage_id: str = DbField(default="platform", max_length=64)
     segments_posted: int = DbField(default=0)
-    created_at: datetime = DbField(default_factory=_utcnow)
+    created_at: datetime = instant_field(default_factory=utcnow)
     last_segment_s3_key: str | None = DbField(default=None, max_length=1024)
 
     @classmethod

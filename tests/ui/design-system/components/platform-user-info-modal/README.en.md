@@ -20,7 +20,7 @@ The component provides the shared platform interface for user info modal. The im
 ## Public contract
 
 - Public reactive properties: `userId`.
-- Internal render state: `_roles`, `_rolesDirty`, `_avatarLgFallback`, `_sharedChannels`, `_sharedChannelsLoading`, `_sharedChannelsError`.
+- Internal render state: `_roles`, `_rolesDirty`, `_sharedChannels`, `_sharedChannelsLoading`, `_sharedChannelsError`.
 - The implementation emits no component-specific DOM events.
 - Significant rendered elements: `img`, `form`, `input`, `textarea`, `select`, `a`, `platform-user-chip`, `button`, `platform-icon`, `platform-button`.
 
@@ -30,7 +30,7 @@ The component provides the shared platform interface for user info modal. The im
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- [Agent profile and curator chips](../../../../frontend_core/browser/components/platform-user-info-modal.spec.ts).
 
 ## Keyboard and accessibility
 

@@ -10,7 +10,7 @@ from apps.frontend.di import FrontendDi
 from core.di import require_di
 from tests.ui.e2e.office_e2e_helpers import (
     office_api_create_catalog,
-    office_e2e_catalog_row,
+    office_e2e_open_catalog_context_menu,
     office_e2e_open_with_namespace,
 )
 from tests.ui.harness import AppUI
@@ -38,16 +38,9 @@ async def test_office_catalog_context_menu_anchor(
         company_visible=False,
     )
     _ = await ui_page_system.reload(wait_until="domcontentloaded")
-    row = office_e2e_catalog_row(ui_page_system, f"ctx-{unique_id}")
-    await expect(row).to_be_visible(timeout=45000)
-    await row.hover()
-    menu_button = ui_page_system.locator(
-        "office-explorer-tree button.mini-btn:has(platform-icon[name='more-vertical'])"
-    ).first
-    await expect(menu_button).to_be_visible(timeout=15000)
-    await menu_button.click()
-    menu = ui_page_system.locator("office-catalog-context-menu platform-menu").first
-    await expect(menu).to_be_visible(timeout=15000)
+    menu_host = await office_e2e_open_catalog_context_menu(ui_page_system, f"ctx-{unique_id}")
+    menu_button = menu_host.locator("button.trigger")
+    menu = menu_host.locator("platform-menu")
     button_box = await menu_button.bounding_box()
     menu_box = await menu.bounding_box()
     if button_box is None or menu_box is None:

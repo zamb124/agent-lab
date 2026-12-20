@@ -11,7 +11,6 @@ import { isValidEmail, digitsOnly } from '@platform/lib/utils/validators.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { buildLeadAttributionPayload } from '../_helpers/lead-attribution.js';
 import { trackPublicGoal } from '../_helpers/public-analytics.js';
-import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-switch.js';
 import '@platform/lib/components/fields/platform-field.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
@@ -45,23 +44,19 @@ export class FrontendLeadFormModal extends PlatformFormModal {
     declare _headcountRange: string;
     declare _interests: Record<string, boolean>;
     declare _comment: string;
-;
 
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
         css`
             .lead-fields { display: flex; flex-direction: column; gap: var(--space-3); }
-            .lead-row { display: grid; grid-template-columns: 1fr; gap: var(--space-3); }
-            @media (min-width: 600px) {
-                .lead-row { grid-template-columns: 1fr 1fr; }
-            }
-            .products-grid {
+            .lead-row, .products-grid {
                 display: grid;
-                grid-template-columns: 1fr;
-                gap: var(--space-2);
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: var(--space-3);
             }
-            @media (min-width: 600px) {
-                .products-grid { grid-template-columns: 1fr 1fr; }
+            .products-grid { gap: var(--space-2); }
+            @media (max-width: 479px) {
+                .lead-row, .products-grid { grid-template-columns: minmax(0, 1fr); }
             }
             .product-row {
                 display: flex;
@@ -306,26 +301,10 @@ export class FrontendLeadFormModal extends PlatformFormModal {
         `;
     }
 
-    override renderFooter() {
-        const submitLabel = this.loading
-            ? this.t('cta.submit_sending')
-            : this.t('cta.submit_idle');
-        return html`
-            <div class="form-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('cta.button_cancel')}
-                </button>
-                <button
-                    type="button"
-                    class="btn btn-primary"
-                    ?disabled=${this.loading}
-                    @click=${() => this._performSave()}
-                >
-                    <platform-icon name="send" size="18"></platform-icon>
-                    <span>${submitLabel}</span>
-                </button>
-            </div>
-        `;
+    protected override footerSubmit() {
+        return {
+            label: this.t('cta.submit_idle'),
+        };
     }
 }
 

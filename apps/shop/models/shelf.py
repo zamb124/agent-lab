@@ -22,7 +22,7 @@ from apps.shop.models.enums import (
     ShopShelfLayout,
     ShopShelfPlacement,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class ShopShelf(PlatformModel):
@@ -50,8 +50,8 @@ class ShopShelf(PlatformModel):
     item_limit: int = DbField(default=10, ge=1, le=50)
     sort: int = DbField(default=0)
     is_active: bool = DbField(default=True)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def get_by_id(cls, shop_shelf_id: str) -> Self | None:

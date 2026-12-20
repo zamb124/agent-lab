@@ -6,6 +6,8 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from core.utils.time import InstantText
+
 ChannelTypeLiteral = Literal["direct", "topic"]
 
 
@@ -33,7 +35,7 @@ class SyncListMessagesArgs(BaseModel):
     )
 
 
-class SyncSendMessageArgs(BaseModel):
+class SyncSendMessageArgs(BaseModel, frozen=True):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     channel_id: str = Field(
@@ -237,3 +239,66 @@ __all__ = [
     "SyncCreateThreadArgs",
     "SyncListThreadMessagesArgs",
 ]
+
+
+class ChannelSummary(BaseModel):
+    channel_id: str
+    type: str
+    name: str | None
+    namespace: str | None
+    peer_user_id: str | None
+    unread_count: int | None
+    mention_unread_count: int | None
+    last_message_preview: str | None
+    last_message_at: InstantText | None
+
+
+class SyncPage(BaseModel):
+    total: int | None
+    limit: int | None
+    offset: int | None
+
+
+class ChannelPage(SyncPage):
+    items: list[ChannelSummary]
+
+
+class ThreadSummary(BaseModel):
+    thread_id: str
+    channel_id: str
+    root_message_id: str
+    title: str | None
+    created_at: InstantText | None
+    created_by_user_id: str | None
+
+
+class ThreadPage(SyncPage):
+    channel_id: str
+    items: list[ThreadSummary]
+
+
+class MessageSummary(BaseModel):
+    """Ограниченная выдача. Вложения и служебные блоки не копируются внешнему агенту."""
+
+    message_id: str
+    channel_id: str
+    thread_id: str | None
+    parent_message_id: str | None
+    sender_user_id: str | None
+    sent_at: InstantText | None
+    text_preview: str
+
+
+class ChannelMessages(BaseModel):
+    channel_id: str
+    count: int
+    items: list[MessageSummary]
+    next_cursor: str | None
+    prev_cursor: str | None
+
+
+class ThreadMessages(SyncPage):
+    channel_id: str
+    thread_id: str
+    count: int
+    items: list[MessageSummary]

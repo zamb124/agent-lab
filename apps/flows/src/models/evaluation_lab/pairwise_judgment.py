@@ -13,7 +13,7 @@ from apps.flows.src.models.evaluation_lab.contracts import (
     EvaluationPairwisePreference,
     EvaluationScores,
 )
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 
 
 class EvaluationPairwiseJudgment(CompanyScopedModel):
@@ -41,7 +41,7 @@ class EvaluationPairwiseJudgment(CompanyScopedModel):
     mode: EvaluationPairwiseJudgeMode = DbField()
     preferred: EvaluationPairwisePreference = DbField()
     created_by: str = DbField()
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
     company_id: str = DbField(default="", db_index=True)
     rubric_version_id: str | None = DbField(default=None)
     scores: EvaluationScores = DbField(default_factory=dict, db_type="JSONB")

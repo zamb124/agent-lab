@@ -7,12 +7,12 @@
 если ``.settings`` успешно построился.
 """
 
-from datetime import UTC, datetime
 
 from fastapi import APIRouter
 
 from apps.voice.di import Di
 from apps.voice.models import VoiceProvidersHealth
+from core.utils.time import utcnow
 
 health_router = APIRouter(prefix="/health", tags=["voice"])
 
@@ -30,5 +30,5 @@ async def health_providers(di: Di) -> VoiceProvidersHealth:
         stt_provider=settings.voice.stt.provider,
         tts_provider=settings.voice.tts.provider,
         vad_provider=settings.voice.vad.provider,
-        checked_at=datetime.now(UTC),
+        checked_at=utcnow(),
     )

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import secrets
-from datetime import UTC, datetime
+from datetime import datetime
 from urllib.parse import quote
 
 from core.config import get_settings
@@ -21,6 +21,7 @@ from core.short_links.payloads import (
     SyncCallJoinPayload,
     SyncChannelInvitePayload,
 )
+from core.utils.time import utcnow
 
 
 def _random_code() -> str:
@@ -163,7 +164,7 @@ class ShortLinkService:
         row = await PlatformShortLink.get(code)
         if row is None:
             return None
-        if row.expires_at <= datetime.now(UTC):
+        if row.expires_at <= utcnow():
             return None
 
         if row.kind == SHORT_LINK_KIND_SYNC_CALL_JOIN:
@@ -192,7 +193,7 @@ class ShortLinkService:
         row = await PlatformShortLink.get(code)
         if row is None:
             return None
-        if row.expires_at <= datetime.now(UTC):
+        if row.expires_at <= utcnow():
             return None
         if row.kind != SHORT_LINK_KIND_COMPANY_INVITE:
             return None

@@ -12,7 +12,6 @@ membership, назначение задач, биллинг-атрибуция, 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime, timezone
 
 from core.authz.company_sync import remove_company_member
 from core.authz.service import AuthzService
@@ -23,6 +22,7 @@ from core.identity.company_membership import (
 from core.identity.runtime_users import ensure_persisted_runtime_user
 from core.models.identity_models import Company, User, UserStatus
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 FLOW_EMPLOYEE_KIND = "flow_employee"
 FLOW_EMPLOYEE_USER_ID_PREFIX = "flow_employee_"
@@ -57,6 +57,19 @@ def require_flow_employee_flow_id(user: User) -> str:
     if not isinstance(raw, str) or not raw.strip():
         raise ValueError(f"flow employee {user.user_id} has no flow_id attribute")
     return raw
+
+
+def active_employee(user: User, company: Company) -> bool:
+    flow_id = user.attributes.get(FLOW_EMPLOYEE_FLOW_ID_ATTR)
+    return (
+        user.status == UserStatus.ACTIVE
+        and user.user_id in company.members
+        and company.company_id in user.companies
+        and is_flow_employee(user)
+        and isinstance(flow_id, str)
+        and bool(flow_id.strip())
+        and user.user_id == flow_employee_user_id(flow_id)
+    )
 
 
 def flow_employee_curator_user_ids(user: User) -> list[str]:
@@ -124,7 +137,7 @@ async def ensure_flow_employee(
         attributes=attributes,
     )
 
-    now = datetime.now(timezone.utc)
+    now = utcnow()
     user_changed = False
     if user.status != UserStatus.ACTIVE:
         user.status = UserStatus.ACTIVE
@@ -179,7 +192,7 @@ async def deactivate_flow_employee(
     if not clean_flow_id or not clean_company_id:
         raise ValueError("deactivate_flow_employee: flow_id and company_id required")
     user_id = flow_employee_user_id(clean_flow_id)
-    now = datetime.now(timezone.utc)
+    now = utcnow()
 
     user = await User.get(user_id)
     company = await Company.get(clean_company_id)

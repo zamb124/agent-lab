@@ -8,7 +8,6 @@ import re
 import uuid
 from collections.abc import Callable
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, Never
 from urllib.parse import quote, urlsplit
@@ -103,6 +102,7 @@ from core.models.identity_models import Company, User
 from core.pagination import ListResponse, OffsetPage
 from core.request_scope import CompanyScope, NamespaceScope, require_company, require_namespace
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_array
+from core.utils.time import utcnow
 from core.websocket import (
     EmptyPayload,
     WsCommandError,
@@ -1878,7 +1878,7 @@ async def op_documents_remove(
         raise_from_catalog_rag_value_error(exc)
     if row.deleted_at is not None:
         raise WsCommandError("not_found", "Binding not found", error_code='not_found')
-    now = datetime.now(timezone.utc)
+    now = utcnow()
     _ = await FileRecord.mark_trashed(row, user_id=scope.user_id, deleted_at=now)
     await OfficeDocumentEvent.append_new_event(
         file_id=payload.file_id,
@@ -2227,7 +2227,7 @@ async def op_documents_share_create(
         permission=permission,
         share_url=public_url,
         expires_at=None,
-        created_at=datetime.now(timezone.utc),
+        created_at=utcnow(),
     )
 
 

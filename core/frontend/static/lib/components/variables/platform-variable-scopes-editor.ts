@@ -92,6 +92,7 @@ export class PlatformVariableScopesEditor extends PlatformElement {
     }
 
     _emit(scopes: VariableScope[]): void {
+        if (this.readonly) return;
         this.dispatchEvent(new CustomEvent('change', {
             bubbles: true,
             composed: true,
@@ -130,7 +131,7 @@ export class PlatformVariableScopesEditor extends PlatformElement {
         return html`
             <p class="help">${this.t('help.scopes.intro')}</p>
             ${this.scopes.map((scope: VariableScope, scopeIndex: number) => html`
-                <div class="scope-card">
+                <div class="scope-card" @change=${(e: Event) => e.stopPropagation()}>
                     <div class="scope-head">
                         <strong>${this.t('editor.section_scopes')} #${scopeIndex + 1}</strong>
                         ${this.readonly ? '' : html`
@@ -179,7 +180,7 @@ export class PlatformVariableScopesEditor extends PlatformElement {
                                 .value=${entry.field}
                                 .options=${SCOPE_FIELDS.map((field) => ({ value: field, label: field }))}
                                 ?disabled=${this.readonly}
-                                @change=${(e: CustomEvent<{ value?: unknown }>) => this._updateMatch(scopeIndex, matchIndex, { field: typeof e.detail.value === 'string' ? e.detail.value : '' })}
+                                @change=${(e: CustomEvent<{ value?: unknown }>) => this._updateMatch(scopeIndex, matchIndex, { field: typeof e.detail.value === 'string' ? e.detail.value : '', ref_key: null, value: null })}
                             ></platform-field>
                             <platform-field
                                 type="enum"

@@ -115,9 +115,16 @@ spec:
                   name: {{ $.Values.platformSecretName }}
                   key: centrifugo-api-key
             {{- end }}
-            {{- include "agentlab.appEnv" $ | nindent 12 }}
             {{- if eq $name "sandbox" }}
+            {{- $keys := list "POSTGRES_PASSWORD" "DATABASE__SHARED_URL" "DATABASE__TRACING_URL" "DATABASE__REDIS_URL" "SERVER__FLOWS_SERVICE_URL" "SERVER__FRONTEND_SERVICE_URL" "SERVER__OFFICE_SERVICE_URL" "SERVER__WORKTRACKER_SERVICE_URL" "SERVER__SEARCH_SERVICE_URL" "SERVER__WIKI_SERVICE_URL" "SANDBOX_EXEC__EXECUTION_TOKEN_PUBLIC_KEY" }}
+            {{- range $variable := (include "agentlab.appEnv" $ | fromYamlArray) }}
+            {{- if has $variable.name $keys }}
+            {{- list $variable | toYaml | nindent 12 }}
+            {{- end }}
+            {{- end }}
             {{- include "agentlab.sandboxExecEnv" $ | nindent 12 }}
+            {{- else }}
+            {{- include "agentlab.appEnv" $ | nindent 12 }}
             {{- end }}
           ports:
             - name: http
@@ -142,7 +149,7 @@ spec:
             {{- end }}
           livenessProbe:
             httpGet:
-              path: /health
+              path: {{ if eq $name "sandbox" }}/health/live{{ else }}/health{{ end }}
               port: {{ $app.port }}
             initialDelaySeconds: 60
             periodSeconds: 30
@@ -162,7 +169,7 @@ spec:
           {{- else }}
           readinessProbe:
             httpGet:
-              path: /health
+              path: {{ if eq $name "sandbox" }}/health/ready{{ else }}/health{{ end }}
               port: {{ $app.port }}
             initialDelaySeconds: 20
             periodSeconds: 10
@@ -181,7 +188,7 @@ spec:
           {{- else }}
           startupProbe:
             httpGet:
-              path: /health
+              path: {{ if eq $name "sandbox" }}/health/live{{ else }}/health{{ end }}
               port: {{ $app.port }}
             failureThreshold: {{ if eq $name "sandbox" }}90{{ else }}30{{ end }}
             periodSeconds: 10

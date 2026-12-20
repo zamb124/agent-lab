@@ -6,7 +6,8 @@
 from __future__ import annotations
 
 import os
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
@@ -72,11 +73,18 @@ def openfga_settings(openfga_test_env: dict[str, str]) -> Iterator[OpenFGAConfig
         set_settings(original)
 
 
-@pytest_asyncio.fixture
-async def authz_service(openfga_settings: OpenFGAConfig) -> AsyncIterator[AuthzService]:
-    """Свежий AuthzService на каждый тест (общий store, уникальные object id в кейсах)."""
-    service = build_authz_service(openfga_settings)
+@asynccontextmanager
+async def managed_authz(config: OpenFGAConfig | None = None) -> AsyncGenerator[AuthzService]:
+    """Close the SDK session even when seeding a membership fails."""
+    service = build_authz_service(config)
     try:
         yield service
     finally:
         await service.close()
+
+
+@pytest_asyncio.fixture
+async def authz_service(openfga_settings: OpenFGAConfig) -> AsyncIterator[AuthzService]:
+    """Свежий AuthzService на каждый тест (общий store, уникальные object id в кейсах)."""
+    async with managed_authz(openfga_settings) as service:
+        yield service

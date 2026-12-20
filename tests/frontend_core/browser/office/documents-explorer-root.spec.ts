@@ -150,6 +150,9 @@ function installOfficeWs() {
                 searched: 1, complete: true,
             };
         }
+        if (opts.type === 'office/documents/deleted_list_requested') {
+            return { items: [{ ...FLOWS_DOC, title: 'Removed.xlsx' }] };
+        }
         if (opts.type === 'office/documents/list_requested') {
             const payload = opts.payload;
             if (!payload || typeof payload !== 'object') {
@@ -160,7 +163,7 @@ function installOfficeWs() {
             if (ids.length === 0) {
                 throw new Error('documents list without catalog_ids');
             }
-            const items = ids.includes('cat-flows') ? [FLOWS_DOC] : [];
+            const items = ids.includes('cat-flows') ? [FLOWS_DOC, { ...FLOWS_DOC, file_id: 'second', title: 'Estimate.sqlite' }] : [];
             return { items };
         }
         throw new Error(`unexpected ws: ${opts.type}`);
@@ -317,6 +320,176 @@ describe('office documents explorer root', () => {
         })).to.equal(true);
     });
 
+    async function openFlows() {
+        getPlatformBus().dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {
+            routeKey: 'documents_list', params: {}, pathname: '/documents',
+            search: '?namespace=default&catalog_id=cat-flows',
+        }, { source: 'system' });
+        const page = await fixture<TestEl>(html`<office-documents-explorer-page></office-documents-explorer-page>`);
+        await waitUntil(() => q(shadow(page), 'platform-file-row[item-key="second"]'), 'catalog files');
+        return page;
+    }
+
+    it('sends external drops through the upload dialog only in a writable catalog', async () => {
+        const page = await openFlows();
+        const opened: unknown[] = [];
+        const stop = getPlatformBus().subscribeType(CoreEvents.UI_MODAL_OPEN, event => opened.push(event.payload));
+        try {
+            const dataTransfer = new DataTransfer();
+            const file = new File(['abc'], 'report.pdf');
+            dataTransfer.items.add(file);
+            const dropFiles = () => qs(shadow(page), '.page-body').dispatchEvent(
+                new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }),
+            );
+            dropFiles();
+            expect(opened).to.have.length(1);
+            expect(opened[0]).to.deep.include({
+                kind: 'office.document_upload', props: { catalogId: 'cat-flows', initialFiles: [file] },
+            });
+            dataTransfer.setData('application/x-office-file-id', 'second');
+            dropFiles();
+            expect(opened).to.have.length(1);
+        } finally {
+            stop();
+        }
+    });
+
+    it('keeps inspection separate from checked files when switching layouts', async () => {
+        const page = await openFlows();
+        const root = shadow(page);
+        const first = qs(root, 'platform-file-row[item-key="file-in-flows"]');
+        const second = qs(root, 'platform-file-row[item-key="second"]');
+        qs(shadow(first), '.file-name').click();
+        await elementUpdated(page);
+        expect(qs(shadow(first), '.file-name').getAttribute('aria-pressed')).to.equal('true');
+        expect(qs(shadow(first), 'input').checked).to.equal(false);
+        qs(shadow(second), 'input').click();
+        await elementUpdated(page);
+        expect(page._documents.state.selectedFileIds).to.deep.equal(['second']);
+        expect(qs(shadow(second), '.file-name').getAttribute('aria-pressed')).to.equal('false');
+        page._documents.setViewMode({ viewMode: 'grid' });
+        await elementUpdated(page);
+        const gridItem = qs(root, 'platform-file-card[item-key="second"]');
+        const check = qs(shadow(gridItem), 'input');
+        expect(check.checked).to.equal(true);
+        check.click();
+        await elementUpdated(page);
+        expect(page._documents.state.selectedFileIds).to.deep.equal([]);
+        expect(page._documents.state.selectedFileId).to.equal(FLOWS_DOC.file_id);
+        expect(q(root, '.bulk-bar')).to.equal(null);
+    });
+
+    it('retains the focused file and check when the list changes order and label', async () => {
+        const page = await openFlows();
+        const root = shadow(page);
+        const row = qs(root, 'platform-file-row[item-key="file-in-flows"]');
+        qs(shadow(row), 'input').click();
+        await elementUpdated(page);
+        const title = qs(shadow(row), '.file-name');
+        title.focus();
+        const changed = { ...FLOWS_DOC, title: 'Updated.xlsx' };
+        getPlatformBus().dispatch(documentsOp.events.SUCCEEDED, {
+            request: { catalog_ids: ['cat-flows'] },
+            result: { items: [{ ...FLOWS_DOC, file_id: 'second', title: 'Estimate.sqlite' }, changed] },
+        });
+        await elementUpdated(page);
+        expect(qsa(root, 'platform-file-row[selectable]')[1] === row, 'same row at new position').to.be.true;
+        expect(title.textContent.trim()).to.equal(changed.title);
+        expect(qs(shadow(row), 'input').checked).to.be.true;
+        expect(shadow(row).activeElement === title, 'filename remains focused').to.be.true;
+    });
+
+    it('clears disappeared files only on a full refresh of the same catalog', async () => {
+        const page = await openFlows();
+        const row = qs(shadow(page), 'platform-file-row[item-key="second"]');
+        qs(shadow(row), '.file-name').click();
+        qs(shadow(row), 'input').click();
+        await elementUpdated(page);
+        const reload = (q: string | null) => getPlatformBus().dispatch(documentsOp.events.SUCCEEDED, {
+            request: { catalog_ids: ['cat-flows'], q }, result: { items: [FLOWS_DOC] },
+        });
+        reload('table');
+        await elementUpdated(page);
+        expect(page._documents.state.selectedFileIds).to.deep.equal(['second']);
+        expect(page._documents.state.selectedFileId).to.equal('second');
+        reload(null);
+        await elementUpdated(page);
+        expect(page._documents.state.selectedFileIds).to.deep.equal([]);
+        expect(page._documents.state.selectedFileId).to.equal(null);
+        expect(q(shadow(page), '.bulk-bar')).to.equal(null);
+    });
+
+    it('selects only visible starred files in a mixed catalog response', async () => {
+        const page = await openFlows();
+        const root = shadow(page);
+        page._documents.toggleStarred({ fileId: 'second' });
+        page._documents.setExplorerView({ explorerView: 'starred' });
+        await waitUntil(() => page._documents.state.items.length === 2
+            && qsa(root, 'platform-file-row[selectable]').length === 1, 'filtered list', { timeout: 4000 });
+        const table = qs(root, 'platform-file-table');
+        qs(shadow(table), 'input').click();
+        await elementUpdated(page);
+        expect(page._documents.state.selectedFileIds).to.deep.equal(['second']);
+    });
+
+    it('only offers trash actions and clears the restored file on acknowledgement', async () => {
+        const page = await openFlows();
+        const root = shadow(page);
+        page._documents.setExplorerView({ explorerView: 'deleted' });
+        const selector = 'platform-file-row[file-name="Removed.xlsx"]';
+        await waitUntil(() => q(root, selector), 'deleted file available');
+        const row = qs(root, selector);
+        qs(shadow(row), '.file-name').click();
+        qs(shadow(row), 'input').click();
+        await elementUpdated(page);
+        const details = shadow(qs(root, 'office-file-details-panel'));
+        expect(qs(details, '.doc-title').textContent.trim()).to.equal('Removed.xlsx');
+        expect(qs(details, '.btn-danger').textContent.trim()).to.equal(documentsEn.trash.deletePermanent);
+        expect(qs(root, '.bulk-actions .btn-danger').textContent.trim()).to.equal(documentsEn.trash.deletePermanent);
+        const trigger = qs(row, 'office-entry-actions-menu');
+        qs(shadow(trigger), 'button').click();
+        await elementUpdated(trigger);
+        const menu = shadow(qs(shadow(trigger), 'platform-menu'));
+        expect(qsa(menu, 'button.item').map(button => button.dataset.menuItem)).to.deep.equal(['restore', 'delete']);
+        getPlatformBus().dispatch(documentRestoreOp.events.SUCCEEDED, { request: { file_id: FLOWS_DOC.file_id }, result: null });
+        expect(page._documents.state.selectedFileId).to.equal(null);
+        expect(page._documents.state.selectedFileIds).to.deep.equal([]);
+    });
+
+    it('only clears the confirmed ID, even for an empty server result', async () => {
+        const page = await openFlows();
+        const documents = page._documents;
+        const id = FLOWS_DOC.file_id;
+        documents.setSelectedFile({ fileId: id });
+        documents.setFileSelection({ fileIds: [id, 'second'] });
+        const bus = getPlatformBus();
+        bus.dispatch(documentRemoveOp.events.FAILED, { message: 'Offline' });
+        expect(documents.state.selectedFileIds).to.deep.equal([id, 'second']);
+        bus.dispatch(documentRemoveOp.events.SUCCEEDED, { request: { file_id: 'second' }, result: null });
+        expect(documents.state.selectedFileId).to.equal(id);
+        expect(documents.state.selectedFileIds).to.deep.equal([id]);
+        bus.dispatch(documentPermanentDeleteOp.events.SUCCEEDED, { request: { file_id: id }, result: null });
+        expect(documents.state.selectedFileId).to.equal(null);
+        expect(documents.state.selectedFileIds).to.deep.equal([]);
+    });
+
+    it('does not submit a bulk action after the visible selection changes during confirmation', async function () {
+        this.timeout(15000);
+        const page = await openFlows();
+        const root = shadow(page);
+        page._documents.setFileSelection({ fileIds: ['second'] });
+        await elementUpdated(page);
+        qs(root, '.bulk-actions .btn-danger').click();
+        await waitUntil(() => document.querySelector('platform-confirm-modal[open]') !== null, 'confirm dialog', { timeout: 5000 });
+        const modal = qs(document, 'platform-confirm-modal');
+        expect(shadow(modal).textContent).to.include('Estimate.sqlite');
+        page._documents.setFileSelection({ fileIds: [FLOWS_DOC.file_id] });
+        qs(shadow(modal), '.confirm-actions .btn-danger').click();
+        await elementUpdated(page);
+        expect(wsMock.calls.some((call: { type: string }) => call.type === 'office/documents/remove_requested')).to.be.false;
+        expect(page._documents.state.selectedFileIds).to.deep.equal([FLOWS_DOC.file_id]);
+    });
+
     it('limits text search to checked files until the user chooses the whole folder', async () => {
         getPlatformBus().dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {
             routeKey: 'documents_list', params: {}, pathname: '/documents',
@@ -326,7 +499,7 @@ describe('office documents explorer root', () => {
         const root = shadow(page);
         const selector = 'platform-file-row[item-key="file-in-flows"]';
         await waitUntil(() => q(root, selector), 'catalog file available');
-        qs(root, selector).dispatchEvent(new CustomEvent('select-toggle', { detail: { itemKey: FLOWS_DOC.file_id } }));
+        qs(shadow(qs(root, selector)), 'input').click();
         await elementUpdated(page);
         const search = qs(root, '.bulk-actions .btn-secondary');
         expect(search.textContent.trim()).to.equal(documentsEn.bulk.search);

@@ -7,7 +7,7 @@ from typing import ClassVar
 
 from oxyde import Field as DbField
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.secrets.models.contracts import mask_platform_variable
 from core.secrets.models.value import platform_variable_from_row
 from core.types import JsonObject
@@ -40,7 +40,7 @@ class SecretVariableVersion(PlatformModel):
     company_id: str = DbField(db_index=True, max_length=100)
     variable_key: str = DbField(max_length=255)
     version: int = DbField(ge=1)
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
     secret: bool = DbField(default=False)
     scope: str = DbField(default="user", max_length=16)
     description: str = DbField(default="", db_type="TEXT")

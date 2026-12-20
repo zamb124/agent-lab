@@ -11,7 +11,7 @@ from oxyde import Index, atomic
 from apps.wiki.models.domain import (
     WikiLinkTargetKind,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class WikiPageLink(PlatformModel):
@@ -37,7 +37,7 @@ class WikiPageLink(PlatformModel):
     source_page_id: str = DbField(max_length=64)
     target_kind: WikiLinkTargetKind = DbField()
     target_id: str = DbField(max_length=255)
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
     target_label: str = DbField(default="", db_type="TEXT")
 
     @classmethod

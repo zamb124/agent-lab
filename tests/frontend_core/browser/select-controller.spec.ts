@@ -14,7 +14,7 @@ import { qs, shadow, type TestEl } from './helpers/dom.js';
 class CounterEl extends LitElement {
     constructor() {
         super();
-        (this as TestEl)._sidebar = new SelectController(this, (s) => s.ui.sidebar.mobileOpen);
+        (this as TestEl)._sidebar = new SelectController(this, (s) => s.ui.sidebar.collapsed);
     }
     override render() { return litHtml`<div class="v">${String((this as TestEl)._sidebar.value)}</div>`; }
 }
@@ -34,9 +34,31 @@ describe('SelectController', () => {
 
     it('реактивность: dispatch меняет state → render обновляется', async () => {
         const el = await fixture<TestEl>(html`<frontend-core-counter-el></frontend-core-counter-el>`);
-        getPlatformBus().dispatch(CoreEvents.UI_SIDEBAR_OPEN_REQUESTED, null);
+        getPlatformBus().dispatch(CoreEvents.UI_SIDEBAR_COLLAPSE_CHANGED, { collapsed: true });
         await elementUpdated(el);
         expect(qs(shadow(el), '.v').textContent).to.equal('true');
+    });
+
+    it('пропускает повторные обновления одинаковых срезов массива', () => {
+        let updates = 0;
+        const controller = new SelectController(
+            { addController() {}, requestUpdate() { updates += 1; } },
+            state => [state.ui.sidebar.collapsed, 1],
+        );
+        controller.hostConnected();
+        try {
+            const initial = updates;
+            const bus = getPlatformBus();
+            bus.dispatch(CoreEvents.UI_SIDEBAR_COLLAPSE_CHANGED, { collapsed: true });
+            expect(updates).to.equal(initial + 1);
+            expect(controller.value).to.deep.equal([true, 1]);
+            bus.dispatch(CoreEvents.UI_SIDEBAR_COLLAPSE_CHANGED, { collapsed: true });
+            expect(updates).to.equal(initial + 1);
+            bus.dispatch(CoreEvents.UI_SIDEBAR_COLLAPSE_CHANGED, { collapsed: false });
+            expect(updates).to.equal(initial + 2);
+        } finally {
+            controller.hostDisconnected();
+        }
     });
 
     it('при disconnect отписывается', async () => {
@@ -44,7 +66,7 @@ describe('SelectController', () => {
         const bus = getPlatformBus();
         el.remove();
         const before = qs(shadow(el), '.v').textContent;
-        bus.dispatch(CoreEvents.UI_SIDEBAR_OPEN_REQUESTED, null);
+        bus.dispatch(CoreEvents.UI_SIDEBAR_COLLAPSE_CHANGED, { collapsed: true });
         // никаких ошибок и render-цикл не дёргается
         expect(qs(shadow(el), '.v').textContent).to.equal(before);
     });

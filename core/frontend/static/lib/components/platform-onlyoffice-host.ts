@@ -149,7 +149,8 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
     private _ooIframeAttrObserver: MutationObserver | null;
     private _ooBodyObserver: MutationObserver | null;
     private _ooIframeMount: Element | null;
-    private _onDocScrollCapture: () => void;
+    private _layoutFrame: number | null = null;
+    private _stopScroll: (() => void) | null = null;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -220,25 +221,27 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
         this._ooIframeAttrObserver = null;
         this._ooBodyObserver = null;
         this._ooIframeMount = null;
-        this._onDocScrollCapture = () => {
-            requestAnimationFrame(() => this._syncOoLayout());
-        };
     }
 
-    override firstUpdated(): void {
-        this._bootIfConfigChanged();
+    private readonly _scheduleLayout = (): void => {
+        this._layoutFrame ??= requestAnimationFrame(() => {
+            this._layoutFrame = null;
+            this._syncOoLayout();
+        });
+    };
+
+    protected override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        if (changed.has('config')) this._bootIfConfigChanged();
     }
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
-        if (changed.has('config')) {
-            this._bootIfConfigChanged();
-        }
         if (changed.has('suspended')) {
             if (this.suspended) {
                 this._syncOoLayout();
             } else {
-                requestAnimationFrame(() => this._syncOoLayout());
+                this._scheduleLayout();
             }
         }
     }
@@ -310,6 +313,10 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
     }
 
     _teardownOoDom(): void {
+        this._stopScroll?.();
+        this._stopScroll = null;
+        if (this._layoutFrame !== null) cancelAnimationFrame(this._layoutFrame);
+        this._layoutFrame = null;
         this._detachOoBodyObserver();
         if (this._ooIframeAttrObserver) {
             this._ooIframeAttrObserver.disconnect();
@@ -413,9 +420,7 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
         if (this._ooIframeAttrObserver || !(iframe && iframe.isConnected)) {
             return;
         }
-        this._ooIframeAttrObserver = new MutationObserver(() => {
-            requestAnimationFrame(() => this._syncOoLayout());
-        });
+        this._ooIframeAttrObserver = new MutationObserver(this._scheduleLayout);
         this._ooIframeAttrObserver.observe(iframe, {
             attributes: true,
             attributeFilter: ['width', 'height'],
@@ -504,19 +509,14 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
         }
         this._ooIframeMount = iframeMountEl;
         document.body.appendChild(placeholder);
-        this._ooBodyObserver = new MutationObserver(() => {
-            this._tryReparentOoIframe();
-            requestAnimationFrame(() => this._syncOoLayout());
-        });
+        this._ooBodyObserver = new MutationObserver(this._scheduleLayout);
         this._ooBodyObserver.observe(document.body, { childList: true, subtree: true });
-        this._ooResizeObserver = new ResizeObserver(() => {
-            requestAnimationFrame(() => this._syncOoLayout());
-        });
+        this._ooResizeObserver = new ResizeObserver(this._scheduleLayout);
         this._ooResizeObserver.observe(anchor);
         this._ooResizeObserver.observe(this);
         this._ooResizeObserver.observe(document.documentElement);
-        this.useDomEvent(document, 'scroll', this._onDocScrollCapture, true);
-        requestAnimationFrame(() => this._syncOoLayout());
+        this._stopScroll = this.useDomEvent(document, 'scroll', this._scheduleLayout, true);
+        this._scheduleLayout();
     }
 
     _removeOrphanedOoIframes(frameKey: string | null): void {
@@ -666,14 +666,7 @@ export class PlatformOnlyOfficeHost extends PlatformElement {
                 return;
             }
             this._tryReparentOoIframe();
-            requestAnimationFrame(() => {
-                this._tryReparentOoIframe();
-                this._syncOoLayout();
-                requestAnimationFrame(() => {
-                    this._tryReparentOoIframe();
-                    this._syncOoLayout();
-                });
-            });
+            this._scheduleLayout();
             this._bootWatchTimer = setTimeout(() => {
                 this._bootWatchTimer = null;
                 if (!this._initializing) return;

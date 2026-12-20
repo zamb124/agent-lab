@@ -5,26 +5,17 @@ import { CoreEvents } from '@platform/lib/events/contract.js';
 import { testEvent as ev } from '../../helpers/bus-fixtures.js';
 
 describe('uiReducer', () => {
-    it('initial: sidebar mobileOpen=false collapsed=false', () => {
-        expect(initialUiState.sidebar).toEqual({ mobileOpen: false, collapsed: false });
+    it('initial: sidebar collapsed=false', () => {
+        expect(initialUiState.sidebar).toEqual({ collapsed: false });
         expect(initialUiState.documents.reloadTick).toBe(0);
         expect(uiSlice.initial).toBe(initialUiState);
-    });
-
-    it('UI_SIDEBAR_OPEN_REQUESTED → mobileOpen=true', () => {
-        const next = uiReducer(initialUiState, ev(CoreEvents.UI_SIDEBAR_OPEN_REQUESTED));
-        expect(next.sidebar.mobileOpen).toBe(true);
-    });
-
-    it('UI_SIDEBAR_CLOSE_REQUESTED → mobileOpen=false', () => {
-        const seeded = uiReducer(initialUiState, ev(CoreEvents.UI_SIDEBAR_OPEN_REQUESTED));
-        const next = uiReducer(seeded, ev(CoreEvents.UI_SIDEBAR_CLOSE_REQUESTED));
-        expect(next.sidebar.mobileOpen).toBe(false);
     });
 
     it('UI_SIDEBAR_COLLAPSE_CHANGED', () => {
         const next = uiReducer(initialUiState, ev(CoreEvents.UI_SIDEBAR_COLLAPSE_CHANGED, { collapsed: true }));
         expect(next.sidebar.collapsed).toBe(true);
+        expect(uiReducer(next, ev(CoreEvents.UI_SIDEBAR_COLLAPSE_CHANGED, { collapsed: true }))).toBe(next);
+        expect(uiReducer(next, ev(CoreEvents.UI_SIDEBAR_COLLAPSE_CHANGED, { collapsed: false }))).toEqual(initialUiState);
     });
 
     it('UI_NAMESPACE_CHANGED обновляет selection по company_id', () => {

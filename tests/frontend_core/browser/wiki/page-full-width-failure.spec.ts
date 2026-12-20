@@ -129,7 +129,7 @@ describe('wiki page full width failure', function () {
         seedWikiTranslations();
         await waitUntil(() => {
             const input = shadow(viewRoot()).querySelector('[data-wiki-title]');
-            return input instanceof HTMLInputElement && input.value === 'Заголовок';
+            return input instanceof HTMLTextAreaElement && input.value === 'Заголовок';
         }, 'page title', { timeout: 8000 });
         seedWikiTranslations();
         expect(widthSwitch().hasAttribute('checked')).to.equal(false);

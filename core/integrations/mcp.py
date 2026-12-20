@@ -208,6 +208,7 @@ class MCPToolsListResult(StrictBaseModel):
     """Ответ MCP tools/list."""
 
     tools: list[MCPToolDefinition]
+    next_cursor: str | None = Field(default=None, alias="nextCursor")
 
 
 class MCPToolCallResult(StrictBaseModel):
@@ -222,6 +223,7 @@ class MCPToolCallResult(StrictBaseModel):
     )
 
     content: list[JsonObject]
+    meta: JsonObject | None = Field(default=None, validation_alias="_meta", serialization_alias="_meta")
     structured_content: JsonObject | None = Field(
         default=None,
         validation_alias="structuredContent",

@@ -10,7 +10,7 @@ from oxyde import Index, Q
 from oxyde.queries.select import Query
 
 from core.events.contract import EventDelivery, PlatformEvent, PlatformEventMeta
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.realtime.models import BusProcessingState
 from core.types import JsonObject, JsonValue
 from core.utils.time import utcnow
@@ -27,19 +27,36 @@ class PlatformEventLog(PlatformModel):
     company_id: str = DbField(max_length=100)
     meta: JsonObject = DbField(db_type="JSONB")
     processing_state: str = DbField(max_length=32)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    # Независим от выполнения команды. 0 — Redis, n > 0 — канал n, NULL — завершено.
+    publication_cursor: int | None = DbField(default=None)
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     payload: JsonValue = DbField(default=None, db_type="JSONB")
     delivery: JsonObject | None = DbField(default=None, db_type="JSONB")
     owner_service: str | None = DbField(default=None, max_length=64)
     causation_id: str | None = DbField(default=None, max_length=64)
     terminal_of_event_id: str | None = DbField(default=None, max_length=64)
-    deadline_at: datetime | None = DbField(default=None)
+    deadline_at: datetime | None = instant_field(default=None)
 
     @classmethod
     async def create(cls, row: Self) -> Self:
         """Вставляет строку лога."""
         return await cls.objects.create(instance=row)
+
+    @classmethod
+    async def list_pending_by_updated_at_asc(cls, *, before: datetime, limit: int) -> list[Self]:
+        return await (
+            cls.objects.filter(publication_cursor__isnull=False, updated_at__lt=before)
+            .order_by("updated_at", "event_id").limit(limit).all()
+        )
+
+    @classmethod
+    async def advance_publication(cls, event_id: str, cursor: int, next_cursor: int | None) -> bool:
+        """Другой процесс, опередивший нас, остаётся владельцем следующего шага."""
+        changed = await cls.objects.filter(event_id=event_id, publication_cursor=cursor).update(
+            publication_cursor=next_cursor, updated_at=utcnow(),
+        )
+        return changed == 1
 
     @classmethod
     async def list_expired_by_deadline_at_asc(cls, *, now: datetime, limit: int) -> list[Self]:
@@ -67,6 +84,7 @@ class PlatformEventLog(PlatformModel):
             cls.objects.filter(
                 processing_state=BusProcessingState.RECEIVED.value,
                 owner_service__isnull=False,
+                publication_cursor__isnull=True,
                 deadline_at__gt=utcnow(),
                 created_at__lt=created_before,
             )
@@ -145,6 +163,10 @@ class PlatformEventLog(PlatformModel):
             Index(["causation_id"]),
             Index(["deadline_at", "processing_state"]),
             Index(["company_id", "created_at"]),
+            Index(
+                ["updated_at", "event_id"], name="platform_event_log_pending_publication_idx",
+                where="publication_cursor IS NOT NULL",
+            ),
         ]
 
     def platform_event(self) -> PlatformEvent:

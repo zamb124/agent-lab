@@ -10,6 +10,7 @@
  * тост об успехе диспатчит сама фабрика (`toast.relationship_type.created`).
  */
 
+import '@platform/lib/components/platform-button.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
@@ -422,16 +423,9 @@ export class CRMRelationshipTypesPage extends PlatformPage {
                 title=${this.t('relationship_types_page.hero_title')}
                 subtitle=${this.t('relationship_types_page.hero_subtitle')}
             >
-                <button
-                    slot="actions"
-                    class="btn btn-primary"
-                    @click=${this._toggleForm}
-                >
-                    <platform-icon name="plus" size="14"></platform-icon>
-                    ${this._showForm
-                        ? this.t('relationship_types_page.cancel')
-                        : this.t('relationship_types_page.add')}
-                </button>
+                <platform-button slot="actions" icon=${this._showForm ? 'close' : 'plus'}
+                    aria-label=${this._showForm ? this.t('relationship_types_page.cancel') : this.t('relationship_types_page.add')}
+                    @click=${this._toggleForm}></platform-button>
             </page-header>
             <div class="scroll">
                 ${this._renderForm()}

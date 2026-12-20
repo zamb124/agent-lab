@@ -331,6 +331,15 @@ export interface CallsDeclinePayload {
 }
 
 /**
+ * CallsEmployeeInvitePayload
+ */
+export interface CallsEmployeeInvitePayload {
+    "call_id": string;
+    "employee_user_id": string;
+    [key: string]: unknown;
+}
+
+/**
  * CallsGetPayload
  */
 export interface CallsGetPayload {
@@ -375,6 +384,7 @@ export interface CallsJoinInfoPayload {
  * CallsLinksListPayload
  */
 export interface CallsLinksListPayload {
+    "ids_only"?: boolean | undefined;
     "start_at": string;
     "end_at": string;
     "channel_id"?: string | null | undefined;
@@ -898,6 +908,14 @@ export interface CustomToolResponseContent {
 }
 
 /**
+ * EmployeeTurnRef
+ */
+export interface EmployeeTurnRef {
+    "turn_id": string;
+    [key: string]: unknown;
+}
+
+/**
  * Команда без аргументов: WS `payload: null|{}` и REST без тела/query.
  */
 export type EmptyPayload = {
@@ -963,6 +981,7 @@ export interface FileRef {
     "is_public"?: boolean | null | undefined;
     "created_at"?: string | null | undefined;
     "capabilities"?: FileCapabilities | undefined;
+    "warnings"?: string[] | undefined;
     [key: string]: unknown;
 }
 
@@ -1628,17 +1647,6 @@ export interface NamespacesListPayload {
 export type NoneType = null;
 
 /**
- * OffsetPage[CallScheduledLinkRead]
- */
-export interface OffsetPage_CallScheduledLinkRead_ {
-    "items": CallScheduledLinkRead[];
-    "total": number;
-    "limit": number;
-    "offset": number;
-    [key: string]: unknown;
-}
-
-/**
  * OffsetPage[ChannelRead]
  */
 export interface OffsetPage_ChannelRead_ {
@@ -1687,6 +1695,28 @@ export interface OffsetPage_Namespace_ {
  */
 export interface OffsetPage_ThreadRow_ {
     "items": ThreadRow[];
+    "total": number;
+    "limit": number;
+    "offset": number;
+    [key: string]: unknown;
+}
+
+/**
+ * OffsetPage[CallScheduledLinkRead]
+ */
+export interface OffsetPage_CallScheduledLinkRead_ {
+    "items": CallScheduledLinkRead[];
+    "total": number;
+    "limit": number;
+    "offset": number;
+    [key: string]: unknown;
+}
+
+/**
+ * OffsetPage[str]
+ */
+export interface OffsetPage_str_ {
+    "items": string[];
     "total": number;
     "limit": number;
     "offset": number;
@@ -2040,13 +2070,14 @@ export interface SyncCommandMap {
     "sync/calls/accept_requested": { payload: CallsAcceptPayload; result: CallRead },
     "sync/calls/admin_transfer_requested": { payload: CallsAdminTransferPayload; result: CallRead },
     "sync/calls/decline_requested": { payload: CallsDeclinePayload; result: CallRead },
+    "sync/calls/employee_invite_requested": { payload: CallsEmployeeInvitePayload; result: unknown },
     "sync/calls/get_requested": { payload: CallsGetPayload; result: CallRead },
     "sync/calls/hangup_requested": { payload: CallsHangupPayload; result: CallRead },
     "sync/calls/invite_requested": { payload: CallsInvitePayload; result: CallRead },
     "sync/calls/join_accept_requested": { payload: CallsJoinAcceptPayload; result: JoinResponse },
     "sync/calls/join_info_requested": { payload: CallsJoinInfoPayload; result: CallLinkInfo },
     "sync/calls/links_create_requested": { payload: CallLinkCreate; result: CallLinkRead },
-    "sync/calls/links_list_requested": { payload: CallsLinksListPayload; result: OffsetPage_CallScheduledLinkRead_ },
+    "sync/calls/links_list_requested": { payload: CallsLinksListPayload; result: OffsetPage_CallScheduledLinkRead_ | OffsetPage_str_ },
     "sync/calls/links_remove_requested": { payload: CallsLinksRemovePayload; result: unknown },
     "sync/calls/links_update_requested": { payload: CallsLinksUpdatePayload; result: CallLinkRead },
     "sync/calls/recording_start_requested": { payload: CallsRecordingStartPayload; result: CallRecordingRead },
@@ -2102,6 +2133,7 @@ export interface SyncEventMap {
     "sync/call/accepted": SyncCallUserPayload,
     "sync/call/admin_changed": CallRead,
     "sync/call/declined": SyncCallUserPayload,
+    "sync/call/employee_addressed": EmployeeTurnRef,
     "sync/call/ended": CallRead,
     "sync/call/incoming": CallIncomingEventPayload,
     "sync/call/participant_joined": SyncCallUserPayload,
@@ -2119,6 +2151,9 @@ export interface SyncEventMap {
     "sync/calls/decline_failed": PlatformCommandEventPayload,
     "sync/calls/decline_requested": PlatformCommandEventPayload,
     "sync/calls/decline_succeeded": PlatformCommandEventPayload,
+    "sync/calls/employee_invite_failed": PlatformCommandEventPayload,
+    "sync/calls/employee_invite_requested": PlatformCommandEventPayload,
+    "sync/calls/employee_invite_succeeded": PlatformCommandEventPayload,
     "sync/calls/get_failed": PlatformCommandEventPayload,
     "sync/calls/get_requested": PlatformCommandEventPayload,
     "sync/calls/get_succeeded": PlatformCommandEventPayload,

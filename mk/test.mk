@@ -57,8 +57,47 @@ check-strict-agent-architecture:
 check-wider-repo-strictness:
 	@uv run python -m scripts.gates.backend.wider_repo_strictness
 
+AGENT_ACCESS_TESTS := \
+    tests/sdk/codex_mcp_pilot.py tests/sdk/desktop_mcp_pilot.py tests/sdk/client_oauth_pilot.py tests/sdk/test_*.py tests/capabilities/test_action_engine.py tests/capabilities/test_wiki_capabilities.py \
+    tests/flows/services/test_tool_definition_builder.py tests/flows/api/test_company_assistant.py \
+    tests/capabilities/test_sandbox_exec_services.py::test_builtin_ids_match_the_executable_catalog \
+    tests/capabilities/test_sandbox_exec_services.py::test_capability_manifest_and_docs_are_served_by_gateway \
+    tests/capabilities/test_sandbox_exec_services.py::test_all_manifest_capabilities_have_sdk_methods_in_every_language \
+    tests/capabilities/test_codegen.py tests/capabilities/test_worktracker_capabilities.py \
+    tests/flows/tools/test_capability_routed_tools.py::test_codegen_only_delegates_reviewed_wave_tools \
+    tests/realtime/test_flows_commands.py::test_every_flows_operation_has_live_case \
+    'tests/realtime/test_flows_commands.py::test_flows_op_ws_rest_identical[flows/flows/create_assistant_requested]' \
+    'tests/realtime/test_flows_commands.py::test_flows_op_ws_rest_identical[flows/flows/run_assistant_requested]' \
+    'tests/realtime/test_flows_commands.py::test_flows_op_ws_rest_identical[flows/flows/revise_assistant_requested]'
+
+# Native client compatibility requires installed CLIs and an unlocked OS credential store.
+.PHONY: test-agent-access
+test-agent-access: agent-stores
+	@command -v codex >/dev/null && command -v claude >/dev/null && command -v opencode >/dev/null && command -v cursor-agent >/dev/null || { echo "Install Codex, Claude Code, OpenCode and Cursor Agent first"; exit 1; }
+	@uv run pytest --collect-only -n0 -qq $(AGENT_ACCESS_TESTS)
+	@uv run python -m scripts.build.capabilities --check
+	@npm --prefix sdk/typescript run build
+	@npm --prefix sdk/typescript test
+	@cd desktop && cargo test --locked -p linnex-core mcp_install -- --include-ignored
+	@WORKERS=1 PYTHONUNBUFFERED=1 \
+	    uv run python -m scripts.testing.stack up --infra --wait-for-stack \
+	    --pytest-after -n0 --reruns 0 -v --tb=short --show-capture=no \
+	    $(AGENT_ACCESS_TESTS)
+	@uv run python -m scripts.build.wire_types --check --service flows --service crm
+
+# Real speech lane. Install GigaAM v3 and Qwen3-TTS weights on the LitServe host first.
+.PHONY: test-sync-voice
+test-sync-voice:
+	@VOICE__STT__LITSERVE__ENABLED=true VOICE__TTS__LITSERVE__ENABLED=true \
+	    PROVIDER_LITSERVE__INFRA__ENABLED_WORKERS='["embedding","rerank","stt","tts"]' WORKERS=1 \
+	    uv run python -m scripts.testing.stack up --infra $(if $(filter 1,$(WAIT_FOR_STACK)),--wait-for-stack) \
+	    --pytest-after -n0 --reruns 0 -v --tb=short --show-capture=no \
+	    tests/sync/test_employee_call_actions.py tests/sync/test_employee_room.py tests/sync/live_employee_voice.py \
+	    tests/sync/test_flow_employee_dispatch.py tests/ui/e2e/live_sync_employee.py tests/ui/e2e/test_sync_calls.py::test_employee_picker_two_tiles_and_removal \
+	    tests/core/llm_context/ tests/flows/core/resources/test_llm_context_runtime.py
+
 test-up:
-	@WORKERS=$(WORKERS) uv run python -m scripts.testing.stack up --infra
+	@WORKERS=$(WORKERS) uv run python -m scripts.testing.stack up --infra $(if $(filter 1,$(WAIT_FOR_STACK)),--wait-for-stack)
 
 .PHONY: _test-infra-up _test-infra-down
 _test-infra-up:
@@ -183,6 +222,7 @@ test-frontend-core-canon:
 test-frontend-core-unit: runtime-bootstrap
 	@echo "Layer 2/3: pure-node unit (Vitest)..."
 	@npm ci --silent
+	@node --test tests/scripts/publish-ui.test.ts
 	@if [ "$(TEST_COVERAGE)" = "1" ]; then \
 		test -n "$(COV_RUN_ID)"; \
 		mkdir -p reports/coverage/$(COV_RUN_ID)/js; \
@@ -250,7 +290,12 @@ test-frontend-core: test-frontend-core-canon test-frontend-core-unit test-fronte
 	@echo "core/frontend: 3/3 OK"
 
 # Полный запуск: Python static -> фундамент UI -> unit параллельно -> retry упавших -> browser
-test:
+.PHONY: test-sandbox-rust
+test-sandbox-rust:
+	@uv run python -m scripts.build.capabilities --check
+	@cd apps/sandbox && cargo test --locked --workspace
+
+test: test-sandbox-rust
 	@$(MAKE) --no-print-directory test-static
 	@$(MAKE) --no-print-directory runtime-bootstrap
 	@$(MAKE) --no-print-directory test-frontend-core TEST_COVERAGE=$(TEST_COVERAGE) COV_RUN_ID=$(COV_RUN_ID)

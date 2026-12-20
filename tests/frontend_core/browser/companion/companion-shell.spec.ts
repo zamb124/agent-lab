@@ -20,6 +20,7 @@ async function renderShell(): Promise<{ shell: CompanionShell; mock: TauriIpcMoc
     const mock = new TauriIpcMock();
     mock.respond('set_tray_labels', null);
     mock.respond('get_device_name', 'test-device');
+    mock.respond('mcp_clients', []);
     mock.respond('get_permission_mode', 'ask');
     mock.install();
     const shell = await fixture<CompanionShell>(html`<companion-shell></companion-shell>`);
@@ -379,7 +380,7 @@ describe('companion-shell', () => {
         login.click();
         await waitUntil(() => q(shell.renderRoot, '[role="alert"]') !== null, 'notice');
         const notice = q(shell.renderRoot, '[role="alert"]')!;
-        expect(notice.textContent).to.match(/Check your internet connection|Проверьте подключение/);
+        expect(notice.textContent).to.match(/Check your connection|Проверьте подключение/);
         expect(notice.textContent).not.to.contain('internal');
         expect(login.disabled).to.equal(false);
         mock.respond('login', credentialsFixture());

@@ -15,13 +15,14 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 
 class GeoAddressOverride(PlatformModel):
@@ -49,8 +50,8 @@ class GeoAddressOverride(PlatformModel):
     reason: str = DbField(default="", db_type="TEXT")
     updated_by: str = DbField(default="", max_length=64)
     before: JsonObject | None = DbField(default=None, db_type="JSONB")
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def by_object(cls, *, osm_type: str, osm_id: int) -> Self | None:
@@ -62,7 +63,7 @@ class GeoAddressOverride(PlatformModel):
         """Merge по (osm_type, osm_id); ``before`` существующего не теряется."""
         existing = await cls.by_object(osm_type=item.osm_type, osm_id=item.osm_id)
         if existing is None:
-            now = datetime.now(UTC)
+            now = utcnow()
             item.created_at = now
             item.updated_at = now
             return await cls.objects.create(instance=item)
@@ -85,7 +86,7 @@ class GeoAddressOverride(PlatformModel):
         existing.updated_by = item.updated_by
         if item.before is not None and existing.before is None:
             existing.before = item.before
-        existing.updated_at = datetime.now(UTC)
+        existing.updated_at = utcnow()
         _ = await existing.save()
         return existing
 

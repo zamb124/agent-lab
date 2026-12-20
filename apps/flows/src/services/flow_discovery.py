@@ -2,7 +2,6 @@
 FlowDiscoveryService — регистрация и health-check внешних flows (EXTERNAL / A2A).
 """
 
-from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from apps.flows.config import ExternalFlowConfig
@@ -10,6 +9,7 @@ from apps.flows.src.models import ExternalAgentStatus, FlowConfig, FlowType
 from core.clients.a2a_client import A2AClient
 from core.logging import get_logger
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -79,7 +79,7 @@ class FlowDiscoveryService:
         if not isinstance(card_description, str):
             raise ValueError("A2A agent-card.description is required")
 
-        now = datetime.now(timezone.utc)
+        now = utcnow()
 
         flow_cfg = FlowConfig(
             flow_id=flow_id,
@@ -155,9 +155,9 @@ class FlowDiscoveryService:
             card_payload = await self._fetch_agent_card(ext_cfg.url, ext_cfg.headers)
 
             ext_cfg.status = ExternalAgentStatus.ACTIVE
-            ext_cfg.last_health_check = datetime.now(timezone.utc)
+            ext_cfg.last_health_check = utcnow()
             ext_cfg.agent_card = card_payload
-            ext_cfg.updated_at = datetime.now(timezone.utc)
+            ext_cfg.updated_at = utcnow()
             _ = await FlowConfig.create_version(ext_cfg)
 
             logger.debug("flows.discovery.healthy", flow_id=flow_id)
@@ -167,8 +167,8 @@ class FlowDiscoveryService:
             logger.warning("flows.discovery.health_failed", flow_id=flow_id, error=str(e))
 
             ext_cfg.status = ExternalAgentStatus.UNHEALTHY
-            ext_cfg.last_health_check = datetime.now(timezone.utc)
-            ext_cfg.updated_at = datetime.now(timezone.utc)
+            ext_cfg.last_health_check = utcnow()
+            ext_cfg.updated_at = utcnow()
             _ = await FlowConfig.create_version(ext_cfg)
 
             return False

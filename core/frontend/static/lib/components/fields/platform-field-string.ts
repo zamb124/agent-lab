@@ -1,3 +1,4 @@
+import { fieldFeedback, type FieldFeedback } from '../../platform-element/field-feedback.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { live } from 'lit/directives/live.js';
@@ -9,7 +10,10 @@ const ALLOWED_INPUT_TYPES = Object.freeze(['text', 'email', 'password', 'url', '
 export class PlatformFieldString extends PlatformElement {
     static i18nNamespace = 'platform';
 
+    declare fieldFeedback: FieldFeedback | undefined;
+
     static override properties: PropertyDeclarations = {
+        fieldFeedback: { attribute: false },
         value: { type: String },
         mode: { type: String },
         disabled: { type: Boolean },
@@ -18,7 +22,6 @@ export class PlatformFieldString extends PlatformElement {
         inputType: { type: String, attribute: 'input-type' },
         suggestions: { type: Array },
         required: { type: Boolean },
-        invalid: { type: Boolean },
         pattern: { type: String },
         minLength: { type: Number, attribute: 'minlength' },
         maxLength: { type: Number, attribute: 'maxlength' },
@@ -31,7 +34,6 @@ export class PlatformFieldString extends PlatformElement {
     declare ariaLabel: string;
     declare inputType: string;
     declare required: boolean;
-    declare invalid: boolean;
     declare pattern?: string;
     declare minLength?: number;
     declare maxLength?: number;
@@ -70,7 +72,6 @@ export class PlatformFieldString extends PlatformElement {
         this.ariaLabel = '';
         this.inputType = 'text';
         this.required = false;
-        this.invalid = false;
         this.suggestions = [];
         this._listId = `platform-field-string-${Math.random().toString(36).slice(2, 10)}`;
     }
@@ -151,11 +152,11 @@ export class PlatformFieldString extends PlatformElement {
                 .value=${live(this.value === null || this.value === undefined ? '' : this.value)}
                 placeholder=${this.placeholder}
                 aria-label=${this.ariaLabel}
+                ${fieldFeedback(this.fieldFeedback)}
                 ?required=${this.required}
                 pattern=${this.pattern ?? nothing}
                 minlength=${this.minLength ?? nothing}
                 maxlength=${this.maxLength ?? nothing}
-                aria-invalid=${this.invalid ? 'true' : nothing}
                 list=${suggestions.length > 0 ? this._listId : nothing}
                 ?disabled=${this.disabled}
                 @input=${this._onInput}

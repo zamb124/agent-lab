@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from enum import Enum
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -14,6 +14,7 @@ from core.files.models import (
     VideoAttachmentContent,
 )
 from core.types import JsonValue
+from core.utils.time import Instant
 
 # Один текстовый блок text/plain — как лимит одного сообщения в Telegram (4096).
 SYNC_MESSAGE_TEXT_MAX_CHARS = 4096
@@ -125,7 +126,7 @@ class CallTranscriptEntry(BaseModel):
     display_name: str = Field(description="Отображаемое имя участника.")
     avatar_url: str | None = Field(default=None, description="URL аватара участника.")
     is_guest: bool = Field(default=False, description="Гостевой участник (без профиля).")
-    timestamp: datetime = Field(description="Время реплики.")
+    timestamp: Instant = Field(description="Время реплики.")
     text: str = Field(description="Текст реплики.")
 
 
@@ -183,7 +184,7 @@ class ReactionEntry(BaseModel):
 
     user_id: str = Field(description="Кто поставил.")
     emoji: str = Field(description="Символ эмодзи.")
-    created_at: datetime = Field(description="Время установки.")
+    created_at: Instant = Field(description="Время установки.")
 
 
 class ForwardedFromChannel(BaseModel):
@@ -211,8 +212,8 @@ class MessageRead(BaseModel):
     )
     sender: UserBrief = Field(description="Отправитель сообщения.")
     status: MessageStatus = Field(description="Статус доставки сообщения.")
-    sent_at: datetime = Field(description="Время отправки сообщения.")
-    edited_at: datetime | None = Field(
+    sent_at: Instant = Field(description="Время отправки сообщения.")
+    edited_at: Instant | None = Field(
         default=None,
         description="Время последнего редактирования сообщения.",
     )
@@ -239,6 +240,8 @@ class MessageRead(BaseModel):
 
 class MessageCreate(BaseModel):
     """Тело запроса для создания сообщения."""
+
+    request_id: UUID | None = Field(default=None, description="Stable identifier for a retry of the same text reply.")
 
     thread_id: str | None = Field(
         default=None,
@@ -286,5 +289,5 @@ class MessageRow(BaseModel):
     parent_message_id: str | None = Field(default=None, description="Родительское сообщение.")
     sender_user_id: str = Field(description="Идентификатор отправителя.")
     status: str = Field(description="Статус доставки сообщения.")
-    sent_at: datetime = Field(description="Время отправки сообщения.")
-    edited_at: datetime | None = Field(default=None, description="Время редактирования.")
+    sent_at: Instant = Field(description="Время отправки сообщения.")
+    edited_at: Instant | None = Field(default=None, description="Время редактирования.")

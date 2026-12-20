@@ -1,5 +1,8 @@
 /** Панель подключённых банков строится из интерфейса агента и событий A2A. */
+import { chromeIconButtonStyles } from './chrome-icon-button.styles.js';
 import { css, html, nothing, svg, LitElement, type TemplateResult } from 'lit';
+import { keyed } from 'lit/directives/keyed.js';
+import { flowUIGlyph } from '../utils/glyph.js';
 import { flowUIText } from '../utils/text.js';
 import type { MemoryActivityEvent, MemoryBankInfo } from '../runtime/memory-activity.js';
 
@@ -32,155 +35,121 @@ export class FlowUiMemoryBrains extends LitElement {
     static override properties = {
         banks: { attribute: false },
         events: { attribute: false },
-        active: { type: Boolean },
         locale: { attribute: true },
         networkleHref: { attribute: false },
         _open: { state: true },
         _selected: { state: true },
-        _hovered: { state: true },
     };
 
     declare banks: MemoryBankInfo[];
     declare events: MemoryActivityEvent[];
-    declare active: boolean;
     declare locale: string;
     /** Ссылка в NetWorkle на граф банка — только там, где у пользователя есть CRM (internal). */
     declare networkleHref: ((namespace: string) => string) | null;
     declare _open: boolean;
     declare _selected: number;
-    declare _hovered: boolean;
 
     constructor() {
         super();
         this.banks = [];
         this.events = [];
-        this.active = false;
         this.locale = 'ru';
         this.networkleHref = null;
         this._open = false;
         this._selected = 0;
-        this._hovered = false;
     }
 
-    static override styles = css`
+    static override styles = [chromeIconButtonStyles, css`
         :host { position: relative; display: inline-flex; }
-        .cluster { display: inline-flex; align-items: center; }
-        .brain-btn {
-            position: relative;
-            width: 36px; height: 36px;
-            border-radius: 50%;
-            border: 1px solid color-mix(in srgb, #7c3aed 45%, transparent);
-            background: linear-gradient(145deg, color-mix(in srgb, #7c3aed 22%, var(--flow-ui-card, #fff)), color-mix(in srgb, #7c3aed 8%, var(--flow-ui-card, #fff)));
-            box-shadow: 0 2px 10px color-mix(in srgb, #7c3aed 25%, transparent), inset 0 1px 0 rgba(255,255,255,.25);
-            cursor: pointer;
-            display: inline-flex; align-items: center; justify-content: center;
-            padding: 0;
-            margin-left: -7px;
-            transition: transform .28s cubic-bezier(.34,1.56,.64,1), margin .28s cubic-bezier(.34,1.56,.64,1), box-shadow .2s;
-            backdrop-filter: blur(8px);
+        .cluster { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+        .brain-btn { position: relative; }
+        .brain-btn[aria-expanded=true] { background: var(--flow-ui-accent-muted); }
+        .brain-btn .brain-svg { width: 22px; height: 22px; }
+        @media (prefers-reduced-motion: no-preference) {
+            .badge { animation: brain-pulse var(--flow-ui-enter); }
         }
-        .brain-btn:first-child { margin-left: 0; }
-        .cluster:hover .brain-btn, .cluster.expanded .brain-btn { margin-left: 5px; transform: scale(1.06); }
-        .cluster.panel-open:hover .brain-btn { margin-left: -7px; transform: none; }
-        .cluster.panel-open .brain-btn { opacity: .55; }
-        .brain-btn:hover { transform: scale(1.14) !important; z-index: 3; box-shadow: 0 4px 18px color-mix(in srgb, #7c3aed 45%, transparent); }
-        .brain-btn .brain-svg { width: 21px; height: 21px; filter: drop-shadow(0 1px 2px rgba(124,58,237,.4)); }
-        .brain-btn[data-active='true']::after {
-            content: '';
-            position: absolute; inset: -3px;
-            border-radius: 50%;
-            border: 2px solid color-mix(in srgb, #7c3aed 65%, transparent);
-            animation: brain-pulse 1.6s ease-out infinite;
-        }
-        .brain-btn[data-active='true'] { box-shadow: 0 0 14px color-mix(in srgb, #7c3aed 55%, transparent); }
-        @keyframes brain-pulse {
-            0% { transform: scale(.85); opacity: 1; }
-            100% { transform: scale(1.35); opacity: 0; }
-        }
+        @keyframes brain-pulse { from { transform: scale(.75); opacity: .5; } }
         .badge {
-            position: absolute; top: -4px; right: -4px;
+            position: absolute; top: -2px; right: -2px;
             min-width: 15px; height: 15px;
             border-radius: 999px;
-            background: linear-gradient(135deg, #8b5cf6, #6d28d9);
-            color: #fff; font-size: 9px; font-weight: 700;
+            background: var(--flow-ui-accent);
+            color: var(--flow-ui-on-accent); font-size: 10px; font-weight: 700;
             display: inline-flex; align-items: center; justify-content: center;
             padding: 0 3px;
             box-shadow: 0 1px 4px rgba(109,40,217,.5);
             z-index: 2;
         }
         .memory-layer {
-            position: fixed; inset: 0; width: 100vw; height: 100vh;
+            position: fixed; inset: 0; width: 100vw; height: 100dvh;
             max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
             background: transparent; overflow: visible;
         }
         .panel-backdrop {
             position: absolute; inset: 0; z-index: 40;
-            background: color-mix(in srgb, #0f0a1e 32%, transparent);
+            background: var(--modal-scrim);
             backdrop-filter: blur(2px);
-            animation: fade-in .18s ease-out;
+            animation: fade-in var(--flow-ui-enter);
         }
         @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
         .panel {
             position: absolute; top: 0; right: 0; bottom: 0; z-index: 41;
-            width: min(400px, 92vw);
-            background: linear-gradient(160deg, rgba(30,20,54,.97), rgba(17,12,34,.98));
-            border-left: 1px solid rgba(139,92,246,.28);
-            box-shadow: -12px 0 48px rgba(9,5,25,.6);
-            color: #ede9fe;
+            width: min(400px, 92vw); box-sizing: border-box;
+            /* The popover covers the viewport even when the workspace has consumed its top inset. */
+            padding: max(var(--platform-safe-top, 0px), env(safe-area-inset-top, 0px)) var(--platform-safe-right, env(safe-area-inset-right, 0px))
+                var(--platform-safe-bottom, env(safe-area-inset-bottom, 0px)) 0;
+            background: var(--bg-elevated);
+            border-left: 1px solid var(--border-default);
+            box-shadow: var(--glass-shadow-ultra);
+            color: var(--text-primary);
             display: flex; flex-direction: column;
-            animation: slide-in .3s cubic-bezier(.32,.72,.35,1);
+            animation: slide-in var(--flow-ui-enter);
             overflow: hidden;
         }
         @keyframes slide-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
         .panel-head {
             padding: 18px 20px 12px;
-            border-bottom: 1px solid rgba(139,92,246,.16);
+            border-bottom: 1px solid var(--border-default);
             display: flex; align-items: center; gap: 12px;
         }
         .panel-head .brain-svg { width: 26px; height: 26px; }
         .panel-title { font-size: 15px; font-weight: 650; letter-spacing: .01em; flex: 1; min-width: 0; }
-        .panel-sub { font-size: 11px; color: rgba(196,181,253,.75); margin-top: 2px; }
-        .close-btn {
-            border: none; background: rgba(139,92,246,.14); color: #c4b5fd;
-            width: 28px; height: 28px; border-radius: 50%; cursor: pointer;
-            font-size: 14px; line-height: 1;
+        .panel-sub { font-size: var(--text-xs); color: var(--text-secondary); margin-top: 2px; }
+        @media (prefers-reduced-motion: reduce) {
+            .panel, .panel-backdrop, .panel .feed-item { animation: none; }
         }
-        .close-btn:hover { background: rgba(139,92,246,.3); color: #fff; }
-        .graph-zone { position: relative; flex: 1 1 46%; min-height: 240px; overflow: hidden; }
+        .graph-zone { position: relative; flex: 1 1 46%; min-height: min(240px, 32dvh); overflow: hidden; }
         .graph-svg { width: 100%; height: 100%; display: block; }
-        .bubble-label { font-size: 9.5px; fill: #e9e4ff; font-weight: 600; pointer-events: none; text-anchor: middle; }
-        .bubble-label-sub { font-size: 8px; fill: rgba(196,181,253,.8); text-anchor: middle; pointer-events: none; }
+        .bubble-label { font-size: 9.5px; fill: var(--text-primary); font-weight: 600; pointer-events: none; text-anchor: middle; }
+        .bubble-label-sub { font-size: 8px; fill: var(--text-primary); text-anchor: middle; pointer-events: none; }
         .empty-graph {
             position: absolute; inset: 0;
             display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-            color: rgba(196,181,253,.65); font-size: 12px; text-align: center; padding: 0 32px;
+            color: var(--text-secondary); font-size: 12px; text-align: center; padding: 0 32px;
         }
-        .feed { flex: 0 0 auto; max-height: 38%; overflow-y: auto; border-top: 1px solid rgba(139,92,246,.16); padding: 10px 16px 16px; }
-        .feed-title { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .08em; color: rgba(196,181,253,.7); margin: 4px 4px 8px; }
+        .feed { flex: 0 0 auto; max-height: 38%; overflow-y: auto; border-top: 1px solid var(--border-default); padding: 10px 16px 16px; }
+        .feed-title { font-size: var(--text-xs); font-weight: 650; text-transform: uppercase; letter-spacing: .08em; color: var(--text-secondary); margin: 4px 4px 8px; }
         .feed-item {
             display: flex; gap: 10px; align-items: flex-start;
             padding: 8px 10px; border-radius: 12px;
-            background: rgba(139,92,246,.08);
-            border: 1px solid rgba(139,92,246,.14);
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
             margin-bottom: 6px;
             animation: feed-in .3s ease-out;
         }
         @keyframes feed-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
         .feed-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex: none; box-shadow: 0 0 8px currentColor; }
         .feed-body { flex: 1; min-width: 0; font-size: 12px; line-height: 1.45; }
-        .feed-names { color: rgba(196,181,253,.9); font-size: 11px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .feed-names { color: var(--text-secondary); font-size: var(--text-xs); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .feed-names a { color: inherit; }
         .networkle-link {
-            display: inline-flex; align-items: center; gap: 5px;
-            margin: 10px 4px 0; font-size: 11.5px; color: #c4b5fd; text-decoration: none;
+            display: inline-flex; align-items: center; justify-content: center;
+            min-height: var(--flow-ui-tap); margin: 0 16px 8px; border-radius: var(--flow-ui-radius-md);
+            background: var(--flow-ui-accent-muted); color: var(--flow-ui-accent);
+            font-size: var(--text-sm); font-weight: 550; text-decoration: none;
         }
-        .networkle-link:hover { color: #fff; text-decoration: underline; }
-    `;
-
-    /** Свежая активность (последние секунды стрима) — мозг пульсирует. */
-    private _activeNamespaces(): Set<string> {
-        return new Set(this.active ? this.events.slice(-3).map(event => event.namespace) : []);
-    }
+        .networkle-link:hover { color: var(--text-primary); text-decoration: underline; }
+    `];
 
     private _bankEvents(namespace: string): MemoryActivityEvent[] {
         return this.events.filter((event) =>
@@ -209,6 +178,7 @@ export class FlowUiMemoryBrains extends LitElement {
         const layer = this.renderRoot.querySelector<HTMLElement>('.memory-layer');
         if (layer !== null && !layer.matches(':popover-open') && typeof layer.showPopover === 'function') {
             layer.showPopover();
+            layer.querySelector<HTMLButtonElement>('.close-btn')?.focus({ preventScroll: true });
         }
     }
 
@@ -223,6 +193,7 @@ export class FlowUiMemoryBrains extends LitElement {
 
     private _close() {
         this._open = false;
+        this.renderRoot.querySelector<HTMLButtonElement>('.brain-btn[aria-expanded=true]')?.focus({ preventScroll: true });
     }
 
     private _renderGraph(bank: MemoryBankInfo): TemplateResult {
@@ -262,17 +233,17 @@ export class FlowUiMemoryBrains extends LitElement {
                     <line x1=${cx} y1=${cy} x2=${x} y2=${y}
                         stroke=${color} stroke-opacity=${0.45 + glow * 0.4} stroke-width=${1.4 + bubble.uses * 0.5}
                         stroke-dasharray="3 4" class="edge"/>
-                    <g class="bubble" style="animation: bubble-float ${3.4 + (index % 4) * 0.7}s ease-in-out ${index * 0.3}s infinite">
+                    <g class="bubble" style="--float-duration:${3.4 + (index % 4) * 0.7}s;--float-delay:${index * 0.3}s">
                         <circle cx=${x} cy=${y} r=${r + 7} fill=${color} opacity=${0.12 + glow * 0.12}/>
                         <circle cx=${x} cy=${y} r=${r} fill=${color} opacity=${0.5 + glow * 0.5}
                             stroke="rgba(255,255,255,.65)" stroke-width="1.2"/>
                         <text x=${x} y=${y + r + 13} class="bubble-label">${bubble.name.length > 26 ? bubble.name.slice(0, 25) + '…' : bubble.name}</text>
-                        ${bubble.uses > 1 ? html`<text x=${x} y=${y + 3.5} class="bubble-label-sub" fill="#fff" font-weight="800">×${bubble.uses}</text>` : nothing}
+                        ${bubble.uses > 1 ? svg`<text x=${x} y=${y + 3.5} class="bubble-label-sub" font-weight="800">×${bubble.uses}</text>` : nothing}
                     </g>`;
             })}
             <g transform="translate(${cx - 17}, ${cy - 17}) scale(1.42)">${BRAIN_SVG_INNER}</g>
             <style>
-                .bubble { animation-timing-function: ease-in-out; }
+                @media (prefers-reduced-motion: no-preference) { .bubble { animation: bubble-float var(--float-duration) ease-in-out var(--float-delay) infinite; } }
                 @keyframes bubble-float {
                     0%, 100% { transform: translateY(0); }
                     50% { transform: translateY(-4px); }
@@ -288,7 +259,7 @@ export class FlowUiMemoryBrains extends LitElement {
             <div class="feed-title">${flowUIText(this.locale, 'memory_panel_feed')}</div>
             ${events.map((event) => {
                 const isRecall = event.kind === 'recall';
-                const color = isRecall ? '#38bdf8' : '#a78bfa';
+                const color = isRecall ? 'var(--text-blue)' : 'var(--text-purple)';
                 const label = isRecall
                     ? flowUIText(this.locale, 'memory_recall_hits').replace('{count}', String(event.hitCount))
                     : flowUIText(this.locale, 'memory_retain_written');
@@ -310,7 +281,9 @@ export class FlowUiMemoryBrains extends LitElement {
         const bank = this.banks[Math.min(this._selected, this.banks.length - 1)]!;
         const published = bank.namespace.startsWith('publication:');
         return html`
-            <div class="memory-layer" popover="manual">
+            <div class="memory-layer" popover="manual" @keydown=${(event: KeyboardEvent) => {
+                if (event.key === 'Escape') { event.stopPropagation(); this._close(); }
+            }}>
                 <div class="panel-backdrop" @click=${this._close}></div>
                 <div class="panel" role="dialog" aria-label=${bank.name}>
                     <div class="panel-head">
@@ -319,7 +292,7 @@ export class FlowUiMemoryBrains extends LitElement {
                             ${bank.name}
                             <div class="panel-sub">${flowUIText(this.locale, published ? 'memory_public_read_only' : 'memory_panel_subtitle')}</div>
                         </div>
-                        <button class="close-btn" @click=${this._close} aria-label="close">✕</button>
+                        <button class="chrome-icon-btn close-btn" type="button" @click=${this._close} aria-label=${flowUIText(this.locale, 'close_aria')}>${flowUIGlyph('close', 18)}</button>
                     </div>
                     <div class="graph-zone">${this._renderGraph(bank)}</div>
                     ${this._renderFeed(bank)}
@@ -332,23 +305,17 @@ export class FlowUiMemoryBrains extends LitElement {
 
     override render(): TemplateResult | typeof nothing {
         if (this.banks.length === 0) return nothing;
-        const active = this._activeNamespaces();
         return html`
-            <span class="cluster ${this._open ? 'panel-open' : ''} ${this.banks.length > 1 ? 'expanded-hover' : ''}"
-                @mouseenter=${() => { this._hovered = true; }}
-                @mouseleave=${() => { this._hovered = false; }}>
+            <span class="cluster">
                 ${this.banks.map((bank, index) => {
                     const bankEvents = this._bankEvents(bank.namespace);
-                    const isActive = active.has(bank.namespace) && bankEvents.length > 0;
                     return html`<button
-                        class="brain-btn"
-                        style="z-index:${this.banks.length - index}"
-                        data-active=${isActive ? 'true' : 'false'}
+                        class="brain-btn chrome-icon-btn" aria-expanded=${this._open && index === this._selected}
                         title=${bank.name}
                         aria-label=${bank.name}
                         @click=${() => this._toggle(index)}>
                         ${BRAIN_SVG}
-                        ${bankEvents.length > 0 ? html`<span class="badge">${bankEvents.length}</span>` : nothing}
+                        ${bankEvents.length ? keyed(bankEvents.at(-1)?.id, html`<span class="badge">${bankEvents.length}</span>`) : nothing}
                     </button>`;
                 })}
             </span>

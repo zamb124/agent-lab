@@ -18,6 +18,11 @@ cleanup() {
     rm -rf "$dir"
 }
 trap cleanup EXIT
+# Compile the production token request once for both devices before starting a simulator.
+if [[ ${LINNEX_SIM_PUSH:-} == apns || ${LINNEX_SIM_PUSH:-} == fcm ]]; then
+    node_modules/.bin/esbuild core/frontend/static/lib/pwa/native-token.ts --format=iife \
+        --global-name=registration --target=es2022 --outfile="$dir/registration.js"
+fi
 if [[ $platform == ios ]]; then
     device=$(xcrun simctl create LinnexResumeQA "iPhone 17" "com.apple.CoreSimulator.SimRuntime.iOS-26-3")
     xcrun simctl boot "$device"
@@ -40,13 +45,28 @@ elif [[ $platform == android ]]; then
     export ANDROID_AVD_HOME="$dir/avd"
     api=${LINNEX_ANDROID_API:-35}
     [[ $api == 35 || $api == 36 ]] || { echo "Use Android API 35 or 36" >&2; exit 1; }
-    image="system-images/android-$api/default/arm64-v8a"
+    gpu=${LINNEX_ANDROID_GPU:-swiftshader}
+    [[ $gpu == swiftshader || $gpu == host ]] || { echo "Use swiftshader or host graphics" >&2; exit 1; }
+    tag=default
+    if [[ ${LINNEX_SIM_PUSH:-} == fcm ]]; then
+        tag=google_apis
+        if [[ -z ${PUSH_TEST_FCM_FILE:-} ]]; then
+            export PUSH_PROFILE=test
+            export LINNEX_TEST_FIREBASE_DIR="$(uv run python -c 'from mobile.scripts.firebase_profile import TEST_ROOT; print(TEST_ROOT)')"
+        else
+            unset LINNEX_TEST_FIREBASE_DIR
+        fi
+        unset ANDROID_GOOGLE_SERVICES_JSON_BASE64 PRODUCT
+        export REQUIRE_PUSH=1 LINNEX_LOCAL_FIREBASE=1
+        make mobile-push-check PUSH_CHECK_OAUTH=1
+    fi
+    image="system-images/android-$api/$tag/arm64-v8a"
     sdk=${LINNEX_EMULATOR_SDK:-$ANDROID_HOME}
     if [[ -z ${LINNEX_EMULATOR_SDK:-} && ! -f "$sdk/$image/system.img" ]]; then
         sdk="$HOME/Library/Caches/Linnex/android-sdk"
     fi
     if [[ ! -x "$sdk/emulator/emulator" || ! -f "$sdk/$image/system.img" ]]; then
-        echo "Set LINNEX_EMULATOR_SDK to the SDK with emulator and system-images;android-$api;default;arm64-v8a" >&2
+        echo "Set LINNEX_EMULATOR_SDK to the SDK with emulator and system-images;android-$api;$tag;arm64-v8a" >&2
         exit 1
     fi
     device=emulator-5586
@@ -65,28 +85,66 @@ hw.keyboard=yes
 hw.mainKeys=no
 disk.dataPartition.size=4096M
 image.sysdir.1=$image/
-tag.id=default
+tag.id=$tag
 AVD
     ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk" "$sdk/emulator/emulator" -avd LinnexQA -port 5586 \
-        -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim &
+        -no-window -no-audio -no-snapshot -gpu "$gpu" -no-boot-anim &
     runner=$!
 else
     exit 2
 fi
 printf '%s\n' "$device" > "$dir/udid"
-bash mobile/scripts/resume-build.sh "$platform"
+products=(linnex agents)
+if [[ ${LINNEX_SIM_CALENDAR:-0} == 1 ]]; then
+    [[ ${LINNEX_SIM_COMPANY:-0} == 1 && ${LINNEX_SIM_PUSH:-} =~ ^(apns|fcm)$ ]] || exit 1
+    products=(linnex)
+fi
+bash mobile/scripts/resume-build.sh "$platform" "${products[@]}"
 deadline=$((SECONDS+240))
 if [[ $platform == android ]]; then
     until [[ $(adb -s "$device" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; do
         kill -0 "$runner" && (( SECONDS < deadline )) || exit 1
         sleep 1
     done
-    adb -s "$device" reverse tcp:19483 tcp:19483
-    adb -s "$device" reverse tcp:8000 tcp:8000
-    for product in linnex agents; do adb -s "$device" install "$dir/$product.apk"; done
+    if [[ $tag == google_apis ]]; then
+        adb -s "$device" shell pm path com.google.android.gms | grep -q '^package:'
+    fi
+    if [[ ${LINNEX_SIM_DELIVERY:-0} != 1 ]]; then adb -s "$device" reverse tcp:19483 tcp:19483; fi
+    for product in "${products[@]}"; do adb -s "$device" install "$dir/$product.apk"; done
+    if [[ $tag == google_apis ]]; then
+        # Emulator boot and APK installs must not consume the Play Services readiness window.
+        deadline=$((SECONDS+240))
+        # A new Google APIs image can have a validated network before Play Services
+        # has checked in. Wait for its own success signal before requesting an FCM token.
+        status=
+        while true; do
+            ready=$(adb -s "$device" shell '
+                dumpsys window | grep mCurrentFocus | grep -i launcher >/dev/null || echo launcher
+                dumpsys connectivity | grep VALIDATED >/dev/null || echo network
+                logcat -d -b main -s Checkin:I | grep -F "Checkin Operation finished with result: SUCCESS" >/dev/null || echo checkin
+                echo complete
+            ' | tr -d '\r' | tr '\n' ' ') || ready="adb unavailable"
+            if [[ "$ready" == "complete " ]]; then
+                echo "Android ready: launcher, validated network, Play Services check-in"
+                break
+            fi
+            if [[ "$ready" != "$status" ]]; then
+                status=$ready
+                echo "Android waiting for ${status%complete }"
+            fi
+            if ! kill -0 "$runner" || (( SECONDS >= deadline )); then
+                echo "Android not ready: ${status%complete }" >&2
+                exit 1
+            fi
+            sleep 2
+        done
+    fi
 elif [[ -n $runner ]]; then
     until curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:18106/status >/dev/null 2>&1; do
-        kill -0 "$runner" && (( SECONDS < deadline )) || exit 1
+        if ! kill -0 "$runner" || (( SECONDS >= deadline )); then
+            echo "WebDriverAgent did not become ready on the temporary simulator" >&2
+            exit 1
+        fi
         # Xcode may leave its runner suspended while waiting for the simulator's
         # Instruments service. Only resume this simulator's stopped XCTest process.
         pid=$(xcrun simctl spawn "$device" launchctl list | awk '/UIKitApplication:com.facebook.WebDriverAgentRunner.xctrunner/ {print $1}')
@@ -96,6 +154,20 @@ elif [[ -n $runner ]]; then
         sleep 1
     done
 fi
-suite=native_resume
-if [[ ${LINNEX_SIM_COMPANY:-0} == 1 ]]; then suite=native_company; fi
-uv run pytest --wait-for-stack -n0 --reruns 0 -q "tests/ui/e2e/$suite.py"
+if [[ ${LINNEX_SIM_DELIVERY:-0} == 1 ]]; then
+    uv run python -m tests.ui.e2e.native_delivery
+    if [[ $platform == ios && ${LINNEX_SIM_SLOW:-0} == 1 ]]; then
+        LINNEX_PREVIEW_SIMULATOR="$device" uv run python -m mobile.scripts.check_preview
+    fi
+    exit 0
+fi
+suites=(tests/ui/e2e/native_resume.py)
+if [[ ${LINNEX_SIM_CALENDAR:-0} == 1 ]]; then
+    suites=(tests/ui/e2e/native_calendar.py)
+elif [[ ${LINNEX_SIM_COMPANY:-0} == 1 ]]; then
+    suites=(tests/ui/e2e/native_company.py)
+    if [[ ${LINNEX_SIM_SLOW:-0} == 1 && -z ${LINNEX_SIM_PUSH:-} ]]; then
+        suites=(tests/ui/e2e/native_retry.py "${suites[@]}")
+    fi
+fi
+uv run pytest --wait-for-stack -n0 --reruns 0 -q "${suites[@]}"

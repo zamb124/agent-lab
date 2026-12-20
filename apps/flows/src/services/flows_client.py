@@ -103,7 +103,7 @@ def flow_summary_payload(flow_data: FlowConfig) -> JsonObject:
 
 
 class FlowsClient:
-    """REST load of FlowConfig plus LaraActionEngine propose/apply for patches."""
+    """REST load of FlowConfig plus ActionEngine propose/apply for patches."""
 
     _lara_facade: LaraFacade
 

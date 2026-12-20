@@ -12,7 +12,7 @@ from apps.flows.src.models.evaluation_lab.run import (
     EvaluationRunComparison,
 )
 from core.models import StrictBaseModel
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 
 
 class EvaluationBaseline(CompanyScopedModel):
@@ -34,8 +34,8 @@ class EvaluationBaseline(CompanyScopedModel):
     branch_id: str = DbField()
     run_id: str = DbField()
     created_by: str = DbField()
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     company_id: str = DbField(default="", db_index=True)
 
     @classmethod

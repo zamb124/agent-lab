@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 from pydantic import Field
 
@@ -34,6 +34,7 @@ from core.models.identity_models import Company, User
 from core.pagination import OffsetPage
 from core.request_scope import require_company, require_company_admin
 from core.utils.invite_tokens import INVITE_EXPIRES_SECONDS, get_invite_token_service
+from core.utils.time import format_instant, utcnow
 from core.websocket import EmptyPayload, raise_invalid
 
 logger = get_logger(__name__)
@@ -93,7 +94,7 @@ def _company_settings(company: Company) -> CompanySettingsResponse:
         status=company.status,
         monthly_budget=company.monthly_budget,
         tariff_plan=company.tariff_plan.value,
-        created_at=company.created_at.isoformat(),
+        created_at=format_instant(company.created_at),
         metadata=company.metadata,
     )
 
@@ -196,7 +197,7 @@ async def op_invites_generate(
     token, _ = get_invite_token_service().create(
         company_id=scope.company_id, role=payload.role, invited_by=user.user_id
     )
-    expires_at = datetime.now(timezone.utc) + timedelta(seconds=INVITE_EXPIRES_SECONDS)
+    expires_at = utcnow() + timedelta(seconds=INVITE_EXPIRES_SECONDS)
     invite_url = await di.short_link_service.mint_company_invite(token, expires_at)
     logger.info("invites.generated", company_id=scope.company_id, role=payload.role)
     return InviteGenerated(invite_url=invite_url, role=payload.role, expires_in_seconds=INVITE_EXPIRES_SECONDS)
@@ -238,7 +239,7 @@ async def op_api_keys_create(
             scopes=payload.scopes,
             created_by=user.user_id,
             revoked=False,
-            created_at=datetime.now(timezone.utc),
+            created_at=utcnow(),
         )
     )
     logger.info("api_keys.created", key_id=key_id, company_id=scope.company_id)

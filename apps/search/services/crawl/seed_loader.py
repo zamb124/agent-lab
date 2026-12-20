@@ -5,12 +5,13 @@ from __future__ import annotations
 import csv
 import io
 import zipfile
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from apps.search.models import CrawlDomain, CrawlDomainSeed, SeedImportResult
 from core.http import get_httpx_client
 from core.http.client import SmartProxyClient
 from core.types import JsonObject, parse_json_object
+from core.utils.time import utcnow
 
 _TRANCO_LATEST_LIST_API = "https://tranco-list.eu/api/lists/date/latest"
 
@@ -134,7 +135,7 @@ async def import_tranco_domains(
         if len(seeds) >= limit:
             break
 
-    next_crawl = datetime.now(UTC) + timedelta(minutes=5)
+    next_crawl = utcnow() + timedelta(minutes=5)
     imported = await CrawlDomain.upsert_seed_batch(
         crawl_profile_id,
         seeds,

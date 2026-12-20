@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
@@ -14,8 +14,9 @@ from core.documents.names import title_key, validate_segment
 from core.errors.boundary import PlatformNotFoundError
 from core.files.create_spec import FileSourceKind
 from core.files.models import FileRecord
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 _MAX_DEPTH = 32
 
@@ -43,13 +44,13 @@ class DocumentCatalog(PlatformModel):
     source_object: str | None = DbField(default=None, max_length=255)
     company_visible: bool = DbField(default=False)
     owner_user_id: str = DbField(max_length=100)
-    authz_synced_at: datetime | None = DbField(default=None)
+    authz_synced_at: datetime | None = instant_field(default=None)
     rag_index_enabled: bool = DbField(default=False)
     rag_index_include_subcatalogs: bool = DbField(default=False)
     rag_index_search_options: JsonObject | None = DbField(default=None, db_type="JSONB")
-    rag_index_updated_at: datetime | None = DbField(default=None)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    rag_index_updated_at: datetime | None = instant_field(default=None)
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     class Meta:
         is_table: bool = True
@@ -201,7 +202,7 @@ class DocumentCatalog(PlatformModel):
         if owner_user_id.strip() == "":
             raise ValueError("owner_user_id is required")
         catalog_id = uuid.uuid4().hex
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         async with atomic(using="shared"):
             if parent_catalog_id is None:
                 inserted = await execute_raw(
@@ -315,14 +316,14 @@ class DocumentCatalog(PlatformModel):
         segment = validate_segment(title)
         catalog.title = segment
         catalog.title_key = title_key(segment)
-        catalog.updated_at = datetime.now(timezone.utc)
+        catalog.updated_at = utcnow()
         _ = await catalog.save()
         return catalog
 
     @classmethod
     async def set_parent(cls, catalog: Self, parent_catalog_id: str | None) -> Self:
         catalog.parent_catalog_id = parent_catalog_id
-        catalog.updated_at = datetime.now(timezone.utc)
+        catalog.updated_at = utcnow()
         _ = await catalog.save()
         return catalog
 

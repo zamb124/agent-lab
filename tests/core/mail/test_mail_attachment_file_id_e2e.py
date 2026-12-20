@@ -86,6 +86,7 @@ async def test_inbound_attachment_file_id_download(
         uid="41",
         folder=INBOX_FOLDER,
         company_id=company_id,
+        mark_seen=True,
     )
     assert len(opened.attachments) == 1
     attachment = opened.attachments[0]

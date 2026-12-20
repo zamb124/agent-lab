@@ -11,7 +11,7 @@ import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
-import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 import crmRu from '../../../../core/i18n/translations/ru/crm.json' with { type: 'json' };
 import {
     entitiesResource,
@@ -147,6 +147,19 @@ describe('note action opacity', function () {
         platformWs.request = realRequest;
         restoreFetch();
         fixtureCleanup();
+    });
+
+    it('keeps the note title and actions visible beside the service sidebar', async () => {
+        const card = await fixture<NoteCard>(html`
+            <crm-note-card-view style="width:560px;height:440px" .mode=${'view'} .note=${NOTE}></crm-note-card-view>
+        `);
+        const root = shadow(card);
+        const header = qs(root, '.header');
+        const title = qs(root, '.title');
+        expect(title.clientWidth).to.be.greaterThan(200);
+        expect(header.scrollWidth).to.equal(header.clientWidth);
+        expect(qs(root, '.sidebar').getBoundingClientRect().top)
+            .to.be.at.least(qs(root, '.main').getBoundingClientRect().bottom);
     });
 
     it('сохранение и резюме гасят кнопки общей непрозрачностью', async () => {

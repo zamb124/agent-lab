@@ -9,6 +9,8 @@
  * Statuses: pending, paused, executed, cancelled, failed
  * (см. ScheduledTaskStatus в core/scheduler/models.py).
  */
+import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
+import '@platform/lib/components/platform-button.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { statusTagStyles } from '../styles/frontend-shared.styles.js';
 import { html, css } from 'lit';
@@ -61,6 +63,7 @@ function shownCount(value: unknown): number | string {
     return 0;
 }
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
+import '@platform/lib/components/platform-filter-bar.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
@@ -80,20 +83,6 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
         statusTagStyles,
         css`
             :host { display: block; container-type: inline-size; }
-
-            .filters {
-                display: grid;
-                grid-template-columns: repeat(3, minmax(0, 1fr));
-                gap: var(--space-2);
-                margin-bottom: var(--space-4);
-                padding: var(--space-3);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
-            }
-            @container (max-width: 640px) {
-                .filters { grid-template-columns: minmax(0, 1fr); }
-            }
 
             .records-table td { font-size: var(--text-sm); }
             @container (min-width: 768px) {
@@ -248,15 +237,13 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
         const type = scheduleKind(task);
         if (type === 'cron') return this.t('scheduler_page.schedule_cron', { cron: displayText(task.cron) });
         if (type === 'interval') return this.t('scheduler_page.schedule_interval', { sec: shownCount(task.interval_seconds) });
-        const at = typeof task.run_at === 'string' || typeof task.run_at === 'number'
-            ? new Date(task.run_at).toLocaleString()
-            : '';
+        const at = formatPlatformDateTime(task.run_at, this.platformLocale);
         return this.t('scheduler_page.schedule_once', { at });
     }
 
     _renderFilters() {
         return html`
-            <div class="filters">
+            <platform-filter-bar grid .activeCount=${[this._filterStatus, this._filterService, this._filterTask].filter(Boolean).length}>
                 <platform-field
                     type="enum"
                     mode="edit"
@@ -299,7 +286,7 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
                         this._reload();
                     }}
                 ></platform-field>
-            </div>
+            </platform-filter-bar>
         `;
     }
 
@@ -351,10 +338,7 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
         const scheduleTaskId = requireScheduleTaskId(task);
         const status = typeof task.status === 'string' && task.status.length > 0 ? task.status : 'pending';
         const expanded = this._expandedScheduleTaskId === scheduleTaskId;
-        const nextRun = task.next_run_at;
-        const nextLabel = typeof nextRun === 'string' || typeof nextRun === 'number'
-            ? new Date(nextRun).toLocaleString()
-            : '—';
+        const nextLabel = formatPlatformDateTime(task.next_run_at, this.platformLocale);
         const failure = this._rowFailure(scheduleTaskId);
         const busy = this._rowBusy(scheduleTaskId);
         const lifecycleBusy = this._lifecycleBusy();
@@ -398,9 +382,9 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
                 title=${this.t('scheduler_page.title')}
                 subtitle=${this.t('scheduler_page.subtitle')}
             >
-                <button slot="actions" class="btn btn-primary" @click=${this._create}>
-                    ${this.t('scheduler_page.create')}
-                </button>
+                <platform-button slot="actions" icon="plus"
+                    aria-label=${this.t('scheduler_page.create')}
+                    variant="primary" @click=${this._create}></platform-button>
             </page-header>
             ${this._renderFilters()}
             ${loading && list.length === 0

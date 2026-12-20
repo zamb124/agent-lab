@@ -13,6 +13,7 @@ alwaysApply: false
 # Agent Skills
 
 Agent Skill — запись каталога с progressive disclosure для `llm_node`: *как* решать класс задач (body + lazy load tools и файлов). Tool/MCP — *что* вызвать (`ToolRegistry`), branch/flow — durable orchestration, RAG/resource — факты и конфиг.
+Контракт действий платформы → `main.mdc` § Единый контракт действия.
 
 ## Модель
 

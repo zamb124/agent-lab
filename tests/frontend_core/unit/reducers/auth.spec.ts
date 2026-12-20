@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { authReducer, initialAuthState } from '@platform/lib/events/reducers/auth.js';
 import type { AuthState } from '@platform/lib/events/reducers/auth.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
+import { COMPANIES_EVENTS } from '@platform/lib/events/reducers/companies.js';
 import { CoreAuthEvents } from '@platform/lib/events/effects/auth.effect.js';
 import type { PlatformEvent } from '../../../../core/frontend/static/lib/events/contract.js';
 
@@ -32,6 +33,17 @@ describe('authReducer: events', () => {
         expect(next.user).toBe(user);
         expect(next.activeCompanyId).toBe('c1');
         expect(next.lastValidatedAt).toBe(1234);
+    });
+
+    it('подтверждённое создание активирует компанию только в открытой сессии', () => {
+        const signedIn = authReducer(initialAuthState, ev(CoreEvents.AUTH_USER_LOADED, {
+            user: { user_id: 'u1', company_id: '' },
+        }));
+        const created = ev(COMPANIES_EVENTS.CREATED, { company: { company_id: 'c2' } });
+        expect(authReducer(signedIn, created)).toMatchObject({
+            activeCompanyId: 'c2', user: { user_id: 'u1', company_id: 'c2' },
+        });
+        expect(authReducer(initialAuthState, created)).toBe(initialAuthState);
     });
 
     it('AUTH_LOGIN_FAILED → status=error + message', () => {

@@ -23,10 +23,12 @@
         "api_placeholder": "например, qwen/qwen3-embedding-0.6b",
         "add": "Добавить",
         "loading": "Загрузка моделей…",
+        "load_failed": "Не удалось загрузить модели",
         "empty": "Нет зарегистрированных моделей",
         "updated_at": "Обновлено",
         "error": "Ошибка",
         "retry": "Повторить",
+        "delete_confirm": "Удалить модель «{name}»?",
         "delete": "Удалить"
     },
     "toast": {

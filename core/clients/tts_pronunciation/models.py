@@ -5,14 +5,15 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Literal, Self, override
 
 from oxyde import Field as DbField
 from oxyde import Index
 from pydantic import BaseModel, ConfigDict, Field
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 PronunciationRuleKind = Literal["alias", "regex", "stress"]
 
@@ -69,8 +70,8 @@ class PronunciationRule(PlatformModel):
     voices: list[str] | None = DbField(default=None, db_type="JSONB")
     enabled: bool = DbField(default=True)
     note: str | None = DbField(default=None, db_type="TEXT")
-    created_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
 
     @override
     async def pre_save(self, *, is_create: bool, update_fields: set[str] | None = None) -> None:
@@ -80,8 +81,8 @@ class PronunciationRule(PlatformModel):
         if self.pronunciation_rule_id == "":
             self.pronunciation_rule_id = str(uuid.uuid4())
         if is_create and "created_at" not in self.model_fields_set:
-            self.created_at = datetime.now(timezone.utc)
-        self.updated_at = datetime.now(timezone.utc)
+            self.created_at = utcnow()
+        self.updated_at = utcnow()
 
     @classmethod
     async def list_for_company_scope_by_created_at_asc(cls, *, company_id: str | None) -> list[Self]:
@@ -127,7 +128,7 @@ class PronunciationRule(PlatformModel):
                 raise ValueError(
                     f"Pronunciation rule limit reached for company {scoped_company_id!r}: {current_count}/{max_rules}. Remove some rules before adding more."
                 )
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         row = cls(
             company_id=scoped_company_id,
             kind=rule.kind,
@@ -189,7 +190,7 @@ class PronunciationRule(PlatformModel):
             row.enabled = patch.enabled
         if "note" in fields:
             row.note = patch.note
-        row.updated_at = datetime.now(timezone.utc)
+        row.updated_at = utcnow()
         _ = await row.save()
         return row
 

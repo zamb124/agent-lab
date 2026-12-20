@@ -91,7 +91,10 @@ describe('buildHtmlSrcdoc', () => {
         expect(srcdoc.endsWith('</body></html>')).toBe(true);
         expect(srcdoc).toContain('if (!originals.has(el)) originals.set(el, el.textContent)');
         expect(srcdoc).toContain('value === undefined || value === null ? originals.get(el)');
-        expect(srcdoc).toContain('document.documentElement.scrollHeight');
+        // The root scrollHeight includes the old iframe viewport and prevents shrinking.
+        expect(srcdoc).toContain('document.body?.scrollHeight');
+        expect(srcdoc).toContain('document.documentElement.getBoundingClientRect().height');
+        expect(srcdoc).not.toContain('document.documentElement.scrollHeight');
         expect(srcdoc).toContain('html,body{margin:0;height:auto;');
     });
 

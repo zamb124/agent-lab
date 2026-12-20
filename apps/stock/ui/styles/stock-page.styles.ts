@@ -8,6 +8,7 @@
  */
 
 import { css } from 'lit';
+import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 
 export const stockSplitPageStyles = css`
     :host { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
@@ -29,6 +30,9 @@ export const stockPageStyles = css`
         flex-direction: column;
         gap: var(--space-2);
     }
+    .wrap, platform-resizable-split > .main {
+        container-type: inline-size;
+    }
     .wrap {
         max-width: 1100px;
         margin: 0 auto;
@@ -43,10 +47,6 @@ export const stockPageStyles = css`
         align-items: center;
         flex-wrap: wrap;
         margin-bottom: var(--space-4);
-    }
-    .toolbar platform-modal-search-field {
-        flex: 1 1 220px;
-        max-width: 360px;
     }
     .toolbar platform-searchable-combobox {
         min-width: 200px;
@@ -81,6 +81,8 @@ export const stockPageStyles = css`
     td.num, th.num, .num { text-align: right; font-variant-numeric: tabular-nums; }
     tr.clickable { cursor: pointer; }
     tr.clickable:hover td { background: var(--bg-secondary); }
+
+    ${responsiveTableStyles}
 
     /* Секция внутри страницы (вторая таблица под основной). */
     .section {
@@ -123,7 +125,7 @@ export const stockPageStyles = css`
         font-weight: var(--font-medium);
         white-space: nowrap;
     }
-    .records-table :is(.lot-badge, .wave-state, .decision-status) { justify-self: start; }
+    .records-table :is(.badge, .lot-badge, .wave-state, .decision-status) { justify-self: start; }
     .lot-badge.ok { background: var(--success-bg); color: var(--success); }
     .lot-badge.soon, .date-soon { background: var(--warning-bg); color: var(--warning); }
     .lot-badge.expired, .lot-badge.blocked, .date-expired { background: var(--error-bg); color: var(--error); }
@@ -147,13 +149,12 @@ export const stockPageStyles = css`
     .control-row.wave-create-bar { margin-top: var(--space-3); }
     .control-row.decision-apply platform-field { min-width: 160px; }
 
-    @media (max-width: 767px) {
+    @container (max-width: 767px) {
         .section { flex-wrap: wrap; }
         .icon-btn {
             width: var(--platform-bottom-nav-tap-target);
             height: var(--platform-bottom-nav-tap-target);
         }
-        .toolbar platform-modal-search-field { max-width: none; }
         .toolbar platform-searchable-combobox { max-width: none; flex: 1 1 100%; }
         .control-row.decision-apply { flex-direction: column; align-items: stretch; }
         .control-row platform-field.grow { max-width: none; }

@@ -2,6 +2,7 @@
  * WorkItem — фабрики владельца домена worktracker для всех SPA.
  */
 
+import { before } from '../../utils/instant.js';
 import { createAsyncOp, createForm, createResourceCollection } from '../index.js';
 import { CoreEvents } from '../contract.js';
 import type { PlatformEvent, EffectCtx } from '../contract.js';
@@ -75,6 +76,8 @@ export const WORK_ITEM_MUTATION_SUCCEEDED = [
 function _mergeWorkItem(state: WorkItemSlice, item: WorkItem): WorkItemSlice {
     const id = String(item.work_item_id);
     const existing = state.byId[id];
+    // A late command reply must not replace a more recent push for this object.
+    if (existing && before(item.updated_at, existing.updated_at)) return state;
     let merged = item;
     if (
         isPlainRecord(existing)
@@ -243,10 +246,11 @@ export const workItemsResource = createResourceCollection<WorkItem>({
     },
 });
 
-export interface WorkItemMoveIntent {
-    readonly requestId: string;
-    readonly state: string;
-}
+type WorkItemMoveTarget =
+    | { readonly state: string; readonly boardColumnId?: never }
+    | { readonly boardColumnId: string; readonly state?: never };
+
+export type WorkItemMoveIntent = WorkItemMoveTarget & { readonly requestId: string };
 
 export interface WorkItemMoveFailure {
     readonly requestId: string;
@@ -254,7 +258,9 @@ export interface WorkItemMoveFailure {
 }
 
 function isMoveIntent(value: unknown): value is WorkItemMoveIntent {
-    return isPlainRecord(value) && typeof value.requestId === 'string' && typeof value.state === 'string' && value.state.length > 0;
+    if (!isPlainRecord(value) || typeof value.requestId !== 'string') return false;
+    return (typeof value.state === 'string' && value.state.length > 0 && value.boardColumnId === undefined)
+        || (typeof value.boardColumnId === 'string' && value.boardColumnId.length > 0 && value.state === undefined);
 }
 
 function isMoveFailure(value: unknown): value is WorkItemMoveFailure {
@@ -295,7 +301,7 @@ function withoutMoveKey<T>(source: Readonly<Record<string, T>>, workItemId: stri
     return next;
 }
 
-function moveRequest(payload: unknown): { workItemId: string; state: string | null } {
+function moveRequest(payload: unknown): { workItemId: string; target: WorkItemMoveTarget } {
     if (!isPlainRecord(payload)) {
         throw new Error('worktracker/work_item_move: payload required');
     }
@@ -303,13 +309,17 @@ function moveRequest(payload: unknown): { workItemId: string; state: string | nu
     if (typeof workItemId !== 'string' || workItemId.length === 0) {
         throw new Error('worktracker/work_item_move: work_item_id required');
     }
-    if (payload.state === undefined || payload.state === null) {
-        return { workItemId, state: null };
+    // Match WorkItemService.move: the column takes precedence. Only the server resolves its state.
+    if (payload.board_column_id !== undefined && payload.board_column_id !== null) {
+        if (typeof payload.board_column_id !== 'string' || !payload.board_column_id) {
+            throw new Error('worktracker/work_item_move: board_column_id must be a non-empty string');
+        }
+        return { workItemId, target: { boardColumnId: payload.board_column_id } };
     }
-    if (typeof payload.state !== 'string' || payload.state.length === 0) {
-        throw new Error('worktracker/work_item_move: state must be a non-empty string');
+    if (typeof payload.state !== 'string' || !payload.state) {
+        throw new Error('worktracker/work_item_move: state or board_column_id required');
     }
-    return { workItemId, state: payload.state };
+    return { workItemId, target: { state: payload.state } };
 }
 
 function pendingMoveId(pendingMoves: Readonly<Record<string, WorkItemMoveIntent>>, requestId: string | null): string | null {
@@ -344,29 +354,27 @@ function workItemMoveReducer(
     const current = requireWorkItemMoveRecords(state);
     if (event.type === events.REQUESTED) {
         const request = moveRequest(event.payload);
-        if (request.state === null) {
-            return state;
-        }
         return {
             ...state,
             pendingMoves: Object.freeze({
-                ...withoutMoveKey(current.pendingMoves, request.workItemId),
-                [request.workItemId]: Object.freeze({ requestId: event.id, state: request.state }),
+                ...current.pendingMoves,
+                [request.workItemId]: Object.freeze({ requestId: event.id, ...request.target }),
             }),
             moveErrors: Object.freeze(withoutMoveKey(current.moveErrors, request.workItemId)),
         };
     }
-    if (event.type === events.SUCCEEDED) {
-        // Список на экране приходит отдельным props и обновляется после ответа.
-        // Намерение держится, пока подтверждённый state карточки не совпадёт с целью.
-        return state;
-    }
-    if (event.type !== events.FAILED) {
-        return state;
-    }
+    if (event.type !== events.SUCCEEDED && event.type !== events.FAILED) return state;
     const workItemId = pendingMoveId(current.pendingMoves, event.meta.causation_id);
     if (workItemId === null) {
         return state;
+    }
+    const pendingMoves = Object.freeze(withoutMoveKey(current.pendingMoves, workItemId));
+    if (event.type === events.SUCCEEDED) {
+        const result = payloadResult(event.payload);
+        if (result?.work_item_id !== workItemId) {
+            throw new Error('worktracker/work_item_move: result does not match the pending card');
+        }
+        return { ...state, pendingMoves };
     }
     const intent = current.pendingMoves[workItemId];
     if (intent === undefined) {
@@ -374,7 +382,7 @@ function workItemMoveReducer(
     }
     return {
         ...state,
-        pendingMoves: Object.freeze(withoutMoveKey(current.pendingMoves, workItemId)),
+        pendingMoves,
         moveErrors: Object.freeze({
             ...withoutMoveKey(current.moveErrors, workItemId),
             [workItemId]: Object.freeze({ requestId: intent.requestId, message: failureMessage(event.payload) }),

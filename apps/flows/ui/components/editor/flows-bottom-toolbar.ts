@@ -13,7 +13,8 @@
 
 import { floatingToolbarStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
+import { PlatformPopover } from '@platform/lib/components/platform-popover.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-button.js';
@@ -56,9 +57,38 @@ export class FlowsBottomToolbar extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         floatingToolbarStyles,
-        css`:host { z-index: 6; }`,
+        css`
+            :host { z-index: 6; }
+            .tools {
+                display: flex;
+                flex-direction: column;
+                align-items: stretch;
+                padding: var(--space-1);
+                gap: var(--space-1);
+                max-width: calc(100vw - var(--space-8));
+            }
+            .tools platform-button { justify-content: flex-start; }
+        `,
     ];
     private _editor: ControllerFor<'flows/editor'>;
+    private compact = false;
+    private readonly availableSpace = new ResizeObserver(([entry]) => {
+        if (!entry) return;
+        const compact = entry.contentRect.width < 496;
+        if (compact === this.compact) return;
+        this.compact = compact;
+        this.requestUpdate();
+    });
+
+    override connectedCallback(): void {
+        super.connectedCallback();
+        if (this.parentElement) this.availableSpace.observe(this.parentElement);
+    }
+
+    override disconnectedCallback(): void {
+        this.availableSpace.disconnect();
+        super.disconnectedCallback();
+    }
 
     constructor() {
         super();
@@ -122,18 +152,19 @@ export class FlowsBottomToolbar extends PlatformElement {
     }
     _help() { this.openModal('flows.canvas_help', {}); }
 
-    _renderIconButton({ icon, title, onClick, active = false, disabled = false }: ToolbarButton) {
+    _renderIconButton({ icon, title, onClick, active = false, disabled = false }: ToolbarButton, labeled = false) {
         const variant = active ? 'secondary' : 'ghost';
         return html`
             <platform-button
                 variant=${variant}
-                icon-only
-                density="dense"
+                ?icon-only=${!labeled}
+                density=${this.compact ? 'compact' : 'dense'}
                 aria-label=${title}
                 ?disabled=${disabled}
                 @click=${onClick}
             >
                 <platform-icon name=${icon} size="16"></platform-icon>
+                ${labeled ? title : nothing}
             </platform-button>
         `;
     }
@@ -144,13 +175,38 @@ export class FlowsBottomToolbar extends PlatformElement {
         const guidesOn = this._editor.state.smartGuidesEnabled !== false;
         const wiresOn = this._editor.state.showDataWires === true;
         const executionOpen = this._editor.state.executionPanelOpen === true;
+        const resetZoom = { icon: 'search', title: this.t('canvas.toolbar.zoom_100'), onClick: () => this._zoom100() };
+        const tools: ToolbarButton[] = [
+            {
+                icon: 'chat',
+                title: executionOpen
+                    ? this.t('canvas.toolbar.close_execution_panel')
+                    : this.t('canvas.toolbar.open_execution_panel'),
+                onClick: () => this._toggleExecutionPanel(),
+                active: executionOpen,
+            },
+            { icon: 'code', title: this.t('canvas.toolbar.open_variables'), onClick: () => this._openVariables() },
+            {
+                icon: 'schema',
+                title: this.t('canvas.toolbar.toggle_guides'),
+                onClick: () => this._toggleGuides(),
+                active: guidesOn,
+            },
+            {
+                icon: 'link',
+                title: wiresOn ? this.t('canvas.dataflow.hide_wires') : this.t('canvas.dataflow.show_wires'),
+                onClick: () => this._toggleDataWires(),
+                active: wiresOn,
+            },
+            { icon: 'help', title: this.t('canvas.toolbar.help'), onClick: () => this._help() },
+        ];
         return html`
             ${this._renderIconButton({ icon: 'plus', title: this.t('canvas.toolbar.zoom_in'), onClick: () => this._zoomIn() })}
             ${this._renderIconButton({ icon: 'minus', title: this.t('canvas.toolbar.zoom_out'), onClick: () => this._zoomOut() })}
-            ${this._renderIconButton({ icon: 'search', title: this.t('canvas.toolbar.zoom_100'), onClick: () => this._zoom100() })}
+            ${this.compact ? nothing : this._renderIconButton(resetZoom)}
             ${this._renderIconButton({ icon: 'fullscreen', title: this.t('canvas.toolbar.zoom_fit'), onClick: () => this._fitView() })}
 
-            <span class="divider"></span>
+            ${this.compact ? nothing : html`<span class="divider"></span>`}
 
             ${this._renderIconButton({
                 icon: 'target',
@@ -165,7 +221,7 @@ export class FlowsBottomToolbar extends PlatformElement {
                 active: tool === 'pan',
             })}
 
-            <span class="divider"></span>
+            ${this.compact ? nothing : html`<span class="divider"></span>`}
 
             ${this._renderIconButton({
                 icon: 'undo',
@@ -180,30 +236,31 @@ export class FlowsBottomToolbar extends PlatformElement {
                 disabled: this._editor.state.canRedo !== true,
             })}
 
-            <span class="divider"></span>
+            ${this.compact ? nothing : html`<span class="divider"></span>`}
 
-            ${this._renderIconButton({
-                icon: 'chat',
-                title: executionOpen
-                    ? this.t('canvas.toolbar.close_execution_panel')
-                    : this.t('canvas.toolbar.open_execution_panel'),
-                onClick: () => this._toggleExecutionPanel(),
-                active: executionOpen,
-            })}
-            ${this._renderIconButton({ icon: 'code', title: this.t('canvas.toolbar.open_variables'), onClick: () => this._openVariables() })}
-            ${this._renderIconButton({
-                icon: 'schema',
-                title: this.t('canvas.toolbar.toggle_guides'),
-                onClick: () => this._toggleGuides(),
-                active: guidesOn,
-            })}
-            ${this._renderIconButton({
-                icon: 'link',
-                title: wiresOn ? this.t('canvas.dataflow.hide_wires') : this.t('canvas.dataflow.show_wires'),
-                onClick: () => this._toggleDataWires(),
-                active: wiresOn,
-            })}
-            ${this._renderIconButton({ icon: 'help', title: this.t('canvas.toolbar.help'), onClick: () => this._help() })}
+            ${this.compact ? this.renderMore([resetZoom, ...tools]) : tools.map(tool => this._renderIconButton(tool))}
+        `;
+    }
+
+    private renderMore(tools: ToolbarButton[]) {
+        const label = this.t('menu.more_actions', {}, 'platform');
+        return html`
+            <platform-button class="more" variant="ghost" icon-only density="compact"
+                aria-label=${label} aria-expanded="false"
+                @click=${(event: MouseEvent) => {
+                    const anchor = event.currentTarget;
+                    if (anchor instanceof HTMLElement) this.renderRoot.querySelector<PlatformPopover>('platform-popover')?.toggle(anchor);
+                }}>
+                <platform-icon name="more-vertical" size="16"></platform-icon>
+            </platform-button>
+            <platform-popover placement="top-end"
+                @popover-open=${() => this.renderRoot.querySelector('.more')?.setAttribute('aria-expanded', 'true')}
+                @popover-close=${() => this.renderRoot.querySelector('.more')?.setAttribute('aria-expanded', 'false')}
+                @click=${(event: MouseEvent) => {
+                    if (event.currentTarget instanceof PlatformPopover) event.currentTarget.hide();
+                }}>
+                <div class="tools">${tools.map(tool => this._renderIconButton(tool, true))}</div>
+            </platform-popover>
         `;
     }
 }

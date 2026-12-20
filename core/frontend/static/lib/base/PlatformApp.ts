@@ -1,3 +1,4 @@
+import { MOBILE_MAX_WIDTH_PX } from '../utils/viewport-breakpoints.js';
 import type { ClientToolsHandler } from '../flow-ui/runtime/flow-ui-client.js';
 import { prepareChatStorage } from '../utils/platform-storage.js';
 import { mobileShell, reportRenderedRoute } from '../utils/mobile-shell.js';
@@ -49,8 +50,8 @@ import type { PlatformEvent } from '../events/contract.js';
 import { isI18nBundleReady, translate } from '../events/effects/i18n.effect.js';
 import { mergePlatformI18nVars } from '../utils/platform-i18n-vars.js';
 import { CoreAuthEvents } from '../events/effects/auth.effect.js';
-import { redirectToLogin } from '../utils/auth-redirect.js';
-import { nextModalLayerZIndex } from '../utils/modal-z-stack.js';
+import { mobileLauncherTarget, redirectToLogin } from '../utils/auth-redirect.js';
+import { repeat } from 'lit/directives/repeat.js';
 import type { PlatformFactory } from '../events/factory-registry.js';
 import { collectFactories } from '../events/factories/register.js';
 import type { CollectableFactory } from '../events/factories/register.js';
@@ -75,7 +76,7 @@ import type { LauncherPosition } from '../flow-ui/shell/drawer-geometry.js';
 
 import '../components/pwa-install-banner.js';
 import '../components/platform-spinner.js';
-import { GlassToast } from '../components/glass-toast.js';
+import '../components/glass-toast.js';
 import '../components/platform-shell-page.js';
 import '../components/platform-modal-stack.js';
 import '../components/platform-bottom-sheet-stack.js';
@@ -250,6 +251,20 @@ export class PlatformApp extends PlatformElement {
             flow-ui-drawer {
                 z-index: var(--z-fixed);
             }
+            .toast-region {
+                position: fixed;
+                z-index: var(--z-toast);
+                inset-block-start: calc(var(--platform-safe-top) + var(--space-3));
+                inset-inline-end: max(var(--space-3), var(--platform-safe-right));
+                width: min(400px, calc(100vw - var(--platform-safe-left) - var(--platform-safe-right) - 2 * var(--space-3)));
+                max-height: calc(var(--app-vh, 100vh) - var(--platform-safe-top) - var(--platform-safe-bottom) - 2 * var(--space-3));
+                display: grid;
+                gap: var(--space-2);
+                overflow-y: auto;
+                overscroll-behavior: contain;
+                pointer-events: none;
+            }
+
             .sidebar {
                 height: var(--app-vh, 100vh);
                 flex-shrink: 0;
@@ -273,7 +288,7 @@ export class PlatformApp extends PlatformElement {
                 display: contents;
             }
             /* The frame owns system insets even when a full-screen route hides both bars. */
-            @media (max-width: 767px), (pointer: coarse) {
+            @media (max-width: ${MOBILE_MAX_WIDTH_PX}px), (pointer: coarse) {
                 .route-frame[data-workspace] {
                     box-sizing: border-box;
                     display: flex;
@@ -296,7 +311,7 @@ export class PlatformApp extends PlatformElement {
                     min-height: 0;
                 }
             }
-            @media (max-width: 767px) {
+            @media (max-width: ${MOBILE_MAX_WIDTH_PX}px) {
                 /* Safari после фокуса может оставить layout viewport больше visualViewport.
                    Вкладки и закрытый launcher привязаны к размерам одной оболочки. */
                 :host { position: relative; background: var(--bg-primary); }
@@ -354,7 +369,6 @@ export class PlatformApp extends PlatformElement {
     declare _notFoundHomeHref: string;
 
     _userLoadDispatched: boolean;
-    _renderedToastIds: Set<string>;
     _routeMotionSubscribed: boolean;
     _activeRouteTransition: ViewTransition | null;
     _toastsSelect: SelectController<NotifyToast[]>;
@@ -413,7 +427,6 @@ export class PlatformApp extends PlatformElement {
         this._fatalShell = null;
         this._routeNotFound = false;
         this._notFoundHomeHref = '/';
-        this._renderedToastIds = new Set();
         this._routeMotionSubscribed = false;
         this._activeRouteTransition = null;
 
@@ -476,6 +489,8 @@ export class PlatformApp extends PlatformElement {
     getServiceEffects(): EventEffect[] { return []; }
     rendersUnauthenticated(): boolean { return false; }
     shouldRenderPlatformAssistant(_routeKey: string | null, _params: Record<string, string>): boolean { return true; }
+    /** Скрывает только плавающую кнопку. Ассистент остаётся доступен из шапки. */
+    shouldShowAssistantLauncher(_routeKey: string | null): boolean { return true; }
     async getPlatformAssistantContextVariables(_routeKey: string, _params: Record<string, string>): Promise<Record<string, unknown>> { return {}; }
 
     /** Подкласс: false — не дергать GET /api/auth/me при connect (публичные страницы). */
@@ -505,7 +520,7 @@ export class PlatformApp extends PlatformElement {
         this._ensureRouteMotionSubscription();
         if (this._userLoadDispatched) return;
         this._userLoadDispatched = true;
-        if (mobileShell && window.Capacitor?.getPlatform?.() === 'android') {
+        if (mobileShell && !mobileLauncherTarget(new URL(location.href))) {
             try {
                 await prepareChatStorage();
             } catch (error) {
@@ -592,7 +607,6 @@ export class PlatformApp extends PlatformElement {
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
-        this._renderToasts();
         this._handleAuthSideEffects();
         const auth = this._authSelect?.value;
         const route = this._routerSelect?.value;
@@ -605,27 +619,20 @@ export class PlatformApp extends PlatformElement {
         }
     }
 
-    _renderToasts(): void {
-        if (!this._i18nReadySelect || !this._i18nReadySelect.value) {
-            return;
-        }
-        const toasts = this._toastsSelect.value;
-        for (const t of toasts) {
-            if (this._renderedToastIds.has(t.id)) continue;
-            this._renderedToastIds.add(t.id);
-            const el = document.createElement('glass-toast');
-            if (!(el instanceof GlassToast)) {
-                throw new Error('PlatformApp: glass-toast is not registered');
-            }
-            el.type = t.type;
-            el.message = this._resolveToastMessage(t);
-            el.duration = t.duration;
-            el.style.zIndex = String(nextModalLayerZIndex());
-            el.addEventListener('close', () => {
-                this.dispatch(CoreEvents.UI_TOAST_DISMISS, { id: t.id });
-            });
-            document.body.appendChild(el);
-        }
+    private _renderToasts(): TemplateResult {
+        const messages = this._i18nReadySelect?.value ? this._toastsSelect.value : [];
+        return html`
+            <div class="toast-region" aria-live="polite" aria-relevant="additions text">
+                ${repeat(messages, toast => toast, toast => html`
+                    <glass-toast
+                        .type=${toast.type}
+                        .message=${this._resolveToastMessage(toast)}
+                        .duration=${toast.duration}
+                        @close=${() => this.dispatch(CoreEvents.UI_TOAST_DISMISS, { id: toast.id })}
+                    ></glass-toast>
+                `)}
+            </div>
+        `;
     }
 
     _resolveToastMessage(t: NotifyToast): string {
@@ -711,7 +718,7 @@ export class PlatformApp extends PlatformElement {
                     branchId: config.branchId,
                     baseUrl: '/flows',
                     profile: 'spa',
-                    showLauncher: config.showLauncher,
+                    showLauncher: config.showLauncher && this.shouldShowAssistantLauncher(routeKey),
                     launcherPosition,
                     getRequestHeaders: async () => ({}),
                     serviceId: config.serviceId,
@@ -727,21 +734,23 @@ export class PlatformApp extends PlatformElement {
     }
 
     override render(): TemplateResult {
+        return html`${this._renderShell()}${this._renderToasts()}`;
+    }
+
+    private _renderShell(): TemplateResult {
         const shell = renderPlatformAppShell(this);
         if (shell !== null) return shell;
 
         const auth = this._authSelect ? this._authSelect.value : null;
         const route = this._routerSelect ? this._routerSelect.value : null;
 
-        if (!auth || auth.status === 'unknown' || auth.status === 'validating') {
+        if (!auth || auth.status === 'unknown' || auth.status === 'validating'
+            || (auth.status === 'unauthenticated' && !this.rendersUnauthenticated())) {
             return html`
-                <div class="loading-container">
+                <div class="loading-container" aria-busy="true">
                     <platform-spinner size="xl"></platform-spinner>
                 </div>
             `;
-        }
-        if (auth.status === 'unauthenticated' && !this.rendersUnauthenticated()) {
-            return html`<div>Redirecting...</div>`;
         }
         if (auth.status === 'error') {
             return html`<platform-shell-page kind="server-error"></platform-shell-page>`;
@@ -766,7 +775,7 @@ export class PlatformApp extends PlatformElement {
             : [];
         const hideTopBar = routeKey !== null && topBarHideOnRoutes.includes(routeKey);
         return html`
-            <div class="route-frame" ?data-workspace=${auth.status === 'authenticated' && bottomNavItems.length > 0}>
+            <div class="route-frame" data-modal-background ?data-workspace=${auth.status === 'authenticated' && bottomNavItems.length > 0}>
                 ${topBarEnabled && !hideTopBar ? html`<platform-top-bar></platform-top-bar>` : nothing}
                 <pwa-install-banner></pwa-install-banner>
                 <div class="route-body">${this.renderRoute(routeKey, params)}</div>

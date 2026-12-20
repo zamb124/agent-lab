@@ -29,7 +29,7 @@ The component provides the shared platform interface for service switcher sheet.
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The open sheet title is compared against the shared typography token.
 
 ## Keyboard and accessibility
 

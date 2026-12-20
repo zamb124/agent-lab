@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Literal, Self, override
 
 from oxyde import Field as DbField
@@ -15,8 +15,9 @@ from core.models.company_voice_provider_secrets import (
     SecretsPatchValue,
     is_unset_sentinel,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, require_serializer_json_object
+from core.utils.time import utcnow
 
 VoiceKind = Literal["stt", "tts", "vad"]
 
@@ -26,7 +27,6 @@ class VADSegment(StrictBaseModel):
 
     start: float = Field(ge=0.0, description="Начало сегмента (с).")
     end: float = Field(gt=0.0, description="Конец сегмента (с).")
-
 
 
 def _voice_required_company(company_id: str) -> str:
@@ -82,7 +82,7 @@ class CompanyVoiceProvider(PlatformModel):
     threshold: float | None = DbField(default=None)
     response_format: str | None = DbField(default=None)
     secrets: dict[str, str] | None = DbField(default=None, db_type="JSONB")
-    updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = instant_field(default_factory=utcnow)
 
     @model_serializer(mode="wrap", when_used="json")
     def _json_without_secrets(self, handler: SerializerFunctionWrapHandler) -> JsonObject:
@@ -97,7 +97,7 @@ class CompanyVoiceProvider(PlatformModel):
         if self.company_id == "" or self.provider == "":
             raise ValueError("company_id and provider are required")
         self.company_voice_provider_id = f"{self.company_id}:{self.kind}"
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = utcnow()
 
 
     @classmethod
@@ -134,7 +134,7 @@ class CompanyVoiceProvider(PlatformModel):
             raise ValueError("provider cannot be empty.")
         existing = await cls.by_kind(company_id=company_id, kind=kind)
         secrets_value = _voice_secrets_column(existing, secrets)
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         if existing is None:
             created = cls(
                 company_id=company_id,

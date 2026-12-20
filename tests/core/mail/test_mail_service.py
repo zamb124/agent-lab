@@ -276,6 +276,7 @@ async def test_list_and_get_message_with_attachment_and_stub(
         uid="101",
         folder="INBOX",
         company_id=company_id,
+        mark_seen=True,
     )
     assert opened.subject == f"attach-{unique_id}"
     assert opened.body_text == "see attach"
@@ -306,6 +307,7 @@ async def test_list_and_get_message_with_attachment_and_stub(
             uid="missing-uid",
             folder="INBOX",
             company_id=company_id,
+            mark_seen=True,
         )
 
 

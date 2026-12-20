@@ -1,3 +1,5 @@
+import { PointerMoveFrame } from '../../utils/pointer-move-frame.js';
+import { MOBILE_MAX_WIDTH_PX } from '../../utils/viewport-breakpoints.js';
 import { LitElement, html, nothing, type PropertyValues } from 'lit';
 import '../components/platform-flow-ui.js';
 import { trackEmbedViewport } from './embed-viewport.js';
@@ -9,13 +11,13 @@ import {
     gesturesAllowed,
     LAUNCHER_NAV_GAP_PX,
     LAUNCHER_SIZE_PX,
-    MOBILE_MAX_WIDTH_PX,
     moveCluster,
     resizeFromSouthEast,
     VIEWPORT_MARGIN_DESKTOP_PX,
     VIEWPORT_MARGIN_MOBILE_PX,
     type DrawerViewport,
     type PlacedDrawerGeometry,
+    type StoredDrawerGeometry,
 } from './drawer-geometry.js';
 import { FLOW_UI_DRAWER_MOVE_START } from './drawer-move.js';
 import { flowUIDrawerStyles } from './drawer.styles.js';
@@ -74,7 +76,11 @@ export class FlowUIDrawer extends LitElement {
     declare _unavailable: boolean;
     private _boundToggleEventName: string | null;
     private _loadedPersistKey: string | null;
+    private _preferredGeometry: StoredDrawerGeometry | null = null;
     private _gesture: DrawerGesture | null;
+    private readonly _moveFrame = new PointerMoveFrame(event => {
+        if (this._gesture) this._placeGesture(this._gesture, event);
+    });
     private _toggle: (event: Event) => void;
     private _onExpandToggle: (event: Event) => void;
     private _onDrawerClose: () => void;
@@ -138,7 +144,7 @@ export class FlowUIDrawer extends LitElement {
             this._handlePointerUp(event);
         };
         this._onViewportResize = () => {
-            this._reclampToViewport(true);
+            this._fitToViewport();
         };
         this._onIdentityChanged = (event: Event) => {
             const detail = customDetail(event);
@@ -175,20 +181,20 @@ export class FlowUIDrawer extends LitElement {
         super.disconnectedCallback();
     }
 
-    override updated(changedProperties: PropertyValues<this>) {
-        if (changedProperties.has('config')) {
-            this._bindToggleListener();
-            const persistKey = this._persistIdentityKey();
-            if (persistKey !== this._loadedPersistKey) {
-                this._syncGeometryFromStore();
-            }
+    override willUpdate(changedProperties: PropertyValues<this>) {
+        super.willUpdate(changedProperties);
+        if (changedProperties.has('open') && !this.open) this.expanded = false;
+        if (changedProperties.has('config') && this._persistIdentityKey() !== this._loadedPersistKey) {
+            this._syncGeometryFromStore();
+        } else if (this._cluster && ((changedProperties.has('open') && this.open)
+            || (changedProperties.has('expanded') && !this.expanded))) {
+            this._fitToViewport();
         }
+    }
+
+    override updated(changedProperties: PropertyValues<this>) {
+        if (changedProperties.has('config')) this._bindToggleListener();
         if (changedProperties.has('open')) {
-            if (this.open !== true) {
-                this.expanded = false;
-            } else if (this._cluster !== null) {
-                this._cluster = clampCluster(this._cluster, this._readViewport());
-            }
             this.dispatchEvent(new CustomEvent('flow-ui-drawer-open-changed', {
                 detail: { open: this.open === true },
                 bubbles: true,
@@ -196,9 +202,6 @@ export class FlowUIDrawer extends LitElement {
             }));
         }
         if (changedProperties.has('expanded')) {
-            if (this.expanded !== true && this._cluster !== null) {
-                this._cluster = clampCluster(this._cluster, this._readViewport());
-            }
             this.dispatchEvent(new CustomEvent('flow-ui-drawer-expanded-changed', {
                 detail: { expanded: this.expanded === true },
                 bubbles: true,
@@ -279,9 +282,9 @@ export class FlowUIDrawer extends LitElement {
         return globalThis.innerHeight - rect.top + LAUNCHER_NAV_GAP_PX;
     }
 
-    _gesturesEnabled() {
+    _gesturesEnabled(viewport?: DrawerViewport) {
         if (this.expanded || globalThis.matchMedia('(pointer: coarse) and (max-height: 520px)').matches) return false;
-        return gesturesAllowed(this._readViewport());
+        return gesturesAllowed(viewport ?? this._readViewport());
     }
 
     _persistIdentity() {
@@ -309,6 +312,7 @@ export class FlowUIDrawer extends LitElement {
     _persistGeometry() {
         if (this._cluster === null) throw new Error('flow-ui-drawer: cluster is required to persist');
         if (this._gesturesEnabled() !== true) return;
+        this._preferredGeometry = this._cluster;
         const identity = this._persistIdentity();
         if (identity.kind === 'embed') {
             writeEmbedDrawerGeometry(identity.id, this._cluster);
@@ -320,28 +324,17 @@ export class FlowUIDrawer extends LitElement {
     }
 
     _syncGeometryFromStore() {
-        const viewport = this._readViewport();
-        const stored = this._loadStoredGeometry();
-        if (stored === null) {
-            this._cluster = clampCluster(
-                createDefaultGeometry(this._launcherPosition(), viewport),
-                viewport,
-            );
-        } else {
-            this._cluster = clampCluster(stored, viewport);
-        }
+        this._preferredGeometry = this._loadStoredGeometry();
+        this._fitToViewport();
         this._loadedPersistKey = this._persistIdentityKey();
     }
 
-    private _reclampToViewport(persist: boolean) {
-        if (this._cluster === null) {
-            this._syncGeometryFromStore();
-            return;
-        }
-        this._cluster = clampCluster(this._cluster, this._readViewport());
-        if (persist === true && this._gesturesEnabled() === true) {
-            this._persistGeometry();
-        }
+    // При сужении окна ограничиваем геометрию только на время. Выбор пользователя
+    // меняет лишь жест, а штатная кнопка всегда следует за углом окна.
+    private _fitToViewport() {
+        const viewport = this._readViewport();
+        const preferred = this._preferredGeometry ?? createDefaultGeometry(this._launcherPosition(), viewport);
+        this._cluster = clampCluster(preferred, viewport);
     }
 
     private _hasLauncher(): boolean {
@@ -354,7 +347,8 @@ export class FlowUIDrawer extends LitElement {
         if (this.getAttribute('data-embed-position') !== position) {
             this.setAttribute('data-embed-position', position);
         }
-        const gestures = this._gesturesEnabled() === true ? 'on' : 'off';
+        const viewport = this._readViewport();
+        const gestures = this._gesturesEnabled(viewport) ? 'on' : 'off';
         if (this.getAttribute('data-drawer-gestures') !== gestures) {
             this.setAttribute('data-drawer-gestures', gestures);
         }
@@ -364,12 +358,12 @@ export class FlowUIDrawer extends LitElement {
         } else if (this.hasAttribute('data-drawer-dragging')) {
             this.removeAttribute('data-drawer-dragging');
         }
-        this._applyClusterCssVars();
+        this._applyClusterCssVars(viewport);
     }
 
-    _applyClusterCssVars() {
-        this.style.setProperty('--drawer-bottom-inset', `${this._bottomNavInset()}px`);
-        this._publishLauncherInlineEndInset();
+    _applyClusterCssVars(viewport: DrawerViewport) {
+        this.style.setProperty('--drawer-bottom-inset', `${viewport.bottomInset ?? 0}px`);
+        this._publishLauncherInlineEndInset(viewport);
         const cluster = this._cluster;
         if (cluster === null) return;
         this.style.setProperty('--drawer-panel-width', `${cluster.panelWidth}px`);
@@ -385,19 +379,18 @@ export class FlowUIDrawer extends LitElement {
      * rect в момент обновления может быть 0 (display:none при expanded-panel,
      * переходный рендер), и такое чтение не должно сбрасывать инсет.
      */
-    private _publishLauncherInlineEndInset() {
+    private _publishLauncherInlineEndInset(viewport: DrawerViewport) {
         const doc = this.ownerDocument?.documentElement;
         if (!doc) return;
         doc.style.setProperty(
             '--platform-launcher-inline-end-inset',
-            `${this._launcherInlineEndInsetPx()}px`,
+            `${this._launcherInlineEndInsetPx(viewport)}px`,
         );
     }
 
-    private _launcherInlineEndInsetPx(): number {
+    private _launcherInlineEndInsetPx(vp: DrawerViewport): number {
         if (!this._hasLauncher()) return 0;
-        const vp = this._readViewport();
-        if (this._gesturesEnabled() !== true) {
+        if (!this._gesturesEnabled(vp)) {
             // CSS-режим: хост пришит к нижней кромке, launcher у её правого
             // конца для bottom-right (drawer.styles.ts, inset: auto 22px …).
             if (this._launcherPosition() !== 'bottom-right') return 0;
@@ -405,13 +398,14 @@ export class FlowUIDrawer extends LitElement {
         }
         const cluster = this._cluster;
         if (cluster === null) return 0;
-        if (cluster.panelAlign !== 'right' || cluster.launcherTop <= vp.height / 2) return 0;
+        const bottomGap = vp.height - cluster.launcherTop - LAUNCHER_SIZE_PX - (vp.bottomInset ?? 0);
+        if (cluster.panelAlign !== 'right' || bottomGap > vp.margin + LAUNCHER_SIZE_PX) return 0;
         return Math.ceil(vp.width - cluster.launcherLeft);
     }
 
     private _clusterStyle(kind: 'launcher' | 'panel'): string {
         const cluster = this._cluster;
-        if (cluster === null || this._gesturesEnabled() !== true) return '';
+        if (cluster === null) return '';
         if (kind === 'launcher') return `left:${cluster.launcherLeft}px;top:${cluster.launcherTop}px`;
         return `left:${cluster.panelLeft}px;top:${cluster.panelTop}px;width:${cluster.panelWidth}px;height:${cluster.panelHeight}px`;
     }
@@ -423,6 +417,7 @@ export class FlowUIDrawer extends LitElement {
     }
 
     _detachGestureListeners() {
+        this._moveFrame.cancel();
         globalThis.removeEventListener('pointermove', this._onWindowPointerMove);
         globalThis.removeEventListener('pointerup', this._onWindowPointerUp);
         globalThis.removeEventListener('pointercancel', this._onWindowPointerUp);
@@ -466,7 +461,7 @@ export class FlowUIDrawer extends LitElement {
     }
 
     private _beginMoveFromDetail(detail: unknown) {
-        if (this._gesturesEnabled() !== true) return;
+        if (this._gesture || !this._gesturesEnabled()) return;
         const point = movePoint(detail);
         if (this._cluster === null) {
             this._syncGeometryFromStore();
@@ -489,7 +484,7 @@ export class FlowUIDrawer extends LitElement {
     }
 
     private _onLauncherPointerDown(event: PointerEvent) {
-        if (event.button !== 0) return;
+        if (event.button !== 0 || this._gesture) return;
         if (this._gesturesEnabled() !== true) {
             this._gesture = {
                 type: 'launcher',
@@ -509,7 +504,7 @@ export class FlowUIDrawer extends LitElement {
     }
 
     private _onResizePointerDown(event: PointerEvent) {
-        if (event.button !== 0) return;
+        if (event.button !== 0 || this._gesture) return;
         if (this._gesturesEnabled() !== true || this.open !== true) return;
         event.preventDefault();
         event.stopPropagation();
@@ -527,12 +522,17 @@ export class FlowUIDrawer extends LitElement {
     private _handlePointerMove(event: PointerEvent) {
         const gesture = this._gesture;
         if (gesture === null || event.pointerId !== gesture.pointerId) return;
-        if (this._gesturesEnabled() !== true) return;
+        if (!this._dragging) return;
+        if (!gesture.didMove && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < DRAG_THRESHOLD_PX) return;
+        gesture.didMove = true;
+        this._moveFrame.schedule(event);
+    }
+
+    private _placeGesture(gesture: DrawerGesture, event: PointerEvent) {
+        const viewport = this._readViewport();
+        if (!this._gesturesEnabled(viewport)) return;
         const dx = event.clientX - gesture.startX;
         const dy = event.clientY - gesture.startY;
-        if (gesture.didMove !== true && Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
-        gesture.didMove = true;
-        if (this._gesturesEnabled() !== true) return;
         const startCluster = gesture.startCluster;
         if (startCluster === null) return;
         if (gesture.type === 'resize') {
@@ -540,27 +540,26 @@ export class FlowUIDrawer extends LitElement {
                 startCluster,
                 event.clientX + gesture.seOffsetX,
                 event.clientY + gesture.seOffsetY,
-                this._readViewport(),
+                viewport,
             );
         } else {
-            this._cluster = moveCluster(startCluster, dx, dy, this._readViewport());
+            this._cluster = moveCluster(startCluster, dx, dy, viewport);
         }
-        this.requestUpdate();
     }
 
     private _handlePointerUp(event: PointerEvent) {
         const gesture = this._gesture;
         if (gesture === null || event.pointerId !== gesture.pointerId) return;
-        const didMove = gesture.didMove === true;
-        const type = gesture.type;
         this._detachGestureListeners();
-        this.requestUpdate();
-        if (type === 'launcher' && didMove !== true) {
-            this.open = !this.open;
+        if (event.type === 'pointercancel') {
+            if (gesture.didMove) this._fitToViewport();
             return;
         }
-        if (didMove === true && this._gesturesEnabled() === true) {
+        if (gesture.didMove) {
+            this._placeGesture(gesture, event);
             this._persistGeometry();
+        } else if (gesture.type === 'launcher') {
+            this.open = !this.open;
         }
     }
 

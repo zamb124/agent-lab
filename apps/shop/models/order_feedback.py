@@ -14,7 +14,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index, execute_raw
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import require_json_object
 
 
@@ -41,8 +41,8 @@ class ShopOrderFeedback(PlatformModel):
     rating: int = DbField(ge=1, le=5)
     chips: list[str] = DbField(default_factory=list, db_type="JSONB")
     comment: str = DbField(default="", max_length=1000)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def get_by_id(cls, feedback_id: str) -> Self | None:

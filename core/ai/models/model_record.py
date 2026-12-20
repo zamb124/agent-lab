@@ -15,8 +15,14 @@ from core.ai.models.contracts import (
     ArtificialAnalysisIndices,
 )
 from core.ai.providers import AICapability
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
+
+
+class _CatalogEntry(BaseModel):
+    provider: str
+    model_id: str
+    capabilities: tuple[AICapability, ...]
 
 
 class AIModelRecord(PlatformModel):
@@ -52,7 +58,7 @@ class AIModelRecord(PlatformModel):
     artificial_analysis: ArtificialAnalysisIndices | None = DbField(default=None, db_type="JSONB")
     availability_status: AIAvailabilityStatus = "unknown"
     metadata_status: AIModelMetadataStatus = "discovered"
-    last_seen_at: datetime | None = None
+    last_seen_at: datetime | None = instant_field(default=None)
     payload: JsonObject = DbField(default_factory=dict, db_type="JSONB")
 
     @model_validator(mode="after")
@@ -85,6 +91,27 @@ class AIModelRecord(PlatformModel):
     async def list_unordered_by_provider(cls, provider: str) -> list[Self]:
         """Строки одного provider. Порядка и предела нет."""
         return await cls.objects.filter(provider=provider).all()
+
+    @classmethod
+    async def model_ids_by_providers_asc(
+        cls, providers: list[str], capability: AICapability,
+    ) -> dict[str, list[str | JsonObject]]:
+        """One projection for the requested providers, excluding model payloads and pricing."""
+        groups: dict[str, list[str | JsonObject]] = {provider: [] for provider in providers}
+        if not providers:
+            return groups
+        # Keep the editor and chat in the same order even when their query plans differ.
+        rows = await (
+            cls.objects.filter(provider__in=providers)
+            .order_by("provider", "model_id")
+            .values("provider", "model_id", "capabilities")
+            .all()
+        )
+        for row in rows:
+            entry = _CatalogEntry.model_validate(row)
+            if capability in entry.capabilities:
+                groups[entry.provider].append(entry.model_id)
+        return groups
 
     @classmethod
     async def list_unordered_by_provider_and_capability(

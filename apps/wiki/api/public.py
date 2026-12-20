@@ -20,12 +20,12 @@ from apps.wiki.content.markdown_serializer import document_to_markdown
 from apps.wiki.content.public_media import rewrite_cover_for_public, rewrite_media_for_public
 from apps.wiki.di import Di
 from apps.wiki.models.api import (
-    WikiMarkdownResponse,
     WikiPublicPageResponse,
     WikiPublicPageSummary,
     WikiPublicTreeResponse,
 )
 from apps.wiki.models.page import WikiPage
+from core.clients.wiki_models import WikiMarkdownResponse
 from core.errors.boundary import PlatformNotFoundError
 from core.files.http_range import RangeNotSatisfiableError
 from core.files.object_store.gate import FileGate
@@ -71,6 +71,7 @@ async def get_public_page_markdown(
         raise WsCommandError("not_found", "Page not found", error_code="not_found")
     return WikiMarkdownResponse(
         wiki_page_id=page.wiki_page_id,
+        updated_at=page.updated_at,
         title=page.title,
         markdown=document_to_markdown(rewrite_media_for_public(page.content, link_token)),
     )
@@ -117,6 +118,7 @@ async def get_public_site_page_markdown(
         raise WsCommandError("not_found", "Page not found", error_code="not_found")
     return WikiMarkdownResponse(
         wiki_page_id=page.wiki_page_id,
+        updated_at=page.updated_at,
         title=page.title,
         markdown=document_to_markdown(rewrite_media_for_public(page.content, link_token)),
     )

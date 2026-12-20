@@ -16,7 +16,7 @@ from oxyde import Index, execute_raw
 
 from apps.stock.models.common import STOCK_DB
 from apps.stock.models.enums import StockRemovalStrategy
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.types import require_json_object
 
@@ -49,7 +49,7 @@ class StockWarehouse(PlatformModel):
     stock_location_id: str = DbField(max_length=64)
     removal_strategy: StockRemovalStrategy = DbField()
     """Стратегия отбора по умолчанию — обязательна — без неё цепочка не замыкается."""
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
 
     @classmethod
     async def create(cls, row: Self) -> Self:

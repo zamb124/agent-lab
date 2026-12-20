@@ -13,7 +13,7 @@ import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import { isPlainRecord } from '../events/payload.js';
-import { PlatformPopover } from './platform-popover.js';
+import './platform-popover.js';
 import './fields/platform-field-shell.js';
 
 /**
@@ -65,7 +65,6 @@ export class PlatformSearchableCombobox extends PlatformElement {
         _open: { type: Boolean, state: true },
         _input: { type: String, state: true },
         _editing: { type: Boolean, state: true },
-        _anchor: { state: true },
     };
     declare value: string;
     declare options: unknown[];
@@ -79,7 +78,6 @@ export class PlatformSearchableCombobox extends PlatformElement {
     declare _open: boolean;
     declare _input: string;
     declare _editing: boolean;
-    declare _anchor: HTMLElement | null;
 
     private _cursor = -1;
     private _blurHandle: number | null;
@@ -164,7 +162,6 @@ export class PlatformSearchableCombobox extends PlatformElement {
         this._open = false;
         this._input = '';
         this._editing = false;
-        this._anchor = null;
         this._blurHandle = null;
     }
 
@@ -455,21 +452,8 @@ export class PlatformSearchableCombobox extends PlatformElement {
         `;
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
-        if (this._anchor === null) {
-            const field = this.renderRoot?.querySelector?.('platform-field-shell');
-            if (field instanceof HTMLElement) {
-                this._anchor = field;
-            }
-        }
-        if (this._open) {
-            const popover = this.renderRoot.querySelector('platform-popover');
-            if (!(popover instanceof PlatformPopover)) {
-                throw new Error('platform-searchable-combobox: open list popover is missing');
-            }
-            popover.reposition();
-        }
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if ((changed.has('value') || changed.has('options')) && !this._editing) {
             this._input = this._displayForValue(this.value);
         }
@@ -518,7 +502,7 @@ export class PlatformSearchableCombobox extends PlatformElement {
                     placement="bottom-start"
                     match-width
                     offset="4"
-                    .anchor=${this._anchor}
+                    .anchor=${this._open ? this.renderRoot.querySelector<HTMLElement>('platform-field-shell') : null}
                     ?open=${this._open}
                     @popover-dismiss=${this._onPopoverDismiss}
                 >

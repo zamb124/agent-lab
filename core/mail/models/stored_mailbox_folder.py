@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self, override
 
 from oxyde import Field as DbField
@@ -14,7 +14,8 @@ from core.mail.models.contracts import (
     MailThreadResult,
     mail_required,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 
 class StoredMailboxFolder(PlatformModel):
@@ -39,7 +40,7 @@ class StoredMailboxFolder(PlatformModel):
     namespace_prefix: str = DbField(default="", max_length=255)
     capabilities: list[str] = DbField(default_factory=list, db_type="JSONB")
     sort_index: int = DbField(default=0)
-    updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = instant_field(default_factory=utcnow)
     mailbox_folder_id: str = DbField(default="", db_pk=True, max_length=512)
 
     class Meta:
@@ -53,7 +54,7 @@ class StoredMailboxFolder(PlatformModel):
         if self.mailbox_binding_id == "" or self.folder_name == "" or self.company_id == "":
             raise ValueError("mailbox_binding_id, folder_name and company_id are required")
         self.mailbox_folder_id = f"{self.mailbox_binding_id}:{self.folder_name}"
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = utcnow()
 
 
     @classmethod
@@ -118,7 +119,6 @@ class StoredMailboxFolder(PlatformModel):
                 folder.sort_index = folder_name_to_index[folder.folder_name]
                 _ = await folder.save()
         return await cls.list_for_binding_by_sort_index_and_folder_name_asc(binding_id)
-
 
 
 _ = MailThreadResult.model_rebuild()

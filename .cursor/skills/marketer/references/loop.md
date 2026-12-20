@@ -4,7 +4,7 @@
 
 ## Preflight
 
-1. CLI: `platform whoami` показывает компанию Linnex. Нет контекста — человек создаёт API-ключ в консоли Linnex и выполняет `platform login --host <origin> --api-key <ключ> --name linnex`. Ключ в чат, документы и git не попадает.
+1. CLI: `platform whoami` показывает компанию Linnex. Для действий MCP выполнить `platform login --host <origin> --name linnex`. Для команд вне MCP использовать предоставленные оператором `PLATFORM_HOST` и `PLATFORM_API_KEY`. Ключ в чат, документы и git не попадает.
 2. Пространство: id в [workspace.md](workspace.md) заполнены. Пусто — режим `bootstrap`.
 3. Браузер: `browser_tabs` (`list`). Вкладка консоли Linnex открыта под аккаунтом человека, который ведёт маркетинг; вкладки площадок — под аккаунтами из реестра.
 4. Реестр аккаунтов: `platform files-download <file_id> --segment documents -o <путь>` — текущая версия `accounts.md`. Аккаунт без отметки о согласии владельца в работе не участвует.

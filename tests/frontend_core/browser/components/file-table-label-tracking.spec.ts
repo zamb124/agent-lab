@@ -5,7 +5,7 @@
 import { fixture, fixtureCleanup, html, expect, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
-import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, type TestEl } from '../helpers/dom.js';
 import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/platform-file-table.js';
 import '@platform/lib/components/platform-file-row.js';
@@ -140,9 +140,8 @@ describe('file table label tracking', function () {
         if (!(probe instanceof HTMLElement) || !(accent instanceof HTMLElement)) {
             throw new Error('file table probes required');
         }
-        const grid = table().shadowRoot?.querySelector('[role="grid"]');
-        if (!(grid instanceof HTMLElement)) throw new Error('file table grid required');
-        expect(grid.getAttribute('aria-label')).to.equal('Files');
+        const wrapper = qs(table().shadowRoot!, '[role="table"]');
+        expect(wrapper.getAttribute('aria-label')).to.equal('Files');
 
         const name = cellByText('Name');
         const updated = cellByText('Updated');
@@ -165,14 +164,16 @@ describe('file table label tracking', function () {
         expect(retention.querySelector('.sort-icon')).to.equal(null);
         await shoot(SHOT_DESKTOP);
 
-        name.click();
+        const sortButton = qs<HTMLButtonElement>(name, 'button');
+        expect(getComputedStyle(sortButton).letterSpacing).to.equal(getComputedStyle(probe).letterSpacing);
+        sortButton.click();
         expect(sorts).to.deep.equal([{ sortKey: 'title', sortDir: 'asc' }]);
         table().sortKey = 'title';
         table().sortDir = 'asc';
         await elementUpdated(table());
         expect(cellByText('Name').classList.contains('sorted')).to.equal(true);
         expect(cellByText('Name').querySelector('.sort-icon')?.getAttribute('name')).to.equal('chevron-up');
-        cellByText('Name').click();
+        qs<HTMLButtonElement>(cellByText('Name'), 'button').click();
         expect(sorts[1]).to.deep.equal({ sortKey: 'title', sortDir: 'desc' });
 
         const checkbox = table().shadowRoot?.querySelector('input[type="checkbox"]');
@@ -195,13 +196,14 @@ describe('file table label tracking', function () {
         ];
         table().style.setProperty('--platform-file-row-columns', '2rem 4rem 6rem 8rem 7rem 8rem 6rem 2.5rem');
         await elementUpdated(table());
-        const longCell = cellByText('Очень длинное');
+        const longCell = qs(cellByText('Очень длинное'), 'button span');
         expect(getComputedStyle(longCell).textOverflow).to.equal('ellipsis');
         expect(longCell.scrollWidth).to.be.greaterThan(longCell.clientWidth);
 
         const beforeEmptyKey = sorts.length;
         table().columns = [{ key: '', label: 'Blank', sortable: true }];
         await elementUpdated(table());
+        expect(cellByText('Blank').querySelector('button')).to.equal(null);
         cellByText('Blank').click();
         expect(sorts.length).to.equal(beforeEmptyKey);
 

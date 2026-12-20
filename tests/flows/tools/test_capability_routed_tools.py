@@ -1,4 +1,4 @@
-"""E2E tool → sandbox capability для мигрированных tools.
+"""E2E инструментов графа через Sandbox.
 
 Реальная цепочка без моков пайплайна: tool.run → SandboxClient →
 gateway handler → FilesService/S3 / TextTransformService / sandbox python.
@@ -22,16 +22,17 @@ from apps.flows.src.runners.remote import RemoteSandboxRunner
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.runtime.tool_call_context import active_tool_call_context
 from apps.flows.src.state import ExecutionState
+from apps.flows.tools.builtin_catalog import builtin_tools
 from apps.flows.tools.files.docx_template import fill_docx_template
 from apps.flows.tools.files.files import (
     create_file,
     files_materialize_image_regions,
     read_file,
 )
-from apps.flows.tools.knowledge.rag import rag_search
 from apps.flows.tools.misc.agent_session_tools import ask_user
 from apps.flows.tools.misc.math_tools import calculator
 from apps.flows.tools.misc.sandbox_codegen import _codegen_grants, sandbox_codegen
+from apps.flows.tools.tables.tables import tables_create, tables_schema
 from apps.flows.tools.text.format_text_markdown import format_text_markdown
 from apps.flows.tools.text.summarize_text import summarize_text
 from apps.flows.tools.web.index_search import web_search
@@ -39,6 +40,7 @@ from apps.flows.tools.web.web_browser import browser_page_markdown
 from apps.flows.tools.workspace.local_tools import local_shell
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
+from core.data_tables.models import DataTableSchemaSnapshot
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.file_ref import stored_file_ref
 from core.files.registry import default_retention_for_source
@@ -51,7 +53,7 @@ from tests.fixtures.s3 import require_s3_configured
 
 _HTTP = ServiceClient()
 _SANDBOX = SandboxClient(_HTTP)
-_PEER_CLIENTS = (_SANDBOX, RemoteSandboxRunner(_SANDBOX, _HTTP))
+_PEER_CLIENTS = (_SANDBOX, RemoteSandboxRunner(_SANDBOX))
 
 
 _EMBEDDED_PDF = "pdf/embedded-images.pdf"
@@ -65,6 +67,35 @@ def _empty_state(user_id: str) -> ExecutionState:
         user_id=user_id,
         session_id="capability_routed_flow:ctx",
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope", ["flow_asset", "flow_session"])
+async def test_tables_create_and_alter_schema(scope: str, unique_id: str, signed_tool_actor: str) -> None:
+    require_s3_configured()
+    state = _empty_state(signed_tool_actor)
+    name = f"sales_{unique_id}"
+    created = require_json_object(
+        await tables_create.with_dependencies(_PEER_CLIENTS).run(
+            {"scope": scope, "name": name, "columns": [{"name": "product", "column_type": "text"}]}, state,
+        ),
+        "tables_create",
+    )
+    assert created["scope"] == scope
+    assert [file.file_id for file in state.files] == [created["file_id"]]
+    assert state.files[0].original_name == f"{name}.sqlite"
+    tool = tables_schema.with_dependencies(_PEER_CLIENTS)
+    key = {"file_id": created["file_id"]}
+    assert await tool.run(key, state) == created["schema"]
+    for table in ("data", "other"):
+        await tool.run(
+            {**key, "table_name": table, "columns": [{"name": "amount", "column_type": "integer"}]}, state,
+        )
+    schema = DataTableSchemaSnapshot.model_validate(await tool.run(key, state))
+    assert schema.flow_id == state.session_flow_id
+    assert schema.session_id == (state.session_id if scope == "flow_session" else None)
+    assert {table.name for table in schema.tables} == {"data", "other"}
+    assert all("amount" in {col.name for col in table.columns} for table in schema.tables)
 
 
 @pytest.mark.asyncio
@@ -336,6 +367,8 @@ async def test_sandbox_codegen_tool_raises_flow_interrupt(
         )
 
 
+@pytest.mark.no_test_doubles
+@pytest.mark.no_service_client_patch
 @pytest.mark.asyncio
 async def test_codegen_only_delegates_reviewed_wave_tools(system_user_id: str) -> None:
     bind_persisted_user(system_user_id)
@@ -346,12 +379,13 @@ async def test_codegen_only_delegates_reviewed_wave_tools(system_user_id: str) -
         tool_name=sandbox_codegen.name, tool_call_id="selection", node_id="agent", state=state,
         available_tools=(
             sandbox_codegen, create_file, local_shell, ask_user, read_file.with_dependencies(_PEER_CLIENTS),
-            calculator, web_search, browser_page_markdown, rag_search,
+            calculator, web_search, browser_page_markdown, builtin_tools()["rag_search"],
+            builtin_tools()["wiki_get_page"], builtin_tools()["wiki_get_markdown"],
         ),
     ):
         assert await _codegen_grants(state) == [
             "files.read", "flow.ask_user", "tools.browser_page_markdown", "tools.calculator",
-            "tools.rag_search", "tools.web_search",
+            "tools.rag_search", "tools.web_search", "wiki.get_markdown", "wiki.get_page",
         ]
         assert await _codegen_grants(state.model_copy()) == []
     assert await _codegen_grants(state) == []
@@ -368,5 +402,10 @@ async def test_codegen_excludes_configured_tools_and_broad_parents(system_user_i
     ):
         assert await _codegen_grants(state) == []
         parent = capability_execution_context(state, allowed_capabilities=["sandbox.codegen", "files.read"])
+        with inherit_execution_context(parent), pytest.raises(ValueError, match="tools.sandbox_codegen"):
+            await sandbox_codegen.with_dependencies(_PEER_CLIENTS).run({"task": "Use files.read"}, state)
+        parent = capability_execution_context(
+            state, allowed_capabilities=["tools.sandbox_codegen", "sandbox.codegen", "files.read"],
+        )
         with inherit_execution_context(parent), pytest.raises(PermissionError, match="explicit SDK scope"):
             await sandbox_codegen.with_dependencies(_PEER_CLIENTS).run({"task": "Use files.read"}, state)

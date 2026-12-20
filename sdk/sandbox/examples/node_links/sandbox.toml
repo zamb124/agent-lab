@@ -1,0 +1,9 @@
+language = "node"
+
+[build]
+lock = { file = "package-lock.json" }
+outputs = ["report.cjs", "node_modules/"]
+
+[invoke]
+kind = "cli"
+argv = ["node", "report.cjs"]

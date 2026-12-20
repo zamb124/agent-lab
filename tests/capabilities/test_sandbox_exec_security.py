@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 from httpx2 import AsyncClient
 
-from apps.sandbox.services.syntax import validate_csharp, validate_go
 from core.capabilities import (
     CapabilityExecutionContext,
     CapabilityExecutionTokenClaims,
@@ -20,9 +19,16 @@ from core.capabilities import (
     issue_execution_token,
     locked_down_code_sandbox_policy,
 )
+from core.middleware.auth.route_config import RouteMatcher
 from tests.sandbox.publication import publish_function
 
 pytestmark = pytest.mark.timeout(180)
+
+
+@pytest.mark.parametrize("owner", ["flows", "frontend", "office", "search", "worktracker"])
+def test_owner_routes_accept_internal_operation_tickets(owner: str) -> None:
+    rule = RouteMatcher().match(f"/{owner}/api/internal/capabilities")
+    assert rule is not None and rule.context_type == "anonymous" and not rule.auth_required
 
 
 def _sandbox_policy(wall_time_limit_seconds: int) -> CodeSandboxPolicy:
@@ -39,7 +45,7 @@ def _execution_context(execution_token: str) -> CapabilityExecutionContext:
     return CapabilityExecutionContext(
         execution_token=execution_token,
         company_id="system",
-        user_id="security_test_user",
+        user_id="test_user",
         flow_id="security_test_flow",
         branch_id="main",
         session_id="security_test_flow:security_context",
@@ -54,7 +60,7 @@ def _execution_context(execution_token: str) -> CapabilityExecutionContext:
 def _signed_context() -> CapabilityExecutionContext:
     claims = CapabilityExecutionTokenClaims(
         company_id="system",
-        user_id="security_test_user",
+        user_id="test_user",
         flow_id="security_test_flow",
         branch_id="main",
         session_id="security_test_flow:security_context",
@@ -62,6 +68,7 @@ def _signed_context() -> CapabilityExecutionContext:
         context_id="security_context",
         channel="a2a",
         request_id="security-request-id",
+        restrict_capabilities=True,
         exp=execution_token_exp(300),
     )
     return _execution_context(issue_execution_token(claims))
@@ -137,28 +144,6 @@ def test_validation_request_requires_sandbox_wall_time_match() -> None:
         )
 
 
-def test_go_static_guard_blocks_forbidden_import() -> None:
-    with pytest.raises(PermissionError, match="os"):
-        validate_go(
-            'package main\n\nimport "os"\n\n'
-            "func Run(args map[string]any, state map[string]any) (any, error) {\n"
-            "    return os.Environ(), nil\n"
-            "}\n"
-        )
-
-
-def test_csharp_static_guard_blocks_forbidden_api() -> None:
-    with pytest.raises(PermissionError, match="System.IO"):
-        validate_csharp(
-            "using System.Collections.Generic;\n"
-            "using System.IO;\n\n"
-            "object? Run(Dictionary<string, object?> args, Dictionary<string, object?> state)\n"
-            "{\n"
-            '    return File.ReadAllText("/etc/passwd");\n'
-            "}\n"
-        )
-
-
 @pytest.mark.asyncio
 async def test_python_runner_rejects_invalid_execution_token(sandbox_services) -> None:
     payload = await _execution_request(
@@ -186,50 +171,21 @@ async def test_python_runner_rejects_invalid_execution_token(sandbox_services) -
 
 
 @pytest.mark.asyncio
-async def test_python_runner_blocks_dangerous_builtin(sandbox_services) -> None:
-    payload = await _execution_request(
-        "python",
-        "async def run(args, state):\n"
-        "    return eval('1 + 1')\n",
-    )
-
-    async with AsyncClient(timeout=30.0) as client:
-        response = await client.post(
-            f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
-            json=payload,
-            headers={"X-Request-Id": "security-request-id", "X-Trace-Id": "security-trace-id"},
-        )
-    response.raise_for_status()
-    body = response.json()
-    assert body["status"] == "failed"
-    assert "builtin is not allowed" in body["error"]["message"]
-    assert body["error"]["exception_type"] == "SandboxPolicyViolation"
+@pytest.mark.parametrize(("code", "denied"), [
+    ("async def run(args, state):\n    return eval('1 + 1')\n", "eval"),
+    ("import os\n\nasync def run(args, state):\n    return os.environ\n", "os"),
+])
+async def test_publication_rejects_disallowed_python(sandbox_client, code, denied) -> None:
+    source = CodeValidationRequest.model_validate(_validation_request("python", code))
+    response = await sandbox_client.validate(source, timeout=30)
+    assert not response.valid and response.program_id is None
+    assert response.error and response.error.stage == "security"
+    assert response.error.exception_type == "SandboxPolicyViolation"
+    assert denied in response.error.message
 
 
 @pytest.mark.asyncio
-async def test_python_runner_blocks_forbidden_import(sandbox_services) -> None:
-    payload = _validation_request(
-        "python",
-        "import os\n\n"
-        "async def run(args, state):\n"
-        "    return os.environ\n",
-    )
-
-    async with AsyncClient(timeout=30.0) as client:
-        response = await client.post(
-            f"{sandbox_services['sandbox']}/sandbox/api/v1/validate",
-            json=payload,
-            headers={"X-Request-Id": "security-request-id", "X-Trace-Id": "security-trace-id"},
-        )
-    response.raise_for_status()
-    body = response.json()
-    assert body["valid"] is False
-    assert "import is not allowed" in body["error"]["message"]
-    assert body["error"]["exception_type"] == "SandboxPolicyViolation"
-
-
-@pytest.mark.asyncio
-async def test_python_runner_rejects_hidden_capability_not_in_manifest(
+async def test_python_runner_rejects_direct_call_outside_signed_grant(
     sandbox_services,
 ) -> None:
     payload = await _execution_request(
@@ -247,5 +203,6 @@ async def test_python_runner_rejects_hidden_capability_not_in_manifest(
     response.raise_for_status()
     body = response.json()
     assert body["status"] == "failed"
-    assert "not declared in manifest" in body["error"]["message"]
-    assert body["error"]["exception_type"] == "SandboxPolicyViolation"
+    assert body["error"]["stage"] == "security"
+    assert "Capability not allowed" in body["error"]["message"]
+    assert body["error"]["exception_type"] == "PermissionError"

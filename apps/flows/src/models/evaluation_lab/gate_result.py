@@ -11,7 +11,7 @@ from oxyde import Index
 from apps.flows.src.models.evaluation_lab.contracts import (
     EvaluationGateState,
 )
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 from core.types import JsonObject
 
 
@@ -33,7 +33,7 @@ class EvaluationGateResult(CompanyScopedModel):
     gate_policy_id: str = DbField()
     state: EvaluationGateState = DbField()
     metrics: JsonObject = DbField(db_type="JSONB")
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
     company_id: str = DbField(default="", db_index=True)
     violations: list[str] = DbField(default_factory=list, db_type="JSONB")
 

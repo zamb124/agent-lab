@@ -3,7 +3,7 @@ import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResu
 import { PlatformElement } from '../platform-element/index.js';
 import { formStyles } from '../styles/shared/form.styles.js';
 import { getCachedSortedIanaTimeZones } from '../utils/iana-timezones.js';
-import { PlatformPopover } from './platform-popover.js';
+import './platform-popover.js';
 
 function zoneQuery(event: Event): string {
     const target = event.composedPath()[0];
@@ -48,7 +48,6 @@ export class PlatformTimezonePicker extends PlatformElement {
     declare name: string;
     declare _inputText: string;
     declare _listOpen: boolean;
-    declare _anchor: HTMLElement | null;
     private _allZones: string[];
     private _skipNextBlurChange: boolean;
 
@@ -96,7 +95,6 @@ export class PlatformTimezonePicker extends PlatformElement {
         name: { type: String },
         _inputText: { type: String, state: true },
         _listOpen: { type: Boolean, state: true },
-        _anchor: { state: true },
     };
 
     constructor() {
@@ -111,31 +109,12 @@ export class PlatformTimezonePicker extends PlatformElement {
         this._inputText = '';
         this._listOpen = false;
         this._skipNextBlurChange = false;
-        /** @type {HTMLElement | null} */
-        this._anchor = null;
     }
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
         if (changed.has('value')) {
             this._inputText = this.value;
-        }
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
-        if (this._anchor === null) {
-            const input = this.renderRoot?.querySelector?.('input.form-input');
-            if (input instanceof HTMLElement) {
-                this._anchor = input;
-            }
-        }
-        if (this._listOpen && !this.disabled) {
-            const popover = this.renderRoot.querySelector('platform-popover');
-            if (!(popover instanceof PlatformPopover)) {
-                throw new Error('platform-timezone-picker: open list popover is missing');
-            }
-            popover.reposition();
         }
     }
 
@@ -226,7 +205,7 @@ export class PlatformTimezonePicker extends PlatformElement {
                     placement="bottom-start"
                     match-width
                     offset="4"
-                    .anchor=${this._anchor}
+                    .anchor=${this._listOpen ? this.renderRoot.querySelector<HTMLElement>('input.form-input') : null}
                     ?open=${this._listOpen && !this.disabled}
                     @popover-dismiss=${this._onPopoverDismiss}
                 >

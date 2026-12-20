@@ -56,7 +56,7 @@ export class CRMReflectAsk extends PlatformElement {
             box-sizing: border-box;
         }
         .ask-shell {
-            border: 1px solid var(--border);
+            border: 1px solid var(--border-default);
             border-radius: var(--radius-lg, 12px);
             background: var(--surface-1, var(--bg-secondary));
             padding: var(--space-3);
@@ -80,7 +80,7 @@ export class CRMReflectAsk extends PlatformElement {
         .ask-input {
             flex: 1;
             min-width: 0;
-            border: 1px solid var(--border);
+            border: 1px solid var(--border-default);
             border-radius: var(--radius-md, 8px);
             background: var(--surface-2, var(--bg-primary));
             color: var(--text-primary);
@@ -134,7 +134,7 @@ export class CRMReflectAsk extends PlatformElement {
         .ask-layer {
             font-size: var(--text-xs);
             color: var(--text-secondary);
-            border: 1px solid var(--border);
+            border: 1px solid var(--border-default);
             border-radius: 999px;
             padding: 1px var(--space-2);
         }
@@ -154,7 +154,7 @@ export class CRMReflectAsk extends PlatformElement {
             display: flex;
             flex-direction: column;
             gap: var(--space-1);
-            border-top: 1px solid var(--border);
+            border-top: 1px solid var(--border-default);
             padding-top: var(--space-2);
         }
         .ask-citation {

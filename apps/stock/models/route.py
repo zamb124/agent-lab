@@ -26,7 +26,7 @@ from pydantic import Field
 
 from apps.stock.models.common import STOCK_DB
 from core.models import StrictBaseModel
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
@@ -79,7 +79,7 @@ class StockRoute(PlatformModel):
     )
     """Плечи цепочки по возрастанию ``sequence`` — порядок движения."""
     is_active: bool = DbField(default=True)
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
 
     @classmethod
     async def by_id(cls, company_id: str, route_id: str) -> Self | None:

@@ -16,10 +16,10 @@ from core.a2a import (
     is_interrupted_a2a_task_state,
     is_terminal_a2a_task_state,
     mapping_from_struct,
-    stream_response_from_json_dict,
 )
+from core.a2a.task_stream import parse_event, task_stream_channel
 from core.clients.redis_client import RedisClient
-from core.types import JsonObject, parse_json_object, require_json_object
+from core.types import JsonObject, require_json_object
 from core.utils.background import run_with_log_context
 
 from .base import StreamEvent
@@ -41,16 +41,6 @@ def _event_metadata(event: TaskStatusUpdateEvent) -> JsonObject:
     if not event.HasField("metadata"):
         return {}
     return mapping_from_struct(event.metadata)
-
-
-def parse_event(data: str) -> StreamEvent:
-    """Канал задачи передаёт только обновления внутри StreamResponse."""
-    stream = stream_response_from_json_dict(parse_json_object(data, "StreamEvent"))
-    if stream.HasField("status_update"):
-        return stream.status_update
-    if stream.HasField("artifact_update"):
-        return stream.artifact_update
-    raise ValueError("A2A task stream requires statusUpdate or artifactUpdate")
 
 
 def is_final_event(event: StreamEvent, *, honor_client_tools_wait: bool = False) -> bool:
@@ -109,7 +99,7 @@ class EventSubscriber:
     ) -> AsyncGenerator[StreamEvent, None]:
         if after_sequence < 0:
             raise ValueError("after_sequence must be >= 0")
-        channel = f"stream:{task_id}"
+        channel = task_stream_channel(task_id)
         messages = self.redis.subscribe(channel, timeout=timeout, ready_event=ready_event)
         async with aclosing(messages):
             async for message in messages:
@@ -209,4 +199,4 @@ class EventSubscriber:
                         _ = await first
 
 
-__all__ = ["EventSubscriber", "parse_event", "is_final_event"]
+__all__ = ["EventSubscriber", "is_final_event"]

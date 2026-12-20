@@ -15,6 +15,7 @@ from pydantic import ConfigDict, Field, field_validator, model_validator
 from core.events import assert_platform_event_type
 from core.models import StrictBaseModel
 from core.types import JsonObject, JsonValue
+from core.utils.time import TimeZoneName
 
 from .channel_config import OutputAction
 from .enums import ChannelType, TriggerStatus, TriggerType
@@ -225,7 +226,7 @@ class CronTriggerConfig(StrictBaseModel):
     """Конфигурация Cron триггера."""
 
     cron: str = Field(..., description="Cron выражение (0 9 * * *)")
-    timezone: str = Field(default="UTC", description="Timezone")
+    timezone: TimeZoneName = Field(default="UTC", description="Timezone")
     initial_content: str = Field(
         default="",
         description="Начальный content для state"

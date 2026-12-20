@@ -36,7 +36,7 @@
 
 Docker Desktop на macOS arm64, Docker Engine 29.2.0, Linux aarch64, runtime runc, 14 логических CPU и около 15,6 ГиБ RAM в Docker. Образ уже локальный, Docker image ID получен до начала измерения. У контейнера 0,5 CPU, 512 МиБ, лимит 256 процессов, read-only root и tmpfs 64 МиБ на /tmp с noexec и nosuid. По умолчанию использовался bridge Docker, порт 8080 был опубликован на случайный loopback-порт. Доступ к внешней сети приложению при проверке результата не требовался.
 
-Временный контекст включает Linux arm64 бинарник `shim`, собранный из [исходников проекта](../../../apps/sandbox/guest/shim/main.go) с CGO_ENABLED=0 и trimpath. В `src` взяты три файла из [примера](README.md) — main.php, sandbox.toml и composer.json с содержимым `{"require":{"composer/semver":"3.4.4"}}`. Для проверки с lock-файлом его копировали вместе с composer.json до установки зависимостей.
+Временный контекст включает Linux arm64 бинарник `shim`, собранный для замера 14 декабря с CGO_ENABLED=0 и trimpath. В `src` взяты три файла из [примера](README.md) — main.php, sandbox.toml и composer.json с содержимым `{"require":{"composer/semver":"3.4.4"}}`. Для проверки с lock-файлом его копировали вместе с composer.json до установки зависимостей.
 
 ```dockerfile
 FROM alpine:3.22

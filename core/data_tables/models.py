@@ -16,10 +16,11 @@ from core.documents.viewer.models import (
 )
 from core.models import StrictBaseModel
 from core.types import JsonObject, JsonValue
+from core.utils.time import InstantText
 
 DATA_TABLE_CONTENT_TYPE = "application/vnd.sqlite3"
 DATA_TABLE_EXTENSION = ".sqlite"
-DATA_TABLE_SCHEMA_VERSION = 1
+DATA_TABLE_SCHEMA_VERSION = 2
 PLATFORM_META_TABLE = "_platform_meta"
 PLATFORM_COLUMNS_TABLE = "_platform_columns"
 SYSTEM_COLUMNS: frozenset[str] = frozenset({"row_id", "created_at", "updated_at"})
@@ -71,15 +72,15 @@ class DataTableAddColumnRequest(StrictBaseModel):
 
 
 class DataTableInsertRowsRequest(StrictBaseModel):
-    rows: list[JsonObject]
+    rows: list[JsonObject] = Field(description="Rows keyed by column name")
 
 
 class DataTableUpdateRowRequest(StrictBaseModel):
-    values: JsonObject
+    values: JsonObject = Field(description="New values keyed by column name")
 
 
 class DataTableQueryRequest(StrictBaseModel):
-    sql: str
+    sql: str = Field(description="One SELECT, INSERT, UPDATE or DELETE statement. DDL, ATTACH and PRAGMA are forbidden.")
 
 
 class DataTableImportRequest(StrictBaseModel):
@@ -91,7 +92,31 @@ class DataTableImportRequest(StrictBaseModel):
 
 
 class DataTableDeleteRowsRequest(StrictBaseModel):
-    row_ids: list[int] = Field(min_length=1)
+    row_ids: list[int] = Field(min_length=1, description="Row identifiers to delete")
+
+
+class TablesFileIdArgs(StrictBaseModel):
+    file_id: str = Field(description="Identifier of the DataTable SQLite file")
+
+
+class TablesQueryArgs(DataTableQueryRequest, TablesFileIdArgs):
+    pass
+
+
+class TablesTableArgs(TablesFileIdArgs):
+    table_name: str = Field(description="Target table name")
+
+
+class TablesInsertArgs(DataTableInsertRowsRequest, TablesTableArgs):
+    pass
+
+
+class TablesUpdateArgs(DataTableUpdateRowRequest, TablesTableArgs):
+    row_id: int = Field(description="Row identifier to update")
+
+
+class TablesDeleteRowsArgs(DataTableDeleteRowsRequest, TablesTableArgs):
+    pass
 
 
 class DataTablePromoteRequest(StrictBaseModel):
@@ -101,8 +126,8 @@ class DataTablePromoteRequest(StrictBaseModel):
 
 class DataTableRow(StrictBaseModel):
     row_id: int
-    created_at: str
-    updated_at: str
+    created_at: InstantText
+    updated_at: InstantText
     values: JsonObject
 
 

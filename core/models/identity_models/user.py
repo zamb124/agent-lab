@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar
 
 from oxyde import Field as DbField
@@ -12,8 +12,9 @@ from pydantic import ConfigDict, Field
 from core.models.identity_models.contracts import (
     UserStatus,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
+from core.utils.time import utcnow
 
 
 class User(PlatformModel):
@@ -120,14 +121,14 @@ class User(PlatformModel):
         description="Bcrypt-хеш; используется только для демо-учётки (auth.demo), не для OAuth",
         json_schema_extra={"groups": {"admin": {"hidden": True}, "user": {"hidden": True}}},
     )
-    created_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+    created_at: datetime = instant_field(
+        default_factory=utcnow,
         title="Создан",
         description="Время создания пользователя",
         json_schema_extra={"readonly": True},
     )
-    updated_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+    updated_at: datetime = instant_field(
+        default_factory=utcnow,
         title="Обновлен",
         description="Время последнего обновления",
         json_schema_extra={"readonly": True},

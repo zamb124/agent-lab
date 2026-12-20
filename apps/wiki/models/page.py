@@ -20,7 +20,8 @@ from apps.wiki.models.domain import (
 from apps.wiki.models.page_link import WikiPageLink
 from apps.wiki.models.revision import WikiRevision
 from core.auth.utils import hash_token
-from core.models.platform_model import PlatformModel
+from core.errors.boundary import PlatformConflictError
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonValue, parse_json_object, require_json_object
 from core.utils.time import utcnow
 
@@ -53,8 +54,8 @@ class WikiPage(PlatformModel):
     content: ProseMirrorNode = DbField(db_type="JSONB")
     created_by_user_id: str = DbField(max_length=100)
     last_edited_by_user_id: str = DbField(max_length=100)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     parent_page_id: str | None = DbField(default=None, max_length=64)
     depth: int = DbField(default=0, ge=0)
     position: int = DbField(default=0)
@@ -64,14 +65,14 @@ class WikiPage(PlatformModel):
     text_markdown: str = DbField(default="", db_type="TEXT")
     company_visible: bool = DbField(default=True)
     is_published: bool = DbField(default=True)
-    published_at: datetime | None = DbField(default=None)
+    published_at: datetime | None = instant_field(default=None)
     is_template: bool = DbField(default=False)
     is_full_width: bool = DbField(default=False)
     link_enabled: bool = DbField(default=False)
     link_token_hash: str | None = DbField(default=None, max_length=128, db_index=True)
     link_permission: WikiLinkPermission = DbField(default=WikiLinkPermission.VIEWER)
     revision_count: int = DbField(default=0, ge=0)
-    deleted_at: datetime | None = DbField(default=None)
+    deleted_at: datetime | None = instant_field(default=None)
 
     @classmethod
     async def list_deleted_by_deleted_at_desc(cls, company_id: str, namespace: str) -> list[Self]:
@@ -259,17 +260,48 @@ class WikiPage(PlatformModel):
         ).get_or_none()
 
     @classmethod
-    async def update_in_namespace(cls, page: Self) -> Self:
-        existing = await cls.objects.filter(
-            company_id=page.company_id,
-            namespace=page.namespace,
-            wiki_page_id=page.wiki_page_id,
-        ).get_or_none()
-        if existing is None:
-            raise ValueError(f"Page {page.wiki_page_id} not found in {page.namespace}")
-        page.updated_at = utcnow()
-        _ = await page.save()
-        return page
+    async def update_in_namespace(
+        cls, page: Self, *, expected_updated_at: datetime | None = None,
+        revision_id: str | None = None,
+    ) -> tuple[Self, bool]:
+        """Save the exact version read by the editor and its history in one transaction."""
+        async with atomic(using="wiki"):
+            current = await cls.objects.filter(
+                company_id=page.company_id,
+                namespace=page.namespace,
+                wiki_page_id=page.wiki_page_id,
+                deleted_at=None,
+            ).for_update().first()
+            if current is None:
+                raise ValueError(f"Page {page.wiki_page_id} not found in {page.namespace}")
+            if revision_id is not None and expected_updated_at is not None:
+                previous = await WikiRevision.in_namespace(page.company_id, page.namespace, revision_id)
+                if previous is not None:
+                    if previous.wiki_page_id != page.wiki_page_id:
+                        raise PlatformConflictError("Revision belongs to another page")
+                    return current, False
+            version = current.updated_at
+            if version != page.updated_at or (
+                expected_updated_at is not None and version != expected_updated_at
+            ):
+                raise PlatformConflictError("Wiki page changed. Read its latest version.")
+            now = utcnow()
+            if revision_id is not None:
+                _ = await WikiRevision.create(WikiRevision(
+                    wiki_revision_id=revision_id,
+                    wiki_page_id=current.wiki_page_id,
+                    company_id=current.company_id,
+                    namespace=current.namespace,
+                    title=current.title,
+                    content=current.content,
+                    text_markdown=current.text_markdown,
+                    author_user_id=current.last_edited_by_user_id,
+                    created_at=now,
+                ))
+                page.revision_count = current.revision_count + 1
+            page.updated_at = now
+            _ = await page.save()
+            return page, True
 
     @classmethod
     async def update_link(

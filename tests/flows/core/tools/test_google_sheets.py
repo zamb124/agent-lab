@@ -17,8 +17,7 @@ from apps.flows.tools.google_sheets.google_sheets import (
     sheets_get_values,
     sheets_share,
 )
-from core.config import get_settings
-from core.config.models import AuthConfig, AuthProviderConfig
+from tests.flows._tool_authz_context import enable_google_oauth
 
 
 def _make_state() -> ExecutionState:
@@ -26,7 +25,7 @@ def _make_state() -> ExecutionState:
     return ExecutionState(
         task_id=f"test-task-{uid}",
         context_id=f"test-context-{uid}",
-        user_id="test_user",
+        user_id="system",
         session_id=f"test-sheets:test-context-{uid}",
     )
 
@@ -38,34 +37,15 @@ def _workspace_client(di: FlowsDi) -> GoogleWorkspaceClient:
     )
 
 
-def _enable_google_oauth(monkeypatch: pytest.MonkeyPatch) -> None:
-    settings = get_settings()
-    monkeypatch.setattr(
-        settings,
-        "auth",
-        AuthConfig(
-            jwt_secret_key="test-secret-key-32-bytes-minimum-!",
-            providers={
-                "google": AuthProviderConfig(
-                    client_id="cid",
-                    client_secret="csec",
-                    auth_url="https://accounts.google.com/o/oauth2/v2/auth",
-                    token_url="https://oauth2.googleapis.com/token",
-                ),
-            },
-        ),
-    )
-
-
 async def _assert_requires_sheets_oauth(
     di: FlowsDi,
     tool: FunctionTool,
     args: ToolArguments,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _enable_google_oauth(monkeypatch)
+    enable_google_oauth(monkeypatch)
     state = _make_state()
-    bound = tool.with_dependencies([_workspace_client(di)])
+    bound = tool.with_dependencies([di.sandbox_client, _workspace_client(di)])
     with pytest.raises(FlowInterrupt) as exc_info:
         _ = await bound.run(args, state)
     interrupt = exc_info.value.body

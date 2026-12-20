@@ -54,7 +54,7 @@ def local_event_ingest_bound() -> bool:
 
 
 async def submit_platform_event(event: PlatformEvent) -> PlatformEvent:
-    """Persist+XADD+CF через bus. Повтор того же event_id возвращает снимок как есть."""
+    """Persist+XADD+CF через bus. Повтор продолжает публикацию сохранённого снимка по event_id."""
     if _local_ingest is not None:
         return await _local_ingest(event)
     client = ServiceClient()

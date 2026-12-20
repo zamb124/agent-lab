@@ -117,7 +117,6 @@ from apps.flows.src.models.evaluation_lab.contracts import (
     EvaluationTraceToolCall,
     EvaluationTraceWorkflowEvent,
     EvaluationTurn,
-    as_utc,
 )
 from apps.flows.src.models.evaluation_lab.gate_policy import (
     EvaluationGatePolicy,
@@ -165,7 +164,6 @@ from apps.flows.src.models.evaluation_lab.suite_version import (
 )
 
 __all__ = [
-    "as_utc",
     "EvaluationCheck",
     "EvaluationInput",
     "EvaluationRunScope",

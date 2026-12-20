@@ -8,6 +8,8 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from core.utils.time import Instant
+
 
 class Language(str, Enum):
     """Поддерживаемые языки"""
@@ -42,7 +44,7 @@ class Translation(BaseModel):
     language: Language = Field(description="Язык перевода")
     key: str = Field(description="Ключ перевода")
     value: str = Field(description="Переведенное значение")
-    last_updated: datetime = Field(default_factory=datetime.now, description="Время последнего обновления")
+    last_updated: Instant = Field(default_factory=datetime.now, description="Время последнего обновления")
     is_auto_generated: bool = Field(default=True, description="Сгенерировано автоматически или переведено вручную")
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
@@ -72,7 +74,7 @@ class TranslationFile(BaseModel):
     """Метаданные файла переводов"""
     language: Language = Field(description="Язык файла")
     version: str = Field(default="1.0.0", description="Версия файла переводов")
-    last_updated: datetime = Field(default_factory=datetime.now, description="Время последнего обновления")
+    last_updated: Instant = Field(default_factory=datetime.now, description="Время последнего обновления")
     completeness: float = Field(default=0.0, description="Процент завершенности переводов (0-100)")
     total_keys: int = Field(default=0, description="Общее количество ключей")
     translated_keys: int = Field(default=0, description="Количество переведенных ключей")

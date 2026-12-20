@@ -29,7 +29,7 @@ The component provides the shared platform interface for island. The implementat
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- [Shared surface rendering](../../../../frontend_core/browser/components/platform-island.spec.ts).
 
 ## Keyboard and accessibility
 

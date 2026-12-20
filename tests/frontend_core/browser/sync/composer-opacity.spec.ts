@@ -125,7 +125,7 @@ describe('composer opacity', function () {
         fixtureCleanup();
     });
 
-    it('на узком экране оставляет место для текста и палитры эмодзи рядом с ассистентом', async () => {
+    it('ширина строки отправки не зависит от положения ассистента', async () => {
         await setViewport({ width: 320, height: 720 });
         await fixture(html`
             <sync-message-composer channel-id="ch-yard" style="--platform-launcher-inline-end-inset:80px"></sync-message-composer>
@@ -133,7 +133,17 @@ describe('composer opacity', function () {
         const root = composer();
         const field = shadow(root).querySelector('textarea');
         if (!field) throw new Error('composer textarea required');
-        expect(field.getBoundingClientRect().bottom).to.be.at.most(sendButton(root).getBoundingClientRect().top);
+        const tools = shadow(root).querySelector<HTMLButtonElement>('.tools')!;
+        const send = sendButton(root).getBoundingClientRect();
+        expect(field.getBoundingClientRect().bottom).to.be.at.most(send.bottom);
+        expect(field.getBoundingClientRect().left).to.be.at.least(tools.getBoundingClientRect().right);
+        expect(field.getBoundingClientRect().right).to.be.at.most(send.left);
+        expect(field.clientWidth).to.be.at.least(160);
+        expect(send.right).to.be.greaterThan(innerWidth - 30);
+        expect(tools.getAttribute('aria-expanded')).to.equal('false');
+        tools.click();
+        await elementUpdated(root);
+        expect(tools.getAttribute('aria-expanded')).to.equal('true');
         expect(field.scrollHeight).to.be.at.most(field.clientHeight);
         const toggle = shadow(root).querySelector<HTMLButtonElement>('.emoji-anchor button');
         if (!toggle) throw new Error('emoji toggle required');
@@ -143,6 +153,14 @@ describe('composer opacity', function () {
         if (!popup) throw new Error('emoji popup required');
         expect(popup.getBoundingClientRect().left).to.be.at.least(0);
         expect(popup.scrollWidth).to.be.at.most(popup.clientWidth);
+        toggle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await elementUpdated(root);
+        expect(tools.getAttribute('aria-expanded')).to.equal('false');
+        expect(toggle.offsetWidth).to.equal(0);
+        expect(shadow(root).activeElement).to.equal(tools);
+        await setViewport({ width: 390, height: 720 });
+        expect(field.clientWidth).to.be.at.least(240);
+        expect(tools.offsetWidth).to.be.at.least(44);
     });
 
     it('слишком длинный текст гасит отправку общей непрозрачностью', async () => {

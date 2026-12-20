@@ -149,7 +149,7 @@ export class CRMEntityMergeModal extends PlatformModal {
             }
             .side.survivor {
                 border-color: var(--accent);
-                background: var(--crm-selected-bg);
+                background: var(--selection-bg);
             }
             .side .role {
                 display: inline-flex;
@@ -204,7 +204,7 @@ export class CRMEntityMergeModal extends PlatformModal {
                 align-items: center;
                 justify-content: center;
             }
-            .swap-btn:hover { background: var(--crm-selected-bg); border-color: var(--accent); }
+            .swap-btn:hover { background: var(--selection-bg); border-color: var(--accent); }
             .swap-btn:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
 
             .section-title { ${sectionDivider} }
@@ -256,7 +256,7 @@ export class CRMEntityMergeModal extends PlatformModal {
             .opt.picked {
                 border-color: var(--accent);
                 box-shadow: 0 0 0 1px var(--accent) inset;
-                background: var(--crm-selected-bg);
+                background: var(--selection-bg);
             }
             .opt.disabled {
                 opacity: 0.55;

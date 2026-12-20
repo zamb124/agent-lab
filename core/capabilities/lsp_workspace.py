@@ -274,42 +274,13 @@ def _escape_py_doc(text: str) -> str:
     return text.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
 
 
-_ENTRYPOINT_DEF_RE: Final[re.Pattern[str]] = re.compile(
-    r"^\s*(?:async\s+)?def\s+\w+\s*\((?P<params>[^()]*)\)\s*:\s*$"
-)
-
-
-def _annotate_python_entrypoints(source: str) -> str:
-    """`# type: (Args, State) -> object` в конец def-строки entrypoint: позиции не сдвигаются,
-    а `state.`/`args["` внутри `run(args, state)` получают completion. Пропускаем функции
-    с любой аннотацией (type comment с ней несовместим), многострочные сигнатуры и строки
-    с trailing comment."""
-    lines: list[str] = []
-    for line in source.split("\n"):
-        match = _ENTRYPOINT_DEF_RE.match(line)
-        if match is None or "#" in line:
-            lines.append(line)
-            continue
-        params = [part.strip() for part in match.group("params").split(",")]
-        if params != ["args", "state"]:
-            lines.append(line)
-            continue
-        lines.append(f"{line}  # type: (Args, State) -> object")
-    # Платформенные глобалы в скоуп документа: хвост-инъекция не сдвигает позиции
-    # пользовательского кода, а pyright строит module scope по всему документу —
-    # `files.`/`http.` резолвятся в классы typings/<ns>.pyi и completion показывает
-    # методы неймспейса вместо общего списка builtins.
-    lines.extend(["", "", "from runtime import *  # platform globals (vfs-only injection)"])
-    return "\n".join(lines)
-
-
 def _python_files(
     documentation: CapabilityDocumentation,
     request: CodeLspSessionCreateRequest,
     document_path: str,
 ) -> list[LspWorkspaceFile]:
     files: list[LspWorkspaceFile] = [
-        LspWorkspaceFile(path=document_path, content=_annotate_python_entrypoints(request.source)),
+        LspWorkspaceFile(path=document_path, content=request.source),
         LspWorkspaceFile(path="pyrightconfig.json", content=_pyrightconfig()),
         LspWorkspaceFile(
             path="typings/runtime.pyi",
@@ -481,44 +452,13 @@ def _python_namespace_module(
     return "\n".join(lines)
 
 
-def annotate_lsp_entrypoints(language: str, source: str) -> str:
-    """Типизация entrypoint `run(args, state)` для language server: python — type comment
-    в конец def-строки (позиции не сдвигаются), typescript — аннотация параметров (сдвиг
-    колонок только в def-строке). Применяется и к vfs-копии, и к тексту didOpen/didChange
-    в bridge: редактор всегда шлёт исходник без аннотаций."""
-    if language == "python":
-        return _annotate_python_entrypoints(source)
-    if language in ("typescript", "javascript"):
-        return _annotate_ts_entrypoints(source)
-    return source
-
-
-_TS_ENTRYPOINT_RE: Final[re.Pattern[str]] = re.compile(
-    r"^(?P<head>\s*(?:export\s+)?(?:async\s+)?function\s+\w+\s*\()\s*args\s*,\s*state\s*(?P<tail>\)\s*\{?\s*)$"
-)
-
-
-def _annotate_ts_entrypoints(source: str) -> str:
-    """`function run(args, state)` → `(args: Args, state: State)` в vfs-копии: тело функции
-    получает completion `state.`/`args.`. Сдвиг колонок — только внутри строки объявления,
-    позиции остальных строк не меняются. Уже аннотированные сигнатуры не трогаем."""
-    lines: list[str] = []
-    for line in source.split("\n"):
-        match = _TS_ENTRYPOINT_RE.match(line)
-        if match is None:
-            lines.append(line)
-            continue
-        lines.append(f"{match.group('head')}args: Args, state: State{match.group('tail')}")
-    return "\n".join(lines)
-
-
 def _javascript_files(
     documentation: CapabilityDocumentation,
     request: CodeLspSessionCreateRequest,
     document_path: str,
 ) -> list[LspWorkspaceFile]:
     return [
-        LspWorkspaceFile(path=document_path, content=_annotate_ts_entrypoints(request.source)),
+        LspWorkspaceFile(path=document_path, content=request.source),
         LspWorkspaceFile(path="tsconfig.json", content=_tsconfig(document_path)),
         LspWorkspaceFile(path="types/sdk.d.ts", content=_typescript_sdk(documentation, request)),
     ]

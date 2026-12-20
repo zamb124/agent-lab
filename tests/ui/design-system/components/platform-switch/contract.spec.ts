@@ -5,7 +5,8 @@
 import { fixture, html, expect, elementUpdated, oneEvent } from '../../../../frontend_core/browser/helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../../../../frontend_core/browser/helpers/reset.js';
 import '@platform/lib/components/platform-switch.js';
-import { shadowQuery, shadowQueryAll } from '../../helpers/shadow-dom.js';
+import { sendKeys } from '@web/test-runner-commands';
+import { shadowQuery } from '../../helpers/shadow-dom.js';
 import type { TestEl } from '../../../../frontend_core/browser/helpers/dom.js';
 
 describe('platform-switch', () => {
@@ -28,6 +29,26 @@ describe('platform-switch', () => {
 
         expect(event.detail.value).to.equal(true);
         expect(el.checked).to.equal(true);
+    });
+
+    it('подпись и пробел активируют одну кнопку, откат снаружи не порождает change', async () => {
+        const values: boolean[] = [];
+        const el = await fixture<TestEl>(html`<platform-switch label="Доступ"
+            @change=${(event: CustomEvent<{ value: boolean }>) => values.push(event.detail.value)}
+        ></platform-switch>`);
+        const button = shadowQuery(el, 'button[role="switch"]');
+        const label = shadowQuery(el, '.label');
+        expect(button.contains(label)).to.be.true;
+        button.focus();
+        await sendKeys({ press: 'Space' });
+        await elementUpdated(el);
+        expect(button.getAttribute('aria-checked')).to.equal('true');
+        el.checked = false;
+        await elementUpdated(el);
+        expect(button.getAttribute('aria-checked')).to.equal('false');
+        expect(el.shadowRoot?.activeElement).to.equal(button);
+        label.click();
+        expect(values).to.deep.equal([true, true]);
     });
 
     it('клик по подписи переключает так же, как по самому тумблеру', async () => {

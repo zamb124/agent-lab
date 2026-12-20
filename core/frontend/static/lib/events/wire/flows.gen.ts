@@ -59,6 +59,16 @@ export interface A2ATaskStatusChangedPayload {
 }
 
 /**
+ * Владелец pending-action: ровно тот runtime-контекст, которому разрешён apply/reject.
+ */
+export interface ActionOwner {
+    "company_id": string;
+    "user_id": string;
+    "context_id": string;
+    [key: string]: unknown;
+}
+
+/**
  * ActivityLifecyclePayload
  */
 export interface ActivityLifecyclePayload {
@@ -236,11 +246,97 @@ export interface ArchiveProject {
 }
 
 /**
- * A company member supplies the role. The platform owns graph, skills and memory IDs.
+ * AssistantCreateRequest
  */
 export interface AssistantCreateRequest {
+    /**
+     * Complete role instructions. The first 240 characters are visible in the catalog.
+     */
+    "instructions": string;
+    /**
+     * Name shown in the company catalog.
+     */
+    "name": string;
+    "request_id"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * AssistantRevisionRequest
+ */
+export interface AssistantRevisionRequest {
+    /**
+     * Complete role instructions. The first 240 characters are visible in the catalog.
+     */
+    "instructions": string;
+    /**
+     * ID returned after flows.create_assistant approval.
+     */
+    "flow_id": string;
+    /**
+     * Current version from flows.inspect. Stale versions fail.
+     */
+    "version": string;
+    "preview": boolean;
+    [key: string]: unknown;
+}
+
+/**
+ * AssistantRevisionResult
+ */
+export interface AssistantRevisionResult {
+    "name": string;
+    "version": string;
+    "previous_instructions": string;
+    [key: string]: unknown;
+}
+
+/**
+ * AssistantTask
+ */
+export interface AssistantTask {
+    /**
+     * ID returned after flows.create_assistant approval.
+     */
+    "flow_id": string;
+    /**
+     * Current version from flows.inspect. Stale versions fail.
+     */
+    "version": string;
+    "task_id": string;
+    "context_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * AssistantTrialPreview
+ */
+export interface AssistantTrialPreview {
     "name": string;
     "instructions": string;
+    [key: string]: unknown;
+}
+
+/**
+ * AssistantTrialRequest
+ */
+export interface AssistantTrialRequest {
+    /**
+     * ID returned after flows.create_assistant approval.
+     */
+    "flow_id": string;
+    /**
+     * Current version from flows.inspect. Stale versions fail.
+     */
+    "version": string;
+    /**
+     * One message for the assistant.
+     */
+    "message": string;
+    /**
+     * Omit to preview without starting a task.
+     */
+    "request_id"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -547,6 +643,7 @@ export interface CapabilityDefinition {
     "tags"?: string[] | undefined;
     "sdk_namespace"?: string | null | undefined;
     "sdk_method"?: string | null | undefined;
+    "tool_id"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -978,8 +1075,6 @@ export interface CodeAgentSourceFile {
  */
 export interface CodeDocumentationPayload {
     "language"?: string | undefined;
-    "perspective"?: string | undefined;
-    "include_runtime_namespace_extras"?: boolean | undefined;
     [key: string]: unknown;
 }
 
@@ -1048,6 +1143,7 @@ export interface CodeSourcePayload {
  */
 export interface CodeTemplate {
     "id": string;
+    "tool_id"?: string | null | undefined;
     "name": string;
     "description": string;
     "code": string;
@@ -1074,6 +1170,7 @@ export interface CodeTemplatesPayload {
  * CodeToolSourcePayload
  */
 export interface CodeToolSourcePayload {
+    "language": string;
     "tool_path": string;
     [key: string]: unknown;
 }
@@ -4437,6 +4534,7 @@ export interface FlowUIConversationSettings {
     "suggested_prompts"?: string[] | undefined;
     "placeholder"?: string | undefined;
     "show_reasoning"?: boolean | undefined;
+    "show_memory"?: boolean | undefined;
     "tool_calls"?: "hidden" | "compact" | "detailed" | undefined;
     "show_activity"?: boolean | undefined;
     "show_skill_loads"?: boolean | undefined;
@@ -5884,48 +5982,11 @@ export interface LLMToolCallFunction {
 export type Language = "ru" | "en";
 
 /**
- * Владелец pending-action: ровно тот runtime-контекст, которому разрешён apply/reject.
- */
-export interface LaraActionOwner {
-    "company_id": string;
-    "user_id": string;
-    "context_id": string;
-    [key: string]: unknown;
-}
-
-/**
  * LaraDecisionPayload
  */
 export interface LaraDecisionPayload {
     "pending_action_id": string;
     "context_id": string;
-    [key: string]: unknown;
-}
-
-/**
- * Канонический контракт confirm-first действия Lara, сохраняемый в Redis.
- */
-export interface LaraPendingAction {
-    "schema_version"?: string | undefined;
-    "action_id": string;
-    "pending_action_id": string;
-    "action_kind"?: "apply" | undefined;
-    "idempotency_key": string;
-    "status": "previewed" | "applied" | "rejected";
-    "requires_confirmation": boolean;
-    "capability": string;
-    "operation": string;
-    "target"?: Record<string, JsonValue> | undefined;
-    "payload"?: Record<string, JsonValue> | undefined;
-    "preview"?: Record<string, JsonValue> | undefined;
-    "risk": string;
-    "owner": LaraActionOwner;
-    "created_at": string;
-    "updated_at": string;
-    "result"?: Record<string, JsonValue> | null | undefined;
-    "applied_at"?: string | null | undefined;
-    "rejected_at"?: string | null | undefined;
-    "reject_reason"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -6110,10 +6171,10 @@ export interface ListResponse_TriggerResponse_ {
 }
 
 /**
- * ListResponse[Union[str, RegistryProviderOption]]
+ * ListResponse[Union[str, RegistryProviderOption, RegistryProviderGroup]]
  */
-export interface ListResponse_Union_str__RegistryProviderOption__ {
-    "items": (string | RegistryProviderOption)[];
+export interface ListResponse_Union_str__RegistryProviderOption__RegistryProviderGroup__ {
+    "items": (string | RegistryProviderOption | RegistryProviderGroup)[];
     [key: string]: unknown;
 }
 
@@ -7279,6 +7340,33 @@ export interface ParseSignatureResponse {
 }
 
 /**
+ * Канонический контракт confirm-first действия Lara, сохраняемый в Redis.
+ */
+export interface PendingAction {
+    "schema_version"?: string | undefined;
+    "action_id": string;
+    "pending_action_id": string;
+    "action_kind"?: "apply" | undefined;
+    "idempotency_key": string;
+    "status": "previewed" | "applied" | "rejected";
+    "requires_confirmation": boolean;
+    "capability": string;
+    "operation": string;
+    "target"?: Record<string, JsonValue> | undefined;
+    "payload"?: Record<string, JsonValue> | undefined;
+    "preview"?: Record<string, JsonValue> | undefined;
+    "risk": string;
+    "owner": ActionOwner;
+    "created_at": string;
+    "updated_at": string;
+    "result"?: Record<string, JsonValue> | null | undefined;
+    "applied_at"?: string | null | undefined;
+    "rejected_at"?: string | null | undefined;
+    "reject_reason"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * PickerCategory
  */
 export type PickerCategory = "all" | "code" | "flow" | "mcp";
@@ -7502,6 +7590,15 @@ export interface RegistryCatalogPayload {
 }
 
 /**
+ * RegistryProviderGroup
+ */
+export interface RegistryProviderGroup {
+    "provider": string | RegistryProviderOption;
+    "models": (string | Record<string, JsonValue>)[];
+    [key: string]: unknown;
+}
+
+/**
  * RegistryProviderOption
  */
 export interface RegistryProviderOption {
@@ -7509,6 +7606,16 @@ export interface RegistryProviderOption {
     "label": string;
     "kind": "custom" | "virtual";
     "custom_id"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * RegistryProvidersPayload
+ */
+export interface RegistryProvidersPayload {
+    "capability"?: string | null | undefined;
+    "provider"?: string | null | undefined;
+    "include_models"?: boolean | undefined;
     [key: string]: unknown;
 }
 
@@ -7733,6 +7840,17 @@ export interface RunStartedPayload {
 export interface RunTerminalPayload {
     "terminal_task_state": "completed" | "input-required" | "canceled" | "failed" | "rejected" | "auth-required" | "handback" | "unknown";
     "terminal_task_error"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * SandboxAllowance
+ */
+export interface SandboxAllowance {
+    "included_ms": number;
+    "remaining_ms": number;
+    "price_per_second": number;
+    "renews_at": string;
     [key: string]: unknown;
 }
 
@@ -8782,6 +8900,7 @@ export interface FlowsCommandMap {
     "flows/client_tools/pending_requested": { payload: ClientToolPendingPayload; result: ListResponse_ClientToolPendingItem_ },
     "flows/client_tools/refresh_requested": { payload: ClientToolLeasePayload; result: ClientToolRefreshResponse },
     "flows/client_tools/release_requested": { payload: ClientToolLeasePayload; result: ClientToolReleaseResponse },
+    "flows/code/allowance_requested": { payload: EmptyPayload; result: SandboxAllowance },
     "flows/code/debug_requested": { payload: DebugCommand; result: DebugStatus },
     "flows/code/documentation_requested": { payload: CodeDocumentationPayload; result: CodeDocumentationResponse },
     "flows/code/editor_state_requested": { payload: CodeEditorStatePayload; result: Record<string, JsonValue> },
@@ -8898,6 +9017,8 @@ export interface FlowsCommandMap {
     "flows/flows/preview_share_requested": { payload: FlowPreviewShareRequest; result: FlowPreviewShareResponse },
     "flows/flows/reload_from_bundle_requested": { payload: FlowReloadFromBundleRequest; result: ReloadFlowFromBundleResponse },
     "flows/flows/remove_requested": { payload: FlowsFlowIdPayload; result: FlowDeletedResponse },
+    "flows/flows/revise_assistant_requested": { payload: AssistantRevisionRequest; result: AssistantRevisionResult },
+    "flows/flows/run_assistant_requested": { payload: AssistantTrialRequest; result: AssistantTrialPreview | AssistantTask },
     "flows/flows/store_bundles_requested": { payload: EmptyPayload; result: ListResponse_FlowStoreBundleResponse_ },
     "flows/flows/update_requested": { payload: FlowCreateRequest; result: FlowResponse },
     "flows/flows/validate_requested": { payload: FlowValidateRequest; result: FlowValidateResponse },
@@ -8912,8 +9033,8 @@ export interface FlowsCommandMap {
     "flows/integrations/workspace_company_delete_requested": { payload: EmptyPayload; result: IntegrationDeletedResponse },
     "flows/integrations/workspace_company_get_requested": { payload: EmptyPayload; result: GoogleWorkspaceCompanyCredentialPublic },
     "flows/integrations/workspace_company_put_requested": { payload: GoogleWorkspaceCompanyCredentialPut; result: GoogleWorkspaceCompanyCredentialPublic },
-    "flows/lara/pending_actions_apply_requested": { payload: LaraPendingActionApplyPayload; result: LaraPendingAction },
-    "flows/lara/pending_actions_reject_requested": { payload: LaraDecisionPayload; result: LaraPendingAction },
+    "flows/lara/pending_actions_apply_requested": { payload: LaraPendingActionApplyPayload; result: PendingAction },
+    "flows/lara/pending_actions_reject_requested": { payload: LaraDecisionPayload; result: PendingAction },
     "flows/llm_context/resolve_parent_requested": { payload: LlmContextResolveParentRequest; result: LlmContextResolveParentResponse },
     "flows/logs/by_request_requested": { payload: ObservabilityLogsQueryPayload; result: ObservabilityLogsResponse },
     "flows/logs/by_session_requested": { payload: ObservabilityLogsQueryPayload; result: ObservabilityLogsResponse },
@@ -8947,7 +9068,7 @@ export interface FlowsCommandMap {
     "flows/platform_events/catalog_requested": { payload: EmptyPayload; result: PlatformEventCatalogResponse },
     "flows/prompts/render_requested": { payload: RenderPromptRequest; result: RenderPromptResponse },
     "flows/registry/models_list_requested": { payload: RegistryCatalogPayload; result: ListResponse_Union_str__dict_str__JsonValue___ },
-    "flows/registry/providers_list_requested": { payload: RegistryCatalogPayload; result: ListResponse_Union_str__RegistryProviderOption__ },
+    "flows/registry/providers_list_requested": { payload: RegistryProvidersPayload; result: ListResponse_Union_str__RegistryProviderOption__RegistryProviderGroup__ },
     "flows/resources/create_requested": { payload: ResourceDefinition; result: ResourceDefinition },
     "flows/resources/item_requested": { payload: ResourceIdPayload; result: ResourceDefinition },
     "flows/resources/list_requested": { payload: ResourceListPayload; result: OffsetPage_ResourceDefinition_ },
@@ -9052,6 +9173,9 @@ export interface FlowsEventMap {
     "flows/client_tools/release_failed": PlatformCommandEventPayload,
     "flows/client_tools/release_requested": PlatformCommandEventPayload,
     "flows/client_tools/release_succeeded": PlatformCommandEventPayload,
+    "flows/code/allowance_failed": PlatformCommandEventPayload,
+    "flows/code/allowance_requested": PlatformCommandEventPayload,
+    "flows/code/allowance_succeeded": PlatformCommandEventPayload,
     "flows/code/debug_failed": PlatformCommandEventPayload,
     "flows/code/debug_requested": PlatformCommandEventPayload,
     "flows/code/debug_succeeded": PlatformCommandEventPayload,
@@ -9403,6 +9527,12 @@ export interface FlowsEventMap {
     "flows/flows/remove_failed": PlatformCommandEventPayload,
     "flows/flows/remove_requested": PlatformCommandEventPayload,
     "flows/flows/remove_succeeded": PlatformCommandEventPayload,
+    "flows/flows/revise_assistant_failed": PlatformCommandEventPayload,
+    "flows/flows/revise_assistant_requested": PlatformCommandEventPayload,
+    "flows/flows/revise_assistant_succeeded": PlatformCommandEventPayload,
+    "flows/flows/run_assistant_failed": PlatformCommandEventPayload,
+    "flows/flows/run_assistant_requested": PlatformCommandEventPayload,
+    "flows/flows/run_assistant_succeeded": PlatformCommandEventPayload,
     "flows/flows/store_bundles_failed": PlatformCommandEventPayload,
     "flows/flows/store_bundles_requested": PlatformCommandEventPayload,
     "flows/flows/store_bundles_succeeded": PlatformCommandEventPayload,

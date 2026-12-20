@@ -14,6 +14,7 @@ import httpx2
 from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
+from core.utils.time import format_instant, utcnow
 
 logger = get_logger(__name__)
 
@@ -89,9 +90,7 @@ def _stream_labels(raw_stream: JsonValue, field_name: str) -> dict[str, str]:
 
 def _parse_entry(ts_ns: str, line: str, stream: Mapping[str, str]) -> LokiLogEntry:
     try:
-        ts_iso = datetime.fromtimestamp(
-            int(ts_ns) / 1_000_000_000, tz=timezone.utc
-        ).isoformat()
+        ts_iso = format_instant(datetime.fromtimestamp(int(ts_ns) / 1000000000, tz=timezone.utc))
     except (ValueError, TypeError):
         ts_iso = ts_ns
 
@@ -173,7 +172,7 @@ class LokiClient:
     ) -> list[LokiLogEntry]:
         if self._base_url is None:
             raise LokiClientError("Loki query API is not configured")
-        end = time_to if time_to is not None else datetime.now(timezone.utc)
+        end = time_to if time_to is not None else utcnow()
         start = time_from if time_from is not None else end - _DEFAULT_QUERY_LOOKBACK
         params: dict[str, str | int] = {
             "query": logql,

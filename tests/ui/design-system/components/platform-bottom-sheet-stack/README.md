@@ -28,7 +28,7 @@
 
 Контрактные проверки:
 
-- Контрактный тест проверяет регистрацию custom element; отдельное интерактивное поведение тестом не закреплено.
+- Контракт запускает браузерные сценарии из [`platform-bottom-sheet-stack.spec.ts`](../../../../frontend_core/browser/components/platform-bottom-sheet-stack.spec.ts).
 
 ## Клавиатура и доступность
 

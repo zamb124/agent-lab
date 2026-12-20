@@ -398,8 +398,8 @@ export class CRMAiAnalysisModal extends PlatformModal {
             }
 
             .block.summary {
-                background: var(--crm-selected-bg);
-                border-color: var(--crm-selected-stroke);
+                background: var(--selection-bg);
+                border-color: var(--selection-stroke);
             }
 
             .block-title-row {
@@ -453,8 +453,8 @@ export class CRMAiAnalysisModal extends PlatformModal {
                 align-items: center;
                 gap: var(--space-2);
                 padding: var(--space-3);
-                background: var(--crm-selected-bg);
-                border: 1px solid var(--crm-selected-stroke);
+                background: var(--selection-bg);
+                border: 1px solid var(--selection-stroke);
                 border-radius: var(--radius-md);
                 color: var(--text-secondary);
                 font-size: var(--text-sm);
@@ -542,7 +542,7 @@ export class CRMAiAnalysisModal extends PlatformModal {
                 padding: 2px 8px;
                 font-size: var(--text-xs);
                 border-radius: var(--radius-full);
-                background: var(--crm-selected-bg);
+                background: var(--selection-bg);
                 color: var(--text-secondary);
                 white-space: nowrap;
             }

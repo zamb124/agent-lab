@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 
 from core.http.client import ProxyStrategy, request_with_strategy
 from core.logging import get_logger
 from core.models.exchange_rate import ExchangeRate
+from core.utils.time import format_instant, utcnow
 
 logger = get_logger(__name__)
 
@@ -42,10 +43,10 @@ async def require_usd_to_rub_rate(*, max_age: timedelta) -> float:
         raise ValueError("USD/RUB exchange rate is not loaded")
     if row.fetched_at.tzinfo is None:
         raise ValueError("exchange rate fetched_at must be timezone-aware")
-    age = datetime.now(timezone.utc) - row.fetched_at
+    age = utcnow() - row.fetched_at
     if age > max_age:
         raise ValueError(
-            f"USD/RUB exchange rate is stale: fetched_at={row.fetched_at.isoformat()} max_age={max_age}"
+            f"USD/RUB exchange rate is stale: fetched_at={format_instant(row.fetched_at)} max_age={max_age}"
         )
     return row.rate
 

@@ -14,7 +14,7 @@
  */
 
 import { html, css, unsafeCSS } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import { CoreEvents } from '../events/contract.js';
 import { NOTIFICATIONS_EVENTS } from '../events/reducers/notifications.js';
@@ -22,7 +22,7 @@ import type { NotificationItem } from '../events/reducers/notifications.js';
 import type { PwaState } from '../events/reducers/pwa.js';
 import type { I18nState } from '../events/reducers/i18n.js';
 import type { SelectController } from '../events/select-controller.js';
-import { PlatformPopover } from './platform-popover.js';
+import './platform-popover.js';
 import { MAIL_EVENTS } from '../events/reducers/mail.js';
 import { PWA_EVENTS } from '../events/effects/pwa.effect.js';
 import { translate } from '../events/effects/i18n.effect.js';
@@ -153,10 +153,8 @@ export class PlatformNotificationManager extends PlatformElement {
 
     static override properties: PropertyDeclarations = {
         _panelOpen: { state: true },
-        _anchor: { state: true },
     };
     declare _panelOpen: boolean;
-    declare _anchor: HTMLElement | null;
 
     private _notifSelect: SelectController<{ list: NotificationItem[]; unread: number }>;
     private _pushSelect: SelectController<{ permission: PwaState['pushPermission']; registered: boolean }>;
@@ -204,24 +202,6 @@ export class PlatformNotificationManager extends PlatformElement {
             registered: s.pwa.pushRegistered,
         }));
         this._i18nSelect = this.select((s) => s.i18n);
-        this._anchor = null;
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated && super.updated(changed);
-        if (this._anchor === null) {
-            const bell = this.renderRoot?.querySelector?.('.bell');
-            if (bell instanceof HTMLElement) {
-                this._anchor = bell;
-            }
-        }
-        if (this._panelOpen) {
-            const popover = this.renderRoot.querySelector('platform-popover');
-            if (!(popover instanceof PlatformPopover)) {
-                throw new Error('platform-notification-manager: open panel popover is missing');
-            }
-            popover.reposition();
-        }
     }
 
     _togglePanel(e: Event) {
@@ -462,7 +442,7 @@ export class PlatformNotificationManager extends PlatformElement {
     override render(): TemplateResult {
         const { unread } = this._notifSelect.value;
         return html`
-            <button class="bell"
+            <button class="bell" aria-haspopup="dialog" aria-expanded=${this._panelOpen}
                     @click=${this._togglePanel}
                     title=${this.t('notifications.title')}>
                 <platform-icon name="bell" size="18"></platform-icon>
@@ -474,7 +454,7 @@ export class PlatformNotificationManager extends PlatformElement {
                 placement="top-start"
                 offset=${PANEL_GAP}
                 viewport-padding=${PANEL_VIEWPORT_PADDING}
-                .anchor=${this._anchor}
+                .anchor=${this._panelOpen ? this.renderRoot.querySelector<HTMLElement>('.bell') : null}
                 ?open=${this._panelOpen}
                 @popover-dismiss=${this._onPopoverDismiss}
             >

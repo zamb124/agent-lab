@@ -2,7 +2,7 @@
 Pydantic модели для API endpoints.
 """
 
-from datetime import date, datetime
+from datetime import date
 from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -11,6 +11,7 @@ from apps.crm.models.crm_entity import client_attributes
 from core.clients.crm_models import CrmMemoryRecallArgs, MemoryPassage
 from core.models.identity_models import NamespaceCRMSettings, NamespaceKind
 from core.types import JsonObject, JsonValue
+from core.utils.time import Instant, InstantText, TimeZoneName, UTCInput
 from core.worktracker.models import WorkItem, WorkItemPriority
 
 SemanticTextIndexStatus = Literal["absent", "pending_embedding", "ready"]
@@ -39,8 +40,8 @@ class EntityCreate(BaseModel):
     )
 
     note_date: date | None = None
-    occurred_start: datetime | None = None
-    occurred_end: datetime | None = None
+    occurred_start: UTCInput | None = None
+    occurred_end: UTCInput | None = None
 
 
 class EntityUpdate(BaseModel):
@@ -60,8 +61,8 @@ class EntityUpdate(BaseModel):
     entity_subtype: str | None = None
 
     note_date: date | None = None
-    occurred_start: datetime | None = None
-    occurred_end: datetime | None = None
+    occurred_start: UTCInput | None = None
+    occurred_end: UTCInput | None = None
 
 
 class EntityResponse(BaseModel):
@@ -87,8 +88,8 @@ class EntityResponse(BaseModel):
     attachment_ids: list[str]
 
     note_date: date | None
-    occurred_start: datetime | None
-    occurred_end: datetime | None
+    occurred_start: Instant | None
+    occurred_end: Instant | None
 
     user_id: str | None
     source_entity_id: str | None
@@ -118,8 +119,8 @@ class EntityResponse(BaseModel):
         ),
     )
 
-    created_at: datetime
-    updated_at: datetime
+    created_at: Instant
+    updated_at: Instant
 
 
 class EntitySearchFilterNode(BaseModel):
@@ -230,8 +231,8 @@ class BulkCardsRequest(BaseModel):
 class EntityTimelineBoundsResponse(BaseModel):
     """Границы timeline по created_at."""
 
-    min_created_at: datetime | None
-    max_created_at: datetime | None
+    min_created_at: Instant | None
+    max_created_at: Instant | None
     total_entities: int
 
 
@@ -321,7 +322,7 @@ class EntityTypeResponse(BaseModel):
     is_voice_target: bool
     auto_resolve_suggests: bool
     extractable: bool
-    created_at: datetime
+    created_at: Instant
     list_entity_type: str
     list_entity_subtype: str | None = None
 
@@ -404,7 +405,7 @@ class IntegrationManifestItem(BaseModel):
     display: str | None = None
     auto_sync_enabled: bool | None = None
     auto_sync_cron: str | None = None
-    auto_sync_timezone: str | None = None
+    auto_sync_timezone: TimeZoneName | None = None
     auto_sync_schedule_task_id: str | None = None
     auto_note_ai_analyze: bool | None = None
 
@@ -418,7 +419,7 @@ class IntegrationAutoSyncUpdateRequest(BaseModel):
 
     auto_sync_enabled: bool
     auto_sync_cron: str | None = None
-    auto_sync_timezone: str | None = None
+    auto_sync_timezone: TimeZoneName | None = None
 
 
 class AutoNoteAiAnalyzeUpdateRequest(BaseModel):
@@ -653,7 +654,7 @@ class AIAnalysisDraftStored(BaseModel):
     """Снимок черновика analyze в attributes заметки (каноническая схема)."""
 
     draft_version: int
-    updated_at: str
+    updated_at: InstantText
     note: AIExtractedEntity | None = None
     entities: list[AIExtractedEntity] = Field(default_factory=list)
     relationships: list[AIAnalysisRelationshipDraft] = Field(default_factory=list)
@@ -840,11 +841,11 @@ class KnowledgeImportResponse(BaseModel):
     cancel_requested: bool = False
     error_message: str | None = None
     chunk_errors: list[JsonObject] | None = None
-    started_at: datetime | None = None
-    completed_at: datetime | None = None
-    review_completed_at: datetime | None = None
-    created_at: datetime
-    updated_at: datetime
+    started_at: Instant | None = None
+    completed_at: Instant | None = None
+    review_completed_at: Instant | None = None
+    created_at: Instant
+    updated_at: Instant
 
 
 class KnowledgeImportCreatedEntityItem(BaseModel):
@@ -899,7 +900,7 @@ class TaskCreatedEntitiesResponse(BaseModel):
     task_id: str
     namespace: str
     status: str
-    review_completed_at: str | None = None
+    review_completed_at: InstantText | None = None
     relationships_created_count: int = 0
     entities: list[KnowledgeImportCreatedEntityItem] = Field(default_factory=list)
     missing_entity_ids: list[str] = Field(default_factory=list)
@@ -968,8 +969,8 @@ class MemoryRetainRequest(BaseModel):
     content: str = Field(..., min_length=1)
     idempotency_key: str = Field(..., min_length=1)
     title: str | None = None
-    occurred_start: datetime | None = None
-    occurred_end: datetime | None = None
+    occurred_start: UTCInput | None = None
+    occurred_end: UTCInput | None = None
     metadata: JsonObject = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -995,8 +996,8 @@ class MemoryRetainResponse(BaseModel):
 class MemoryRecallRequest(CrmMemoryRecallArgs):
     """Server-side request adds a time window. Identity and session come from the signed context."""
 
-    occurred_start: datetime | None = None
-    occurred_end: datetime | None = None
+    occurred_start: UTCInput | None = None
+    occurred_end: UTCInput | None = None
 
     @model_validator(mode="after")
     def validate_occurred_window(self) -> "MemoryRecallRequest":
@@ -1018,8 +1019,8 @@ class MemoryRecallItem(BaseModel):
     entity_subtype: str | None = None
     name: str
     content: str
-    occurred_start: datetime | None = None
-    occurred_end: datetime | None = None
+    occurred_start: Instant | None = None
+    occurred_end: Instant | None = None
     score: float
     match_types: list[str] = Field(default_factory=list)
     evidence_entity_ids: list[str] = Field(default_factory=list)

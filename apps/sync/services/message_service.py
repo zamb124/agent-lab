@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Literal
 from uuid import uuid4
 
@@ -66,11 +66,13 @@ from core.models.identity_models import User
 from core.pagination import CursorPage, OffsetPage
 from core.tasks import enqueue
 from core.types import JsonObject, parse_json_object
+from core.utils.ids import request_entity_id
+from core.utils.time import format_instant, parse_instant, utcnow
 from core.websocket import WsCommandError
 
 
 def _encode_message_cursor(*, sent_at: datetime, message_id: str) -> str:
-    payload = {"sent_at": sent_at.isoformat(), "message_id": message_id}
+    payload = {"sent_at": format_instant(sent_at), "message_id": message_id}
     encoded = base64.urlsafe_b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
     return encoded.rstrip("=")
 
@@ -95,7 +97,7 @@ def _decode_message_cursor(cursor: str) -> tuple[datetime, str]:
             "ws_invalid_cursor", "cursor.message_id required", error_code="ws_invalid_cursor"
         )
     try:
-        sent_at = datetime.fromisoformat(sent_at_raw)
+        sent_at = parse_instant(sent_at_raw)
     except ValueError as exc:
         raise WsCommandError(
             "ws_invalid_cursor",
@@ -471,8 +473,8 @@ async def send_message(
     forwarded_from_channel_id: str | None = None,
     forwarded_from_channel_name: str | None = None,
 ) -> MessageRead:
-    message_id = uuid4().hex
-    sent_at = datetime.now(tz=UTC)
+    message_id = _message_id(company_id, actor_user_id, body) if body.request_id else uuid4().hex
+    sent_at = utcnow()
     row = await SyncMessage.create_with_contents(
         message_id=message_id,
         company_id=company_id,
@@ -488,6 +490,50 @@ async def send_message(
         forwarded_from_channel_name=forwarded_from_channel_name,
     )
     return await message_read_from_db(row, resolve_user=resolve_user)
+
+
+def _message_id(company_id: str, user_id: str, body: MessageCreate) -> str:
+    if body.request_id is None:
+        raise ValueError("Missing request id")
+    return request_entity_id(body.request_id, "sync", company_id, user_id)
+
+
+async def _existing_reply(
+    company_id: str, actor_id: str, channel_id: str, body: MessageCreate
+) -> MessageRead | None:
+    """Check the exact conversation after authorizing the sender, before notifying anyone."""
+    if (
+        not body.thread_id or not body.parent_message_id or body.call_id or body.mentioned_user_ids
+        or len(body.contents) != 1 or not isinstance(body.contents[0].data, TextPlainContent)
+        or body.contents[0].data.mentions
+    ):
+        raise ValueError("A retryable reply requires a thread, its root and plain text")
+    thread = await SyncThread.get(body.thread_id)
+    if (
+        thread is None or thread.company_id != company_id or thread.channel_id != channel_id
+        or thread.root_message_id != body.parent_message_id
+    ):
+        raise ValueError("Invalid reply destination")
+    root = await SyncMessage.by_message_id(thread.root_message_id)
+    if (
+        root is None or root.deleted_at is not None or root.company_id != company_id
+        or root.channel_id != channel_id or root.thread_id is not None
+    ):
+        raise ValueError("Reply source unavailable")
+    previous = await SyncMessage.by_message_id(_message_id(company_id, actor_id, body))
+    if previous is None:
+        return None
+    if (
+        previous.company_id != company_id or previous.sender_user_id != actor_id
+        or previous.channel_id != channel_id or previous.thread_id != body.thread_id
+        or previous.parent_message_id != body.parent_message_id or previous.deleted_at is not None
+        or previous.edited_at is not None
+    ):
+        raise ValueError("Reply no longer matches the request")
+    result = await message_read_from_db(previous, resolve_user=True)
+    if len(result.contents) != 1 or result.contents[0].data != body.contents[0].data:
+        raise ValueError("Reply text no longer matches the request")
+    return result
 
 
 async def send_message_with_side_effects(
@@ -520,6 +566,11 @@ async def send_message_with_side_effects(
         actor_user_id=user.user_id,
         channel_access=channel_access,
     )
+    if body.request_id is not None:
+        normalized_body.request_id = body.request_id
+        existing = await _existing_reply(company_id, user.user_id, channel_id, normalized_body)
+        if existing is not None:
+            return existing
     message = await send_message(
         channel_id,
         normalized_body,
@@ -562,7 +613,7 @@ async def send_message_with_side_effects(
                     transcription_text=None,
                     transcription_error=None,
                 )
-                edited_at = datetime.now(tz=UTC)
+                edited_at = utcnow()
                 await SyncMessage.replace_contents(
                     message.message_id, processing_contents, edited_at
                 )
@@ -783,7 +834,7 @@ class SyncMessageService:
             raise WsCommandError("forbidden", "Message is deleted.", error_code="forbidden")
         if m.sender_user_id != user_id:
             raise WsCommandError("forbidden", "Only the author can edit.", error_code="forbidden")
-        edited_at = datetime.now(tz=UTC)
+        edited_at = utcnow()
         await SyncMessage.replace_contents(message_id, contents, edited_at)
         m2 = await SyncMessage.by_message_id(message_id)
         if m2 is None:
@@ -821,7 +872,7 @@ class SyncMessageService:
             raise WsCommandError(
                 "forbidden", "Insufficient permission to delete.", error_code="forbidden"
             )
-        now = datetime.now(tz=UTC)
+        now = utcnow()
         await SyncMessage.soft_delete(message_id, now)
         ch = await SyncChannel.get(channel_id)
         recipients = await channel_recipient_user_ids(self._channel_access, channel_id)
@@ -935,7 +986,7 @@ class SyncMessageService:
             raise WsCommandError("forbidden", "Channel mismatch.", error_code="forbidden")
         if m.deleted_at is not None:
             raise WsCommandError("forbidden", "Message is deleted.", error_code="forbidden")
-        now = datetime.now(tz=UTC)
+        now = utcnow()
         updated_reactions = _apply_reaction_json(m.reactions, user_id, emoji, now)
         await SyncMessage.update_reactions(message_id, updated_reactions)
         m2 = await SyncMessage.by_message_id(message_id)
@@ -1045,7 +1096,7 @@ class SyncMessageService:
             raise WsCommandError(
                 "ws_invalid_payload", str(exc), error_code="ws_invalid_payload"
             ) from exc
-        edited_at = datetime.now(tz=UTC)
+        edited_at = utcnow()
         await SyncMessage.replace_contents(message_id, processing_contents, edited_at)
         updated_entity = await SyncMessage.by_message_id(message_id)
         if updated_entity is None:
@@ -1101,7 +1152,7 @@ class SyncMessageService:
             raise WsCommandError(
                 "ws_invalid_payload", str(exc), error_code="ws_invalid_payload"
             ) from exc
-        edited_at = datetime.now(tz=UTC)
+        edited_at = utcnow()
         await SyncMessage.replace_contents(message_id, processing_contents, edited_at)
         updated_entity = await SyncMessage.by_message_id(message_id)
         if updated_entity is None:

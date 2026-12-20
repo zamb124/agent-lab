@@ -3,7 +3,6 @@ quants/valuation/lots/topology(storage/containers/resources/packagings)/uoms/pul
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Query
@@ -192,6 +191,7 @@ from core.catalog.contracts import CatalogPackagingView
 from core.catalog.models import CatalogProduct, CatalogUom
 from core.context import require_context
 from core.pagination import CursorPage, ListResponse, OffsetPage
+from core.utils.time import UTCInput
 from core.websocket import EmptyPayload, raise_invalid
 
 router = APIRouter(tags=["stock-catalog"])
@@ -484,8 +484,8 @@ async def list_valuation_layers(
     warehouse_id: str | None = None,
     transfer_id: str | None = None,
     entry_kinds: list[ValueEntryKind] | None = None,
-    date_from: datetime | None = None,
-    date_to: datetime | None = None,
+    date_from: UTCInput | None = None,
+    date_to: UTCInput | None = None,
     open_only: bool = False,
     search: str | None = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,

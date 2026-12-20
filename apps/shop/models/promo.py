@@ -21,7 +21,7 @@ from oxyde import Field as DbField
 from oxyde import Index
 
 from apps.shop.models.enums import PromoStacking
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
 
 
@@ -48,8 +48,8 @@ class ShopPromo(PlatformModel):
     active_window: JsonObject = DbField(default_factory=dict, db_type="JSONB")
     condition: JsonObject = DbField(db_type="JSONB")
     action: JsonObject = DbField(db_type="JSONB")
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def get_by_id(cls, promo_id: str) -> Self | None:

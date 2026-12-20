@@ -29,7 +29,7 @@ The component provides the shared platform interface for code editor.
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- CodeMirror background and line gutters are checked alongside other editors when switching themes.
 
 ## Keyboard and accessibility
 

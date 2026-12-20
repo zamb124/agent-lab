@@ -540,8 +540,9 @@ export class ShopPromosPage extends PlatformPage {
                     section=${this.t('routes.shop_promos')}
                 >
                     ${this._draft === null ? html`
-                        <platform-button slot="actions" density="compact" variant="primary" @click=${() => { this._draft = this._emptyDraft(); }}>
-                            ${this.t('promos.new')}</platform-button>` : nothing}
+                        <platform-button slot="actions" icon="plus"
+                            aria-label=${this.t('promos.new')}
+                            density="compact" variant="primary" @click=${() => { this._draft = this._emptyDraft(); }}></platform-button>` : nothing}
                 </shop-page-head>
                 <div class="hint">${this.t('promos.hint')}</div>
                 ${this._editor()}

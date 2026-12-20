@@ -34,11 +34,6 @@ import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-user-chip.js';
 
-function dateValue(value: unknown): string | number | Date {
-    if (typeof value === 'string' || typeof value === 'number' || value instanceof Date) return value;
-    return '';
-}
-
 function commentIdOf(comment: Record<string, unknown>): string {
     const commentId = comment.wiki_comment_id;
     if (typeof commentId !== 'string' || commentId === '') {
@@ -354,8 +349,8 @@ export class WikiPagePanel extends PlatformElement {
         this._loadTab();
     }
 
-    override updated(changed: PropertyValues<this>) {
-        super.updated(changed);
+    override willUpdate(changed: PropertyValues<this>) {
+        super.willUpdate(changed);
         if (changed.has('pageId')) {
             this._selectedRevisionId = '';
         }
@@ -594,7 +589,7 @@ export class WikiPagePanel extends PlatformElement {
                           ></platform-user-chip>
                           <div class="comment-body">${comment.body_markdown}</div>
                           <div class="comment-time">
-                              ${formatPlatformDateTime(new Date(dateValue(comment.created_at)), missingAsEmpty(this._locale.value))}
+                              ${formatPlatformDateTime(comment.created_at, missingAsEmpty(this._locale.value))}
                           </div>
                           ${comment.resolved_at === null
                               ? this._renderResolve(commentIdOf(comment))
@@ -705,7 +700,7 @@ export class WikiPagePanel extends PlatformElement {
                 >
                     <platform-user-chip user-id=${revision.author_user_id} size="sm"></platform-user-chip>
                     <div class="revision-meta">
-                        ${formatPlatformDateTime(new Date(dateValue(revision.created_at)), missingAsEmpty(this._locale.value))}
+                        ${formatPlatformDateTime(revision.created_at, missingAsEmpty(this._locale.value))}
                     </div>
                 </button>
                 ${revision.wiki_revision_id === this._selectedRevisionId

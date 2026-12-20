@@ -9,7 +9,9 @@ from apps.flows.realtime.registry_operations import (
 )
 from apps.flows.src.models.registry_contracts import (
     RegistryCatalogPayload,
+    RegistryProviderGroup,
     RegistryProviderOption,
+    RegistryProvidersPayload,
 )
 from core.context import require_context
 from core.pagination import ListResponse
@@ -18,13 +20,14 @@ from core.types import JsonObject
 router = APIRouter(prefix="/registry", tags=["registry"])
 
 
-@router.get("/providers/values", response_model=ListResponse[str | RegistryProviderOption])
+@router.get("/providers/values", response_model=ListResponse[str | RegistryProviderOption | RegistryProviderGroup])
 async def get_providers_values(
     di: Di,
     capability: str | None = None,
-) -> ListResponse[str | RegistryProviderOption]:
+    include_models: bool = False,
+) -> ListResponse[str | RegistryProviderOption | RegistryProviderGroup]:
     return await op_flows_registry_providers_list(
-        RegistryCatalogPayload(capability=capability),
+        RegistryProvidersPayload(capability=capability, include_models=include_models),
         user=require_context().user,
         di=di,
     )

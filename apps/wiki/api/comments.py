@@ -14,12 +14,12 @@ from apps.wiki.realtime.operations import (
     WikiCommentCreatePayload,
     WikiCommentIdPayload,
     WikiCommentResolvePayload,
-    WikiPageIdPayload,
     op_comments_remove,
     op_comments_resolve,
     op_pages_comment_create,
     op_pages_comments_list,
 )
+from core.clients.wiki_models import WikiPageIdArgs
 from core.context import require_context
 from core.pagination import ListResponse
 
@@ -31,7 +31,7 @@ async def list_comments(
     di: Di, wiki_page_id: str
 ) -> ListResponse[WikiComment]:
     return await op_pages_comments_list(
-        WikiPageIdPayload(wiki_page_id=wiki_page_id),
+        WikiPageIdArgs(wiki_page_id=wiki_page_id),
         user=require_context().user,
         di=di,
     )

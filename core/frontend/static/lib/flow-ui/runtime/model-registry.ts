@@ -8,7 +8,7 @@ export interface FlowUiModelOption {
     label: string;
 }
 
-export interface RegistryOption {
+interface RegistryOption {
     value: string;
     label: string;
 }
@@ -22,26 +22,23 @@ function registryOption(item: unknown, kind: string): RegistryOption {
     throw new Error(`flow-ui: registry ${kind} item must be a string or {value, label}`);
 }
 
-export function registryValues(body: unknown, kind: 'providers' | 'models'): RegistryOption[] {
+export function chatModelOptions(body: unknown): FlowUiModelOption[] {
     if (!isPlainRecord(body) || !Array.isArray(body.items)) {
-        throw new Error(`flow-ui: registry ${kind} items must be an array`);
+        throw new Error('flow-ui: registry items must be an array');
     }
-    return body.items.map((item: unknown) => registryOption(item, kind));
-}
-
-export async function chatModelOptions(
-    load: (kind: 'providers' | 'models', query: Record<string, string>) => Promise<RegistryOption[]>,
-): Promise<FlowUiModelOption[]> {
-    const providers = await load('providers', {});
     const options: FlowUiModelOption[] = [];
-    for (const provider of providers) {
-        const models = await load('models', { provider: provider.value });
-        for (const model of models) {
+    for (const group of body.items) {
+        if (!isPlainRecord(group) || !Array.isArray(group.models)) {
+            throw new Error('flow-ui: expected a provider with its models');
+        }
+        const provider = registryOption(group.provider, 'provider');
+        for (const item of group.models) {
+            const model = registryOption(item, 'model');
             const selection = { provider: provider.value, model: model.value };
             if (modelChoice(selection) === 'auto') continue;
             options.push({
                 selection,
-                label: providers.length > 1 ? `${provider.label} · ${model.label}` : model.label,
+                label: body.items.length > 1 ? `${provider.label} · ${model.label}` : model.label,
             });
         }
     }

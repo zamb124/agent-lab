@@ -73,12 +73,8 @@ async def test_office_catalog_access_and_members(
     await ui_page_system.reload(wait_until="domcontentloaded")
     await office_e2e_expect_explorer(ui_page_system)
     await office_e2e_select_catalog(ui_page_system, catalog_title)
-    await office_e2e_open_catalog_context_menu(ui_page_system, catalog_title)
-    members_item = (
-        ui_page_system.locator("office-catalog-context-menu button.item")
-        .filter(has=ui_page_system.locator("platform-icon[name='users']"))
-        .first
-    )
+    menu = await office_e2e_open_catalog_context_menu(ui_page_system, catalog_title)
+    members_item = menu.locator('[data-menu-item="members"]')
     await members_item.click()
     members_modal = ui_page_system.locator("office-catalog-members-modal")
     await expect(members_modal).to_be_visible(timeout=30000)

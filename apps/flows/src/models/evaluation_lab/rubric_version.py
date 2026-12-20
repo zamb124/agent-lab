@@ -8,7 +8,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 
 
 class EvaluationRubricVersion(CompanyScopedModel):
@@ -30,7 +30,7 @@ class EvaluationRubricVersion(CompanyScopedModel):
     version: int = DbField()
     prompt: str = DbField(min_length=1, db_type="TEXT")
     pass_threshold: float = DbField(ge=0.0, le=10.0)
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
     company_id: str = DbField(default="", db_index=True)
 
     @classmethod

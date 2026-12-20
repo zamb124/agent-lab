@@ -110,26 +110,19 @@ export class PlatformAgentPlan extends PlatformElement {
                 align-items: center;
                 justify-content: center;
                 margin-top: 1px;
-                color: var(--text-tertiary);
+                color: var(--step-color, var(--text-tertiary));
             }
-            .row[data-status='completed'] .icon-wrap {
-                color: var(--success);
-            }
-            .row[data-status='in_progress'] .icon-wrap {
-                color: var(--accent);
-            }
-            .row[data-status='need_help'] .icon-wrap {
-                color: var(--warning);
-            }
-            .row[data-status='failed'] .icon-wrap {
-                color: var(--error);
-            }
+            .row[data-status='completed'] { --step-color: var(--success); }
+            .row[data-status='in_progress'] { --step-color: var(--accent-active); }
+            .row[data-status='need_help'] { --step-color: var(--warning); }
+            .row[data-status='failed'] { --step-color: var(--error); }
             .body {
                 flex: 1;
                 min-width: 0;
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
+                flex-wrap: wrap;
                 gap: var(--space-2);
             }
             .title {
@@ -144,30 +137,14 @@ export class PlatformAgentPlan extends PlatformElement {
             }
             .badge {
                 flex-shrink: 0;
-                font-size: 10px;
+                font-size: var(--text-xs);
                 font-weight: 600;
                 line-height: 1;
                 padding: 3px 6px;
                 border-radius: var(--radius-sm);
                 text-transform: lowercase;
-                color: var(--text-tertiary);
-                background: var(--glass-tint-medium);
-            }
-            .row[data-status='completed'] .badge {
-                color: #166534;
-                background: rgba(22, 163, 74, 0.12);
-            }
-            .row[data-status='in_progress'] .badge {
-                color: #1d4ed8;
-                background: rgba(37, 99, 235, 0.12);
-            }
-            .row[data-status='need_help'] .badge {
-                color: #a16207;
-                background: rgba(202, 138, 4, 0.14);
-            }
-            .row[data-status='failed'] .badge {
-                color: #b91c1c;
-                background: rgba(220, 38, 38, 0.12);
+                color: var(--step-color, var(--text-secondary));
+                background: color-mix(in srgb, currentColor 9%, var(--bg-surface));
             }
             :host([compact]) .header {
                 padding: 8px 10px;

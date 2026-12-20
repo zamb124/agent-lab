@@ -12,7 +12,6 @@ from contextlib import contextmanager
 from pydantic import Field, ValidationError
 
 from apps.flows.di import Di
-from apps.flows.src.models.tool_reference import ToolReference
 from apps.flows.src.runners.capability_context import (
     check_execution_identity,
     inherit_execution_context,
@@ -21,26 +20,29 @@ from apps.flows.src.runners.tool_context_view import build_tool_context_view
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.runtime.tool_call_context import active_tool_call_context
 from apps.flows.src.state import ExecutionState
-from apps.flows.src.tools.base import tool_sdk_method_name
+from apps.flows.src.tools.authz_gate import check_tool_permission
+from apps.flows.src.tools.sandbox_tool import SandboxTool
 from apps.flows.tools.builtin_specs import builtin_tool_ids
 from core.capabilities import (
-    CAPABILITY_LANGUAGES,
+    CapabilityCallRequest,
     CapabilityCallResponse,
     CapabilityDefinition,
     CapabilityExecutionContext,
     CapabilityInterruptEnvelope,
     CapabilityManifest,
+    PlatformEffectEnvelope,
     verify_execution_context,
 )
 from core.capabilities.cancellation import ExecutionCancelled, TaskCancellation
+from core.capabilities.operations import issue_platform_effect
 from core.capabilities.tokens import assert_capability_allowed
-from core.context import get_context
 from core.context.capability import capability_context
+from core.files.file_ref import FileRef
 from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.models.identity_models import User
 from core.types import JsonObject, require_json_object
-from core.websocket import raise_conflict, raise_forbidden, raise_invalid
+from core.websocket import raise_conflict, raise_forbidden, raise_invalid, raise_not_found
 
 logger = get_logger(__name__)
 
@@ -56,70 +58,17 @@ class ToolRuntimeCallPayload(StrictBaseModel):
     state: JsonObject = Field(default_factory=dict)
 
 
-def _tool_capability_definition(
-    *,
-    tool_id: str,
-    title: str | None,
-    description: str | None,
-    input_schema: JsonObject,
-    tags: list[str],
-) -> CapabilityDefinition:
-    return CapabilityDefinition(
-        name=f"tools.{tool_id}",
-        title=title or tool_id,
-        description=description or f"Platform tool {tool_id}",
-        input_schema=input_schema,
-        output_schema={"description": "JSON-результат platform tool; форма зависит от tool_id."},
-        languages=list(CAPABILITY_LANGUAGES),
-        tags=["tools", *tags],
-        sdk_namespace="tools",
-        sdk_method=tool_sdk_method_name(tool_id),
-    )
-
-
 async def collect_tool_runtime_capabilities(
     di: Di, *, allowed_capabilities: list[str] | None = None,
 ) -> dict[str, CapabilityDefinition]:
-    """Builtin docs tools + tool_repository текущей компании, если context есть."""
-    selected = None if allowed_capabilities is None else {
-        name.removeprefix("tools.") for item in allowed_capabilities
-        if (name := item.strip()).startswith("tools.") and name != "tools."
-    }
-    if selected is not None and not selected:
-        return {}
-    registry = di.tool_registry
-    registry.register_builtin_tools()
-    capabilities: dict[str, CapabilityDefinition] = {}
-    for tool_id, tool in registry.list_all().items():
-        if (selected is not None and tool_id not in selected) or not tool.listed_in_platform_tool_docs:
-            continue
-        capabilities[f"tools.{tool_id}"] = _tool_capability_definition(
-            tool_id=tool_id,
-            title=None,
-            description=tool.description,
-            input_schema=tool.parameters,
-            tags=tool.get_tags(),
-        )
-    context = get_context()
-    if context is not None and context.active_company is not None:
-        # Calls by id resolve builtins first. A stored template must neither shadow
-        # the running contract nor republish a builtin hidden from the SDK.
-        builtin_ids = builtin_tool_ids()
-        if selected is None:
-            references = await ToolReference.list_by_tool_id_asc(limit=10000)
-        else:
-            references = list((await ToolReference.found_unique_by_tool_ids(sorted(selected - builtin_ids))).values())
-        for tool in references:
-            if tool.tool_id in builtin_ids or tool.parameters_schema is None:
-                continue
-            capabilities[f"tools.{tool.tool_id}"] = _tool_capability_definition(
-                tool_id=tool.tool_id,
-                title=tool.title or tool.name,
-                description=tool.description,
-                input_schema=tool.effective_parameters_schema(),
-                tags=tool.tags or ["misc"],
-            )
-    return capabilities
+    if allowed_capabilities is not None:
+        allowed_capabilities = [
+            name.strip() for name in allowed_capabilities if name.strip().startswith("tools.")
+        ]
+        if not allowed_capabilities:
+            return {}
+    catalog = await di.sandbox_runner.manifest(allowed_capabilities=allowed_capabilities)
+    return {op.name: op for op in catalog.capabilities if op.name.startswith("tools.")}
 
 
 async def op_flows_tool_runtime_manifest(
@@ -140,8 +89,30 @@ async def op_flows_tool_runtime_call(
     user: User,
     di: Di,
 ) -> CapabilityCallResponse:
-    """Исполняет зарегистрированный platform tool по id под подписанным capability context."""
-    _ = user
+    """Внешние вызовы проходят через общий контроль Sandbox."""
+    if user.user_id != payload.context.user_id:
+        raise_forbidden(PermissionError("Tool actor mismatch"))
+    return await di.sandbox_client.invoke(
+        CapabilityCallRequest(
+            context=payload.context, name=f"tools.{payload.tool_id}",
+            kwargs=payload.arguments, state=payload.state,
+        ),
+        timeout=120,
+    )
+
+
+class AuthorizedTool(StrictBaseModel):
+    arguments: JsonObject
+
+
+async def execute_graph_tool(
+    request: CapabilityCallRequest, di: Di, *, apply: bool,
+) -> CapabilityCallResponse | AuthorizedTool:
+    """Выполнить действие графа по одноразовому допуску Sandbox."""
+    payload = ToolRuntimeCallPayload(
+        context=request.context, tool_id=request.name.removeprefix("tools."),
+        arguments=request.kwargs, state=request.state,
+    )
     claims = verify_execution_context(payload.context)
     try:
         assert_capability_allowed(claims, f"tools.{payload.tool_id}")
@@ -149,15 +120,46 @@ async def op_flows_tool_runtime_call(
         raise_forbidden(PermissionError(str(exc)))
     try:
         async with capability_context(payload.context):
-            state = ExecutionState.model_validate({"branch_id": claims.branch_id, **payload.state})
-            check_execution_identity(state, payload.context)
-            _attach_durable_context(state, payload.context)
-            tool = await di.tool_registry.materialize({"tool_id": payload.tool_id})
             await TaskCancellation(claims.company_id, claims.task_id, di.redis_client).check(user_id=claims.user_id)
             try:
+                tool = await di.tool_registry.materialize({"tool_id": payload.tool_id})
+            except ValueError:
+                raise_not_found(LookupError(f"Unknown tool {payload.tool_id!r}"))
+            if payload.tool_id in builtin_tool_ids() and not tool.listed_in_platform_tool_docs:
+                raise PermissionError("Tool is not published")
+            effects: list[PlatformEffectEnvelope] = []
+            state: ExecutionState | None = None
+            try:
+                if apply != (isinstance(tool, SandboxTool) and tool.has_flow_operation):
+                    raise PermissionError("Unexpected Sandbox tool operation")
+                if isinstance(tool, SandboxTool):
+                    if claims.user_id is None:
+                        raise PermissionError("Tool actor required")
+                    reason = await check_tool_permission(tool.permission, claims.user_id, tool.name)
+                    if reason:
+                        raise PermissionError(reason)
+                    if not apply:
+                        arguments = tool.validated_arguments(payload.arguments)
+                        if tool.bind_files is not None:
+                            raw = payload.state.get("files", [])
+                            if not isinstance(raw, list):
+                                raise ValueError("Expected a list of file references")
+                            arguments = tool.bind_arguments(arguments, [FileRef.model_validate(item) for item in raw])
+                        return AuthorizedTool(arguments=arguments)
+                state = ExecutionState.model_validate({"branch_id": claims.branch_id, **payload.state})
+                check_execution_identity(state, payload.context)
+                _attach_durable_context(state, payload.context)
                 with inherit_execution_context(payload.context), _active_tool_runtime_context(payload, state):
-                    result = await tool.run(payload.arguments, state)
+                    if isinstance(tool, SandboxTool):
+                        result = await tool.apply_operation(
+                            tool.validated_arguments(payload.arguments), state,
+                            lambda effect: effects.append(issue_platform_effect(request, effect)),
+                        )
+                    else:
+                        result = await tool.run(payload.arguments, state)
             except FlowInterrupt as exc:
+                if state is None:
+                    raise
                 body = require_json_object(exc.body.model_dump(mode="json"), "FlowInterrupt.body")
                 raw_kind = body.get("kind")
                 if not isinstance(raw_kind, str):
@@ -177,12 +179,14 @@ async def op_flows_tool_runtime_call(
                     tool_id=payload.tool_id,
                     error_count=exc.error_count(),
                 )
-                raise_invalid(
-                    ValueError(f"Tool {payload.tool_id} arguments failed validation: {exc.errors()}")
-                )
+                issues = exc.errors(include_input=False, include_context=False, include_url=False)
+                raise_invalid(ValueError(f"Tool {payload.tool_id} arguments failed validation: {issues}"))
+            except ValueError as exc:
+                raise_invalid(exc)
             return CapabilityCallResponse(
                 status="ok",
                 result=result,
+                platform_effects=effects,
                 state=build_tool_context_view(state),
             )
     except ExecutionCancelled as exc:

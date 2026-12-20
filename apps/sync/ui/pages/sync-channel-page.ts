@@ -70,18 +70,18 @@ export class SyncChannelPage extends PlatformPage {
     private _messagesStore: ControllerFor<'sync/messages_store'>;
     private _markRead: OpController;
     private _authSel: SelectController<AuthUser | null>;
-    private _lastLoadedChannel: string;
     private _loadSeq: number;
 
     constructor() {
         super();
         this.channelId = '';
+        // The header, feed, composer and thread share this page's data.
         this._channels = this.useResource('sync/channels', { autoload: true });
+        this.useResource('sync/company_members', { autoload: true });
         this._messages = this.useOp('sync/messages');
         this._messagesStore = this.useSlice('sync/messages_store');
         this._markRead = this.useOp('sync/channel_mark_read');
         this._authSel = this.select((s) => s.auth.user);
-        this._lastLoadedChannel = '';
         this._loadSeq = 0;
         this.useEvent(SYNC_MESSAGE_CREATED, (event) => this._onMessageCreated(event));
     }
@@ -114,14 +114,12 @@ export class SyncChannelPage extends PlatformPage {
         list.scrollToMessageId(messageId);
     };
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
-        if (this.channelId && this._lastLoadedChannel !== this.channelId) {
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        if (changed.has('channelId') && this.channelId) {
             const channelId = this.channelId;
-            this._lastLoadedChannel = channelId;
             this._channels.selectChannel({ channelId });
-            this._loadMessagesForChannel(channelId);
-            void this._markRead.run({ channel_id: channelId });
+            void this._loadMessagesForChannel(channelId);
         }
     }
 
@@ -140,6 +138,7 @@ export class SyncChannelPage extends PlatformPage {
             return;
         }
         this._messagesStore.loadedInitial({ channelId, result });
+        if (this.isConnected) void this._markRead.run({ channel_id: channelId });
     }
 
     _onMessageCreated(event: PlatformEvent) {
@@ -177,9 +176,11 @@ export class SyncChannelPage extends PlatformPage {
         const channelType = channel && typeof channel.type === 'string' ? channel.type : '';
         const myUserId = this._resolveMyUserId();
         const failure = this._markReadFailure();
+        const feed = this._messagesStore.value.byChannelId[this.channelId];
+        const unavailable = !channel && feed?.error && !feed.items.length;
         return html`
             <sync-chat-header .channelId=${this.channelId}></sync-chat-header>
-            ${failure !== null ? html`<p class="read-error" role="alert">${this.t('channel_page.read_failed', { error: failure })}</p>` : ''}
+            ${failure !== null && !unavailable ? html`<p class="read-error" role="alert">${this.t('channel_page.read_failed', { error: failure })}</p>` : ''}
             <sync-pin-strip .channelId=${this.channelId}></sync-pin-strip>
             <sync-selection-bar .channelId=${this.channelId}></sync-selection-bar>
             <div class="body">
@@ -189,7 +190,7 @@ export class SyncChannelPage extends PlatformPage {
                         my-user-id=${myUserId}
                         channel-type=${channelType}
                     ></sync-message-list>
-                    <sync-message-composer .channelId=${this.channelId}></sync-message-composer>
+                    ${unavailable ? '' : html`<sync-message-composer .channelId=${this.channelId}></sync-message-composer>`}
                 </div>
                 <sync-thread-drawer .channelId=${this.channelId}></sync-thread-drawer>
             </div>

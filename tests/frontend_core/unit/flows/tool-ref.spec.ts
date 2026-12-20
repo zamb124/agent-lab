@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     nodeConfigToToolRef,
     replaceToolRefInToolsList,
+    toolRefNeedsRegistryFetch,
     toolRefToInitialNode,
 } from '../../../../apps/flows/ui/_helpers/flows-tool-ref.js';
 
@@ -110,13 +111,29 @@ describe('flows tool ref helpers', () => {
         expect(ref).toEqual(raw);
     });
 
+    it('keeps a published project and its invocation settings when editing an embedded tool', () => {
+        const tool = {
+            tool_id: 'report',
+            node_type: 'code_agent',
+            language: 'generic',
+            invoke_kind: 'cli',
+            invoke_argv: ['./bin/report'],
+            program_id: 'a'.repeat(64),
+            parameters_schema: { type: 'object', properties: { content: { type: 'string' } } },
+        };
+        expect(toolRefNeedsRegistryFetch(tool)).toBe(false);
+        const node = toolRefToInitialNode(tool, tool.tool_id);
+        expect(node.node_type).toBe('code_agent');
+        expect(nodeConfigToToolRef(node)).toEqual(tool);
+    });
+
     it('maps code ToolReference to GraphNodeConfig-shaped editor node', () => {
         const node = toolRefToInitialNode(
             {
                 tool_id: 'ask_user',
                 title: 'ask_user',
                 description: 'Asks the user a question',
-                code: '# platform:tool-capability:ask_user\nasync def ask_user(args, state):\n    return await tools.call("ask_user", **dict(args))\n',
+                code: 'async def ask_user(args, state):\n    return await tools.call("ask_user", **dict(args))\n',
                 language: 'python',
                 tags: ['misc'],
                 params: {},

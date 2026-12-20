@@ -14,6 +14,7 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { formatMoney, formatQty, formatUnitCost, parseDecimal } from '../_helpers/valuation.js';
 import { StockValuationRevalueModal } from '../modals/stock-valuation-revalue-modal.js';
 import { stockPageStyles } from '../styles/stock-page.styles.js';
+import '@platform/lib/components/platform-filter-bar.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-searchable-combobox.js';
 import '@platform/lib/components/platform-modal-search-field.js';
@@ -254,8 +255,8 @@ export class StockValuationPage extends PlatformPage {
                     >${this.t('valuation.action_revalue')}</platform-button>
                 </page-header>
 
-                <div class="toolbar">
-                    <platform-modal-search-field
+                <platform-filter-bar .activeCount=${Number(this._warehouseId !== '')}>
+                    <platform-modal-search-field slot="search"
                         layout="toolbar"
                         data-valuation-search
                         .placeholder=${this.t('valuation.search_placeholder')}
@@ -263,13 +264,13 @@ export class StockValuationPage extends PlatformPage {
                         @change=${(e: CustomEvent) => this._onSearchInput(e)}
                     ></platform-modal-search-field>
                     <platform-searchable-combobox
-                        density="dense"
+                        density="compact"
                         .value=${this._warehouseId}
                         .options=${this._warehouseOptions()}
                         .placeholder=${this.t('valuation.filter_warehouse')}
                         @change=${(e: CustomEvent<{ value?: unknown }>) => this._onWarehouseChange(e)}
                     ></platform-searchable-combobox>
-                </div>
+                </platform-filter-bar>
 
                 <div class="kpis">
                     <div class="kpi">

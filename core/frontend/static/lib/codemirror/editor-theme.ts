@@ -9,7 +9,7 @@ type Mode = 'light' | 'dark';
 function editorTheme(cm: ThemeModule, mode: Mode) {
     const dark = mode === 'dark';
     const surface = cm.EditorView.theme({
-        '&, .cm-scroller': { backgroundColor: 'var(--bg-primary)', color: 'var(--text-primary)' },
+        '&, .cm-scroller': { backgroundColor: dark ? 'var(--bg-primary)' : 'var(--glass-solid-medium)', color: 'var(--text-primary)' },
         '.cm-content': { caretColor: 'var(--accent)' },
         '.cm-gutters': {
             color: 'var(--text-secondary)',

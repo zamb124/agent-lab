@@ -1,11 +1,9 @@
 """
 Публикация уведомлений пользователям.
 
-Чисто event-driven: каждый сервис формирует доменное событие через
-`publish_event_to_user(user_id, type, payload, ...)` (см.
-`core/events/publisher.py`). Этот модуль предоставляет тонкий
-адаптер `notify_user(...)`, который дополнительно умеет доставить
-системный push на подписанные устройства.
+Один факт на группу получателей через notify_users и publish_event_to_users.
+Для одного получателя notify_user делегирует тому же пути. Системные
+уведомления доставляет PushConsumer из общего потока.
 
 Тип события собирается как `notify/<service>/<kind>_received`, где
 service — имя бэкенд-сервиса источника (crm/sync/office/...), kind —
@@ -15,7 +13,6 @@ service — имя бэкенд-сервиса источника (crm/sync/offi
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from enum import StrEnum
 
 from pydantic import BaseModel, Field
@@ -23,10 +20,12 @@ from pydantic import BaseModel, Field
 from core.events import (
     assert_platform_event_type,
     publish_event_to_company,
-    publish_event_to_user,
+    publish_event_to_users,
 )
 from core.logging import get_logger
+from core.push.presentation import PushPresentation
 from core.types import JsonObject, parse_json_object
+from core.utils.time import Instant, utcnow
 
 logger = get_logger(__name__)
 
@@ -74,12 +73,13 @@ class Notification(BaseModel):
     data: JsonObject = Field(default_factory=dict)
     service: str
     priority: str = "normal"
+    presentation: PushPresentation | None = None
     push_products: list[str] | None = None
     action_url: str | None = None
     action_label: str | None = None
     action_label_i18n_key: str | None = None
     actions: list[NotificationAction] = Field(default_factory=list)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: Instant = Field(default_factory=utcnow)
 
 
 def _event_type_for(notification: Notification) -> str:
@@ -91,14 +91,21 @@ def _notification_payload(notification: Notification) -> JsonObject:
     return parse_json_object(notification.model_dump_json(by_alias=True), "Notification")
 
 
-async def notify_user(user_id: str, notification: Notification) -> None:
-    """Одна публикация для центра уведомлений и подписанных устройств."""
-    event_type = _event_type_for(notification)
-    payload = _notification_payload(notification)
-    await publish_event_to_user(user_id, event_type, payload)
+async def notify_user(user_id: str, notification: Notification, *, company_id: str | None = None) -> None:
+    await notify_users([user_id], notification, company_id=company_id)
+
+
+async def notify_users(
+    user_ids: list[str], notification: Notification, *, company_id: str | None = None, event_id: str | None = None,
+) -> None:
+    """Одна публикация для центра уведомлений и подписанных устройств всех адресатов."""
+    await publish_event_to_users(
+        user_ids, _event_type_for(notification), _notification_payload(notification),
+        company_id=company_id, event_id=event_id,
+    )
     logger.info(
         "websocket.notification.published.user.service.kind",
-        user=user_id,
+        recipients=len(user_ids),
         service=notification.service,
         kind=notification.type.value,
     )

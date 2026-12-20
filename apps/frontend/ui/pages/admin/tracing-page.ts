@@ -4,6 +4,7 @@
  *
  * Доступно только при активной компании system. 503 → unavailable state.
  */
+import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { pageMessage } from '../../styles/frontend-shared.styles.js';
 import { html, css } from 'lit';
@@ -28,16 +29,6 @@ function facetContext(filters: Record<string, unknown>, facetKey: string): Recor
     return context;
 }
 
-function instantText(value: unknown): string {
-    if (typeof value === 'number' && Number.isFinite(value)) {
-        return new Date(value).toLocaleString();
-    }
-    if (typeof value === 'string' && value.length > 0) {
-        return new Date(value).toLocaleString();
-    }
-    return '';
-}
-
 function firstText(values: readonly unknown[]): string {
     for (const value of values) {
         const text = displayText(value);
@@ -46,12 +37,14 @@ function firstText(values: readonly unknown[]): string {
     return '';
 }
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
+import '@platform/lib/components/platform-filter-bar.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-trace-viewer.js';
 import '@platform/lib/components/platform-span-attributes-viewer.js';
 import '@platform/lib/components/fields/platform-field.js';
+import { InstantFields } from '@platform/lib/components/fields/platform-field-date.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 import type { ControllerFor, FacetsController } from '@platform/lib/base/use-resource.js';
 
@@ -65,15 +58,15 @@ const FACETS = Object.freeze([
 ]);
 
 export class FrontendTracingPage extends PlatformPage {
+    private readonly times = new InstantFields(this);
     static override properties: PropertyDeclarations = {
         _activeFacet: { state: true },
         _draftFilters: { state: true },
         _traceDrawerSpan: { state: true },
-    }
+    };
     declare _activeFacet: string | null;
     declare _draftFilters: Record<string, unknown>;
     declare _traceDrawerSpan: unknown;
-;
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
@@ -81,16 +74,6 @@ export class FrontendTracingPage extends PlatformPage {
         css`
             :host { display: block; }
 
-            .filters {
-                display: grid;
-                grid-template-columns: repeat(3, minmax(0, 1fr));
-                gap: var(--space-3);
-                margin-bottom: var(--space-3);
-                background: var(--glass-solid-subtle);
-                padding: var(--space-3);
-                border-radius: var(--radius-lg);
-                border: 1px solid var(--glass-border-subtle);
-            }
             .field { position: relative; display: block; min-width: 0; }
 
             .suggest {
@@ -120,17 +103,14 @@ export class FrontendTracingPage extends PlatformPage {
 
             .actions {
                 display: flex; gap: var(--space-2); justify-content: flex-end;
-                margin-bottom: var(--space-3);
             }
 
             .hint {
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
-                margin-bottom: var(--space-2);
             }
 
             @media (max-width: 600px) {
-                .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
                 .drawer-detail dd { margin: 0; overflow-wrap: anywhere; }
             }
             td { color: var(--text-primary); font-size: var(--text-xs); }
@@ -233,6 +213,7 @@ export class FrontendTracingPage extends PlatformPage {
     }
 
     _apply() {
+        if (this.times.invalid) return;
         this._spans.changeFilters(this._draftFilters);
         this._draftFilters = {};
         this._spans.load();
@@ -340,7 +321,7 @@ export class FrontendTracingPage extends PlatformPage {
         return html`
             <div class="field">
                 <platform-field
-                    type="datetime"
+                    type="datetime" @instant-validity=${this.times.onValidity}
                     mode="edit"
                     .label=${this.t(labelKey)}
                     .value=${value}
@@ -356,17 +337,17 @@ export class FrontendTracingPage extends PlatformPage {
     _renderFilters() {
         const filters = this._filters();
         return html`
-            <div class="hint">${this.t('tracing_page.facet_hint')}</div>
-            <div class="filters">
+            <platform-filter-bar grid .activeCount=${Object.values(this._spans.filters).filter(Boolean).length}>
+                <div class="hint" slot="hint">${this.t('tracing_page.facet_hint')}</div>
                 ${FACETS.map((f) => this._renderFacetField(f, filters))}
                 ${this._renderTimeField('from_time', 'tracing_page.filter_from', filters)}
                 ${this._renderTimeField('to_time', 'tracing_page.filter_to', filters)}
-            </div>
-            <div class="actions">
-                <button class="btn primary" @click=${() => this._apply()}>
-                    ${this.t('tracing_page.apply')}
-                </button>
-            </div>
+                <div class="actions" slot="actions">
+                    <button class="btn primary" ?disabled=${this.times.invalid} @click=${() => this._apply()}>
+                        ${this.t('tracing_page.apply')}
+                    </button>
+                </div>
+            </platform-filter-bar>
         `;
     }
 
@@ -410,8 +391,7 @@ export class FrontendTracingPage extends PlatformPage {
                         if (!isPlainRecord(row)) {
                             throw new Error('frontend-tracing-page: span row must be an object');
                         }
-                        const started = instantText(row.start_time);
-                        const when = started.length > 0 ? started : instantText(row.created_at);
+                        const when = formatPlatformDateTime(row.start_time ?? row.created_at, this.platformLocale);
                         const traceId = typeof row.trace_id === 'string' ? row.trace_id : '';
                         return html`
                         <tr class="row" @click=${() => this._open(traceId)}>

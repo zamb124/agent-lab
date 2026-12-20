@@ -24,6 +24,7 @@ from core.events.contract import (
     EventDelivery,
     PlatformEvent,
     PlatformEventMeta,
+    generate_event_id,
 )
 from core.events.redis_client import (
     platform_events_redis_is_installed,
@@ -133,6 +134,7 @@ async def publish_event_to_users(
     payload: JsonValue = None,
     *,
     company_id: str | None = None,
+    event_id: str | None = None,
     actor_user_id: str | None = None,
     correlation_id: str | None = None,
     causation_id: str | None = None,
@@ -141,6 +143,7 @@ async def publish_event_to_users(
 ) -> None:
     """Одно событие с UI-доставкой перечисленным пользователям."""
     event = PlatformEvent(
+        event_id=event_id if event_id is not None else generate_event_id(),
         type=type,
         company_id=company_id if company_id is not None else _resolve_company_id(),
         payload=payload,

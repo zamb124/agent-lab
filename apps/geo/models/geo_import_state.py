@@ -7,13 +7,14 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 
 class GeoImportStatus(StrEnum):
@@ -39,7 +40,7 @@ class GeoImportState(PlatformModel):
     current_generation: int = DbField(default=0)
     status: GeoImportStatus = DbField(default=GeoImportStatus.IDLE, max_length=32)
     source_name: str = DbField(default="", db_type="TEXT")
-    source_modified_at: datetime | None = DbField(default=None)
+    source_modified_at: datetime | None = instant_field(default=None)
     rows_addresses: int = DbField(default=0)
     rows_vertices: int = DbField(default=0)
     rows_edges: int = DbField(default=0)
@@ -47,13 +48,13 @@ class GeoImportState(PlatformModel):
     rows_barriers: int = DbField(default=0)
     rows_signals: int = DbField(default=0)
     last_error: str = DbField(default="", db_type="TEXT")
-    started_at: datetime | None = DbField(default=None)
-    finished_at: datetime | None = DbField(default=None)
-    updated_at: datetime = DbField()
+    started_at: datetime | None = instant_field(default=None)
+    finished_at: datetime | None = instant_field(default=None)
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def create_singleton(cls) -> Self:
-        state = cls(geo_import_state_id=1, updated_at=datetime.now(UTC))
+        state = cls(geo_import_state_id=1, updated_at=utcnow())
         return await cls.objects.create(instance=state)
 
     @classmethod

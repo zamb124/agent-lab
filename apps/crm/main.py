@@ -18,7 +18,7 @@ from apps.crm.realtime.command_router import CRM_OPERATIONS
 from apps.crm.services.company_init_service import CompanyInitService
 from apps.crm.services.task_service import TaskService
 from core.app import create_service_app
-from core.app.spa import mount_service_spa
+from core.app.spa import mount_service_spa, resolve_ui_static_dir
 from core.config import get_settings
 from core.config.testing import in_xdist_worker, is_testing
 from core.context import reset_context, set_context
@@ -118,6 +118,10 @@ async def crm_test_stack_reconcile(task_service: TaskService) -> None:
         )
 
 
+_UI_PATH = Path(__file__).parent / "ui"
+_UI_INDEX = resolve_ui_static_dir(_UI_PATH) / "index.html"
+
+
 def create_app() -> FastAPI:
     return create_service_app(
         "crm",
@@ -127,7 +131,7 @@ def create_app() -> FastAPI:
         operations=CRM_OPERATIONS,
         lifecycle=(recipe(crm_http_startup),),
         routers=[api_router],
-        services_spa_index=Path(__file__).parent / "ui" / "index.html",
+        services_spa_index=_UI_INDEX,
         title="NetWorkle Service",
         description="API для управления NetWorkle: сущности, заметки, задачи, связи",
     )
@@ -138,7 +142,7 @@ app = create_app()
 mount_service_spa(
     app,
     public_segment="crm",
-    ui_dir=Path(__file__).parent / "ui",
+    ui_dir=_UI_PATH,
     excluded_prefixes=("api/", "ui/static/"),
 )
 

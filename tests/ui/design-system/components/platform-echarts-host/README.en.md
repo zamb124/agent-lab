@@ -28,7 +28,7 @@ The component provides the shared platform interface for echarts host.
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Resizing and switching themes leave one chart with an accessible description of the latest data.
 
 ## Keyboard and accessibility
 

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from apps.sandbox.services.libraries import _node_modules
+from scripts.dev.editor_packages import _node_modules
 
 
 @pytest.mark.timeout(60, func_only=True)

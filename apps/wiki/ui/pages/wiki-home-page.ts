@@ -193,7 +193,7 @@ export class WikiHomePage extends PlatformPage {
                     @click=${() => this.navigate('wiki_page', { pageId: page.wiki_page_id })}>
                     ${page.icon ? page.icon : html`<platform-icon name="file-text" size="18"></platform-icon>`}
                     <span class="name">${this._title(page)}</span>
-                    <time datetime=${page.updated_at}>${formatPlatformDateTime(new Date(page.updated_at), this._locale.value)}</time>
+                    <time datetime=${page.updated_at}>${formatPlatformDateTime(page.updated_at, this._locale.value)}</time>
                 </button>
             `)}
         `;
@@ -204,10 +204,9 @@ export class WikiHomePage extends PlatformPage {
         return html`
             <div class="wrap">
                 <page-header .title=${this.t('home.title')} .subtitle=${this.t('home.subtitle')}>
-                    <platform-button slot="actions" variant="primary" data-wiki-home-create
-                        .loading=${busy} @click=${this._createRootPage}>
-                        ${this.t('home.create_page')}
-                    </platform-button>
+                    <platform-button slot="actions" icon="plus"
+                        aria-label=${this.t('home.create_page')}
+                        variant="primary" data-wiki-home-create .loading=${busy} @click=${this._createRootPage}></platform-button>
                 </page-header>
                 ${error ? html`<div role="alert">${error}</div>` : nothing}
                 <div class="content">${this._content()}</div>

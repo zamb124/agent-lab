@@ -6,8 +6,10 @@ from uuid import uuid4
 
 import pytest
 
-from core.capabilities import CAPABILITY_LANGUAGES
-from core.capabilities.debug import DebugChannel, DebugCommand, Debugger, DebugSession
+from core.capabilities import CAPABILITY_LANGUAGES, CapabilityManifest, CodeValidationRequest
+from core.capabilities.debug import DebugChannel, DebugCommand, DebugSession
+from core.capabilities.models import function_sandbox_policy
+from tests.sandbox.publication import publish_function, signed_invocation
 
 _SOURCES = {
     "python": (
@@ -79,22 +81,34 @@ async def test_debug_function(language: str, flows_client, auth_headers_system, 
 
 
 @pytest.mark.asyncio
-async def test_step_ownership_and_replay(di, unique_id: str) -> None:
+@pytest.mark.timeout(360)
+async def test_step_ownership_and_replay(di, unique_id: str, system_user_id, sandbox_client) -> None:
     session = DebugSession(session_id=uuid4())
     redis = di.node_constructor.redis_client
-    owner = DebugChannel(redis, "test", unique_id, session.session_id)
-    debugger = Debugger(owner, session)
-    await owner.start()
+    _, context = signed_invocation(system_user_id, unique_id, [])
+    owner = DebugChannel(redis, context.company_id, system_user_id, session.session_id)
+    source = CodeValidationRequest(
+        kind="node", language="python", context=context, debug=True, entrypoint=None,
+        code='def run(args, state):\n    api_key = "hidden"\n    return 42\n',
+        sandbox=function_sandbox_policy(90), wall_time_limit_seconds=90,
+        capability_manifest=CapabilityManifest(version="capabilities.v1", capabilities=[]),
+    )
+    request = await publish_function(source, args={}, state={"preserved": True})
+    request.debug = session
     status = DebugCommand(session_id=session.session_id)
+    await owner.start()
+    run = asyncio.create_task(sandbox_client.execute(request, timeout=100))
     try:
-        async with asyncio.timeout(5):
-            async with asyncio.TaskGroup() as group:
-                _ = group.create_task(debugger.visit({"line": 2, "stack": ["run"], "variables": {"api_key": "s"}}))
+        async with asyncio.timeout(100):
+            for line in (2, 3):
                 while not (pause := (await owner.control(status)).pause):
-                    await asyncio.sleep(0.01)
-                assert pause.variables == {"api_key": "•••"}
+                    assert not run.done(), run.result()
+                    await asyncio.sleep(0.025)
+                assert pause.line == line
+                if line == 3:
+                    assert pause.variables["api_key"] == "•••"
                 resume = DebugCommand(session_id=session.session_id, action="over", pause_id=pause.pause_id)
-                for company, user in [("other", unique_id), ("test", "other")]:
+                for company, user in [("other", system_user_id), (context.company_id, "other")]:
                     other = DebugChannel(redis, company, user, session.session_id)
                     assert (await other.control(status)).pause is None
                     with pytest.raises(ValueError, match="Stale"):
@@ -102,12 +116,14 @@ async def test_step_ownership_and_replay(di, unique_id: str) -> None:
                 await owner.control(resume)
                 with pytest.raises(ValueError, match="Stale"):
                     await owner.control(resume)
-            with pytest.raises(ValueError, match="Unexpected"):
-                await debugger.visit({"line": 8, "stack": ["child", "run"], "variables": {}})
-            await owner.control(DebugCommand(session_id=session.session_id, action="stop"))
-            with pytest.raises(ValueError, match="changed"):
-                await debugger.visit({"line": 3, "stack": ["run"], "variables": {}})
+            reply = await run
+            assert reply.status == "completed" and reply.result == 42, reply
+            assert reply.state == {"preserved": True}
     finally:
+        if not run.done():
+            await owner.control(DebugCommand(session_id=session.session_id, action="stop"))
+            run.cancel()
+            await asyncio.gather(run, return_exceptions=True)
         await owner.close()
 
 

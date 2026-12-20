@@ -1,7 +1,6 @@
 """Persistence and scheduling service for the canonical AI model catalog."""
 
 import asyncio
-from datetime import datetime, timezone
 
 from core.ai.adapters import AIProviderAdapter, create_model_catalog_adapter_registry
 from core.ai.company_settings import (
@@ -33,6 +32,7 @@ from core.scheduler.models import (
     ScheduledTaskStatus,
 )
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -193,10 +193,7 @@ class LLMModelsService:
             linnex_models: list[str | JsonObject] = []
             linnex_models.extend(options)
             return linnex_models
-        models = await AIModelRecord.list_unordered_by_provider_and_capability(provider, capability)
-        provider_models: list[str | JsonObject] = []
-        provider_models.extend(m.model_id for m in models)
-        return provider_models
+        return (await AIModelRecord.model_ids_by_providers_asc([provider], capability))[provider]
 
     def get_configured_providers(self) -> list[str]:
         """Configured providers from the canonical adapter registry.
@@ -280,16 +277,27 @@ class LLMModelsService:
         """
         if not provider:
             return await self.get_default_model_ids_by_capability(capability)
-        if not provider.startswith(CUSTOM_PROVIDER_REF_PREFIX):
-            return await self.get_model_ids_by_provider_capability(provider, capability)
-        custom_id = provider.removeprefix(CUSTOM_PROVIDER_REF_PREFIX).strip()
-        company_ai = CompanyAIProviders.from_metadata(require_active_company().metadata)
-        try:
-            custom = company_ai.find_custom(custom_id)
-        except KeyError as exc:
-            raise ValueError(f"Unknown custom provider: {custom_id!r}") from exc
-        model = custom.model_by_capability.get(capability.value)
-        return [model] if model else []
+        return (await self.company_model_groups(capability, [provider]))[provider]
+
+    async def company_model_groups(
+        self, capability: AICapability, providers: list[str],
+    ) -> dict[str, list[str | JsonObject]]:
+        platform = [p for p in providers if p != LINNEX_LLM_PROVIDER and not p.startswith(CUSTOM_PROVIDER_REF_PREFIX)]
+        groups = await AIModelRecord.model_ids_by_providers_asc(platform, capability)
+        if LINNEX_LLM_PROVIDER in providers:
+            groups[LINNEX_LLM_PROVIDER] = await self.get_model_ids_by_provider_capability(LINNEX_LLM_PROVIDER, capability)
+        custom_refs = [p for p in providers if p.startswith(CUSTOM_PROVIDER_REF_PREFIX)]
+        if custom_refs:
+            company_ai = CompanyAIProviders.from_metadata(require_active_company().metadata)
+            for ref in custom_refs:
+                custom_id = ref.removeprefix(CUSTOM_PROVIDER_REF_PREFIX).strip()
+                try:
+                    custom = company_ai.find_custom(custom_id)
+                except KeyError as exc:
+                    raise ValueError(f"Unknown custom provider: {custom_id!r}") from exc
+                model = custom.model_by_capability.get(capability.value)
+                groups[ref] = [model] if model else []
+        return groups
 
     async def require_company_catalog_model(
         self,
@@ -413,7 +421,7 @@ class LLMModelsService:
             interval_seconds=interval,
             payload={"system_task": _LLM_SYNC_PAYLOAD_MARKER},
             timezone="UTC",
-            run_at=datetime.now(timezone.utc),
+            run_at=utcnow(),
         )
         schedule = await self._scheduler_client.create_schedule(request)
         self._sync_schedule_task_id = schedule.schedule_task_id
@@ -443,7 +451,7 @@ class LLMModelsService:
             interval_seconds=interval,
             payload={"system_task": _PLATFORM_FREE_MODELS_PAYLOAD_MARKER},
             timezone="UTC",
-            run_at=datetime.now(timezone.utc),
+            run_at=utcnow(),
         )
         schedule = await self._scheduler_client.create_schedule(request)
         self._platform_free_schedule_task_id = schedule.schedule_task_id

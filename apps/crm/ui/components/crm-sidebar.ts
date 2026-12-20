@@ -15,21 +15,15 @@
 
 import { navigationHeading } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
-import { PlatformElement } from '@platform/lib/platform-element/index.js';
+import { PlatformServiceNavigation } from '@platform/lib/components/layout/platform-service-navigation.js';
 import { CoreEvents } from '@platform/lib/events/index.js';
-import { sidebarStyles, sidebarNavItemStyles } from '@platform/lib/styles/shared/sidebar.styles.js';
-import { readShellSidebarCollapsed } from '@platform/lib/utils/shell-sidebar-preference.js';
 import {
     getPlatformNamespaceSidebarSelection,
     setPlatformNamespaceSelection,
 } from '@platform/lib/utils/platform-namespace.js';
-import { PlatformServiceSidebar } from '@platform/lib/components/layout/platform-service-sidebar.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import '@platform/lib/components/layout/platform-sidebar-nav-tree.js';
 import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/platform-user.js';
-import '@platform/lib/components/platform-deployment-version.js';
-import '@platform/lib/components/platform-notification-manager.js';
 import '@platform/lib/components/layout/platform-sidebar-namespace-select.js';
 import {
     buildDefaultSidebarNav,
@@ -41,7 +35,6 @@ import {
 } from '../_helpers/build-default-sidebar-nav.js';
 import type {
     CSSResultGroup,
-    PropertyDeclarations,
     TemplateResult,
 } from 'lit';
 import type {
@@ -166,25 +159,19 @@ function findNavLeafId(nodes: unknown, routeKey: string, searchNormalized: strin
     return '';
 }
 
-export class CRMSidebar extends PlatformElement {
+export class CRMSidebar extends PlatformServiceNavigation {
     static i18nNamespace = 'crm';
-    declare collapsed: boolean;
-    declare mobileOpen: boolean;
 
     static override styles: CSSResultGroup = [
-        PlatformElement.styles,
-        sidebarStyles,
-        sidebarNavItemStyles,
+        PlatformServiceNavigation.styles,
         css`
-            :host { display: block; height: 100%; }
-
             platform-service-sidebar {
                 --platform-namespace-add-background: var(--crm-main-gradient);
                 --platform-namespace-edit-stroke: var(--crm-stroke);
                 --platform-namespace-edit-fg: var(--text-secondary);
-                --platform-namespace-edit-hover-bg: var(--crm-selected-bg);
-                --platform-namespace-edit-hover-fg: var(--crm-selected-text);
-                --platform-namespace-edit-hover-stroke: var(--crm-selected-stroke);
+                --platform-namespace-edit-hover-bg: var(--selection-bg);
+                --platform-namespace-edit-hover-fg: var(--selection-text);
+                --platform-namespace-edit-hover-stroke: var(--selection-stroke);
                 --sidebar-nav-tree-children-border: none;
             }
 
@@ -204,39 +191,15 @@ export class CRMSidebar extends PlatformElement {
                 flex-shrink: 0;
             }
             .nav-item.active .nav-icon-wrapper {
-                border-color: var(--crm-selected-stroke);
-                color: var(--crm-selected-text);
-                background: var(--crm-selected-bg);
-            }
-            .nav-label { flex: 1; font-size: var(--text-base); }
-
-            .user-section {
-                display: flex;
-                flex-direction: column;
-                align-items: stretch;
-                gap: var(--space-2);
-                width: 100%;
-                min-width: 0;
+                border-color: var(--selection-stroke);
+                color: var(--selection-text);
+                background: var(--selection-bg);
             }
 
             platform-service-sidebar[collapsed] platform-sidebar-namespace-select,
-            platform-service-sidebar[collapsed] .nav-label,
             platform-service-sidebar[collapsed] .nav-title { display: none; }
-            platform-service-sidebar[collapsed] .nav-item {
-                justify-content: center;
-                padding: var(--space-2);
-            }
-            platform-service-sidebar[collapsed] .nav-item:hover { transform: none; }
-            platform-service-sidebar[collapsed] .user-section {
-                align-items: center;
-            }
         `,
     ];
-
-    static override properties: PropertyDeclarations = {
-        collapsed: { type: Boolean, reflect: true },
-        mobileOpen: { type: Boolean, reflect: true, attribute: 'mobile-open' },
-    };
 
     private _routeKeySel: SelectController<string | null>;
     private _onPopState: () => void;
@@ -247,8 +210,6 @@ export class CRMSidebar extends PlatformElement {
 
     constructor() {
         super();
-        this.collapsed = readShellSidebarCollapsed();
-        this.mobileOpen = false;
         this._onPopState = () => this.requestUpdate();
         this._routeKeySel = this.select((s) => s.router.routeKey);
         this._authSel = this.select((s) => s.auth.user);
@@ -273,19 +234,8 @@ export class CRMSidebar extends PlatformElement {
         this._reloadEntityTypesForSidebar();
     }
 
-
-    _closeMobileNav() {
-        const shell = this.renderRoot.querySelector('platform-service-sidebar');
-        if (shell === null) return;
-        if (!(shell instanceof PlatformServiceSidebar)) {
-            throw new Error('crm sidebar: platform-service-sidebar required');
-        }
-        shell.closeMobile();
-    }
-
     _navigate(routeKey: string, navigationOptions?: { search?: string }) {
         this.navigate(routeKey, {}, navigationOptions);
-        this._closeMobileNav();
     }
 
     _onNavTreePick(e: CustomEvent) {
@@ -302,7 +252,6 @@ export class CRMSidebar extends PlatformElement {
             opts.search = rawSearch;
         }
         this.navigate(d.routeKey, {}, Object.keys(opts).length > 0 ? opts : undefined);
-        this._closeMobileNav();
     }
 
     _namespaceDropdownConfig(items: unknown): { values: { value: string; label: string }[] } {
@@ -518,16 +467,10 @@ export class CRMSidebar extends PlatformElement {
                 ? `crm:${user.company_id.trim()}:${selectValue}`
                 : '';
 
-        return html`
-            <platform-service-sidebar
-                logo-src="/static/core/assets/service_logos/crm_logo.svg"
-                logo-text="NetWorkle"
-                ?logo-opens-services=${true}
-                ?collapsed=${this.collapsed}
-                ?mobile-open=${this.mobileOpen}
-                @collapse-change=${(e: CustomEvent<{ collapsed: boolean }>) => { this.collapsed = e.detail.collapsed; }}
-                @mobile-change=${(e: CustomEvent<{ open: boolean }>) => { this.mobileOpen = e.detail.open; }}
-            >
+        return this.renderServiceSidebar(
+            '/static/core/assets/service_logos/crm_logo.svg',
+            'NetWorkle',
+            html`
                 <div slot="header">
                     <platform-sidebar-namespace-select
                         .label=${this.t('sidebar.namespace_label')}
@@ -565,15 +508,8 @@ export class CRMSidebar extends PlatformElement {
                     <div class="nav-title">${this.t('sidebar.org_section')}</div>
                     ${ORG_NAV.map((item) => this._renderNavItem(item))}
                 </div>
-
-                <div slot="footer" class="user-section">
-                    <platform-user block>
-                        <platform-notification-manager slot="user-toolbar"></platform-notification-manager>
-                    </platform-user>
-                    <platform-deployment-version base-url="/crm" footer></platform-deployment-version>
-                </div>
-            </platform-service-sidebar>
-        `;
+            `,
+        );
     }
 }
 

@@ -7,12 +7,12 @@ Cooldown, Settings, live-пробы и agent читают ``AIProviderErrorClass
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
 from enum import StrEnum
 
 import httpx2
 
 from core.models import StrictBaseModel
+from core.utils.time import Instant, utcnow
 
 ERROR_TEXT_MAX_CHARS = 180
 
@@ -63,7 +63,7 @@ class AIProviderErrorRecord(StrictBaseModel):
     error_class: AIProviderErrorClass
     http_status: int | None
     error_text: str
-    set_at: datetime
+    set_at: Instant
 
 
 def truncate_llm_provider_error_text(detail: str) -> str:
@@ -123,7 +123,7 @@ def classify_ai_provider_error(
     *,
     api_key: str | None = None,
 ) -> AIProviderErrorRecord:
-    set_at = datetime.now(timezone.utc)
+    set_at = utcnow()
     if error is None:
         return AIProviderErrorRecord(
             error_class=AIProviderErrorClass.UNSPECIFIED,

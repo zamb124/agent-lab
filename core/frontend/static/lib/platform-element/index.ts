@@ -23,8 +23,6 @@
  *   this.openFile(fileOrId, options?)                  — глобальный OnlyOffice viewer для FileRecord
  *   this.openModal(kindOrClass, props?)                — UI_MODAL_OPEN
  *   this.closeModal(kind?)                             — UI_MODAL_CLOSE
- *   this.openSidebar()                                 — UI_SIDEBAR_OPEN_REQUESTED
- *   this.closeSidebar()                                — UI_SIDEBAR_CLOSE_REQUESTED
  *   this.openBottomSheet(kind, props?)                 — UI_BOTTOM_SHEET_OPEN_REQUESTED
  *   this.closeBottomSheet(targetOrUndefined)           — UI_BOTTOM_SHEET_CLOSE_REQUESTED
  *   this.getCurrentRouteKey()                          — state.router.routeKey | null
@@ -44,7 +42,7 @@ import { baseStyles } from './styles.js';
 import { glassStyles } from '../styles/shared/glass.styles.js';
 import { formStyles } from '../styles/shared/form.styles.js';
 import { buttonStyles, iconButtonStyles } from '../styles/shared/button.styles.js';
-import { motionStyles } from '../styles/shared/motion.styles.js';
+import { motionStyles, reducedMotionStyles } from '../styles/shared/motion.styles.js';
 import { getPlatformBus, hasPlatformBus, awaitPlatformBus, cancelPlatformBusWait } from '../events/bus-singleton.js';
 import { SelectController } from '../events/select-controller.js';
 // Не использовать ../events/index.js: barrel подтягивает модули с bare import `lit` (ложится на автономный embed).
@@ -123,6 +121,11 @@ if (typeof document !== 'undefined') {
 
 export class PlatformElement extends LitElement {
     static override styles: CSSResultGroup = [baseStyles, glassStyles, formStyles, buttonStyles, iconButtonStyles, motionStyles];
+
+    // Leaf controls can replace static styles. Install the preference in every shadow root.
+    protected static override finalizeStyles(styles?: CSSResultGroup) {
+        return super.finalizeStyles([styles ?? [], reducedMotionStyles]);
+    }
     // serializable — DSD-снапшоты публичных страниц (documentElement.getHTML
     // с serializableShadowRoots). Флаг влияет только на сериализацию.
     static override shadowRootOptions: ShadowRootInit = {
@@ -142,16 +145,18 @@ export class PlatformElement extends LitElement {
     }
     static _standaloneNoZoomGuardRegistered = false;
 
-    _busTypeUnsubs: Array<() => void>;
+    private readonly _eventCleanups = new Set<() => void>();
     _i18nSelectController: SelectController<Record<string, unknown> | undefined> | null;
     private _awaitingBusReady: boolean;
 
     constructor() {
         super();
-        this._busTypeUnsubs = [];
         this._i18nSelectController = null;
         this._awaitingBusReady = false;
     }
+
+    /** Обновление при смене языка обеспечивает общая подписка на переводы. */
+    protected get platformLocale(): string { return this.bus.getState().i18n.locale; }
 
     get bus(): PlatformBusLike { return getPlatformBus(); }
 
@@ -176,6 +181,7 @@ export class PlatformElement extends LitElement {
         let inner: (() => void) | null = null;
         let waiting: { bindPlatformBus(bus: PlatformBusLike): void } | null = null;
         const release = () => {
+            this._eventCleanups.delete(release);
             if (waiting) {
                 cancelPlatformBusWait(waiting);
                 waiting = null;
@@ -195,7 +201,7 @@ export class PlatformElement extends LitElement {
             };
             awaitPlatformBus(waiting);
         }
-        this._busTypeUnsubs.push(release);
+        this._eventCleanups.add(release);
         return release;
     }
 
@@ -217,10 +223,27 @@ export class PlatformElement extends LitElement {
         };
         target.addEventListener(type, listener, options);
         const unsub = () => {
+            this._eventCleanups.delete(unsub);
             target.removeEventListener(type, listener, options);
         };
-        this._busTypeUnsubs.push(unsub);
+        this._eventCleanups.add(unsub);
         return unsub;
+    }
+
+    /** Register the browser prompt only while an edit is at risk of being lost. */
+    protected protectPendingChanges(pending: () => boolean): void {
+        let release: (() => void) | undefined;
+        const sync = () => {
+            if (!this.isConnected || !pending()) {
+                release?.();
+                release = undefined;
+            } else if (!release) {
+                release = this.useDomEvent(window, 'beforeunload', (event: BeforeUnloadEvent) => {
+                    if (pending()) event.preventDefault();
+                });
+            }
+        };
+        this.addController({ hostConnected: sync, hostUpdated: sync, hostDisconnected: sync });
     }
 
     /**
@@ -391,14 +414,6 @@ export class PlatformElement extends LitElement {
         const payload: { kind: string | null; id?: string } = { kind };
         if (id !== null) payload.id = id;
         this.dispatch(CoreEvents.UI_MODAL_CLOSE, payload);
-    }
-
-    openSidebar(): void {
-        this.dispatch(CoreEvents.UI_SIDEBAR_OPEN_REQUESTED, null);
-    }
-
-    closeSidebar(): void {
-        this.dispatch(CoreEvents.UI_SIDEBAR_CLOSE_REQUESTED, null);
     }
 
     /**
@@ -607,10 +622,9 @@ export class PlatformElement extends LitElement {
             this._awaitingBusReady = false;
             cancelPlatformBusWait(this);
         }
-        for (const unsub of this._busTypeUnsubs) {
+        for (const unsub of this._eventCleanups) {
             unsub();
         }
-        this._busTypeUnsubs = [];
         super.disconnectedCallback();
     }
 

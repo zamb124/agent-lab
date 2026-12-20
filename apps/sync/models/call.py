@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index
 
 from core.errors.boundary import PlatformNotFoundError
-from core.models.platform_model import PlatformModel
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 
 class SyncCall(PlatformModel):
@@ -44,9 +41,9 @@ class SyncCall(PlatformModel):
     created_by_user_id: str = DbField(max_length=64)
     status: str = DbField(default="ringing", max_length=16)
     livekit_room_name: str | None = DbField(default=None, max_length=128)
-    started_at: datetime | None = DbField(default=None)
-    ended_at: datetime | None = DbField(default=None)
-    created_at: datetime = DbField(default_factory=_utcnow)
+    started_at: datetime | None = instant_field(default=None)
+    ended_at: datetime | None = instant_field(default=None)
+    created_at: datetime = instant_field(default_factory=utcnow)
 
     @classmethod
     async def require_call(cls, call_id: str) -> SyncCall:

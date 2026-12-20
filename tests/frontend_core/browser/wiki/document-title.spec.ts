@@ -77,6 +77,11 @@ describe('wiki document title', function () {
         resetPlatformState();
         setDefaultI18nNamespace('wiki');
         platformWs.request = (opts) => {
+            if (opts.type === 'wiki/pages/content_update_requested') {
+                const data = opts.payload;
+                if (!data || typeof data !== 'object' || !('title' in data)) throw new Error('missing title');
+                return Promise.resolve({ page: { ...PAGE, title: data.title }, can_edit: true, can_admin: true });
+            }
             if (opts.type === 'wiki/pages/item_requested') {
                 return Promise.resolve({ page: PAGE, can_edit: true, can_admin: true });
             }
@@ -98,6 +103,33 @@ describe('wiki document title', function () {
         fixtureCleanup();
     });
 
+    it('на 320px длинный заголовок переносится, а действия остаются в один ряд', async () => {
+        await setViewport({ width: 320, height: 560 });
+        await fixture<TestEl>(html`<wiki-page-view page-id=${PAGE_ID} style="height:560px;"></wiki-page-view>`);
+        seedWiki();
+        const root = shadow(viewRoot());
+        await waitUntil(() => !!root.querySelector('[data-wiki-title]'));
+        const title = qs<HTMLTextAreaElement>(root, '[data-wiki-title]');
+        title.value = 'Руководство команды\nпроекта';
+        title.dispatchEvent(new Event('input', { bubbles: true }));
+        await elementUpdated(viewRoot());
+        expect(title.value).to.equal('Руководство команды проекта');
+        expect(title.scrollWidth).to.be.at.most(title.clientWidth + 1);
+        expect(title.scrollHeight).to.be.at.most(title.clientHeight + 1);
+        expect(title.clientHeight).to.be.greaterThan(parseFloat(getComputedStyle(title).lineHeight));
+        const menu = qs(root, '[data-wiki-page-menu]');
+        const comments = qs(root, '[data-wiki-panel-comments]');
+        expect(menu.getBoundingClientRect().top).to.equal(comments.getBoundingClientRect().top);
+        expect(menu.getBoundingClientRect().right).to.be.at.most(320);
+        expect(qs(root, '[data-wiki-full-width]').getClientRects().length).to.equal(0);
+        await waitUntil(() => !!root.querySelector('.save-state[data-state="done"]'));
+        expect(title.value).to.equal('Руководство команды проекта');
+        menu.click();
+        await waitUntil(() => !!root.querySelector('platform-menu'));
+        const actions = qs<HTMLElement & { items: Array<{ id: string }> }>(root, 'platform-menu');
+        expect(actions.items.some(item => item.id === 'toggle_width')).to.equal(true);
+    });
+
     it('заголовок документа совпадает с заголовком острова', async () => {
         const stage = await fixture<TestEl>(html`
             <div style="display:flex;flex-direction:column;gap:var(--space-4);padding:var(--space-6);width:760px;">
@@ -111,7 +143,7 @@ describe('wiki document title', function () {
         seedWiki();
         await waitUntil(() => {
             const input = shadow(viewRoot()).querySelector('[data-wiki-title]');
-            return input instanceof HTMLInputElement && input.value === TITLE;
+            return input instanceof HTMLTextAreaElement && input.value === TITLE;
         }, 'page open', { timeout: 4000 });
         seedWiki();
 
@@ -120,7 +152,7 @@ describe('wiki document title', function () {
             throw new Error('page header required');
         }
         const headerTitle = header.shadowRoot.querySelector('.title');
-        const input = qs<HTMLInputElement>(shadow(viewRoot()), '[data-wiki-title]');
+        const input = qs<HTMLTextAreaElement>(shadow(viewRoot()), '[data-wiki-title]');
         if (!(headerTitle instanceof HTMLElement)) throw new Error('header title required');
         const headerStyle = getComputedStyle(headerTitle);
         const inputStyle = getComputedStyle(input);

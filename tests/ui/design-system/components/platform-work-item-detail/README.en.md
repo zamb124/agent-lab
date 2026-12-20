@@ -29,7 +29,7 @@ The component provides the shared platform interface for work item detail. The i
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- After a confirmed move, a new server state supersedes the original snapshot.
 
 ## Keyboard and accessibility
 

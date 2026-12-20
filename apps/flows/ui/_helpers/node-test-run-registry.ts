@@ -49,7 +49,7 @@ export interface RunDisplay {
     op: Pick<OpController, 'error' | 'lastResult'>;
     nodeId: string;
     nodeTest: Pick<RagNodeTestSlice, 'resultByNodeId' | 'errorByNodeId'> | null;
-    t(key: string, vars: { count: number }): string;
+    t(key: string, vars?: { count: number }): string;
 }
 
 export interface NodeTestHandler {

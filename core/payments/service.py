@@ -3,7 +3,7 @@
 """
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from core.clients.payment.base_provider import (
@@ -31,6 +31,7 @@ from core.models.payment_transaction import PaymentTransaction
 from core.short_links.service import require_platform_public_base_url
 from core.types import JsonObject
 from core.utils.domain import build_company_subdomain_absolute_url, get_protocol
+from core.utils.time import utcnow
 
 if TYPE_CHECKING:
     pass
@@ -202,7 +203,7 @@ class PaymentService:
         """
         if amount < 0.01:
             raise ValueError("amount must be at least 0.01")
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         transaction_id = generate_payment_transaction_id(company_id)
         meta: JsonObject = {
             "granted_by_user_id": grantor_user_id,
@@ -319,7 +320,7 @@ class PaymentService:
             return
 
         transaction.external_payment_id = verification_result.external_payment_id
-        transaction.completed_at = datetime.now(timezone.utc)
+        transaction.completed_at = utcnow()
 
         if status == PaymentStatus.FAILED.value:
             transaction.status = PaymentStatus.FAILED
@@ -392,7 +393,7 @@ class PaymentService:
         if stored.status != PaymentStatus.PENDING:
             return False
         stored.status = PaymentStatus.FAILED
-        stored.completed_at = datetime.now(timezone.utc)
+        stored.completed_at = utcnow()
         await self.close_unsuccessful_payment(stored)
         logger.info(
             "payments.pending_expired",
@@ -425,7 +426,7 @@ class PaymentService:
         if operation_id is None or operation_id.strip() == "":
             raise ValueError("payment sync operation_id is required")
         transaction.external_payment_id = operation_id
-        transaction.completed_at = datetime.now(timezone.utc)
+        transaction.completed_at = utcnow()
         if operation.status == PaymentStatus.SUCCESS:
             transaction.status = PaymentStatus.SUCCESS
             return await self.finalize_successful_payment(transaction)

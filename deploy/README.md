@@ -33,6 +33,8 @@ MicroK8s (одна нода)
 
 ## CI/CD и релиз
 
+Подготовка и проверка каталогов агентов после `make prod` → [agent-distribution](../.cursor/skills/agent-distribution/SKILL.md).
+
 Канон выкатки — **`make prod`** ([`deploy/scripts/prod.sh`](scripts/prod.sh)) на машине с репозиторием, Docker, kubectl, helm и ключом `linnex.cr.cloud.ru` (`CLOUD_RU_KEY_ID` / `CLOUD_RU_KEY_SECRET` или связка ключей `cloudru-linnex` на macOS).
 
 Для проверки кандидата до выкатки `bash deploy/scripts/prod.sh --publish-images` публикует образы приложения и GPU из HEAD без изменения кластера. После проверки `make prod` использует эти же образы.

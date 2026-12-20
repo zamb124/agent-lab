@@ -3,7 +3,6 @@
 """
 
 import uuid
-from datetime import UTC, datetime
 
 from apps.crm.models.access_request import AccessRequest
 from apps.crm.models.crm_entity import CRMEntity, entity_namespace, index_crm_entity
@@ -22,6 +21,7 @@ from core.scopes import (
     strip_scope_stamp_attributes,
 )
 from core.types import JsonObject
+from core.utils.time import utcnow
 from core.websocket.publisher import Notification, NotificationType, notify_user
 
 logger = get_logger(__name__)
@@ -140,8 +140,8 @@ class AccessRequestService:
             status="pending",
             include_dependencies=include_dependencies,
             max_depth=max_depth,
-            created_at=datetime.now(UTC),
-            updated_at=datetime.now(UTC),
+            created_at=utcnow(),
+            updated_at=utcnow(),
         )
 
         access_request = await AccessRequest.create(access_request)
@@ -202,7 +202,7 @@ class AccessRequestService:
         # Обновляем запрос
         access_request.status = "approved"
         access_request.created_entity_id = copy.entity_id
-        access_request.updated_at = datetime.now(UTC)
+        access_request.updated_at = utcnow()
         access_request = await access_request.save(using="crm")
 
         logger.info(
@@ -425,7 +425,7 @@ class AccessRequestService:
         await self._require_can_share_entity(access_request.resource_id, owner_user_id)
 
         access_request.status = "rejected"
-        access_request.updated_at = datetime.now(UTC)
+        access_request.updated_at = utcnow()
         access_request = await access_request.save(using="crm")
 
         logger.info("crm.access.rejected", access_request_id=access_request_id, owner_user_id=owner_user_id)

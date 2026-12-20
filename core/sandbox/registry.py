@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-import hashlib
-from datetime import UTC, datetime
-from typing import ClassVar, Self, override
+from datetime import datetime
+from typing import Annotated, ClassVar, Literal
 
 from oxyde import Field as DbField
-from oxyde import atomic
-from oxyde.exceptions import UniqueViolationError
+from pydantic import Field
 
-from core.context.scope import require_active_company_id
-from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
-from core.models.platform_model import CompanyScopedModel
-from core.sandbox.program import Architecture, Digest
+from core.models.platform_model import CompanyScopedModel, instant_field
+from core.utils.time import utcnow
+
+type Architecture = Literal["amd64", "arm64"]
+type Digest = Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
 
 
 class SandboxProgram(CompanyScopedModel):
@@ -31,45 +30,9 @@ class SandboxProgram(CompanyScopedModel):
     shim_digest: Digest = DbField(db_type="TEXT")
     architecture: Architecture = DbField(db_type="TEXT")
     image_bytes: int = DbField(gt=0, db_type="BIGINT")
-    created_at: datetime = DbField(default_factory=lambda: datetime.now(UTC))
+    created_at: datetime = instant_field(default_factory=utcnow)
 
     class Meta:
         is_table: bool = True
         table_name: str = "sandbox_programs"
         unique_together: list[tuple[str, str]] = [("company_id", "build_key")]
-
-    @classmethod
-    def identity(cls, build_key: Digest) -> str:
-        owner = require_active_company_id()
-        return hashlib.sha256(f"{owner}:{build_key}".encode()).hexdigest()
-
-    @override
-    async def pre_save(self, *, is_create: bool, update_fields: set[str] | None = None) -> None:
-        if not is_create or update_fields is not None:
-            raise ValueError("programs are immutable")
-        if (
-            self.company_id != require_active_company_id()
-            or self.program_id != self.identity(self.build_key)
-        ):
-            raise ValueError("invalid program identity")
-
-    @classmethod
-    async def ensure_publication(cls, candidate: Self) -> Self:
-        """Конкурирующие сборки одинакового снимка обязаны совпасть побайтно."""
-        try:
-            async with atomic(using="shared"):
-                return await cls.objects.create(instance=candidate)
-        except UniqueViolationError:
-            current = await cls.get(candidate.program_id)
-            if current is None:
-                raise
-            if current.model_dump(exclude={"created_at"}) != candidate.model_dump(exclude={"created_at"}):
-                raise PlatformConflictError("program build produced inconsistent artifacts")
-            return current
-
-    @classmethod
-    async def require_published(cls, program_id: str) -> Self:
-        program = await cls.get(program_id)
-        if program is None:
-            raise PlatformNotFoundError("sandbox program not found")
-        return program

@@ -1,11 +1,11 @@
 [Unit]
-Description=Linnex Sandbox operator
+Description=Linnex Sandbox execution socket
 
 [Socket]
 ListenStream=/run/linnex/operator/worker.sock
 SocketMode=0600
-Accept=yes
-MaxConnections=32
+Accept=no
+Backlog=128
 RemoveOnStop=yes
 
 [Install]

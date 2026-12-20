@@ -15,6 +15,7 @@
  * `silent: true` — UI-only фабрика, .run() запрещён.
  */
 
+import { utcFromMilliseconds } from '@platform/lib/utils/instant.js';
 import { createAsyncOp } from '@platform/lib/events/index.js';
 import { applyAutoLayoutToBranchData, canvasNeedsAutoLayout } from '../../_helpers/flow-graph-auto-layout.js';
 import {
@@ -1208,7 +1209,7 @@ export const editorResource = createAsyncOp({
             return {
                 ...state,
                 flowConfig: { ...s.flowConfig, version: p.version },
-                publishedAt: new Date(event.meta.ts).toISOString(),
+                publishedAt: utcFromMilliseconds(event.meta.ts),
                 isDirty: p.dirty,
             };
         }

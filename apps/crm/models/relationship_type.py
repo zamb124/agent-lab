@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
@@ -10,12 +10,9 @@ from oxyde import Index
 from oxyde.queries.select import Query
 from pydantic import model_validator
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
+from core.utils.time import utcnow
 
 
 class RelationshipType(PlatformModel):
@@ -40,7 +37,7 @@ class RelationshipType(PlatformModel):
     type_id: str = DbField(max_length=100, db_index=True)
     company_id: str = DbField(max_length=100, db_index=True)
     name: str = DbField(max_length=200)
-    created_at: datetime = DbField(default_factory=_utcnow)
+    created_at: datetime = instant_field(default_factory=utcnow)
     description: str | None = DbField(default=None, db_type="TEXT")
     prompt: str | None = DbField(default=None, db_type="TEXT")
     is_directed: bool = DbField(default=True)

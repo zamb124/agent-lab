@@ -193,6 +193,15 @@ async def test_calendar_rejects_invalid_time_ranges(
     )
     assert invalid_list_response.status_code == 400
 
+    for invalid in ("2026-10-25T02:30:00", "2026-10-25T02:30:00+02:00", "2026-10-25T02:30:00-00:00"):
+        response = await frontend_client.post(
+            "/frontend/api/calendar/events/list",
+            json={"start_at": invalid, "end_at": "2026-10-25T04:30:00Z"},
+            headers=auth_headers_system,
+        )
+        assert response.status_code == 422, response.text
+        assert any(error["loc"] == ["body", "start_at"] for error in response.json()["detail"])
+
 
 @pytest.mark.asyncio
 async def test_calendar_google_oauth_start_redirects_to_provider(

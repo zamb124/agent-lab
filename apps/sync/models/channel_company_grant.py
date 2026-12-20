@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 
-from core.models.platform_model import PlatformModel
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 
 class SyncChannelCompanyGrant(PlatformModel):
@@ -34,7 +31,7 @@ class SyncChannelCompanyGrant(PlatformModel):
     channel_id: str = DbField(db_pk=True, max_length=64)
     company_id: str = DbField(max_length=100)
     created_by_user_id: str = DbField(max_length=64)
-    created_at: datetime = DbField(default_factory=_utcnow)
+    created_at: datetime = instant_field(default_factory=utcnow)
 
     @classmethod
     async def ensure_grant(

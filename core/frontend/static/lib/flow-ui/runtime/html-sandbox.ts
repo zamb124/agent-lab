@@ -159,6 +159,8 @@ function themeTokenSources(element: Element): Element[] {
 export function readThemeTokens(element: Element): Record<string, string> {
     const tokens: Record<string, string> = {};
     const sources = themeTokenSources(element);
+    const scheme = getComputedStyle(element).colorScheme;
+    if (scheme === 'light' || scheme === 'dark') tokens['--flow-ui-color-scheme'] = scheme;
     for (const name of FLOW_UI_HTML_THEME_TOKENS) {
         let value = '';
         for (const source of sources) {
@@ -183,7 +185,7 @@ function themeCss(tokens: Record<string, unknown>): string {
     return `:root{${declarations.join(';')}}`;
 }
 
-/** Высота кадра — ``scrollHeight``: ``getBoundingClientRect`` html часто равен вьюпорту iframe и залипает на min-height. */
+/** Измеряем содержимое без минимальной высоты viewport, чтобы блок мог уменьшаться. */
 const BOOTSTRAP = `
 (() => {
   const listeners = new Set();
@@ -202,7 +204,19 @@ const BOOTSTRAP = `
       el.hidden = !present(walk(state, el.getAttribute('data-show')));
     }
   };
-  const resize = () => post({ type: 'resize', height: Math.ceil(Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0, document.documentElement.getBoundingClientRect().height)) });
+  let pending = false;
+  let lastHeight = -1;
+  const resize = () => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      const height = Math.ceil(Math.max(document.body?.scrollHeight || 0, document.documentElement.getBoundingClientRect().height));
+      if (height === lastHeight) return;
+      lastHeight = height;
+      post({ type: 'resize', height });
+    });
+  };
   window.flowUi = Object.freeze({
     get state() { return state; },
     onChange(cb) { if (typeof cb !== 'function') throw new TypeError('flowUi.onChange expects a function'); listeners.add(cb); return () => listeners.delete(cb); },
@@ -218,7 +232,7 @@ const BOOTSTRAP = `
   });
   window.addEventListener('error', (event) => post({ type: 'error', message: String(event.message || 'error'), stack: event.error && event.error.stack ? String(event.error.stack) : '' }));
   window.addEventListener('unhandledrejection', (event) => post({ type: 'error', message: String(event.reason && event.reason.message || event.reason || 'rejection'), stack: event.reason && event.reason.stack ? String(event.reason.stack) : '' }));
-  document.addEventListener('DOMContentLoaded', () => { render(); resize(); new ResizeObserver(resize).observe(document.documentElement); });
+  document.addEventListener('DOMContentLoaded', () => { render(); resize(); new ResizeObserver(resize).observe(document.body); });
 })();
 `;
 
@@ -228,7 +242,7 @@ export function buildHtmlSrcdoc({ source, tokens = {} }: { source: unknown; toke
     return `<!doctype html><html><head><meta charset="utf-8">`
         + `<meta http-equiv="Content-Security-Policy" content="${FLOW_UI_HTML_CSP}">`
         + `<style id="flow-ui-theme">${themeCss(tokens)}</style>`
-        + `<style>html,body{margin:0;height:auto;background:transparent;color:var(--flow-ui-text,inherit);font:14px/1.45 system-ui,sans-serif}</style>`
+        + `<style>html:root{color-scheme:var(--flow-ui-color-scheme,light dark)}html,body{margin:0;height:auto;background:transparent;color:var(--flow-ui-text,inherit);font:14px/1.45 system-ui,sans-serif}</style>`
         + `<script>${BOOTSTRAP}</script></head><body>${source}</body></html>`;
 }
 

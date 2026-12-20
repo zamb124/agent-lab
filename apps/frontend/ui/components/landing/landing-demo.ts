@@ -1,3 +1,4 @@
+import { readInstantMilliseconds } from '@platform/lib/utils/instant.js';
 import { html, nothing } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import type { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -84,9 +85,8 @@ export class LandingDemo {
 
     private async issueHeaders(embedId: string) {
         const result = await this.session.run({ embed_id: embedId, expires_in_seconds: 900 });
-        const expiresAt = isPlainRecord(result) && typeof result.expires_at === 'string'
-            ? Date.parse(result.expires_at) : NaN;
-        if (!isPlainRecord(result) || typeof result.token !== 'string' || !result.token || !Number.isFinite(expiresAt)) {
+        const expiresAt = isPlainRecord(result) ? readInstantMilliseconds(result.expires_at) : null;
+        if (!isPlainRecord(result) || typeof result.token !== 'string' || !result.token || expiresAt === null) {
             this.host.toast('digital_workers.session_error_generic', { namespace: 'landing', type: 'error' });
             throw new Error('Landing demo session unavailable');
         }

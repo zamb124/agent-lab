@@ -20,9 +20,9 @@ The component provides the shared platform interface for file attachments. The i
 ## Public contract
 
 - Public reactive properties: `files`, `readonly`, `uploadOpName`, `uploadSpec`, `openSource`, `layout`, `compact`.
-- Internal render state: `_uploading`.
+- Internal render state: `_pending`, `_retry`.
 - DOM events emitted by the implementation: `files-change`.
-- Significant rendered elements: `platform-icon`, `button`, `input`.
+- Significant rendered elements: `platform-icon`, `platform-button`, `input`.
 
 ## Variants and states
 
@@ -30,11 +30,11 @@ The component provides the shared platform interface for file attachments. The i
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- After a failure the first file stays in the list. Retry uploads only the failed file. Changing the upload spec, switching to read-only mode or disconnecting cancels the request.
 
 ## Keyboard and accessibility
 
-There is no component-specific `keydown` handler. The template uses a native `<button>`, so the browser provides Enter/Space activation and disabled behavior. The implementation sets no component-specific `role`/`aria-*` attributes.
+Open and remove have separate buttons labeled with the file name. A local `role="alert"` announces upload errors. Adding another file is blocked while a request is pending.
 
 ## Mobile
 

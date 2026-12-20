@@ -3,6 +3,9 @@
  */
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import { prefersReducedMotion } from '../utils/motion.js';
+import { isPlainRecord } from '../events/payload.js';
+import { vizColors, watchVizTheme } from '../utils/viz-theme.js';
 import { PlatformElement } from '../platform-element/index.js';
 
 type EchartsApi = typeof import('echarts');
@@ -17,12 +20,8 @@ function loadEcharts(): Promise<EchartsApi> {
     return _echartsPromise;
 }
 
-function platformEchartsTheme() {
-    const styles = getComputedStyle(document.documentElement);
-    const pick = (name: string, fallback: string): string => {
-        const value = styles.getPropertyValue(name).trim();
-        return value.length > 0 ? value : fallback;
-    };
+function platformEchartsTheme(host: HTMLElement) {
+    const pick = vizColors(host);
     return {
         color: [
             pick('--accent', '#3b82f6'),
@@ -117,9 +116,15 @@ export class PlatformEchartsHost extends PlatformElement {
         this._resizeObserver = null;
         this._loadError = '';
         this._bootToken = 0;
+        watchVizTheme(this, () => {
+            this._teardown();
+            void this._syncChart();
+        });
     }
 
     override updated(changed: PropertyValues<this>): void {
+        super.updated(changed);
+        if (!this.isConnected) return;
         if (changed.has('option') || changed.has('suspended')) {
             void this._syncChart();
         }
@@ -127,7 +132,7 @@ export class PlatformEchartsHost extends PlatformElement {
 
     override connectedCallback(): void {
         super.connectedCallback();
-        void this._syncChart();
+        if (this.hasUpdated) void this._syncChart();
     }
 
     override disconnectedCallback(): void {
@@ -149,16 +154,15 @@ export class PlatformEchartsHost extends PlatformElement {
 
     async _syncChart() {
         const token = ++this._bootToken;
-        if (this.suspended) {
-            return;
-        }
         const option = this.option;
-        if (!option || typeof option !== 'object') {
-            this._loadError = 'echarts option required';
-            this.requestUpdate();
+        if (this.suspended || !option) {
+            this._teardown();
             return;
         }
-        this._loadError = '';
+        if (this._loadError) {
+            this._loadError = '';
+            this.requestUpdate();
+        }
         await this.updateComplete;
         if (token !== this._bootToken) {
             return;
@@ -173,7 +177,7 @@ export class PlatformEchartsHost extends PlatformElement {
                 return;
             }
             if (!this._chart) {
-                this._chart = echarts.init(root, platformEchartsTheme(), { renderer: 'canvas' });
+                this._chart = echarts.init(root, platformEchartsTheme(this), { renderer: 'canvas' });
                 this._resizeObserver = new ResizeObserver(() => {
                     if (this._chart && !this.suspended) {
                         this._chart.resize();
@@ -181,9 +185,15 @@ export class PlatformEchartsHost extends PlatformElement {
                 });
                 this._resizeObserver.observe(root);
             }
-            this._chart.setOption(option, { notMerge: true });
+            this._chart.setOption({
+                ...option,
+                aria: { enabled: true, ...(isPlainRecord(option.aria) ? option.aria : {}) },
+                ...(prefersReducedMotion() ? { animation: false } : {}),
+            }, { notMerge: true });
             this._chart.resize();
         } catch (error) {
+            if (token !== this._bootToken) return;
+            this._teardown();
             this._loadError = error instanceof Error ? error.message : String(error);
             this.requestUpdate();
             this.emit('editor-error', { code: 'echarts_init_failed', message: this._loadError });
@@ -198,8 +208,8 @@ export class PlatformEchartsHost extends PlatformElement {
     }
 
     override render(): TemplateResult {
-        if (this._loadError) {
-            return html`<div class="state state-error">${this._loadError}</div>`;
+        if (this._loadError && this.option) {
+            return html`<div role="alert" class="state state-error">${this._loadError}</div>`;
         }
         if (!this.option) {
             return html`<div class="state">No chart option</div>`;

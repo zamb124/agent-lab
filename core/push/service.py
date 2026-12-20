@@ -51,7 +51,7 @@ class WebPushService:
                 vapid_private_key=self.vapid_private_key,
                 vapid_claims=claims,
                 timeout=10,
-                ttl=3600,
+                ttl=message.ttl(),
             )
         except WebPushException as exc:
             status = exc.response.status_code if exc.response is not None else None

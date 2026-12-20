@@ -967,7 +967,7 @@ export class FlowsLlmConfigEditor extends PlatformElement {
                                                   .text=${this.t('llm_config_editor.extra_request_body_hint')}
                                               ></platform-help-hint>
                                           </span>
-                                          <platform-json-editor validate-json show-toolbar="false"
+                                          <platform-json-editor validate-json .showToolbar=${false}
                                               .value=${extraJson}
                                               .readonly=${this.readOnly}
                                               @change=${this.readOnly

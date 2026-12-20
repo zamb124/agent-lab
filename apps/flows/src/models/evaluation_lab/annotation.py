@@ -11,7 +11,7 @@ from oxyde import Index
 from apps.flows.src.models.evaluation_lab.contracts import (
     EvaluationAnnotationType,
 )
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 from core.types import JsonObject
 
 
@@ -32,8 +32,8 @@ class EvaluationAnnotation(CompanyScopedModel):
     run_id: str = DbField(db_index=True)
     annotation_type: EvaluationAnnotationType = DbField()
     created_by: str = DbField()
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     company_id: str = DbField(default="", db_index=True)
     case_run_id: str | None = DbField(default=None)
     case_id: str | None = DbField(default=None)

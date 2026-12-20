@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from datetime import datetime
 
 from a2a.types import (
     Message,
@@ -13,6 +12,7 @@ from a2a.types import (
 )
 
 from core.a2a.task_projection import TaskProjectionEvent
+from core.utils.time import Instant
 
 A2A_TASK_SNAPSHOT_KIND = "task"
 ARTIFACT_UPDATE_KIND = "artifact_update"
@@ -50,7 +50,7 @@ class A2AStoredEvent:
     event_identity: str
     event: TaskProjectionEvent
     source_fingerprint: str
-    published_at: datetime | None
+    published_at: Instant | None
 
 
 

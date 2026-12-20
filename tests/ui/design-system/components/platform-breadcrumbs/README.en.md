@@ -30,7 +30,7 @@ The component provides the shared platform interface for breadcrumbs. The implem
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- [Route, current page label and intermediate breadcrumbs](../../../../frontend_core/browser/components/platform-breadcrumbs.spec.ts).
 
 ## Keyboard and accessibility
 

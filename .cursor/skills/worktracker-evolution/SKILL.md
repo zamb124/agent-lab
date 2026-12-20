@@ -5,6 +5,8 @@ description: "Автономное рекурсивное развитие workt
 
 # Worktracker Evolution
 
+При работе с платформой → `main.mdc` § Единый контракт действия.
+
 Процедура развития `WorkItem` — единого ядра задач Платформы (`core/worktracker/`, `apps/worktracker/`) — до уровня трекера imanloc и выше. Источник идей — `/Users/viktor-shved/PycharmProjects/imanloc/apps/tracker` и его канон `/Users/viktor-shved/PycharmProjects/imanloc/.cursor/rules/tracker/tracker.mdc`. Закон кода — `.cursor/rules/`: `main.mdc`, `architecture.mdc`, `worktracker.mdc` и правила-владельцы смежных доменов. Скил норм не пересказывает: он задаёт порядок работы, каталог возможностей, перевод механизмов источника в механизмы Платформы и планку UI.
 
 ## Два абсолюта
@@ -153,6 +155,8 @@ LOOP:
 - **Агентский путь** — новый `op_*` получает builtin tool и строку в агентском скиле `apps/flows/bundles/_seed/agent_skills/` → `agent_skills.mdc`; без этого возможность агенту недоступна.
 
 ## Проверка перед «готово»
+
+Сверь обе доски с инспектором и второй сессией по `references/ui-bar.md`. Пробел в общем поведении устрани у владельца → `ui_components.mdc` § WorkItem в чужом UI.
 
 - Инвариант среза доказан тестом на реальной инфраструктуре → `testing.mdc` § Канон: `make test-up`, затем `uv run pytest tests/worktracker/ -q`; новая команда — кейс тождества WS и REST в `tests/realtime/test_worktracker_commands.py`.
 - Затронуты HITL, flow-сотрудник или CRM — их тесты из `worktracker.mdc` § Гейты.

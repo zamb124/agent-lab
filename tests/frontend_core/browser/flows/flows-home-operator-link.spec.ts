@@ -1,3 +1,4 @@
+import { setViewport } from '@web/test-runner-commands';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { collectFactories } from '@platform/lib/events/factories/register.js';
@@ -15,7 +16,7 @@ import { secretsVariablesResource } from '@platform/lib/events/resources/secrets
 import { workItemCountsOp } from '@platform/lib/events/resources/work-items.resource.js';
 import { agentSkillsResource } from '../../../../apps/flows/ui/events/resources/agent-skills.resource.js';
 import '../../../../apps/flows/ui/pages/flows-home-page.js';
-import { qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 const FACTORIES = [
     flowsResource,
@@ -137,7 +138,7 @@ describe('flows-home-page HITL / operator link to worktracker', () => {
         expect(qs(root, '.catalog-cover').textContent?.trim()).to.equal('OR');
         bus.dispatch('flows/flows/list_failed', { message: 'No access', error_code: 'forbidden' });
         await elementUpdated(el);
-        expect(qsa(root, '.flow-card,.metric-grid')).to.have.length(0);
+        expect(qsa(root, '.flow-card,.metric-grid,[data-action=create-flow]')).to.have.length(0);
         expect(qsa(root, 'platform-empty-state[icon="lock"] [data-action="retry"]')).to.have.length(1);
     });
 
@@ -153,7 +154,44 @@ describe('flows-home-page HITL / operator link to worktracker', () => {
         qs(shadow(qs(root, '[data-action="retry"]')), 'button').click();
         await waitUntil(() => qsa(root, 'platform-empty-state[icon="workflow"]').length === 1, 'empty catalog');
         expect(qsa(root, '[data-action="retry"]')).to.have.length(0);
-        expect(qsa(root, '.catalog-actions')).to.have.length(1);
+        expect(qsa(root, 'page-header [data-action=create-flow]')).to.have.length(1);
+    });
+
+    it('на 320 px действия каталога помещаются в одну строку и сохраняют доступные названия', async () => {
+        const viewport = { width: innerWidth, height: innerHeight };
+        try {
+            await ensureTokensLoaded();
+            await setViewport({ width: 320, height: 680 });
+            bootstrapHomeBus();
+            const el = await fixture<TestEl>(html`<flows-home-page></flows-home-page>`);
+            getPlatformBus().dispatch('flows/flows/list_loaded', EMPTY_PAGE);
+            await elementUpdated(el);
+            const header = qs(shadow(el), 'page-header');
+            const create = qs(header, '[data-action=create-flow]');
+            expect(create.getAttribute('icon')).to.equal('plus');
+            expect(create.hasAttribute('icon-only')).to.equal(true);
+            expect(create.getAttribute('aria-label')).to.be.a('string').and.not.empty;
+            expect(qsa(header, 'platform-button[data-action]')).to.have.length(3);
+            await waitUntil(() => create.clientWidth > 0 && create.slot === 'actions');
+            const first = create.getBoundingClientRect();
+            expect(first.width).to.be.closeTo(first.height, 1);
+            expect(first.width).to.be.at.most(48);
+            const title = qs(shadow(header), 'h1').getBoundingClientRect();
+            expect(first.top + first.height / 2).to.be.closeTo(title.top + title.height / 2, 2);
+            for (const button of qsa(header, 'platform-button')) {
+                expect(button.getAttribute('aria-label')).to.be.a('string').and.not.empty;
+                if (button.slot === 'overflow') continue;
+                const bounds = button.getBoundingClientRect();
+                expect(bounds.height).to.be.closeTo(first.height, 1);
+                expect(bounds.right).to.be.at.most(320);
+            }
+            const opened: string[] = [];
+            el.openModal = (kind: string) => opened.push(kind);
+            qs(shadow(create), 'button').click();
+            expect(opened).to.deep.equal(['flows.flow_create']);
+        } finally {
+            await setViewport(viewport);
+        }
     });
 
     it('quick action "operator" ведёт в worktracker inbox', async () => {

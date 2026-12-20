@@ -10,7 +10,7 @@ from oxyde import Field as DbField
 from oxyde import Index
 
 from apps.stock.models.common import MONEY_DB, QTY_DB, STOCK_DB
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class StockValueLayerConsumption(PlatformModel):
@@ -36,7 +36,7 @@ class StockValueLayerConsumption(PlatformModel):
     in_layer_id: str = DbField(max_length=64)
     quantity: Decimal = DbField(db_type=QTY_DB)
     value: Decimal = DbField(db_type=MONEY_DB)
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
 
     @classmethod
     async def write(cls, consumption: Self) -> Self:

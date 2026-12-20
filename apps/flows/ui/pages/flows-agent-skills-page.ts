@@ -12,6 +12,9 @@ import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import '../components/agent-skills/flows-agent-skills-list.js';
+import '../modals/editor-tools.js';
+import '../modals/flows-agent-skill-create-modal.js';
+import '../modals/flows-agent-skill-import-modal.js';
 import '../components/agent-skills/flows-agent-skill-editor.js';
 import '../components/agent-skills/flows-agent-skills-how-it-works.js';
 import { asArray, asString, isPlainObject } from '../_helpers/flows-resolvers.js';
@@ -55,8 +58,10 @@ export class FlowsAgentSkillsPage extends PlatformPage {
             .pane-empty {
                 display: flex;
                 flex-direction: column;
-                justify-content: center;
+                justify-content: safe center;
                 min-height: 100%;
+                box-sizing: border-box;
+                flex-shrink: 0;
                 padding: var(--space-4);
             }
         `,
@@ -200,14 +205,12 @@ export class FlowsAgentSkillsPage extends PlatformPage {
         const hasSelection = typeof this._selectedId === 'string' && this._selectedId.length > 0;
         return html`
             <page-header title=${this.t('agent_skills.page_title')} subtitle=${this.t('agent_skills.page_subtitle')}>
-                <platform-button slot="actions" variant="secondary" density="compact" @click=${this._openImport}>
-                    <platform-icon name="upload" size="16"></platform-icon>
-                    ${this.t('agent_skills.action_import')}
-                </platform-button>
-                <platform-button slot="actions" variant="primary" density="compact" @click=${this._openCreate}>
-                    <platform-icon name="plus" size="16"></platform-icon>
-                    ${this.t('agent_skills.action_create')}
-                </platform-button>
+                <platform-button slot="actions" icon="upload"
+                    aria-label=${this.t('agent_skills.action_import')}
+                    variant="secondary" density="compact" @click=${this._openImport}></platform-button>
+                <platform-button slot="actions" icon="plus"
+                    aria-label=${this.t('agent_skills.action_create')}
+                    variant="primary" density="compact" @click=${this._openCreate}></platform-button>
             </page-header>
             <div class="master-detail" data-selected=${String(hasSelection)}>
                 <div class="master">

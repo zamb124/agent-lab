@@ -20,5 +20,6 @@ echo "[2/2] gradle bundleRelease"
 
 OUT="$ANDROID_DIR/app/build/outputs/bundle/release/app-release.aab"
 if [[ -f "$OUT" ]]; then
+  node "$ROOT/scripts/aso.ts" linnex android "$ANDROID_DIR/app/build/outputs"
   echo "AAB готов: $OUT"
 fi

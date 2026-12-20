@@ -3,9 +3,10 @@
  */
 
 import { fixture, html, expect, oneEvent, elementUpdated } from '../helpers/render.js';
+import { sendKeys, sendMouse } from '@web/test-runner-commands';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/platform-menu.js';
-import { qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 import type { PlatformMenuItem } from '@platform/lib/components/platform-menu.js';
 
 const ITEMS: PlatformMenuItem[] = [
@@ -151,15 +152,37 @@ describe('platform-menu', () => {
 
     it('Enter выбирает активный пункт', async () => {
         const el = await mountMenu();
-        const menu = qs(shadow(el), '[role="menu"]');
         el.focusFirstItem();
         await elementUpdated(el);
 
         const selected = oneEvent(el, 'menu-select');
-        menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        await sendKeys({ press: 'Enter' });
         const event = await selected;
 
         expect((event as CustomEvent).detail.id).to.equal('rename');
+    });
+
+    it('keeps keyboard selection on the focused action while hovering another and commits Space on release', async function () {
+        this.timeout(10_000);
+        await ensureTokensLoaded();
+        const el = await mountMenu();
+        el.focusFirstItem();
+        await elementUpdated(el);
+        const root = shadow(el);
+        const first = qs(root, '[data-menu-item=rename]');
+        const other = qs(root, '[data-menu-item=delete]').getBoundingClientRect();
+        const picks: string[] = [];
+        el.addEventListener('menu-select', event => picks.push((event as CustomEvent).detail.id));
+        await sendMouse({ type: 'move', position: [Math.round(other.x + 5), Math.round(other.y + 5)] });
+        expect(root.activeElement).to.equal(first);
+        await sendKeys({ down: 'Space' });
+        try {
+            expect(picks).to.be.empty;
+            expect(getComputedStyle(first).boxShadow).to.include('inset');
+        } finally {
+            await sendKeys({ up: 'Space' });
+        }
+        expect(picks).to.deep.equal(['rename']);
     });
 
     it('набор букв переводит фокус на подходящий пункт', async () => {

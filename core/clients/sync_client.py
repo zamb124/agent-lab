@@ -161,6 +161,8 @@ class SyncClient:
         thread_id: str | None = None,
         parent_message_id: str | None = None,
         mentioned_user_ids: list[str] | None = None,
+        *,
+        request_id: str | None = None,
     ) -> JsonObject:
         if isinstance(channel_id, SyncSendMessageArgs):
             args = channel_id
@@ -175,6 +177,8 @@ class SyncClient:
         payload: JsonObject = {
             "contents": [{"type": "text/plain", "order": 0, "data": {"body": args.text}}],
         }
+        if request_id is not None:
+            payload["request_id"] = request_id
         if args.thread_id is not None:
             payload["thread_id"] = args.thread_id
         if args.parent_message_id is not None:

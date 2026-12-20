@@ -65,6 +65,39 @@ async def _approve(client: AsyncClient, headers: dict[str, str], body: JsonObjec
 
 @pytest.mark.asyncio
 class TestDesktopAuthApi:
+    async def test_first_login_uses_company_session_issued_on_creation(
+        self, frontend_client: AsyncClient, unique_id: str
+    ) -> None:
+        """Первая компания и подтверждение Desktop используют одну сессию без повторного входа."""
+        user_id = f"desktop-first-{unique_id}"
+        _ = await User.set(User(user_id=user_id, name="Desktop", companies={}, active_company_id=""))
+        token = get_token_service().create_token(user_id, company_id="")
+        headers = {"Authorization": f"Bearer {token}"}
+        verifier, challenge = _pkce_pair()
+        body = _approve_body(challenge, device_name=f"desktop-{unique_id}")
+
+        companies = await frontend_client.get("/frontend/api/companies/me", headers=headers)
+        assert companies.status_code == 200, companies.text
+        assert _body(companies)["items"] == []
+        denied = await frontend_client.post(_APPROVE, headers=headers, json=body)
+        assert denied.status_code == 403, denied.text
+        assert _body(denied)["error_code"] == "company_not_selected"
+
+        created = await frontend_client.post(
+            "/frontend/api/companies",
+            headers=headers,
+            json={"name": "Desktop", "slug": f"desktop-{secrets.token_hex(6)}"},
+        )
+        assert created.status_code == 200, created.text
+        assert "auth_token" in created.cookies
+        code = await _approve(frontend_client, {}, body)
+        exchanged = await frontend_client.post(
+            _EXCHANGE, json={"handoff_code": code, "code_verifier": verifier}
+        )
+        assert exchanged.status_code == 200, exchanged.text
+        assert _body(exchanged)["company_id"] == _str_field(_body(created), "company_id")
+        assert _body(exchanged)["user_id"] == user_id
+
     async def test_approve_then_exchange_issues_device_key_named_by_client(
         self, frontend_client: AsyncClient, auth_headers: dict[str, str], auth_token: str, unique_id: str
     ) -> None:

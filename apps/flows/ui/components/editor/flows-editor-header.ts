@@ -3,7 +3,7 @@
  *
  * Desktop: одна chrome-row (~60px) — back / title / branches / workspace / contextual tools / actions.
  * Interface-инструменты приходят слотом ``workspace-tools``; Publish и статус общие на все ракурсы.
- * Mobile: branches — вторая строка; overflow-menu для tiered actions.
+ * До 1024px: branches — вторая строка; overflow-menu для tiered actions.
  *
  * Источники state:
  *   - useOp('flows/editor').state.flowConfig — текущая модель flow.
@@ -177,7 +177,7 @@ export class FlowsEditorHeader extends PlatformElement {
         branchId: { type: String, attribute: 'branch-id' },
         interfaceDirty: { type: Boolean },
         interfaceProblems: { attribute: false },
-        _isMobile: { state: true },
+        _compactHeader: { state: true },
         _overflowOpen: { state: true },
         _problemsOpen: { state: true },
     }
@@ -186,7 +186,7 @@ export class FlowsEditorHeader extends PlatformElement {
     declare branchId: string;
     declare interfaceDirty: boolean;
     declare interfaceProblems: readonly DocumentProblem[];
-    declare _isMobile: boolean;
+    declare _compactHeader: boolean;
     declare _overflowOpen: boolean;
     declare _problemsOpen: boolean;
 
@@ -206,9 +206,11 @@ export class FlowsEditorHeader extends PlatformElement {
                 box-shadow: var(--glass-shadow-subtle);
             }
 
-            @media (min-width: 768px) {
+            @media (min-width: 1024px) {
                 :host {
                     gap: 0;
+                    padding-block: 0;
+                    justify-content: center;
                 }
             }
 
@@ -324,11 +326,7 @@ export class FlowsEditorHeader extends PlatformElement {
                 flex: 0 0 auto;
             }
 
-            @media (min-width: 768px) {
-                .chrome-row-primary {
-                    min-height: var(--flows-editor-chrome-stack-height);
-                }
-
+            @media (min-width: 1024px) {
                 .branches-slot {
                     display: flex;
                 }
@@ -356,6 +354,12 @@ export class FlowsEditorHeader extends PlatformElement {
                 align-items: center;
                 gap: var(--space-2);
                 isolation: isolate;
+            }
+
+            .desktop-only-actions {
+                display: flex;
+                align-items: center;
+                gap: var(--space-1);
             }
 
             .workspace-tools {
@@ -447,7 +451,7 @@ export class FlowsEditorHeader extends PlatformElement {
                 white-space: nowrap;
             }
 
-            @media (max-width: 767px) {
+            @media (max-width: 1023px) {
                 .desktop-only-actions {
                     display: none;
                 }
@@ -457,6 +461,17 @@ export class FlowsEditorHeader extends PlatformElement {
                     max-width: none;
                 }
 
+                .row-left, .title-group { gap: var(--space-1); }
+                .status-badge {
+                    display: block;
+                    max-width: 48%;
+                    box-sizing: border-box;
+                    overflow: hidden;
+                    white-space: nowrap;
+                    text-overflow: ellipsis;
+                    padding-inline: var(--space-1);
+                    letter-spacing: normal;
+                }
                 .flow-name-field {
                     min-width: 0;
                     max-width: min(180px, 42vw);
@@ -493,10 +508,7 @@ export class FlowsEditorHeader extends PlatformElement {
         this.branchId = 'base';
         this.interfaceDirty = false;
         this.interfaceProblems = [];
-        this._isMobile =
-            typeof window !== 'undefined' &&
-            typeof window.matchMedia === 'function' &&
-            window.matchMedia('(max-width: 767px)').matches;
+        this._compactHeader = false;
         this._overflowOpen = false;
         this._problemsOpen = false;
         /** @type {HTMLElement | null} */
@@ -556,17 +568,10 @@ export class FlowsEditorHeader extends PlatformElement {
         if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
             return;
         }
-        const editorMql = window.matchMedia('(max-width: 767px)');
-        this.useDomEvent(editorMql, 'change', () => {
-            const nextMobile = editorMql.matches;
-            if (nextMobile !== this._isMobile) {
-                this._isMobile = nextMobile;
-            }
-        });
-        const next = editorMql.matches;
-        if (next !== this._isMobile) {
-            this._isMobile = next;
-        }
+        const editorMql = window.matchMedia('(max-width: 1023px)');
+        const updateLayout = () => { this._compactHeader = editorMql.matches; };
+        this.useDomEvent(editorMql, 'change', updateLayout);
+        updateLayout();
     }
 
     override disconnectedCallback(): void {
@@ -605,21 +610,21 @@ export class FlowsEditorHeader extends PlatformElement {
 
     _renderOverflowPortalContent() {
         return html`
-            ${this._isMobile
+            ${this._compactHeader
                 ? this._renderMenuButton({
                     label: this.t('editor_header.menu_employee'),
                     icon: 'ai',
                     onClick: this._openEmployeeSettings,
                 })
                 : nothing}
-            ${this._isMobile
+            ${this._compactHeader
                 ? this._renderMenuButton({
                     label: this.t('editor_header.menu_settings'),
                     icon: 'settings',
                     onClick: this._openFlowSettings,
                 })
                 : nothing}
-            ${this._isMobile
+            ${this._compactHeader
                 ? this._renderMenuButton({
                     label: this.t('editor_header.menu_lara'),
                     icon: 'ai',
@@ -923,7 +928,7 @@ export class FlowsEditorHeader extends PlatformElement {
             <platform-button
                 variant="ghost"
                 icon-only
-                density=${this._isMobile ? 'compact' : 'dense'}
+                density=${this._compactHeader ? 'compact' : 'dense'}
                 aria-label=${title}
                 title=${title}
                 data-action=${typeof dataAction === 'string' && dataAction.length > 0 ? dataAction : nothing}
@@ -1150,9 +1155,9 @@ export class FlowsEditorHeader extends PlatformElement {
         employeeActive: boolean,
     ) {
         const showBranches = typeof this.flowId === 'string' && this.flowId.length > 0;
-        const statusBadge = html`<span class="status-badge" data-status=${status.key}>${this.t(status.textKey)}</span>`;
+        const statusBadge = html`<span class="status-badge" data-status=${status.key} title=${this.t(status.textKey)}>${this.t(status.textKey)}</span>`;
         const tools = html`
-            <div class="row-center" slot=${this._isMobile ? 'tools' : nothing}>
+            <div class="row-center" slot=${this._compactHeader ? 'tools' : nothing}>
                 <platform-segmented-control
                     icon-only
                     density="dense"
@@ -1175,7 +1180,6 @@ export class FlowsEditorHeader extends PlatformElement {
                         onClick: () => this._toggleExecutionPanel(),
                     })
                     : nothing}
-                ${this._isMobile ? statusBadge : nothing}
                 <div class="header-actions" @click=${(e: Event) => e.stopPropagation()}>
                     <platform-help-hint
                         .label=${this.t('editor_header.editor_help_label')}
@@ -1209,7 +1213,8 @@ export class FlowsEditorHeader extends PlatformElement {
         `;
         const publishLabel = saving ? this.t('editor_header.saving') : this.t('editor_header.publish');
         return html`
-            <page-header .breadcrumbLabel=${this.breadcrumbLabel}>
+            <page-header>
+                <platform-breadcrumbs slot="breadcrumbs" compact .currentLabel=${this.breadcrumbLabel}></platform-breadcrumbs>
                 <div slot="title" class="chrome-row chrome-row-primary">
                     <div class="row-left">
                         <platform-button
@@ -1233,22 +1238,22 @@ export class FlowsEditorHeader extends PlatformElement {
                                 placeholder=${this.t('editor_header.flow_name_placeholder')}
                                 @change=${this._onNameChange}
                             ></platform-field>
-                            ${this._isMobile ? nothing : statusBadge}
+                            ${statusBadge}
                         </div>
                     </div>
 
-                    ${showBranches && !this._isMobile
+                    ${showBranches && !this._compactHeader
                         ? html`<div class="branches-slot">${this._renderBranchesControls(branchItems)}</div>`
                         : nothing}
 
-                    ${this._isMobile ? nothing : tools}
+                    ${this._compactHeader ? nothing : tools}
                 </div>
-                ${this._isMobile ? tools : nothing}
+                ${this._compactHeader ? tools : nothing}
                 <platform-button slot="actions" variant="primary" density="compact" data-action="publish"
-                    ?icon-only=${this._isMobile} title=${publishLabel} aria-label=${publishLabel}
+                    ?icon-only=${this._compactHeader} title=${publishLabel} aria-label=${publishLabel}
                     ?disabled=${saving} @click=${this._save}>
                     <platform-icon name="save" size="16"></platform-icon>
-                    ${this._isMobile ? nothing : publishLabel}
+                    ${this._compactHeader ? nothing : publishLabel}
                 </platform-button>
                 ${this._renderOverflowMenu(hasBundleUpdate)}
             </page-header>
@@ -1259,7 +1264,7 @@ export class FlowsEditorHeader extends PlatformElement {
         if (typeof this.flowId !== 'string' || this.flowId.length === 0) {
             return '';
         }
-        if (!this._isMobile) {
+        if (!this._compactHeader) {
             return '';
         }
         return html`

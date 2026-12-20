@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import secrets
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from urllib.parse import urlencode
 from uuid import uuid4
 
@@ -33,6 +33,7 @@ from core.logging import get_logger
 from core.platform_brand.resolver import resolve_oauth_brand_origin
 from core.types import JsonObject, parse_json_object, require_json_object
 from core.utils.domain import is_allowed_integration_return_origin
+from core.utils.time import utcnow, utcnow_iso
 
 logger = get_logger(__name__)
 
@@ -178,7 +179,7 @@ class OAuthService:
             "redirect_uri": redirect_uri,
             "return_path": return_path,
             "scopes": " ".join(scopes),
-            "created_at": datetime.now(timezone.utc).isoformat(),
+            "created_at": utcnow_iso(),
         }
         if amocrm_subdomain is not None and str(amocrm_subdomain).strip() != "":
             state_payload["amocrm_subdomain"] = str(amocrm_subdomain).strip()
@@ -367,12 +368,12 @@ class OAuthService:
         expires_at = None
         expires_in = token_payload.get("expires_in")
         if isinstance(expires_in, int) and expires_in > 0:
-            expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
+            expires_at = utcnow() + timedelta(seconds=expires_in)
 
         scope = token_payload.get("scope")
         token_type = token_payload.get("token_type")
 
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         metadata: JsonObject = {}
         if provider == IntegrationProvider.AMOCRM:
             if not amocrm_subdomain:
@@ -536,7 +537,7 @@ class OAuthService:
         expires_at = None
         expires_in = token_payload.get("expires_in")
         if isinstance(expires_in, int) and expires_in > 0:
-            expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
+            expires_at = utcnow() + timedelta(seconds=expires_in)
 
         next_refresh_token = token_payload.get("refresh_token")
         if not isinstance(next_refresh_token, str) or next_refresh_token == "":
@@ -552,7 +553,7 @@ class OAuthService:
                 "expires_at": expires_at,
                 "token_type": token_type if isinstance(token_type, str) else credential.token_type,
                 "scope": scope if isinstance(scope, str) else credential.scope,
-                "updated_at": datetime.now(timezone.utc),
+                "updated_at": utcnow(),
             }
         )
         await IntegrationCredential.upsert_by_credential_id(refreshed)
@@ -601,6 +602,4 @@ class OAuthService:
         if credential.expires_at is None:
             return False
         expires_at = credential.expires_at
-        if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=timezone.utc)
-        return expires_at <= datetime.now(timezone.utc) + TOKEN_EXPIRY_BUFFER
+        return expires_at <= utcnow() + TOKEN_EXPIRY_BUFFER

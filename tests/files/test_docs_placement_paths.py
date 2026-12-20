@@ -5,12 +5,13 @@ from __future__ import annotations
 import pytest
 
 from core.documents.paths import source_catalog_path
-from core.files.create_spec import FileSourceKind, FileSourceRef
+from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.registry import (
     DOCS_PLACEMENT_EXEMPT_SOURCE_KINDS,
     PLACED_SOURCE_KINDS,
     is_docs_placement_exempt,
 )
+from core.files.storage import stored_file_name
 
 
 def test_every_source_kind_is_placed_or_exempt() -> None:
@@ -131,3 +132,33 @@ def test_source_catalog_path(kind: FileSourceKind, source_ref: FileSourceRef, ex
 def test_code_agent_source_requires_explicit_branch() -> None:
     with pytest.raises(ValueError, match="branch_id required"):
         source_catalog_path(FileSourceKind.CODE_AGENT_SOURCE, FileSourceRef(flow_id="my_flow", node_id="n1"))
+
+
+@pytest.mark.parametrize(("kind", "field"), [
+    ("crm_entity", "entity_id"),
+    ("stock_entity", "entity_id"),
+    ("office_document", "placement"),
+])
+def test_file_placement_is_checked_after_deserialization(kind: str, field: str) -> None:
+    with pytest.raises(ValueError, match=field):
+        _ = FileCreateSpec.model_validate({
+            "source_kind": kind, "source_ref": {}, "retention": {"kind": "platform_default"},
+        })
+
+
+@pytest.mark.parametrize("filename", ["Gemfile", "Makefile", ".env", "main.rb"])
+def test_source_name_survives_upload(filename: str) -> None:
+    spec = FileCreateSpec.model_validate({
+        "source_kind": "code_agent_source",
+        "source_ref": {"flow_id": "flow", "node_id": "report", "branch_id": "main"},
+        "retention": {"kind": "platform_default"},
+    })
+    assert stored_file_name(
+        filename, "application/octet-stream", source_kind=spec.source_kind, keep_exact_name=spec.keep_exact_name
+    ) == filename
+
+
+def test_extension_inference_for_regular_files() -> None:
+    kind = FileSourceKind.PLATFORM_AUXILIARY
+    assert stored_file_name("report", "text/plain", source_kind=kind, keep_exact_name=False) == "report.txt"
+    assert stored_file_name("report", "text/plain", source_kind=kind, keep_exact_name=True) == "report"

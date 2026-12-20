@@ -1,0 +1,92 @@
+{
+  "period": "ios_control_including_queue",
+  "local_start": "2026-12-19T19:31:25",
+  "timezone": "Europe/Moscow",
+  "probe_timeout_ms": 10000,
+  "pause_after_probe_ms": 5000,
+  "docker_exec": {
+    "elapsed_s_approx": 86,
+    "psql_select_1_ms": 52.532
+  },
+  "containers_restarted_by_193528": false,
+  "probes": {
+    "pg": {
+      "attempts": 292,
+      "timeouts": 8,
+      "timeout_start_s": [
+        112.2,
+        127.2,
+        142.2,
+        157.3,
+        172.3,
+        187.3,
+        202.3,
+        217.3
+      ],
+      "reused_connections": {
+        "n": 282,
+        "median_ms": 6.23,
+        "max_ms": 9115.13
+      },
+      "from_first_docx": {
+        "n": 115,
+        "timeouts": 0,
+        "reused": 115,
+        "median_ms": 3.04,
+        "max_ms": 146.85
+      }
+    },
+    "realtime_redis": {
+      "attempts": 300,
+      "timeouts": 7,
+      "timeout_start_s": [
+        123.1,
+        138.1,
+        153.1,
+        168.2,
+        183.2,
+        198.2,
+        213.2
+      ],
+      "reused_connections": {
+        "n": 291,
+        "median_ms": 5.07,
+        "max_ms": 5752.19
+      },
+      "from_first_docx": {
+        "n": 115,
+        "timeouts": 0,
+        "reused": 115,
+        "median_ms": 3.08,
+        "max_ms": 139.19
+      }
+    },
+    "redis": {
+      "attempts": 298,
+      "timeouts": 7,
+      "timeout_start_s": [
+        122.8,
+        137.8,
+        152.8,
+        167.8,
+        182.9,
+        197.9,
+        212.9
+      ],
+      "reused_connections": {
+        "n": 289,
+        "median_ms": 5.39,
+        "max_ms": 8541.29
+      },
+      "from_first_docx": {
+        "n": 115,
+        "timeouts": 0,
+        "reused": 115,
+        "median_ms": 3.11,
+        "max_ms": 245.86
+      }
+    }
+  },
+  "from_first_docx_s": 1026.5,
+  "last_probe_s": 1602.1
+}

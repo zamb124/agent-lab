@@ -2,10 +2,11 @@
 
 from typing import Literal
 
-from pydantic import AwareDatetime, Field
+from pydantic import Field
 
 from core.models import StrictBaseModel
 from core.pagination import OffsetPage
+from core.utils.time import Instant
 
 
 class ChatProjectInfo(StrictBaseModel):
@@ -75,7 +76,7 @@ class ChatSessionRow(StrictBaseModel):
     user_id: str
     project_id: str | None
     first_message: str | None
-    last_activity: AwareDatetime
+    last_activity: Instant
     snippet: str | None
     match_task_id: str | None
 

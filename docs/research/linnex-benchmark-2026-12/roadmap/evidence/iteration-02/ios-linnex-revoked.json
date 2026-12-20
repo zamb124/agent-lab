@@ -1,0 +1,75 @@
+{
+  "foreground": 1836,
+  "/login": 2363,
+  "/static/frontend/index.js": 3088,
+  "/frontend/api/auth/me": 4009,
+  "switch": 4994,
+  "destination": 5117,
+  "inspector_start": 5118,
+  "/flows/static/index.js": 5370,
+  "/flows/api/auth/me": 6040,
+  "/flows/api/companies/me": 6355,
+  "interactive": 9364,
+  "document_frame_ms": 1309,
+  "document_sample_ms": 4267,
+  "revoked_switch_status": 403,
+  "revoked_dialog_requests": 0,
+  "requests": [
+    {
+      "route": "/login",
+      "start_ms": 2363,
+      "status": 200,
+      "headers_ms": 300,
+      "body_ms": 301
+    },
+    {
+      "route": "/static/frontend/index.js",
+      "start_ms": 3088,
+      "status": 304,
+      "headers_ms": 79,
+      "body_ms": 80
+    },
+    {
+      "route": "/frontend/api/auth/me",
+      "start_ms": 4009,
+      "status": 200,
+      "headers_ms": 931,
+      "body_ms": 931
+    },
+    {
+      "route": "switch",
+      "start_ms": 4994,
+      "status": 200,
+      "headers_ms": 103,
+      "body_ms": 103
+    },
+    {
+      "route": "destination",
+      "start_ms": 5117,
+      "status": 200,
+      "headers_ms": 181,
+      "body_ms": 181
+    },
+    {
+      "route": "/flows/static/index.js",
+      "start_ms": 5370,
+      "status": 304,
+      "headers_ms": 28,
+      "body_ms": 28
+    },
+    {
+      "route": "/flows/api/auth/me",
+      "start_ms": 6040,
+      "status": 200,
+      "headers_ms": 295,
+      "body_ms": 296
+    },
+    {
+      "route": "/flows/api/companies/me",
+      "start_ms": 6355,
+      "status": 200,
+      "headers_ms": 289,
+      "body_ms": 289
+    }
+  ]
+}

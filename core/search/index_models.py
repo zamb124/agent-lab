@@ -10,7 +10,7 @@ from oxyde import Index
 from pydantic import Field, computed_field, field_validator
 
 from core.models import StrictBaseModel
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 
 
@@ -116,8 +116,8 @@ class SearchIndexDefinition(PlatformModel):
     display_name: str = DbField(max_length=512)
     rag_namespace_id: str = DbField(max_length=255)
     rag_collection_id: str = DbField(max_length=128)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     description: str | None = DbField(default=None, db_type="TEXT")
     enabled: bool = DbField(default=True)
     search_enabled: bool = DbField(default=True)

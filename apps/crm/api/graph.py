@@ -1,6 +1,5 @@
 """REST-зеркало графа связей: те же `op_*`, что и WS RPC."""
 
-from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
@@ -16,6 +15,7 @@ from apps.crm.realtime.operations import (
     op_entities_related,
 )
 from core.context import require_context
+from core.utils.time import UTCInput
 
 router = APIRouter(prefix="/entities", tags=["Graph"])
 
@@ -36,8 +36,8 @@ async def get_influence_graph(
     di: Di,
     max_depth: Annotated[int, Query(ge=1, le=5)] = 3,
     relationship_types: Annotated[list[str] | None, Query()] = None,
-    created_at_from: Annotated[datetime | None, Query()] = None,
-    created_at_to: Annotated[datetime | None, Query()] = None,
+    created_at_from: Annotated[UTCInput | None, Query()] = None,
+    created_at_to: Annotated[UTCInput | None, Query()] = None,
     namespace: Annotated[str | None, Query()] = None,
     include_all_namespaces: Annotated[bool, Query()] = False,
 ) -> InfluenceGraphResponse:
@@ -62,8 +62,8 @@ async def get_related_entities(
     di: Di,
     direction: Annotated[Literal["incoming", "outgoing", "both"], Query()] = "both",
     relationship_type: Annotated[str | None, Query()] = None,
-    created_at_from: Annotated[datetime | None, Query()] = None,
-    created_at_to: Annotated[datetime | None, Query()] = None,
+    created_at_from: Annotated[UTCInput | None, Query()] = None,
+    created_at_to: Annotated[UTCInput | None, Query()] = None,
     namespace: Annotated[str | None, Query()] = None,
     include_all_namespaces: Annotated[bool, Query()] = False,
 ) -> RelatedEntitiesResponse:

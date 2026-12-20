@@ -1,0 +1,9 @@
+language = "ruby"
+
+[build]
+lock = { file = "Gemfile.lock" }
+outputs = ["report.rb", "vendor/bundle/"]
+
+[invoke]
+kind = "cli"
+argv = ["ruby", "-r./vendor/bundle/bundler/setup.rb", "report.rb"]

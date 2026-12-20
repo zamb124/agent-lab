@@ -59,7 +59,6 @@ export class GeoMapLabPage extends PlatformPage {
         return {
             center: CENTER,
             zoom: 12,
-            scheme: 'platform',
             interactive: true,
             rotate: true,
             hash: true,
@@ -128,8 +127,11 @@ export class GeoMapLabPage extends PlatformPage {
             .preview platform-map { display: block; height: 100%; }
             @container (max-width: 760px) {
                 .layout { flex-direction: column; overflow-y: auto; }
-                .map-col { flex: 1 0 max(420px, 62dvh); }
+                .map-col { flex: 1 0 min(100%, max(420px, 62dvh)); }
                 .preview-col { width: 100%; }
+                @media (min-width: 768px) {
+                    .preview { margin-inline-end: var(--platform-launcher-inline-end-inset, 0px); }
+                }
             }
             .preview-title { font-size: var(--text-sm); color: var(--text-tertiary); }
         `,
@@ -178,7 +180,6 @@ export class GeoMapLabPage extends PlatformPage {
                                 zoom: 14,
                                 interactive: true,
                                 cooperativeGestures: true,
-                                scheme: 'platform',
                                 layers: { fetch: false },
                                 markers: [{ key: 'pin', lngLat: CENTER, title: 'HQ' }],
                             }}

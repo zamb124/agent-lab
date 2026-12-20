@@ -184,8 +184,9 @@ describe('namespace create wizard — agent memory bank birth', () => {
         nameField.dispatchEvent(new CustomEvent('change', { detail: { value: 'agent_brain' }, bubbles: true, composed: true }));
         await elementUpdated(modalRoot());
 
-        // Пауза на settle анимации floating label перед кадром
-        await new Promise((resolve) => setTimeout(resolve, 400));
+        const animations = modalRoot().shadowRoot!.getAnimations()
+            .filter(animation => animation.effect?.getTiming().iterations !== Infinity);
+        await Promise.allSettled(animations.map(animation => animation.finished));
         // Скриншот момента рождения — выбран шаблон, введено имя
         const box = modalRoot().getBoundingClientRect();
         await executeServerCommand('review-screenshot', {
@@ -208,6 +209,6 @@ describe('namespace create wizard — agent memory bank birth', () => {
         expect(created.template_id).to.equal('agent_memory');
         expect(created.name).to.equal('agent_brain');
         await waitUntil(() => getPlatformNamespaceSidebarSelection('c-test') === 'agent_brain', 'new namespace selected');
-        await waitUntil(() => !document.querySelector('crm-namespace-modal'), 'creation wizard closed');
+        await waitUntil(() => !document.querySelector('crm-namespace-modal'), 'creation wizard closed', { timeout: 4000 });
     });
 });

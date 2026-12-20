@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
 from core.capabilities import CapabilityExecutionContext
+from core.capabilities.models import DelegatedRead
 from core.context import reset_context, set_context
 from core.context.job_context import build_job_context
 from core.identity.membership_revocation import get_membership_revocation_registry
@@ -19,7 +21,7 @@ async def check_membership_revocation(user_id: str, company_id: str) -> None:
 
 
 @asynccontextmanager
-async def capability_context(execution: CapabilityExecutionContext) -> AsyncGenerator[Context, None]:
+async def capability_context(execution: CapabilityExecutionContext | DelegatedRead) -> AsyncGenerator[Context, None]:
     """The caller verifies the signature. Never reuse a saved roster or a caller's JWT."""
     if execution.user_id is None:
         raise PermissionError("Capability context requires user_id")
@@ -30,12 +32,19 @@ async def capability_context(execution: CapabilityExecutionContext) -> AsyncGene
     await check_membership_revocation(user.user_id, company.company_id)
     if company.company_id not in user.companies and user.user_id not in company.members:
         raise PermissionError("Company membership required")
-    trace_id = execution.trace_id or (execution.request_id or "").strip() or f"capability:{execution.session_id}"
-    context = build_job_context(
-        company=company, user=user, host=(company.subdomain or "").strip() or company.company_id,
-        trace_id=trace_id, session_id=execution.session_id, channel=execution.channel,
-    )
-    updates: dict[str, object] = {"flow_id": execution.flow_id}
+    if isinstance(execution, DelegatedRead):
+        context = build_job_context(
+            company=company, user=user, host=urlsplit(execution.issuer).netloc,
+            trace_id=execution.trace_id, session_id=execution.request_id, channel="mcp",
+        )
+        updates: dict[str, object] = {"auth_token": None}
+    else:
+        trace_id = execution.trace_id or (execution.request_id or "").strip() or f"capability:{execution.session_id}"
+        context = build_job_context(
+            company=company, user=user, host="",
+            trace_id=trace_id, session_id=execution.session_id, channel=execution.channel,
+        )
+        updates = {"flow_id": execution.flow_id}
     if execution.namespace is not None:
         updates["active_namespace"] = execution.namespace
     active = context.model_copy(update=updates)

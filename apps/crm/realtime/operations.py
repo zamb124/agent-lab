@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Mapping
-from datetime import UTC, datetime
 from typing import Literal, Never
 
 from oxyde.exceptions import UniqueViolationError
@@ -149,6 +148,7 @@ from core.scopes import (
     validate_scope_stamp_mutation,
 )
 from core.types import JsonObject, require_json_object
+from core.utils.time import UTCInput, utcnow
 from core.websocket import (
     EmptyPayload,
     raise_conflict,
@@ -1869,8 +1869,8 @@ class CrmOverviewGraphPayload(StrictBaseModel):
     entity_ids: list[str]
     max_depth: int = Field(default=3, ge=1, le=5)
     relationship_types: list[str] | None = None
-    created_at_from: datetime | None = None
-    created_at_to: datetime | None = None
+    created_at_from: UTCInput | None = None
+    created_at_to: UTCInput | None = None
     namespace: str | None = None
     include_all_namespaces: bool = False
 
@@ -1879,8 +1879,8 @@ class CrmEntitiesInfluenceGraphPayload(StrictBaseModel):
     entity_id: str = Field(min_length=1)
     max_depth: int = Field(default=3, ge=1, le=5)
     relationship_types: list[str] | None = None
-    created_at_from: datetime | None = None
-    created_at_to: datetime | None = None
+    created_at_from: UTCInput | None = None
+    created_at_to: UTCInput | None = None
     namespace: str | None = None
     include_all_namespaces: bool = False
 
@@ -1889,8 +1889,8 @@ class CrmEntitiesRelatedPayload(StrictBaseModel):
     entity_id: str = Field(min_length=1)
     direction: Literal["incoming", "outgoing", "both"] = "both"
     relationship_type: str | None = None
-    created_at_from: datetime | None = None
-    created_at_to: datetime | None = None
+    created_at_from: UTCInput | None = None
+    created_at_to: UTCInput | None = None
     namespace: str | None = None
     include_all_namespaces: bool = False
 
@@ -1899,8 +1899,8 @@ class CrmRelationshipsPathPayload(StrictBaseModel):
     source_entity_id: str = Field(min_length=1)
     target_entity_id: str = Field(min_length=1)
     max_depth: int = Field(default=10, ge=1, le=20)
-    created_at_from: datetime | None = None
-    created_at_to: datetime | None = None
+    created_at_from: UTCInput | None = None
+    created_at_to: UTCInput | None = None
     namespace: str | None = None
     include_all_namespaces: bool = False
 
@@ -2164,7 +2164,7 @@ async def op_relationships_create(
     valid_type_ids = {row.type_id for row in all_types}
     if payload.relationship_type not in valid_type_ids:
         raise_invalid(ValueError(f"Unknown relationship_type: {payload.relationship_type}"))
-    now = datetime.now(UTC)
+    now = utcnow()
     relationship = Relationship(
         relationship_id=str(uuid.uuid4()),
         source_entity_id=payload.source_entity_id,

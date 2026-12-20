@@ -38,9 +38,9 @@ from core.errors.boundary import (
     PlatformNotFoundError,
 )
 from core.lanes import LaneOutcome, LaneRun, LaneScope, run_in_lanes
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.utils.ids import generate_id
-from core.utils.time import utcnow
+from core.utils.time import format_instant, utcnow
 
 
 class StockWave(PlatformModel):
@@ -80,9 +80,9 @@ class StockWave(PlatformModel):
     здесь — оператор волны-рейса едет остановки по очереди, а внутри
     остановки разбирает строки по ``sequence`` (обход ячеек).
     """
-    released_at: datetime | None = DbField(default=None)
-    done_at: datetime | None = DbField(default=None)
-    created_at: datetime = DbField()
+    released_at: datetime | None = instant_field(default=None)
+    done_at: datetime | None = instant_field(default=None)
+    created_at: datetime = instant_field()
 
     # --- чтение -------------------------------------------------------------
 
@@ -275,7 +275,7 @@ class StockWave(PlatformModel):
                     warehouse_id=wave.warehouse_id,
                     name=wave.name,
                     line_count=wave.line_count,
-                    released_at=now.isoformat(),
+                    released_at=format_instant(now),
                 ),
                 company_id=company_id,
                 actor_user_id=actor_user_id,

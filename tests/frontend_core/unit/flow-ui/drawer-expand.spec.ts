@@ -31,7 +31,7 @@ describe('flow-ui-drawer expand', () => {
         const styles = read('core/frontend/static/lib/flow-ui/shell/drawer.styles.ts');
         expect(styles).toContain(':host([expanded][open])');
         expect(styles).toContain('resize-handle');
-        expect(styles).toContain('@media (max-width: 520px)');
+        expect(styles).toContain('@media (max-width: ${MOBILE_MAX_WIDTH_PX}px)');
         expect(styles).toMatch(/100vw|100dvh|inset:\s*0/);
     });
 

@@ -21,7 +21,6 @@ from apps.wiki.realtime.operations import (
     WikiMemberRemovePayload,
     WikiMemberUpsertPayload,
     WikiPageContentUpdatePayload,
-    WikiPageIdPayload,
     WikiPageMoveNamespacePayload,
     WikiPageMovePayload,
     WikiPagePropertiesUpdatePayload,
@@ -60,6 +59,7 @@ from apps.wiki.realtime.operations import (
     op_search_run,
     op_wiki_company_init,
 )
+from core.clients.wiki_models import WikiPageIdArgs
 from core.namespace.operations import NamespacesListPayload, op_namespaces_list
 from core.websocket import EmptyPayload, Operation, RegisteredOperation
 
@@ -69,7 +69,7 @@ WIKI_OPERATIONS: dict[str, RegisteredOperation[WikiDi]] = {
     "wiki/pages/deleted_list_requested": Operation(
         payload_model=EmptyPayload, fn=op_pages_deleted_list
     ),
-    "wiki/pages/item_requested": Operation(payload_model=WikiPageIdPayload, fn=op_pages_get),
+    "wiki/pages/item_requested": Operation(payload_model=WikiPageIdArgs, fn=op_pages_get),
     "wiki/pages/create_requested": Operation(
         payload_model=WikiPageCreateRequest, fn=op_pages_create
     ),
@@ -86,16 +86,16 @@ WIKI_OPERATIONS: dict[str, RegisteredOperation[WikiDi]] = {
         payload_model=WikiPageMoveNamespacePayload, fn=op_pages_move_namespace
     ),
     "wiki/pages/remove_requested": Operation(
-        payload_model=WikiPageIdPayload, fn=op_pages_remove
+        payload_model=WikiPageIdArgs, fn=op_pages_remove
     ),
     "wiki/pages/restore_requested": Operation(
-        payload_model=WikiPageIdPayload, fn=op_pages_restore
+        payload_model=WikiPageIdArgs, fn=op_pages_restore
     ),
     "wiki/pages/markdown_requested": Operation(
-        payload_model=WikiPageIdPayload, fn=op_pages_markdown
+        payload_model=WikiPageIdArgs, fn=op_pages_markdown
     ),
     "wiki/pages/markdown_file_requested": Operation(
-        payload_model=WikiPageIdPayload, fn=op_pages_markdown_file
+        payload_model=WikiPageIdArgs, fn=op_pages_markdown_file
     ),
     "wiki/pages/markdown_parse_requested": Operation(
         payload_model=WikiMarkdownParseRequest, fn=op_pages_markdown_parse
@@ -110,7 +110,7 @@ WIKI_OPERATIONS: dict[str, RegisteredOperation[WikiDi]] = {
         payload_model=WikiChildrenPayload, fn=op_pages_children_list
     ),
     "wiki/pages/access_requested": Operation(
-        payload_model=WikiPageIdPayload, fn=op_pages_access
+        payload_model=WikiPageIdArgs, fn=op_pages_access
     ),
     "wiki/pages/company_visible_requested": Operation(
         payload_model=WikiCompanyVisiblePayload, fn=op_pages_company_visible
@@ -128,7 +128,7 @@ WIKI_OPERATIONS: dict[str, RegisteredOperation[WikiDi]] = {
         payload_model=WikiRevisionsListPayload, fn=op_pages_revisions_list
     ),
     "wiki/pages/comments_list_requested": Operation(
-        payload_model=WikiPageIdPayload, fn=op_pages_comments_list
+        payload_model=WikiPageIdArgs, fn=op_pages_comments_list
     ),
     "wiki/pages/comment_create_requested": Operation(
         payload_model=WikiCommentCreatePayload, fn=op_pages_comment_create

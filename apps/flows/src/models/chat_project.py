@@ -12,7 +12,7 @@ from apps.flows.src.models.chat_workspace import (
     MoveChat,
     RenameProject,
 )
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 from core.request_scope import CompanyScope
 from core.utils.time import utcnow
 
@@ -28,7 +28,7 @@ class ChatProject(CompanyScopedModel):
     project_id: str = Field(db_pk=True)
     user_id: str = Field()
     name: str = Field(max_length=100)
-    created_at: datetime = Field()
+    created_at: datetime = instant_field()
     revision: int = Field(default=1)
     archived: bool = Field(default=False)
 

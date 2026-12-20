@@ -1,0 +1,324 @@
+use crate::store::Store;
+use anyhow::{Context, Result, bail, ensure};
+use sandbox_protocol::{
+    ARTIFACT, Event, Image, MESSAGE, Manifest, Operation, Request, bytes, hash, receive, send,
+    send_bytes,
+};
+use std::{
+    collections::HashSet,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::{fs, io, net::UnixStream, time::timeout};
+
+#[derive(Clone)]
+pub struct Worker {
+    pub socket: PathBuf,
+    pub store: Store,
+    pub seconds: u16,
+}
+/// Bound speculative work independently of live reservations. The node owns VM slots.
+#[derive(Default)]
+pub(crate) struct Warmups(Arc<Mutex<HashSet<Image>>>);
+
+struct Refill {
+    pending: Arc<Mutex<HashSet<Image>>>,
+    image: Image,
+}
+
+impl Drop for Refill {
+    fn drop(&mut self) {
+        self.pending
+            .lock()
+            .expect("warmup registry")
+            .remove(&self.image);
+    }
+}
+
+impl Warmups {
+    const LIMIT: usize = 256;
+
+    fn claim(&self, image: Image) -> Option<Refill> {
+        let mut pending = self.0.lock().expect("warmup registry");
+        if pending.len() >= Self::LIMIT || !pending.insert(image.clone()) {
+            return None;
+        }
+        Some(Refill {
+            pending: self.0.clone(),
+            image,
+        })
+    }
+
+    pub(crate) fn request(&self, worker: Worker, digest: &str) -> Result<()> {
+        let Some(refill) = self.claim(worker.store.image(digest)?) else {
+            return Ok(());
+        };
+        tokio::spawn(async move {
+            match timeout(
+                Duration::from_secs(worker.seconds.into()),
+                worker.warm(&refill.image.digest),
+            )
+            .await
+            {
+                Ok(Ok(())) => (),
+                Ok(Err(e)) => eprintln!("sandbox warmup failed: {e:#}"),
+                Err(_) => eprintln!("sandbox warmup timed out"),
+            }
+        });
+        Ok(())
+    }
+}
+
+pub struct Attempt {
+    stream: UnixStream,
+    pub hot: bool,
+    build: bool,
+}
+async fn event(stream: &mut UnixStream) -> Result<Event> {
+    match receive(stream).await? {
+        Event::Error(message) => bail!("{message}"),
+        Event::Rejected(message) => bail!("worker busy: {message}"),
+        e => Ok(e),
+    }
+}
+impl Worker {
+    async fn open(&self, digest: &str, operation: Operation) -> Result<UnixStream> {
+        let image = self.store.image(digest)?;
+        let mut stream = UnixStream::connect(&self.socket)
+            .await
+            .context("controller unavailable")?;
+        send(
+            &mut stream,
+            &Request {
+                image,
+                operation,
+                seconds: self.seconds,
+            },
+        )
+        .await?;
+        Ok(stream)
+    }
+    pub async fn install(&self, digest: &str) -> Result<()> {
+        let mut stream = self.open(digest, Operation::Install).await?;
+        match event(&mut stream).await? {
+            Event::Installed => return Ok(()),
+            Event::Missing => (),
+            _ => bail!("expected installation request"),
+        }
+        let path = self.store.pin(digest)?;
+        let meta = fs::symlink_metadata(&path).await?;
+        ensure!(meta.is_file() && meta.len() <= 4 << 20, "invalid manifest");
+        let raw = fs::read(&path).await?;
+        ensure!(hash(&raw) == digest, "invalid pin");
+        let manifest: Manifest = serde_json::from_slice(&raw)?;
+        manifest.validate()?;
+        send_bytes(&mut stream, &raw).await?;
+        let mut next = 0;
+        loop {
+            match event(&mut stream).await? {
+                Event::Installed => return Ok(()),
+                Event::Blob(i) if i >= next => {
+                    let d = manifest
+                        .blobs()
+                        .nth(i as usize)
+                        .context("invalid blob index")?;
+                    let source = self.store.blob(&d.digest)?;
+                    let meta = fs::symlink_metadata(&source).await?;
+                    ensure!(meta.is_file() && meta.len() == d.size, "invalid blob");
+                    let mut file = fs::File::open(source).await?;
+                    ensure!(
+                        io::copy(&mut file, &mut stream).await? == d.size,
+                        "incomplete upload"
+                    );
+                    next = i + 1;
+                }
+                _ => bail!("invalid installation response"),
+            }
+        }
+    }
+    pub async fn warm(&self, id: &str) -> Result<()> {
+        let mut stream = self.open(id, Operation::Warm).await?;
+        ensure!(
+            matches!(event(&mut stream).await?, Event::Installed),
+            "standby unavailable"
+        );
+        Ok(())
+    }
+    pub async fn reserve(&self, digest: &str, build: bool) -> Result<Attempt> {
+        let op = if build {
+            Operation::Build
+        } else {
+            Operation::Run
+        };
+        let mut stream = self.open(digest, op).await?;
+        let mut reply = event(&mut stream).await?;
+        if matches!(reply, Event::Missing) {
+            drop(stream);
+            self.install(digest).await?;
+            stream = self.open(digest, op).await?;
+            reply = event(&mut stream).await?;
+        }
+        let Event::Ready { hot } = reply else {
+            bail!("program unavailable after installation")
+        };
+        Ok(Attempt { stream, hot, build })
+    }
+}
+pub trait Channel: Send {
+    fn invoke(&mut self, body: Vec<u8>) -> impl Future<Output = Result<Vec<u8>>> + Send;
+}
+
+impl Attempt {
+    pub async fn execute(mut self, input: &[u8], mut channel: impl Channel) -> Result<Vec<u8>> {
+        ensure!(input.len() <= MESSAGE, "oversized assignment");
+        send_bytes(&mut self.stream, input).await?;
+        for _ in 0..=128 {
+            match event(&mut self.stream).await? {
+                Event::Result => {
+                    return bytes(
+                        &mut self.stream,
+                        if self.build { ARTIFACT } else { MESSAGE },
+                    )
+                    .await;
+                }
+                Event::Call if !self.build => {
+                    let reply = channel
+                        .invoke(bytes(&mut self.stream, MESSAGE).await?)
+                        .await?;
+                    ensure!(reply.len() <= MESSAGE, "oversized reply");
+                    send_bytes(&mut self.stream, &reply).await?;
+                }
+                _ => bail!("invalid execution response"),
+            }
+        }
+        bail!("too many calls")
+    }
+}
+
+impl Channel for () {
+    async fn invoke(&mut self, _: Vec<u8>) -> Result<Vec<u8>> {
+        bail!("unexpected capability")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::sync::oneshot;
+    #[test]
+    fn a_burst_shares_pending_warmup_only_within_its_company() {
+        let pool = Warmups::default();
+        let image = |company: &str| Image {
+            scope: company.into(),
+            digest: hash(b"same"),
+        };
+        let requests: Vec<_> = (0..4096).filter_map(|_| pool.claim(image("a"))).collect();
+        assert_eq!(requests.len(), 1);
+        let other = pool.claim(image("b")).unwrap();
+        drop(requests);
+        assert!(pool.claim(image("a")).is_some());
+        assert!(pool.claim(image("b")).is_none());
+        drop(other);
+        let requests: Vec<_> = (0..4096)
+            .filter_map(|n| pool.claim(image(&n.to_string())))
+            .collect();
+        assert_eq!(requests.len(), Warmups::LIMIT);
+        drop(requests);
+        assert!(pool.0.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn concurrent_refills_share_one_request_and_release_on_disconnect() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let worker = Worker {
+            socket: dir.path().join("controller"),
+            store: Store::open(dir.path(), "company", 1 << 20)?,
+            seconds: 5,
+        };
+        let listener = tokio::net::UnixListener::bind(&worker.socket)?;
+        let pool = Warmups::default();
+        let digest = hash(b"published");
+        for disconnect in [true, false] {
+            for _ in 0..1024 {
+                pool.request(worker.clone(), &digest)?;
+            }
+            let (mut peer, _) = timeout(Duration::from_secs(2), listener.accept()).await??;
+            let request: Request = receive(&mut peer).await?;
+            assert!(matches!(request.operation, Operation::Warm));
+            assert_eq!(request.image, worker.store.image(&digest)?);
+            assert!(
+                timeout(Duration::from_millis(25), listener.accept())
+                    .await
+                    .is_err()
+            );
+            if !disconnect {
+                send(&mut peer, &Event::Installed).await?;
+            }
+            drop(peer);
+            timeout(Duration::from_secs(2), async {
+                while !pool.0.lock().unwrap().is_empty() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await?;
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn result_does_not_wait_for_vm_cleanup() -> Result<()> {
+        let (stream, mut peer) = UnixStream::pair()?;
+        let (release, wait) = oneshot::channel();
+        let controller = tokio::spawn(async move {
+            assert_eq!(bytes(&mut peer, MESSAGE).await.unwrap(), b"{}");
+            send(&mut peer, &Event::Result).await.unwrap();
+            send_bytes(&mut peer, b"{}").await.unwrap();
+            wait.await.unwrap();
+        });
+        let attempt = Attempt {
+            stream,
+            hot: true,
+            build: false,
+        };
+        let result = timeout(Duration::from_secs(1), attempt.execute(b"{}", ())).await??;
+        assert_eq!(result, b"{}");
+        assert!(!controller.is_finished());
+        release.send(()).unwrap();
+        controller.await?;
+        Ok(())
+    }
+    #[tokio::test]
+    async fn fail_closed_on_unexpected_and_truncated_frames() -> Result<()> {
+        for event in [
+            Event::Call,
+            Event::Installed,
+            Event::Result,
+            Event::Error("guest failed".into()),
+            Event::Ready { hot: false },
+        ] {
+            let (stream, mut peer) = UnixStream::pair()?;
+            let controller = tokio::spawn(async move {
+                bytes(&mut peer, MESSAGE).await.unwrap();
+                send(&mut peer, &event).await.unwrap();
+            });
+            let attempt = Attempt {
+                stream,
+                hot: false,
+                build: true,
+            };
+            assert!(attempt.execute(b"{}", ()).await.is_err());
+            controller.await?;
+        }
+        Ok(())
+    }
+    #[test]
+    fn guest_cannot_set_its_actor() {
+        assert!(
+            serde_json::from_str::<crate::engine::Invocation>(
+                r#"{"name":"state.get_nested","context":{}}"#
+            )
+            .is_err()
+        );
+    }
+}

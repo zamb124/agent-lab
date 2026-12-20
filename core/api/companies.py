@@ -10,7 +10,9 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
 from core.app_state import get_request_token_data
+from core.middleware.auth.company_resolver import CompanyResolver
 from core.models.identity_models import Company, User
+from core.models.identity_models.company import CompanyDirectoryEntry
 from core.pagination import ListResponse
 
 router = APIRouter(tags=["companies"])
@@ -28,26 +30,30 @@ class CompanyMembershipResponse(BaseModel):
     is_active: bool
 
 
-async def build_my_companies_response(
-    *,
-    user: User,
-) -> ListResponse[CompanyMembershipResponse]:
-    items: list[CompanyMembershipResponse] = []
-    for company_id, roles in user.companies.items():
-        company = await Company.get(company_id)
-        if company is None:
-            raise HTTPException(status_code=404, detail=f"Company not found: {company_id}")
-        if not company.subdomain:
-            raise HTTPException(status_code=500, detail=f"Company subdomain is empty: {company_id}")
-        items.append(
-            CompanyMembershipResponse(
-                company_id=company.company_id,
-                name=company.name,
-                subdomain=company.subdomain,
-                role=roles,
-                is_active=company.company_id == user.active_company_id,
-            )
-        )
+async def current_company_membership(user: User, company_id: str) -> CompanyMembershipResponse | None:
+    if not await CompanyResolver.has_current_membership(user, company_id):
+        return None
+    directory = await Company.directory_by_ids([company_id])
+    return _membership(user, company_id, directory.get(company_id))
+
+
+def _membership(user: User, company_id: str, company: CompanyDirectoryEntry | None) -> CompanyMembershipResponse:
+    if company is None:
+        raise HTTPException(status_code=404, detail=f"Company not found: {company_id}")
+    if not company.subdomain:
+        raise HTTPException(status_code=500, detail=f"Company subdomain is empty: {company_id}")
+    return CompanyMembershipResponse(
+        company_id=company.company_id,
+        name=company.name,
+        subdomain=company.subdomain,
+        role=user.companies[company_id],
+        is_active=company_id == user.active_company_id,
+    )
+
+
+async def build_my_companies_response(*, user: User) -> ListResponse[CompanyMembershipResponse]:
+    directory = await Company.directory_by_ids(list(user.companies))
+    items = [_membership(user, key, directory.get(key)) for key in user.companies]
     return ListResponse[CompanyMembershipResponse](items=items)
 
 

@@ -3,6 +3,7 @@
  * при попадании во viewport, выбор — событие ``template-select {templateId}``.
  */
 
+import { sendKeys } from '@web/test-runner-commands';
 import { elementUpdated, expect, fixture, fixtureCleanup, html, oneEvent, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { blockElement } from '@platform/lib/flow-ui/editor/selection.js';
@@ -50,13 +51,14 @@ describe('flows-interface-template-card', () => {
 
     it('emits template-select with the template id on click and keyboard', async () => {
         const element = await fixture<TestEl>(html`<flows-interface-template-card .template=${TEMPLATE}></flows-interface-template-card>`);
-        const card = qs(shadow(qs(element.renderRoot, 'platform-picker-card')), 'article');
+        const card = qs(shadow(qs(element.renderRoot, 'platform-picker-card')), 'button.picker-card');
         const clicked = oneEvent(element, 'template-select');
         card.click();
         expect((await clicked).detail).to.deep.equal({ templateId: 'lead_form' });
 
         const pressed = oneEvent(element, 'template-select');
-        card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        card.focus();
+        await sendKeys({press:'Enter'});
         expect((await pressed).detail).to.deep.equal({ templateId: 'lead_form' });
 
         element.selected = true;

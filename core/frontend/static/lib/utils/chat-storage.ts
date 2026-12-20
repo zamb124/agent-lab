@@ -1,15 +1,16 @@
-/** Android WebView batches localStorage writes across force-stop. Keep the same
+/** Native WebViews can lose batched localStorage writes on process exit. Keep the same
  * per-origin keys, with a synchronous view over strict IndexedDB transactions. */
 import { platformStorageKey } from './storage-keys.js';
 
 const database = platformStorageKey('core', 'flow_ui.recovery');
 export const mobileChatKey = platformStorageKey('core', 'flow_ui.mobile_chat');
 export const mobileDraftsKey = platformStorageKey('core', 'flow_ui.mobile_drafts');
+export const llmSelectionKey = platformStorageKey('core', 'flow_ui.llm_selection');
 export const deliveryGroup = platformStorageKey('core', 'flow_ui.delivery');
 const store = 'records';
 
 function managed(key: string): boolean {
-    return key === mobileChatKey || key === mobileDraftsKey || key.startsWith(deliveryGroup + ':');
+    return key === mobileChatKey || key === mobileDraftsKey || key === llmSelectionKey || key.startsWith(deliveryGroup + ':');
 }
 
 export class ChatStorage {
@@ -20,16 +21,23 @@ export class ChatStorage {
 
     static open(previous: Storage): Promise<ChatStorage> {
         return new Promise((resolve, reject) => {
-            const request = indexedDB.open(database, 1);
+            const request = indexedDB.open(database, 2);
             request.onupgradeneeded = () => {
-                const rows = request.result.createObjectStore(store, { keyPath: 'key' });
-                for (const key of Object.keys(previous).filter(managed)) {
-                    rows.put({ key, value: previous.getItem(key) });
+                // v1 already owns drafts, routes and deliveries. Never re-import stale copies.
+                const firstInstall = !request.result.objectStoreNames.contains(store);
+                const rows = firstInstall
+                    ? request.result.createObjectStore(store, { keyPath: 'key' })
+                    : request.transaction!.objectStore(store);
+                const keys = firstInstall ? Object.keys(previous).filter(managed) : [llmSelectionKey];
+                for (const key of keys) {
+                    const value = previous.getItem(key);
+                    if (value !== null) rows.put({ key, value });
                 }
             };
             request.onerror = () => reject(request.error);
             request.onsuccess = () => {
                 const db = request.result;
+                db.onversionchange = () => db.close();
                 const storage = new ChatStorage(db);
                 const rows = db.transaction(store).objectStore(store).getAll();
                 rows.onerror = () => reject(rows.error);

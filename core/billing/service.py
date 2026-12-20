@@ -8,12 +8,15 @@ from __future__ import annotations
 import copy
 import json
 import uuid
-from datetime import datetime, timezone
 from typing import TypedDict
 
+from oxyde import atomic
 from oxyde.exceptions import UniqueViolationError
 
-from core.billing.default_settlement_rules import default_settlement_rules_document
+from core.billing.default_settlement_rules import (
+    SANDBOX_COMPUTE_RULE,
+    default_settlement_rules_document,
+)
 from core.billing.exceptions import BillingBalanceBlockedError
 from core.billing.settlement_rules import (
     SettlementRule,
@@ -39,8 +42,10 @@ from core.models.billing_settlement_rules import (
 )
 from core.models.i18n_models import Language
 from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
+from core.models.sandbox_month import COMPUTE_RESOURCE, PRICE_PER_SECOND
 from core.tracing.models import Span
 from core.types import JsonObject, require_json_object
+from core.utils.time import utcnow
 from core.websocket.publisher import Notification, NotificationType, notify_user
 
 logger = get_logger(__name__)
@@ -53,7 +58,7 @@ BALANCE_BLOCK_OPERATION_SPEECH = "speech"
 BALANCE_BLOCK_OPERATION_LIVEKIT_ROOM = "livekit_room"
 BALANCE_BLOCK_OPERATION_LIVEKIT_EGRESS = "livekit_egress"
 BALANCE_BLOCK_OPERATION_SEARCH = "search"
-BALANCE_BLOCK_OPERATION_SANDBOX_GUEST = "sandbox_guest"
+BALANCE_BLOCK_OPERATION_SANDBOX = "sandbox"
 
 COST_ORIGIN_PLATFORM: BillingCostOrigin = "platform"
 COST_ORIGIN_COMPANY: BillingCostOrigin = "company"
@@ -67,7 +72,7 @@ _BALANCE_BLOCK_OPERATION_I18N_KEYS: dict[str, str] = {
     BALANCE_BLOCK_OPERATION_LIVEKIT_ROOM: "billing.notifications.blocked_operation.livekit_room",
     BALANCE_BLOCK_OPERATION_LIVEKIT_EGRESS: "billing.notifications.blocked_operation.livekit_egress",
     BALANCE_BLOCK_OPERATION_SEARCH: "billing.notifications.blocked_operation.search",
-    BALANCE_BLOCK_OPERATION_SANDBOX_GUEST: "billing.notifications.blocked_operation.sandbox_guest",
+    BALANCE_BLOCK_OPERATION_SANDBOX: "billing.notifications.blocked_operation.sandbox",
 }
 
 class UsageStatsBucket(TypedDict):
@@ -398,10 +403,6 @@ class BillingService:
         context = get_context()
         session_id = context.session_id if context else None
 
-        actual_company = await Company.get(company.company_id)
-        if not actual_company:
-            raise ValueError(f"Company {company.company_id} not found in the database")
-
         if span_id is not None and rule_id is not None:
             settled = await UsageRecord.by_span_and_rule(span_id, rule_id)
             if settled is not None:
@@ -416,7 +417,7 @@ class BillingService:
         usage_record = UsageRecord(
             usage_id=str(uuid.uuid4()),
             user_id=user.user_id,
-            company_id=actual_company.company_id,
+            company_id=company.company_id,
             session_id=session_id,
             usage_type=usage_type,
             resource_name=resource_name,
@@ -435,7 +436,13 @@ class BillingService:
         )
 
         try:
-            _ = await UsageRecord.set(usage_record)
+            async with atomic(using="shared"):
+                current = await Company.for_billing(company.company_id)
+                _ = await UsageRecord.set(usage_record)
+                if not is_company:
+                    current.balance -= effective_cost
+                    current.current_month_spent += effective_cost
+                    _ = await current.save(update_fields=["balance", "current_month_spent"])
         except UniqueViolationError:
             if span_id is None or rule_id is None:
                 raise
@@ -444,25 +451,8 @@ class BillingService:
                 raise
             return settled.usage_id
 
-        if not is_company:
-            balance_before = actual_company.balance
-            spent_before = actual_company.current_month_spent
-            actual_company.balance -= effective_cost
-            actual_company.current_month_spent += effective_cost
-            logger.info(
-                "billing.event",
-                company_id=actual_company.company_id,
-                balance_before=balance_before,
-                balance=actual_company.balance,
-                spent_before=spent_before,
-                current_month_spent=actual_company.current_month_spent,
-            )
-            _ = await Company.set(actual_company)
-            company.balance = actual_company.balance
-            company.current_month_spent = actual_company.current_month_spent
-        else:
-            logger.info("billing.cost_origin", resource_name=resource_name, usage_id=usage_record.usage_id)
-
+        company.balance = current.balance
+        company.current_month_spent = current.current_month_spent
         return usage_record.usage_id
 
     async def settle_span_rule_charge(
@@ -556,7 +546,11 @@ class BillingService:
         if not rules_doc.rules:
             raise ValueError("settlement rules document must contain at least one enabled rule")
 
-        matched = resolve_matched_rules_by_priority_asc(rules_doc, span)
+        matched = (
+            [SANDBOX_COMPUTE_RULE]
+            if span.operation_name == SANDBOX_COMPUTE_RULE.match.operation_name_equals
+            else resolve_matched_rules_by_priority_asc(rules_doc, span)
+        )
         if not matched:
             logger.warning("billing.settlement.span_id.operation_name", span_id=span.span_id, operation_name=span.operation_name)
             return 0
@@ -575,6 +569,8 @@ class BillingService:
         return count
 
     async def _unit_cost_for_company(self, company: Company, resource_name: str) -> float:
+        if resource_name == COMPUTE_RESOURCE:
+            return PRICE_PER_SECOND / 1000
         if ":" not in resource_name:
             raise ValueError(f"Invalid resource_name format: {resource_name}. Expected 'category:resource'")
 
@@ -615,7 +611,7 @@ class BillingService:
     async def get_company_usage_stats(self, company_id: str) -> CompanyUsageStats:
         """Получает статистику использования компании за месяц (оптимизировано)"""
 
-        current_month = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        current_month = utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
         all_usage_records = await UsageRecord.list_unordered_since(company_id, current_month)
 
@@ -630,19 +626,20 @@ class BillingService:
 
         for record in all_usage_records:
             stats["total_cost"] += record.cost
-            stats["total_calls"] += record.quantity
+            calls = 1 if record.resource_name == COMPUTE_RESOURCE else record.quantity
+            stats["total_calls"] += calls
 
             # По ресурсам
             if record.resource_name not in stats["by_resource"]:
                 stats["by_resource"][record.resource_name] = {"cost": 0.0, "calls": 0}
             stats["by_resource"][record.resource_name]["cost"] += record.cost
-            stats["by_resource"][record.resource_name]["calls"] += record.quantity
+            stats["by_resource"][record.resource_name]["calls"] += calls
 
             # По пользователям
             if record.user_id not in stats["by_user"]:
                 stats["by_user"][record.user_id] = {"cost": 0.0, "calls": 0, "user_name": None}
             stats["by_user"][record.user_id]["cost"] += record.cost
-            stats["by_user"][record.user_id]["calls"] += record.quantity
+            stats["by_user"][record.user_id]["calls"] += calls
             user_ids.add(record.user_id)
 
         if user_ids:
@@ -662,7 +659,7 @@ class BillingService:
         if not company:
             raise ValueError(f"Company {company_id} not found")
         company.current_month_spent = 0.0
-        company.billing_period_start = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        company.billing_period_start = utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
         _ = await Company.set(company)
         logger.info("billing.monthly_reset", company_id=company_id)

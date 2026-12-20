@@ -11,7 +11,7 @@ from zipfile import ZipFile
 import pytest
 
 from apps.frontend.di import FrontendDi
-from apps.sandbox.di import SandboxDi
+from core.capabilities.document_operations import DocumentOperations
 from core.clients.llm.mock import MockLLM
 from core.errors.boundary import PlatformAccessDeniedError, PlatformNotFoundError
 from core.files.file_ref import FileRef
@@ -40,7 +40,7 @@ _EMBEDDED_PDF = "pdf/embedded-images.pdf"
 @pytest.mark.timeout(180)
 @pytest.mark.usefixtures("file_reader_billing_service")
 async def test_files_read_page_summarizations_and_parts(
-    sandbox_di: SandboxDi,
+    documents: DocumentOperations,
     frontend_di: FrontendDi,
     system_user_id: str,
     unique_id: str,
@@ -59,7 +59,7 @@ async def test_files_read_page_summarizations_and_parts(
         ]
     )
 
-    response = await sandbox_di.capability_registry.call(
+    response = await documents.invoke(
         capability_files_read_request(
             user_id=system_user_id,
             file_ids=[file_ref.file_id],
@@ -97,7 +97,7 @@ async def test_files_read_page_summarizations_and_parts(
 @pytest.mark.timeout(60)
 @pytest.mark.usefixtures("file_reader_billing_service")
 async def test_files_read_rejects_unknown_kwarg(
-    sandbox_di: SandboxDi,
+    documents: DocumentOperations,
     frontend_di: FrontendDi,
     system_user_id: str,
     unique_id: str,
@@ -108,7 +108,7 @@ async def test_files_read_rejects_unknown_kwarg(
     assert file_ref.file_id is not None
 
     with pytest.raises(ValueError, match="Extra inputs|unknown_kwarg"):
-        _ = await sandbox_di.capability_registry.call(
+        _ = await documents.invoke(
             capability_files_read_request(
                 user_id=system_user_id,
                 file_ids=[file_ref.file_id],
@@ -121,11 +121,11 @@ async def test_files_read_rejects_unknown_kwarg(
 @pytest.mark.timeout(60)
 @pytest.mark.usefixtures("file_reader_billing_service")
 async def test_files_read_rejects_legacy_file_id(
-    sandbox_di: SandboxDi,
+    documents: DocumentOperations,
     system_user_id: str,
 ) -> None:
     with pytest.raises(ValueError, match="file_ids"):
-        _ = await sandbox_di.capability_registry.call(
+        _ = await documents.invoke(
             capability_files_read_request(
                 user_id=system_user_id,
                 file_ids=["ignored"],
@@ -138,14 +138,14 @@ async def test_files_read_rejects_legacy_file_id(
 
 
 async def test_read_cursor_roundtrip(
-    sandbox_di: SandboxDi, frontend_di: FrontendDi, system_user_id: str, unique_id: str
+    documents: DocumentOperations, frontend_di: FrontendDi, system_user_id: str, unique_id: str
 ) -> None:
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == _TEXT)
     ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     assert ref.file_id
     req = capability_files_read_request(user_id=system_user_id, file_ids=[ref.file_id])
-    call = sandbox_di.capability_registry.call
+    call = documents.invoke
     full = ReadFileEnvelope.model_validate((await call(req)).result)
     expected = "".join(page.result for page in full.files[0].results)
     assert len(expected) > 5
@@ -175,12 +175,12 @@ async def test_read_cursor_roundtrip(
 
 
 async def test_file_operations_preserve_session_and_versions(
-    sandbox_di: SandboxDi, system_user_id: str, unique_id: str
+    documents: DocumentOperations, system_user_id: str, unique_id: str
 ) -> None:
     require_s3_configured()
     req = capability_files_read_request(user_id=system_user_id, file_ids=["template"])
 
-    call = file_caller(sandbox_di, req)
+    call = file_caller(documents.invoke, req)
     first = FileRef.model_validate(
         await call(
             "create",
@@ -282,7 +282,7 @@ async def test_file_operations_preserve_session_and_versions(
     ]
     assert parts[0].files[0].results == parts[1].files[0].results
     other_user = file_caller(
-        sandbox_di,
+        documents.invoke,
         capability_files_read_request(
             user_id=unique_id,
             file_ids=[first.file_id],
@@ -299,12 +299,12 @@ async def test_file_operations_preserve_session_and_versions(
 
 
 async def test_nested_image_export_by_reference(
-    sandbox_di: SandboxDi, system_user_id: str, unique_id: str
+    documents: DocumentOperations, system_user_id: str, unique_id: str
 ) -> None:
     require_s3_configured()
     req = capability_files_read_request(user_id=system_user_id, file_ids=["template"])
 
-    call = file_caller(sandbox_di, req)
+    call = file_caller(documents.invoke, req)
     data = pdf_text_and_embedded_image("Images and clauses")
     doc = FileRef.model_validate(
         await call(
@@ -358,7 +358,7 @@ async def test_nested_image_export_by_reference(
 
 @pytest.mark.usefixtures("file_reader_billing_service")
 async def test_file_model_instructions_reach_vision_and_comparison(
-    sandbox_di: SandboxDi,
+    documents: DocumentOperations,
     system_user_id: str,
     unique_id: str,
     mock_llm_with_queue: Callable[[list[str]], MockLLM],
@@ -366,7 +366,7 @@ async def test_file_model_instructions_reach_vision_and_comparison(
 ) -> None:
     require_s3_configured()
     req = capability_files_read_request(user_id=system_user_id, file_ids=["template"])
-    call = file_caller(sandbox_di, req)
+    call = file_caller(documents.invoke, req)
     scan = await call(
         "create",
         {
@@ -429,14 +429,14 @@ async def test_file_model_instructions_reach_vision_and_comparison(
 
 
 async def test_search_report_preserves_all_locations_without_returning_text(
-    sandbox_di: SandboxDi, system_user_id: str, unique_id: str
+    documents: DocumentOperations, system_user_id: str, unique_id: str
 ) -> None:
     require_s3_configured()
     lines = [f"payment PRIVATE_{i}" for i in range(111)]
     name = unique_id + ".txt"
     sessions = [
         file_caller(
-            sandbox_di,
+            documents.invoke,
             capability_files_read_request(
                 user_id=system_user_id, file_ids=["template"], context_id=f"{unique_id}-{i}"
             ),
@@ -477,13 +477,13 @@ async def test_search_report_preserves_all_locations_without_returning_text(
 
 
 async def test_search_spreadsheet_keeps_literal_text_and_reopens_version(
-    sandbox_di: SandboxDi, system_user_id: str, unique_id: str
+    documents: DocumentOperations, system_user_id: str, unique_id: str
 ) -> None:
     from openpyxl import load_workbook
 
     require_s3_configured()
     call = file_caller(
-        sandbox_di,
+        documents.invoke,
         capability_files_read_request(
             user_id=system_user_id, file_ids=["template"], context_id=unique_id
         ),
@@ -518,12 +518,12 @@ async def test_search_spreadsheet_keeps_literal_text_and_reopens_version(
 
 
 async def test_mixed_read_preserves_order_and_redacts_inaccessible_files(
-    sandbox_di: SandboxDi, system_user_id: str, unique_id: str
+    documents: DocumentOperations, system_user_id: str, unique_id: str
 ) -> None:
     require_s3_configured()
     call, other = [
         file_caller(
-            sandbox_di,
+            documents.invoke,
             capability_files_read_request(
                 user_id=system_user_id, file_ids=["template"], context_id=f"{unique_id}-{index}"
             ),
@@ -588,7 +588,7 @@ async def test_mixed_read_preserves_order_and_redacts_inaccessible_files(
 
 @pytest.mark.timeout(240)
 async def test_folder_assembly_and_complete_search_export_without_model(
-    sandbox_di: SandboxDi,
+    documents: DocumentOperations,
     system_user_id: str,
     unique_id: str,
     mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]],
@@ -597,7 +597,7 @@ async def test_folder_assembly_and_complete_search_export_without_model(
     req = capability_files_read_request(
         user_id=system_user_id, file_ids=["template"], context_id=unique_id
     )
-    call = file_caller(sandbox_di, req)
+    call = file_caller(documents.invoke, req)
     sources: list[str] = []
     labels = [f"CLAUSE_{unique_id}_{i:03d}" for i in range(100)]
     for i in reversed(range(len(labels))):
@@ -648,7 +648,7 @@ async def test_folder_assembly_and_complete_search_export_without_model(
 
 @pytest.mark.usefixtures("file_reader_billing_service")
 async def test_read_cursor_and_link_survive_short_budget_in_picture_description(
-    sandbox_di: SandboxDi,
+    documents: DocumentOperations,
     system_user_id: str,
     unique_id: str,
     mock_llm_with_queue: Callable[[list[str]], MockLLM],
@@ -658,7 +658,7 @@ async def test_read_cursor_and_link_survive_short_budget_in_picture_description(
 
     require_s3_configured()
     call = file_caller(
-        sandbox_di, capability_files_read_request(user_id=system_user_id, file_ids=["template"])
+        documents.invoke, capability_files_read_request(user_id=system_user_id, file_ids=["template"])
     )
     doc = Document()
     _ = doc.add_paragraph("Before. " * 17)
@@ -709,7 +709,7 @@ async def test_read_cursor_and_link_survive_short_budget_in_picture_description(
 
 
 async def test_exact_changes_and_section_moves(
-    sandbox_di: SandboxDi,
+    documents: DocumentOperations,
     system_user_id: str,
     unique_id: str,
     mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]],
@@ -718,7 +718,7 @@ async def test_exact_changes_and_section_moves(
 
     require_s3_configured()
     call = file_caller(
-        sandbox_di, capability_files_read_request(user_id=system_user_id, file_ids=["template"])
+        documents.invoke, capability_files_read_request(user_id=system_user_id, file_ids=["template"])
     )
     left = """1. Оплата
 Заказчик не авансирует работы.
@@ -762,7 +762,7 @@ async def test_exact_changes_and_section_moves(
 
 
 async def test_nested_archive_comparison_preserves_picture_address(
-    sandbox_di: SandboxDi,
+    documents: DocumentOperations,
     system_user_id: str,
     unique_id: str,
     mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]],
@@ -773,7 +773,7 @@ async def test_nested_archive_comparison_preserves_picture_address(
 
     require_s3_configured()
     call = file_caller(
-        sandbox_di, capability_files_read_request(user_id=system_user_id, file_ids=["template"])
+        documents.invoke, capability_files_read_request(user_id=system_user_id, file_ids=["template"])
     )
 
     def wrap(name: str, payload: bytes) -> bytes:
@@ -819,7 +819,7 @@ async def test_nested_archive_comparison_preserves_picture_address(
 
 
 async def test_comparison_distinguishes_bytes_images_and_review_layers(
-    sandbox_di: SandboxDi,
+    documents: DocumentOperations,
     system_user_id: str,
     unique_id: str,
     mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]],
@@ -830,7 +830,7 @@ async def test_comparison_distinguishes_bytes_images_and_review_layers(
 
     require_s3_configured()
     call = file_caller(
-        sandbox_di, capability_files_read_request(user_id=system_user_id, file_ids=["template"])
+        documents.invoke, capability_files_read_request(user_id=system_user_id, file_ids=["template"])
     )
 
     async def compare_pair(payloads: list[bytes], suffix: str) -> FileComparisonResult:
@@ -878,13 +878,13 @@ async def test_comparison_distinguishes_bytes_images_and_review_layers(
 
 @pytest.mark.timeout(480)
 async def test_catalog_search_beyond_one_thousand_candidates(
-    sandbox_di: SandboxDi, system_user_id: str, unique_id: str
+    documents: DocumentOperations, system_user_id: str, unique_id: str
 ) -> None:
     require_s3_configured()
     req = capability_files_read_request(
         user_id=system_user_id, file_ids=["template"], context_id=unique_id
     )
-    call = file_caller(sandbox_di, req)
+    call = file_caller(documents.invoke, req)
     target = FileRef.model_validate(
         await call("create", {"original_name": "last-hit.txt", "content": "needle"})
     )
@@ -916,7 +916,7 @@ async def test_catalog_search_beyond_one_thousand_candidates(
 
 
 async def test_template_and_comparison_stay_in_the_originating_documents_session(
-    sandbox_di: SandboxDi, system_user_id: str, unique_id: str
+    documents: DocumentOperations, system_user_id: str, unique_id: str
 ) -> None:
     from docx import Document
 
@@ -924,7 +924,7 @@ async def test_template_and_comparison_stay_in_the_originating_documents_session
     req = capability_files_read_request(
         user_id=system_user_id, file_ids=["template"], context_id=unique_id
     )
-    call = file_caller(sandbox_di, req)
+    call = file_caller(documents.invoke, req)
     doc = Document()
     _ = doc.add_paragraph("A term of {{ days }} calendar days is allowed.")
     stream = BytesIO()
@@ -976,7 +976,7 @@ async def test_template_and_comparison_stay_in_the_originating_documents_session
 
 
 async def test_embedded_picture_in_permanent_word_survives_session_purge(
-    sandbox_di: SandboxDi, frontend_di: FrontendDi, system_user_id: str, unique_id: str
+    documents: DocumentOperations, frontend_di: FrontendDi, system_user_id: str, unique_id: str
 ) -> None:
     from datetime import UTC, datetime, timedelta
 
@@ -989,7 +989,7 @@ async def test_embedded_picture_in_permanent_word_survives_session_purge(
     req = capability_files_read_request(
         user_id=system_user_id, file_ids=["template"], context_id=unique_id
     )
-    call = file_caller(sandbox_di, req)
+    call = file_caller(documents.invoke, req)
     source = FileCreateSpec(
         source_kind=FileSourceKind.FLOW_SESSION,
         source_ref=FileSourceRef(flow_id=req.context.flow_id, session_id=req.context.session_id),
@@ -1049,13 +1049,13 @@ async def test_embedded_picture_in_permanent_word_survives_session_purge(
 
 
 async def test_export_one_comparison_from_word_and_pdf(
-    sandbox_di: SandboxDi, system_user_id: str, unique_id: str
+    documents: DocumentOperations, system_user_id: str, unique_id: str
 ) -> None:
     from bs4 import BeautifulSoup
 
     require_s3_configured()
     call = file_caller(
-        sandbox_di,
+        documents.invoke,
         capability_files_read_request(
             user_id=system_user_id, file_ids=["template"], context_id=unique_id
         ),
@@ -1090,13 +1090,13 @@ async def test_export_one_comparison_from_word_and_pdf(
 
 
 async def test_word_and_unreadable_signature_scan_are_incomplete(
-    sandbox_di: SandboxDi, system_user_id: str, unique_id: str
+    documents: DocumentOperations, system_user_id: str, unique_id: str
 ) -> None:
     import pymupdf
 
     require_s3_configured()
     call = file_caller(
-        sandbox_di,
+        documents.invoke,
         capability_files_read_request(
             user_id=system_user_id, file_ids=["template"], context_id=unique_id
         ),
@@ -1125,11 +1125,11 @@ async def test_word_and_unreadable_signature_scan_are_incomplete(
 
 
 async def test_table_and_archive_cursors_resume_separately(
-    sandbox_di: SandboxDi, system_user_id: str, unique_id: str
+    documents: DocumentOperations, system_user_id: str, unique_id: str
 ) -> None:
     require_s3_configured()
     call = file_caller(
-        sandbox_di,
+        documents.invoke,
         capability_files_read_request(
             user_id=system_user_id, file_ids=["template"], context_id=unique_id
         ),
@@ -1173,7 +1173,7 @@ async def test_table_and_archive_cursors_resume_separately(
 
 
 async def test_no_models_on_native_and_scanned_sources(
-    sandbox_di: SandboxDi, system_user_id: str, unique_id: str,
+    documents: DocumentOperations, system_user_id: str, unique_id: str,
     mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]],
 ) -> None:
     from core.models.billing_models import UsageRecord
@@ -1183,7 +1183,7 @@ async def test_no_models_on_native_and_scanned_sources(
     req = capability_files_read_request(
         user_id=system_user_id, file_ids=["template"], context_id=unique_id
     )
-    call = file_caller(sandbox_di, req)
+    call = file_caller(documents.invoke, req)
     native = await call("create", {"original_name": "native.txt", "content": "Native invoice"})
     scan = await call("create", {
         "original_name": "image.pdf", "content_mode": "base64",
@@ -1213,7 +1213,7 @@ async def test_no_models_on_native_and_scanned_sources(
 
 
 async def test_private_session_denies_other_users_and_tenants_across_file_operations(
-    sandbox_di: SandboxDi, system_user_id: str, system_user2_id: str,
+    documents: DocumentOperations, system_user_id: str, system_user2_id: str,
     auth_token_company2: str, unique_id: str,
 ) -> None:
     from pydantic import ValidationError
@@ -1224,7 +1224,7 @@ async def test_private_session_denies_other_users_and_tenants_across_file_operat
     external = get_token_service().validate_token(auth_token_company2)
     assert external
     owner = file_caller(
-        sandbox_di,
+        documents.invoke,
         capability_files_read_request(
             user_id=system_user_id, file_ids=["template"], context_id=unique_id
         ),
@@ -1244,7 +1244,7 @@ async def test_private_session_denies_other_users_and_tenants_across_file_operat
         (external.user_id, "company2", unique_id),
     ]:
         peer = file_caller(
-            sandbox_di,
+            documents.invoke,
             capability_files_read_request(
                 user_id=user_id, company_id=company_id, file_ids=[source.file_id], context_id=session
             ),
@@ -1280,7 +1280,7 @@ async def test_private_session_denies_other_users_and_tenants_across_file_operat
 
 @pytest.mark.asyncio
 async def test_pinned_image_identity_survives_move_and_rejects_substitution(
-    sandbox_di: SandboxDi,
+    documents: DocumentOperations,
     frontend_di: FrontendDi,
     system_user_id: str,
     system_user2_id: str,
@@ -1291,7 +1291,7 @@ async def test_pinned_image_identity_survives_move_and_rejects_substitution(
     req = capability_files_read_request(
         user_id=system_user_id, file_ids=["template"], context_id=unique_id
     )
-    owner = file_caller(sandbox_di, req)
+    owner = file_caller(documents.invoke, req)
     png = png_with_text(unique_id)
     source = FileRef.model_validate(await owner("create", {
         "original_name": "stamp.png", "content_mode": "base64",
@@ -1317,7 +1317,7 @@ async def test_pinned_image_identity_survives_move_and_rejects_substitution(
     )
     assert moved.catalog_id != record.catalog_id and moved.original_name == "печать.png"
     saved = FileRef.model_validate(await owner("create", doc))
-    peer = file_caller(sandbox_di, capability_files_read_request(
+    peer = file_caller(documents.invoke, capability_files_read_request(
         user_id=system_user2_id, file_ids=[source.file_id], context_id=unique_id + "-peer",
     ))
     with pytest.raises(PlatformAccessDeniedError):
@@ -1338,13 +1338,13 @@ async def test_pinned_image_identity_survives_move_and_rejects_substitution(
 
 
 async def test_selected_pdf_picture_to_word_and_slides(
-    sandbox_di: SandboxDi, system_user_id: str, unique_id: str
+    documents: DocumentOperations, system_user_id: str, unique_id: str
 ) -> None:
     from docx import Document
     from pptx import Presentation
 
     require_s3_configured()
-    call = file_caller(sandbox_di, capability_files_read_request(
+    call = file_caller(documents.invoke, capability_files_read_request(
         user_id=system_user_id, file_ids=["template"], context_id=unique_id,
     ))
 
@@ -1388,12 +1388,12 @@ async def test_selected_pdf_picture_to_word_and_slides(
 
 
 async def test_two_pdf_tables_assemble_as_editable_word_in_source_order(
-    sandbox_di: SandboxDi, system_user_id: str, unique_id: str
+    documents: DocumentOperations, system_user_id: str, unique_id: str
 ) -> None:
     from docx import Document
 
     require_s3_configured()
-    call = file_caller(sandbox_di, capability_files_read_request(
+    call = file_caller(documents.invoke, capability_files_read_request(
         user_id=system_user_id, file_ids=["template"], context_id=unique_id,
     ))
     parts: list[JsonObject] = []
@@ -1432,7 +1432,7 @@ async def test_two_pdf_tables_assemble_as_editable_word_in_source_order(
 
 
 async def test_revoked_during_conversion_never_publishes_result(
-    sandbox_di: SandboxDi, system_user_id: str, system_user2_id: str, unique_id: str,
+    documents: DocumentOperations, system_user_id: str, system_user2_id: str, unique_id: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import asyncio
@@ -1441,7 +1441,7 @@ async def test_revoked_during_conversion_never_publishes_result(
     from core.files.writer.content_kind import SourceContent
 
     require_s3_configured()
-    owner = file_caller(sandbox_di, capability_files_read_request(
+    owner = file_caller(documents.invoke, capability_files_read_request(
         user_id=system_user_id, file_ids=["template"], context_id=unique_id,
     ))
     source = FileRef.model_validate(await owner("create", {
@@ -1450,7 +1450,7 @@ async def test_revoked_during_conversion_never_publishes_result(
     assert source.file_id
     record = await FileRecord.get(source.file_id)
     assert record and not record.is_public
-    reader = file_caller(sandbox_di, capability_files_read_request(
+    reader = file_caller(documents.invoke, capability_files_read_request(
         user_id=system_user2_id, file_ids=[source.file_id], context_id=unique_id + "-reader",
     ))
     name = f"withdrawn-{unique_id}.docx"
@@ -1487,12 +1487,12 @@ async def test_revoked_during_conversion_never_publishes_result(
 
 
 async def test_file_instructions_and_external_media_are_inert(
-    sandbox_di: SandboxDi, system_user_id: str, unique_id: str
+    documents: DocumentOperations, system_user_id: str, unique_id: str
 ) -> None:
     from tests.core.files.golden.network import untouched_endpoint
 
     require_s3_configured()
-    call = file_caller(sandbox_di, capability_files_read_request(
+    call = file_caller(documents.invoke, capability_files_read_request(
         user_id=system_user_id, file_ids=["template"], context_id=unique_id,
     ))
     async with untouched_endpoint() as host:
@@ -1522,13 +1522,13 @@ async def test_file_instructions_and_external_media_are_inert(
 
 
 async def test_archive_cursor_debits_expansion_before_resuming(
-    sandbox_di: SandboxDi, system_user_id: str, unique_id: str, monkeypatch: pytest.MonkeyPatch,
+    documents: DocumentOperations, system_user_id: str, unique_id: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from apps.sandbox.capability.services import registry
+    from core.capabilities import document_operations
     from core.files.reader.archive import ArchiveBudget
 
     require_s3_configured()
-    call = file_caller(sandbox_di, capability_files_read_request(
+    call = file_caller(documents.invoke, capability_files_read_request(
         user_id=system_user_id, file_ids=["template"], context_id=unique_id,
     ))
     payload = BytesIO()
@@ -1540,7 +1540,7 @@ async def test_archive_cursor_debits_expansion_before_resuming(
         "content": b64encode(payload.getvalue()).decode(),
     }))
     ref: JsonObject = {"file_id": source.file_id, "checksum": source.checksum, "path": ["entry-0"]}
-    monkeypatch.setattr(registry, "ArchiveBudget", lambda: ArchiveBudget(remaining_bytes=len(content)))
+    monkeypatch.setattr(document_operations, "ArchiveBudget", lambda: ArchiveBudget(remaining_bytes=len(content)))
     start = ReadFileEnvelope.model_validate(await call("read", {"refs": [ref], "budget": 80})).files[0]
     assert start.success and start.continuation.cursor
     next_page = ReadFileEnvelope.model_validate(
@@ -1551,7 +1551,7 @@ async def test_archive_cursor_debits_expansion_before_resuming(
 
 
 async def test_template_row_replay_keeps_source_version_and_only_renders_missing(
-    sandbox_di: SandboxDi, system_user_id: str, unique_id: str, monkeypatch: pytest.MonkeyPatch,
+    documents: DocumentOperations, system_user_id: str, unique_id: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from docx import Document
 
@@ -1560,7 +1560,7 @@ async def test_template_row_replay_keeps_source_version_and_only_renders_missing
     from core.files.docx_template.exceptions import DocxTemplateContextError
 
     require_s3_configured()
-    call = file_caller(sandbox_di, capability_files_read_request(
+    call = file_caller(documents.invoke, capability_files_read_request(
         user_id=system_user_id, file_ids=["template"], context_id=unique_id,
     ))
 
@@ -1628,14 +1628,14 @@ async def test_template_row_replay_keeps_source_version_and_only_renders_missing
 
 @pytest.mark.asyncio
 async def test_page_window_and_repeated_markdown_section(
-    sandbox_di: SandboxDi, system_user_id: str, unique_id: str
+    documents: DocumentOperations, system_user_id: str, unique_id: str
 ) -> None:
     from urllib.parse import unquote
 
     from bs4 import BeautifulSoup
 
     require_s3_configured()
-    call = file_caller(sandbox_di, capability_files_read_request(
+    call = file_caller(documents.invoke, capability_files_read_request(
         user_id=system_user_id, file_ids=["template"], context_id=unique_id,
     ))
     pdf = FileRef.model_validate(await call("create", {
@@ -1680,10 +1680,10 @@ async def test_page_window_and_repeated_markdown_section(
 
 @pytest.mark.asyncio
 async def test_combining_public_and_private_sources_keeps_outputs_private(
-    sandbox_di: SandboxDi, system_user_id: str, system_user2_id: str, unique_id: str,
+    documents: DocumentOperations, system_user_id: str, system_user2_id: str, unique_id: str,
 ) -> None:
     require_s3_configured()
-    publisher = file_caller(sandbox_di, capability_files_read_request(
+    publisher = file_caller(documents.invoke, capability_files_read_request(
         user_id=system_user2_id, file_ids=["template"], context_id=unique_id + "-publisher",
     ))
     public = FileRef.model_validate(await publisher("create", {
@@ -1694,7 +1694,7 @@ async def test_combining_public_and_private_sources_keeps_outputs_private(
     assert original and original.catalog_id and not original.is_public
     _ = await FileRecord.set(original.model_copy(update={"is_public": True}))
     try:
-        owner = file_caller(sandbox_di, capability_files_read_request(
+        owner = file_caller(documents.invoke, capability_files_read_request(
             user_id=system_user_id, file_ids=[public.file_id], context_id=unique_id + "-owner",
         ))
         secret = f"PAYMENT_{unique_id}"
@@ -1735,12 +1735,12 @@ async def test_combining_public_and_private_sources_keeps_outputs_private(
 
 @pytest.mark.asyncio
 async def test_extract_and_replace_duplicate_member_in_nested_zip(
-    sandbox_di: SandboxDi, system_user_id: str, system_user2_id: str, unique_id: str
+    documents: DocumentOperations, system_user_id: str, system_user2_id: str, unique_id: str
 ) -> None:
     from core.files.reader.exceptions import FileReadError
 
     require_s3_configured()
-    call = file_caller(sandbox_di, capability_files_read_request(
+    call = file_caller(documents.invoke, capability_files_read_request(
         user_id=system_user_id, file_ids=["template"], context_id=unique_id,
     ))
 
@@ -1791,7 +1791,7 @@ async def test_extract_and_replace_duplicate_member_in_nested_zip(
     parent = await FileRecord.get(original.file_id)
     assert record and parent and record.catalog_id and record.catalog_id == parent.catalog_id
     assert len(require_json_array(record.metadata["inputs"], "source")) == 2
-    stranger = file_caller(sandbox_di, capability_files_read_request(
+    stranger = file_caller(documents.invoke, capability_files_read_request(
         user_id=system_user2_id, file_ids=[original.file_id], context_id=unique_id + "-other",
     ))
     with pytest.raises(PlatformAccessDeniedError):
@@ -1804,9 +1804,9 @@ async def test_extract_and_replace_duplicate_member_in_nested_zip(
 
 @pytest.mark.asyncio
 async def test_offline_bundle_reimports_after_source_replacement(
-    sandbox_di: SandboxDi, frontend_di: FrontendDi, system_user_id: str, unique_id: str,
+    documents: DocumentOperations, frontend_di: FrontendDi, system_user_id: str, unique_id: str,
 ) -> None:
-    call = file_caller(sandbox_di, capability_files_read_request(
+    call = file_caller(documents.invoke, capability_files_read_request(
         user_id=system_user_id, file_ids=["template"], context_id=unique_id,
     ))
 
@@ -1858,7 +1858,7 @@ async def test_offline_bundle_reimports_after_source_replacement(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("outcome", ["completed", "canceled", "missing-context"])
 async def test_session_publication_after_long_conversion(
-    sandbox_di: SandboxDi, di, system_user_id: str, unique_id: str,
+    documents: DocumentOperations, di, system_user_id: str, unique_id: str,
     outcome: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import asyncio
@@ -1873,7 +1873,7 @@ async def test_session_publication_after_long_conversion(
         user_id=system_user_id, file_ids=["input"], task_id=f"job-{unique_id}", context_id=unique_id,
     )
     ctx = req.context
-    call = file_caller(sandbox_di, req)
+    call = file_caller(documents.invoke, req)
     state = workflow_state(
         flow_id=ctx.flow_id, branch_id=ctx.branch_id, unique_id=unique_id, user_id=system_user_id,
         task_id=ctx.task_id, session_id=ctx.session_id, context_id=ctx.context_id,
@@ -1943,14 +1943,14 @@ async def test_session_publication_after_long_conversion(
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
 async def test_word_layout_render_via_documents(
-    sandbox_di: SandboxDi, system_user_id: str, unique_id: str, office_client, auth_headers_system,
+    documents: DocumentOperations, system_user_id: str, unique_id: str, office_client, auth_headers_system,
 ) -> None:
     import pymupdf
     from docx import Document
 
     from core.files.reader.exceptions import FileReadError
 
-    call = file_caller(sandbox_di, capability_files_read_request(
+    call = file_caller(documents.invoke, capability_files_read_request(
         user_id=system_user_id, file_ids=["template"], context_id=unique_id,
     ))
     word = Document()

@@ -1,4 +1,4 @@
-"""Platform Stock (WMS) tools — thin wrappers over StockClient.
+"""Инструменты складского учёта. Sandbox вызывает команды сервиса Stock.
 
 Tag: stock. Пишущие инструменты идут только через команды сервиса
 (REST-зеркала `stock/<entity>/<verb>_requested`); прямой записи в quant/слои
@@ -8,17 +8,14 @@ Tag: stock. Пишущие инструменты идут только чере
 
 from __future__ import annotations
 
-from apps.flows.src.state import ExecutionState
-from apps.flows.src.tools.decorator import tool
+from apps.flows.src.tools.sandbox_tool import sandbox_tool
 from apps.flows.tools.tool_access import STANDARD_USER_TOOL_GROUPS
-from core.clients.stock_client import StockClient
 from core.clients.stock_models import (
     StockBarcodeResolveArgs,
     StockLocationsListArgs,
     StockMoveApplyDecisionArgs,
-    StockMoveSpecArgs,
+    StockPageArgs,
     StockProductCreateArgs,
-    StockProductsListArgs,
     StockQuantsListArgs,
     StockTransferCreateArgs,
     StockTransferIdArgs,
@@ -27,13 +24,12 @@ from core.clients.stock_models import (
     StockValuationProductValueArgs,
     StockWarehouseIdArgs,
 )
-from core.types import JsonObject
 
 _TAGS = ["stock"]
 _PERM = list(STANDARD_USER_TOOL_GROUPS)
 
 
-@tool(
+stock_warehouse_pulse = sandbox_tool(
     name="stock_warehouse_pulse",
     description=(
         "Warehouse pulse: transfers by state, stock quants with value/avg_cost, "
@@ -44,14 +40,9 @@ _PERM = list(STANDARD_USER_TOOL_GROUPS)
     parameters_model=StockWarehouseIdArgs,
     effects=["read"],
 )
-async def stock_warehouse_pulse(
-    *, state: ExecutionState, warehouse_id: str, stock_client: StockClient
-) -> JsonObject:
-    _ = state
-    return await stock_client.warehouse_pulse(warehouse_id)
 
 
-@tool(
+stock_quants_list = sandbox_tool(
     name="stock_quants_list",
     description=(
         "Lists stock quants (on-hand projection). Filter by location_id and/or "
@@ -62,42 +53,19 @@ async def stock_warehouse_pulse(
     parameters_model=StockQuantsListArgs,
     effects=["read"],
 )
-async def stock_quants_list(
-    *,
-    state: ExecutionState,
-    location_id: str | None = None,
-    product_id: str | None = None,
-    limit: int = 100,
-    offset: int = 0,
-    stock_client: StockClient,
-) -> JsonObject:
-    _ = state
-    return await stock_client.list_quants(
-        StockQuantsListArgs(
-            location_id=location_id,
-            product_id=product_id,
-            limit=limit,
-            offset=offset,
-        )
-    )
 
 
-@tool(
+stock_products_list = sandbox_tool(
     name="stock_products_list",
     description="Lists stock products (SKU + valuation_method).",
     tags=_TAGS,
     permission=_PERM,
-    parameters_model=StockProductsListArgs,
+    parameters_model=StockPageArgs,
     effects=["read"],
 )
-async def stock_products_list(
-    *, state: ExecutionState, limit: int = 100, offset: int = 0, stock_client: StockClient
-) -> JsonObject:
-    _ = state
-    return await stock_client.list_products(limit=limit, offset=offset)
 
 
-@tool(
+stock_products_create = sandbox_tool(
     name="stock_products_create",
     description=(
         "Creates a stock product. valuation_method is "
@@ -109,43 +77,9 @@ async def stock_products_list(
     effects=["create"],
     confirmation_floor="preview",
 )
-async def stock_products_create(
-    *,
-    state: ExecutionState,
-    name: str,
-    sku: str,
-    uom_id: str,
-    valuation_method: str,
-    standard_price: str = "0",
-    tracking: str = "none",
-    category: str = "",
-    barcodes: list[str] | None = None,
-    is_storable: bool = True,
-    weight: str | None = None,
-    volume: str | None = None,
-    removal_strategy: str | None = None,
-    stock_client: StockClient,
-) -> JsonObject:
-    _ = state
-    return await stock_client.create_product(
-        StockProductCreateArgs(
-            name=name,
-            sku=sku,
-            uom_id=uom_id,
-            valuation_method=valuation_method,
-            standard_price=standard_price,
-            tracking=tracking,
-            category=category,
-            barcodes=barcodes or [],
-            is_storable=is_storable,
-            weight=weight,
-            volume=volume,
-            removal_strategy=removal_strategy,
-        )
-    )
 
 
-@tool(
+stock_locations_list = sandbox_tool(
     name="stock_locations_list",
     description=(
         "Lists stock locations (tree, usage: view|internal|supplier|customer|"
@@ -156,14 +90,9 @@ async def stock_products_create(
     parameters_model=StockLocationsListArgs,
     effects=["read"],
 )
-async def stock_locations_list(
-    *, state: ExecutionState, warehouse_id: str | None = None, stock_client: StockClient
-) -> JsonObject:
-    _ = state
-    return await stock_client.list_locations(warehouse_id)
 
 
-@tool(
+stock_transfers_list = sandbox_tool(
     name="stock_transfers_list",
     description=(
         "Lists stock transfers (documents grouping moves). Filter by warehouse_id and/or state."
@@ -173,27 +102,9 @@ async def stock_locations_list(
     parameters_model=StockTransfersListArgs,
     effects=["read"],
 )
-async def stock_transfers_list(
-    *,
-    state: ExecutionState,
-    warehouse_id: str | None = None,
-    transfer_state: str | None = None,
-    limit: int = 100,
-    offset: int = 0,
-    stock_client: StockClient,
-) -> JsonObject:
-    _ = state
-    return await stock_client.list_transfers(
-        StockTransfersListArgs(
-            warehouse_id=warehouse_id,
-            transfer_state=transfer_state,
-            limit=limit,
-            offset=offset,
-        )
-    )
 
 
-@tool(
+stock_transfers_create = sandbox_tool(
     name="stock_transfers_create",
     description=(
         "Creates a stock transfer (draft) with move specs. Receipt = supplier->"
@@ -205,37 +116,9 @@ async def stock_transfers_list(
     effects=["create"],
     confirmation_floor="preview",
 )
-async def stock_transfers_create(
-    *,
-    state: ExecutionState,
-    warehouse_id: str,
-    operation_type_id: str,
-    moves: list[StockMoveSpecArgs],
-    partner_entity_id: str | None = None,
-    owner_entity_id: str | None = None,
-    scheduled_at: str | None = None,
-    origin_document_type: str | None = None,
-    origin_document_id: str | None = None,
-    barcode: str | None = None,
-    stock_client: StockClient,
-) -> JsonObject:
-    _ = state
-    return await stock_client.create_transfer(
-        StockTransferCreateArgs(
-            warehouse_id=warehouse_id,
-            operation_type_id=operation_type_id,
-            moves=moves,
-            partner_entity_id=partner_entity_id,
-            owner_entity_id=owner_entity_id,
-            scheduled_at=scheduled_at,
-            origin_document_type=origin_document_type,
-            origin_document_id=origin_document_id,
-            barcode=barcode,
-        )
-    )
 
 
-@tool(
+stock_transfers_confirm = sandbox_tool(
     name="stock_transfers_confirm",
     description="Confirms a draft transfer (moves draft->confirmed).",
     tags=_TAGS,
@@ -244,14 +127,9 @@ async def stock_transfers_create(
     effects=["update"],
     confirmation_floor="approval",
 )
-async def stock_transfers_confirm(
-    *, state: ExecutionState, transfer_id: str, stock_client: StockClient
-) -> JsonObject:
-    _ = state
-    return await stock_client.confirm_transfer(transfer_id)
 
 
-@tool(
+stock_transfers_assign = sandbox_tool(
     name="stock_transfers_assign",
     description=(
         "Runs reservation/putaway for a confirmed transfer (moves -> assigned/partially_available)."
@@ -262,14 +140,9 @@ async def stock_transfers_confirm(
     effects=["update"],
     confirmation_floor="approval",
 )
-async def stock_transfers_assign(
-    *, state: ExecutionState, transfer_id: str, stock_client: StockClient
-) -> JsonObject:
-    _ = state
-    return await stock_client.assign_transfer(transfer_id)
 
 
-@tool(
+stock_transfers_validate = sandbox_tool(
     name="stock_transfers_validate",
     description=(
         "Validates an assigned transfer: applies quants + valuation layers "
@@ -281,14 +154,9 @@ async def stock_transfers_assign(
     effects=["update"],
     confirmation_floor="approval",
 )
-async def stock_transfers_validate(
-    *, state: ExecutionState, transfer_id: str, stock_client: StockClient
-) -> JsonObject:
-    _ = state
-    return await stock_client.validate_transfer(transfer_id)
 
 
-@tool(
+stock_transfers_cancel = sandbox_tool(
     name="stock_transfers_cancel",
     description="Cancels a transfer (releases reservations).",
     tags=_TAGS,
@@ -297,14 +165,9 @@ async def stock_transfers_validate(
     effects=["update"],
     confirmation_floor="approval",
 )
-async def stock_transfers_cancel(
-    *, state: ExecutionState, transfer_id: str, stock_client: StockClient
-) -> JsonObject:
-    _ = state
-    return await stock_client.cancel_transfer(transfer_id)
 
 
-@tool(
+stock_barcode_resolve = sandbox_tool(
     name="stock_barcode_resolve",
     description=(
         "Resolves a barcode to its entity (product|packaging|location|"
@@ -316,14 +179,9 @@ async def stock_transfers_cancel(
     parameters_model=StockBarcodeResolveArgs,
     effects=["read"],
 )
-async def stock_barcode_resolve(
-    *, state: ExecutionState, barcode: str, stock_client: StockClient
-) -> JsonObject:
-    _ = state
-    return await stock_client.barcode_resolve(barcode)
 
 
-@tool(
+stock_move_apply_decision = sandbox_tool(
     name="stock_move_apply_decision",
     description=(
         "Applies a putaway decision: sets move destination to a location from "
@@ -335,16 +193,9 @@ async def stock_barcode_resolve(
     effects=["update"],
     confirmation_floor="approval",
 )
-async def stock_move_apply_decision(
-    *, state: ExecutionState, move_id: str, location_id: str, stock_client: StockClient
-) -> JsonObject:
-    _ = state
-    return await stock_client.move_apply_decision(
-        StockMoveApplyDecisionArgs(move_id=move_id, location_id=location_id)
-    )
 
 
-@tool(
+stock_valuation_product_value = sandbox_tool(
     name="stock_valuation_product_value",
     description=(
         "Current stock value for a product: quantity, value, avg_cost (optionally per warehouse)."
@@ -354,20 +205,9 @@ async def stock_move_apply_decision(
     parameters_model=StockValuationProductValueArgs,
     effects=["read"],
 )
-async def stock_valuation_product_value(
-    *,
-    state: ExecutionState,
-    product_id: str,
-    warehouse_id: str | None = None,
-    stock_client: StockClient,
-) -> JsonObject:
-    _ = state
-    return await stock_client.valuation_product_value(
-        StockValuationProductValueArgs(product_id=product_id, warehouse_id=warehouse_id)
-    )
 
 
-@tool(
+stock_valuation_layers_list = sandbox_tool(
     name="stock_valuation_layers_list",
     description=(
         "Lists stock valuation layers (append-only audit journal): entry_no, "
@@ -378,21 +218,3 @@ async def stock_valuation_product_value(
     parameters_model=StockValuationLayersListArgs,
     effects=["read"],
 )
-async def stock_valuation_layers_list(
-    *,
-    state: ExecutionState,
-    product_id: str | None = None,
-    warehouse_id: str | None = None,
-    limit: int = 100,
-    offset: int = 0,
-    stock_client: StockClient,
-) -> JsonObject:
-    _ = state
-    return await stock_client.valuation_layers(
-        StockValuationLayersListArgs(
-            product_id=product_id,
-            warehouse_id=warehouse_id,
-            limit=limit,
-            offset=offset,
-        )
-    )

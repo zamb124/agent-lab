@@ -4,7 +4,7 @@
 
 import uuid
 from abc import ABC, abstractmethod
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from a2a.helpers.proto_helpers import new_data_part, new_text_part
@@ -45,7 +45,7 @@ from core.ui_document.protocol import (
     FlowUIEvent,
     FlowUIRender,
 )
-from core.utils.time import utcnow
+from core.utils.time import format_instant, utcnow
 
 if TYPE_CHECKING:
     from apps.flows.src.state import InterruptData
@@ -363,7 +363,7 @@ class BaseEmitter(ABC):
             meta["platform_client_tools"] = {
                 "phase": "awaiting_device",
                 "calls": len(interrupt.body.calls) if hasattr(interrupt.body, "calls") else 0,
-                "deadline_at": (utcnow() + timedelta(seconds=120)).isoformat(),
+                "deadline_at": format_instant(utcnow() + timedelta(seconds=120)),
             }
             meta["platform_client_tools_continue"] = True
         event = TaskStatusUpdateEvent(
@@ -436,10 +436,10 @@ class BaseEmitter(ABC):
 
     async def emit_ping(self, *, sequence: int | None = None) -> None:
         """Публикует heartbeat кадр для живого SSE-потока без пользовательского текста."""
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         metadata: JsonObject = {
             "platform_ping": True,
-            "sent_at": now.isoformat(),
+            "sent_at": format_instant(now),
         }
         if sequence is not None:
             metadata["sequence"] = sequence

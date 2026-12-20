@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
 
 from apps.crm.di import Di
 from apps.crm.models.task import CRMTask
@@ -10,6 +9,7 @@ from apps.crm.tasks.task_names import CRM_GENERATE_NAMESPACE_SUGGESTS
 from core.logging import get_logger
 from core.tasks import platform_task
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -31,7 +31,7 @@ async def crm_generate_namespace_suggests_tick(
     )
 
     task_id = str(uuid.uuid4())
-    now = datetime.now(timezone.utc)
+    now = utcnow()
     _ = await CRMTask.create(
         CRMTask(
             task_id=task_id,
@@ -55,7 +55,7 @@ async def crm_generate_namespace_suggests_tick(
             namespace=namespace,
         )
         summary_patch: JsonObject = {key: value for key, value in summary.items()}
-        done = datetime.now(timezone.utc)
+        done = utcnow()
         await CRMTask.patch_progress(
             task_id,
             company_id,
@@ -74,7 +74,7 @@ async def crm_generate_namespace_suggests_tick(
         )
         return summary_patch
     except Exception as exc:
-        failed_at = datetime.now(timezone.utc)
+        failed_at = utcnow()
         await CRMTask.patch_progress(
             task_id,
             company_id,

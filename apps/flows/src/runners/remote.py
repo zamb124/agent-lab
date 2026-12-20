@@ -23,6 +23,7 @@ from apps.flows.src.models.execution_limits import (
 )
 from apps.flows.src.runners.capability_context import capability_execution_context
 from apps.flows.src.runners.tool_context_view import build_tool_context_view
+from apps.flows.src.runners.tool_manifest import company_tools
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.runtime.flow_interface_context import current_flow_interface
 from apps.flows.src.state import (
@@ -53,7 +54,6 @@ from core.capabilities.models import (
     SANDBOX_VALIDATE_PATH,
     function_sandbox_policy,
 )
-from core.capabilities.source_sanitize import reject_forbidden_platform_imports
 from core.capabilities.tokens import (
     CapabilityExecutionTokenClaims,
     execution_token_exp,
@@ -61,8 +61,6 @@ from core.capabilities.tokens import (
     verify_execution_token,
 )
 from core.clients.sandbox_client import SandboxClient
-from core.clients.service_client import ServiceClient
-from core.clients.tool_runtime_client import load_tool_manifest
 from core.context import get_context
 from core.errors import CodeExecutionRuntimeError, FrozenStateFieldError
 from core.logging import get_log_context, get_logger
@@ -207,9 +205,8 @@ class FunctionProgram:
 class RemoteSandboxRunner:
     """Общий для всех языков исполнитель Flows. Состояние принадлежит вызову."""
 
-    def __init__(self, sandbox_client: SandboxClient, service_client: ServiceClient) -> None:
+    def __init__(self, sandbox_client: SandboxClient) -> None:
         self._client: SandboxClient = sandbox_client
-        self._http: ServiceClient = service_client
         self._gateway_manifest: _CachedManifest | None = None
         self._publications: OrderedDict[bytes, str] = OrderedDict()
         self._publishing: WeakValueDictionary[bytes, asyncio.Lock] = WeakValueDictionary()
@@ -232,17 +229,15 @@ class RemoteSandboxRunner:
         *,
         allowed_capabilities: list[str] | None = None,
     ) -> CapabilityManifest:
-        """Merged manifest (gateway + flows tool-runtime), отфильтрованный по token grant."""
-        # Gateway без AuthMiddleware: только platform caps + builtins.
-        # Company tools — с текущего flows context (signed headers), иначе
-        # sandbox не видит только что созданный tool_repository row.
+        """Combine immutable builtins with the current company's live bindings."""
         manifest_timeout = float(get_sandbox_wall_time_limit_seconds()) + 15.0
         gateway = await self._load_gateway_manifest(manifest_timeout)
-        tools = await load_tool_manifest(
-            self._http, names=allowed_capabilities or None, timeout=manifest_timeout,
-        )
+        tools = await company_tools(allowed_capabilities or None)
         by_name = {capability.name: capability for capability in gateway.capabilities}
-        by_name.update({capability.name: capability for capability in tools.capabilities})
+        for tool in tools:
+            if tool.name in by_name:
+                raise ValueError(f"Ambiguous company tool {tool.name}")
+            by_name[tool.name] = tool
         manifest = CapabilityManifest(
             version=gateway.version,
             capabilities=[by_name[name] for name in sorted(by_name)],
@@ -278,7 +273,7 @@ class RemoteSandboxRunner:
         return CodeValidationRequest(
             kind=kind,
             language=language,
-            code=reject_forbidden_platform_imports(code),
+            code=code,
             entrypoint=entrypoint,
             wall_time_limit_seconds=wall_time,
             sandbox=function_sandbox_policy(wall_time),

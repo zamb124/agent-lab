@@ -60,7 +60,8 @@ async def test_create_page_derives_markdown_from_content(page_factory, unique_id
 async def test_update_in_namespace_rewrites_row_and_rejects_missing(page_factory, unique_id):
     page = await page_factory(f"Страница {unique_id}")
     page.title = f"Новое {unique_id}"
-    stored = await WikiPage.update_in_namespace(page)
+    stored, changed = await WikiPage.update_in_namespace(page)
+    assert changed
     assert stored.title == f"Новое {unique_id}"
     reloaded = await WikiPage.alive_page(COMPANY, page.namespace, page.wiki_page_id)
     assert reloaded is not None

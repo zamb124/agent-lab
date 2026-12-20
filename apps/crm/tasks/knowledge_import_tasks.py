@@ -8,8 +8,6 @@ TaskIQ: импорт базы знаний.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import core.tracing.attributes as trace_attributes
 from apps.crm.di import Di
 from apps.crm.models.api import NoteProcessingConfig
@@ -24,6 +22,7 @@ from core.logging import get_logger
 from core.tasks import platform_task
 from core.tracing.operation_span import traced_operation
 from core.types import JsonObject
+from core.utils.time import utcnow
 from core.websocket.publisher import Notification, NotificationType, notify_user
 
 logger = get_logger(__name__)
@@ -200,7 +199,7 @@ async def run_knowledge_import_task(
                 status="cancelled",
                 stage="cancelled",
                 progress_pct=100,
-                completed_at=datetime.now(timezone.utc),
+                completed_at=utcnow(),
             )
             await notify_task_user(
                 row.user_id,
@@ -257,7 +256,7 @@ async def run_knowledge_import_task(
                         status="cancelled",
                         stage="cancelled",
                         progress_pct=100,
-                        completed_at=datetime.now(timezone.utc),
+                        completed_at=utcnow(),
                         payload_patch={
                             "created_entity_ids": created_entity_ids,
                             "created_relationship_ids": created_relationship_ids,
@@ -287,7 +286,7 @@ async def run_knowledge_import_task(
                     description=chunk,
                     namespace=row.namespace,
                     user_id=row.user_id,
-                    note_date=datetime.now(timezone.utc).date(),
+                    note_date=utcnow().date(),
                 )
                 import_note_ids.append(note.entity_id)
                 created_entity_ids.append(note.entity_id)
@@ -338,7 +337,7 @@ async def run_knowledge_import_task(
                             status="cancelled",
                             stage="cancelled",
                             progress_pct=100,
-                            completed_at=datetime.now(timezone.utc),
+                            completed_at=utcnow(),
                             payload_patch={
                                 "created_entity_ids": created_entity_ids,
                                 "created_relationship_ids": created_relationship_ids,
@@ -410,7 +409,7 @@ async def run_knowledge_import_task(
             status="completed",
             stage="completed",
             progress_pct=100,
-            completed_at=datetime.now(timezone.utc),
+            completed_at=utcnow(),
             payload_patch={
                 "notes_created_count": notes_created,
                 "entities_created_count": entities_from_graph,
@@ -457,7 +456,7 @@ async def run_knowledge_import_task(
             status="failed",
             stage="failed",
             progress_pct=100,
-            completed_at=datetime.now(timezone.utc),
+            completed_at=utcnow(),
             error_message=err_text,
             payload_patch={
                 "chunk_errors": [{"chunk_index": last_chunk_index, "error": err_text}],

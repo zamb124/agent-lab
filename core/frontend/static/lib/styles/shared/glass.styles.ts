@@ -30,14 +30,16 @@ export const glassStyles = css`
     }
     
     .glass-interactive {
-        transition: var(--motion-transition-interactive);
+        transition: var(--motion-transition-colors);
     }
-    
-    .glass-interactive:hover {
-        border-color: var(--glass-border-glow);
-        box-shadow: var(--glass-shadow-medium), var(--glass-inner-glow-medium), var(--hover-glow);
-        transform: translateY(-1px);
+    @media (hover: hover) and (pointer: fine) {
+        .glass-interactive:hover {
+            border-color: var(--glass-border-glow);
+            box-shadow: var(--glass-shadow-medium), var(--glass-inner-glow-medium);
+        }
     }
+    .glass-interactive:active { box-shadow: var(--platform-btn-edge-pressed); }
+    .glass-interactive:focus-visible { outline: var(--focus-outline); }
 `;
 
 /** Catalog entries with independent controls or a single link. For selection use platform-picker-card. */
@@ -72,8 +74,7 @@ export const catalogCardStyles = css`
     }
     a.catalog-card { text-decoration: none; }
     a.catalog-card:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: var(--space-1);
+        outline: var(--focus-outline);
     }
     .catalog-card .card-head {
         display: flex;

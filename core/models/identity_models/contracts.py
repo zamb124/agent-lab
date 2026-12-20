@@ -2,13 +2,13 @@
 Модели для системы идентификации и авторизации.
 """
 
-from datetime import datetime, timezone
 from enum import Enum
 from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from core.types import JsonObject
+from core.utils.time import Instant, utcnow
 
 
 class UserStatus(str, Enum):
@@ -41,9 +41,6 @@ def is_platform_user_id(user_id: str) -> bool:
     return user_id not in ("", ANONYMOUS_USER_ID) and not user_id.startswith(GUEST_USER_ID_PREFIX)
 
 
-
-
-
 class ProviderUserInfo(BaseModel):
     """Информация о пользователе от провайдера"""
 
@@ -52,7 +49,6 @@ class ProviderUserInfo(BaseModel):
     name: str = Field(description="Имя пользователя")
     avatar_url: str | None = Field(default=None, description="URL аватара")
     raw_data: JsonObject = Field(default_factory=dict, description="Сырые данные от провайдера")
-
 
 
 class AuthRequest(BaseModel):
@@ -81,8 +77,8 @@ class AuthState(BaseModel):
     original_host: str | None = Field(default=None, description="Хост, с которого начат вход")
     return_path: str | None = Field(default=None, description="Путь возврата после входа")
     mobile: MobileLogin | None = None
-    created_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+    created_at: Instant = Field(
+        default_factory=utcnow,
         description="Время создания state",
     )
 

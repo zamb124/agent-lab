@@ -2,7 +2,7 @@
  * Карточка перевода: строки движений и действия confirm/assign/validate/cancel.
  */
 
-import { html, css } from 'lit';
+import { html } from 'lit';
 import type { PropertyValues } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
@@ -25,6 +25,7 @@ function isTransferDetail(value: unknown): value is TransferDetail {
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-empty-state.js';
+import { stockNames, stockStateLabel } from '../_helpers/stock-names.js';
 import { stockPageStyles } from '../styles/stock-page.styles.js';
 
 export class StockTransferPage extends PlatformPage {
@@ -49,10 +50,6 @@ export class StockTransferPage extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         stockPageStyles,
-        css`
-            .state { color: var(--text-secondary); margin: var(--space-2) 0 var(--space-4); }
-            .actions { display: flex; gap: var(--space-2); margin-bottom: var(--space-4); }
-        `,
     ];
 
     constructor() {
@@ -67,23 +64,6 @@ export class StockTransferPage extends PlatformPage {
         this._return = this.useOp('stock/transfer_return');
         this._products = this.useResource('stock/products', { autoload: true });
         this._locations = this.useResource('stock/locations', { autoload: true });
-    }
-
-    /** Имена по справочникам; у внешних псевдо-локаций (partner:*) записи нет — показываем id. */
-    private _nameMaps(): { products: Map<string, string>; locations: Map<string, string> } {
-        const products = new Map<string, string>();
-        for (const row of this._products.items as { product_id?: unknown; name?: unknown }[]) {
-            if (typeof row.product_id === 'string' && typeof row.name === 'string') {
-                products.set(row.product_id, row.name);
-            }
-        }
-        const locations = new Map<string, string>();
-        for (const row of this._locations.items as { location_id?: unknown; name?: unknown }[]) {
-            if (typeof row.location_id === 'string' && typeof row.name === 'string') {
-                locations.set(row.location_id, row.name);
-            }
-        }
-        return { products, locations };
     }
 
     override connectedCallback(): void {
@@ -123,13 +103,14 @@ export class StockTransferPage extends PlatformPage {
             return html`<div class="wrap"><platform-empty-state loading></platform-empty-state></div>`;
         }
         const transfer = detail.transfer;
-        const lines: NonNullable<TransferDetail['lines']> = detail.lines === undefined ? [] : detail.lines;
-        const names = this._nameMaps();
+        const lines = detail.lines ?? [];
+        const products = stockNames(this._products.items, 'product_id');
+        const locations = stockNames(this._locations.items, 'location_id');
         return html`
             <div class="wrap">
                 <page-header
                     title=${typeof transfer.name === 'string' ? transfer.name : ''}
-                    subtitle=${`${this.t('fields.state')}: ${String(transfer.state ?? '')}`}
+                    subtitle=${`${this.t('fields.state')}: ${stockStateLabel(this, transfer.state)}`}
                 >
                     <platform-button slot="actions" variant="secondary" density="compact" @click=${(e: Event) => this._act(this._confirm, e)}>${this.t('transfer.confirm')}</platform-button>
                     <platform-button slot="actions" variant="secondary" density="compact" @click=${(e: Event) => this._act(this._assign, e)}>${this.t('transfer.assign')}</platform-button>
@@ -142,26 +123,28 @@ export class StockTransferPage extends PlatformPage {
                         </platform-button>
                     ` : ''}
                 </page-header>
-                <div class="table-card"><div class="scroll"><table>
-                    <thead><tr>
-                        <th>${this.t('fields.product')}</th>
-                        <th>${this.t('fields.from')}</th>
-                        <th>${this.t('fields.to')}</th>
-                        <th class="num">${this.t('fields.reserved')}</th>
-                        <th class="num">${this.t('fields.done_qty')}</th>
-                    </tr></thead>
-                    <tbody>
-                        ${lines.map((line) => html`
-                            <tr>
-                                <td>${names.products.get(String(line.product_id)) ?? line.product_id}</td>
-                                <td>${names.locations.get(String(line.location_id)) ?? line.location_id}</td>
-                                <td>${names.locations.get(String(line.location_dest_id)) ?? line.location_dest_id}</td>
-                                <td class="num">${line.quantity}</td>
-                                <td class="num">${line.done_quantity}</td>
-                            </tr>
-                        `)}
-                    </tbody>
-                </table></div></div>
+                ${lines.length === 0
+                    ? html`<platform-empty-state compact title=${this.t('transfer.empty_lines')}></platform-empty-state>`
+                    : html`<div class="records-table-scroll"><table class="records-table">
+                        <thead><tr>
+                            <th>${this.t('fields.product')}</th>
+                            <th>${this.t('fields.from')}</th>
+                            <th>${this.t('fields.to')}</th>
+                            <th class="num">${this.t('fields.reserved')}</th>
+                            <th class="num">${this.t('fields.done_qty')}</th>
+                        </tr></thead>
+                        <tbody>
+                            ${lines.map((line) => html`
+                                <tr>
+                                    <td data-label=${this.t('fields.product')}>${products.get(String(line.product_id)) ?? line.product_id}</td>
+                                    <td data-label=${this.t('fields.from')}>${locations.get(String(line.location_id)) ?? line.location_id}</td>
+                                    <td data-label=${this.t('fields.to')}>${locations.get(String(line.location_dest_id)) ?? line.location_dest_id}</td>
+                                    <td class="num" data-label=${this.t('fields.reserved')}>${line.quantity}</td>
+                                    <td class="num" data-label=${this.t('fields.done_qty')}>${line.done_quantity}</td>
+                                </tr>
+                            `)}
+                        </tbody>
+                    </table></div>`}
             </div>
         `;
     }

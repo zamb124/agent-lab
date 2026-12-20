@@ -1,0 +1,13 @@
+component: platform-elapsed-time
+doc_slug: platform-elapsed-time
+tier: T1
+title_ru: Длительность звонка
+title_en: Call duration
+import: "@platform/lib/components/platform-elapsed-time.js"
+variants:
+  - id: default
+    props: {}
+    scenarios: [render]
+playwright:
+  min_steps: 2
+  min_screenshots: 1

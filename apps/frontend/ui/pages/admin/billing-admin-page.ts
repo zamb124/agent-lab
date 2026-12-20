@@ -1,12 +1,14 @@
 /**
  * Страница admin billing (system): scope компании, каталог цен, правила settlement, usage.
  */
+import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/fields/platform-field.js';
+import { InstantFields } from '@platform/lib/components/fields/platform-field-date.js';
 import '@platform/lib/components/fields/platform-field-shell.js';
 import '@platform/lib/components/platform-help-hint.js';
 import '@platform/lib/components/platform-icon.js';
@@ -174,6 +176,7 @@ const BILLING_RULE_ATTR_SUGGESTIONS = Object.freeze([
 ]);
 
 export class FrontendBillingAdminPage extends PlatformPage {
+    private readonly times = new InstantFields(this);
     static override properties: PropertyDeclarations = {
         _tab: { state: true },
         _companyId: { state: true },
@@ -271,8 +274,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 box-shadow: 0 10px 22px color-mix(in srgb, var(--accent) 32%, transparent);
             }
             .field-search-btn:focus-visible {
-                outline: 2px solid color-mix(in srgb, var(--accent) 38%, white);
-                outline-offset: 2px;
+                outline: var(--focus-outline);
             }
             .field-search-btn:disabled {
                 opacity: 0.55;
@@ -453,8 +455,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 padding: var(--space-2);
             }
             .rule-card:focus {
-                outline: 2px solid color-mix(in srgb, var(--accent) 36%, transparent);
-                outline-offset: 2px;
+                outline: var(--focus-outline);
             }
             .rule-card-head {
                 display: flex;
@@ -2200,15 +2201,15 @@ export class FrontendBillingAdminPage extends PlatformPage {
         return html`
             <div class="field">
                 <platform-field
-                    type="datetime"
+                    type="datetime" @instant-validity=${this.times.onValidity}
                     mode="edit"
                     label=${this.t(labelKey)}
                     .value=${value.length > 0 ? value : null}
                     @change=${(e: CustomEvent) => {
-                        if (!e.detail || typeof e.detail.value !== 'string') {
+                        if (!e.detail || (e.detail.value !== null && typeof e.detail.value !== 'string')) {
                             throw new Error('billing usage: time filter expects detail.value string');
                         }
-                        this._onUsageFilter(field, null, e.detail.value);
+                        this._onUsageFilter(field, null, e.detail.value ?? '');
                     }}
                 ></platform-field>
             </div>
@@ -2243,6 +2244,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
     }
 
     _clearUsageFilters() {
+        this.times.reset();
         this._usageFilters = {};
         this._usage.run(this._usagePayload(0, this._usage.state.limit as number));
     }
@@ -2295,13 +2297,13 @@ export class FrontendBillingAdminPage extends PlatformPage {
                     ${this._renderUsageTimeField('to_time', 'platform_billing_page.filter_to')}
                 </div>
                 <div class="actions">
-                    <button class="btn primary" ?disabled=${this._usage.busy}
+                    <button class="btn primary" ?disabled=${this._usage.busy || this.times.invalid}
                         @click=${() => this._usage.run(this._usagePayload(0, limit))}>
                         <platform-icon name="search" size="16"></platform-icon>
                         ${this.t('platform_billing_page.apply')}
                     </button>
                     ${this._companyId ? html`
-                        <button class="btn btn-secondary" ?disabled=${this._usage.busy} @click=${() => this._applySelectedCompanyToUsage()}>
+                        <button class="btn btn-secondary" ?disabled=${this._usage.busy || this.times.invalid} @click=${() => this._applySelectedCompanyToUsage()}>
                             <platform-icon name="building" size="16"></platform-icon>
                             ${this.t('platform_billing_page.usage_filter_selected_company')}
                         </button>
@@ -2336,7 +2338,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                     <tbody>
                                         ${items.map((r: Record<string, unknown>) => html`
                                             <tr>
-                                                <td data-label=${this.t('platform_billing_page.col_time')}>${this._formatDate(r.timestamp)}</td>
+                                                <td data-label=${this.t('platform_billing_page.col_time')}>${formatPlatformDateTime(r.timestamp, this.platformLocale)}</td>
                                                 <td data-label=${this.t('platform_billing_page.col_company')}>
                                                     <div>${firstText([r.company_name, r.company_id])}</div>
                                                     <div class="hint">${displayText(r.company_id)}</div>
@@ -2354,7 +2356,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                 </table>
                             </div>
                             <div class="actions">
-                                <button class="btn btn-secondary" ?disabled=${offset === 0 || this._usage.busy}
+                                <button class="btn btn-secondary" ?disabled=${offset === 0 || this._usage.busy || this.times.invalid}
                                     @click=${() => this._usage.run(this._usagePayload(Math.max(0, offset - limit), limit))}>
                                     <platform-icon name="chevron-left" size="16"></platform-icon>
                                     ${this.t('platform_billing_page.usage_prev')}
@@ -2362,7 +2364,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                                 <span class="hint">
                                     ${this.t('platform_billing_page.usage_page_info', { from: offset + 1, to: offset + items.length })}
                                 </span>
-                                <button class="btn btn-secondary" ?disabled=${items.length < limit || this._usage.busy}
+                                <button class="btn btn-secondary" ?disabled=${items.length < limit || this._usage.busy || this.times.invalid}
                                     @click=${() => this._usage.run(this._usagePayload(offset + limit, limit))}>
                                     ${this.t('platform_billing_page.usage_next')}
                                     <platform-icon name="chevron-right" size="16"></platform-icon>
@@ -2371,13 +2373,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
                         `)}
             </section>
         `;
-    }
-
-    _formatDate(value: unknown) {
-        if (!value) return '';
-        const d = new Date(value as string | number);
-        if (Number.isNaN(d.getTime())) return String(value);
-        return d.toLocaleString();
     }
 
     _formatNumber(value: unknown, maximumFractionDigits: number) {

@@ -12,7 +12,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class ShopTable(PlatformModel):
@@ -36,8 +36,8 @@ class ShopTable(PlatformModel):
     shop_table_id: str = DbField(db_pk=True, max_length=64)
     shop_id: str = DbField(max_length=64)
     label: str = DbField(max_length=64)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def get_by_id(cls, shop_table_id: str) -> Self | None:

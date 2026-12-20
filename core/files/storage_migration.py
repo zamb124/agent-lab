@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import StrEnum
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 
 class StorageMigrationState(StrEnum):
@@ -36,8 +37,8 @@ class StorageMigration(PlatformModel):
     bytes_moved: int = DbField(default=0)
     last_error: str | None = DbField(default=None, db_type="TEXT")
     cursor: str | None = DbField(default=None)
-    created_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
 
     @classmethod
     async def running_for_source(cls, source_storage_id: str, *, company_id: str) -> Self | None:

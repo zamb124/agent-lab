@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import mimetypes
 import uuid
-from datetime import UTC, datetime
 from pathlib import Path
 
 from core.files.audio_probe import probe_media
@@ -29,12 +28,15 @@ from core.files.retention import (
 from core.files.urls import files_download_url
 from core.logging import get_logger
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
 
-def original_name_with_extension(original_name: str, content_type: str) -> str:
-    if Path(original_name).suffix:
+def stored_file_name(
+    original_name: str, content_type: str, *, source_kind: FileSourceKind, keep_exact_name: bool
+) -> str:
+    if source_kind == FileSourceKind.CODE_AGENT_SOURCE or keep_exact_name or Path(original_name).suffix:
         return original_name
     ext = mimetypes.guess_extension(content_type.strip(), strict=False)
     if ext and not original_name.endswith(ext):
@@ -70,20 +72,18 @@ class FileStorage:
         source_kind: FileSourceKind,
         keep_exact_name: bool = False,
     ) -> FileRecord:
-        if len(data) == 0:
+        if not data and source_kind != FileSourceKind.CODE_AGENT_SOURCE:
             raise ValueError("File is empty.")
 
         file_id = existing_file_id if existing_file_id else f"file_{uuid.uuid4().hex[:12]}"
-        effective_name = (
-            original_name
-            if keep_exact_name
-            else original_name_with_extension(original_name, content_type)
+        effective_name = stored_file_name(
+            original_name, content_type, source_kind=source_kind, keep_exact_name=keep_exact_name
         )
 
         needs_ios, src_suffix = resolve_ios_transcode_source(content_type, effective_name, data)
         # EBML identifies both voice recordings and video. Never discard a track on upload.
         if (
-            needs_ios and source_kind != FileSourceKind.DOCUMENT_REVISION
+            needs_ios and source_kind not in {FileSourceKind.DOCUMENT_REVISION, FileSourceKind.CODE_AGENT_SOURCE}
             and (await probe_media(data, src_suffix)).single_audio_track
         ):
             data = await transcode_audio_bytes_to_m4a_aac(data, src_suffix)
@@ -115,7 +115,7 @@ class FileStorage:
         except Exception as exc:
             raise_storage_unavailable(exc)
 
-        created_at = datetime.now(UTC)
+        created_at = utcnow()
 
         file_record = FileRecord(
             file_id=file_id,
@@ -167,7 +167,7 @@ class FileStorage:
         file_id = existing_file_id if existing_file_id else f"file_{uuid.uuid4().hex[:12]}"
         if file_id == "":
             raise ValueError("existing_file_id cannot be empty")
-        created_at = datetime.now(UTC)
+        created_at = utcnow()
 
         file_record = FileRecord(
             file_id=file_id,

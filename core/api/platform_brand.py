@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from core.config.models import LegalConfig, PublicSiteConfig
+from core.middleware.deployment_headers import BOOTSTRAP_CACHE
 from core.platform_brand.resolver import (
     UnknownPlatformDomainError,
     resolve_brand,
@@ -68,6 +69,9 @@ async def get_platform_brand(request: Request) -> JSONResponse:
         supported_domains=list(supported_domains()),
     )
     response = JSONResponse(content=payload.model_dump(mode="json"))
+    # A synchronous read precedes every SPA entry. Only this public, host-scoped
+    # configuration can be reused across redirects, never the user's profile.
+    response.headers["Cache-Control"] = BOOTSTRAP_CACHE
     _apply_platform_brand_cors(request, response)
     return response
 
@@ -76,6 +80,5 @@ def _apply_platform_brand_cors(request: Request, response: JSONResponse) -> None
     origin = request.headers.get("origin")
     if origin is not None and str(origin).strip():
         response.headers["Access-Control-Allow-Origin"] = str(origin).strip()
-        response.headers["Vary"] = "Origin"
         response.headers["Access-Control-Allow-Methods"] = "GET, OPTIONS"
         response.headers["Access-Control-Allow-Headers"] = "Accept"

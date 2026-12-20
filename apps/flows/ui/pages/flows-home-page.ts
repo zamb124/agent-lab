@@ -178,15 +178,6 @@ export class FlowsHomePage extends PlatformPage {
             page-header {
                 flex-shrink: 0;
             }
-            .catalog-actions {
-                justify-content: flex-start;
-                margin-bottom: var(--space-3);
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                flex-wrap: wrap;
-            }
-            platform-empty-state .catalog-actions { justify-content: center; margin: 0; }
             .metric-grid {
                 display: grid;
                 gap: var(--space-3);
@@ -286,10 +277,6 @@ export class FlowsHomePage extends PlatformPage {
                 :host([mobile-catalog-open]) {
                     overflow: hidden;
                 }
-                .catalog-actions {
-                    display: grid;
-                    grid-template-columns: repeat(2, minmax(0, 1fr));
-                }
                 .flow-grid { gap: var(--space-2); }
                 .flow-card {
                     display: grid;
@@ -301,9 +288,6 @@ export class FlowsHomePage extends PlatformPage {
                 .flow-card .card-actions { grid-area: 1 / 2; margin: 0; gap: 0; }
                 .flow-card .card-desc { grid-column: 1 / -1; }
                 .flow-card .card-heading { gap: var(--space-2); }
-                .catalog-actions platform-button:first-child {
-                    grid-column: 1 / -1;
-                }
                 .home-scroll {
                     padding-inline: var(--island-page-inset);
                     padding-bottom: max(var(--space-6), env(safe-area-inset-bottom, 0px));
@@ -451,21 +435,24 @@ export class FlowsHomePage extends PlatformPage {
         };
     }
 
-    _renderHeaderActions() {
+    private _renderHeaderActions(status: CatalogStatus) {
         return html`
-            ${this._isMobile
-                ? html`
-                    <platform-button slot="actions"
-                        variant="ghost"
-                        icon-only
-                        density="dense"
-                        aria-label=${this.t('flows_home.mobile_open_catalog')}
-                        @click=${() => this._openMobileCatalog()}
-                    >
-                        <platform-icon name="list" size="16"></platform-icon>
-                    </platform-button>
-                `
-                : ''}
+            ${status === 'denied' || status === 'loading' ? nothing : html`
+                <platform-button slot="actions" data-action="create-flow" variant="primary" icon="plus" icon-only
+                    aria-label=${this.t('flows_home.action_create')}
+                    @click=${() => this.openModal('flows.flow_create', {})}></platform-button>
+                <platform-button slot="actions" data-action="sessions" variant="ghost" icon="chat"
+                    aria-label=${this.t('flows_home.action_sessions')}
+                    @click=${() => this.openModal('flows.sessions', {})}></platform-button>
+                <platform-button slot="actions" data-action="operator" variant="ghost" icon="inbox"
+                    aria-label=${this.t('flows_home.action_operator')}
+                    @click=${() => this._openOperatorInbox()}></platform-button>
+            `}
+            ${this._isMobile ? html`
+                <platform-button slot="actions" variant="ghost" icon="list"
+                    aria-label=${this.t('flows_home.mobile_open_catalog')}
+                    @click=${() => this._openMobileCatalog()}></platform-button>
+            ` : nothing}
             <platform-help-hint slot="actions"
                 .label=${this.t('flows_home.header_help_label')}
                 .summary=${this.t('flows_home.header_help_summary')}
@@ -496,25 +483,6 @@ export class FlowsHomePage extends PlatformPage {
                     mode="page"
                     @flows-catalog-dismiss-mobile=${() => this._closeMobileCatalog()}
                 ></flows-catalog-list>
-            </div>
-        `;
-    }
-
-    _renderCatalogActions() {
-        return html`
-            <div class="catalog-actions">
-                <platform-button variant="primary" density=${this._isMobile ? 'touch' : 'compact'} ?block=${this._isMobile} @click=${() => this.openModal('flows.flow_create', {})}>
-                    <platform-icon name="plus" size="16"></platform-icon>
-                    <span>${this.t('flows_home.action_create')}</span>
-                </platform-button>
-                <platform-button variant="ghost" density=${this._isMobile ? 'touch' : 'compact'} ?block=${this._isMobile} @click=${() => this.openModal('flows.sessions', {})}>
-                    <platform-icon name="chat" size="16"></platform-icon>
-                    <span>${this.t('flows_home.action_sessions')}</span>
-                </platform-button>
-                <platform-button variant="ghost" data-action="operator" density=${this._isMobile ? 'touch' : 'compact'} ?block=${this._isMobile} @click=${() => this._openOperatorInbox()}>
-                    <platform-icon name="inbox" size="16"></platform-icon>
-                    <span>${this.t('flows_home.action_operator')}</span>
-                </platform-button>
             </div>
         `;
     }
@@ -605,15 +573,12 @@ export class FlowsHomePage extends PlatformPage {
         if (status === 'empty') {
             return html`
                 <platform-empty-state icon="workflow" title=${this.t('flows_sidebar.empty')}
-                    hint=${this.t('flows_home.flows_empty')}>
-                    ${this._renderCatalogActions()}
-                </platform-empty-state>
+                    hint=${this.t('flows_home.flows_empty')}></platform-empty-state>
             `;
         }
         const failed = status === 'failed' || status === 'stale';
         return html`
             <section>
-                ${status === 'failed' ? this._renderCatalogActions() : nothing}
                 ${failed ? html`
                     <platform-empty-state icon="alert-triangle" ?compact=${status === 'stale'}
                         title=${status === 'failed' ? this.t('flows_sidebar.failed') : this.t('flows_sidebar.stale')}
@@ -626,7 +591,6 @@ export class FlowsHomePage extends PlatformPage {
                 ` : nothing}
                 ${flows.length > 0 ? html`
                     ${this._isMobile ? nothing : this._renderSectionHead('flows_home.flows_title', 'flows_home.flows_subtitle', 'flows_home.flows_help')}
-                    ${this._renderCatalogActions()}
                     ${status === 'refreshing' ? html`<div role="status">${this.t('flows_sidebar.refreshing')}</div>` : nothing}
                     <div class="flow-grid catalog-grid">
                         ${repeat(flows, flow => flow.flow_id, flow => this._renderFlowCard(flow))}
@@ -836,7 +800,7 @@ export class FlowsHomePage extends PlatformPage {
         return html`
             <page-header full-bleed title=${this.t(this._isMobile ? 'bottom_nav.flows' : 'flows_home.page_title')}>
                 ${this._isMobile ? html`<span slot="breadcrumbs" hidden></span>` : nothing}
-                ${this._renderHeaderActions()}
+                ${this._renderHeaderActions(status)}
             </page-header>
             <div class="home-scroll">
                 ${this._renderFlowsSection(stats.flows, status)}

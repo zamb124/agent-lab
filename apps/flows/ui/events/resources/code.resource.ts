@@ -40,6 +40,15 @@ export const codeTemplatesOp = createAsyncOp({
     wsTimeoutMs: 20000,
 });
 
+export const codeAllowanceOp = createAsyncOp({
+    name: 'flows/code_allowance',
+    silent: true,
+    transport: 'ws',
+    commandType: 'flows/code/allowance_requested',
+    restMirror: { method: 'GET', path: '/flows/api/v1/code/allowance' },
+    wsTimeoutMs: 20000,
+});
+
 export const codeEditorStateOp = createAsyncOp({
     name: 'flows/code_editor_state',
     silent: true,
@@ -117,6 +126,7 @@ declare module '@platform/lib/events/factory-registry.js' {
         'flows/code_lsp_session': typeof codeLspSessionOp;
         'flows/code_documentation': typeof codeDocumentationOp;
         'flows/code_templates': typeof codeTemplatesOp;
+        'flows/code_allowance': typeof codeAllowanceOp;
         'flows/code_editor_state': typeof codeEditorStateOp;
         'flows/code_source': typeof codeSourceOp;
         'flows/code_flow_functions': typeof codeFlowFunctionsOp;

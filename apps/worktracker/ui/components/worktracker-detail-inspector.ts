@@ -13,7 +13,7 @@ import type { WorkItemLike } from '../_helpers/work-item-detail-shared.js';
 import './worktracker-inspector-row.js';
 import './worktracker-priority-picker.js';
 import './worktracker-assignee-picker.js';
-import './worktracker-icon-action.js';
+import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-variables-panel.js';
 
@@ -98,25 +98,25 @@ export class WorktrackerDetailInspector extends PlatformElement {
         return html`
             <div class="wt-inspector-toolbar">
                 ${this.showClaim ? html`
-                    <worktracker-icon-action
+                    <platform-button icon-only density="compact" variant="ghost"
                         icon="user-plus"
-                        title=${this.t('detail_panel.claim')}
-                        @action=${() => this.emit('wt-claim', null)}
-                    ></worktracker-icon-action>
+                        aria-label=${this.t('detail_panel.claim')}
+                        @click=${() => this.emit('wt-claim', null)}
+                    ></platform-button>
                 ` : nothing}
                 ${this.showLifecycleActions ? html`
                     ${this.showComplete ? html`
-                    <worktracker-icon-action
+                    <platform-button icon-only density="compact" variant="ghost"
                         icon="check"
-                        title=${this.t('detail_panel.complete')}
-                        @action=${() => this.emit('wt-complete', null)}
-                    ></worktracker-icon-action>
+                        aria-label=${this.t('detail_panel.complete')}
+                        @click=${() => this.emit('wt-complete', null)}
+                    ></platform-button>
                     ` : nothing}
-                    <worktracker-icon-action
+                    <platform-button icon-only density="compact" variant="ghost"
                         icon="close"
-                        title=${this.t('detail_panel.cancel')}
-                        @action=${() => this.emit('wt-cancel', null)}
-                    ></worktracker-icon-action>
+                        aria-label=${this.t('detail_panel.cancel')}
+                        @click=${() => this.emit('wt-cancel', null)}
+                    ></platform-button>
                 ` : nothing}
             </div>
         `;

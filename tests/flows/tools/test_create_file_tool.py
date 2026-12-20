@@ -28,7 +28,7 @@ async def test_create_file_rejects_name_without_extension_before_upload() -> Non
     state = ExecutionState(
         task_id="t1",
         context_id="c1",
-        user_id="u1",
+        user_id="system",
         session_id="flow:c1",
     )
     with pytest.raises(FileWriteError, match="file extension"):

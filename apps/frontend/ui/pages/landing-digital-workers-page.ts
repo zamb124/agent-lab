@@ -12,7 +12,6 @@ import '@platform/lib/components/platform-empty-state.js';
 import '../components/landing/landing-header.js';
 import '../components/landing/landing-footer.js';
 import '../components/cosmic/cosmic-scope.js';
-import '../components/cosmic/scramble-text.js';
 import type {CSSResultGroup, TemplateResult} from 'lit';
 
 export class LandingDigitalWorkersPage extends PlatformPage {
@@ -128,7 +127,7 @@ export class LandingDigitalWorkersPage extends PlatformPage {
                 <div class="marketing-content marketing-digital-workers">
                     <platform-breadcrumbs></platform-breadcrumbs>
                     <header class="marketing-content-hero">
-                        <h1 class="marketing-content-title"><scramble-text .text=${this.t('digital_workers.title')}></scramble-text></h1>
+                        <h1 class="marketing-content-title motion-fade-in">${this.t('digital_workers.title')}</h1>
                         <p class="marketing-content-lede">${this.t('digital_workers.subtitle')}</p>
                     </header>
                     <p class="marketing-digital-workers-disclaimer">${this.t('digital_workers.disclaimer')}</p>

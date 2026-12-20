@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 from calendar import monthrange
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 import httpx2
 
@@ -16,9 +16,9 @@ from apps.idle.tasks.task_names import (
     TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK,
     TASK_CALENDAR_SYNC_TICK,
 )
-from core.calendar.events import CALENDAR_EVENT_CREATED
+from core.calendar.events import CALENDAR_EVENT_CREATED, calendar_event_details
+from core.calendar.reminders import SYNC_LINK_TOKEN_META
 from core.calendar.service import (
-    SYNC_LINK_TOKEN_META,
     CalendarReauthRequiredError,
     CalendarService,
     calendar_integration_from_credential,
@@ -30,6 +30,7 @@ from core.integrations.models import IntegrationCredential, IntegrationProvider
 from core.logging import get_logger
 from core.models import CalendarEvent, CalendarEventSource, CalendarIntegration, CalendarProvider
 from core.tasks import platform_task
+from core.utils.time import utcnow
 from core.websocket.publisher import Notification, NotificationType, notify_user
 
 logger = get_logger(__name__)
@@ -71,7 +72,7 @@ def _classify_failure(error: BaseException) -> str:
     return "unknown"
 
 
-async def _load_existing_event_ids(
+async def _load_events_by_id(
     *,
     calendar_service: CalendarService,
     company_id: str,
@@ -79,7 +80,7 @@ async def _load_existing_event_ids(
     source: CalendarEventSource,
     start_at: datetime,
     end_at: datetime,
-) -> set[str]:
+) -> dict[str, CalendarEvent]:
     events = await calendar_service.list_events_by_start_at_asc(
         company_id=company_id,
         user_id=user_id,
@@ -88,7 +89,7 @@ async def _load_existing_event_ids(
         include_sources={source},
         limit=5000,
     )
-    return {event.event_id for event in events}
+    return {event.event_id: event for event in events}
 
 
 async def _send_new_event_notifications(
@@ -97,11 +98,15 @@ async def _send_new_event_notifications(
     company_id: str,
     user_id: str,
     provider: CalendarProvider,
-    created_event_ids: set[str],
+    created_events: list[CalendarEvent],
     dedup_ttl_seconds: int,
 ) -> int:
     sent = 0
-    for event_id in created_event_ids:
+    for event in created_events:
+        if event.company_id != company_id:
+            raise ValueError("Calendar event belongs to a different company")
+        event_id = event.event_id
+        details = {**calendar_event_details(event), "provider": provider.value}
         dedup_key = f"calendar:notify:{company_id}:{user_id}:{provider.value}:{event_id}"
         claimed = await di.redis_client.set_nx(dedup_key, "1", dedup_ttl_seconds)
         if not claimed:
@@ -110,12 +115,7 @@ async def _send_new_event_notifications(
             await publish_event_to_user(
                 user_id,
                 CALENDAR_EVENT_CREATED,
-                {
-                    "event_id": event_id,
-                    "provider": provider.value,
-                    "company_id": company_id,
-                    "start_at": "",
-                },
+                details,
                 company_id=company_id,
             )
             await notify_user(
@@ -125,11 +125,7 @@ async def _send_new_event_notifications(
                     title="Новое событие в календаре",
                     message=f"Появилось новое событие из {provider.value}",
                     service="calendar",
-                    data={
-                        "event_id": event_id,
-                        "provider": provider.value,
-                        "company_id": company_id,
-                    },
+                    data=details,
                     action_url="/",
                 ),
             )
@@ -154,7 +150,7 @@ async def _sync_single_integration(
         provider = CalendarProvider(integration.provider)
         source = calendar_source_for_provider(provider)
 
-        before_ids = await _load_existing_event_ids(
+        before = await _load_events_by_id(
             calendar_service=calendar_service,
             company_id=integration.company_id,
             user_id=integration.user_id,
@@ -169,7 +165,7 @@ async def _sync_single_integration(
             end_at=end_at,
             integration_id=integration.integration_id,
         )
-        after_ids = await _load_existing_event_ids(
+        after = await _load_events_by_id(
             calendar_service=calendar_service,
             company_id=integration.company_id,
             user_id=integration.user_id,
@@ -177,18 +173,18 @@ async def _sync_single_integration(
             start_at=start_at,
             end_at=end_at,
         )
-        created_event_ids = after_ids - before_ids
-        if not integration.settings.notifications_enabled or len(created_event_ids) == 0:
-            return len(created_event_ids), 0
+        created_events = [event for key, event in after.items() if key not in before]
+        if not integration.settings.notifications_enabled or len(created_events) == 0:
+            return len(created_events), 0
         sent = await _send_new_event_notifications(
             di=di,
             company_id=integration.company_id,
             user_id=integration.user_id,
             provider=provider,
-            created_event_ids=created_event_ids,
+            created_events=created_events,
             dedup_ttl_seconds=dedup_ttl_seconds,
         )
-        return len(created_event_ids), sent
+        return len(created_events), sent
 
 
 @platform_task(TASK_CALENDAR_SYNC_TICK)
@@ -216,7 +212,7 @@ async def calendar_sync_tick(
     if not settings.database.shared_url:
         raise ValueError("database.shared_url is required for calendar sync task")
 
-    start_tick = datetime.now(timezone.utc)
+    start_tick = utcnow()
     start_at = start_tick - timedelta(days=config.lookback_days)
     end_at = _add_months(start_tick, config.lookahead_months)
 
@@ -338,7 +334,7 @@ async def calendar_sync_meeting_reminder_tick(
 ) -> dict[str, int]:
     """
     Напоминание за ~15 минут до start_at: platform-событие с Sync-ссылкой,
-    окно start_at в UTC [now+14m, now+16m). Идемпотентность — metadata.sync_join_reminder_sent_at.
+    окно start_at в UTC [now+14m, now+16m). Идемпотентность — calendar_events.sync_join_reminder_sent_at.
     """
     settings = get_settings()
     config = settings.calendar_sync
@@ -348,7 +344,7 @@ async def calendar_sync_meeting_reminder_tick(
     if not settings.database.shared_url:
         raise ValueError("database.shared_url is required for calendar sync meeting reminder task")
 
-    now = datetime.now(timezone.utc)
+    now = utcnow()
     window_start = now + timedelta(minutes=14)
     window_end = now + timedelta(minutes=16)
 
@@ -362,38 +358,11 @@ async def calendar_sync_meeting_reminder_tick(
     for event in events:
         action_url = event.deep_link
         if action_url is None or action_url == "":
-            if SYNC_LINK_TOKEN_META not in event.metadata:
-                raise ValueError(
-                    f"Event {event.event_id} has no {SYNC_LINK_TOKEN_META} in metadata."
-                )
             token = event.metadata[SYNC_LINK_TOKEN_META]
-            if token == "":
-                raise ValueError(
-                    f"Event {event.event_id} has no {SYNC_LINK_TOKEN_META} in metadata."
-                )
             action_url = await di.short_link_service.mint_sync_call_join(
                 token, event.end_at, event.company_id
             )
-        recipients = await calendar_service.sync_meeting_reminder_recipient_user_ids(event)
-        for user_id in recipients:
-            await notify_user(
-                user_id=user_id,
-                notification=Notification(
-                    type=NotificationType.CALENDAR_SYNC_MEETING_REMINDER,
-                    title="Скоро встреча Sync",
-                    message=f"Через 15 минут: «{event.title}». Перейдите по ссылке, чтобы подключиться.",
-                    service="calendar",
-                    priority="normal",
-                    data={
-                        "event_id": event.event_id,
-                        "company_id": event.company_id,
-                        "start_at": event.start_at.isoformat(),
-                    },
-                    action_url=action_url,
-                ),
-            )
-            sent += 1
-        await calendar_service.mark_sync_meeting_reminder_sent(event.event_id, event.company_id)
+        sent += await calendar_service.send_sync_meeting_reminder(event, action_url)
 
     logger.info(
         "idle.calendar_sync_meeting_reminder_tick",

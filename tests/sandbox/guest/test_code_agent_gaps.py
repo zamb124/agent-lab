@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import asyncio
-import time
 from collections.abc import Mapping
 
 import pytest
@@ -28,9 +26,6 @@ from tests.sandbox.guest.http_helpers import (
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(300, func_only=True)]
 
-_BUILD_OP = "sandbox.guest.build_usage"
-
-
 async def _seed_echo_node(
     flows_client: AsyncClient,
     headers: Mapping[str, str],
@@ -49,7 +44,7 @@ async def _seed_echo_node(
     catalog_id = await ensure_code_agent_catalog(
         flows_client, headers, flow_id=flow_id, node_id=node_id
     )
-    await upload_code_agent_file(
+    _ = await upload_code_agent_file(
         flows_client,
         headers,
         flow_id=flow_id,
@@ -65,25 +60,6 @@ async def _seed_echo_node(
     )
     assert status_catalog_id == catalog_id
     return catalog_id, files
-
-
-async def _wait_span_ops(
-    frontend_di,
-    flow_id: str,
-    ops: set[str],
-    *,
-    timeout_seconds: float = 15.0,
-) -> None:
-    deadline = time.monotonic() + timeout_seconds
-    while time.monotonic() < deadline:
-        spans = await Span.list_by_flow_id_desc(flow_id, limit=100)
-        names = {span.operation_name for span in spans}
-        if ops <= names:
-            return
-        await asyncio.sleep(0.2)
-    spans = await Span.list_by_flow_id_desc(flow_id, limit=100)
-    names = {span.operation_name for span in spans}
-    raise AssertionError(f"missing span ops {sorted(ops - names)} in {sorted(names)}")
 
 
 async def test_code_agent_upload_over_source_cap_is_400(
@@ -127,13 +103,11 @@ async def test_code_agent_upload_over_source_cap_is_400(
 
 
 @pytest.mark.timeout(600, func_only=True)
-async def test_code_agent_rebuild_records_one_build_for_identical_source(
+async def test_code_agent_without_build_steps_uses_no_compute(
     flows_client_http: AsyncClient,
     office_service: object,
     sandbox_service: object,
-    frontend_di,
     auth_headers_system: dict[str, str],
-    system_user_id: str,
     unique_id: str,
 ) -> None:
     _ = office_service, sandbox_service
@@ -149,7 +123,6 @@ async def test_code_agent_rebuild_records_one_build_for_identical_source(
         node_id=node_id,
         invoke_argv=invoke_argv,
     )
-    await _wait_span_ops(frontend_di, flow_id, {_BUILD_OP})
     digest_again = await rebuild_code_agent(
         flows_client_http,
         headers,
@@ -161,5 +134,4 @@ async def test_code_agent_rebuild_records_one_build_for_identical_source(
     spans_after_skip = await Span.list_by_flow_id_desc(
         flow_id, limit=100
     )
-    build_count = sum(1 for span in spans_after_skip if span.operation_name == _BUILD_OP)
-    assert build_count == 1
+    assert all(span.operation_name != "sandbox.compute" for span in spans_after_skip)

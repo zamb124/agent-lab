@@ -30,7 +30,7 @@ The component provides the shared platform interface for company variables panel
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Secrets stay hidden and actions follow their key when rows move.
 
 ## Keyboard and accessibility
 

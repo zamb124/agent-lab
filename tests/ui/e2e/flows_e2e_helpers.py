@@ -4241,6 +4241,15 @@ async def flows_e2e_attach_skill_to_llm_node(page: Page, skill_query: str) -> No
     await expect(picker).to_be_hidden(timeout=30_000)
 
 
+async def flows_reveal_activity(chip: Locator, *, timeout: int) -> None:
+    """Раскрыть историю действий, если шаг находится внутри свёрнутой группы."""
+    await expect(chip).to_be_attached(timeout=timeout)
+    summary = chip.locator("xpath=ancestor::details[contains(@class, 'fu-activity') and not(@open)]/summary")
+    if await summary.count():
+        await summary.click()
+    await expect(chip).to_be_visible(timeout=timeout)
+
+
 async def flows_e2e_expect_skill_load_chip(page: Page, skill_name: str) -> Locator:
     # flows-chat-page — основной чат агента; Lara FAB часто attached в DOM и перехватывает поиск.
     chat = page.locator("flows-chat-page platform-flow-ui").first
@@ -4252,17 +4261,7 @@ async def flows_e2e_expect_skill_load_chip(page: Page, skill_name: str) -> Locat
     chip = chat.locator(".fu-chip[data-kind='skill']").filter(
         has_text=re.compile(re.escape(skill_name), re.I)
     ).first
-    if await chip.count() == 0:
-        chip = chat.get_by_role(
-            "group",
-            name=re.compile(
-                rf"(?:Activated skills|Активированн\w* Skill)[s]?:.*{re.escape(skill_name)}",
-                re.I,
-            ),
-        ).first
-    if await chip.count() == 0:
-        chip = chat.get_by_text(re.compile(rf"(?:Skill\s*)?[«\"]?{re.escape(skill_name)}", re.I)).first
-    await expect(chip).to_be_visible(timeout=120_000)
+    await flows_reveal_activity(chip, timeout=120_000)
     return chip
 
 

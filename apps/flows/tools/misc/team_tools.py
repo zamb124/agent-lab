@@ -1,44 +1,12 @@
-"""Platform team directory tools — company roster lookup for assign flows."""
+"""Company directory tools for assigning work."""
 
-from __future__ import annotations
-
-from typing import TYPE_CHECKING
-
-from pydantic import Field
-
-from apps.flows.src.tools.decorator import tool
-from core.clients.team_client import TeamClient
-from core.models import StrictBaseModel
-from core.types import JsonObject
-
-if TYPE_CHECKING:
-    from apps.flows.src.state import ExecutionState
+from apps.flows.src.tools.sandbox_tool import sandbox_tool
+from core.identity.team_operations import TeamListMembersArgs, TeamResolveUserArgs
 
 _TAGS = ["misc"]
 
 
-class TeamListMembersArgs(StrictBaseModel):
-    """Active company roster — no args."""
-
-
-class TeamResolveUserArgs(StrictBaseModel):
-    query: str = Field(
-        ...,
-        min_length=1,
-        description=(
-            "Имя или email (фрагмент) для поиска среди members активной компании. "
-            "Не глобальный поиск по платформе."
-        ),
-    )
-    limit: int = Field(
-        default=10,
-        ge=1,
-        le=50,
-        description="Максимум кандидатов (1–50).",
-    )
-
-
-@tool(
+team_list_members = sandbox_tool(
     name="team_list_members",
     description=(
         "Lists members of the active company (people and flow employees). "
@@ -50,12 +18,9 @@ class TeamResolveUserArgs(StrictBaseModel):
     parameters_model=TeamListMembersArgs,
     effects=["read"],
 )
-async def team_list_members(*, state: "ExecutionState") -> JsonObject:
-    _ = state
-    return {"items": await TeamClient().list_members()}
 
 
-@tool(
+team_resolve_user = sandbox_tool(
     name="team_resolve_user",
     description=(
         "Finds company members by name/email substring (active company only). "
@@ -67,17 +32,3 @@ async def team_list_members(*, state: "ExecutionState") -> JsonObject:
     parameters_model=TeamResolveUserArgs,
     effects=["read"],
 )
-async def team_resolve_user(
-    query: str,
-    limit: int = 10,
-    *,
-    state: "ExecutionState",
-) -> JsonObject:
-    _ = state
-    args = TeamResolveUserArgs(query=query, limit=limit)
-    matches = await TeamClient().resolve_user(args.query, limit=args.limit)
-    return {
-        "query": args.query,
-        "matches": matches,
-        "match_count": len(matches),
-    }

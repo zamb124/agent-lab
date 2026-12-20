@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import StrEnum
 
 from a2a.helpers.proto_helpers import new_text_message
@@ -33,6 +33,7 @@ from core.config.llm_openai_compat import (
 from core.config.models import LLMConfig, ServerConfig
 from core.logging import get_logger
 from core.models import StrictBaseModel
+from core.utils.time import Instant, utcnow
 
 logger = get_logger(__name__)
 
@@ -61,7 +62,7 @@ class LLMModelRuntimeStatus(StrictBaseModel):
 
 class LLMProviderProbeSnapshot(StrictBaseModel):
     provider: str
-    probed_at: datetime
+    probed_at: Instant
     ok: bool
     error_class: AIProviderErrorClass | None = None
     error_text: str | None = None
@@ -286,7 +287,7 @@ class LLMRuntimeStatusService:
 
     async def probe_provider(self, provider: str) -> LLMProviderProbeSnapshot:
         settings = self
-        probed_at = datetime.now(timezone.utc)
+        probed_at = utcnow()
         if not provider_is_configured_for_free_pool(settings.llm, provider):
             raise ValueError(f"probe: provider {provider!r} is not configured for free-pool")
         smoke_model = provider_smoke_model(settings.llm, provider)

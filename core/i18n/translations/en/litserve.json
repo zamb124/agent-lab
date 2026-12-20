@@ -23,10 +23,12 @@
         "api_placeholder": "e.g. qwen/qwen3-embedding-0.6b",
         "add": "Add",
         "loading": "Loading models…",
+        "load_failed": "Could not load models",
         "empty": "No registered models",
         "updated_at": "Updated at",
         "error": "Error",
         "retry": "Retry",
+        "delete_confirm": "Delete model “{name}”?",
         "delete": "Delete"
     },
     "toast": {

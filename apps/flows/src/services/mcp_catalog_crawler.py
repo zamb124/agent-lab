@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Literal, TypedDict
 from urllib.parse import quote, urljoin
@@ -31,6 +31,7 @@ from core.types import (
     parse_json_object,
     parse_yaml_value,
 )
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -400,7 +401,7 @@ async def upsert_allowlist_seed_entries_only(
     settings = get_settings()
     catalog_cfg = settings.mcp_catalog
     resolved_allowlist = allowlist if allowlist is not None else load_mcp_catalog_allowlist()
-    crawled_at = datetime.now(tz=timezone.utc)
+    crawled_at = utcnow()
     seen_catalog_ids: set[str] = set()
     upserted, verified, verify_failed, _budget = await _upsert_allowlist_seed_entries(
         allowlist=resolved_allowlist,
@@ -425,7 +426,7 @@ async def crawl_mcp_registry() -> MCPCatalogCrawlStats:
         )
 
     allowlist = load_mcp_catalog_allowlist()
-    crawled_at = datetime.now(tz=timezone.utc)
+    crawled_at = utcnow()
     seen_catalog_ids: set[str] = set()
     fetched = 0
     upserted = 0

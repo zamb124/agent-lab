@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date
 from typing import Literal, TypedDict
 from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import Field, field_validator
 
 from core.models import StrictBaseModel
+from core.utils.time import Instant
 
 CrawlJobTrigger = Literal["scheduler", "manual", "api"]
 CrawlJobStatus = Literal["running", "completed", "failed"]
@@ -64,7 +65,7 @@ CrawlDatePrecision = Literal["day", "month", "year"]
 
 class SitemapEntry(StrictBaseModel):
     url: str
-    lastmod: datetime | None = None
+    lastmod: Instant | None = None
 
 
 class CrawlStructuralSignals(StrictBaseModel):

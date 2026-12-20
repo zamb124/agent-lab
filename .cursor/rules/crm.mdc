@@ -24,6 +24,8 @@ alwaysApply: false
 
 ## Инварианты
 
+Связанные задачи и перенос → `ui_components.mdc` § WorkItem в чужом UI.
+
 ### Пространства и каталог
 
 - Сущность принадлежит ровно одному `namespace` внутри `company_id`; тип резолвится по `(company_id, namespace, type_id)`, `type_id` другого пространства — отдельная строка `EntityType`, общей строки компании без `namespace` нет. `[без гейта]`

@@ -6,13 +6,13 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import ClassVar
 from typing import cast as type_cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.types import JsonObject, JsonValue, require_json_object
+from core.utils.time import Instant, utcnow
 
 
 def _as_json_object(value: JsonValue, context: str) -> JsonObject:
@@ -26,7 +26,7 @@ class ExternalRef(BaseModel):
 
     record_id: str = Field(min_length=1)
     account_key: str | None = None
-    last_seen_at: datetime | None = None
+    last_seen_at: Instant | None = None
     raw_version: str | None = None
 
     def to_json_dict(self) -> JsonObject:
@@ -69,6 +69,6 @@ def external_ref_now(
     return ExternalRef(
         record_id=record_id,
         account_key=account_key,
-        last_seen_at=datetime.now(UTC),
+        last_seen_at=utcnow(),
         raw_version=raw_version,
     )

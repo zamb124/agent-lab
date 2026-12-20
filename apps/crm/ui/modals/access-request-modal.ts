@@ -79,7 +79,7 @@ export class CRMAccessRequestModal extends PlatformModal {
             }
             .info-box {
                 padding: var(--space-3);
-                background: var(--crm-selected-bg);
+                background: var(--selection-bg);
                 border: 1px solid var(--accent);
                 border-radius: var(--radius-md);
                 font-size: var(--text-sm);

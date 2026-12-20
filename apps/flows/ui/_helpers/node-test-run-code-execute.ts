@@ -12,7 +12,8 @@ export const codeExecuteTestRunHandler = {
     opName: 'flows/code_execute',
     match: ({ nodeType }) => nodeType !== 'resource',
     busyOf: (op) => op.busy === true,
-    formatViewModel: ({ op }) => formatExecuteViewModel({
+    formatViewModel: ({ op, t }) => formatExecuteViewModel({
+        t,
         opError: op.error,
         lastResult: op.lastResult,
     }),

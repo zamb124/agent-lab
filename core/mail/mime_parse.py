@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import email
 import email.policy
-from datetime import datetime, timezone
+from datetime import datetime
 from email.message import Message
 from email.utils import parsedate_to_datetime
 
 from core.logging import get_logger
 from core.mail.models import InboundMailMessage, MailAttachment
+from core.utils.time import parse_instant
 
 logger = get_logger(__name__)
 
@@ -36,12 +37,9 @@ def parse_mail_date_header(value: str | None) -> datetime | None:
     if text == "":
         return None
     try:
-        parsed = parsedate_to_datetime(text)
+        return parse_instant(parsedate_to_datetime(text))
     except (TypeError, ValueError, IndexError, OverflowError):
         return None
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
 
 
 def _message_date(parsed: Message) -> datetime | None:

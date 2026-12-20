@@ -20,7 +20,6 @@ The component provides the shared platform interface for work item preview. The 
 ## Public contract
 
 - Public reactive properties: `previewOpen`, `workItemId`, `item`, `anchorRect`.
-- Internal render state: `_loadedItem`.
 - DOM events emitted by the implementation: `open`, `preview-enter`, `preview-leave`.
 - Significant rendered elements: `platform-user-chip`, `button`, `platform-icon`, `platform-spinner`, `platform-hover-card`.
 
@@ -30,7 +29,7 @@ The component provides the shared platform interface for work item preview. The 
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Late replies for the first task cannot overwrite the second. Closing removes content.
 
 ## Keyboard and accessibility
 

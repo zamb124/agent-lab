@@ -13,11 +13,15 @@ from apps.stock.config import StockSettings
 from apps.stock.di import StockDi
 from apps.stock.realtime.command_router import STOCK_OPERATIONS
 from core.app import create_service_app
-from core.app.spa import mount_service_spa
+from core.app.spa import mount_service_spa, resolve_ui_static_dir
 from core.config import get_settings
 
 # side-effect: регистрация типов событий stock в каталоге платформы
 _ = importlib.import_module("apps.stock.events")
+
+_UI_PATH = Path(__file__).parent / "ui"
+_UI_INDEX = resolve_ui_static_dir(_UI_PATH) / "index.html"
+
 
 app = create_service_app(
     "stock",
@@ -25,7 +29,7 @@ app = create_service_app(
     StockDi,
     database="stock_url",
     operations=STOCK_OPERATIONS,
-    services_spa_index=Path(__file__).parent / "ui" / "index.html",
+    services_spa_index=_UI_INDEX,
     routers=[get_api_router()],
     title="Stock Service",
     description="Складской учёт: леджер движений, остатки, оценка стоимости",
@@ -35,7 +39,7 @@ app = create_service_app(
 mount_service_spa(
     app,
     public_segment="stock",
-    ui_dir=Path(__file__).parent / "ui",
+    ui_dir=_UI_PATH,
     spa_pages={"tsd": "tsd.html"},
 )
 

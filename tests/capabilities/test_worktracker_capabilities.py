@@ -1,26 +1,12 @@
-"""Smoke: worktracker.* capabilities via capability-gateway + живой worktracker."""
+"""Worktracker через подписанный API Sandbox и реальную ноду Flows."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
-
 import pytest
 
-from apps.sandbox.capability.services.worktracker_capabilities import (
-    WORKTRACKER_CLIENT_METHOD_NAMES,
-)
-from core.capabilities import (
-    CapabilityCallRequest,
-    CapabilityExecutionContext,
-    CapabilityExecutionTokenClaims,
-    execution_token_exp,
-    issue_execution_token,
-)
-from core.clients.worktracker_client import WorktrackerClient
-from core.context import clear_context, get_context, set_context
-from core.context.job_context import build_job_context
-from core.models.identity_models import Company, User
+from apps.worktracker.realtime.command_router import WORKTRACKER_CAPABILITIES
+from core.capabilities import CapabilityCallRequest
+from tests.sandbox.publication import signed_invocation
 
 pytestmark = [
     pytest.mark.asyncio,
@@ -30,88 +16,33 @@ pytestmark = [
 ]
 
 
-@contextmanager
-def _company_context(*, user: User, company: Company) -> Iterator[None]:
-    previous = get_context()
-    ctx = build_job_context(
-        company=company,
-        user=user,
-        host="",
-        trace_id="worktracker-capability-test",
-        session_id="worktracker-capability",
-        channel="test",
-    )
-    set_context(ctx)
-    try:
-        yield
-    finally:
-        if previous is None:
-            clear_context()
-        else:
-            set_context(previous)
-
-
-def _execution_context() -> CapabilityExecutionContext:
-    claims = CapabilityExecutionTokenClaims(
-        company_id="system",
-        user_id="system",
-        flow_id="worktracker-capability-smoke",
-        branch_id="main",
-        session_id="worktracker-capability-smoke:ctx",
-        task_id="task-worktracker-capability",
-        context_id="ctx-worktracker-capability",
-        channel="test",
-        exp=execution_token_exp(120),
-    )
-    token = issue_execution_token(claims)
-    return CapabilityExecutionContext(
-        execution_token=token,
-        company_id=claims.company_id,
-        user_id=claims.user_id,
-        flow_id=claims.flow_id,
-        branch_id=claims.branch_id,
-        session_id=claims.session_id,
-        task_id=claims.task_id,
-        context_id=claims.context_id,
-        channel=claims.channel,
-    )
-
-
-async def test_worktracker_capabilities_cover_client_methods(sandbox_di) -> None:
-    manifest = await sandbox_di.capability_registry.manifest()
-    names = {item.name for item in manifest.capabilities}
-    expected = {f"worktracker.{method}" for method in WORKTRACKER_CLIENT_METHOD_NAMES}
-    assert expected <= names
-    public_methods = {
-        name
-        for name in dir(WorktrackerClient)
-        if not name.startswith("_") and callable(getattr(WorktrackerClient, name))
-    }
-    assert WORKTRACKER_CLIENT_METHOD_NAMES <= public_methods
-    assert "get_queue_by_slug" in public_methods
-    assert "get_queue_by_slug" not in WORKTRACKER_CLIENT_METHOD_NAMES
+async def test_worktracker_capabilities_match_owner(sandbox_client) -> None:
+    manifest = await sandbox_client.manifest()
+    sdk = {c.name: c for c in manifest.capabilities if c.name.startswith("worktracker.")}
+    assert sdk.keys() == WORKTRACKER_CAPABILITIES.keys()
+    for name, operation in WORKTRACKER_CAPABILITIES.items():
+        assert sdk[name].input_schema == operation.payload_model.model_json_schema(), name
+    assert "worktracker.get_queue_by_slug" not in sdk
+    assert "worktracker.delete_queue" not in sdk
 
 
 async def test_worktracker_capability_create_and_get(
-    frontend_di,
-    unique_id: str,
-sandbox_di) -> None:
-    company = await Company.get("system")
-    assert company is not None
-    user = await User.get("system")
-    assert user is not None
+    signed_tool_actor: str, unique_id: str, sandbox_client,
+) -> None:
     title = f"Capability task {unique_id}"
-    registry = sandbox_di.capability_registry
-    context = _execution_context()
-
-    with _company_context(user=user, company=company):
-        created_response = await registry.call(
-            CapabilityCallRequest(
-                context=context,
-                name="worktracker.create_manual_task",
-                kwargs={"title": title},
-            )
+    _, context = signed_invocation(
+        signed_tool_actor, unique_id, [
+            "worktracker.create_manual_task", "worktracker.get", "worktracker.list",
+            "worktracker.cancel", "tools.work_item_cancel",
+        ],
+    )
+    created_response = await sandbox_client.call(
+        CapabilityCallRequest(
+            context=context,
+            name="worktracker.create_manual_task",
+            kwargs={"title": title},
         )
+    )
     assert created_response.status == "ok", created_response
     created = created_response.result
     assert isinstance(created, dict)
@@ -119,7 +50,7 @@ sandbox_di) -> None:
     assert isinstance(work_item_id, str) and work_item_id.strip()
     assert created.get("title") == title
 
-    got_response = await registry.call(
+    got_response = await sandbox_client.call(
         CapabilityCallRequest(
             context=context,
             name="worktracker.get",
@@ -131,7 +62,7 @@ sandbox_di) -> None:
     assert isinstance(got, dict)
     assert got.get("work_item_id") == work_item_id
     assert got.get("title") == title
-    listed = await registry.call(
+    listed = await sandbox_client.call(
         CapabilityCallRequest(context=context, name="worktracker.list", kwargs={"created_by_me": True, "work_item_id": work_item_id, "limit": 1})
     )
     assert listed.status == "ok", listed
@@ -140,6 +71,18 @@ sandbox_di) -> None:
     assert isinstance(items, list) and len(items) == 1
     assert listed.result["total"] == 1
     assert items[0] == created
+    cancel = CapabilityCallRequest(
+        context=context, name="worktracker.cancel", kwargs={"work_item_id": work_item_id},
+    )
+    changed = await sandbox_client.call(cancel)
+    assert changed.status == "ok" and isinstance(changed.result, dict)
+    assert changed.result["state"] == "cancelled" and changed.result["work_item_id"] == work_item_id
+    replay = await sandbox_client.call(cancel)
+    assert replay.result == changed.result
+    receipt = await sandbox_client.call(cancel.model_copy(update={"name": "tools.work_item_cancel"}))
+    assert receipt.result == {
+        "state": "cancelled", "work_item_id": work_item_id, "newly_terminal": False,
+    }
 
 
 async def test_python_code_node_worktracker_create_and_get(

@@ -22,6 +22,7 @@ alwaysApply: false
 ### platform-field-shell
 
 `<platform-field-shell>` (`core/frontend/static/lib/components/fields/platform-field-shell.ts`) — единственный владелец подписи, рамки, фокуса, подсказки и ошибки. Подпись над контролом остаётся видимой при вводе и автозаполнении. Пустая подпись не занимает строку. Для поиска и встроенного ввода требуется доступное имя. `[без гейта]`
+- Фокус прилегает к границе контрола. Цвет границы берётся из `--border-focus`, мягкая обводка поля из `--field-focus-ring`. Не добавляй прослойку цвета фона и положительный `outline-offset`. Проверка в `tests/frontend_core/browser/components/control-matrix.spec.ts`.
 - Плотность задаёт контекст. Обычная форма использует default, панель инструментов compact, таблица dense. Размеры задаёт только ядро. На сенсорном экране плотность учитывает минимальную зону нажатия. `[без гейта]`
 - Клик по pill фокусирует первый focusable потомок (поиск уходит в nested shadow roots).
 - Label поля — только prop `label` (внешний `<label>` + `<platform-field>` запрещён); ошибка поля — только prop `error` (рядом `.form-error` для того же поля запрещён; standalone `.form-error` остаётся для формовых и кросс-полевых ошибок и для не-field контролов). `[без гейта]`
@@ -59,6 +60,9 @@ alwaysApply: false
 - В `apps/flows/ui/{pages,modals,components}/**` сырые `checkbox` и `radio` запрещены: `platform-field type="boolean"` или `platform-segmented-control`.
 
 ### Стили
+
+- Отличай просмотр от ввода, readonly от disabled и несохранённый ввод от подтверждённого. Валидация и конфликт сохраняют доступный черновик. Фоновое обновление не сбрасывает IME, каретку и выделение. Подпись и ошибка связаны с фактической целью внутри компонента. `[без гейта]`
+- Размер вложенных действий → `frontend.mdc` § Дизайн. Поведение → `ui_components.mdc` § Один компонент на задачу.
 
 - Классы `.field-pill*` и `.form-*` задают только `core/frontend/static/lib/styles/shared/field-pill.styles.ts` (`fieldPillStyles`) и `form.styles.ts` (`formStyles`, входит в `PlatformElement.styles`); настройка — токены `--field-pill-*` в `core/frontend/static/assets/css/tokens.css`.
 - Сервис не переопределяет токены поля. Заголовок записи и сенсорная панель используют атрибуты `heading` и `touch` у `platform-field`. Локальные CSS-правила `.form-input|textarea|select|group|label` и `.field-pill*` в `apps/**` запрещены.

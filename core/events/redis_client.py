@@ -47,6 +47,7 @@ class PlatformEventsConnection(Protocol):
         *,
         maxlen: int,
         approximate: bool,
+        idmp: tuple[str, bytes] | None = None,
     ) -> Awaitable[str | bytes]: ...
 
     def xread(
@@ -137,12 +138,14 @@ class PlatformEventsRedis:
         *,
         maxlen: int,
         approximate: bool,
+        idmp: tuple[str, bytes] | None = None,
     ) -> str | bytes:
         return await self._publish().xadd(
             name,
             fields,
             maxlen=maxlen,
             approximate=approximate,
+            idmp=idmp,
         )
 
     async def aclose(self) -> None:

@@ -424,8 +424,7 @@ class TestFefo:
             StockTracking.LOT,
             removal_days=5,
         )
-        # БД хранит naive UTC — сравниваем без tzinfo.
-        expiry = (utcnow() + timedelta(days=30)).replace(tzinfo=None)
+        expiry = utcnow() + timedelta(days=30)
         lot = await _lot(
             env, product.product_id, f"EXP-{unique_id}", expiration_at=expiry
         )

@@ -113,6 +113,7 @@ export class PlatformDocumentTextViewer extends PlatformElement {
     private _saving = false;
     private _dirty = false;
     private _loadGeneration: number;
+    private _loadRequest: AbortController | null = null;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -205,14 +206,17 @@ export class PlatformDocumentTextViewer extends PlatformElement {
 
     override connectedCallback(): void {
         super.connectedCallback();
-        void this._loadContent();
+        if (this.hasUpdated && this._loading) this.requestUpdate('streamUrl', undefined);
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
-        if (changed.has('streamUrl')) {
-            void this._loadContent();
-        }
+    override disconnectedCallback(): void {
+        this._loadRequest?.abort();
+        super.disconnectedCallback();
+    }
+
+    protected override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        if (changed.has('streamUrl') && this.isConnected) void this._loadContent();
     }
 
     get _resolvedPresentation(): PresentationMode {
@@ -229,43 +233,41 @@ export class PlatformDocumentTextViewer extends PlatformElement {
             && (presentation === 'html' || presentation === 'markdown');
     }
 
-    async _loadContent() {
-        const streamUrl = this.streamUrl;
-        if (typeof streamUrl !== 'string' || streamUrl.length === 0) {
-            this._error = documentLabel(this, 'missing_stream_url');
-            this.requestUpdate();
-            return;
-        }
-        const generation = this._loadGeneration + 1;
-        this._loadGeneration = generation;
+    private async _loadContent() {
+        this._loadRequest?.abort();
+        this._loadRequest = null;
+        this._loadGeneration++;
         this._saving = false;
         this._dirty = false;
+        this._saveStatus = '';
+        const streamUrl = this.streamUrl;
+        if (typeof streamUrl !== 'string' || streamUrl.length === 0) {
+            this._loading = false;
+            this._error = documentLabel(this, 'missing_stream_url');
+            return;
+        }
+        const request = new AbortController();
+        this._loadRequest = request;
         this._loading = true;
         this._error = '';
-        this._saveStatus = '';
-        this.requestUpdate();
-        let response: Response;
         try {
-            response = await fetch(streamUrl);
-        } catch (loadError) {
-            if (generation !== this._loadGeneration) return;
-            this._loading = false;
-            this._error = loadError instanceof Error ? loadError.message : String(loadError);
-            this.requestUpdate();
-            return;
+            const response = await fetch(streamUrl, { signal: request.signal });
+            if (request.signal.aborted) return;
+            if (!response.ok) {
+                this._error = documentLabel(this, 'load_failed', { status: String(response.status) });
+                return;
+            }
+            const text = await response.text();
+            if (!request.signal.aborted) this._content = text;
+        } catch (error) {
+            if (!request.signal.aborted) this._error = error instanceof Error ? error.message : String(error);
+        } finally {
+            if (!request.signal.aborted) {
+                this._loadRequest = null;
+                this._loading = false;
+                this.requestUpdate();
+            }
         }
-        if (generation !== this._loadGeneration) return;
-        if (!response.ok) {
-            this._loading = false;
-            this._error = documentLabel(this, 'load_failed', { status: String(response.status) });
-            this.requestUpdate();
-            return;
-        }
-        const text = await response.text();
-        if (generation !== this._loadGeneration) return;
-        this._content = text;
-        this._loading = false;
-        this.requestUpdate();
     }
 
     async _saveContent(value: string): Promise<void> {

@@ -64,10 +64,6 @@ export class FlowsIncomingPolicyModal extends PlatformModal {
         if (changed.has('nodeId') || (changed.has('open') && this.open)) {
             this._hydrated = false;
         }
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
         if (!this._hydrated && this.nodeId) {
             const node = this._branchNode();
             if (node) {

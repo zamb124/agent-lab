@@ -5,6 +5,7 @@
  * Чисто-презентационный компонент: только props и render, без emit/dispatch.
  */
 
+import { compactGraphPanel } from '../styles/crm-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import type {
@@ -86,10 +87,10 @@ export class CRMGraphLegend extends PlatformElement {
                 :host { max-width: 320px; }
             }
 
-            @media (max-width: 767px) {
+            ${compactGraphPanel(css`
                 :host { padding: 6px 8px; }
                 .row { gap: 6px; }
-            }
+            `)}
         `,
     ];
 

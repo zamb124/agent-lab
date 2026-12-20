@@ -30,7 +30,7 @@ The component provides the shared platform interface for work item board. The im
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Space opens a task once. Pending and error states stay with their respective cards.
 
 ## Keyboard and accessibility
 

@@ -1,0 +1,58 @@
+{
+  "android16-agents": {
+    "first_utc": "2026-12-19T11:52:33.401489Z",
+    "last_utc": "2026-12-19T11:54:31.213690Z",
+    "published": {
+      "worktracker/work_items/mine_summary_succeeded": 8
+    }
+  },
+  "android16-linnex": {
+    "first_utc": "2026-12-19T11:50:01.566049Z",
+    "last_utc": "2026-12-19T11:52:00.083132Z",
+    "published": {
+      "worktracker/work_items/mine_summary_succeeded": 8
+    }
+  },
+  "ios-agents": {
+    "first_utc": "2026-12-19T12:00:54.502563Z",
+    "last_utc": "2026-12-19T12:02:45.835401Z",
+    "published": {
+      "worktracker/work_items/mine_summary_succeeded": 3
+    }
+  },
+  "ios-linnex": {
+    "first_utc": "2026-12-19T11:57:48.018852Z",
+    "last_utc": "2026-12-19T12:00:01.982195Z",
+    "published": {
+      "worktracker/work_items/mine_summary_succeeded": 8
+    }
+  },
+  "ios-ordered-linnex": {
+    "first_utc": "2026-12-19T12:07:13.915791Z",
+    "last_utc": "2026-12-19T12:09:01.943362Z",
+    "published": {
+      "worktracker/work_items/mine_summary_succeeded": 8
+    }
+  },
+  "ios-ordered-agents": {
+    "first_utc": "2026-12-19T12:09:54.323372Z",
+    "last_utc": "2026-12-19T12:12:17.440852Z",
+    "published": {
+      "worktracker/work_items/mine_summary_succeeded": 8
+    }
+  },
+  "android16-ordered-agents": {
+    "first_utc": "2026-12-19T12:17:35.871955Z",
+    "last_utc": "2026-12-19T12:19:45.056398Z",
+    "published": {
+      "worktracker/work_items/mine_summary_succeeded": 8
+    }
+  },
+  "android16-ordered-linnex": {
+    "first_utc": "2026-12-19T12:13:59.330056Z",
+    "last_utc": "2026-12-19T12:16:35.920527Z",
+    "published": {
+      "worktracker/work_items/mine_summary_succeeded": 8
+    }
+  }
+}

@@ -15,7 +15,7 @@ import time
 import uuid
 from collections import deque
 from collections.abc import Awaitable, Callable, Mapping
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import ClassVar, Literal, NotRequired, TypedDict
 
 from oxyde.exceptions import UniqueViolationError
@@ -171,6 +171,7 @@ from core.types import (
     require_json_object,
     require_json_value,
 )
+from core.utils.time import format_instant, parse_instant, utcnow, utcnow_iso
 
 logger = get_logger(__name__)
 from apps.crm.config import get_crm_settings  # noqa: E402
@@ -776,7 +777,7 @@ class EntityService:
             if field_type == "datetime":
                 if not isinstance(candidate, str):
                     raise ValueError("Datetime filter value must be ISO datetime string")
-                _ = datetime.fromisoformat(candidate.replace("Z", "+00:00"))
+                _ = parse_instant(candidate)
                 return
             if field_type == "array":
                 if not isinstance(candidate, (str, int, float, bool)):
@@ -998,7 +999,7 @@ class EntityService:
             note_id,
             [NOTE_VOICE_RELATIONSHIP_TYPE, IN_CONTEXT_RELATIONSHIP_TYPE],
         )
-        now = datetime.now(UTC)
+        now = utcnow()
         if resolved_voice_id:
             voice_row = Relationship(
                 relationship_id=str(uuid.uuid4()),
@@ -1154,7 +1155,7 @@ class EntityService:
         notes_count = len(notes)
         max_updated_at: str | None = None
         for note in notes:
-            note_updated_iso = note.updated_at.isoformat()
+            note_updated_iso = format_instant(note.updated_at)
             if max_updated_at is None or note_updated_iso > max_updated_at:
                 max_updated_at = note_updated_iso
         return {
@@ -1268,7 +1269,7 @@ class EntityService:
         )
 
         if entity_type == NOTE_ROOT_ENTITY_TYPE_ID and note_date is None:
-            note_date = datetime.now(UTC).date()
+            note_date = utcnow().date()
         elif isinstance(note_date, datetime):
             note_date = note_date.date()
 
@@ -1618,7 +1619,7 @@ class EntityService:
         if source_fresh is None:
             raise ValueError("Source entity disappeared before merge completed")
         source_fresh.attachment_ids = []
-        source_fresh.updated_at = datetime.now(UTC)
+        source_fresh.updated_at = utcnow()
         source_fresh = await CRMEntity.update_loaded(source_fresh)
         await index_crm_entity(self._rag, source_fresh, replace=True)
 
@@ -1630,7 +1631,7 @@ class EntityService:
         surv.tags = merged_tags
         surv.attributes = merged_attrs
         surv.attachment_ids = merged_attachments
-        surv.updated_at = datetime.now(UTC)
+        surv.updated_at = utcnow()
         await self._ensure_namespace_exists(surv.namespace)
         await self._ensure_entity_type_allowed_in_namespace(
             entity_type=surv.entity_type,
@@ -1783,7 +1784,7 @@ class EntityService:
                 )
             entity.description = merged_desc
 
-        entity.updated_at = datetime.now(UTC)
+        entity.updated_at = utcnow()
         entity = await CRMEntity.update_loaded(entity)
         await index_crm_entity(self._rag, entity, replace=True)
 
@@ -1994,8 +1995,8 @@ class EntityService:
             namespace=namespace,
         )
         return {
-            "min_created_at": min_created_at.isoformat() if min_created_at else None,
-            "max_created_at": max_created_at.isoformat() if max_created_at else None,
+            "min_created_at": format_instant(min_created_at) if min_created_at else None,
+            "max_created_at": format_instant(max_created_at) if max_created_at else None,
             "total_entities": total_entities,
         }
 
@@ -2579,7 +2580,7 @@ class EntityService:
                 color=template.get("color"),
                 is_system=True,
                 weight_default=template.get("weight_default", 1.0),
-                created_at=datetime.now(UTC),
+                created_at=utcnow(),
             )
             try:
                 _ = await RelationshipType.create(rel_type)
@@ -3355,9 +3356,9 @@ class EntityService:
                 "layer": layer,
             }
             if entity.occurred_start is not None:
-                row["occurred_start"] = entity.occurred_start.isoformat()
+                row["occurred_start"] = format_instant(entity.occurred_start)
             if entity.occurred_end is not None:
-                row["occurred_end"] = entity.occurred_end.isoformat()
+                row["occurred_end"] = format_instant(entity.occurred_end)
             buckets[layer].append(row)
 
         layers: JsonObject = {key: [] for key in layer_order}
@@ -3568,7 +3569,7 @@ class EntityService:
                 next_ver = draft_version + 1
         stored = AIAnalysisDraftStored(
             draft_version=next_ver,
-            updated_at=datetime.now(UTC).isoformat(),
+            updated_at=utcnow_iso(),
             note=snapshot.note,
             entities=list(snapshot.entities),
             relationships=list(snapshot.relationships),
@@ -3584,7 +3585,7 @@ class EntityService:
             summary_text = note_description.strip()
             if summary_text:
                 attrs["ai_summary"] = summary_text
-                attrs["ai_summary_generated_at"] = datetime.now(UTC).isoformat()
+                attrs["ai_summary_generated_at"] = utcnow_iso()
                 entity_names = [e.name for e in (snapshot.entities or []) if e.name.strip()]
                 if entity_names:
                     attrs["ai_summary_entities"] = entity_names[:8]
@@ -3623,7 +3624,7 @@ class EntityService:
             msg = msg[:_AI_NOTE_ANALYSIS_ERROR_MAX_LEN] + "…"
         attrs = dict(note.attributes or {})
         attrs["ai_analysis_last_error"] = msg
-        attrs["ai_analysis_last_error_at"] = datetime.now(UTC).isoformat()
+        attrs["ai_analysis_last_error_at"] = utcnow_iso()
         if apply_failures:
             cleaned: list[dict[str, str]] = []
             for row in apply_failures:
@@ -4115,7 +4116,7 @@ class EntityService:
 
         next_draft = AIAnalysisDraftStored(
             draft_version=draft.draft_version + 1,
-            updated_at=datetime.now(UTC).isoformat(),
+            updated_at=utcnow_iso(),
             note=note_row,
             entities=entities,
             relationships=rels,
@@ -4400,8 +4401,8 @@ class EntityService:
                 confidence=rel.confidence,
                 attributes=dict(rel.attributes or {}),
                 company_id=self._get_company_id(),
-                created_at=datetime.now(UTC),
-                updated_at=datetime.now(UTC),
+                created_at=utcnow(),
+                updated_at=utcnow(),
             )
             saved = await Relationship.ensure_edge(row)
             if saved.relationship_id == row.relationship_id:
@@ -4421,13 +4422,13 @@ class EntityService:
             summary_text = note_draft.description.strip()
             if summary_text:
                 attrs["ai_summary"] = summary_text
-                attrs["ai_summary_generated_at"] = datetime.now(UTC).isoformat()
+                attrs["ai_summary_generated_at"] = utcnow_iso()
                 entity_names = [e.name for e in (draft.entities or []) if e.name.strip()]
                 if entity_names:
                     attrs["ai_summary_entities"] = entity_names[:8]
         if "ai_analysis_draft" in attrs:
             del attrs["ai_analysis_draft"]
-        attrs["ai_analysis_applied_at"] = datetime.now(UTC).isoformat()
+        attrs["ai_analysis_applied_at"] = utcnow_iso()
         note = await self._persist_note_analysis_attributes(note, attrs)
         if note.note_date is not None:
             _ = await self.enqueue_daily_summary_rebuild(
@@ -4536,7 +4537,7 @@ class EntityService:
         )
         note_date = self._parse_optional_date_iso(raw.get("note_date"))
         if storage_type == NOTE_ROOT_ENTITY_TYPE_ID and note_date is None:
-            note_date = datetime.now(UTC).date()
+            note_date = utcnow().date()
 
         return await self.create_entity(
             entity_type=storage_type,
@@ -5806,7 +5807,7 @@ class EntityService:
         if not entity_ids:
             return
         company_id = self._get_company_id()
-        now = datetime.now(UTC)
+        now = utcnow()
         for entity_id in entity_ids:
             row = Relationship(
                 relationship_id=str(uuid.uuid4()),
@@ -5839,7 +5840,7 @@ class EntityService:
         namespace = self._resolve_namespace_for_write(note.namespace)
         company_id = self._get_company_id()
         platform_company_entity_ids = await self._platform_company_entity_ids()
-        now = datetime.now(UTC)
+        now = utcnow()
         for entity_id in entity_ids:
             if entity_id == note_id:
                 continue
@@ -6139,7 +6140,7 @@ class EntityService:
             **summary_core,
             "revalidating": False,
             "stale": False,
-            "generated_at": datetime.now(UTC).isoformat(),
+            "generated_at": utcnow_iso(),
         }
         await self._daily_summary_cache_service.clear_revalidating(
             company_id=company_id,
@@ -6202,7 +6203,7 @@ class EntityService:
         namespace: str | None = None,
     ) -> JsonObject:
         """Синхронно вычисляет summary для даты и namespace (map-reduce по чанкам заметок с AI)."""
-        _ = datetime.fromisoformat(date_str)
+        _ = date.fromisoformat(date_str)
 
         notes, source_version = await self._collect_notes_and_source_version(
             date_str=date_str,
@@ -6328,7 +6329,7 @@ class EntityService:
                 **summary,
                 "revalidating": False,
                 "stale": False,
-                "generated_at": datetime.now(UTC).isoformat(),
+                "generated_at": utcnow_iso(),
             }
             await self._persist_daily_summary_state(
                 company_id=company_id,
@@ -6399,7 +6400,7 @@ class EntityService:
             company_id=company_id,
             namespace=task_namespace,
             user_id=user_id,
-            started_at=datetime.now(UTC),
+            started_at=utcnow(),
             payload={"date_str": date_str, "reason": "event"},
         )
         created_task = await CRMTask.create(task_row)
@@ -6438,7 +6439,7 @@ class EntityService:
     ) -> JsonObject:
         """Возвращает summary по SWR: stale-while-revalidate."""
         company_id = self._get_company_id()
-        _ = datetime.fromisoformat(date_str)
+        _ = date.fromisoformat(date_str)
 
         notes, current_version = await self._collect_notes_and_source_version(
             date_str=date_str,
@@ -6594,7 +6595,7 @@ class EntityService:
             **summary_core,
             "revalidating": False,
             "stale": False,
-            "generated_at": datetime.now(UTC).isoformat(),
+            "generated_at": utcnow_iso(),
         }
         await self._persist_daily_summary_state(
             company_id=company_id,
@@ -6611,8 +6612,8 @@ class EntityService:
         namespace: str | None = None,
     ) -> JsonObject:
         """Сводка за диапазон: merge готовых дневных сводок (при необходимости досчитывает день)."""
-        _ = datetime.fromisoformat(date_from)
-        _ = datetime.fromisoformat(date_to)
+        _ = date.fromisoformat(date_from)
+        _ = date.fromisoformat(date_to)
         max_days = get_crm_settings().period_summary_max_days
         date_from, date_to, _ = _clamp_period_dates_for_summary(date_from, date_to, max_days)
         days = _iter_iso_dates_inclusive(date_from, date_to)
@@ -6676,7 +6677,7 @@ class EntityService:
             "entities": summary_entities[:12],
             "entity_links": self._summary_entity_links_payload(period_link_entries),
             "source_version": period_bundle,
-            "generated_at": datetime.now(UTC).isoformat(),
+            "generated_at": utcnow_iso(),
         }
 
     async def rebuild_period_summary(
@@ -6802,7 +6803,7 @@ class EntityService:
             company_id=company_id,
             namespace=task_namespace,
             user_id=user_id,
-            started_at=datetime.now(UTC),
+            started_at=utcnow(),
             payload={
                 "date_from": date_from,
                 "date_to": date_to,
@@ -6864,8 +6865,8 @@ class EntityService:
     ) -> JsonObject:
         requested_date_from = date_from
         requested_date_to = date_to
-        _ = datetime.fromisoformat(requested_date_from)
-        _ = datetime.fromisoformat(requested_date_to)
+        _ = date.fromisoformat(requested_date_from)
+        _ = date.fromisoformat(requested_date_to)
         max_days = get_crm_settings().period_summary_max_days
         date_from, date_to, period_was_truncated = _clamp_period_dates_for_summary(
             requested_date_from, requested_date_to, max_days
@@ -7022,8 +7023,8 @@ class EntityService:
                     "weight": rel.weight,
                     "confidence": rel.confidence,
                     "attributes": rel.attributes,
-                    "created_at": rel.created_at.isoformat() if rel.created_at else None,
-                    "updated_at": rel.updated_at.isoformat() if rel.updated_at else None,
+                    "created_at": format_instant(rel.created_at) if rel.created_at else None,
+                    "updated_at": format_instant(rel.updated_at) if rel.updated_at else None,
                 }
                 for rel in relationships
             ],
@@ -7123,8 +7124,8 @@ class EntityService:
                         "weight": rel.weight,
                         "confidence": rel.confidence,
                         "attributes": rel.attributes,
-                        "created_at": rel.created_at.isoformat() if rel.created_at else None,
-                        "updated_at": rel.updated_at.isoformat() if rel.updated_at else None,
+                        "created_at": format_instant(rel.created_at) if rel.created_at else None,
+                        "updated_at": format_instant(rel.updated_at) if rel.updated_at else None,
                     }
                     for rel in rels
                 ],
@@ -7177,8 +7178,8 @@ class EntityService:
             "source_entity_id": entity.source_entity_id,
             "source_company_id": entity.source_company_id,
             "relevance": entity.relevance,
-            "created_at": entity.created_at.isoformat() if entity.created_at else None,
-            "updated_at": entity.updated_at.isoformat() if entity.updated_at else None,
+            "created_at": format_instant(entity.created_at) if entity.created_at else None,
+            "updated_at": format_instant(entity.updated_at) if entity.updated_at else None,
         }
 
     async def _deduplicate_entities(

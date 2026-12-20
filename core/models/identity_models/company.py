@@ -3,18 +3,25 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index, atomic
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from core.models.billing_models import TariffPlan
 from core.models.identity_models.contracts import SYSTEM_COMPANY_ID
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.types import JsonObject
+from core.utils.time import utcnow
+
+
+class CompanyDirectoryEntry(BaseModel):
+    company_id: str
+    name: str
+    subdomain: str | None
 
 
 class Company(PlatformModel):
@@ -103,22 +110,22 @@ class Company(PlatformModel):
         ge=0.0,
         json_schema_extra={"readonly": True},
     )
-    billing_period_start: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc).replace(
+    billing_period_start: datetime = instant_field(
+        default_factory=lambda: utcnow().replace(
             day=1, hour=0, minute=0, second=0, microsecond=0
         ),
         title="Начало расчетного периода",
         description="Начало текущего расчетного периода",
         json_schema_extra={"readonly": True},
     )
-    created_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+    created_at: datetime = instant_field(
+        default_factory=utcnow,
         title="Создана",
         description="Время создания компании",
         json_schema_extra={"readonly": True},
     )
-    updated_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+    updated_at: datetime = instant_field(
+        default_factory=utcnow,
         title="Обновлена",
         description="Время последнего обновления",
         json_schema_extra={"readonly": True},
@@ -160,6 +167,15 @@ class Company(PlatformModel):
         return OffsetPage[Company](items=items, total=total, limit=limit, offset=offset)
 
     @classmethod
+    async def directory_by_ids(cls, company_ids: Sequence[str]) -> dict[str, CompanyDirectoryEntry]:
+        """Load only display and routing fields, without rosters or billing data."""
+        if not company_ids:
+            return {}
+        rows = await cls.objects.filter(company_id__in=list(company_ids)).values("company_id", "name", "subdomain").all()
+        entries = (CompanyDirectoryEntry.model_validate(row) for row in rows)
+        return {entry.company_id: entry for entry in entries}
+
+    @classmethod
     async def by_subdomain(cls, subdomain: str) -> Self | None:
         if subdomain == "":
             raise ValueError("subdomain is required")
@@ -188,13 +204,19 @@ class Company(PlatformModel):
             return company
 
     @classmethod
+    async def for_billing(cls, company_id: str) -> Self:
+        """Взять блокировку строки внутри общей транзакции списания или пополнения."""
+        company = await cls.objects.filter(company_id=company_id).for_update().get_or_none()
+        if company is None:
+            raise ValueError(f"Company {company_id} not found")
+        return company
+
+    @classmethod
     async def add_balance(cls, company_id: str, amount: float) -> Self:
         if company_id == "":
             raise ValueError("company_id is required")
         async with atomic(using="shared"):
-            company = await cls.objects.filter(company_id=company_id).for_update().get_or_none()
-            if company is None:
-                raise ValueError(f"Company {company_id} not found")
+            company = await cls.for_billing(company_id)
             company.balance += amount
             _ = await company.save(update_fields=["balance"])
             return company

@@ -15,7 +15,7 @@
 
 import '@platform/lib/components/platform-modal-search-field.js';
 import { html, css } from 'lit';
-import { PlatformElement } from '@platform/lib/platform-element/index.js';
+import { PlatformServiceNavigation } from '@platform/lib/components/layout/platform-service-navigation.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
@@ -54,18 +54,13 @@ import {
     getPlatformNamespaceSidebarSelection,
     setPlatformNamespaceSelection,
 } from '@platform/lib/utils/platform-namespace.js';
-import { readShellSidebarCollapsed } from '@platform/lib/utils/shell-sidebar-preference.js';
 import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
 import { storageGet, storageSetJson } from '@platform/lib/utils/platform-storage.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
-import '@platform/lib/components/layout/platform-service-sidebar.js';
 import '@platform/lib/components/layout/platform-sidebar-namespace-select.js';
-import '@platform/lib/components/platform-deployment-version.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-empty-state.js';
-import '@platform/lib/components/platform-notification-manager.js';
 import '@platform/lib/components/platform-tree.js';
-import '@platform/lib/components/platform-user.js';
 
 function missingAsEmpty(value: unknown): string {
     if (value === undefined || value === null) return '';
@@ -91,12 +86,10 @@ function recentCollapsed(stored: string): boolean {
 const RECENT_LIMIT = 5;
 const RECENT_STORAGE_KEY = platformStorageKey('wiki', 'sidebar.recent');
 
-export class WikiSidebar extends PlatformElement {
+export class WikiSidebar extends PlatformServiceNavigation {
     static i18nNamespace = 'wiki';
 
     declare activePageId: string;
-    declare collapsed: boolean;
-    declare mobileOpen: boolean;
     declare _filter: string;
     declare _recentCollapsed: boolean;
     private _pages: ResourceController;
@@ -108,20 +101,13 @@ export class WikiSidebar extends PlatformElement {
 
     static override properties = {
         activePageId: { type: String, attribute: 'active-page-id' },
-        collapsed: { type: Boolean, reflect: true },
-        mobileOpen: { type: Boolean, attribute: 'mobile-open' },
         _filter: { state: true },
         _recentCollapsed: { state: true },
     };
 
     static override styles = [
-        PlatformElement.styles,
+        PlatformServiceNavigation.styles,
         css`
-            :host {
-                display: block;
-                height: 100%;
-            }
-
             .tools {
                 display: flex;
                 align-items: center;
@@ -293,8 +279,7 @@ export class WikiSidebar extends PlatformElement {
             platform-service-sidebar[collapsed] .delete-pending,
             platform-service-sidebar[collapsed] .delete-error,
             platform-service-sidebar[collapsed] .tree-wrap,
-            platform-service-sidebar[collapsed] .empty,
-            platform-service-sidebar[collapsed] platform-deployment-version {
+            platform-service-sidebar[collapsed] .empty {
                 display: none;
             }
         `,
@@ -303,8 +288,6 @@ export class WikiSidebar extends PlatformElement {
     constructor() {
         super();
         this.activePageId = '';
-        this.collapsed = readShellSidebarCollapsed();
-        this.mobileOpen = false;
         this._filter = '';
         this._recentCollapsed = this._readRecentCollapsed();
         this._pages = this.useResource('wiki/pages', { autoload: true });
@@ -558,16 +541,10 @@ export class WikiSidebar extends PlatformElement {
         this._ensureExplicitNamespace(items, sidebarSel, companyId);
         const nodes = this._nodes();
         const recent = this._recentPages();
-        return html`
-            <platform-service-sidebar
-                logo-src="/static/core/assets/service_logos/wiki_logo.svg"
-                logo-text=${this.t('sidebar.title')}
-                ?logo-opens-services=${true}
-                ?collapsed=${this.collapsed}
-                ?mobile-open=${this.mobileOpen}
-                @collapse-change=${(event: CustomEvent<{ collapsed: boolean }>) => { this.collapsed = event.detail.collapsed; }}
-                @mobile-change=${(event: CustomEvent<{ open: boolean }>) => { this.mobileOpen = event.detail.open; }}
-            >
+        return this.renderServiceSidebar(
+            '/static/core/assets/service_logos/wiki_logo.svg',
+            this.t('sidebar.title'),
+            html`
                 <div slot="header">
                     <platform-sidebar-namespace-select
                         .label=${this.t('sidebar.namespace_label')}
@@ -658,15 +635,8 @@ export class WikiSidebar extends PlatformElement {
                               @tree-move=${(event: CustomEvent<{ id?: unknown; parent_id?: unknown; position?: string; target_id?: unknown }>) => this._onTreeMove(event)}
                           ></platform-tree>`}
                 </div>
-
-                <div slot="footer">
-                    <platform-user block>
-                        <platform-notification-manager slot="user-toolbar"></platform-notification-manager>
-                    </platform-user>
-                    <platform-deployment-version base-url="/wiki" footer></platform-deployment-version>
-                </div>
-            </platform-service-sidebar>
-        `;
+            `,
+        );
     }
 }
 

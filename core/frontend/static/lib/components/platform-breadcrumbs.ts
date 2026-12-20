@@ -3,7 +3,7 @@ import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResu
 import { PlatformElement } from '../platform-element/index.js';
 import { getDefaultI18nNamespace } from '../utils/i18n-namespace.js';
 import { CoreEvents } from '../events/contract.js';
-import type { RouterRoute } from '../events/reducers/router.js';
+import { routeChain, type RouterRoute } from '../events/reducers/router.js';
 import type { SelectController } from '../events/select-controller.js';
 import '@platform/lib/components/platform-icon.js';
 
@@ -145,29 +145,6 @@ export class PlatformBreadcrumbs extends PlatformElement {
         });
     }
 
-    _buildChain(routes: readonly RouterRoute[], routeKey: string | null): RouterRoute[] {
-        if (!Array.isArray(routes) || routes.length === 0) return [];
-        if (typeof routeKey !== 'string' || routeKey.length === 0) return [];
-        const byKey = new Map<string, RouterRoute>();
-        for (const route of routes) {
-            if (route && typeof route.key === 'string' && !byKey.has(route.key)) {
-                byKey.set(route.key, route);
-            }
-        }
-        const chain: RouterRoute[] = [];
-        const visited = new Set();
-        let cursor = byKey.get(routeKey);
-        while (cursor !== undefined) {
-            if (visited.has(cursor.key)) break;
-            visited.add(cursor.key);
-            chain.push(cursor);
-            cursor = typeof cursor.parent === 'string' && cursor.parent.length > 0
-                ? byKey.get(cursor.parent)
-                : undefined;
-        }
-        return chain.reverse();
-    }
-
     /** @returns {{ label: string, routeKey: string, params: object }[]} */
     _trailSegments(): { label: string; routeKey: string; params: Record<string, string> }[] {
         if (!Array.isArray(this.trail)) {
@@ -229,7 +206,7 @@ export class PlatformBreadcrumbs extends PlatformElement {
 
     override render(): TemplateResult {
         const router = this._routerSel.value;
-        const chain = this._buildChain(router.routes, router.routeKey);
+        const chain = routeChain(router.routes, router.routeKey);
         const trimmedCurrent = typeof this.currentLabel === 'string' ? this.currentLabel.trim() : '';
         const trail = this._trailSegments();
         if (chain.length === 0) return html``;

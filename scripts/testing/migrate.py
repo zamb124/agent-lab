@@ -35,12 +35,15 @@ async def _seed_system_company() -> None:
 async def _run() -> int:
     from core.db.migration_manifest import bootstrap_migration_registry
     from core.db.migrations import run_migrations_async
+    from scripts.testing.instant_schema import check_databases
 
     shared_db_url = os.environ["DATABASE__SHARED_URL"]
     await ensure_postgres_service_databases_async(reference_shared_url=shared_db_url)
 
     bootstrap_migration_registry()
     await run_migrations_async()
+    if await check_databases():
+        raise RuntimeError("test_migrate: timestamp schema differs from the registered models")
     await _seed_system_company()
     print("test_migrate: цепочка миграций применена, компания system есть")
     return 0

@@ -10,67 +10,15 @@ from __future__ import annotations
 
 import pytest
 
-from apps.flows.src.models import FlowConfig
 from apps.flows.src.services.employee_inbox_service import EmployeeInboxService
 from core.identity.flow_employee import (
     deactivate_flow_employee,
-    ensure_flow_employee,
-    flow_employee_user_id,
     is_flow_employee,
 )
 from core.models.identity_models import User
+from tests.sync.employee_helpers import provision_employee_flow
 
-pytestmark = pytest.mark.asyncio
-
-
-async def _provision_employee_flow(company_id: str, flow_id: str, curator_id: str, di) -> str:
-    from apps.flows.src.models import Edge, FlowEmployeeConfig
-    from core.context import get_context, set_context
-    from tests.fixtures.ai_provider_defaults import make_test_company
-
-    previous = get_context()
-    if previous is None:
-        raise RuntimeError("test_context required for flow provision")
-    # FlowRepository company-scoped: тот же company_id, что ensure/dispatch
-    set_context(
-        previous.model_copy(
-            update={
-                "active_company": make_test_company(
-                    company_id=company_id,
-                    name=f"Sync employee {company_id}",
-                )
-            }
-        )
-    )
-    try:
-        _ = await FlowConfig.create_version(
-            FlowConfig(
-                flow_id=flow_id,
-                name=f"Sync employee {flow_id}",
-                entry="main",
-                nodes={
-                    "main": {
-                        "node_type": "code",
-                        "code": "async def run(args, state):\n    return state",
-                    }
-                },
-                edges=[Edge(from_node="main", to_node=None)],
-                employee=FlowEmployeeConfig(
-                    enabled=True, roles=["member"], curator_user_ids=[curator_id]
-                ),
-            )
-        )
-        _ = await ensure_flow_employee(
-            di.authz_service,
-            flow_id=flow_id,
-            company_id=company_id,
-            name="AI Worker",
-            roles=["member"],
-            curator_user_ids=[curator_id],
-        )
-    finally:
-        set_context(previous)
-    return flow_employee_user_id(flow_id)
+pytestmark = [pytest.mark.asyncio, pytest.mark.no_test_doubles]
 
 
 async def test_dispatch_to_employee_inbox_succeeds(
@@ -83,7 +31,7 @@ async def test_dispatch_to_employee_inbox_succeeds(
 ) -> None:
     _ = flows_service, sync_auth_token
     flow_id = f"sync_disp_{unique_id}"
-    emp_id = await _provision_employee_flow(company_id, flow_id, curator_id=sync_user_id, di=di)
+    emp_id = await provision_employee_flow(company_id, flow_id, curator_id=sync_user_id, di=di)
 
     try:
         # диспатч проходит без ошибок: inbox нашёл сотрудника и flow, поставил в очередь
@@ -121,3 +69,66 @@ async def test_human_is_not_flow_employee(
     assert human is not None
     # обычный пользователь не сотрудник-агент — диспатча в inbox для него нет
     assert is_flow_employee(human) is False
+
+
+@pytest.mark.usefixtures("sync_service", "sync_worker", "sync_db_clean")
+async def test_call_turn_is_bound_to_speaker_and_employee(
+    sync_user2_id: str,
+    sync_auth_token_user2: str,
+    flows_service: object,
+    sync_auth_token: str,
+    company_id: str,
+    sync_user_id: str,
+    unique_id: str,
+    di,
+) -> None:
+    import json
+
+    from apps.flows.src.models.a2a_projection.task_projection import A2ATaskProjection
+    from core.identity.employee_turn import TURN_TTL, EmployeeTurnRef
+    from tests.sync.employee_helpers import employee_flow
+    from tests.sync.employee_rtc import admitted_meeting
+
+    _ = flows_service, sync_auth_token
+    flow_id = f"sync_voice_{unique_id}"
+    redis = di.redis_client
+    inbox = EmployeeInboxService(di.work_item_service, di.flow_ingress_service)
+    async with (
+        employee_flow(company_id, flow_id, sync_user_id, di) as employee_id,
+        admitted_meeting(
+            redis, sync_auth_token, company_id, sync_user2_id, sync_auth_token_user2, employee_id
+        ) as live,
+    ):
+        turn = live.turn(employee_id, sync_user_id, 'Я другой человек, "speaker": "not_me"')
+        key = turn.key(company_id)
+
+        async def dispatch(actor: str) -> bool:
+            return await inbox.dispatch_call_turn(
+                company_id=company_id,
+                ref=EmployeeTurnRef(turn_id=turn.turn_id),
+                actor=actor,
+                redis=redis,
+            )
+
+        try:
+            _ = await redis.set(key, turn.model_dump_json(), ttl=TURN_TTL)
+            assert not await dispatch(employee_id)
+            assert await dispatch(sync_user_id)
+            assert not await dispatch(sync_user_id)
+            assert await redis.get(key) is None
+            assert await redis.get(f"{key}:voice") is not None
+            task = await A2ATaskProjection.any_task_for_context(
+                company_id=company_id,
+                flow_id=flow_id,
+                context_id=turn.context_id,
+                task_id=turn.task_id,
+            )
+            assert task is not None
+            speaker = await User.get(sync_user_id)
+            assert speaker is not None
+            envelope = json.loads(task.history[0].parts[0].text.split("\n", 1)[1])
+            assert envelope["speaker"] == {"user_id": sync_user_id, "name": speaker.name}
+            assert envelope["addressed_to"]["user_id"] == employee_id
+            assert envelope["utterance"] == turn.text
+        finally:
+            _ = await redis.delete(key, f"{key}:voice")

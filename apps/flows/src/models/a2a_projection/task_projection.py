@@ -34,6 +34,7 @@ from core.a2a import (
     artifact_update_to_json_dict,
     is_terminal_a2a_task_state,
     mapping_from_struct,
+    message_from_json_dict,
     message_to_json_dict,
     status_update_to_json_dict,
     struct_from_mapping,
@@ -41,7 +42,7 @@ from core.a2a import (
     task_to_json_dict,
 )
 from core.a2a.task_projection import TaskProjectionEvent
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.types import JsonObject, require_json_object
 from core.utils.time import utcnow
@@ -73,17 +74,17 @@ class A2ATaskProjection(PlatformModel):
     flow_id: str = DbField()
     owner_user_id: str = DbField()
     task_state: str = DbField()
-    status_timestamp: datetime | None = DbField(default=None)
+    status_timestamp: datetime | None = instant_field(default=None)
     task_json: JsonObject = DbField(db_type="JSONB")
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     execution_branch_id: str | None = DbField(default=None)
     task_metadata: JsonObject = DbField(default_factory=dict, db_type="JSONB")
     input_message_id: str | None = DbField(default=None)
     flow_config_version: str | None = DbField(default=None)
     latest_sequence: int = DbField(default=0, ge=0)
     is_terminal: bool = DbField(default=False)
-    completed_at: datetime | None = DbField(default=None)
+    completed_at: datetime | None = instant_field(default=None)
 
     def validate_existing_scope(
         self,
@@ -711,14 +712,19 @@ class A2ATaskProjection(PlatformModel):
 
     @classmethod
     async def rebuild_task(cls, *, company_id: str, task_id: str) -> Task:
-        """Replay task snapshot + events and verify the query projection."""
-        task_row = await A2ATaskProjection.objects.filter(
-            company_id=company_id,
-            task_id=task_id,
-        ).first()
-        if task_row is None:
-            raise A2ATaskRepositoryError(f"A2A Task {task_id!r} not found")
-        rows = await A2ATaskEvent.list_for_task_by_sequence_asc(task_id)
+        """Replay the snapshot, event stream and independently appended history."""
+        # Both append paths lock the parent first. Read one revision, then
+        # release the row lock before doing the protobuf replay.
+        async with atomic(using="flows"):
+            task_row = await cls.objects.filter(
+                company_id=company_id, task_id=task_id
+            ).for_update().first()
+            if task_row is None:
+                raise A2ATaskRepositoryError(f"A2A Task {task_id!r} not found")
+            rows = await A2ATaskEvent.list_for_task_by_sequence_asc(task_id)
+            messages = await A2ATaskMessage.list_for_task_by_ordinal_asc(
+                company_id=company_id, task_id=task_id
+            )
         if not rows or rows[0].event_kind != A2A_TASK_SNAPSHOT_KIND:
             raise A2ATaskRepositoryError(f"A2A Task {task_id!r} has no snapshot event")
         initial_task = task_from_json_dict(
@@ -746,8 +752,16 @@ class A2ATaskProjection(PlatformModel):
             )
         for row in rows[1:]:
             projection.apply(event_from_row(row), event_identity=row.event_identity)
+        history: list[Message] = []
+        for ordinal, stored in enumerate(messages):
+            message = message_from_json_dict(stored.message_json)
+            if stored.ordinal != ordinal or stored.message_id != message.message_id:
+                raise A2ATaskProjectionMismatchError(f"Invalid message order or identity for {task_id!r}")
+            history.append(message)
+        if history[:len(initial_task.history)] != list(initial_task.history):
+            raise A2ATaskProjectionMismatchError(f"Initial history mismatch for {task_id!r}")
         rebuilt = projection.build_task(
-            history=initial_task.history,
+            history=history,
             metadata=initial_task.metadata if initial_task.HasField("metadata") else None,
         )
         current = task_from_json_dict(

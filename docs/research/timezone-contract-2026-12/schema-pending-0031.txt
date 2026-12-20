@@ -1,0 +1,2 @@
+platform_shared.calendar_events.sync_join_reminder_sent_at None date_time_utc
+databases=15 columns=389 models=389 naive_db=0 naive_models=0 only_model=1 only_sql=1 errors=1

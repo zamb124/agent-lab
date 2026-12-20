@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.webkit.CookieManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceError;
@@ -28,6 +29,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 public final class MainActivity extends BridgeActivity {
+    private final long start = SystemClock.elapsedRealtime();
     private LaunchPanel panel;
     private PluginCall login;
     private boolean modal;
@@ -54,7 +56,7 @@ public final class MainActivity extends BridgeActivity {
         registerPlugin(ShellPlugin.class);
         super.onCreate(state);
         WebView web = bridge.getWebView();
-        panel = new LaunchPanel(this, bridge.getConfig().getPluginConfiguration("LinnexShell"));
+        panel = new LaunchPanel(this, bridge.getConfig().getPluginConfiguration("LinnexShell"), start);
         panel.begin();
         getOnBackPressedDispatcher().addCallback(this, back);
         web.getSettings().setSupportMultipleWindows(true);
@@ -72,6 +74,11 @@ public final class MainActivity extends BridgeActivity {
         } catch (Exception error) {
             panel.unsupported(error);
         }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent != null) PushService.onOpened(this, intent);
     }
 
     void openLogin(Uri uri, PluginCall call) {
@@ -111,6 +118,7 @@ public final class MainActivity extends BridgeActivity {
         Navigation() { super(MainActivity.this.bridge); }
 
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            if (request.isForMainFrame() && "https".equals(request.getUrl().getScheme())) panel.entryRequested();
             // In an installed product the platform home means its session-aware entry.
             var shell = MainActivity.this.bridge.getConfig().getPluginConfiguration("LinnexShell");
             if (request.isForMainFrame() && "GET".equals(request.getMethod())
@@ -124,7 +132,7 @@ public final class MainActivity extends BridgeActivity {
         @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
             super.onPageStarted(view, url, icon);
             if (url.startsWith("https://") && !url.startsWith(bridge.getLocalUrl() + "/")) {
-                panel.begin();
+                panel.remoteNavigation();
                 updateBack(false);
             }
         }
