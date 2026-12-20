@@ -11,7 +11,12 @@ import '../platform-file-card.js';
 import '../platform-spinner.js';
 
 export const ragDocumentStyles = [fileDropZoneStyles, css`
-    .docs-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+    .docs-list {
+        container: rag-documents / inline-size;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-2);
+    }
     .doc-meta, .doc-status, .doc-feedback {
         display: flex;
         align-items: center;
@@ -38,6 +43,11 @@ export const ragDocumentStyles = [fileDropZoneStyles, css`
     }
     .doc-pages span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
     .doc-meta .doc-error { flex-basis: 100%; }
+    @container rag-documents (max-width: 21rem) {
+        .doc-meta { display: grid; grid-template-columns: minmax(0, 1fr); }
+        .doc-status { flex-wrap: nowrap; }
+        .doc-status::before { flex-shrink: 0; }
+    }
     .doc-status::before {
         content: '';
         width: var(--space-2);
@@ -142,10 +152,12 @@ export class RagDocuments {
         const namespace = this.current;
         if (!namespace || this.removeOp.busy) return;
         const confirmed = await platformConfirm(this.host.t('rag_documents.confirm', { name: doc.name }, 'platform'), {
-            title: this.host.t('rag_documents.delete_title', null, 'platform'), variant: 'danger', confirmVariant: 'danger',
+            title: this.host.t('rag_documents.delete_title', null, 'platform'),
+            confirmText: this.host.t('rag_documents.delete_title', null, 'platform'),
+            variant: 'danger', confirmVariant: 'danger',
         });
-        if (!confirmed || !this.host.isConnected || this.removeOp.busy || this.namespace() !== namespace
-            || !this.list?.items.some(item => item.document_id === doc.document_id)) return;
+        if (confirmed !== true || !this.host.isConnected || this.removeOp.busy || this.namespace() !== namespace
+            || !this.list?.items.some(item => item.document_id === doc.document_id && item.name === doc.name)) return;
         await this.removeOp.run({ namespace_id: namespace, document_id: doc.document_id });
     }
 

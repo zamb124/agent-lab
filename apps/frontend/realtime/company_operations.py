@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import secrets
 from datetime import timedelta
 
 from pydantic import Field
@@ -227,20 +225,11 @@ async def op_api_keys_create(
             raise_invalid(
                 ValueError(f"invalid scope: {key_scope}. allowed: {', '.join(sorted(API_KEY_SCOPES))}")
             )
-    secret = f"hum_{secrets.token_urlsafe(32)}"
-    key_id = f"key_{secrets.token_urlsafe(16)}"
-    record = ApiKeyRecord(
-        key_id=key_id,
-        company_id=scope.company_id,
-        name=payload.name,
-        key_hash=hashlib.sha256(secret.encode()).hexdigest(),
-        key_prefix=secret[:12],
-        scopes=payload.scopes,
-        created_by=user.user_id,
+    record, secret = await ApiKeyRecord.issue(
+        company_id=scope.company_id, name=payload.name, scopes=payload.scopes, created_by=user.user_id,
     )
-    _ = await ApiKeyRecord.set(record)
-    logger.info("api_keys.created", key_id=key_id, company_id=scope.company_id)
-    return ApiKeyCreated(**ApiKeyListItem.model_validate(record, from_attributes=True).model_dump(), secret=secret)
+    logger.info("api_keys.created", key_id=record.key_id, company_id=scope.company_id)
+    return ApiKeyCreated.from_record(record, secret)
 
 
 async def op_api_keys_rename(

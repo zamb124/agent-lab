@@ -8,7 +8,7 @@
 import { RagDocuments, ragDocumentStyles } from '@platform/lib/components/rag/rag-documents.js';
 import { editorSummary } from '../../styles/flows-shared.styles.js';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
-import { html, css, nothing } from 'lit';
+import { html, css, nothing, type CSSResultGroup, type PropertyDeclarations, type TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-button.js';
@@ -36,7 +36,6 @@ function configNumber(cfg: Record<string, unknown>, key: string): number | null 
     const value = cfg[key];
     return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
-import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 
 const NAMESPACE_NAME_PATTERN = /^[a-z][a-z0-9_-]{0,62}[a-z0-9]$|^[a-z]$/;
 const DEFAULT_TOP_K = 5;
@@ -101,11 +100,6 @@ export class FlowsRagResourceEditor extends PlatformElement {
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
-                gap: var(--space-2);
-            }
-            .docs-list {
-                display: flex;
-                flex-direction: column;
                 gap: var(--space-2);
             }
             .result-card {
@@ -533,11 +527,7 @@ export class FlowsRagResourceEditor extends PlatformElement {
                     ? nothing
                     : hits.length === 0
                         ? html`<p class="hint">${this.t('rag_resource_editor.test_results_empty')}</p>`
-                        : html`
-                            <div class="docs-list">
-                                ${hits.map((hit) => this._renderSearchHit(hit))}
-                            </div>
-                        `}
+                        : hits.map(hit => this._renderSearchHit(hit))}
             </div>
         `;
     }

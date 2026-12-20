@@ -26,7 +26,7 @@ NATIVE = {
 LANGUAGES = {
     ".py": SQL,
     ".sql": SQL,
-    **dict.fromkeys((".ts", ".tsx", ".js", ".html"), WEB),
+    **dict.fromkeys((".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".html"), WEB),
     **dict.fromkeys((".swift", ".rs", ".java", ".kt", ".cs"), NATIVE),
 }
 

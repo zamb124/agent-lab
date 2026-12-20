@@ -231,6 +231,57 @@ describe('flows-rag-resource-editor on canvas', () => {
         expect(rows[1]!.textContent).to.include(platformEn.rag_documents.failed);
         expect(rows[1]!.textContent).to.include('embed failed');
         expect(qs(rows[1]!, '[icon="trash"]').getAttribute('aria-label')).to.include('broken.pdf');
+
+        const list = qs(shadow(el), '.docs-list');
+        for (const width of [760, 320, 390]) {
+            el.style.width = `${width}px`;
+            await elementUpdated(el);
+            expect(list.scrollWidth).to.be.at.most(list.clientWidth);
+            const last = rows[1]!;
+            const error = qs(last, '.doc-error').getBoundingClientRect();
+            expect(error.bottom).to.be.at.most(last.getBoundingClientRect().bottom);
+            if (width === 320) {
+                const date = qs(last, 'time').getBoundingClientRect();
+                expect(date.top).to.be.at.least(qs(last, '.doc-status').getBoundingClientRect().bottom);
+                expect(error.top).to.be.at.least(date.bottom);
+            }
+        }
+    });
+
+    it('binds deletion to the confirmed file and knowledge base, including a switch while open', async function () {
+        this.timeout(20_000);
+        const el = await fixture<TestEl>(html`
+            <flows-rag-resource-editor .resource=${ragResource({ namespace: 'sales' })}></flows-rag-resource-editor>
+        `);
+        const requests: unknown[] = [];
+        const off = getPlatformBus().subscribeType(documentRemoveOp.events.REQUESTED, event => requests.push(event.payload));
+        const open = async (name: string) => {
+            await settleDocuments(el, [{ document_id: 'same', name, status: 'completed' }]);
+            qs(shadow(qs(shadow(el), '[icon="trash"]')), 'button').click();
+            await waitUntil(() => q(document, 'platform-confirm-modal')?.open);
+            const dialog = qs(document, 'platform-confirm-modal');
+            await elementUpdated(dialog);
+            expect(dialog.message).to.equal(platformEn.rag_documents.confirm.replace('{name}', name));
+            return dialog;
+        };
+        const confirm = async (dialog: TestEl) => {
+            qs(shadow(dialog), '.confirm-actions .btn-danger').click();
+            await waitUntil(() => !dialog.open);
+            await elementUpdated(dialog);
+        };
+        try {
+            const stale = await open('sales.pdf');
+            el.resource = ragResource({ namespace: 'support' });
+            await elementUpdated(el);
+            await confirm(stale);
+            expect(requests).to.deep.equal([]);
+            await confirm(await open('support.pdf'));
+            await waitUntil(() => requests.length > 0);
+            expect(requests).to.deep.equal([{ namespace_id: 'support', document_id: 'same' }]);
+        } finally {
+            off();
+            q(document, 'platform-confirm-modal')?.remove();
+        }
     });
 
     it('patches a listed document from rag/document/status_updated', async () => {

@@ -1,0 +1,53 @@
+name: diag-windows-shell
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: stub experiments
+        shell: pwsh
+        run: |
+          $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+          $stub = @'
+          if ([Console]::OpenStandardInput().ReadByte() -eq 1) {
+              try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
+              $OutputEncoding = [System.Text.Encoding]::UTF8
+              $body = [ScriptBlock]::Create($env:LINNEX_SHELL_SCRIPT)
+              $env:LINNEX_SHELL_SCRIPT = $null
+              . $body
+          } else { exit 125 }
+          '@
+          function Run($name, $tempValue, $keepEnv, $noWindow) {
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = $ps
+            $psi.UseShellExecute = $false
+            $psi.RedirectStandardInput = $true
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            $psi.CreateNoWindow = $noWindow
+            $psi.WorkingDirectory = $env:RUNNER_TEMP
+            $psi.Arguments = '-NoLogo -NoProfile -NonInteractive -Command "' + ($stub -replace '"','\"') + '"'
+            if (-not $keepEnv) {
+              $keep = @{}
+              foreach ($n in 'PATH','HOME','USERPROFILE','SystemRoot','WINDIR','PATHEXT','APPDATA','LOCALAPPDATA','ProgramFiles','ProgramFiles(x86)','ProgramData','ComSpec') { $v=[Environment]::GetEnvironmentVariable($n); if ($v) { $keep[$n]=$v } }
+              $psi.Environment.Clear()
+              foreach ($k in $keep.Keys) { $psi.Environment[$k] = $keep[$k] }
+            }
+            if ($tempValue) { $psi.Environment['TEMP']=$tempValue; $psi.Environment['TMP']=$tempValue; $psi.Environment['TMPDIR']=$tempValue }
+            $psi.Environment['LINNEX_SHELL_SCRIPT'] = 'echo hello-jail'
+            $p = [System.Diagnostics.Process]::Start($psi)
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $p.StandardInput.BaseStream.WriteByte(1); $p.StandardInput.BaseStream.Flush(); $p.StandardInput.Close()
+            $done = $p.WaitForExit(20000)
+            if (-not $done) { $p.Kill() }
+            Write-Host "[$name] exited=$done code=$($p.ExitCode) ms=$($sw.ElapsedMilliseconds) out=[$($p.StandardOutput.ReadToEnd().Trim())] err=[$($p.StandardError.ReadToEnd().Trim())]"
+          }
+          $normalTmp = Join-Path $env:RUNNER_TEMP 'diagtmp'; New-Item -ItemType Directory -Force $normalTmp | Out-Null
+          $verbatim = '\\?\' + (Resolve-Path $normalTmp).Path
+          Run 'A full-env, window'      $null     $true  $false
+          Run 'B full-env, nowindow'    $null     $true  $true
+          Run 'C clean-env, nowindow, normal TEMP' $normalTmp $false $true
+          Run 'D clean-env, nowindow, VERBATIM TEMP' $verbatim $false $true
+          Run 'E clean-env, window, VERBATIM TEMP' $verbatim $false $false

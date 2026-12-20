@@ -10,6 +10,7 @@ from collections.abc import Mapping
 
 from core.files.docx_template.exceptions import DocxTemplateContextError
 from core.types import DocxTemplateContext, DocxTemplateContextValue, JsonObject, JsonValue
+from core.utils.time import format_instant
 
 
 def _fail(path: str, msg: str) -> None:
@@ -49,9 +50,12 @@ def _normalize_value(
         return value
 
     if isinstance(value, datetime.datetime):
-        if date_iso:
-            return value.isoformat()
-        return str(value)
+        try:
+            return format_instant(value)
+        except ValueError as exc:
+            raise DocxTemplateContextError(
+                f"Template context: expected a timestamp with timezone (path: {path})"
+            ) from exc
 
     if isinstance(value, datetime.date):
         if date_iso:

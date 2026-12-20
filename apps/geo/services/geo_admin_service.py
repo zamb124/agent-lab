@@ -39,7 +39,7 @@ from apps.geo.models.geo_turn_restriction import GeoTurnRestriction
 from apps.geo.services.routing.engine import GeoRoutingEngine
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.types import JsonObject, JsonScalar, JsonValue, SqlParameterValue
-from core.utils.time import format_instant, utcnow
+from core.utils.time import utcnow
 
 _ADDRESS_PATCH_FIELDS = (
     "display_name",
@@ -286,7 +286,7 @@ class GeoAdminService:
                     osm_id=override.osm_id,
                     reason=override.reason,
                     updated_by=override.updated_by,
-                    updated_at=format_instant(override.updated_at),
+                    updated_at=override.updated_at,
                     suppressed=override.suppressed,
                 )
             )
@@ -299,7 +299,7 @@ class GeoAdminService:
                     osm_id=sup.osm_id,
                     reason=sup.reason,
                     updated_by=sup.updated_by,
-                    updated_at=format_instant(sup.updated_at),
+                    updated_at=sup.updated_at,
                     suppressed=True,
                 )
             )
@@ -312,7 +312,7 @@ class GeoAdminService:
                     osm_id=edge.osm_way_id,
                     reason=edge.reason,
                     updated_by=edge.updated_by,
-                    updated_at=format_instant(edge.updated_at),
+                    updated_at=edge.updated_at,
                 )
             )
         items.sort(key=lambda item: item.updated_at, reverse=True)

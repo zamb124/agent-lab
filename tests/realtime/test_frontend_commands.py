@@ -30,8 +30,10 @@ from core.ai.providers import AICapability
 from core.authz.models import AuthzObject, AuthzSubject, AuthzTuple
 from core.authz.types import AuthzRelation
 from core.files.company_storage_service import CompanyStorageService
+from core.models.api_key import ApiKeyRecord
 from core.models.identity_models import Company, User, UserBadge
 from core.types import JsonObject, JsonValue, require_json_object
+from core.utils.time import format_instant
 from core.utils.tokens import get_token_service
 from tests.fixtures.ai_provider_defaults import make_test_company
 from tests.fixtures.auth import set_test_company_member_roles
@@ -1304,6 +1306,17 @@ async def test_frontend_op_ws_rest_identical(
     rest_result = await _rest_command(
         client=frontend_client_http, principal=principal, rest=case.rest, payload=rest_payload
     )
+    if canonical_type in {"frontend/api_keys/create_requested", "frontend/api_keys/update_requested"}:
+        # Каждая команда проверяется по своей строке до исключения volatile-полей.
+        for result in (ws_result, rest_result):
+            assert isinstance(result, dict)
+            key_id = result["key_id"]
+            assert isinstance(key_id, str)
+            row = await ApiKeyRecord.get(key_id)
+            assert row is not None
+            assert result["created_at"] == format_instant(row.created_at)
+            assert result["last_used"] == (format_instant(row.last_used) if row.last_used else None)
+            assert "key_hash" not in result
     if case.compare == "succeeded_only":
         return
     if case.compare == "marker_row":

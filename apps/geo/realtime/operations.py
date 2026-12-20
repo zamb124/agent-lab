@@ -71,7 +71,6 @@ from core.request_scope import require_company, require_company_admin
 from core.tasks import enqueue
 from core.types import JsonObject
 from core.utils.geo import is_valid_delivery_zone
-from core.utils.time import format_instant
 from core.websocket import EmptyPayload
 from core.websocket.operation import (
     raise_conflict,
@@ -245,15 +244,13 @@ async def op_geo_import_status(
         current_generation=state.current_generation,
         status=state.status.value,
         source_name=state.source_name,
-        source_modified_at=(
-            format_instant(state.source_modified_at) if state.source_modified_at else None
-        ),
+        source_modified_at=state.source_modified_at,
         rows_addresses=state.rows_addresses,
         rows_vertices=state.rows_vertices,
         rows_edges=state.rows_edges,
         rows_restrictions=state.rows_restrictions,
         last_error=state.last_error,
-        finished_at=format_instant(state.finished_at) if state.finished_at else None,
+        finished_at=state.finished_at,
     )
 
 

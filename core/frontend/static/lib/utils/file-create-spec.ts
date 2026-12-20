@@ -235,21 +235,15 @@ export function buildWikiPageFileCreateSpecJson({ wikiPageId, namespaceId, metad
     });
 }
 
-export function buildRagDocumentFileCreateSpecJson({ namespaceId, ragMetadata }: { namespaceId: string; ragMetadata?: Record<string, unknown> }): string {
+export function buildRagDocumentFileCreateSpecJson({ namespaceId }: { namespaceId: string }): string {
     if (typeof namespaceId !== 'string' || namespaceId.length === 0) {
         throw new Error('buildRagDocumentFileCreateSpecJson: namespaceId required');
     }
-    const postCreate: Record<string, unknown> = {
-        is_public: false,
-        rag_index_namespace: namespaceId,
-    };
-    if (ragMetadata && typeof ragMetadata === 'object') {
-        postCreate.rag_metadata = ragMetadata;
-    }
+    // The upload operation queues indexing explicitly to obtain the document and task IDs.
     return buildFileCreateSpecJson({
         sourceKind: 'rag_document',
         sourceRef: { namespace_id: namespaceId },
-        postCreate,
+        postCreate: { is_public: false },
     });
 }
 

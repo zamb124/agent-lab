@@ -634,8 +634,8 @@
         "failed": "Indexing failed",
         "chunks": "{count} chunks",
         "delete_title": "Delete document",
-        "remove": "Remove “{name}” from the index",
-        "confirm": "Remove “{name}” from the index? It will no longer appear in search results.",
+        "remove": "Delete document “{name}”",
+        "confirm": "Delete “{name}” from the knowledge base and search? This also deletes the file if it was uploaded to this knowledge base. This cannot be undone.",
         "unavailable": "Could not load documents",
         "retry": "Retry"
     },

@@ -9,7 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CoreEvents } from '@platform/lib/events/contract.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { resetFactories } from '../../helpers/factory-fixtures.js';
-import { documentsResource } from '../../../../core/frontend/static/lib/events/resources/rag-documents.resource.js';
+import * as files from '@platform/lib/utils/platform-file-upload.js';
+import * as http from '@platform/lib/events/http.js';
+import { documentsResource, documentUploadOp } from '../../../../core/frontend/static/lib/events/resources/rag-documents.resource.js';
 import { documentStatusResource } from '../../../../core/frontend/static/lib/events/resources/rag-document-status.resource.js';
 import { searchOp } from '../../../../core/frontend/static/lib/events/resources/rag-search.resource.js';
 import { flowsRagNodeTestSlice } from '../../../../apps/flows/ui/events/resources/rag-node-test.resource.js';
@@ -58,6 +60,36 @@ function reply(id: string, items: unknown[]) {
     const result = ev(documentsResource.events.SUCCEEDED, { result: { items, total: items.length, limit: 100, offset: 0 } });
     return { ...result, meta: { ...result.meta, causation_id: id } };
 }
+
+describe('rag/document_upload', () => {
+    it('queues indexing once, passes metadata to RAG and refreshes the pending list before a push', async () => {
+        const upload = vi.spyOn(files, 'uploadPlatformFile').mockResolvedValue({ file_id: 'doc_1' });
+        const index = vi.spyOn(http, 'httpRequest').mockResolvedValue({
+            file_id: 'doc_1', document_id: 'doc_1', status: 'pending', task_id: 't1',
+        });
+        const dispatched: DispatchedRecord[] = [];
+        const metadata = { topic: 'returns' };
+        const file = new File(['policy'], 'policy.txt');
+        await documentUploadOp.effect(
+            ev(documentUploadOp.events.REQUESTED, { namespace_id: 'sales', file, metadata }),
+            buildCtx(() => ({ ragDocuments: watch('support', watch('sales')) }), dispatched),
+        );
+        expect(upload).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(upload.mock.calls[0]![0].spec)).toEqual({
+            source_kind: 'rag_document', source_ref: { namespace_id: 'sales' }, retention: { kind: 'rag_document' },
+            post_create: { is_public: false },
+        });
+        expect(index).toHaveBeenCalledTimes(1);
+        expect(index).toHaveBeenCalledWith({
+            method: 'POST', url: '/rag/api/v1/namespaces/sales/documents/index-file',
+            body: { file_id: 'doc_1', document_name: file.name, metadata },
+        });
+        expect(dispatched.filter(e => e.type === documentsResource.events.REQUESTED).map(e => e.payload))
+            .toEqual([{ namespace_id: 'sales' }]);
+        expect(dispatched.find(e => e.type === documentStatusResource.events.REQUESTED)?.payload)
+            .toEqual({ namespace_id: 'sales', document_id: 'doc_1' });
+    });
+});
 
 describe('rag/documents extraReducer', () => {
     it('keeps parallel namespaces separate, including out-of-order completions and errors', () => {

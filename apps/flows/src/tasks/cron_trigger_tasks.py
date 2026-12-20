@@ -65,13 +65,14 @@ async def dispatch_cron_trigger(
 
     now_in_tz = utcnow().astimezone(ZoneInfo(config.timezone))
     logical_tick = croniter(config.cron, now_in_tz).get_prev(datetime)
-    logical_tick_at = logical_tick.isoformat()
     run_id = cron_trigger_run_id(
         company_id=company_id,
         flow_id=flow_id,
         trigger_id=trigger_id,
         schedule_task_id=schedule_task_id,
-        logical_tick_at=logical_tick_at,
+        # В UUID входит локальное вхождение правила с его смещением.
+        # Смена представления уже исполненного тика создаст второй запуск.
+        logical_tick_at=logical_tick.isoformat(),
     )
 
     existing_task = await A2ATaskProjection.any_task_for_context(
@@ -100,7 +101,7 @@ async def dispatch_cron_trigger(
     payload = cron_trigger_payload(
         config=config,
         schedule_task_id=schedule_task_id,
-        logical_tick_at=logical_tick_at,
+        logical_tick_at=logical_tick,
     )
     previous_context = get_context()
     _ = set_context(context)

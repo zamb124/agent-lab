@@ -14,14 +14,27 @@ import tempfile
 import zipfile
 from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import TYPE_CHECKING, TypedDict
 from urllib.parse import quote, urlencode
 
+if TYPE_CHECKING:  # The release host can still use Python 3.9.
+    JsonValue = str | int | float | bool | None | dict[str, "JsonValue"] | list["JsonValue"]
 
-class PublicPaths(TypedDict):
-    resource_path: str
-    oauth_path: str
-    editors: dict[str, dict[str, object]]
+
+def json_object(data: str | bytes) -> dict[str, JsonValue]:
+    return dict(**json.loads(data))
+
+
+def section(value: JsonValue) -> dict[str, JsonValue]:
+    if not isinstance(value, dict):
+        raise SystemExit("Expected a JSON object")
+    return value
+
+
+def field(value: JsonValue) -> str:
+    if not isinstance(value, str) or not value:
+        raise SystemExit("Expected a non-empty JSON string")
+    return value
 
 
 class Version(TypedDict):
@@ -38,11 +51,13 @@ class Options(argparse.Namespace):
 
 
 LOCK = ROOT / "deploy/agent-stores.json"
-CLIENTS = cast(PublicPaths, json.loads((ROOT / "core/identity/mcp_clients.json").read_bytes()))
+CLIENTS = json_object((ROOT / "core/identity/mcp_clients.json").read_bytes())
+RESOURCE_PATH = field(CLIENTS["resource_path"])
+OAUTH_PATH = field(CLIENTS["oauth_path"])
 HOST = "linnex.io"
 ORIGIN = f"https://{HOST}"
-RESOURCE = ORIGIN + CLIENTS["resource_path"]
-OAUTH = ORIGIN + CLIENTS["oauth_path"]
+RESOURCE = ORIGIN + RESOURCE_PATH
+OAUTH = ORIGIN + OAUTH_PATH
 DESCRIPTION = (
     "Read a Linnex Wiki page and draft a reply in Sync. Review the message before it goes out."
 )
@@ -72,7 +87,8 @@ def public_mcp_links() -> str:
     # exclusively. Private workspace URLs stay in the local editor deep link.
     links: list[str] = []
     config = json.dumps({"url": RESOURCE}, separators=(",", ":")).encode()
-    for name, editor in CLIENTS["editors"].items():
+    for name, entry in section(CLIENTS["editors"]).items():
+        editor = section(entry)
         if "web_install" not in editor:
             continue
         payload = base64.b64encode(config) if editor["base64"] else config
@@ -261,14 +277,19 @@ def fingerprint(payload: dict[str, bytes]) -> str:
 
 
 def read_lock(data: str | bytes) -> dict[str, Version]:
-    lock = cast(dict[str, Version], json.loads(data))
-    for item in lock.values():
+    lock: dict[str, Version] = {}
+    for name, entry in json_object(data).items():
+        item = section(entry)
+        patch = item["patch"]
+        digest = field(item["sha256"])
         if (
-            type(item["patch"]) is not int
-            or item["patch"] < 0
-            or not re.fullmatch(r"[0-9a-f]{64}", item["sha256"])
+            item.keys() != {"patch", "sha256"}
+            or type(patch) is not int
+            or patch < 0
+            or not re.fullmatch(r"[0-9a-f]{64}", digest)
         ):
             raise SystemExit("Invalid agent package version")
+        lock[name] = {"patch": patch, "sha256": digest}
     return lock
 
 
@@ -278,7 +299,7 @@ def versions(update: bool) -> dict[str, Version]:
         (ROOT / "deploy/helm/agent-lab/values-prod.yaml").read_text(),
     ):
         raise SystemExit("Public host differs from the production chart")
-    for path in (CLIENTS["resource_path"], CLIENTS["oauth_path"]):
+    for path in (RESOURCE_PATH, OAUTH_PATH):
         if not re.fullmatch(r"(?:/[a-z0-9-]+)+", path):
             raise SystemExit("Invalid public MCP path")
     lock = read_lock(LOCK.read_bytes()) if LOCK.exists() else {}
@@ -350,7 +371,7 @@ def tree_digest(path: Path) -> str:
 
 
 def check_endpoints() -> None:
-    def metadata(path: str) -> dict[str, str | list[str] | bool]:
+    def metadata(path: str) -> dict[str, JsonValue]:
         connection = HTTPSConnection(HOST, timeout=15)
         try:
             connection.request("GET", "/.well-known/" + path)
@@ -359,12 +380,11 @@ def check_endpoints() -> None:
                 raise SystemExit(f"OAuth discovery failed: HTTP {response.status}")
             if response.headers.get_content_type() != "application/json":
                 raise SystemExit(f"OAuth discovery requires JSON at /.well-known/{path}")
-            data = cast("dict[str, str | list[str] | bool]", json.loads(response.read(65536)))
-            return data
+            return json_object(response.read(65536))
         finally:
             connection.close()
 
-    protected = "oauth-protected-resource" + CLIENTS["resource_path"]
+    protected = "oauth-protected-resource" + RESOURCE_PATH
     resource = metadata(protected)
     auth = metadata("oauth-authorization-server")
     if (
@@ -384,7 +404,7 @@ def check_endpoints() -> None:
     try:
         connection.request(
             "POST",
-            CLIENTS["resource_path"],
+            RESOURCE_PATH,
             body=encoded({"jsonrpc": "2.0", "id": 1, "method": "initialize"}),
             headers={
                 "Content-Type": "application/json",
@@ -418,9 +438,9 @@ def publisher_key() -> Path:
 
 def registry_current(manifest: Path) -> bool:
     """Only the public record can confirm a release, including a concurrent publish."""
-    expected = cast(dict[str, object], json.loads(manifest.read_bytes()))
-    name = quote(str(expected["name"]), safe="")
-    version = quote(str(expected["version"]), safe="")
+    expected = json_object(manifest.read_bytes())
+    name = quote(field(expected["name"]), safe="")
+    version = quote(field(expected["version"]), safe="")
     path = f"/v0.1/servers/{name}/versions/{version}"
     connection = HTTPSConnection("registry.modelcontextprotocol.io", timeout=20)
     try:
@@ -430,13 +450,13 @@ def registry_current(manifest: Path) -> bool:
             return False
         if response.status != 200 or response.headers.get_content_type() != "application/json":
             raise SystemExit(f"MCP Registry lookup failed: HTTP {response.status}")
-        record = json.loads(response.read(262144))
+        record = json_object(response.read(262144))
     finally:
         connection.close()
-    status = record["_meta"]["io.modelcontextprotocol.registry/official"]
+    status = section(section(record["_meta"])["io.modelcontextprotocol.registry/official"])
     if record["server"] != expected:
         raise SystemExit("MCP Registry version collision. Check the published manifest")
-    if status.get("status") != "active" or status.get("isLatest") is not True:
+    if status["status"] != "active" or status["isLatest"] is not True:
         raise SystemExit("MCP Registry version is inactive or superseded")
     return True
 
@@ -559,8 +579,10 @@ def verify_public(marketplace: Path) -> None:
                 sync_marketplace(marketplace, REPOSITORY + ".git", publish=False)
             elif not registry_current(marketplace / "server.json"):
                 raise SystemExit("Version not listed")
-        except (SystemExit, OSError, HTTPException, ValueError, KeyError, TypeError,
-                subprocess.SubprocessError) as exc:
+        except (
+            SystemExit, OSError, HTTPException, ValueError, KeyError, TypeError,
+            subprocess.SubprocessError,
+        ) as exc:
             failed.append(channel)
             print(f"{channel} failed: {exc}", flush=True)
         else:

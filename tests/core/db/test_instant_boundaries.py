@@ -1,0 +1,116 @@
+"""Фактические форматы документов, команд и контрактов времени без тестовых двойников."""
+
+import subprocess
+import unittest
+from datetime import date, datetime
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zoneinfo import ZoneInfo
+
+from docx import Document
+from openpyxl import Workbook
+
+from apps.flows.src.models import CronTriggerConfig
+from apps.flows.src.triggers.handlers.cron import cron_trigger_payload
+from apps.geo.models.api import GeoCursorItem
+from core.data_tables.import_tabular import parse_tabular_bytes
+from core.files.docx_template import DocxTemplateContextError, render_docx_template_bytes
+from core.utils.time import parse_instant
+
+
+class TestInstantBoundaries(unittest.TestCase):
+    def test_cron_fold(self) -> None:
+        config = CronTriggerConfig(cron="30 2 * * *", timezone="Europe/Berlin")
+        local = datetime(2026, 10, 25, 2, 30)
+        for fold, hour in ((0, "00"), (1, "01")):
+            tick = datetime(2026, 10, 25, 2, 30, tzinfo=ZoneInfo(config.timezone), fold=fold)
+            payload = cron_trigger_payload(config=config, logical_tick_at=tick)
+            self.assertEqual(payload["logical_tick_at"], f"2026-10-25T{hour}:30:00Z")
+            self.assertEqual(payload["timezone"], config.timezone)
+        with self.assertRaises(ValueError):
+            cron_trigger_payload(config=config, logical_tick_at=local)
+
+    def test_geo_round_trip(self) -> None:
+        row = GeoCursorItem(
+            source="osm",
+            region="qa",
+            cursor="one",
+            status="ok",
+            rows_done=1,
+            last_error="",
+            updated_at="2026-10-25T02:30:00.123450+01:00",
+        )
+        self.assertEqual(row.updated_at, parse_instant("2026-10-25T01:30:00.123450Z"))
+        self.assertEqual(row.model_dump(mode="json")["updated_at"], "2026-10-25T01:30:00.123450Z")
+        self.assertEqual(GeoCursorItem.model_validate_json(row.model_dump_json()), row)
+
+    def test_docx(self) -> None:
+        raw = BytesIO()
+        doc = Document()
+        doc.add_paragraph("{{ at }}")
+        doc.save(raw)
+        for iso in (False, True):
+            value = datetime(
+                2026, 10, 25, 2, 30, 0, 123450, tzinfo=ZoneInfo("Europe/Berlin"), fold=1
+            )
+            data = render_docx_template_bytes(raw.getvalue(), {"at": value}, date_iso=iso)
+            self.assertEqual(
+                Document(BytesIO(data)).paragraphs[0].text, "2026-10-25T01:30:00.123450Z"
+            )
+            with self.assertRaises(DocxTemplateContextError):
+                render_docx_template_bytes(
+                    raw.getvalue(), {"at": datetime(2026, 1, 1)}, date_iso=iso
+                )
+
+    def test_xlsx(self) -> None:
+        def read(value: datetime | date | str, fmt: str) -> object:
+            book = Workbook()
+            sheet = book.active
+            assert sheet is not None
+            sheet["A1"] = "stamp"
+            sheet["A2"] = value
+            sheet["A2"].number_format = fmt
+            raw = BytesIO()
+            book.save(raw)
+            book.close()
+            _, rows = parse_tabular_bytes(raw.getvalue(), source_format="xlsx")
+            return rows[0]["stamp"]
+
+        self.assertEqual(read(date(2026, 10, 25), "yyyy-mm-dd"), "2026-10-25")
+        utc = "2026-10-25T01:30:00.123450Z"
+        self.assertEqual(read(utc, "@"), utc)
+        for value, fmt in (
+            (datetime(2026, 10, 25), "yyyy-mm-dd hh:mm"),
+            (datetime(2026, 10, 25, 2, 30), "yyyy-mm-dd"),
+        ):
+            with self.assertRaisesRegex(ValueError, "A2"):
+                read(value, fmt)
+
+    def test_js_and_ts_guard(self) -> None:
+        gate = Path("scripts/gates/frontend/instants.sh").resolve()
+        with TemporaryDirectory() as root:
+            app = Path(root, "apps/sample/ui")
+            core = Path(root, "core/frontend")
+            app.mkdir(parents=True)
+            core.mkdir(parents=True)
+            for ext in ("ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs"):
+                for directory, source in (
+                    (app, "const value = new Date(\n input);"),
+                    (app, "const value = Date['parse'](input);"),
+                    (core, "const value = Date\n .parse(input);"),
+                    (core, "const value = now.toISOString();"),
+                    (app, "const value = utcNow();"),
+                ):
+                    with self.subTest(ext=ext, source=source):
+                        path = directory / f"sample.{ext}"
+                        path.write_text(source, encoding="utf-8")
+                        outcome = subprocess.run(
+                            ["bash", str(gate)], cwd=root, capture_output=True, text=True
+                        )
+                        self.assertEqual(
+                            outcome.returncode, 0 if "utcNow" in source else 1, outcome.stderr
+                        )
+                        if outcome.returncode:
+                            self.assertIn(path.name, outcome.stderr)
+                        path.unlink()

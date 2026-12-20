@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import override
 
 from apps.flows.src.models import CronTriggerConfig, TriggerConfig, TriggerStatus, TriggerType
@@ -18,6 +19,7 @@ from core.context import get_context
 from core.logging import get_logger
 from core.scheduler.models import PlatformScheduleCreateRequest, PlatformScheduleType
 from core.types import JsonObject
+from core.utils.time import format_instant
 
 logger = get_logger(__name__)
 
@@ -37,7 +39,7 @@ def cron_trigger_payload(
     *,
     config: CronTriggerConfig,
     schedule_task_id: str | None = None,
-    logical_tick_at: str | None = None,
+    logical_tick_at: datetime | None = None,
 ) -> JsonObject:
     payload: JsonObject = {
         "cron": config.cron,
@@ -48,7 +50,7 @@ def cron_trigger_payload(
     if schedule_task_id is not None:
         payload["schedule_task_id"] = schedule_task_id
     if logical_tick_at is not None:
-        payload["logical_tick_at"] = logical_tick_at
+        payload["logical_tick_at"] = format_instant(logical_tick_at)
     return payload
 
 

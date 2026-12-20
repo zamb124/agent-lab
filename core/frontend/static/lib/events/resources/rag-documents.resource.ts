@@ -206,10 +206,7 @@ export const documentUploadOp = createAsyncOp<IndexFileResponse>({
     },
     request: async ({ payload }) => {
         const fields = uploadFields(payload);
-        const spec = buildRagDocumentFileCreateSpecJson({
-            namespaceId: fields.namespaceId,
-            ragMetadata: fields.metadata,
-        });
+        const spec = buildRagDocumentFileCreateSpecJson({ namespaceId: fields.namespaceId });
         const file =
             fields.file instanceof File
                 ? fields.file
@@ -235,9 +232,11 @@ export const documentUploadOp = createAsyncOp<IndexFileResponse>({
         return result;
     },
     onSuccess: (ctx, result, event) => {
+        const { namespaceId } = uploadFields(event.payload);
+        refreshActive(ctx, namespaceId, event.id, 'local');
         ctx.dispatch(
             requireEventName(documentStatusResource.events.REQUESTED, 'rag/document_status REQUESTED'),
-            { namespace_id: uploadFields(event.payload).namespaceId, document_id: result.document_id },
+            { namespace_id: namespaceId, document_id: result.document_id },
             { causation_id: event.id, source: 'local' },
         );
     },

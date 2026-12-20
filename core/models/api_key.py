@@ -1,5 +1,7 @@
 """API-ключ компании. Таблица ``api_keys`` в ``platform_shared``."""
 
+import hashlib
+import secrets
 from datetime import datetime
 from typing import ClassVar, Self
 
@@ -42,6 +44,25 @@ class ApiKeyRecord(PlatformModel):
         return payload
 
     @classmethod
+    async def issue(
+        cls, *, company_id: str, name: str, scopes: list[str], created_by: str
+    ) -> tuple[Self, str]:
+        """Единственная вставка. В открытом виде секрет доступен только вызывающему."""
+        secret = f"hum_{secrets.token_urlsafe(32)}"
+        record = await cls.objects.create(
+            instance=cls(
+                key_id=f"key_{secrets.token_urlsafe(16)}",
+                company_id=company_id,
+                name=name,
+                key_hash=hashlib.sha256(secret.encode()).hexdigest(),
+                key_prefix=secret[:12],
+                scopes=scopes,
+                created_by=created_by,
+            )
+        )
+        return record, secret
+
+    @classmethod
     def _require_company(cls, company_id: str) -> str:
         active_company_id = require_active_company().company_id
         if company_id != active_company_id:
@@ -82,7 +103,9 @@ class ApiKeyRecord(PlatformModel):
     async def update_name_by_key_id(cls, key_id: str, company_id: str, name: str) -> Self | None:
         """Возвращает ту же версию строки, которую обновила команда."""
         rows = await cls.objects.filter(
-            key_id=key_id, company_id=cls._require_company(company_id), revoked=False,
+            key_id=key_id,
+            company_id=cls._require_company(company_id),
+            revoked=False,
         ).update(name=name, returning=True)
         return rows[0] if rows else None
 

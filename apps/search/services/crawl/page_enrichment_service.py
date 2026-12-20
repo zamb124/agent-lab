@@ -29,6 +29,7 @@ from core.clients.llm.client import LLMClient
 from core.search.index_models import SearchIndexCrawlTaxonomy
 from core.tracing.operation_span import traced_operation
 from core.types import JsonObject
+from core.utils.time import format_instant
 
 _ENRICHMENT_SYSTEM_PROMPT = (
     "You extract structured crawl index records from web page markdown.\n"
@@ -126,7 +127,7 @@ class CrawlPageEnrichmentService:
         sitemap_lastmod: datetime | None,
         taxonomy: SearchIndexCrawlTaxonomy,
     ) -> str:
-        sitemap_lastmod_text = sitemap_lastmod.isoformat() if sitemap_lastmod is not None else "null"
+        sitemap_lastmod_text = format_instant(sitemap_lastmod) if sitemap_lastmod is not None else "null"
         signals_json = json.dumps(
             structural_signals.model_dump(mode="json"),
             ensure_ascii=False,

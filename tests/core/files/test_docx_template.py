@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from io import BytesIO
 from pathlib import Path
 
@@ -76,9 +76,9 @@ async def test_render_nested_and_date_iso(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_render_datetime_iso(tmp_path: Path) -> None:
     finfo = _file_info(tmp_path, "{{ ts }}")
-    dt = datetime(2026, 4, 5, 12, 30, 0)
+    dt = datetime(2026, 4, 5, 12, 30, 0, tzinfo=UTC)
     out = await _t().fill(finfo, {"ts": dt})
-    assert "2026-04-05T12:30:00" in _read_first_paragraph(out)
+    assert _read_first_paragraph(out) == "2026-04-05T12:30:00Z"
 
 
 @pytest.mark.asyncio

@@ -126,14 +126,14 @@ async def test_rag_upload_and_index(
         screenshot_name="document-card-actions",
         label_en="Delete the document if needed",
         details=(
-            "**Демонстрация результата.** У каждой карточки есть кнопка корзины справа: она убирает "
-            "документ из пространства и из поиска. Нажимать её сейчас не нужно — просто знайте, где она.\n\n"
+            "Корзина справа открывает подтверждение удаления. После подтверждения документ исчезнет "
+            "из поиска вместе с загруженным в эту базу файлом. Для этого примера сохраните документ.\n\n"
             "**Итог.** Вы умеете загружать файлы и понимать по статусу «Проиндексирован», что документ "
             "готов к поиску."
         ),
         details_en=(
-            "**Result demonstration.** Each card has a trash button on the right: it removes the document "
-            "from the space and from search. No need to click it now — just know where it is.\n\n"
+            "The trash button on the right opens a confirmation dialog. Confirming removes the document "
+            "from search and deletes the file uploaded to this knowledge base. Keep the document for this example.\n\n"
             "**Summary.** You can upload files and tell from the «Indexed» status that a document is "
             "ready for search."
         ),
