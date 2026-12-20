@@ -345,18 +345,30 @@ async def test_native_plugin_install(tmp_path: Path):
 
     source = agent_stores.build(tmp_path / "packages", agent_stores.versions(False)) / "marketplace"
     (tmp_path / ".codex").mkdir()
-    for command in (
-        ("claude", "plugin", "validate", "--strict", "--profile", "directory", str(source / "plugins/claude")),
-        ("claude", "plugin", "marketplace", "add", str(source)),
-        ("claude", "plugin", "install", "linnex@linnex-plugins"),
-        ("codex", "plugin", "marketplace", "add", str(source)),
-        ("codex", "plugin", "add", "linnex@linnex-plugins"),
-    ):
+    async def run(*command: str) -> bytes:
         async with _cli(tmp_path, *command) as process:
             output, _ = await process.communicate()
             assert process.returncode == 0, output.decode(errors="replace")
-    for profile in (".codex", ".claude"):
-        path, = (tmp_path / profile / "plugins/cache/linnex-plugins/linnex").glob("*/.mcp.json")
+            assert b"Skipped MCP server" not in output, output.decode(errors="replace")
+            return output
+
+    _ = await run("claude", "plugin", "validate", "--strict", "--profile", "directory", str(source / "plugins/claude"))
+    for client in ("claude", "codex", "copilot"):
+        if client == "copilot" and not shutil.which(client):
+            continue
+        _ = await run(client, "plugin", "marketplace", "add", str(source))
+        _ = await run(client, "plugin", "add" if client == "codex" else "install", "linnex@linnex-plugins")
+        if client == "copilot":
+            assert b"linnex@linnex-plugins" in await run(client, "plugin", "list")
+    if shutil.which("agy"):
+        _ = await run("agy", "plugin", "validate", str(source.parent / "portable.zip"))
+        _ = await run("agy", "plugin", "install", str(source / "plugins/portable"))
+        installed = tmp_path / ".gemini/config/plugins/linnex/mcp.json"
+        assert installed.read_bytes() == (source / "plugins/portable/mcp.json").read_bytes()
+    if shutil.which("mcp-publisher"):
+        _ = await run("mcp-publisher", "validate", str(source / "server.json"))
+    for profile, manifest in ((".codex", "mcp.json"), (".claude", ".mcp.json")):
+        (path,) = (tmp_path / profile / "plugins/cache/linnex-plugins/linnex").glob(f"*/{manifest}")
         assert json.loads(path.read_bytes())["mcpServers"]["linnex"]["url"] == agent_stores.RESOURCE
 
 

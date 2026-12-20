@@ -159,6 +159,32 @@ describe('Office document stage', function () {
         expect(root.querySelector('[role="alert"]')).to.equal(null);
     });
 
+    it('keeps the same editor mounted on error and blocks retry while changes are pending', async () => {
+        const page = await openEditor();
+        const root = shadow(page);
+        await waitUntil(() => root.querySelector('platform-document-viewer-host'), 'viewer');
+        const host = qs(root, 'platform-document-viewer-host');
+        const state = (fileId: string, dirty: boolean) => host.dispatchEvent(new CustomEvent('document-state', {
+            detail: { fileId, dirty },
+        }));
+        state('Q1', true);
+        host.dispatchEvent(new CustomEvent('editor-error', { detail: { code: 'ds_error' } }));
+        await elementUpdated(page);
+        expect(qs(root, 'platform-document-viewer-host')).to.equal(host);
+        expect(qs(root, '[role="alert"]')).to.exist;
+        expect(qs(root, '.stage-chip')).to.exist;
+        expect(root.querySelector('.error platform-button')).to.equal(null);
+        state('Q2', false);
+        await elementUpdated(page);
+        expect(root.querySelector('.error platform-button')).to.equal(null);
+        state('Q1', false);
+        await elementUpdated(page);
+        expect(qs(root, 'platform-document-viewer-host')).to.equal(host);
+        expect(root.querySelector('.stage-chip')).to.equal(null);
+        expect(qs(root, '.error platform-button')).to.exist;
+        expect(requests).to.deep.equal(['Q1']);
+    });
+
     it('does not mount another file after a delayed response', async () => {
         let finish!: (response: Response) => void;
         load = id => id === 'Q1' ? new Promise(resolve => { finish = resolve; }) : Promise.resolve(reply(config(id)));

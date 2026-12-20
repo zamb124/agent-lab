@@ -374,6 +374,7 @@ export const entityCreateForm = createForm({
 
 export const entityEditForm = createForm({
     name: 'crm/entity_edit_form',
+    submittingClearOnEventTypes: [entityUpdateOp.events.SUCCEEDED, entityUpdateOp.events.FAILED],
     schema: {
         entity_id: {
             required: true,

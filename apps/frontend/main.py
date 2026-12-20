@@ -16,6 +16,7 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
 
+from apps.frontend.api.account_deletion import router as account_deletion_router
 from apps.frontend.api.ai_providers import router as ai_providers_router
 from apps.frontend.api.api_keys import router as api_keys_router
 from apps.frontend.api.auth import router as auth_router
@@ -311,6 +312,7 @@ app = create_service_app(
         company_storages_router,
         ai_providers_router,
         services_router,
+        account_deletion_router,
         leads_router,
         lead_requests_router,
         platform_tracing_router,

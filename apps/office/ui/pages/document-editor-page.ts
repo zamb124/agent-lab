@@ -127,8 +127,9 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                 background: var(--documents-stage-host-bg);
             }
             .error {
-                display: grid;
-                justify-items: start;
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
                 gap: var(--space-3);
                 color: var(--text-secondary);
                 padding: var(--space-3);
@@ -151,7 +152,6 @@ export class OfficeDocumentEditorPage extends PlatformPage {
     private _editor: OpController;
     private _routerSearchSel: SelectController<unknown>;
     private _accessModalOpened: boolean;
-
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
@@ -244,8 +244,9 @@ export class OfficeDocumentEditorPage extends PlatformPage {
         this._editorError = (code in messageMap ? messageMap[code as keyof typeof messageMap] : this.t('editor.eventError'));
     }
 
-    private _onDocumentState(e: CustomEvent<{ dirty?: unknown }>) {
-        this._dirty = e.detail?.dirty === true;
+    private _onDocumentState(e: CustomEvent<{ fileId?: unknown; dirty?: unknown }>) {
+        if (e.detail?.fileId !== undefined && e.detail.fileId !== this.fileId) return;
+        if (typeof e.detail?.dirty === 'boolean') this._dirty = e.detail.dirty;
     }
 
     private _docTitle() {
@@ -275,17 +276,18 @@ export class OfficeDocumentEditorPage extends PlatformPage {
         const error = this.openError;
         return html`
             ${this.embedded ? nothing : this._renderStageBar()}
+            ${error ? html`
+                <div class="error">
+                    <span role="alert">${error}</span>
+                    ${!this._dirty && _isPlausibleFileId(this.fileId.trim()) ? html`
+                        <platform-button variant="secondary" @click=${this._retry}>
+                            ${this.t('editor.retry')}
+                        </platform-button>
+                    ` : nothing}
+                </div>
+            ` : nothing}
             <div class="editor-area" aria-busy=${!this._config && !error ? 'true' : 'false'}>
-                ${error ? html`
-                    <div class="error">
-                        <span role="alert">${error}</span>
-                        ${!this._dirty && _isPlausibleFileId(this.fileId.trim()) ? html`
-                            <platform-button variant="secondary" @click=${this._retry}>
-                                ${this.t('editor.retry')}
-                            </platform-button>
-                        ` : nothing}
-                    </div>
-                ` : this._config ? html`
+                ${this._config ? html`
                     <platform-document-viewer-host
                         .fileId=${this.fileId}
                         .openConfig=${this._config}
@@ -293,7 +295,7 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                         @editor-error=${this._onEditorError}
                         @document-state=${this._onDocumentState}
                     ></platform-document-viewer-host>
-                ` : documentLoading}
+                ` : error ? nothing : documentLoading}
             </div>
         `;
     }

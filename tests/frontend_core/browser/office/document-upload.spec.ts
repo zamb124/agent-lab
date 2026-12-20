@@ -164,7 +164,7 @@ describe('Office upload via Files', function () {
         const modal = await openUpload({ initialFiles: [file('access.pdf')] });
         const root = shadow(modal);
         await waitUntil(() => root.querySelector('.failed'), 'registration denied');
-        expect(qs(root, '.failed .status').textContent).to.contain('Запросите доступ');
+        expect(qs(root, '.failed .status').textContent?.trim()).to.equal(modal.t('document_upload_modal.registration_denied'));
         denyBinding = false;
         qs(shadow(qs(root, 'platform-button[variant="primary"]')), 'button').click();
         await waitUntil(() => !modal.isConnected, 'registration confirmed');

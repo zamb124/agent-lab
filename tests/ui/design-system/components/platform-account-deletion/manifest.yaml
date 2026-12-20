@@ -1,0 +1,13 @@
+component: platform-account-deletion
+doc_slug: platform-account-deletion
+tier: T0
+title_ru: Запрос на удаление аккаунта
+title_en: Account deletion request
+import: "@platform/lib/components/platform-account-deletion.js"
+variants:
+  - id: default
+    props: {}
+    scenarios: [render]
+playwright:
+  min_steps: 2
+  min_screenshots: 2

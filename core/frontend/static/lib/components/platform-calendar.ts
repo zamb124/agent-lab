@@ -3180,8 +3180,8 @@ export class PlatformCalendar extends PlatformElement {
 
     private _resolveTime(field: 'start_at' | 'end_at') {
         const form = this._eventForm;
-        const minute = form.all_day ? dayBoundary(form[field].slice(0, 10), field === 'end_at') : form[field];
-        return resolveMinute(minute, form.timezone,
+        if (form.all_day) return dayBoundary(form[field].slice(0, 10), form.timezone, field === 'end_at');
+        return resolveMinute(form[field], form.timezone,
             field === 'start_at' ? form.startOffset : form.endOffset,
             this._originalEvent?.timezone === form.timezone && Boolean(this._originalEvent.all_day) === form.all_day
                 ? this._originalEvent[field] : undefined);

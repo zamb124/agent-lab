@@ -234,7 +234,7 @@ async def check_session_expiry(c: asyncpg.Connection, directory: str) -> None:
             "UPDATE auth_sessions SET expires_at=$1 WHERE session_id='unknown'", bad
         )
         try:
-            _ = await apply_migrations(directory)
+            _ = await apply_migrations(directory, target="0030_session_expiry")
         except Exception as exc:
             assert "Unverified session expiry" in str(exc), str(exc)
         else:
@@ -275,7 +275,7 @@ async def check_receipt_migration(c: asyncpg.Connection, directory: str) -> None
     for bad in ('null', 'true', '123', '"2026-10-25T02:30:00-00:00"', '"2026-10-25T02:30:00.1234567Z"'):
         _ = await c.execute(change, bad)
         try:
-            _ = await apply_migrations(directory)
+            _ = await apply_migrations(directory, target="0031_calendar_receipt")
         except Exception as exc:
             assert "Unverified calendar reminder receipt" in str(exc), str(exc)
         else:
@@ -285,7 +285,7 @@ async def check_receipt_migration(c: asyncpg.Connection, directory: str) -> None
             WHERE table_name='calendar_events' AND column_name='sync_join_reminder_sent_at')
         """)
     _ = await c.execute(change, '"2026-10-25T02:30:00"')
-    assert await apply_migrations(directory) == ["0031_calendar_receipt"]
+    assert await apply_migrations(directory, target="0031_calendar_receipt") == ["0031_calendar_receipt"]
     rows = await c.fetch("""
         SELECT sync_join_reminder_sent_at, metadata = '{"keep":"yes"}'::jsonb AS ok,
                created_at = updated_at AS same_revision
@@ -435,6 +435,10 @@ async def check_chain(
                 await check_receipt_migration(c, directory)
                 expected.add(("calendar_events", "sync_join_reminder_sent_at"))
                 step = chain.index("0031_calendar_receipt")
+            # Снимок фиксирует исходный перенос. Конечную схему целиком сверяет реестр моделей.
+            migrated = await c.fetch(QUERY)
+            assert {(r["table_name"], r["column_name"]) for r in migrated} == expected, database
+            assert all(r["sql_type"] == "timestamp with time zone" for r in migrated)
             assert await apply_migrations(directory) == chain[step + 1:]
             if service == "realtime":
                 assert not await c.fetchval(
@@ -443,7 +447,6 @@ async def check_chain(
         else:
             assert await apply_migrations(directory) == chain
         after = await c.fetch(QUERY)
-        assert {(r["table_name"], r["column_name"]) for r in after} == expected, database
         assert all(r["sql_type"] == "timestamp with time zone" for r in after)
         assert await apply_migrations(directory) == []
         if service in {"tracing", "shared"}:
@@ -514,7 +517,8 @@ async def main() -> None:
             "exec", cid, "psql", "-U", "postgres", "-d", "platform_shared", "-v", "ON_ERROR_STOP=1",
             "-c", "ALTER TABLE auth_sessions ALTER COLUMN expires_at TYPE timestamp USING expires_at AT TIME ZONE 'UTC'",
         )
-        drift = subprocess.run(command, env=env, capture_output=True, text=True)
+        drift = subprocess.run(command, env=env, stdout=subprocess.PIPE, text=True)
+        print(drift.stdout, end="")
         assert drift.returncode == 1 and "naive_db=1" in drift.stdout and "errors=1" in drift.stdout
         assert "platform_shared.auth_sessions.expires_at timestamp without time zone date_time_utc" in drift.stdout
         print("schema guard: rejected one changed column after a successful upgrade")

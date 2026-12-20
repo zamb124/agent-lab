@@ -1,3 +1,4 @@
+import days from '../../../fixtures/calendar_days.json';
 import examples from '../../../fixtures/instant_wire.json';
 import samples from '../../../fixtures/local_minutes.json';
 import { describe, expect, it } from 'vitest';
@@ -49,10 +50,22 @@ describe('calendar instants', () => {
 
 describe('calendar date ranges', () => {
     const berlin = 'Europe/Berlin';
+    it.each(days)('uses the first instant of $day in $zone', ({ day, zone, start }) => {
+        expect(dayBoundary(day, zone, false).value).toBe(start);
+        const end = dayBoundary(day, zone, true).value;
+        if (start === null) {
+            expect(end).toBeNull();
+            return;
+        }
+        if (!end) throw new Error('Missing exclusive end');
+        expect(lastCalendarDay(end, zone)).toBe(day);
+        expect(dayLimitUTC(day, zone, 'first')).toBe(start);
+        expect(moveInterval(start, end, zone, true, day)).toEqual({ start, end });
+    });
     it('keeps a one-day event as one date even across a 23 or 25 hour day', () => {
         const spring = '2026-03-29';
-        const start = resolveMinute(dayBoundary(spring, false), berlin).value;
-        const end = resolveMinute(dayBoundary(spring, true), berlin).value;
+        const start = dayBoundary(spring, berlin, false).value;
+        const end = dayBoundary(spring, berlin, true).value;
         if (!start || !end) throw new Error('Expected both boundaries');
         expect(start).toBe('2026-03-28T23:00:00Z');
         expect(end).toBe('2026-03-29T22:00:00Z');

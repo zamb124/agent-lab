@@ -716,6 +716,10 @@ export class GlassModal extends PlatformElement {
         }
     }
 
+    protected get dragTarget(): HTMLElement | null {
+        return this.renderRoot.querySelector<HTMLElement>('.modal');
+    }
+
     _handleMouseDown(e: MouseEvent): void {
         if (this._isFullscreen || window.matchMedia('(max-width: 480px)').matches) return;
         if (e.button !== 0) {
@@ -740,7 +744,7 @@ export class GlassModal extends PlatformElement {
             }
         }
 
-        const panel = this.shadowRoot?.querySelector<HTMLElement>('.modal');
+        const panel = this.dragTarget;
         if (!panel || this._drag || this._fullscreenMotionActive) return;
 
         this._drag = {

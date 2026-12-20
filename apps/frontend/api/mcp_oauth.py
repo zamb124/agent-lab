@@ -30,6 +30,7 @@ from core.identity.mcp_access import (
 )
 from core.identity.mcp_clients import CLIENTS, EDITORS, OAUTH_PATH, RESOURCE_PATH
 from core.middleware.auth.company_resolver import mcp_issuer
+from core.platform_brand import resolve_brand, supported_domains
 from core.request_scope import require_company_viewer
 from core.utils.tokens import TokenType
 
@@ -258,6 +259,18 @@ async def disconnect(request: Request, di: Di) -> Response:
     except ValueError, KeyError:
         return _error()
     return RedirectResponse(OAUTH_PATH + "/connections", status_code=303, headers=_PRIVATE)
+
+
+@router.get("/.well-known/mcp-registry-auth")
+async def registry_proof(request: Request) -> Response:
+    """Only the exact apex can attest its own MCP Registry publisher."""
+    host = request.headers.get("host", "").lower()
+    if host not in supported_domains():
+        return Response(status_code=404)
+    key = resolve_brand(host).mcp_registry_public_key
+    if key is None:
+        return Response(status_code=404)
+    return Response(f"v=MCPv1; k=ed25519; p={key}\n", media_type="text/plain")
 
 
 @router.get(PROTECTED_METADATA)

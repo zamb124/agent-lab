@@ -63,6 +63,7 @@ from core.utils.ical_time import format_ical_instant, ical_instant, ical_zone
 from core.utils.time import (
     Instant,
     TimeZoneName,
+    day_start,
     format_instant,
     parse_instant,
     resolve_local,
@@ -206,8 +207,8 @@ def _parse_ical_event(raw_ics: str, *, href: str, etag: str | None) -> CalDavEve
         zone = values.get("X-WR-TIMEZONE")
         if not zone:
             raise ValueError("Calendar zone required to project a date onto the timeline")
-        start_at = resolve_local(datetime.strptime(dtstart_value, "%Y%m%d"), zone)
-        end_at = resolve_local(datetime.strptime(dtend_value, "%Y%m%d"), zone)
+        start_at = day_start(datetime.strptime(dtstart_value, "%Y%m%d").date(), zone)
+        end_at = day_start(datetime.strptime(dtend_value, "%Y%m%d").date(), zone)
     else:
         start_at = ical_instant(dtstart_key, dtstart_value)
         end_at = ical_instant(dtend_key, dtend_value)
@@ -239,7 +240,7 @@ def _parse_google_datetime(payload: GoogleCalendarDateTimePayload) -> datetime:
         raise ValueError("Google event must have start/end dateTime or date")
     if not payload.time_zone:
         raise ValueError("Missing Google calendar timezone for date")
-    return resolve_local(datetime.strptime(payload.date, "%Y-%m-%d"), payload.time_zone)
+    return day_start(datetime.strptime(payload.date, "%Y-%m-%d").date(), payload.time_zone)
 
 
 def _google_boundary(value: datetime, event: CalendarEvent) -> GoogleCalendarDateTimePayload:

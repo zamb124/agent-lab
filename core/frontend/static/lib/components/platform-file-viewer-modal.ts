@@ -31,7 +31,6 @@ export class PlatformFileViewerModal extends PlatformModal {
         _syncing: { state: true },
         _error: { state: true },
         _closeSyncComplete: { state: true },
-        _headerDragging: { state: true },
     };
     declare fileId: string;
     declare file: Record<string, unknown> | null;
@@ -45,18 +44,15 @@ export class PlatformFileViewerModal extends PlatformModal {
     declare _syncing: boolean;
     declare _error: string;
     declare _closeSyncComplete: boolean;
-    declare _headerDragging: boolean;
     private readonly mode = new DocumentViewMode(this);
+    private observedHeader: Element | null = null;
     private readonly headerSize = new ResizeObserver(([entry]) => {
         if (!entry || this.minimized || !this.isConnected) return;
-        const height = entry.borderBoxSize[0]?.blockSize;
-        if (height) this.style.setProperty('--viewer-header-height', `${height}px`);
+        const box = entry.borderBoxSize[0];
+        if (!box?.blockSize) return;
+        this.style.setProperty('--viewer-header-height', `${box.blockSize}px`);
+        this.style.setProperty('--viewer-header-width', `${box.inlineSize}px`);
     });
-
-    private _headerDragState: { dx: number; dy: number; width: number; height: number } | null;
-    private _headerDragUnsubs: Array<() => void> = [];
-    private _boundHeaderMouseMove: (e: MouseEvent) => void;
-    private _boundHeaderMouseUp: () => void;
 
     static override styles: CSSResultGroup = [
         ...(Array.isArray(PlatformModal.styles) ? PlatformModal.styles : [PlatformModal.styles]),
@@ -118,14 +114,16 @@ export class PlatformFileViewerModal extends PlatformModal {
                 --modal-content-radius: 0;
             }
 
+            :host { --viewer-inset-top: max(12px, env(safe-area-inset-top, 0px)); }
             .modal-header {
                 position: fixed;
-                top: var(--file-viewer-header-top, max(12px, env(safe-area-inset-top, 0px)));
+                top: var(--file-viewer-header-top, var(--viewer-inset-top));
                 right: var(--file-viewer-header-right, max(12px, env(safe-area-inset-right, 0px)));
                 left: var(--file-viewer-header-left, auto);
                 align-self: auto;
                 box-sizing: border-box;
-                width: fit-content;
+                transform: var(--viewer-header-transform, none);
+                width: max-content;
                 max-width: calc(100vw - 24px);
                 min-width: 0;
                 min-height: 42px;
@@ -141,10 +139,6 @@ export class PlatformFileViewerModal extends PlatformModal {
                 z-index: 5;
                 flex-wrap: wrap;
                 overflow: hidden;
-            }
-
-            :host([data-header-dragging]) .modal-header {
-                cursor: grabbing;
             }
 
             .modal-title {
@@ -221,7 +215,7 @@ export class PlatformFileViewerModal extends PlatformModal {
                 overflow: hidden;
                 z-index: 1;
                 padding: var(--space-2);
-                padding-top: calc(var(--viewer-header-height, 0px) + max(12px, env(safe-area-inset-top, 0px)) + var(--space-2));
+                padding-top: calc(var(--viewer-header-height, 0px) + var(--viewer-inset-top) + var(--space-2));
                 box-sizing: border-box;
             }
 
@@ -332,11 +326,11 @@ export class PlatformFileViewerModal extends PlatformModal {
             }
 
             @media (max-width: 640px) {
+                :host { --viewer-inset-top: max(8px, env(safe-area-inset-top, 0px)); }
                 .modal-header {
                     width: calc(100vw - 16px);
                     max-width: calc(100vw - 16px);
-                    top: max(8px, env(safe-area-inset-top, 0px));
-                    right: max(8px, env(safe-area-inset-right, 0px));
+                    right: var(--file-viewer-header-right, max(8px, env(safe-area-inset-right, 0px)));
                 }
 
                 :host(:not([minimized])) .modal-header {
@@ -369,10 +363,6 @@ export class PlatformFileViewerModal extends PlatformModal {
         this._syncing = false;
         this._error = '';
         this._closeSyncComplete = false;
-        this._headerDragging = false;
-        this._headerDragState = null;
-        this._boundHeaderMouseMove = this._handleHeaderMouseMove.bind(this);
-        this._boundHeaderMouseUp = this._handleHeaderMouseUp.bind(this);
     }
 
     override willUpdate(changed: PropertyValues<this>): void {
@@ -392,14 +382,16 @@ export class PlatformFileViewerModal extends PlatformModal {
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
-        if (this.minimized || !this.isConnected) return;
-        const header = this.renderRoot.querySelector('.modal-header');
+        const header = this.minimized || !this.isConnected ? null : this.renderRoot.querySelector('.modal-header');
+        if (header === this.observedHeader) return;
+        this.headerSize.disconnect();
+        this.observedHeader = header;
         if (header) this.headerSize.observe(header, { box: 'border-box' });
     }
 
     override disconnectedCallback(): void {
         this.headerSize.disconnect();
-        this._endHeaderDrag();
+        this.observedHeader = null;
         super.disconnectedCallback();
     }
 
@@ -420,95 +412,17 @@ export class PlatformFileViewerModal extends PlatformModal {
 
     _toggleMinimized(): void {
         if (this._syncing) return;
-        const next = !this.minimized;
-        this.minimized = next;
-        if (!next) {
-            this._position = { x: null, y: null };
-        }
+        this._handleMouseUp();
+        this._position = { x: null, y: null };
+        this.minimized = !this.minimized;
     }
 
-    _eventStartedOnInteractiveNode(event: Event): boolean {
-        for (const node of event.composedPath()) {
-            if (node === this.shadowRoot || node === this) {
-                break;
-            }
-            if (node instanceof HTMLElement) {
-                const tag = node.tagName;
-                if (
-                    tag === 'BUTTON'
-                    || tag === 'INPUT'
-                    || tag === 'TEXTAREA'
-                    || tag === 'SELECT'
-                    || tag === 'A'
-                    || node.getAttribute('role') === 'button'
-                ) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    override _handleMouseDown(event: MouseEvent): void {
-        if (this.minimized) {
-            super._handleMouseDown(event);
-            return;
-        }
-        if (event.button !== 0 || this._syncing || this._eventStartedOnInteractiveNode(event)) {
-            return;
-        }
-        const header = this.shadowRoot?.querySelector('.modal-header');
-        if (!(header instanceof HTMLElement)) {
-            return;
-        }
-        const rect = header.getBoundingClientRect();
-        this._headerDragState = {
-            dx: event.clientX - rect.left,
-            dy: event.clientY - rect.top,
-            width: rect.width,
-            height: rect.height,
-        };
-        this._headerDragging = true;
-        this.toggleAttribute('data-header-dragging', true);
-        this._headerDragUnsubs = [
-            this.useDomEvent(document, 'mousemove', this._boundHeaderMouseMove),
-            this.useDomEvent(document, 'mouseup', this._boundHeaderMouseUp),
-        ];
-        event.preventDefault();
-    }
-
-    _handleHeaderMouseMove(event: MouseEvent): void {
-        if (!this._headerDragging || !this._headerDragState) {
-            return;
-        }
-        const margin = 8;
-        const maxX = Math.max(margin, window.innerWidth - this._headerDragState.width - margin);
-        const maxY = Math.max(margin, window.innerHeight - this._headerDragState.height - margin);
-        const left = Math.min(maxX, Math.max(margin, event.clientX - this._headerDragState.dx));
-        const top = Math.min(maxY, Math.max(margin, event.clientY - this._headerDragState.dy));
-        this.style.setProperty('--file-viewer-header-left', `${Math.round(left)}px`);
-        this.style.setProperty('--file-viewer-header-top', `${Math.round(top)}px`);
-        this.style.setProperty('--file-viewer-header-right', 'auto');
+    protected override get dragTarget(): HTMLElement | null {
+        if (this._syncing) return null;
+        return this.minimized ? super.dragTarget : this.renderRoot.querySelector<HTMLElement>('.modal-header');
     }
 
     protected override get dragViewportMargin(): number { return 8; }
-
-    _handleHeaderMouseUp(): void {
-        this._endHeaderDrag();
-    }
-
-    _endHeaderDrag(): void {
-        if (!this._headerDragging && !this._headerDragState) {
-            return;
-        }
-        this._headerDragging = false;
-        this._headerDragState = null;
-        this.toggleAttribute('data-header-dragging', false);
-        for (const unsub of this._headerDragUnsubs) {
-            unsub();
-        }
-        this._headerDragUnsubs = [];
-    }
 
     _onEditorError(event: CustomEvent<{ detail?: unknown; code?: unknown }>): void {
         const detail = event.detail;
@@ -609,10 +523,20 @@ export class PlatformFileViewerModal extends PlatformModal {
     }
 
     override _getModalStyle(): string {
-        if (this.minimized && this._position.x !== null && this._position.y !== null) {
-            return `position: fixed !important; left: ${this._position.x}px !important; top: ${this._position.y}px !important; right: auto !important; bottom: auto !important; z-index: 2; transform: translate(-50%, -50%) scale(1) !important;`;
+        const { x, y } = this._position;
+        if (x === null || y === null) return '';
+        if (this.minimized) {
+            return `--half-width: min(160px, 50vw - 16px);
+                left: clamp(calc(var(--half-width) + 8px), ${x}px, calc(100vw - var(--half-width) - 8px)) !important;
+                top: clamp(36px, ${y}px, calc(100dvh - 36px)) !important;
+                right: auto !important; bottom: auto !important; transform: translate(-50%, -50%) !important;`;
         }
-        return super._getModalStyle();
+        return `--header-x: calc(var(--viewer-header-width) / 2 + 8px);
+            --header-y: calc(var(--viewer-header-height) / 2 + 8px);
+            --file-viewer-header-left: clamp(var(--header-x), ${x}px, calc(100vw - var(--header-x)));
+            --file-viewer-header-top: clamp(var(--header-y), ${y}px, calc(100dvh - var(--header-y)));
+            --file-viewer-header-right: auto;
+            --viewer-header-transform: translate(-50%, -50%);`;
     }
 
     override renderHeader(): TemplateResult {

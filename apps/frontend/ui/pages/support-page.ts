@@ -5,6 +5,7 @@ import { html } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { marketingPublicContentPageStyles } from '@platform/lib/styles/shared/marketing-section.styles.js';
 import { applyPublicDocumentMeta, PublicDocumentMetaSyncController } from '../_helpers/public-document-meta.js';
+import '@platform/lib/components/platform-account-deletion.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -145,6 +146,10 @@ export class SupportPage extends PlatformPage {
                                     <a class="marketing-contact-link" href="mailto:${supportEmail}">${supportEmail}</a>
                                 </div>
                             </div>
+                        </section>
+
+                        <section class="marketing-content-panel glass-medium marketing-content-panel-compact">
+                            <platform-account-deletion></platform-account-deletion>
                         </section>
 
                         <section class="marketing-content-panel glass-medium">

@@ -4,7 +4,7 @@
 
 ## Purpose
 
-The component provides the shared platform interface for segmented control. The implementation renders a `platform-icon` and its related child elements.
+Switch one setting between mutually exclusive options. The selected segment keeps its tint and raised edge. Hover changes the background, and pressing adds an inset shadow while the label and hit area stay in place.
 
 ## When to use
 

@@ -140,20 +140,6 @@ export const scoreBadge = css`
     padding-right: 6px;
 `;
 
-export const toolbarAction = css`
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 40px;
-    padding: 0 18px;
-    border: none;
-    border-radius: 20px;
-    font-size: var(--text-sm);
-    font-weight: 600;
-    cursor: pointer;
-`;
-
 export const accessRow = css`
     display: flex;
     align-items: center;

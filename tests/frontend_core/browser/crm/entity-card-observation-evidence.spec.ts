@@ -14,7 +14,7 @@ import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
-import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
+import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import crmEn from '../../../../core/i18n/translations/en/crm.json' with { type: 'json' };
 import {
@@ -260,6 +260,43 @@ const bundle = memoryBundle();
             height: Math.min(box.height + 24, 2400),
         });
     });
+    it('keeps edits after a refused save and sends one command per attempt', async () => {
+        const accepted = platformWs.request;
+        let refuse!: (error: Error) => void;
+        let attempts = 0;
+        platformWs.request = opts => {
+            if (opts.type === 'crm/entities/update_requested' && ++attempts === 1) {
+                return new Promise((_, reject) => { refuse = reject; });
+            }
+            return accepted(opts);
+        };
+        const card = await fixture<TestEl>(html`
+            <crm-entity-card panel-mode="edit" entity-id="obs-new-1" .cardBundle=${memoryBundle()}></crm-entity-card>
+        `);
+        const root = shadow(card);
+        const name = qs(root, '.title-field');
+        const save = qs(shadow(qs(root, '.footer-actions platform-button[variant="primary"]')), 'button');
+        name.value = 'Confirmed amount';
+        name.dispatchEvent(new Event('input', { bubbles: true }));
+        await elementUpdated(card);
+        let saved = 0;
+        card.addEventListener('entity-saved', () => saved++);
+        save.click();
+        save.click();
+        await waitUntil(() => save.disabled && attempts > 0, 'pending');
+        expect(attempts).to.equal(1);
+        expect(save.getAttribute('aria-busy')).to.equal('true');
+        refuse(new WsTransportError('Access changed', 'forbidden'));
+        await waitUntil(() => !save.disabled && root.querySelector('[role="alert"]'), 'retry available');
+        expect(saved).to.equal(0);
+        expect(name.value).to.equal('Confirmed amount');
+        save.click();
+        await waitUntil(() => saved === 1, 'save acknowledged');
+        expect(attempts).to.equal(2);
+        expect(updatePayloads[0]?.name).to.equal('Confirmed amount');
+        expect(root.querySelector('[role="alert"]')).to.equal(null);
+    });
+
     it('пользователь исправляет память обычным редактором карточки — update уходит штатной командой', async function () {
         this.timeout(15_000);
         const bundle = memoryBundle();
@@ -293,7 +330,7 @@ const bundle = memoryBundle();
         await elementUpdated(card);
 
         // Пользователь сохраняет — кнопка Save обычной формы карточки
-        const saveButton = card.shadowRoot!.querySelector('.footer-actions button.btn-primary, button.btn-pill-primary');
+        const saveButton = card.shadowRoot!.querySelector('.footer-actions platform-button[variant="primary"]')?.shadowRoot?.querySelector('button');
         if (!(saveButton instanceof HTMLButtonElement)) throw new Error('save button required');
         saveButton.click();
 

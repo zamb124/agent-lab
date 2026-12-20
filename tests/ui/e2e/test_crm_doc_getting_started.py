@@ -197,7 +197,7 @@ async def test_crm_first_entity(
         ),
     )
 
-    save_entity = create_page.locator(".toolbar-pill-primary")
+    save_entity = create_page.locator('page-header platform-button[variant="primary"] button')
     await expect(save_entity).to_be_enabled(timeout=10_000)
     await save_entity.click()
     await expect(page.locator("crm-entity-detail-page")).to_be_visible(timeout=30_000)

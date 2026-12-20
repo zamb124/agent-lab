@@ -1,7 +1,7 @@
 """Момент времени платформы. В домене UTC, в JSON RFC 3339 с Z."""
 
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -124,3 +124,25 @@ def resolve_local(value: datetime, zone: str) -> datetime:
     if len(instants) != 1:
         raise ValueError("Ambiguous or nonexistent local time requires an explicit correction")
     return instants.pop()
+
+
+def day_start(day: date, zone: str) -> datetime:
+    """Первый момент местной даты, даже при пропуске или повторе полуночи."""
+    tz = time_zone(zone)
+    midnight = datetime.combine(day, time.min, tzinfo=tz)
+    first = parse_instant(midnight)
+    local = first.astimezone(tz)
+    if local.date() == day and local.time() == time.min:
+        return first
+    # Полночь внутри пропуска. Смещения по обе стороны дают границы перехода.
+    left = parse_instant(midnight.replace(fold=1))
+    right = first
+    while right - left > timedelta.resolution:
+        middle = left + (right - left) // 2
+        if middle.astimezone(tz).date() < day:
+            left = middle
+        else:
+            right = middle
+    if right.astimezone(tz).date() != day:
+        raise ValueError("Skipped calendar date")
+    return right

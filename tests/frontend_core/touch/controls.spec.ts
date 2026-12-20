@@ -1,7 +1,7 @@
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { fixture, html, expect, elementUpdated, waitUntil } from '../browser/helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../browser/helpers/reset.js';
-import { ensureTokensLoaded, qs, settleAnimations, shadow, type TestEl } from '../browser/helpers/dom.js';
+import { ensureTokensLoaded, qs, qsa, settleAnimations, shadow, type TestEl } from '../browser/helpers/dom.js';
 import { CoreEvents, getPlatformBus, platformFileCreateOp } from '@platform/lib/events/index.js';
 import { documentUploadOp } from '../../../apps/office/ui/events/resources/documents.resource.js';
 import documents from '../../../core/i18n/translations/ru/documents.json' with { type: 'json' };
@@ -72,6 +72,10 @@ describe('Touch controls', () => {
             });
             await document.fonts.ready;
             await settleAnimations(qs(root, '.modal'));
+            const header = qs(root, '.modal-header');
+            const controls = qsa(header, '.header-btn').filter(button => button.getBoundingClientRect().width > 0);
+            expect(controls.length).to.be.greaterThan(0);
+            checkTargets(header, ...controls);
             await tap(trigger);
             await waitUntil(() => root.querySelector('.remove'), 'selected file');
             const remove = qs(root, '.remove');

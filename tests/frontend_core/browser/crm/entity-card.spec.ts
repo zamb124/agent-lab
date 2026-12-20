@@ -111,6 +111,58 @@ describe('crm-entity-card', () => {
         expect(scroll, 'main scroll area').to.exist;
     });
 
+    it('preserves the focused draft on refresh, adopts untouched fields and isolates a different entity', async () => {
+        const entity = { entity_id: 'e1', entity_type: 'contact', name: 'Ada', namespace: 'ns', description: 'Old' };
+        const el = await fixture<TestEl>(html`
+            <crm-entity-card panel-mode="edit" entity-id="e1" layout-variant="detailSummary"
+                .cardBundle=${{ entity }}></crm-entity-card>
+        `);
+        const input = qs(shadow(el), '.title-field');
+        input.focus();
+        input.value = 'Ada Lovelace';
+        input.setSelectionRange(3, 5);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        el.cardBundle = { entity: { ...entity, name: 'Remote', description: 'Updated' } };
+        await elementUpdated(el);
+        const draft = () => entityEditForm.selectors.slice(getPlatformBus().getState()).draft;
+        expect(draft()).to.deep.include({ name: 'Ada Lovelace', description: 'Updated' });
+        expect(shadow(el).activeElement).to.equal(input);
+        expect(input.selectionStart).to.equal(3);
+        expect(input.selectionEnd).to.equal(5);
+        input.value = '';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        el.cardBundle = { entity, attachments: [] };
+        await elementUpdated(el);
+        expect(draft().name).to.equal('');
+        expect(entityEditForm.selectors.slice(getPlatformBus().getState()).errors.name).to.exist;
+        el.entityId = 'e2';
+        await elementUpdated(el);
+        expect(q(shadow(el), '.title-field')).to.equal(null);
+        el.cardBundle = { entity: { ...entity, entity_id: 'e2', name: 'Grace' } };
+        await elementUpdated(el);
+        expect(draft()).to.deep.include({ entity_id: 'e2', name: 'Grace' });
+        expect(qs(shadow(el), '.title-field').value).to.equal('Grace');
+    });
+
+    it('lets the detail page own the card request and waits for the matching bundle', async () => {
+        let requests = 0;
+        const stop = getPlatformBus().subscribeType(entityCardOp.events.REQUESTED, () => { requests++; });
+        try {
+            const el = await fixture<TestEl>(html`
+                <crm-entity-card panel-mode="edit" surface="page" entity-id="e2"></crm-entity-card>
+            `);
+            expect(requests).to.equal(0);
+            el.cardBundle = { entity: { entity_id: 'e1', entity_type: 'contact', name: 'Old' } };
+            await elementUpdated(el);
+            expect(entityEditForm.selectors.slice(getPlatformBus().getState()).draft.name).not.to.equal('Old');
+            el.cardBundle = { entity: { entity_id: 'e2', entity_type: 'contact', name: 'New' } };
+            await elementUpdated(el);
+            expect(entityEditForm.selectors.slice(getPlatformBus().getState()).draft.name).to.equal('New');
+        } finally {
+            stop();
+        }
+    });
+
     it('panel-mode=edit с cardBundle: статусы переведены, без ключа entity_modal.status_', async () => {
         const bundle = {
             entity: {

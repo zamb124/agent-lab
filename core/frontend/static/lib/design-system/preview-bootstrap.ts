@@ -27,6 +27,7 @@ import { platformFileCreateOp } from '../events/factories/platform-file-create.j
 import { geoAddressNearestOp } from '../events/resources/geo-addresses.resource.js';
 import { buildPlatformAuxiliaryFileCreateSpecJson } from '../utils/file-create-spec.js';
 import type { PaletteItem } from '../components/platform-command-palette.js';
+import { accountDeletionOp } from '../events/resources/account-deletion.resource.js';
 import { syncSupportResolveOp } from '../events/resources/sync-support.resource.js';
 import { worktrackerWorkItemFactories } from '../events/resources/work-items.resource.js';
 import { createIconEffect } from '../events/effects/icon.effect.js';
@@ -139,6 +140,7 @@ async function bootstrapUiKitRuntime(): Promise<void> {
     // collectFactories даёт их slices/effects — bus строится с ними, как в приложении.
     const factories = [
         ...worktrackerWorkItemFactories,
+        accountDeletionOp,
         syncSupportResolveOp,
         catalogsListOp,
         documentsListOp,

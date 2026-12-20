@@ -40,23 +40,50 @@ HOST = "linnex.io"
 ORIGIN = f"https://{HOST}"
 RESOURCE = ORIGIN + CLIENTS["resource_path"]
 OAUTH = ORIGIN + CLIENTS["oauth_path"]
-DESCRIPTION = "Search your Linnex workspace, draft replies and review changes before they run."
+DESCRIPTION = (
+    "Read a Linnex Wiki page and draft a reply in Sync. Review the message before it goes out."
+)
 NAME = "linnex"
 MARKET = "linnex-plugins"
+REPOSITORY = "https://github.com/zamb124/linnex-plugins"
 OWNER = {"name": "Linnex"}
-CHANNELS = ("codex", "claude", "cursor", "gemini", "registry")
-README = f"""# Linnex
+CHANNELS = ("portable", "claude", "cursor", "gemini", "registry")
+SCHEMA = "https://agent-plugins.org/schemas/1.0.0"
+PROMPT = "Read this Wiki page and the Sync thread. Draft a reply with a link to the decision."
+DETAIL = (
+    "A teammate asks why the release date moved. Give your agent the Wiki page and the Sync "
+    "thread. It can check what the team agreed, draft a reply and show you the exact message "
+    "for approval in Linnex. You choose what the agent can read."
+)
+README = f"""# [Linnex]({ORIGIN}) · Wiki, Sync & Flows
 
-{DESCRIPTION}
+{DETAIL}
 
-Install one Linnex integration per client. Sign in to {ORIGIN}, check the company
-and select the actions to allow. Ask the agent to use `linnex_help` to discover
-available operations. Review proposals in Linnex before approving changes.
+> {PROMPT}
 
-Manage access at {OAUTH}/connections. For a different deployment, open that
-workspace's connection page and install its own remote MCP URL instead.
+## Connect your agent
 
-[Support]({ORIGIN}/support) · [Privacy]({ORIGIN}/policy) · [Terms]({ORIGIN}/terms)
+Install Linnex once, either from your agent’s plugin catalog or from
+[Your agents]({OAUTH}/connections) in your Linnex workspace.
+For a client that accepts a remote MCP address, use `{RESOURCE}`.
+If your company uses its own address, copy the URL from its connection page.
+
+Sign in, check the company and select the actions you want to allow.
+Ask your agent to list its permissions with `linnex_help`.
+You can [revoke access]({OAUTH}/connections) whenever you like.
+
+## Что можно поручить агенту
+
+Коллега спрашивает в Sync, почему перенесли релиз. Дайте агенту ссылку на страницу Wiki
+и ветку обсуждения. Попросите сверить даты и подготовить ответ со ссылкой на решение.
+Перед отправкой вы увидите текст и получателя в [Linnex]({ORIGIN}).
+
+В разделе [«Свои агенты»]({OAUTH}/connections) выберите приложение.
+При входе проверьте компанию и укажите, что разрешаете читать.
+Для помощника во Flows можно предложить правку инструкции и проверить её на одном вопросе.
+Каждое действие, которое меняет данные, вы подтверждаете в Linnex.
+
+[Linnex]({ORIGIN}) · [Support]({ORIGIN}/support) · [Privacy]({ORIGIN}/policy) · [Terms]({ORIGIN}/terms)
 """
 
 
@@ -72,7 +99,7 @@ def files(channel: str, version: str) -> dict[str, bytes]:
                 {
                     "name": NAME,
                     "version": version,
-                    "description": DESCRIPTION,
+                    "description": f"{DESCRIPTION} {ORIGIN}",
                     "mcpServers": {NAME: http},
                 }
             )
@@ -87,6 +114,7 @@ def files(channel: str, version: str) -> dict[str, bytes]:
                     "description": DESCRIPTION,
                     "version": version,
                     "websiteUrl": ORIGIN,
+                    "repository": {"url": REPOSITORY, "source": "github"},
                     "remotes": [{"type": "streamable-http", "url": RESOURCE}],
                 }
             )
@@ -94,12 +122,13 @@ def files(channel: str, version: str) -> dict[str, bytes]:
     folder = f"plugins/{channel}"
     manifest: dict[str, object] = {
         "name": NAME,
-        "author": OWNER,
+        "author": {**OWNER, "url": ORIGIN},
         "description": DESCRIPTION,
         "version": version,
         "homepage": ORIGIN,
+        "repository": REPOSITORY,
         "license": "Elastic-2.0",
-        "keywords": ["workspace", "productivity", "mcp"],
+        "keywords": ["wiki", "team-chat", "workflow", "linnex", "mcp"],
     }
     plugin = {"name": NAME, "description": DESCRIPTION, "source": f"./{folder}"}
     market = {
@@ -112,7 +141,15 @@ def files(channel: str, version: str) -> dict[str, bytes]:
     server: dict[str, object] = {"url": RESOURCE}
     mcp_file = ".mcp.json"
     assets = {f"{folder}/assets/icon.png": (ROOT / "desktop/src-tauri/icons/icon.png").read_bytes()}
-    if channel == "codex":
+    manifest_file = f".{channel}-plugin/plugin.json"
+    config: dict[str, object] = {}
+    if channel == "portable":
+        # One Agent Plugins package for Codex, Copilot, VS Code and Antigravity.
+        assets[".github/plugin/marketplace.json"] = encoded(market)
+        manifest_file = "plugin.json"
+        mcp_file = "mcp.json"
+        config["$schema"] = f"{SCHEMA}/mcp.schema.json"
+        server["type"] = "streamable-http"
         market_path = ".agents/plugins/marketplace.json"
         market = {
             "name": MARKET,
@@ -126,13 +163,13 @@ def files(channel: str, version: str) -> dict[str, bytes]:
                 }
             ],
         }
-        manifest.update(
-            {
-                "mcpServers": "./.mcp.json",
+        manifest["$schema"] = f"{SCHEMA}/plugin.schema.json"
+        manifest["extensions"] = {
+            "com.openai": {
                 "interface": {
                     "displayName": "Linnex",
-                    "shortDescription": "Work with your Linnex team",
-                    "longDescription": DESCRIPTION,
+                    "shortDescription": "Turn a Wiki decision into a Sync reply",
+                    "longDescription": DETAIL,
                     "developerName": "Linnex",
                     "category": "Productivity",
                     "websiteURL": ORIGIN,
@@ -141,11 +178,13 @@ def files(channel: str, version: str) -> dict[str, bytes]:
                     "supportURL": ORIGIN + "/support",
                     "composerIcon": "./assets/icon.png",
                     "logo": "./assets/icon.png",
-                    "defaultPrompt": ["What can I do in my Linnex workspace?"],
-                },
-            }
-        )
-        server["extensions"] = {
+                    "defaultPrompt": [PROMPT],
+                }
+            },
+        }
+        # Copilot skips a server carrying vendor extensions. OpenAI requires
+        # OAuth metadata only for directory review, never in the shared entry.
+        auth = {
             "com.openai": {
                 "auth": {
                     "type": "oauth",
@@ -156,6 +195,9 @@ def files(channel: str, version: str) -> dict[str, bytes]:
                 }
             }
         }
+        assets["openai/mcp.json"] = encoded(
+            {**config, "mcpServers": {NAME: {**server, "extensions": auth}}}
+        )
     elif channel == "cursor":
         manifest["displayName"] = "Linnex"
         manifest["logo"] = "assets/icon.png"
@@ -168,8 +210,8 @@ def files(channel: str, version: str) -> dict[str, bytes]:
     return {
         **assets,
         market_path: encoded(market),
-        f"{folder}/.{channel}-plugin/plugin.json": encoded(manifest),
-        f"{folder}/{mcp_file}": encoded({"mcpServers": {NAME: server}}),
+        f"{folder}/{manifest_file}": encoded(manifest),
+        f"{folder}/{mcp_file}": encoded({**config, "mcpServers": {NAME: server}}),
         f"{folder}/README.md": README.encode(),
         f"{folder}/LICENSE": (ROOT / "LICENSE").read_bytes(),
     }
@@ -220,6 +262,12 @@ def versions(update: bool) -> dict[str, Version]:
     return result
 
 
+def write_zip(path: Path, package: dict[str, bytes]) -> None:
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in sorted(package.items()):
+            archive.writestr(zipfile.ZipInfo(name), content)
+
+
 def build(output: Path, lock: dict[str, Version]) -> Path:
     output.mkdir(parents=True, exist_ok=True)
     destination = output / hashlib.sha256(encoded(lock)).hexdigest()
@@ -230,26 +278,19 @@ def build(output: Path, lock: dict[str, Version]) -> Path:
             version = f"1.0.{entry['patch']}"
             print(channel, version, entry["sha256"][:12])
             payload = files(channel, version)
-            if channel == "registry":
-                _ = (stage / "server.json").write_bytes(payload["server.json"])
-                continue
-            if channel == "gemini":
-                _ = (stage / "marketplace/gemini-extension.json").write_bytes(
-                    payload["gemini-extension.json"]
-                )
-                continue
+            overlay = payload.pop("openai/mcp.json", None)
+            for name, content in payload.items():
+                path = stage / "marketplace" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                _ = path.write_bytes(content)
             prefix = f"plugins/{channel}/"
-            with zipfile.ZipFile(stage / f"{channel}.zip", "w") as archive:
-                for name, content in sorted(payload.items()):
-                    path = stage / "marketplace" / name
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    _ = path.write_bytes(content)
-                    if name.startswith(prefix):
-                        archive.writestr(zipfile.ZipInfo(name[len(prefix) :]), content)
+            package = {k[len(prefix) :]: v for k, v in payload.items() if k.startswith(prefix)}
+            if package:
+                write_zip(stage / f"{channel}.zip", package)
+            if overlay:
+                write_zip(stage / "openai.zip", {**package, "mcp.json": overlay})
         _ = (stage / "marketplace/README.md").write_text(README)
-        _ = (stage / "marketplace/agent-stores.json").write_bytes(
-            encoded({key: item for key, item in lock.items() if key != "registry"})
-        )
+        _ = (stage / "marketplace/agent-stores.json").write_bytes(encoded(lock))
         if destination.is_symlink():
             raise SystemExit(f"Unexpected package symlink: {destination}")
         if destination.exists():
@@ -284,7 +325,8 @@ def check_endpoints() -> None:
         finally:
             connection.close()
 
-    resource = metadata("oauth-protected-resource" + CLIENTS["resource_path"])
+    protected = "oauth-protected-resource" + CLIENTS["resource_path"]
+    resource = metadata(protected)
     auth = metadata("oauth-authorization-server")
     if (
         resource["resource"] != RESOURCE
@@ -296,6 +338,54 @@ def check_endpoints() -> None:
         or auth["token_endpoint"] != OAUTH + "/token"
     ):
         raise SystemExit("Production OAuth discovery differs from the plugin")
+    connection = HTTPSConnection(HOST, timeout=15)
+    try:
+        connection.request(
+            "POST",
+            CLIENTS["resource_path"],
+            body=encoded({"jsonrpc": "2.0", "id": 1, "method": "initialize"}),
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json, text/event-stream",
+            },
+        )
+        challenge = connection.getresponse()
+        if (
+            challenge.status != 401
+            or ORIGIN + "/.well-known/" + protected
+            not in challenge.getheader("WWW-Authenticate", "")
+        ):
+            raise SystemExit("Missing production MCP OAuth challenge")
+    finally:
+        connection.close()
+
+
+def publisher_key() -> Path:
+    folder = Path.home() / ".config/linnex-publisher"
+    key = folder / f"{HOST}.ed25519"
+    for path in (folder, key):
+        if path.is_symlink() or not path.exists():
+            raise SystemExit(f"Missing or unsafe publisher path: {path}")
+        info = path.stat()
+        if info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise SystemExit(f"Publisher path must be private to its owner: {path}")
+    if not key.is_file():
+        raise SystemExit("Expected a regular publisher key file")
+    return key
+
+
+def publish_registry(manifest: Path) -> None:
+    key = publisher_key()
+    with tempfile.TemporaryDirectory() as home:
+        # Isolate the short-lived login and never inherit another publisher's credentials.
+        env = {"HOME": home, "PATH": os.environ["PATH"], "XDG_CONFIG_HOME": home}
+        for command in (
+            ("login", "http", "--domain", HOST, "--private-key-file", str(key)),
+            ("publish", "--skip-existing", str(manifest.resolve())),
+        ):
+            _ = subprocess.run(
+                ["mcp-publisher", *command], env=env, cwd=home, check=True, timeout=180
+            )
 
 
 def publish_marketplace(source: Path, remote: str) -> None:
@@ -332,17 +422,22 @@ def publish_marketplace(source: Path, remote: str) -> None:
         _ = git("remote", "add", "origin", remote)
         branch = "refs/heads/main"
         parent: list[str] = []
+        current = read_lock((source / "agent-stores.json").read_bytes())
+        tag = f"refs/tags/v1.0.{current['portable']['patch']}"
         same_release = False
+        tag_required = True
         if git("ls-remote", "--heads", "origin"):
             _ = git("fetch", "-q", "--depth=1", "origin", branch)
             old = read_lock(git("show", "FETCH_HEAD:agent-stores.json"))
-            current = read_lock((source / "agent-stores.json").read_bytes())
             if not old or not old.keys() <= current.keys():
                 raise SystemExit("Unexpected plugin repository layout")
             for channel, previous in old.items():
                 if current[channel] != previous and current[channel]["patch"] <= previous["patch"]:
                     raise SystemExit(f"{channel}: stale release or version collision")
             same_release = current == old
+            tag_required = old.get("portable") != current["portable"]
+            if not tag_required and not git("ls-remote", "origin", tag):
+                raise SystemExit(f"Missing published plugin tag: {tag}")
             parent = ["-p", "FETCH_HEAD"]
         _ = shutil.copytree(source, temp, dirs_exist_ok=True)
         _ = git("add", "--force", "--all")
@@ -355,8 +450,9 @@ def publish_marketplace(source: Path, remote: str) -> None:
         if parent and git("diff", "--cached", "--name-only", "--diff-filter=D", "FETCH_HEAD"):
             raise SystemExit("Unexpected files in the remote marketplace. Review before removal")
         commit = git("commit-tree", tree, *parent, "-m", "Release Linnex agent plugins")
-        _ = git("push", "origin", f"{commit}:{branch}")
-        if git("ls-remote", "origin", branch).split()[0] != commit:
+        refs = [branch, tag] if tag_required else [branch]
+        _ = git("push", "--atomic", "origin", *(f"{commit}:{ref}" for ref in refs))
+        if any(git("ls-remote", "origin", ref).split()[0] != commit for ref in refs):
             raise SystemExit("Git marketplace publication not confirmed")
         print("Git marketplace updated", commit)
 
@@ -372,8 +468,10 @@ def main() -> None:
     if args.action in {"release", "check"}:
         if registry not in {"0", "1"}:
             raise SystemExit("LINNEX_MCP_REGISTRY must be 0 or 1")
-        if registry == "1" and not shutil.which("mcp-publisher"):
-            raise SystemExit("Install mcp-publisher before enabling the registry")
+        if registry == "1":
+            _ = publisher_key()
+            if not shutil.which("mcp-publisher"):
+                raise SystemExit("Install mcp-publisher before enabling the registry")
         if remote and not re.fullmatch(r"(git@[\w.-]+:|https://[\w.-]+/)[\w.-]+/[\w.-]+", remote):
             raise SystemExit("Use a dedicated Git repository without embedded credentials")
     if args.action == "check":
@@ -383,18 +481,15 @@ def main() -> None:
         return
     if remote or registry == "1":
         check_endpoints()
-    if registry == "1":
-        _ = subprocess.run(
-            ["mcp-publisher", "publish", "--skip-existing", str(output / "server.json")],
-            check=True,
-            timeout=180,
-        )
-    else:
-        print("MCP Registry disabled")
+    marketplace = output / "marketplace"
     if remote:
-        publish_marketplace(output / "marketplace", remote)
+        publish_marketplace(marketplace, remote)
     else:
         print("Git marketplace disabled")
+    if registry == "1":
+        publish_registry(marketplace / "server.json")
+    else:
+        print("MCP Registry disabled")
     print("Public review is separate. See .cursor/skills/agent-distribution/SKILL.md")
 
 

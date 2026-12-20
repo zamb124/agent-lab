@@ -60,7 +60,8 @@ import { platformFileCreateOp } from '@platform/lib/events/factories/platform-fi
 import { namespacesResource } from '../../../../apps/crm/ui/events/resources/namespaces.resource.js';
 import { graphViewSlice } from '../../../../apps/crm/ui/events/resources/graph-view.resource.js';
 import { noteComposeSlice } from '../../../../apps/crm/ui/events/resources/note-compose.resource.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import { setViewport } from '@web/test-runner-commands';
+import { ensureTokensLoaded, q, qs, qsa, settleAnimations, shadow, type TestEl } from '../helpers/dom.js';
 
 declare global {
     interface Window {
@@ -608,11 +609,16 @@ describe('platform-file-viewer-modal global viewer', () => {
             clientY: fullHeaderRect.top + 80,
             buttons: 1,
         }));
-        document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: fullHeaderRect.left - 90, clientY: fullHeaderRect.top + 80 }));
+        expect(fullHeader.style.translate).not.to.equal('');
+        expect(fullHeader.style.left).to.equal('');
+        window.dispatchEvent(new Event('blur'));
+        expect(fullHeader.style.translate).to.equal('');
         await aTimeout(0);
         const movedHeaderRect = fullHeader.getBoundingClientRect();
         expect(movedHeaderRect.top).to.be.greaterThan(fullHeaderRect.top + 30);
         expect(movedHeaderRect.left).to.be.lessThan(fullHeaderRect.left - 30);
+        document.dispatchEvent(new MouseEvent('mousemove', { buttons: 1, clientX: 5, clientY: 5 }));
+        expect(fullHeader.style.translate).to.equal('');
 
         await clickOpenButton({ file_id: 'second-docx', original_name: 'Second.docx', content_type: DOCX_MIME });
         const modals = await waitForViewerCount(2);
@@ -635,6 +641,7 @@ describe('platform-file-viewer-modal global viewer', () => {
             'html open config assigned',
         );
 
+        await ensureTokensLoaded();
         const mode = qs(shadow(modal!), 'platform-segmented-control');
         await elementUpdated(mode);
         const modeButtons = qsa(shadow(mode), 'button');
@@ -654,6 +661,22 @@ describe('platform-file-viewer-modal global viewer', () => {
         );
         expect(q(shadow(textViewer), 'platform-code-editor')).to.equal(null);
 
+        const header = qs(shadow(modal!), '.modal-header');
+        const viewport = { width: innerWidth, height: innerHeight };
+        try {
+            for (const width of [320, 740, 1120]) {
+                await setViewport({ width, height: width === 740 ? 360 : 568 });
+                await settleAnimations(qs(shadow(modal!), '.modal'));
+                await waitUntil(() => {
+                    const body = viewerHost!.getBoundingClientRect();
+                    const gap = body.top - header.getBoundingClientRect().bottom;
+                    return body.height > 0 && gap >= 0 && gap <= 12;
+                }, `the whole document stays below the header at ${width}px`);
+                expect(header.scrollWidth).to.be.at.most(header.clientWidth);
+            }
+        } finally {
+            await setViewport(viewport);
+        }
         modeButtons[1]!.click();
         await elementUpdated(modal!);
         await waitUntil(

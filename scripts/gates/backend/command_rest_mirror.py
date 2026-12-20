@@ -104,6 +104,7 @@ COMMAND_WS_HTTP_ALLOWLIST: frozenset[str] = frozenset(
         "frontend/landing_demo_session",
         "frontend/invite_preview",
         "frontend/invite_accept",
+        "frontend/account_deletion_submit",
         "frontend/lead_submit",
         "frontend/public_search_run",
         "frontend/public_search_serp_more",

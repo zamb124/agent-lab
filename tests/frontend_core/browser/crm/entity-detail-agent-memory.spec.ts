@@ -37,7 +37,7 @@ import { grantsListOp } from '../../../../apps/crm/ui/events/resources/grants.re
 import { relatedEntitiesOp, influenceGraphOp } from '../../../../apps/crm/ui/events/resources/graph.resource.js';
 import { graphViewSlice } from '../../../../apps/crm/ui/events/resources/graph-view.resource.js';
 import '../../../../apps/crm/ui/pages/entity-detail-page.js';
-import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, settleAnimations, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/crm-entity-detail-agent-memory.png';
 const realRequest = platformWs.request;
@@ -220,6 +220,37 @@ describe('crm entity detail — memory observation page', function () {
         fixtureCleanup();
     });
 
+    it('loads a single card in edit mode and keeps save reachable across rotation', async () => {
+        const request = platformWs.request;
+        let loads = 0;
+        platformWs.request = opts => {
+            if (opts.type === 'crm/entities/card_requested') loads++;
+            return request(opts);
+        };
+        getPlatformBus().dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {
+            routeKey: 'entity', params: { itemId: 'obs-new-1' }, pathname: '/crm/entities/obs-new-1', search: '?edit=1',
+        }, { source: 'system' });
+        const page = await fixture<TestEl>(html`
+            <crm-entity-detail-page itemId="obs-new-1" style="height:100dvh"></crm-entity-detail-page>
+        `);
+        const root = shadow(page);
+        const submit = () => root.querySelector('platform-button[icon="check"]')?.shadowRoot?.querySelector('button');
+        await waitUntil(() => submit()?.disabled === false, 'editor ready');
+        const card = qs(root, 'crm-entity-card[panel-mode="edit"]');
+        for (const width of [320, 740, 1120]) {
+            await setViewport({ width, height: width === 740 ? 360 : 700 });
+            await document.fonts.ready;
+            await settleAnimations(page);
+            await waitUntil(() => {
+                const rect = submit()?.getBoundingClientRect();
+                return rect && rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+            }, `save fits at ${width}px`);
+            expect(qs(root, 'crm-entity-card')).to.equal(card);
+            expect(submit()?.getAttribute('aria-label')).to.equal(crmEn.entity_modal.action_save);
+        }
+        expect(loads).to.equal(1);
+    });
+
     it('показывает локализованную подсказку при отказе загрузки карточки', async () => {
         const request = platformWs.request;
         platformWs.request = opts => opts.type === 'crm/entities/card_requested'
@@ -288,7 +319,7 @@ describe('crm entity detail — memory observation page', function () {
             path: SHOT,
             x: Math.max(0, box.x),
             y: Math.max(0, box.y),
-            width: Math.min(box.width, 1200),
+            width: Math.min(box.width, innerWidth - Math.max(0, box.x)),
             height: Math.min(box.height, 1050),
         });
     });
@@ -408,7 +439,7 @@ describe('crm entity detail — memory observation page', function () {
             path: '/tmp/crm-entity-detail-memory-relations-tab.png',
             x: Math.max(0, box.x),
             y: Math.max(0, box.y),
-            width: Math.min(box.width, 1200),
+            width: Math.min(box.width, innerWidth - Math.max(0, box.x)),
             height: Math.min(box.height + 80, 700),
         });
     });

@@ -30,7 +30,14 @@ from core.push.message import PushMessage
 from core.push.presentation import PushPresentation
 from core.ui_document.document import FlowUIDateTimeInput
 from core.utils.ical_time import ical_instant
-from core.utils.time import Instant, UTCInput, format_instant, parse_instant, resolve_local
+from core.utils.time import (
+    Instant,
+    UTCInput,
+    day_start,
+    format_instant,
+    parse_instant,
+    resolve_local,
+)
 from core.websocket.publisher import Notification, NotificationType
 from core.worktracker.requests import WorkItemUpdateRequest
 from scripts.gates.backend.instants import violations
@@ -49,12 +56,31 @@ class LocalMinute:
 
 
 @dataclass(frozen=True)
+class CalendarDay:
+    zone: str
+    day: date
+    start: str | None
+
+
+@dataclass(frozen=True)
 class WireExamples:
     valid: list[tuple[str, str]]
     invalid: list[str]
 
 
 class TestInstants(unittest.TestCase):
+    def test_shared_day_start(self) -> None:
+        path = Path(__file__).parents[2] / "fixtures/calendar_days.json"
+        for case in TypeAdapter(list[CalendarDay]).validate_json(path.read_bytes()):
+            with self.subTest(day=case.day, zone=case.zone):
+                if case.start is None:
+                    with self.assertRaises(ValueError):
+                        _ = day_start(case.day, case.zone)
+                else:
+                    self.assertEqual(format_instant(day_start(case.day, case.zone)), case.start)
+                with self.assertRaises(ValueError):
+                    _ = resolve_local(datetime.combine(case.day, datetime.min.time()), case.zone)
+
     def test_shared_wire(self) -> None:
         path = Path(__file__).parents[2] / "fixtures/instant_wire.json"
         examples = TypeAdapter(WireExamples).validate_json(path.read_bytes())

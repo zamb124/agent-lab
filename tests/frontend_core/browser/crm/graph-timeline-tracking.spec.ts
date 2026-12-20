@@ -10,6 +10,7 @@ import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 import crmEn from '../../../../core/i18n/translations/en/crm.json' with { type: 'json' };
+import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
 import { clampTimelinePercents } from '../../../../apps/crm/ui/_helpers/crm-timeline-range.js';
 import '../../../../apps/crm/ui/components/graph-timeline.js';
 
@@ -154,8 +155,8 @@ describe('crm graph timeline tracking', function () {
 
         const [topDate, bottomDate] = dates();
         if (topDate === undefined || bottomDate === undefined) throw new Error('timeline dates required');
-        expect(topDate.textContent).to.equal(new Date(MAX_TS).toLocaleDateString());
-        expect(bottomDate.textContent).to.equal(new Date(MIN_TS).toLocaleDateString());
+        expect(topDate.textContent).to.equal(formatPlatformDate(MAX_TS, 'en'));
+        expect(bottomDate.textContent).to.equal(formatPlatformDate(MIN_TS, 'en'));
         assertVerticalRange(20);
 
         await setViewport({ width: 1000, height: 860 });

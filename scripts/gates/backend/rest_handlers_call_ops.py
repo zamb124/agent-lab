@@ -99,6 +99,7 @@ PROTOCOL_HANDLERS: frozenset[str] = frozenset(
         "apps/flows/src/api/v1/llm_proxy.py::llm_proxy_images_generations",
         "apps/flows/src/api/v1/llm_proxy.py::llm_proxy_models",
         "apps/flows/src/api/v1/llm_proxy.py::llm_proxy_onlyoffice_proxy",
+        "apps/frontend/api/mcp_oauth.py::registry_proof",
         "apps/frontend/api/mcp_oauth.py::protected_resource",
         "apps/frontend/api/mcp_oauth.py::authorization_server",
         "apps/frontend/api/mcp_oauth.py::register_client",
@@ -120,6 +121,7 @@ PROTOCOL_HANDLERS: frozenset[str] = frozenset(
         # frontend: анонимный публичный сайт, лендинг, гостевые сессии и design-system каталог
         "apps/frontend/api/design_system.py::design_system_preview",
         "apps/frontend/api/design_system.py::get_design_system_catalog",
+        "apps/frontend/api/account_deletion.py::request_account_deletion",
         "apps/frontend/api/leads.py::create_lead",
         "apps/frontend/api/public_desktop_downloads.py::download_desktop_release_asset",
         "apps/frontend/api/public_desktop_downloads.py::download_desktop_updater_manifest",

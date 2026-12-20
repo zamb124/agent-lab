@@ -10,6 +10,12 @@ from apps.frontend.models import (
     CustomProviderCreate,
     PlatformBillingBalanceGrantRequest,
 )
+from apps.frontend.realtime.account_deletion_operations import (
+    CloseDeletionRequest,
+    DeletionRequestsListPayload,
+    op_deletion_requests_close,
+    op_deletion_requests_list,
+)
 from apps.frontend.realtime.ai_providers_operations import (
     AIProvidersCapabilityIdPayload,
     AIProvidersCapabilityPayload,
@@ -381,5 +387,11 @@ FRONTEND_OPERATIONS: dict[str, RegisteredOperation[FrontendDi]] = {
     ),
     "frontend/embed_configs/remove_requested": Operation(payload_model=EmbedIdPayload, fn=op_embed_configs_remove),
     "frontend/embed_configs/code_requested": Operation(payload_model=EmbedCodePayload, fn=op_embed_configs_code),
+    "frontend/deletion_requests/list_requested": Operation(
+        payload_model=DeletionRequestsListPayload, fn=op_deletion_requests_list
+    ),
+    "frontend/deletion_requests/close_requested": Operation(
+        payload_model=CloseDeletionRequest, fn=op_deletion_requests_close
+    ),
     "frontend/lead_requests/list_requested": Operation(payload_model=LeadRequestsListPayload, fn=op_lead_requests_list),
 }
