@@ -222,10 +222,7 @@ async fn drop_project(
 }
 async fn append(app: &Service, id: &str, mut item: Value) -> Result<()> {
     let mut redis = app.gateway.redis.clone();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_secs_f64();
-    item["ts"] = json!(now);
+    item["ts"] = json!(humantime::format_rfc3339_micros(std::time::SystemTime::now()).to_string());
     let key = format!("guest:logs:{id}");
     redis::pipe()
         .atomic()
