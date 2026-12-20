@@ -1,0 +1,40 @@
+Android 15 API 35 · temporary Google APIs AVD · 20 December 2026 · test profile
+FCM · тестовый профиль
+linnex · default · * · APNs sandbox · Android OK
+agents · default · flows/* · APNs sandbox · Android OK
+BUILD SUCCESSFUL in 11s
+BUILD SUCCESSFUL in 13s
+INFO         | Boot completed in 235308 ms
+Android waiting for checkin launcher network
+Android waiting for checkin launcher
+Android waiting for checkin
+Android waiting for checkin network
+Android waiting for checkin launcher
+Android waiting for checkin
+Android waiting for checkin network
+Android waiting for checkin launcher network
+Error with service 'connectivity' while dumping: DEAD_OBJECT
+Error with service 'window' while dumping: DEAD_OBJECT
+Error with service 'connectivity' while dumping: DEAD_OBJECT
+Error with service 'window' while dumping: DEAD_OBJECT
+Error with service 'connectivity' while dumping: DEAD_OBJECT
+Android not ready: checkin launcher network
+Logcat excerpts before APK installation
+20:20:08.747 am_kill com.google.android.gms bg anr
+20:23:58.214 am_kill com.google.android.gms.persistent start timeout
+20:27:33.062 am_kill com.google.android.gms bg anr
+No successful check-in. No APK installed or push sent.
+
+iOS 26.3 Simulator · Preview.swift · two initial runs with empty cache
+JPEG 2048x2048 691667 bytes, rejected both cuts and wrong type
+Preview failed The request timed out.
+full 5876 encrypted bytes connections 1 {'connected_ms': 1997, 'first_ms': 2751, 'last_ms': 2751}
+JPEG 2048x2048 691667 bytes, rejected both cuts and wrong type
+Preview failed The request timed out.
+full 8704 encrypted bytes connections 1 {'connected_ms': 563, 'first_ms': 1086, 'last_ms': 2675}
+Cold, bandwidth-limited first request followed by original
+JPEG 2048x2048 691667 bytes, rejected both cuts and wrong type
+slow 3.028072917 seconds jpg 96
+slow 3072 encrypted bytes connections 1 {'connected_ms': 784, 'first_ms': 1767, 'last_ms': 2789}
+Preview failed The request timed out.
+full 0 encrypted bytes connections 1 {}

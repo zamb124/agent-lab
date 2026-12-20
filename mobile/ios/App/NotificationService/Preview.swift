@@ -29,17 +29,30 @@ final class Preview: NSObject, URLSessionTaskDelegate {
         }
     }
 
+    static func cached(_ url: URL, at cache: URL) -> Data? {
+        guard Self.url(url.absoluteString) != nil,
+              let bytes = try? Data(contentsOf: cache, options: .mappedIfSafe),
+              bytes.count <= limit + 4096, let entry = try? PropertyListDecoder().decode(Entry.self, from: bytes),
+              entry.url == url, (0..<300).contains(Date().timeIntervalSince(entry.saved)),
+              SHA256.hash(data: entry.data).elementsEqual(entry.checksum),
+              valid(entry.data, for: url) else { return nil }
+        return entry.data
+    }
+
+    static func validatedOriginal(_ data: Data, for url: URL, cache: URL?) -> Data? {
+        guard Self.url(url.absoluteString) != nil, valid(data, for: url) else { return nil }
+        if let cache, !Task.isCancelled,
+           let entry = try? PropertyListEncoder().encode(Entry(url: url, data: data)) {
+            try? entry.write(to: cache, options: .atomic)
+        }
+        return data
+    }
+
     static func load(_ url: URL, configuration: URLSessionConfiguration = .ephemeral,
                      cache: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)
                         .first?.appendingPathComponent("push-preview.plist")) async throws -> Data? {
         guard Self.url(url.absoluteString) != nil else { return nil }
-        if let cache, let bytes = try? Data(contentsOf: cache, options: .mappedIfSafe),
-           bytes.count <= limit + 4096, let entry = try? PropertyListDecoder().decode(Entry.self, from: bytes),
-           entry.url == url, (0..<300).contains(Date().timeIntervalSince(entry.saved)),
-           SHA256.hash(data: entry.data).elementsEqual(entry.checksum),
-           valid(entry.data, for: url) {
-            return entry.data
-        }
+        if let cache, let data = cached(url, at: cache) { return data }
         configuration.timeoutIntervalForResource = budget
         configuration.timeoutIntervalForRequest = budget
         configuration.httpAdditionalHeaders = ["Accept-Encoding": "identity"]
@@ -57,18 +70,13 @@ final class Preview: NSObject, URLSessionTaskDelegate {
             guard data.count < limit, !Task.isCancelled else { return nil }
             data.append(byte)
         }
-        guard response.expectedContentLength < 0 || data.count == response.expectedContentLength,
-              valid(data, for: url) else { return nil }
+        guard response.expectedContentLength < 0 || data.count == response.expectedContentLength else { return nil }
         // Use short heuristic freshness only for static resources with no explicit cache policy.
-        if let cache, !Task.isCancelled,
-           ["", "accept-encoding"].contains(http.value(forHTTPHeaderField: "Vary")?.lowercased() ?? ""),
-           ["Cache-Control", "Expires", "Pragma", "Set-Cookie", "Age"].allSatisfy({
-               http.value(forHTTPHeaderField: $0) == nil
-           }),
-           let entry = try? PropertyListEncoder().encode(Entry(url: url, data: data)) {
-            try? entry.write(to: cache, options: .atomic)
-        }
-        return data
+        let cacheable = ["", "accept-encoding"].contains(http.value(forHTTPHeaderField: "Vary")?.lowercased() ?? "")
+            && ["Cache-Control", "Expires", "Pragma", "Set-Cookie", "Age"].allSatisfy {
+                http.value(forHTTPHeaderField: $0) == nil
+            }
+        return validatedOriginal(data, for: url, cache: cacheable ? cache : nil)
     }
 
     struct Attachment {

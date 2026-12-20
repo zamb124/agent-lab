@@ -632,6 +632,7 @@
         "error_not_data_table": "Only SQLite table files (.sqlite) can be used here",
         "error_not_image": "Only images can be used here",
         "error_type_mismatch": "This file type is not allowed",
+        "upload_failed": "Could not upload the file. Choose it again to retry.",
         "load_failed": "Could not load the list. Check your connection and folder access.",
         "retry": "Retry",
         "loading": "Loading files…",

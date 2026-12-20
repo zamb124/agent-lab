@@ -45,6 +45,7 @@ alwaysApply: false
 ### Файлы и ограничения ввода
 
 - Локальный выбор файлов — `renderFileInput` из `@platform/lib/components/file-input.js`. Для поля вложений используй `renderAttachmentField` из `@platform/lib/components/fields/attachment-field.js`. Справа одна скрепка с доступным именем, видимый текст кнопки и пустая строка не нужны. Специализированный триггер с доступным именем остаётся в форме. Передай `onChange`, при необходимости `accept`, `multiple`, `directory`, `capture`, `disabled`, `id`, `dataRole` или `inputRef`. Скрытие и повторный выбор одного файла принадлежат UI Kit.
+- Зона переноса локальных файлов — `FileDropZone` и `fileDropZoneStyles` из `@platform/lib/components/file-drop-zone.js`. Одна зона владеет кнопкой, скрытым полем и обработкой переноса. При одиночном выборе несколько файлов отклоняются целиком. Передачу и привязку выполняют операции сервисов. `[без гейта]`
 - Строка `platform-field` передаёт `required`, `minlength`, `maxlength`, `pattern` нативному контролу. В `.suggestions` допустимы строки и варианты `{ value, label }`. Значение сохраняется отдельно от подписи. Бизнес-валидация остаётся у владельца формы.
 
 ### Сырые теги

@@ -143,7 +143,20 @@ async def main() -> None:
         decoder = await asyncio.create_subprocess_exec(*command, "jpeg", jpeg)
         if await decoder.wait() != 0:
             raise RuntimeError("JPEG validation failed")
+        # Exercise the actual file codec and a second process even if the remote origin is slow.
+        png = Path("core/frontend/static/pwa/icons/icon-192x192.png").resolve(strict=True)
+        disk = Path(temp) / "disk.plist"
+        writer = await asyncio.create_subprocess_exec(*command, "disk", png, disk)
+        if await writer.wait() != 0:
+            raise RuntimeError("Disk cache validation failed")
+        snapshot = disk.read_bytes()
+        assert cached_png(snapshot) == png.read_bytes()
+        await check(command, "cached", disk)
+        assert disk.read_bytes() == snapshot
         cache = Path(temp) / "preview.plist"
+        # A first notification has no disk entry. Inline JPEG must work even before a successful download.
+        await check(command, "slow", cache)
+        assert not cache.exists(), "An incomplete first download poisoned the cache"
         await check(command, "full", cache)
         assert cache.is_file(), "Preview cache was not saved"
         original = cache.read_bytes()

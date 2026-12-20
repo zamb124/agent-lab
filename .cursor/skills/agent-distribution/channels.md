@@ -23,9 +23,15 @@
 
 Сверено 20.12.2026. Для приоритета см. [опрос разработчиков](https://survey.stackoverflow.co/2026/ai/data/ai-code-agent). Различай Gemini Code Assist и Gemini CLI. Для клиентов с поддержкой [Agent Plugins](https://agent-plugins.org/) сначала проверяй общий пакет и опубликованный адрес. Для новых IDE без поддержки формата начинай с удалённого MCP.
 
-- [Общий репозиторий MCP](https://github.com/modelcontextprotocol/servers/blob/main/CONTRIBUTING.md) направляет сторонние серверы в MCP Registry. Заявку в README не создавай. В [GitHub MCP](https://github.com/mcp) проверь фактический поиск по Linnex.
+- [Общий репозиторий MCP](https://github.com/modelcontextprotocol/servers/blob/main/CONTRIBUTING.md) направляет сторонние серверы в MCP Registry. Заявку в README не создавай. В [GitHub MCP](https://github.com/mcp) проверь фактический поиск по Linnex. Повторная доставка в MCP Registry должна проверить версию через открытый API. Совпадение версии при отличающемся манифесте, снятый статус или более новая публикация останавливают выпуск.
 - [Docker MCP](https://github.com/docker/mcp-registry/blob/main/CONTRIBUTING.md) требует совместимого входа через их клиент. До проверки адреса возврата и теста в Desktop не подавай. [Cline](https://github.com/cline/mcp-marketplace) принимает предложения по правилам площадки. [Awesome MCP Servers](https://github.com/punkpeye/awesome-mcp-servers/blob/main/CONTRIBUTING.md) требует проверить критерии Glama и обратную ссылку. Не обещай индексирование, не добавляй чужие значки без проверки.
 - При подготовке карточки сверь опубликованную версию с `marketplace/agent-stores.json`, добавь ссылку https://linnex.io и результат одного проверяемого сценария. Публичные описания проходят проверку [marketer](../marketer/SKILL.md). Не копируй маркетинговый текст в отдельные файлы каталога вручную.
+
+## Облачные клиенты
+
+- [ChatGPT и каталог плагинов OpenAI](https://developers.openai.com/plugins/deploy/submission) требуют проверки [облачного возврата OAuth](https://developers.openai.com/plugins/build/auth). Проверка Codex CLI локально не подтверждает вход в ChatGPT. До подачи прогони [пять положительных и три отрицательных сценария](../../../docs/research/linnex-agent-access/connect.md#проверка-для-каталогов), подготовь видео и изолированный тестовый аккаунт. Данные входа передавай только через кабинет.
+- [Claude Desktop и Claude в браузере](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) подключают удалённый сервер через коннектор. Проверь тип регистрации, адрес возврата и обновление токена. Результаты установки пакета Claude Code учитывай отдельно.
+- Для [Docker MCP](https://docs.docker.com/ai/mcp-catalog-and-toolkit/faqs/) проверь требования к удалённым серверам и совместимость OAuth до открытия PR. Для Zed отслеживай [переход на реестр](https://zed.dev/docs/extensions/publishing/prerequisites).
 
 ## Границы совместимости
 

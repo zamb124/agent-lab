@@ -1,0 +1,16 @@
+Prepared 100000
+Prepared 200000
+Prepared 300000
+Prepared 400000
+Prepared 500000
+Prepared 600000
+Prepared 700000
+Prepared 800000
+Prepared 900000
+Prepared 1000000
+OK blocked DDL rolled back after 2.602s
+OK 0005 + concurrent insert 1.788s, insert 1.369s, WAL delta 2047552 bytes
+OK 1000000 rows, 100000 timer facts, matching fingerprints, valid index, no pending migrations
+->  Index Scan using platform_event_log_timer_idx on platform_event_log  (cost=0.42..8.45 rows=1 width=86) (actual time=0.731..0.759 rows=3.00 loops=1)
+Execution Time: 74.980 ms
+OK production query: per-recipient order, one microsecond, cancellation wins tie

@@ -269,7 +269,7 @@ describe('platform-file-picker-modal', () => {
         await waitUntil(() => q(root, '[role="alert"]'));
         expect(folder.getAttribute('aria-pressed')).to.equal('true');
         expect(q(root, 'platform-file-card')).to.equal(null);
-        expect(qs(root, '[role="alert"]').textContent).not.to.contain('private denial');
+        await waitUntil(() => q(root, '[role="alert"]')?.textContent === 'Could not load files', 'localized read failure');
         previous.dispatchEvent(new CustomEvent('open'));
         expect(picked).to.deep.equal([]);
         denyFolder = false;
@@ -296,8 +296,7 @@ describe('platform-file-picker-modal', () => {
         const drop = new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true });
         qs(root, '.drop-zone').dispatchEvent(drop);
         expect(drop.defaultPrevented).to.equal(true);
-        await waitUntil(() => q(root, '[role="alert"]'));
-        expect(qs(root, '[role="alert"]').textContent).to.equal('Choose a single file');
+        await waitUntil(() => q(root, '[role="alert"]')?.textContent === 'Choose a single file', 'translated single-file warning');
         expect(fetchMock.transfers).to.deep.equal([]);
         expect(picked).to.deep.equal([]);
     });

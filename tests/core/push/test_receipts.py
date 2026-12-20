@@ -8,7 +8,7 @@ from apps.frontend.di import FrontendDi
 from core.clients.redis_client import RedisClient
 from core.push.delivery import PushReceipt
 from core.push.message import PushOutcome
-from tests.realtime.flow_notifications import require_provider_acceptance
+from tests.core.push.receipts import require_provider_acceptance
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch]
 

@@ -1,0 +1,4 @@
+OK 8 concurrent attempts, one owner, independent installation, retry, strict receipt accepted
+OK 8 concurrent attempts, one owner, independent installation, retry, strict receipt expired
+OK 8 concurrent attempts, one owner, independent installation, retry, strict receipt skipped
+OK real expiration and reacquisition; stale owner cannot release/replace claim or receipt

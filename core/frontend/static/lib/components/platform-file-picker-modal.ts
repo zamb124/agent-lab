@@ -215,9 +215,9 @@ export class PlatformFilePickerModal extends PlatformModal {
     declare _transfer: AbortController | null;
     private readonly files = new FileDropZone({
         onFile: file => this._uploadFile(file),
-        onMultiple: () => { this._error = this.t('file_picker.error_single_file'); },
+        onMultiple: () => { this._error = () => this.t('file_picker.error_single_file'); },
     });
-    declare _error: string;
+    declare _error: (() => string) | null;
 
     private readonly reads = new Map<PickerSource, Promise<unknown> | 'failed'>();
     private _catalogsOp: OpController | null;
@@ -345,7 +345,7 @@ export class PlatformFilePickerModal extends PlatformModal {
         this._searchQuery = '';
         this._searchResults = null;
         this._transfer = null;
-        this._error = '';
+        this._error = null;
         this._catalogsOp = null;
         this._documentsOp = null;
         this._searchOp = null;
@@ -391,7 +391,7 @@ export class PlatformFilePickerModal extends PlatformModal {
             this.reads.clear();
             this._catalogs = [];
             this._documents = [];
-            this._error = '';
+            this._error = null;
             this._searchQuery = '';
             this._searchResults = null;
             this._catalogId = '';
@@ -485,7 +485,7 @@ export class PlatformFilePickerModal extends PlatformModal {
             this.reads.delete('search');
             this._searchQuery = '';
             this._searchResults = null;
-            this._error = '';
+            this._error = null;
         }
         return this.read('documents', this._documentsOp, { catalog_ids: [catalogId] }, isFilePickerItem,
             items => { this._documents = items; });
@@ -493,7 +493,7 @@ export class PlatformFilePickerModal extends PlatformModal {
 
     private search(value: string) {
         this._searchQuery = value;
-        this._error = '';
+        this._error = null;
         if (!value.trim()) {
             this.reads.delete('search');
             this._searchResults = null;
@@ -531,16 +531,16 @@ export class PlatformFilePickerModal extends PlatformModal {
             throw new Error('platform-file-picker: File required');
         }
         if (this.acceptMimePrefix === 'image/' && !file.type.startsWith('image/')) {
-            this._error = this.t('file_picker.error_not_image');
+            this._error = () => this.t('file_picker.error_not_image');
             return;
         }
         if (this.acceptMimePrefix === DATA_TABLE_CONTENT_TYPE && !_isSqliteLocalFile(file)) {
-            this._error = this.t('file_picker.error_not_data_table');
+            this._error = () => this.t('file_picker.error_not_data_table');
             return;
         }
         const transfer = new AbortController();
         this._transfer = transfer;
-        this._error = '';
+        this._error = null;
         try {
             const uploadOp = this._uploadOp;
             if (uploadOp === null) {
@@ -552,8 +552,8 @@ export class PlatformFilePickerModal extends PlatformModal {
                 signal: transfer.signal,
             });
             if (transfer.signal.aborted || !this.open || !this.isConnected) return;
-            if (result === null && uploadOp.error) {
-                this._error = uploadOp.error;
+            if (result === null) {
+                this._error = () => this.t('file_picker.upload_failed');
                 return;
             }
             if (result !== null && result !== undefined && !isPlainRecord(result)) {
@@ -575,7 +575,7 @@ export class PlatformFilePickerModal extends PlatformModal {
         if (!this.open || !this.isConnected || this._transfer !== null) return;
         if (!(this._searchResults ?? this._documents).includes(item)) return;
         if (!_fileMatchesAccept(item, this.acceptMimePrefix)) {
-            this._error = this.t('file_picker.error_type_mismatch');
+            this._error = () => this.t('file_picker.error_type_mismatch');
             return;
         }
         const picked = _pickedFromDocument(item);
@@ -641,7 +641,7 @@ export class PlatformFilePickerModal extends PlatformModal {
                     })}
 
                     ${this._error
-                        ? html`<div class="error" role="alert">${this._error}</div>`
+                        ? html`<div class="error" role="alert">${this._error()}</div>`
                         : nothing}
 
                     ${state === 'failed' ? html`

@@ -17,13 +17,14 @@ from core.types import require_json_object
 from core.utils.time import format_instant
 from core.utils.tokens import get_token_service
 from core.websocket.publisher import Notification
+from tests.core.push.receipts import require_provider_acceptance
 from tests.realtime.centrifugo_ws import (
     CentrifugoWsClient,
     assert_no_platform_event,
     connect_centrifugo,
     wait_platform_event,
 )
-from tests.realtime.flow_notifications import private_snapshot, require_provider_acceptance
+from tests.realtime.flow_notifications import private_snapshot
 
 IMAGE = "https://linnex.io/static/core/pwa/icons/icon-192x192.png"
 EVENTS = "/frontend/api/calendar/events"
