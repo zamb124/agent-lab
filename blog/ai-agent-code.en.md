@@ -2,7 +2,7 @@
 title: "Where AI agent code runs and why five lines of Python get a virtual machine"
 summary: "One order, two calculations and a packing slip that could reach the wrong customer. We look at how {platformName} runs code, track down a missing file and measure the cost of waiting for a machine."
 date: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-21
 author: "{platformName} Team"
 tags: [ai-agents, flows, sandbox, python, architecture]
 cover: cover.png
@@ -156,23 +156,25 @@ This separate series ran on Linux ARM64. Each program added one to a number. We 
 
 ## What changed on the server?
 
-We repeated the experiment on a Linux x86-64 server. The test instance had two VM slots, 4 GiB of memory and a CPU quota equivalent to two cores. We published one function in each language and asked it to add one ten times. Before each request we waited for a fresh machine to become ready.
+We repeated the experiment on a Linux x86-64 server. The test instance had two VM slots, 4 GiB of memory and a CPU quota equivalent to two cores. The function still added one to a number.
 
-All times below are in milliseconds. We timed each call from the request for a ready machine to the result. The last column shows how long we spent preparing that machine before the request. The call and preparation columns show medians.
+We started with ten calls per language. One of the fifty missed the deadline. A C# call took 53.46 ms. In a later run, all fifty finished in time. Had we fixed the delay?
 
-| Language | Call | Slowest call | Setup |
+We increased the sample to 1,000 calls, 200 per language. Before each request we waited for a fresh machine to finish booting. We started the timer when the worker requested a ready machine and stopped it when the result came back.
+
+All times are in milliseconds. To find p95, we sorted the 200 calls from fastest to slowest and took the 190th. At least 95% of calls finished within that time. We measured setup separately. Median setup time ranged from 1.57 seconds for Go to 2.43 seconds for Python.
+
+| Language | Median | p95 | Maximum |
 | :--- | ---: | ---: | ---: |
-| JavaScript | 6.06 | 8.25 | 1,951 |
-| TypeScript | 6.33 | 8.99 | 2,245 |
-| Python | 7.07 | 11.39 | 2,436 |
-| Go | 18.04 | 24.01 | 1,581 |
-| C# | 44.53 | 53.46 | 2,027 |
+| Python | 5.33 | 8.48 | 12.27 |
+| JavaScript | 5.99 | 8.54 | 12.23 |
+| TypeScript | 6.25 | 9.36 | 14.19 |
+| Go | 19.26 | 24.06 | 37.08 |
+| C# | 40.34 | 46.07 | 130.49 |
 
-Of the 50 calls, 49 finished within 50 ms. One C# call took 53.46 ms. Every result and every update to program state matched the expected values.
+**All 1,000 answers were correct. We received 995 within 50 ms.** All five delays came from C#. The slowest call took 130.49 ms. Assigning the machine took 0.37 ms. The rest of the time elapsed between assignment and the response. To tell how much went into loading the code, we need timestamps inside the guest.
 
-We repeated all 50 requests after building the service with our release command. Once again, 49 finished within 50 ms. The slowest C# call took 50.25 ms. That quarter of a millisecond matters. Had we promised every customer a response within 50 ms, we would already have broken that promise twice.
-
-Why the gap with the first set of measurements? Both the processor and the workload changed. We can't attribute the difference to one change. We can, however, pick a row and ask about the next customer. Python answered in seven milliseconds. Getting a machine ready took almost two and a half seconds. What happens if the next customer arrives half a second later?
+Back at the bookstore, a calculation like this one in Python would take about five milliseconds for the first customer. Preparing the next machine takes almost two and a half seconds. What happens if eight more customers arrive in that time?
 
 ## Eight customers at once
 
@@ -197,7 +199,7 @@ Look at the last two rows. Doubling the number of clients barely changed the tim
 
 All 64 calls returned the expected results. We saw 64 distinct Linux boot identifiers. The slowest call took 12.44 seconds. That's a useful isolation test. Twelve seconds is a long wait for a customer who took a single book off an order.
 
-A different program and a cold start make a direct comparison with the seven-millisecond Python call misleading. We now know where to take the next measurements. Inside a warm machine we need to distinguish the time to load the code from the time to move the data. Under steady load we need to count how many clean machines the node can prepare per minute.
+A different program and a cold start make a direct comparison with the warm Python call misleading. We now know where to take the next measurements. Inside a warm machine we need to distinguish the time to load the code from the time to move the data. Under steady load we need to count how many clean machines the node can prepare per minute.
 
 ## What survived the first order?
 
