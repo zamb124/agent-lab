@@ -21,6 +21,17 @@ export const surfacePressStyles = css`
 /** Отдельная цель строки, профиля или карточки. Размеры задаёт владелец раскладки. */
 export const surfaceActionStyles = css`
     .surface-action { -webkit-tap-highlight-color: transparent; }
+    summary.surface-action {
+        box-sizing: border-box;
+        min-height: var(--control-height);
+        padding: var(--space-3) var(--space-2);
+        border-radius: var(--radius-md);
+        cursor: pointer;
+        font-weight: var(--font-semibold);
+        overflow-wrap: anywhere;
+        transition: var(--motion-transition-colors);
+        --_surface-hover: var(--glass-tint-subtle);
+    }
     /* The row's main action and independent controls are siblings in the tab order. */
     .surface-action.row-action {
         position: absolute;
@@ -34,12 +45,12 @@ export const surfaceActionStyles = css`
         transition: var(--motion-transition-colors);
     }
     @media (hover: hover) and (pointer: fine) {
-        .surface-action:is(:enabled, a[href]):hover {
+        .surface-action:is(:enabled, a[href], summary):hover {
             background-color: var(--_surface-hover, var(--glass-solid-medium));
             border-color: var(--_surface-hover-border, var(--glass-border-medium));
         }
     }
-    .surface-action:is(:enabled, a[href]):active {
+    .surface-action:is(:enabled, a[href], summary):active {
         ${surfacePressStyles}
     }
     .surface-action:focus-visible {
@@ -47,14 +58,14 @@ export const surfaceActionStyles = css`
         outline-offset: -2px;
     }
     @media (pointer: coarse), (hover: none) {
-        .surface-action:is(:enabled, a[href]), .surface-action:disabled {
+        .surface-action:is(:enabled, a[href], summary), .surface-action:disabled {
             min-width: var(--control-min-tap-target);
             min-height: var(--control-min-tap-target);
         }
     }
     @media (forced-colors: active) {
         .surface-action[aria-pressed="true"] { border: 1px solid Highlight; text-decoration: underline; }
-        .surface-action:is(:enabled, a[href]):active { outline: 2px solid Highlight; }
+        .surface-action:is(:enabled, a[href], summary):active { outline: 2px solid Highlight; }
     }
 `;
 

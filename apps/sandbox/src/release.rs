@@ -208,7 +208,7 @@ pub fn bundle(base: &Path, packages: &Path, destination: &Path) -> Result<()> {
     let mut remaining = 1 << 30;
     collect_packages(packages, packages, &mut files, &mut exec, &mut remaining)?;
     ensure!(!files.is_empty(), "empty package layer");
-    let store = crate::store::Store::open(staging.path(), "environment", 1 << 30)?;
+    let store = crate::store::Store::new(staging.path(), "environment", 1 << 30)?;
     let runtime = &env.runtime.digest;
     store.base(&base.join("runtime.tar"), runtime, &env.architecture)?;
     let (id, _) = store.compose(runtime, files, &exec)?;
@@ -288,7 +288,7 @@ mod tests {
         let id = kit(root)?;
         let image = root.join("runtime.tar");
         let raw = fs::read(&image)?;
-        let target = crate::store::Store::open(root, "target", 1 << 20)?;
+        let target = crate::store::Store::new(root, "target", 1 << 20)?;
         assert!(target.base(&image, &id, "amd64").is_err());
         assert!(target.base(&image, &oci::hash(b"wrong"), "arm64").is_err());
         for defect in ["missing", "duplicate", "path"] {

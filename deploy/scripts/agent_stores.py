@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -14,11 +15,13 @@ import zipfile
 from http.client import HTTPSConnection
 from pathlib import Path
 from typing import TypedDict, cast
+from urllib.parse import quote, urlencode
 
 
 class PublicPaths(TypedDict):
     resource_path: str
     oauth_path: str
+    editors: dict[str, dict[str, object]]
 
 
 class Version(TypedDict):
@@ -46,6 +49,7 @@ DESCRIPTION = (
 NAME = "linnex"
 MARKET = "linnex-plugins"
 REPOSITORY = "https://github.com/zamb124/linnex-plugins"
+SOURCE = REPOSITORY.removeprefix("https://github.com/")
 OWNER = {"name": "Linnex"}
 CHANNELS = ("portable", "claude", "cursor", "gemini", "registry")
 SCHEMA = "https://agent-plugins.org/schemas/1.0.0"
@@ -55,6 +59,28 @@ DETAIL = (
     "thread. It can check what the team agreed, draft a reply and show you the exact message "
     "for approval in Linnex. You choose what the agent can read."
 )
+
+
+def vscode_install(scheme: str) -> str:
+    query = urlencode({"source": SOURCE, "plugin": NAME})
+    uri = f"{scheme}://chat-plugin/install?{query}"
+    return "https://vscode.dev/redirect?url=" + quote(uri, safe="")
+
+
+def public_mcp_links() -> str:
+    # GitHub only renders HTTPS links. These links are for the public endpoint
+    # exclusively. Private workspace URLs stay in the local editor deep link.
+    links: list[str] = []
+    config = json.dumps({"url": RESOURCE}, separators=(",", ":")).encode()
+    for name, editor in CLIENTS["editors"].items():
+        if "web_install" not in editor:
+            continue
+        payload = base64.b64encode(config) if editor["base64"] else config
+        query = urlencode({"name": NAME, "config": payload})
+        links.append(f"[{name}]({editor['web_install']}?{query})")
+    return " · ".join(links)
+
+
 README = f"""# [Linnex]({ORIGIN}) · Wiki, Sync & Flows
 
 {DETAIL}
@@ -82,6 +108,17 @@ You can [revoke access]({OAUTH}/connections) whenever you like.
 При входе проверьте компанию и укажите, что разрешаете читать.
 Для помощника во Flows можно предложить правку инструкции и проверить её на одном вопросе.
 Каждое действие, которое меняет данные, вы подтверждаете в Linnex.
+
+## Install · Установка
+
+{public_mcp_links()} · [VS Code]({vscode_install("vscode")}) · [VS Code Insiders]({vscode_install("vscode-insiders")})
+
+| Client · Клиент | Terminal · Терминал |
+| --- | --- |
+| Codex | `codex plugin marketplace add {REPOSITORY}.git && codex plugin add {NAME}@{MARKET}` |
+| Claude Code | `claude plugin marketplace add {SOURCE} && claude plugin install {NAME}@{MARKET}` |
+| GitHub Copilot CLI | `copilot plugin marketplace add {SOURCE} && copilot plugin install {NAME}@{MARKET}` |
+| Gemini CLI | `gemini extensions install {REPOSITORY}` |
 
 [Linnex]({ORIGIN}) · [Support]({ORIGIN}/support) · [Privacy]({ORIGIN}/policy) · [Terms]({ORIGIN}/terms)
 """
@@ -320,6 +357,8 @@ def check_endpoints() -> None:
             response = connection.getresponse()
             if response.status != 200:
                 raise SystemExit(f"OAuth discovery failed: HTTP {response.status}")
+            if response.headers.get_content_type() != "application/json":
+                raise SystemExit(f"OAuth discovery requires JSON at /.well-known/{path}")
             data = cast("dict[str, str | list[str]]", json.loads(response.read(65536)))
             return data
         finally:
@@ -374,7 +413,35 @@ def publisher_key() -> Path:
     return key
 
 
+def registry_current(manifest: Path) -> bool:
+    """Only the public record can confirm a release, including a concurrent publish."""
+    expected = cast(dict[str, object], json.loads(manifest.read_bytes()))
+    name = quote(str(expected["name"]), safe="")
+    version = quote(str(expected["version"]), safe="")
+    path = f"/v0.1/servers/{name}/versions/{version}"
+    connection = HTTPSConnection("registry.modelcontextprotocol.io", timeout=20)
+    try:
+        connection.request("GET", path, headers={"Cache-Control": "no-cache"})
+        response = connection.getresponse()
+        if response.status == 404 and response.headers.get_content_type() == "application/problem+json":
+            return False
+        if response.status != 200 or response.headers.get_content_type() != "application/json":
+            raise SystemExit(f"MCP Registry lookup failed: HTTP {response.status}")
+        record = json.loads(response.read(262144))
+    finally:
+        connection.close()
+    status = record["_meta"]["io.modelcontextprotocol.registry/official"]
+    if record["server"] != expected:
+        raise SystemExit("MCP Registry version collision. Check the published manifest")
+    if status.get("status") != "active" or status.get("isLatest") is not True:
+        raise SystemExit("MCP Registry version is inactive or superseded")
+    return True
+
+
 def publish_registry(manifest: Path) -> None:
+    if registry_current(manifest):
+        print("MCP Registry unchanged")
+        return
     key = publisher_key()
     with tempfile.TemporaryDirectory() as home:
         # Isolate the short-lived login and never inherit another publisher's credentials.
@@ -386,6 +453,9 @@ def publish_registry(manifest: Path) -> None:
             _ = subprocess.run(
                 ["mcp-publisher", *command], env=env, cwd=home, check=True, timeout=180
             )
+    if not registry_current(manifest):
+        raise SystemExit("MCP Registry publication not confirmed. Check before retrying")
+    print("MCP Registry publication confirmed")
 
 
 def publish_marketplace(source: Path, remote: str) -> None:

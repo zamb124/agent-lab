@@ -1,6 +1,5 @@
 """One temporary meeting, real Sync link, private Realtime events and optional native receipts."""
 
-import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -12,15 +11,19 @@ from httpx2 import AsyncClient
 from apps.frontend.di import FrontendDi
 from core.events.contract import PlatformEvent
 from core.models.calendar_models import CalendarEvent
-from core.push.delivery import delivery_receipt_key
 from core.push.message import PushMessage
 from core.push.models import PushSubscription
 from core.types import require_json_object
 from core.utils.time import format_instant
 from core.utils.tokens import get_token_service
 from core.websocket.publisher import Notification
-from tests.realtime.centrifugo_ws import CentrifugoWsClient, connect_centrifugo, wait_platform_event
-from tests.realtime.flow_notifications import private_snapshot
+from tests.realtime.centrifugo_ws import (
+    CentrifugoWsClient,
+    assert_no_platform_event,
+    connect_centrifugo,
+    wait_platform_event,
+)
+from tests.realtime.flow_notifications import private_snapshot, require_provider_acceptance
 
 IMAGE = "https://linnex.io/static/core/pwa/icons/icon-192x192.png"
 EVENTS = "/frontend/api/calendar/events"
@@ -41,6 +44,7 @@ class CalendarRun:
     deadline: datetime
     deleted: bool = False
     events: set[str] = field(default_factory=set)
+    version: int | None = None
 
     @property
     def path(self) -> str:
@@ -70,12 +74,22 @@ class CalendarRun:
             assert not notice.data and not notice.action_url and not notice.presentation.image_url
             assert self.meeting.title not in notice.message
         message = PushMessage.from_notification(event.event_id, notice, company_id=event.company_id, recipient_id=user)
+        version = message.timer_version()
+        assert self.version is None or version > self.version
+        self.version = version
         if self.subscription:
-            key = delivery_receipt_key(event.event_id, self.subscription.push_subscription_id)
-            async with asyncio.timeout(30):
-                while await self.frontend.redis_client.get(key) != "done":
-                    await asyncio.sleep(.2)
+            await require_provider_acceptance(
+                self.frontend.redis_client, event.event_id, self.subscription.push_subscription_id, timeout=30,
+            )
         return message
+
+    async def check_lifecycle(self) -> None:
+        start = await self.start()
+        update = await self.change(False)
+        end = await self.change(True)
+        assert start.timer_thread() and start.timer_thread() == update.timer_thread() == end.timer_thread()
+        assert self.deleted and len(self.events) == 3
+        await assert_no_platform_event(self.socket, type_=KIND)
 
     async def start(self) -> PushMessage:
         # Use the tick's actual query and dispatch only this meeting, never the rest of the shared test batch.

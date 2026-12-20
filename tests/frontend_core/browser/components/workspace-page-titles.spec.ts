@@ -8,7 +8,7 @@ import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { executeServerCommand, sendKeys, setViewport } from '@web/test-runner-commands';
 import wikiEn from '../../../../core/i18n/translations/en/wiki.json' with { type: 'json' };
 import ragEn from '../../../../core/i18n/translations/en/rag.json' with { type: 'json' };
 import { wikiSearchOp } from '../../../../apps/wiki/ui/events/resources/page-extras.resource.js';
@@ -19,7 +19,7 @@ import '@platform/lib/components/layout/page-header.js';
 import '../../../../apps/wiki/ui/pages/wiki-search-page.js';
 import '../../../../apps/rag/ui/pages/namespace-page.js';
 import { metrics, titleOf } from '../helpers/page-header.js';
-import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/page-title-pages.png';
 const realRequest = platformWs.request;
@@ -67,6 +67,28 @@ describe('workspace page titles', function () {
     afterEach(() => {
         platformWs.request = realRequest;
         fixtureCleanup();
+    });
+
+    it('opens the same RAG file input from the keyboard and the header at 320px', async () => {
+        await setViewport({ width: 320, height: 640 });
+        const host = await fixture<TestEl>(html`<rag-namespace-page .namespaceId=${'docs'}></rag-namespace-page>`);
+        const root = shadow(host);
+        await waitUntil(() => !!root.querySelector('.drop-zone') && !host._docs.busy);
+        const button = qs(root, '.drop-zone');
+        expect(button).to.be.instanceOf(HTMLButtonElement);
+        expect(host.scrollWidth).to.be.at.most(host.clientWidth);
+        expect(getComputedStyle(button).boxShadow).to.include('inset');
+        let picked = 0;
+        qs(root, 'input[type="file"]').addEventListener('click', (event: Event) => {
+            event.preventDefault();
+            picked++;
+        });
+        button.focus();
+        await sendKeys({ press: 'Enter' });
+        await sendKeys({ press: 'Space' });
+        expect(picked).to.equal(2);
+        qs(shadow(qs(root, '[icon="upload"]')), 'button').click();
+        expect(picked).to.equal(3);
     });
 
     it('поиск wiki и каталог RAG стоят тем же заголовком, что и page-header', async () => {

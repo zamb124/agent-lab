@@ -766,9 +766,23 @@ async def test_browser_grant(
     if end_session == "client":
         link, = re.findall(r'href="vscode:mcp/install\?([^"]+)"', initial.text)
         assert json.loads(unquote(link)) == {"name": "linnex", "type": "http", "url": resource}
+        kiro, = re.findall(r'href="(kiro://kiro.mcp/add\?[^"]+)"', initial.text)
+        params = parse_qs(urlsplit(unescape(kiro)).query)
+        assert params.keys() == {"name", "config"} and params["name"] == ["linnex"]
+        assert json.loads(params["config"][0]) == {"url": resource}
         commands = [unescape(raw) for raw in re.findall(r'data-command="([^"]+)"', initial.text)]
-        assert set(commands) == {
+        profiles = [json.loads(value) for value in commands if value.startswith("{")]
+        server = {"url": resource}
+        assert profiles == [
+            {"mcpServers": {"linnex": server}},
+            {"context_servers": {"linnex": server}},
+            {"mcpServers": {"linnex": {**server, "type": "streamableHttp"}}},
+        ]
+        assert {value for value in commands if not value.startswith("{")} == {
             resource,
+            f"copilot mcp add --transport http linnex {resource}",
+            f"gemini mcp add --scope user --transport http linnex {resource}",
+            f"agy mcp add --type http linnex {resource}",
             f"codex mcp add linnex --url {resource}",
             f"claude mcp add --transport http --scope user linnex {resource} && claude mcp login linnex",
             f"opencode mcp add linnex --url {resource} && opencode mcp auth linnex --pure",

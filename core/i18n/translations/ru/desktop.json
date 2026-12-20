@@ -6,6 +6,7 @@
   "mcp_connecting": "Подключаем {client}… Если откроется браузер, проверьте запрошенные права.",
   "mcp_catalog_read": "{client} получил каталог действий. Попросите найти нужное действие через linnex_help.",
   "mcp_check": "Попросите {client} показать доступные действия через linnex_help.",
+  "mcp_copilot_login": "В {client} CLI выполните /mcp auth linnex и подтвердите доступ в браузере.",
   "mcp_editor": "Подтвердите установку в {client} и войдите в Linnex.",
   "mcp_claude": "В {client} откройте /mcp и выберите linnex для входа.",
   "mcp_opencode": "Сервер добавлен в {client}. Для входа выполните opencode mcp auth linnex.",

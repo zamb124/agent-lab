@@ -6,9 +6,11 @@ import type desktop from '../../../../core/i18n/translations/ru/desktop.json';
 const marks: Readonly<Record<McpClient, string>> = {
     Codex: 'codex',
     Cursor: 'cursor',
+    Kiro: 'kiro',
     'VS Code': 'vscode',
     'Claude Code': 'claude-code',
     OpenCode: 'opencode',
+    'GitHub Copilot': 'copilot',
 };
 
 export const connectionStyles = css`
@@ -42,7 +44,7 @@ export const connectionStyles = css`
         transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease;
     }
     .connections img { display: block; flex: none; }
-    .connections [data-mcp-client="Cursor"] img { filter: var(--flow-ui-glyph-filter); }
+    .connections :is([data-mcp-client="Cursor"], [data-mcp-client="GitHub Copilot"]) img { filter: var(--flow-ui-glyph-filter); }
     .connections [data-mcp-client="OpenCode"] img { border-radius: var(--space-1); }
     .connections .access {
         color: var(--text-secondary);
@@ -67,24 +69,32 @@ export const connectionStyles = css`
         border-color: var(--accent);
     }
     .connections [role=status] { flex-basis: 100%; text-align: center; line-height: 1.5; }
-    @media (max-width: 920px) {
-        .connections .prompt { display: none; }
+    @media (max-width: 1160px) {
+        .connections:has([data-mcp-client]:nth-of-type(5)) .prompt { display: none; }
         .connections button { padding-inline: var(--space-2); }
     }
-    @media (max-width: 760px) {
-        .connections:has([data-mcp-client]:nth-of-type(4)) .access span { display: none; }
+    @media (max-width: 1040px) {
+        .connections:has([data-mcp-client]:nth-of-type(5)) .access span { display: none; }
         .connections .access { min-width: 44px; }
     }
-    @media (max-width: 660px) {
+    @media (max-width: 900px) {
         .connections { padding-inline: var(--space-1); gap: var(--space-1); }
         .connections button { min-width: 44px; min-height: 44px; }
+        .connections .prompt { display: none; }
+        .connections:has([data-mcp-client]:nth-of-type(4)) .access span,
+        .connections:has([data-mcp-client]:nth-of-type(6)) [data-mcp-client] span { display: none; }
+    }
+    @media (max-width: 740px) {
         .connections:has([data-mcp-client]:nth-of-type(4)) [data-mcp-client] span { display: none; }
     }
-    @media (max-width: 540px) {
+    @media (max-width: 620px) {
         .connections [data-mcp-client] span { display: none; }
     }
     @media (max-width: 430px) {
         .connections:has([data-mcp-client]) .access span { display: none; }
+    }
+    @media (max-width: 405px) {
+        .connections button, .connections .access { min-width: min(44px, 11%); padding-inline: var(--space-1); }
     }
     @media (pointer: coarse) {
         .connections button { min-height: 44px; }

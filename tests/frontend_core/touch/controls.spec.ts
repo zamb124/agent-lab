@@ -3,6 +3,8 @@ import { fixture, html, expect, elementUpdated, waitUntil } from '../browser/hel
 import { resetPlatformState, bootstrapTestBus } from '../browser/helpers/reset.js';
 import { ensureTokensLoaded, qs, qsa, settleAnimations, shadow, type TestEl } from '../browser/helpers/dom.js';
 import { CoreEvents, getPlatformBus, platformFileCreateOp } from '@platform/lib/events/index.js';
+import { accountDeletionOp } from '@platform/lib/events/resources/account-deletion.resource.js';
+import '@platform/lib/components/platform-account-deletion.js';
 import { documentUploadOp } from '../../../apps/office/ui/events/resources/documents.resource.js';
 import documents from '../../../core/i18n/translations/ru/documents.json' with { type: 'json' };
 import form_modal from '../../../core/i18n/translations/ru/form_modal.json' with { type: 'json' };
@@ -47,10 +49,25 @@ describe('Touch controls', () => {
         // The first WebKit page loads the shared token stylesheet before any gesture.
         this.timeout(15_000);
         resetPlatformState();
-        bootstrapTestBus({ factories: [platformFileCreateOp, documentUploadOp] });
+        bootstrapTestBus({ factories: [platformFileCreateOp, documentUploadOp, accountDeletionOp] });
         await ensureTokensLoaded();
         document.body.style.margin = '0';
         expect(matchMedia('(pointer: coarse)').matches).to.be.true;
+    });
+
+    it('opens and collapses the account request on the first tap without submitting it', async () => {
+        await setViewport({ width: 320, height: 568 });
+        const host = await fixture<TestEl>(html`<platform-account-deletion></platform-account-deletion>`);
+        const root = shadow(host);
+        const details = qs<HTMLDetailsElement>(root, 'details');
+        const summary = qs(root, 'summary');
+        checkTargets(host, summary);
+        await tap(summary);
+        await waitUntil(() => details.open);
+        expect(qs(root, 'platform-button').disabled).to.be.true;
+        checkTargets(host, summary);
+        await tap(summary);
+        await waitUntil(() => !details.open);
     });
 
     it('keeps the editable field and its adjacent command aligned at touch size for every density', async () => {
@@ -188,6 +205,31 @@ describe('Touch controls', () => {
             expect(trigger.getAttribute('aria-expanded')).to.equal('false');
             await tap(title);
             expect(events).to.deep.equal(['select-toggle', 'action', 'open']);
+        }
+    });
+
+    it('keeps a multiline record title and the same actions through a width change', async function () {
+        this.timeout(15_000);
+        await setViewport({ width: 390, height: 844 });
+        const host = await fixture<TestEl>(html`
+            <page-header style="margin-inline:16px" title="Quarterly target moved to 420 units">
+                <platform-button slot="actions" icon="check" aria-label="Save"></platform-button>
+                <platform-button slot="actions" icon="close" aria-label="Cancel"></platform-button>
+                <platform-button slot="actions" icon="trash" aria-label="Delete"></platform-button>
+            </page-header>`);
+        const root = shadow(host);
+        const title = qs(root, '.title');
+        const trigger = qs(root, '.more');
+        const save = qs(shadow(qs(host, '[icon="check"]')), 'button');
+        const cancel = qs(host, '[icon="close"]');
+        await document.fonts.ready;
+        for (const width of [390, 320, 390]) {
+            await setViewport({ width, height: 844 });
+            await waitUntil(() => trigger.hidden === (width === 390) && cancel.slot === (width === 390 ? 'actions' : 'overflow'));
+            expect(title.scrollWidth).to.be.at.most(title.clientWidth + 1);
+            expect(title.scrollHeight).to.be.at.most(title.clientHeight + 1);
+            expect(title.getBoundingClientRect().right).to.be.at.most(save.getBoundingClientRect().left);
+            checkTargets(host, save, trigger.hidden ? qs(shadow(cancel), 'button') : trigger);
         }
     });
 

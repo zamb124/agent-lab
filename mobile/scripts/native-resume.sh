@@ -39,14 +39,6 @@ if [[ $platform == ios ]]; then
     xcrun simctl spawn "$device" defaults write com.apple.WebInspector RemoteInspectionEnabled -bool YES
     xcrun simctl spawn "$device" defaults write com.apple.mobilesafari WebKitDeveloperExtrasEnabledPreferenceKey -bool YES
     xcrun simctl spawn "$device" launchctl kickstart -k user/501/com.apple.webinspectord
-    if [[ ${LINNEX_SIM_FILES:-0} == 1 ]]; then
-        if lsof -nP -iTCP:18106 -sTCP:LISTEN >/dev/null; then echo 'XCTest port 18106 is busy' >&2; exit 1; fi
-        npm install --prefix "$dir" --no-save --ignore-scripts --no-audit --no-fund appium-webdriveragent@17.4.0
-        TEST_RUNNER_USE_PORT=18106 TEST_RUNNER_USE_IP=127.0.0.1 TEST_RUNNER_MJPEG_SERVER_PORT=0 \
-            xcodebuild -quiet -project "$dir/node_modules/appium-webdriveragent/WebDriverAgent.xcodeproj" \
-            -scheme WebDriverAgentRunner -destination "id=$device" -derivedDataPath "$dir/wda-dd" -jobs 4 test CODE_SIGNING_ALLOWED=NO &
-        runner=$!
-    fi
 elif [[ $platform == android ]]; then
     export ANDROID_HOME=${ANDROID_HOME:-"$HOME/Library/Android/sdk"}
     export PATH="$ANDROID_HOME/platform-tools:$PATH"
@@ -114,7 +106,6 @@ if [[ ${LINNEX_SIM_CALENDAR:-0} == 1 ]]; then
     products=(linnex)
 fi
 bash mobile/scripts/resume-build.sh "$platform" "${products[@]}"
-deadline=$((SECONDS+240))
 if [[ $platform == android ]]; then
     # A fresh AVD boots in parallel with Gradle. This limit only covers provisioning, before app launch.
     boot_timeout=${LINNEX_ANDROID_BOOT_TIMEOUT:-600}
@@ -130,8 +121,7 @@ if [[ $platform == android ]]; then
     if [[ $tag == google_apis ]]; then
         adb -s "$device" shell pm path com.google.android.gms | grep -q '^package:'
         # This AVD has only the emulated access point. A new image can still be offline at boot_completed.
-        adb -s "$device" shell 'svc wifi enable && svc data enable'
-        until adb -s "$device" shell cmd wifi status | grep "^Wifi is enabled" >/dev/null; do
+        until adb -s "$device" shell 'svc wifi enable && cmd wifi status' | grep "^Wifi is enabled" >/dev/null; do
             if ! kill -0 "$runner" || (( SECONDS >= deadline )); then
                 echo "Android Wi-Fi did not start" >&2
                 exit 1
@@ -192,7 +182,17 @@ if [[ $platform == android ]]; then
         done
         exit 0
     fi
-elif [[ -n $runner ]]; then
+elif [[ ${LINNEX_SIM_FILES:-0} == 1 ]]; then
+    # Avoid competing with two app builds for the simulator's XCTest services.
+    npm install --prefix "$dir" --no-save --ignore-scripts --no-audit --no-fund appium-webdriveragent@17.4.0
+    wda=(-quiet -project "$dir/node_modules/appium-webdriveragent/WebDriverAgent.xcodeproj"
+        -scheme WebDriverAgentRunner -destination "id=$device" -derivedDataPath "$dir/wda-dd" -jobs 2 CODE_SIGNING_ALLOWED=NO)
+    xcodebuild "${wda[@]}" build-for-testing
+    if lsof -nP -iTCP:18106 -sTCP:LISTEN >/dev/null; then echo 'XCTest port 18106 is busy' >&2; exit 1; fi
+    TEST_RUNNER_USE_PORT=18106 TEST_RUNNER_USE_IP=127.0.0.1 TEST_RUNNER_MJPEG_SERVER_PORT=0 \
+        xcodebuild "${wda[@]}" test-without-building &
+    runner=$!
+    deadline=$((SECONDS+240))
     until curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:18106/status >/dev/null 2>&1; do
         if ! kill -0 "$runner" || (( SECONDS >= deadline )); then
             echo "WebDriverAgent did not become ready on the temporary simulator" >&2
@@ -200,10 +200,10 @@ elif [[ -n $runner ]]; then
         fi
         # Xcode may leave its runner suspended while waiting for the simulator's
         # Instruments service. Only resume this simulator's stopped XCTest process.
-        pid=$(xcrun simctl spawn "$device" launchctl list | awk '/UIKitApplication:com.facebook.WebDriverAgentRunner.xctrunner/ {print $1}')
-        if [[ $pid =~ ^[0-9]+$ && $(ps -p "$pid" -o stat=) == T* ]]; then
-            kill -CONT "$pid"
-        fi
+        # Inspect the host process table. simctl spawn itself can block on a stalled simulator.
+        pid=$(ps -axww -o pid=,stat=,comm= | awk -v device="/Devices/$device/data/" '
+            $2 ~ /^T/ && index($0, device) && /\/WebDriverAgentRunner-Runner[.]app\/WebDriverAgentRunner-Runner$/ {print $1}')
+        if [[ $pid =~ ^[0-9]+$ ]]; then kill -CONT "$pid"; fi
         sleep 1
     done
 fi

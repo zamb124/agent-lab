@@ -46,9 +46,9 @@ from apps.flows.src.models.execution_limits import get_graph_max_iterations
 from apps.flows.src.models.flow_config import (
     CodeEdgeCondition,
     Edge,
-    EdgeCondition,
     SimpleEdgeCondition,
 )
+from apps.flows.src.runners.remote import FunctionProgram
 from apps.flows.src.runtime.exceptions import (
     BreakpointInterrupt,
     EdgeConditionError,
@@ -151,10 +151,15 @@ class Flow:
 
         self.edges: list[Edge] = [Edge.model_validate(edge) for edge in edges]
 
-        # Индекс edges по from_node
-        self._edges_by_from: dict[str, list[tuple[int, Edge]]] = {}
+        self._edges_by_from: dict[str, list[tuple[int, Edge, FunctionProgram | SimpleEdgeCondition | None]]] = {}
         for index, edge in enumerate(self.edges):
-            self._edges_by_from.setdefault(edge.from_node, []).append((index, edge))
+            condition = edge.condition
+            if isinstance(condition, CodeEdgeCondition):
+                condition = FunctionProgram(
+                    language=condition.language, code=condition.code,
+                    entrypoint=condition.entrypoint, program_id=condition.program_id,
+                )
+            self._edges_by_from.setdefault(edge.from_node, []).append((index, edge, condition))
 
         self._join_required: dict[str, frozenset[str]] = self._build_join_required_predecessors()
 
@@ -246,13 +251,18 @@ class Flow:
             )
         return policy
 
-    async def _edge_is_active(self, index: int, edge: Edge, state: ExecutionState) -> bool:
-        if edge.condition is None:
+    async def _edge_is_active(
+        self, index: int, edge: Edge, condition: FunctionProgram | SimpleEdgeCondition | None,
+        state: ExecutionState,
+    ) -> bool:
+        if condition is None:
             return True
         target = edge.to_node if edge.to_node is not None else "END"
         try:
-            return await self._evaluate_condition(
-                edge.condition, state, edge_index=index, from_node=edge.from_node, to_node=target
+            if isinstance(condition, SimpleEdgeCondition):
+                return self._evaluate_simple_condition(condition, state)
+            return await self._evaluate_code_condition(
+                condition, state, edge_index=index, from_node=edge.from_node, to_node=target,
             )
         except Exception as exc:
             raise EdgeConditionError(index, edge.from_node, target, exc) from exc
@@ -738,8 +748,8 @@ class Flow:
         for source in completed_ids:
             outgoing = self._edges_by_from.get(source, [])
             matched = False
-            for index, edge in outgoing:
-                if not await self._edge_is_active(index, edge, state):
+            for index, edge, condition in outgoing:
+                if not await self._edge_is_active(index, edge, condition, state):
                     continue
                 matched = True
                 target = edge.to_node
@@ -880,32 +890,6 @@ class Flow:
             }
         )
 
-    async def _evaluate_condition(
-        self,
-        condition: EdgeCondition,
-        state: ExecutionState,
-        *,
-        edge_index: int | None = None,
-        from_node: str | None = None,
-        to_node: str | None = None,
-    ) -> bool:
-        """
-        Вычисляет условие перехода.
-
-        Поддерживаемые форматы:
-        1. SimpleEdgeCondition: {"type": "simple", "variable": "route", "operator": "==", "value": "order"}
-        2. CodeEdgeCondition: {"type": "code", "language": "javascript", "code": "..."}
-        """
-        if isinstance(condition, SimpleEdgeCondition):
-            return self._evaluate_simple_condition(condition, state)
-        return await self._evaluate_code_condition(
-            condition,
-            state,
-            edge_index=edge_index,
-            from_node=from_node,
-            to_node=to_node,
-        )
-
     def _evaluate_simple_condition(self, condition: SimpleEdgeCondition, state: ExecutionState) -> bool:
         """Вычисляет простое условие: variable operator value."""
         variable = condition.variable
@@ -967,32 +951,21 @@ class Flow:
 
     async def _evaluate_code_condition(
         self,
-        condition: CodeEdgeCondition,
+        program: FunctionProgram,
         state: ExecutionState,
         *,
-        edge_index: int | None = None,
-        from_node: str | None = None,
-        to_node: str | None = None,
+        edge_index: int,
+        from_node: str,
+        to_node: str,
     ) -> bool:
-        """
-        Вычисляет условие перехода по program_id.
-
-        Контракт тот же, что у code_node/tool: entrypoint `(args, state)`.
-        Точка входа фиксируется при публикации.
-        Condition исполняется на копии state, поэтому переходы не мутируют runtime state.
-        """
-        language = condition.language
-        if condition.program_id is None:
-            condition.program_id = await self.execution.sandbox_runner.bind(
-                condition.code, state, language=language, entrypoint=condition.entrypoint,
-            )
+        program_id = await program.resolve(self.execution.sandbox_runner, state)
         input_payload = require_json_object(
             {
                 "flow_id": self.flow_id,
                 "edge_index": edge_index,
                 "from_node": from_node,
                 "to_node": to_node,
-                "program_id": condition.program_id,
+                "program_id": program_id,
                 "state_hash": hash_state_json(projection_json(state)),
             },
             "edge.code_condition.activity_input",
@@ -1008,8 +981,8 @@ class Flow:
             activity_id=activity_id,
             from_node=from_node,
             input_payload=input_payload,
-            program_id=condition.program_id,
-            language=language,
+            program_id=program_id,
+            language=program.language,
             state=state,
         )
 
@@ -1017,9 +990,9 @@ class Flow:
     def _durable_edge_activity_id(
         *,
         state: ExecutionState,
-        edge_index: int | None,
-        from_node: str | None,
-        to_node: str | None,
+        edge_index: int,
+        from_node: str,
+        to_node: str,
         input_payload: JsonObject,
     ) -> str:
         input_hash = hash_state_json(input_payload)
@@ -1028,8 +1001,6 @@ class Flow:
 
         if execution_branch_id is None or evaluation_sequence is None:
             raise RuntimeError("Code edge condition requires attached durable edge context")
-        if edge_index is None or from_node is None or to_node is None:
-            raise RuntimeError("Code edge condition requires explicit edge scope")
 
         return (
             f"{state.session_id}:{execution_branch_id}:edge:{edge_index}:"

@@ -315,6 +315,13 @@ describe('crm entity detail — memory observation page', function () {
     it('returns from Worktracker to the same CRM draft and keyboard trigger', async () => {
         await setViewport({ width: 390, height: 844 });
         const { page, root, badge, card, reads } = await linkedTask(true);
+        const header = shadow(qs(root, 'page-header'));
+        const title = qs(header, '.title');
+        await document.fonts.ready;
+        expect(title.textContent).to.equal(ENTITY.name);
+        expect(title.scrollHeight).to.be.at.most(title.clientHeight + 1);
+        expect(title.scrollWidth).to.be.at.most(title.clientWidth + 1);
+        expect(qs(header, '.subtitle').textContent).to.contain('agent-brain');
         const name = qs(shadow(card), '.edit-name-status-row platform-field[type="string"]');
         name.dispatchEvent(new CustomEvent('change', { detail: { value: 'Draft before task' } }));
         await settleAnimations(page);

@@ -466,17 +466,8 @@ export class FlowsHomePage extends PlatformPage {
     _renderMobileCatalog() {
         return html`
             <page-header full-bleed title=${this.t('flows_home.mobile_catalog_title')}>
-                <platform-button
-                    slot="leading"
-                    variant="ghost"
-                    icon-only
-                    density="dense"
-                    title=${this.t('flows_home.mobile_back_home')}
-                    aria-label=${this.t('flows_home.mobile_back_home')}
-                    @click=${() => this._closeMobileCatalog()}
-                >
-                    <platform-icon name="chevron-left" size="20"></platform-icon>
-                </platform-button>
+                <platform-button slot="leading" variant="ghost" density="compact" icon-only icon="arrow-left"
+                    aria-label=${this.t('flows_home.mobile_back_home')} @click=${this._closeMobileCatalog}></platform-button>
             </page-header>
             <div class="mobile-catalog-shell">
                 <flows-catalog-list

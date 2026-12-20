@@ -10,7 +10,7 @@ import uuid
 from collections import OrderedDict
 from contextvars import ContextVar
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Never
 from weakref import WeakValueDictionary
 
@@ -184,6 +184,7 @@ class FunctionProgram:
     code: str | None
     entrypoint: str | None
     program_id: str | None = None
+    _binding: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.entrypoint is not None:
@@ -192,14 +193,18 @@ class FunctionProgram:
             self.code = None
 
     async def resolve(self, runner: RemoteSandboxRunner, state: ExecutionState) -> str:
-        if self.program_id is None:
+        if self.program_id is not None:
+            return self.program_id
+        async with self._binding:
+            if self.program_id is not None:
+                return self.program_id
             if not self.code or not self.code.strip():
                 raise ValueError("function source is required for publication")
             self.program_id = await runner.bind(
                 self.code, state, language=self.language, entrypoint=self.entrypoint,
             )
             self.code = None
-        return self.program_id
+            return self.program_id
 
 
 class RemoteSandboxRunner:

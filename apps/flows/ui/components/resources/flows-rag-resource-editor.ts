@@ -5,7 +5,7 @@
  * field-pill (suffix +), без отдельной громоздкой формы.
  */
 
-import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { fileDropZoneStyles, FileDropZone } from '@platform/lib/components/file-drop-zone.js';
 import { editorSummary } from '../../styles/flows-shared.styles.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController, SliceController, ControllerFor } from '@platform/lib/base/use-resource.js';
@@ -56,7 +56,6 @@ export class FlowsRagResourceEditor extends PlatformElement {
         _showCreate: { state: true },
         _createName: { state: true },
         _createDescription: { state: true },
-        _dragOver: { state: true },
     }
     declare resourceId: string;
     declare resource: Record<string, unknown> | null;
@@ -65,10 +64,14 @@ export class FlowsRagResourceEditor extends PlatformElement {
     declare _showCreate: boolean;
     declare _createName: string;
     declare _createDescription: string;
-    declare _dragOver: boolean;
+    private readonly files = new FileDropZone({
+        onFile: file => this._uploadFile(file),
+        onMultiple: () => this.toast('platform:file_picker.error_single_file', { type: 'warning' }),
+    });
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        fileDropZoneStyles,
         css`
             :host { display: block; }
             .hint {
@@ -145,27 +148,6 @@ export class FlowsRagResourceEditor extends PlatformElement {
                 font-size: var(--text-xs);
                 color: var(--error);
             }
-            .drop-zone {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                justify-content: center;
-                gap: var(--space-1);
-                padding: var(--space-4);
-                border: 1px dashed var(--border-subtle);
-                border-radius: var(--radius-md);
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                cursor: pointer;
-            }
-            .drop-zone.drag-over {
-                border-color: var(--accent);
-                background: var(--glass-solid-medium);
-            }
-            .drop-zone[aria-disabled='true'] {
-                opacity: 0.5;
-                cursor: not-allowed;
-            }
             .result-card {
                 padding: var(--space-3);
                 border: 1px solid var(--border-subtle);
@@ -224,7 +206,6 @@ export class FlowsRagResourceEditor extends PlatformElement {
         this._showCreate = false;
         this._createName = '';
         this._createDescription = '';
-        this._dragOver = false;
         this._pendingCreateName = '';
         this._namespaces = this.useResource('rag/namespaces');
         this._searchDefaults = this.useOp('rag/search_defaults');
@@ -543,65 +524,12 @@ export class FlowsRagResourceEditor extends PlatformElement {
         if (!(file instanceof File)) {
             throw new Error('flows-rag-resource-editor: File required');
         }
+        if (this._upload.busy) return;
         void this._upload.run({
             namespace_id: namespace,
             file,
             metadata: this._uploadMetadata(),
         });
-    }
-
-    _triggerFileInput() {
-        if (this._namespaceValue().length === 0) {
-            throw new Error('flows-rag-resource-editor: namespace required for upload');
-        }
-        const input = this.renderRoot.querySelector('input[type="file"]');
-        if (!(input instanceof HTMLInputElement)) {
-            throw new Error('flows-rag-resource-editor: file input missing');
-        }
-        input.click();
-    }
-
-    _onFileInputChange(e: Event) {
-        const input = e.target;
-        if (!(input instanceof HTMLInputElement)) {
-            throw new Error('flows-rag-resource-editor: file input change');
-        }
-        const selected = input.files === null || input.files.length === 0 ? undefined : input.files[0];
-        input.value = '';
-        if (selected === undefined) return;
-        this._uploadFile(selected);
-    }
-
-    _onDragOver(e: Event) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (this._namespaceValue().length === 0) {
-            return;
-        }
-        this._dragOver = true;
-    }
-
-    _onDragLeave(e: Event) {
-        e.preventDefault();
-        e.stopPropagation();
-        this._dragOver = false;
-    }
-
-    _onDrop(e: Event) {
-        e.preventDefault();
-        e.stopPropagation();
-        this._dragOver = false;
-        if (this._namespaceValue().length === 0) {
-            throw new Error('flows-rag-resource-editor: namespace required for upload');
-        }
-        if (!(e instanceof DragEvent)) {
-            throw new Error('flows-rag-resource-editor: drop event required');
-        }
-        const transfer = e.dataTransfer;
-        const files = transfer === null ? null : transfer.files;
-        const dropped = files === null || files.length === 0 ? undefined : files[0];
-        if (dropped === undefined) return;
-        this._uploadFile(dropped);
     }
 
     async _removeDocument(documentId: unknown) {
@@ -700,55 +628,28 @@ export class FlowsRagResourceEditor extends PlatformElement {
                         title=${this.t('rag_resource_editor.documents_upload')}
                         aria-label=${this.t('rag_resource_editor.documents_upload')}
                         ?disabled=${!enabled || uploading}
-                        @click=${() => this._triggerFileInput()}
+                        @click=${this.files.open}
                     >
                         ${uploading
                             ? html`<platform-spinner size="sm" aria-hidden="true"></platform-spinner>`
                             : html`<platform-icon name="paperclip" size="16"></platform-icon>`}
                     </platform-button>
                 </div>
-                ${renderFileInput({
-                    disabled: !enabled || uploading,
-                    onChange: this._onFileInputChange,
-                })}
+                ${this.files.renderInput(!enabled || uploading)}
                 ${!enabled
                     ? html`<p class="hint">${this.t('rag_resource_editor.documents_disabled')}</p>`
                     : loading
                         ? html`<p class="hint"><platform-spinner size="xs"></platform-spinner> ${this.t('rag_resource_editor.documents_loading')}</p>`
                         : items.length === 0
-                            ? html`
-                                <div
-                                    class="drop-zone ${this._dragOver ? 'drag-over' : ''}"
-                                    role="button"
-                                    tabindex="0"
-                                    aria-disabled="false"
-                                    @click=${() => this._triggerFileInput()}
-                                    @keydown=${(e: KeyboardEvent) => {
-                                        if (e.key === 'Enter' || e.key === ' ') {
-                                            e.preventDefault();
-                                            this._triggerFileInput();
-                                        }
-                                    }}
-                                    @dragover=${this._onDragOver}
-                                    @dragleave=${this._onDragLeave}
-                                    @drop=${this._onDrop}
-                                >
-                                    <platform-icon name="cloud" size="20"></platform-icon>
-                                    <span>${uploading
-                                        ? this.t('rag_resource_editor.uploading')
-                                        : this.t('rag_resource_editor.documents_drop')}</span>
-                                </div>
-                            `
-                            : html`
-                                <div
-                                    class="docs-list"
-                                    @dragover=${this._onDragOver}
-                                    @dragleave=${this._onDragLeave}
-                                    @drop=${this._onDrop}
-                                >
+                            ? this.files.renderButton({
+                                label: uploading ? this.t('rag_resource_editor.uploading') : this.t('rag_resource_editor.documents_drop'),
+                                disabled: uploading,
+                            })
+                            : this.files.renderTarget(html`
+                                <div class="docs-list">
                                     ${items.map((doc) => this._renderDocumentRow(doc))}
                                 </div>
-                            `}
+                            `)}
             </div>
         `;
     }

@@ -31,14 +31,18 @@ from core.config import get_settings
 from core.identity.company_membership import remove_company_membership
 from core.models.identity_models import Company, User
 from core.push.channels import get_push_channels
-from core.push.delivery import PushReport, deliver_push, delivery_receipt_key
+from core.push.delivery import PushReport, deliver_push
 from core.push.message import PushMessage
 from core.push.models import PushSubscription
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from core.utils.tokens import get_token_service
 from tests.fixtures.auth import set_test_company_member_roles
 from tests.realtime.centrifugo_ws import connect_centrifugo
-from tests.realtime.flow_notifications import completion_job, completion_snapshot
+from tests.realtime.flow_notifications import (
+    completion_job,
+    completion_snapshot,
+    require_provider_acceptance,
+)
 from tests.ui.browser_auth import AUTH_TOKEN_COOKIE
 from tests.ui.desktop.native_chat import FIND
 from tests.ui.e2e.android_webview import AndroidDevice
@@ -624,10 +628,9 @@ async def open_banner(
                 initiator_user_id=subscription.user_id, response=response,
             )
         event = await completion_snapshot(socket, probe.realtime, denied_token=traffic.second_token, task_id=task_id)
-    key = delivery_receipt_key(event.event_id, subscription.push_subscription_id)
-    async with asyncio.timeout(10):
-        while await probe.frontend.redis_client.get(key) != "done":
-            await asyncio.sleep(.1)
+    await require_provider_acceptance(
+        probe.frontend.redis_client, event.event_id, subscription.push_subscription_id, timeout=10,
+    )
     return PushMessage.from_notification(
         event.event_id, notification, company_id=PRIMARY, recipient_id=subscription.user_id,
     )

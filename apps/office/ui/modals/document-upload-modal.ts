@@ -2,9 +2,8 @@
 import { html, css, nothing, type CSSResultGroup, type PropertyDeclarations } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
-import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { FileDropZone, fileDropZoneStyles } from '@platform/lib/components/file-drop-zone.js';
 import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
-import { surfaceActionStyles } from '@platform/lib/styles/shared/button.styles.js';
 import { menuTrigger } from '@platform/lib/styles/shared/action-menu.styles.js';
 import { buildOfficeDocumentFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -29,11 +28,10 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
     static override properties: PropertyDeclarations = {
         catalogId: { type: String },
         initialFiles: { attribute: false },
-        dragOver: { state: true },
     };
     declare catalogId: string;
     declare initialFiles: File[];
-    private declare dragOver: boolean;
+    private readonly files = new FileDropZone({ onFiles: files => this.addFiles(files) });
 
     private readonly transfer = this.useOp('platform/file_create');
     private readonly register = this.useOp('office/document_upload');
@@ -48,38 +46,12 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
 
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
-        surfaceActionStyles,
+        fileDropZoneStyles,
         progressStyles,
         css`
             .form-grid, .file-list { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); }
-            .form-grid { gap: var(--space-4); }
             .file-list { gap: var(--space-2); }
-            .drop-zone {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-6);
-                border: 1px dashed var(--glass-border-strong);
-                border-radius: var(--radius-xl);
-                background: var(--glass-solid-subtle);
-                box-shadow: var(--glass-inner-glow-subtle), var(--glass-shadow-subtle);
-                cursor: pointer;
-                font: inherit;
-                font-weight: var(--font-semibold);
-                color: var(--text-primary);
-                transition: var(--motion-transition-colors);
-            }
-            .drop-zone.compact {
-                flex-direction: row;
-                justify-content: center;
-                padding: var(--space-3);
-                font-size: var(--text-sm);
-            }
-            .drop-zone.drag-over { border-color: var(--accent); background: var(--accent-subtle); }
-            .drop-zone:disabled { cursor: default; color: var(--text-secondary); }
-            .drop-zone platform-icon { color: var(--accent); }
-            .drop-hint, .summary, .status {
+            .summary, .status {
                 font-size: var(--text-sm);
                 font-weight: var(--font-medium);
                 color: var(--text-secondary);
@@ -100,7 +72,6 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
         this.size = 'md';
         this.catalogId = '';
         this.initialFiles = [];
-        this.dragOver = false;
     }
 
     override connectedCallback(): void {
@@ -310,36 +281,24 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
         const done = this.entries.filter(entry => entry.status === 'done').length;
         const failed = this.entries.filter(entry => entry.status === 'failed' || entry.status === 'unconfirmed').length;
         return html`
-            <form class="form-grid" @submit=${this._onSubmit}
-                @dragover=${(e: DragEvent) => { e.preventDefault(); this.dragOver = !this.loading; }}
-                @dragleave=${(e: DragEvent) => {
-                    if (!(e.relatedTarget instanceof Node && e.currentTarget instanceof Element && e.currentTarget.contains(e.relatedTarget))) {
-                        this.dragOver = false;
-                    }
-                }}
-                @drop=${(e: DragEvent) => {
-                    e.preventDefault();
-                    this.dragOver = false;
-                    if (e.dataTransfer) this.addFiles(e.dataTransfer.files);
-                }}>
-                ${renderFileInput({ multiple: true, disabled: this.loading, onChange: e => {
-                    if (e.target instanceof HTMLInputElement && e.target.files) this.addFiles(e.target.files);
-                } })}
-                <button type="button" class="drop-zone surface-action ${count ? 'compact' : ''} ${this.dragOver ? 'drag-over' : ''}"
-                    ?disabled=${this.loading}
-                    @click=${() => this.renderRoot.querySelector<HTMLInputElement>('input[type="file"]')?.click()}>
-                    <platform-icon name="cloud" size=${count ? 20 : 32}></platform-icon>
-                    ${count ? this.t('document_upload_modal.add') : this.t('document_upload_modal.drop_here')}
-                    ${count ? nothing : html`<span class="drop-hint">${this.t('document_upload_modal.drop_or_choose')}</span>`}
-                </button>
-                <p class="summary ${failed ? 'error' : ''}" role="status" aria-atomic="true">
-                    ${failed ? this.t('document_upload_modal.upload_partial', { done, failed })
-                        : this.loading || done ? this.t('document_upload_modal.completed', { done, count })
-                        : count ? this.t('document_upload_modal.files_count', { count }) : nothing}
-                </p>
-                ${count ? html`<div class="file-list">
-                    ${repeat(this.entries, entry => entry.key, entry => this.renderEntry(entry))}
-                </div>` : nothing}
+            <form class="form-grid" @submit=${this._onSubmit}>
+                ${this.files.renderInput(this.loading)}
+                ${this.files.renderButton({
+                    compact: count > 0,
+                    disabled: this.loading,
+                    label: count ? this.t('document_upload_modal.add') : this.t('document_upload_modal.drop_here'),
+                    hint: count ? undefined : this.t('document_upload_modal.drop_or_choose'),
+                    queue: html`
+                        <p class="summary ${failed ? 'error' : ''}" role="status" aria-atomic="true">
+                            ${failed ? this.t('document_upload_modal.upload_partial', { done, failed })
+                                : this.loading || done ? this.t('document_upload_modal.completed', { done, count })
+                                : count ? this.t('document_upload_modal.files_count', { count }) : nothing}
+                        </p>
+                        ${count ? html`<div class="file-list">
+                            ${repeat(this.entries, entry => entry.key, entry => this.renderEntry(entry))}
+                        </div>` : nothing}
+                    `,
+                })}
             </form>
         `;
     }

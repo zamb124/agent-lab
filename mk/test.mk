@@ -73,12 +73,13 @@ AGENT_ACCESS_TESTS := \
 # Native client compatibility requires installed CLIs and an unlocked OS credential store.
 .PHONY: test-agent-access
 test-agent-access: agent-stores
-	@command -v codex >/dev/null && command -v claude >/dev/null && command -v opencode >/dev/null && command -v cursor-agent >/dev/null || { echo "Install Codex, Claude Code, OpenCode and Cursor Agent first"; exit 1; }
+	@command -v codex >/dev/null && command -v claude >/dev/null && command -v opencode >/dev/null && command -v cursor-agent >/dev/null && command -v copilot >/dev/null || { echo "Install Codex, Claude Code, OpenCode, Copilot CLI and Cursor Agent first"; exit 1; }
 	@uv run pytest --collect-only -n0 -qq $(AGENT_ACCESS_TESTS)
 	@uv run python -m scripts.build.capabilities --check
 	@npm --prefix sdk/typescript run build
 	@npm --prefix sdk/typescript test
 	@cd desktop && cargo test --locked -p linnex-core mcp_install -- --include-ignored
+	@npm run test:core-browser -- --files tests/frontend_core/browser/companion/mcp-connections.spec.ts
 	@WORKERS=1 PYTHONUNBUFFERED=1 \
 	    uv run python -m scripts.testing.stack up --infra --wait-for-stack \
 	    --pytest-after -n0 --reruns 0 -v --tb=short --show-capture=no \

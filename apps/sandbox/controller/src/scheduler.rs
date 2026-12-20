@@ -5,7 +5,10 @@ use sandbox_protocol::{Event, Image, MESSAGE, Operation, Request, receive, send}
 use serde::Deserialize;
 use std::{
     collections::{HashMap, VecDeque},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use tokio::{
@@ -32,6 +35,67 @@ struct Standby {
     image: Image,
     offer: oneshot::Sender<Job>,
     id: String,
+    ready: Arc<AtomicBool>,
+}
+
+struct Reservation {
+    accept: oneshot::Receiver<Job>,
+    ready: Arc<AtomicBool>,
+}
+
+#[derive(Default)]
+struct Pool(VecDeque<Standby>);
+
+impl Pool {
+    fn reserve(&mut self, image: Image, id: String) -> Reservation {
+        let (offer, accept) = oneshot::channel();
+        let ready = Arc::new(AtomicBool::new(false));
+        self.0.push_back(Standby {
+            image,
+            id,
+            offer,
+            ready: ready.clone(),
+        });
+        Reservation { accept, ready }
+    }
+
+    fn assign(&mut self, mut job: Job) -> Option<Job> {
+        if job.request.operation != Operation::Run {
+            return Some(job);
+        }
+        // Startup order is not readiness order. Keep FIFO within each state.
+        loop {
+            let index = self
+                .0
+                .iter()
+                .enumerate()
+                .filter(|(_, vm)| vm.image == job.request.image)
+                .min_by_key(|(_, vm)| !vm.ready.load(Ordering::Acquire))
+                .map(|(index, _)| index);
+            let Some(vm) = index.and_then(|i| self.0.remove(i)) else {
+                return Some(job);
+            };
+            match vm.offer.send(job) {
+                Ok(()) => return None,
+                Err(unclaimed) => job = unclaimed,
+            }
+        }
+    }
+
+    fn retire(&mut self, id: &str) {
+        self.0.retain(|vm| vm.id != id && !vm.offer.is_closed());
+    }
+
+    fn contains(&self, image: &Image) -> bool {
+        self.0
+            .iter()
+            .any(|vm| &vm.image == image && !vm.offer.is_closed())
+    }
+
+    fn evict(&mut self) {
+        self.0.retain(|vm| !vm.offer.is_closed());
+        self.0.pop_front();
+    }
 }
 
 #[derive(Default)]
@@ -150,27 +214,20 @@ impl Node {
         Ok(())
     }
 
-    fn launch(&self, job: Job, active: &mut JoinSet<Result<String>>, pool: &mut VecDeque<Standby>) {
+    fn launch(&self, job: Job, active: &mut JoinSet<Result<String>>, pool: &mut Pool) {
         let image = &job.request.image;
         let vm = Vm::new(Store::new(self.client.clone(), image.namespace()));
         // Register the single assignment before spawning, so a run racing a refill
         // joins its startup instead of booting a second VM for the same request.
-        let reservation = (job.request.operation == Operation::Warm).then(|| {
-            let (offer, accept) = oneshot::channel();
-            pool.push_back(Standby {
-                image: image.clone(),
-                offer,
-                id: vm.id.clone(),
-            });
-            accept
-        });
+        let reservation = (job.request.operation == Operation::Warm)
+            .then(|| pool.reserve(image.clone(), vm.id.clone()));
         active.spawn(Self::execute(job, vm, reservation, self.cache.clone()));
     }
 
     async fn execute(
         mut job: Job,
         mut vm: Vm,
-        mut reservation: Option<oneshot::Receiver<Job>>,
+        mut reservation: Option<Reservation>,
         cache: Arc<Cache>,
     ) -> Result<String> {
         let image = job.request.image.clone();
@@ -209,9 +266,10 @@ impl Node {
             let assign = async {
                 let ready = Instant::now();
                 let mut hot = false;
-                if let Some(accept) = &mut reservation {
+                if let Some(slot) = &mut reservation {
+                    slot.ready.store(true, Ordering::Release);
                     send(&mut job.peer, &Event::Installed).await?;
-                    job = match timeout(Duration::from_secs(15), accept).await {
+                    job = match timeout(Duration::from_secs(15), &mut slot.accept).await {
                         Ok(Ok(next)) => next,
                         _ => return Ok(()),
                     };
@@ -224,8 +282,8 @@ impl Node {
         }
         .await;
         if let Some(mut slot) = reservation {
-            slot.close();
-            if let Ok(mut waiting) = slot.try_recv() {
+            slot.accept.close();
+            if let Ok(mut waiting) = slot.accept.try_recv() {
                 match &result {
                     Ok(()) => {
                         let _ = send(&mut waiting.peer, &Event::Missing).await;
@@ -310,7 +368,7 @@ pub async fn serve(client: Arc<Client>, listener: UnixListener) -> Result<()> {
     let mut installs = JoinSet::<Result<()>>::new();
     let mut queue = Queue::default();
     let mut refills = Refills::default();
-    let mut idle = VecDeque::<Standby>::new();
+    let mut idle = Pool::default();
     let mut shutdown = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     loop {
         tokio::select! {
@@ -318,13 +376,13 @@ pub async fn serve(client: Arc<Client>, listener: UnixListener) -> Result<()> {
             _=shutdown.recv()=>break,
             Some(done)=active.join_next(),if !active.is_empty()=>{
                 let id=done??;
-                idle.retain(|vm|vm.id!=id);
+                idle.retire(&id);
                 if let Some(job)=queue.pop().or_else(||refills.next()){
                     node.launch(job,&mut active,&mut idle);
                 }
             }
             Some(done)=installs.join_next(),if !installs.is_empty()=>{done??;}
-            Some(mut job)=rx.recv()=>{
+            Some(job)=rx.recv()=>{
                 let op=job.request.operation;
                 let owner=node.clone();
                 if op==Operation::Install{
@@ -332,14 +390,11 @@ pub async fn serve(client: Arc<Client>, listener: UnixListener) -> Result<()> {
                     else{installs.spawn(async move{owner.install(job).await});}
                     continue
                 }
-                if op==Operation::Run && let Some(index)=idle.iter().position(|vm|vm.image==job.request.image)
-                    && let Some(vm)=idle.remove(index){
-                    match vm.offer.send(job){Ok(())=>continue,Err(recovered)=>job=recovered}
-                }
+                let Some(job) = idle.assign(job) else { continue };
                 if active.len()<limits.slots{
                     node.launch(job,&mut active,&mut idle);
                 }else if op==Operation::Warm{
-                    if idle.iter().any(|vm|vm.image==job.request.image){
+                    if idle.contains(&job.request.image){
                         reject(job).await;
                     }else{
                         refills.request(job,limits.slots).await;
@@ -348,7 +403,7 @@ pub async fn serve(client: Arc<Client>, listener: UnixListener) -> Result<()> {
                     reject(job).await;
                 }else{
                     queue.push(job);
-                    idle.pop_front();
+                    idle.evict();
                 }
             }
         }
@@ -388,6 +443,48 @@ mod tests {
             client,
         )
     }
+    #[tokio::test]
+    async fn ready_before_starting_and_fifo_among_ready_guests() {
+        let mut pool = Pool::default();
+        let (first, _client) = job("a", "program");
+        let image = first.request.image.clone();
+        let mut starting = pool.reserve(image.clone(), "starting".into());
+        let older = pool.reserve(image.clone(), "older".into());
+        let newer = pool.reserve(image.clone(), "newer".into());
+        newer.ready.store(true, Ordering::Release);
+        older.ready.store(true, Ordering::Release);
+        assert!(pool.assign(first).is_none());
+        assert_eq!(older.accept.await.unwrap().request.image, image);
+        assert!(starting.accept.try_recv().is_err());
+        let (second, _other) = job("a", "program");
+        assert!(pool.assign(second).is_none());
+        assert_eq!(newer.accept.await.unwrap().request.image, image);
+        let (third, _third) = job("a", "program");
+        assert!(pool.assign(third).is_none());
+        assert_eq!(starting.accept.await.unwrap().request.image, image);
+        assert!(!pool.contains(&image));
+    }
+
+    #[tokio::test]
+    async fn closed_reservations_cannot_hide_a_ready_guest_or_cross_tenants() {
+        let mut pool = Pool::default();
+        let (run, _client) = job("a", "program");
+        let image = run.request.image.clone();
+        let expired = pool.reserve(image.clone(), "expired".into());
+        expired.ready.store(true, Ordering::Release);
+        drop(expired);
+        let available = pool.reserve(image.clone(), "available".into());
+        available.ready.store(true, Ordering::Release);
+        let (foreign, _foreign) = job("b", "program");
+        assert!(pool.assign(foreign).is_some());
+        let (mut build, _build) = job("a", "program");
+        build.request.operation = Operation::Build;
+        assert!(pool.assign(build).is_some());
+        assert!(pool.assign(run).is_none());
+        assert_eq!(available.accept.await.unwrap().request.image, image);
+        assert!(pool.0.is_empty());
+    }
+
     #[tokio::test]
     async fn fair_across_tenants_fifo_within_each_tenant() {
         let mut queued = Queue::default();

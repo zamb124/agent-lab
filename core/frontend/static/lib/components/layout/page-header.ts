@@ -57,26 +57,7 @@ export class PageHeader extends PlatformElement {
                 min-width: 0;
             }
 
-            ::slotted(.page-header-leading-btn) {
-                flex-shrink: 0;
-                width: 40px;
-                height: 40px;
-                margin-top: 2px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-lg);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--border-subtle);
-                color: var(--text-secondary);
-                cursor: pointer;
-                box-sizing: border-box;
-                padding: 0;
-            }
-            ::slotted(.page-header-leading-btn):hover {
-                background: var(--glass-solid-medium);
-                color: var(--text-primary);
-            }
+            ::slotted([slot="leading"]) { flex: none; }
 
             .title-section {
                 flex: 1;
@@ -134,6 +115,8 @@ export class PageHeader extends PlatformElement {
                 background: var(--glass-solid-subtle);
                 border: 1px solid var(--glass-border-medium);
                 border-radius: var(--radius-md);
+                box-shadow: var(--platform-btn-edge);
+                transition: var(--motion-transition-colors);
             }
             .more[aria-expanded="true"] { background-color: var(--glass-solid-medium); }
             @media (pointer: coarse), (hover: none) {
@@ -192,14 +175,11 @@ export class PageHeader extends PlatformElement {
                     padding: 0 !important;
                 }
                 .title {
+                    font-size: var(--text-xl);
+                    display: -webkit-box;
+                    -webkit-box-orient: vertical;
+                    -webkit-line-clamp: 3;
                     overflow: hidden;
-                    text-overflow: ellipsis;
-                    white-space: nowrap;
-                }
-                ::slotted(.page-header-leading-btn) {
-                    margin-top: 0;
-                    width: var(--control-height-compact);
-                    height: var(--control-height-compact);
                 }
                 ::slotted([slot="tools"]) {
                     grid-area: 2 / 1 / 3 / -1;
@@ -225,11 +205,13 @@ export class PageHeader extends PlatformElement {
                 }
                 .subtitle { flex: 1; min-width: 0; }
                 .description[data-foldable] .description-toggle {
+                    --_surface-hover: var(--selection-bg);
+                    transition: var(--motion-transition-colors);
                     display: grid;
                     place-items: center;
                     flex: none;
                     width: var(--page-header-action-size);
-                    height: var(--control-height-compact);
+                    height: var(--page-header-action-size);
                     padding: 0;
                     border: 0;
                     border-radius: var(--radius-md);
@@ -246,7 +228,6 @@ export class PageHeader extends PlatformElement {
                 }
             }
             @media (max-width: ${MOBILE_MAX_WIDTH_PX}px) {
-                .title { font-size: var(--text-xl); }
                 .title-section:has(+ .toolbar-search-host) {
                     display: none;
                 }
@@ -387,7 +368,7 @@ export class PageHeader extends PlatformElement {
                     ${this.subtitle ? html`
                         <div class="description">
                             <p class="subtitle" id="description">${this.subtitle}</p>
-                            <button class="description-toggle" type="button" aria-controls="description"
+                            <button class="description-toggle surface-action" type="button" aria-controls="description"
                                 aria-expanded=${String(this.descriptionOpen)}
                                 aria-label=${this.t(this.descriptionOpen ? 'menu.hide_description' : 'menu.show_description', {}, 'platform')}
                                 @click=${() => { this.descriptionOpen = !this.descriptionOpen; }}>

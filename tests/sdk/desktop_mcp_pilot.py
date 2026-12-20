@@ -32,6 +32,7 @@ from tests.ui.desktop.native import native_window_lock, start_native_app
         ("OpenCode", "opencode.json*", "mcp", "remote"),
         ("Codex", "config.toml", "mcp_servers", None),
         ("Claude Code", ".claude.json", "mcpServers", "http"),
+        ("GitHub Copilot", "mcp-config.json", "mcpServers", "http"),
     ],
 )
 @pytest.mark.timeout(900)
@@ -138,7 +139,8 @@ async def test_one_click_registers_client(
                             if isinstance(notice, str) and notice:
                                 break
                             await asyncio.sleep(0.25)
-                        assert client in notice and "linnex_help" in notice
+                        assert client in notice
+                        assert ("/mcp auth linnex" if name == "copilot" else "linnex_help") in notice
                         return notice
 
                     async def connection_state():
@@ -154,6 +156,24 @@ async def test_one_click_registers_client(
 
                     assert await connection_state() == {}
                     await click_client()
+                    if name == "copilot":
+                        # Login starts inside Copilot. Registration alone must not create
+                        # a grant, even when the user clicks the same icon a second time.
+                        async with asyncio.timeout(240):
+                            config_file = home / ".copilot" / filename
+                            await wait_for_notice()
+                            contents = config_file.read_bytes()
+                            assert json.loads(contents) == {
+                                section: {"linnex": {
+                                    "url": origin + RESOURCE_PATH, "type": transport, "tools": ["*"],
+                                }},
+                            }
+                            await click_client()
+                            await wait_for_notice()
+                            assert config_file.read_bytes() == contents
+                            assert consent.empty()
+                            assert await connection_state() == {}
+                        return
                     # Observe the real browser launch from the CLI. Follow the same
                     # request with this test company's session, never the host browser's.
                     try:

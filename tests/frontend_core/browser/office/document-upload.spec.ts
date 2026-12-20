@@ -301,6 +301,31 @@ describe('Office upload via Files', function () {
         }
     });
 
+    it('keeps file drag feedback across descendants and accepts a drop on the queue once', async () => {
+        const dialog = await openUpload();
+        const root = shadow(dialog);
+        const target = qs(root, '.file-drop-target');
+        const trigger = qs(root, '.drop-zone');
+        const dataTransfer = new DataTransfer();
+        const drag = () => trigger.dispatchEvent(new DragEvent('dragover', { dataTransfer, bubbles: true, cancelable: true }));
+        dataTransfer.setData('text/plain', 'plain text');
+        expect(drag()).to.be.true;
+        expect(target.hasAttribute('data-drag')).to.be.false;
+        dataTransfer.items.add(file('a.pdf'));
+        expect(drag()).to.be.false;
+        trigger.dispatchEvent(new DragEvent('dragleave', { bubbles: true, relatedTarget: qs(trigger, 'platform-icon') }));
+        expect(target.hasAttribute('data-drag')).to.be.true;
+        trigger.dispatchEvent(new DragEvent('dragleave', { bubbles: true }));
+        expect(target.hasAttribute('data-drag')).to.be.false;
+        drag();
+        drop(trigger, [file('a.pdf')]);
+        await elementUpdated(dialog);
+        expect(target.hasAttribute('data-drag')).to.be.false;
+        drop(qs(root, '.file-list'), [file('b.pdf')]);
+        await elementUpdated(dialog);
+        expect(root.querySelectorAll('platform-file-card')).to.have.length(2);
+    });
+
     it('opens the picker once per keyboard action and restores focus on removal', async () => {
         const dialog = await openUpload();
         const root = shadow(dialog);

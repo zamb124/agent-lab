@@ -16,7 +16,15 @@ export class PageHeaderActions {
         }
         this.fit();
     });
-    private readonly size = new ResizeObserver(() => this.fit());
+    // Moving a command changes the number of title lines and therefore the observed row height.
+    private frame: number | null = null;
+    private readonly size = new ResizeObserver(() => {
+        if (this.frame !== null) return;
+        this.frame = requestAnimationFrame(() => {
+            this.frame = null;
+            this.fit();
+        });
+    });
     private row?: HTMLElement;
     private group?: HTMLElement;
     private more?: HTMLButtonElement;
@@ -45,6 +53,8 @@ export class PageHeaderActions {
         this.host.removeEventListener('slotchange', this.onSlotChange);
         this.widths = new WeakMap();
         this.size.disconnect();
+        if (this.frame !== null) cancelAnimationFrame(this.frame);
+        this.frame = null;
         this.changes.disconnect();
     }
 

@@ -233,7 +233,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let worker = Worker {
             socket: dir.path().join("controller"),
-            store: Store::open(dir.path(), "company", 1 << 20)?,
+            store: Store::new(dir.path(), "company", 1 << 20)?,
             seconds: 5,
         };
         let listener = tokio::net::UnixListener::bind(&worker.socket)?;

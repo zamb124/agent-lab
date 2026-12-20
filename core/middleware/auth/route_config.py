@@ -367,6 +367,12 @@ ROUTE_RULES: list[RouteRule] = [
     RouteRule("/api/lead-requests", context_type="api", auth_required=True),
     RouteRule("/frontend/api/lead-requests", context_type="api", auth_required=True),
 
+    # Очередь обращений об удалении аккаунта доступна только администраторам system.
+    RouteRule("/api/deletion-requests", context_type="api", auth_required=True),
+    RouteRule("/api/deletion-requests/close", context_type="api", auth_required=True),
+    RouteRule("/frontend/api/deletion-requests", context_type="api", auth_required=True),
+    RouteRule("/frontend/api/deletion-requests/close", context_type="api", auth_required=True),
+
     # Админ трейсинг (доступ system проверяется в обработчике)
     RouteRule("/api/platform-tracing/*", context_type="api", auth_required=True),
     RouteRule("/frontend/api/platform-tracing/*", context_type="api", auth_required=True),

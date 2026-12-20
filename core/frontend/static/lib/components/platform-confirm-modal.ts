@@ -12,7 +12,7 @@
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformModal } from './glass-modal.js';
-import { buttonStyles } from '../styles/shared/button.styles.js';
+import { buttonStyles, surfaceActionStyles } from '../styles/shared/button.styles.js';
 import './platform-icon.js';
 import './fields/platform-field.js';
 
@@ -22,6 +22,7 @@ export class PlatformConfirmModal extends PlatformModal {
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
         buttonStyles,
+        surfaceActionStyles,
         css`
             @media (min-width: 481px) {
                 .modal.platform-confirm-panel {
@@ -111,10 +112,6 @@ export class PlatformConfirmModal extends PlatformModal {
             .review details {
                 padding-block: var(--space-3);
                 border-top: 1px solid var(--border-default);
-            }
-            .review summary {
-                cursor: pointer;
-                font-weight: var(--font-semibold);
             }
             .review .description {
                 display: block;
@@ -372,7 +369,7 @@ export class PlatformConfirmModal extends PlatformModal {
                             <div class="review">
                                 ${this.changes.map(change => html`
                                     <details ?open=${this.changes.length === 1 && !change.description}>
-                                        <summary>
+                                        <summary class="surface-action">
                                             ${change.label}
                                             ${change.description ? html`<span class="description">${change.description}</span>` : ''}
                                         </summary>

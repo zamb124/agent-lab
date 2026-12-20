@@ -420,3 +420,37 @@ async def test_vscode_install_payload(tmp_path: Path):
         assert process.returncode == 0, output.decode(errors="replace")
     config = json.loads((data / "User/mcp.json").read_bytes())
     assert config["servers"] == {"linnex": {"type": "http", "url": resource}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(180)
+@pytest.mark.parametrize(
+    "client,filename",
+    [
+        ("GitHub Copilot", ".copilot/mcp-config.json"),
+        ("Gemini CLI", ".gemini/settings.json"),
+        ("Antigravity", ".gemini/config/mcp_config.json"),
+    ],
+)
+async def test_web_registration_command(tmp_path: Path, client: str, filename: str):
+    """Run exactly the command copied from the registry in a clean CLI profile."""
+    import shlex
+
+    resource = "https://example.invalid" + RESOURCE_PATH
+    command = CLIENTS[client]
+    if not shutil.which(command.binary):
+        pytest.skip(f"Requires {client}")
+    async with _cli(tmp_path, *shlex.split(command.command(resource))) as process:
+        await process.communicate()
+        assert process.returncode == 0
+    servers = json.loads((tmp_path / filename).read_bytes())["mcpServers"]
+    if client == "Antigravity":
+        assert servers == {"linnex": {"disabled": False, "serverUrl": resource}}
+    else:
+        assert servers == {
+            "linnex": {
+                "url": resource,
+                "type": "http",
+                **({"tools": ["*"]} if client == "GitHub Copilot" else {}),
+            }
+        }

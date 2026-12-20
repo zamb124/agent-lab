@@ -10,8 +10,7 @@
  *   - `useOp('crm/entity_card')`              — related/relationships/attachments.
  *   - `useResource('crm/relationship_types')` — подписи типов связей.
  *
- * UI: breadcrumbs (`:not([embedded])` скрыты на мобилке) → строка `page-header` (на мобилке контекст
- * `namespace · type` под липкой полосой, в полосе только заголовок; действия — иконки) → вкладки → контент.
+ * Заголовок, контекст и команды принадлежат общему page-header во всех раскладках.
  * Карточка: `crm-entity-card`; в режиме `?edit=1` тулбар редактирования
  * в шапке страницы. Встроенный режим `embedded` на списке сущностей:
  * без breadcrumbs на родителе и внутри; компактный ряд действий (только иконки);
@@ -158,18 +157,15 @@ export class CRMEntityDetailPage extends PlatformPage {
 
 
             .header-wrap {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                justify-items: start;
+                gap: var(--space-2);
                 flex-shrink: 0;
-                padding: 0 var(--space-4);
+                padding: 0 var(--space-4) var(--space-3);
             }
 
-            .page-subtitle-mobile {
-                flex-shrink: 0;
-                margin: 0 var(--space-4) var(--space-2);
-                padding: 0;
-                font-size: var(--text-sm);
-                color: var(--text-secondary);
-                line-height: 1.35;
-            }
+            .header-wrap page-header { width: 100%; margin: 0; }
             .detail-template-inline {
                 display: inline-flex;
                 flex-direction: row;
@@ -785,14 +781,12 @@ export class CRMEntityDetailPage extends PlatformPage {
         const headerSubtitle = editingCard
             ? `${this.t('entity_card.edit_object_title')} · ${baseSubtitle}`
             : baseSubtitle;
-        const headerSubtitleForBar =
-            this.embedded ? headerSubtitle : this._isMobile ? '' : headerSubtitle;
         return html`
             <div class="detail-shell">
                 <div class="header-wrap">
                     <page-header breadcrumb-label=${entityLabel}
                         title=${entityLabel}
-                        subtitle=${headerSubtitleForBar}
+                        subtitle=${headerSubtitle}
                     >
                         ${this._renderDetailHeaderActions(entity, editingCard, isBusy)}
                             ${(() => {
@@ -811,11 +805,6 @@ export class CRMEntityDetailPage extends PlatformPage {
                     </page-header>
                     ${renderLinkedTask(this, entity.entity_type === 'task' ? entity.work_item_id : null)}
                 </div>
-                ${this._isMobile && !this.embedded
-                    ? html`
-                        <p class="page-subtitle-mobile">${headerSubtitle}</p>
-                    `
-                    : nothing}
                 <div class="tabs">
                     <platform-segmented-control density="dense" ?full-width=${this._isMobile || this.embedded}
                         aria-label=${entityLabel} .value=${this._activeTab}

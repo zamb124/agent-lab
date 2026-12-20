@@ -65,12 +65,13 @@ log_section "Cluster Health Check"
 
 # 1. Ноды Ready
 log_section "1) Ноды кластера"
-NODES_READY=$($K get nodes --no-headers 2>/dev/null | awk '$2 != "Ready" {print $1}')
-if [ -z "$NODES_READY" ]; then
-  log_ok "все ноды Ready"
-  $K get nodes -o wide --no-headers | sed 's/^/    /'
+if ! NODES=$($K get nodes -o wide --no-headers) || [ -z "$NODES" ]; then
+  log_error "Kubernetes API не вернул список нод"
+elif NOT_READY=$(awk '$2 != "Ready" {print $1}' <<<"$NODES") && [ -n "$NOT_READY" ]; then
+  log_error "не Ready: $NOT_READY"
 else
-  log_error "не Ready: $NODES_READY"
+  log_ok "все ноды Ready"
+  sed 's/^/    /' <<<"$NODES"
 fi
 
 # 2. GPU на ноде LitServe
@@ -87,56 +88,53 @@ fi
 
 # 3. Поды Running / Completed / Terminating (старое поколение при rollout — не сбой)
 log_section "3) Поды в namespace $PLATFORM_NS"
-NOT_OK=$($K get pods -n "$PLATFORM_NS" --no-headers 2>/dev/null \
-  | awk '$3 != "Running" && $3 != "Completed" && $3 != "Terminating" {print $1, $3}')
-if [ -z "$NOT_OK" ]; then
+if ! NOT_OK=$($K get pods -n "$PLATFORM_NS" --no-headers \
+  | awk '$3 != "Running" && $3 != "Completed" && $3 != "Terminating" {print $1, $3}'); then
+  log_error "Kubernetes API не вернул список pods"
+elif [ -z "$NOT_OK" ]; then
   log_ok "все поды Running/Completed или Terminating (drain после rollout)"
 else
   log_error "не Running:"
   printf '%s\n' "$NOT_OK" | sed 's/^/    /'
 fi
 
-# 4. Все ожидаемые Deployments присутствуют и avail
+# Один снимок на тип нагрузки. Таймаут API не означает ноль реплик.
+check_replicas() {
+  local kind="$1" ready_field="$2" desired_field="$3"
+  shift 3
+  local rows name ready desired
+  if ! rows=$($K get "$kind" -n "$PLATFORM_NS" --no-headers \
+      -o "custom-columns=NAME:.metadata.name,READY:$ready_field,DESIRED:$desired_field"); then
+    log_error "Kubernetes API не вернул список $kind"
+    return 1
+  fi
+  for name in "$@"; do
+    read -r ready desired <<<"$(awk -v name="$name" '$1 == name {print $2, $3}' <<<"$rows")"
+    if [[ "$ready" =~ ^[1-9][0-9]*$ && "$ready" == "$desired" ]]; then
+      log_ok "$name ($ready/$desired ready)"
+    elif [[ -z "$desired" ]]; then
+      log_error "$kind/$name отсутствует"
+    else
+      log_error "$kind/$name: ready=$ready desired=$desired"
+    fi
+  done
+}
+
 log_section "4) Ожидаемые Deployments"
-for d in "${EXPECTED_DEPLOYMENTS[@]}"; do
-  AVAIL=$($K get deployment "$d" -n "$PLATFORM_NS" -o jsonpath='{.status.availableReplicas}' 2>/dev/null || echo 0)
-  DESIRED=$($K get deployment "$d" -n "$PLATFORM_NS" -o jsonpath='{.spec.replicas}' 2>/dev/null || echo 0)
-  if [ -n "$AVAIL" ] && [ "$AVAIL" = "$DESIRED" ] && [ "$AVAIL" != "0" ]; then
-    log_ok "$d ($AVAIL/$DESIRED ready)"
-  else
-    log_error "$d: available=$AVAIL desired=$DESIRED"
-  fi
-done
+check_replicas deployment .status.availableReplicas .spec.replicas "${EXPECTED_DEPLOYMENTS[@]}"
 
-# 5. StatefulSets
 log_section "5) StatefulSets"
-for s in "${EXPECTED_STATEFULSETS[@]}"; do
-  READY=$($K get statefulset "$s" -n "$PLATFORM_NS" -o jsonpath='{.status.readyReplicas}' 2>/dev/null || echo 0)
-  DESIRED=$($K get statefulset "$s" -n "$PLATFORM_NS" -o jsonpath='{.spec.replicas}' 2>/dev/null || echo 0)
-  if [ -n "$READY" ] && [ "$READY" = "$DESIRED" ] && [ "$READY" != "0" ]; then
-    log_ok "$s ($READY/$DESIRED ready)"
-  else
-    log_error "$s: ready=$READY desired=$DESIRED"
-  fi
-done
+check_replicas statefulset .status.readyReplicas .spec.replicas "${EXPECTED_STATEFULSETS[@]}"
 
-# 6. DaemonSets
 log_section "6) DaemonSets"
-for ds in "${EXPECTED_DAEMONSETS[@]}"; do
-  READY=$($K get daemonset "$ds" -n "$PLATFORM_NS" -o jsonpath='{.status.numberReady}' 2>/dev/null || echo 0)
-  DESIRED=$($K get daemonset "$ds" -n "$PLATFORM_NS" -o jsonpath='{.status.desiredNumberScheduled}' 2>/dev/null || echo 0)
-  if [ -n "$READY" ] && [ "$READY" = "$DESIRED" ] && [ "$READY" != "0" ]; then
-    log_ok "$ds ($READY/$DESIRED ready)"
-  else
-    log_error "$ds: ready=$READY desired=$DESIRED"
-  fi
-done
+check_replicas daemonset .status.numberReady .status.desiredNumberScheduled "${EXPECTED_DAEMONSETS[@]}"
 
 # 7. PVC bound
 log_section "7) PVC"
-NOT_BOUND=$($K get pvc -n "$PLATFORM_NS" --no-headers 2>/dev/null \
-  | awk '$2 != "Bound" {print $1, $2}')
-if [ -z "$NOT_BOUND" ]; then
+if ! NOT_BOUND=$($K get pvc -n "$PLATFORM_NS" --no-headers \
+  | awk '$2 != "Bound" {print $1, $2}'); then
+  log_error "Kubernetes API не вернул список pvc"
+elif [ -z "$NOT_BOUND" ]; then
   log_ok "все PVC Bound"
 else
   log_error "не Bound:"
