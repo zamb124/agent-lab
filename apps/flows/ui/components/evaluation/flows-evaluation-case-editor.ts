@@ -11,6 +11,7 @@ import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-json-editor.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '../editors/flows-code-editor.js';
+import { entrypointField } from '../common/code-validation.js';
 import { evaluationCatalogNameKey } from '../../_helpers/evaluation-catalog-labels.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import {
@@ -95,6 +96,7 @@ function emptyTurnDraft() {
         inputType: 'text',
         content: '',
         inputCodeLanguage: 'python',
+        inputCodeEntrypoint: '',
         inputCodeSource: defaultInputCodeSource(),
         nodeId: '',
         checkType: 'contains',
@@ -114,6 +116,7 @@ function emptyTurnDraft() {
         builtinMetricId: 'answer_relevance',
         reference: '',
         checkCodeLanguage: 'python',
+        checkCodeEntrypoint: '',
         checkCodeSource: defaultCheckCodeSource(),
     };
 }
@@ -132,6 +135,7 @@ function hydrateTurnFromCase(turn: unknown): TurnDraft {
             draft.inputType = inputType;
         }
         draft.content = stringValue(input, 'content');
+        draft.inputCodeEntrypoint = stringValue(input, 'entrypoint');
         draft.inputCodeLanguage = stringValue(input, 'language').length > 0
             ? stringValue(input, 'language')
             : 'python';
@@ -165,6 +169,7 @@ function hydrateTurnFromCase(turn: unknown): TurnDraft {
         ? stringValue(check, 'evaluator_id')
         : 'answer_relevance';
     draft.reference = stringValue(check, 'reference');
+    draft.checkCodeEntrypoint = stringValue(check, 'entrypoint');
     draft.checkCodeLanguage = stringValue(check, 'language').length > 0
         ? stringValue(check, 'language')
         : 'python';
@@ -387,25 +392,24 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
         this._rubricVersionsList = this.useOp('flows/evaluation_rubric_versions_list');
     }
 
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        if (changed.has('testCase')) this._hydrateFromCase();
+        if (changed.has('flowId') && !this.flowId) this._rubrics = [];
+    }
+
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
-        if (changed.has('testCase')) {
-            this._hydrateFromCase();
-        }
-        if (changed.has('flowId') || changed.has('branchId')) {
-            void this._ensureFlowLoaded();
-            void this._loadRubrics();
-        }
+        const scopeChanged = changed.has('flowId') || changed.has('branchId');
+        if (scopeChanged) void this._ensureFlowLoaded();
+        if (this.flowId && (scopeChanged || changed.has('_hydratedCaseId'))) void this._loadRubrics();
     }
 
     async _ensureFlowLoaded() {
         if (typeof this.flowId !== 'string' || this.flowId.length === 0) {
             return;
         }
-        if (this._flows.byId[this.flowId]) {
-            this.requestUpdate();
-            return;
-        }
+        if (this._flows.byId[this.flowId]) return;
         await this._flows.fetchItem(this.flowId);
         this.requestUpdate();
     }
@@ -491,7 +495,6 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
         this._turns = turns.length > 0 ? turns.map((turn) => hydrateTurnFromCase(turn)) : [emptyTurnDraft()];
         this._activeTurnIndex = 0;
         this._showRubricCreate = false;
-        void this._loadRubrics();
     }
 
     _activeTurn(): TurnDraft {
@@ -941,8 +944,8 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
             return { type: 'text', content };
         }
         if (turn.inputType === 'inline_code') {
-            const source = turn.inputCodeSource.trim();
-            if (source.length === 0) {
+            const source = turn.inputCodeSource;
+            if (!source.trim()) {
                 this.toast('evaluation.toast.case_required', { type: 'error' });
                 return null;
             }
@@ -950,7 +953,7 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
                 type: 'inline_code',
                 language: turn.inputCodeLanguage,
                 source,
-                entrypoint: null,
+                entrypoint: turn.inputCodeEntrypoint || null,
             };
         }
         if (turn.inputType === 'node') {
@@ -1059,12 +1062,12 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
             };
         }
         if (turn.checkType === 'code') {
-            const source = turn.checkCodeSource.trim();
-            if (source.length === 0) {
+            const source = turn.checkCodeSource;
+            if (!source.trim()) {
                 this.toast('evaluation.toast.check_required', { type: 'error' });
                 return null;
             }
-            return { type: 'code', language: turn.checkCodeLanguage, source, entrypoint: null };
+            return { type: 'code', language: turn.checkCodeLanguage, source, entrypoint: turn.checkCodeEntrypoint || null };
         }
         throw new Error(`FlowsEvaluationCaseEditor: unsupported check type ${turn.checkType}`);
     }
@@ -1229,6 +1232,7 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
                     aria-label=${this.t('evaluation.case_editor.code_language_aria')}
                     @change=${(event: CustomEvent) => this._patchActiveTurn({ inputCodeLanguage: event.detail.value })}
                 ></platform-segmented-control>
+                ${entrypointField(this, turn.inputCodeEntrypoint, value => this._patchActiveTurn({ inputCodeEntrypoint: value }))}
                 <flows-code-editor
                     class="code"
                     .value=${turn.inputCodeSource}
@@ -1474,6 +1478,7 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
                     aria-label=${this.t('evaluation.case_editor.code_language_aria')}
                     @change=${(event: CustomEvent) => this._patchActiveTurn({ checkCodeLanguage: event.detail.value })}
                 ></platform-segmented-control>
+                ${entrypointField(this, turn.checkCodeEntrypoint, value => this._patchActiveTurn({ checkCodeEntrypoint: value }))}
                 <flows-code-editor
                     class="code"
                     .value=${turn.checkCodeSource}

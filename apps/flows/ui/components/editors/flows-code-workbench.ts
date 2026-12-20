@@ -6,7 +6,7 @@
  */
 
 import { codeValidationStyles } from '@platform/lib/components/code-validation-status.js';
-import { CodeValidation, validationStatus } from '../common/code-validation.js';
+import { CodeValidation, entrypointField, validationStatus } from '../common/code-validation.js';
 import { watchCodeAllowance } from '../../_helpers/code-allowance.js';
 import { renderSandboxTime, sandboxTimeStyles } from '@platform/lib/components/sandbox-time.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
@@ -41,6 +41,7 @@ const EMPTY_PARAMETERS_SCHEMA: Record<string, unknown> = Object.freeze({
 });
 
 type WorkbenchChange =
+    | { type: 'entrypoint'; value: string | null }
     | { type: 'language'; language: string; code?: string; parameters_schema?: unknown }
     | { type: 'code'; value: string; parameters_schema?: unknown }
     | { type: 'parameters_schema'; parameters_schema: unknown };
@@ -52,6 +53,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
         /** @type {'node'|'resource'} */
         variant: { type: String },
         code: { type: String },
+        entrypoint: { type: String },
         language: { type: String },
         starterProfile: { type: String },
         /** Только variant=node; объект parameters_schema из конфига ноды */
@@ -71,6 +73,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
     }
     declare variant: string;
     declare code: string;
+    declare entrypoint: string;
     declare language: string;
     declare starterProfile: string;
     declare parametersSchema: Record<string, unknown>;
@@ -98,6 +101,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
                 flex-direction: column;
                 gap: 0;
             }
+            .entrypoint { flex: 1 1 16rem; min-width: 0; }
             .toolbar-start-wrap {
                 display: contents;
             }
@@ -164,6 +168,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
         this._allowanceOp = this.useOp('flows/code_allowance');
         this.variant = 'node';
         this.code = '';
+        this.entrypoint = '';
         this.language = 'python';
         this.starterProfile = 'default';
         this.parametersSchema = EMPTY_PARAMETERS_SCHEMA;
@@ -192,7 +197,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
             this._schemaInvalid = false;
             this._schemaError = '';
         }
-        if (changed.has('code') || changed.has('language') || changed.has('variant') || changed.has('scopeKey')) {
+        if (changed.has('code') || changed.has('entrypoint') || changed.has('language') || changed.has('variant') || changed.has('scopeKey')) {
             this._validation.reset();
         }
         if (changed.has('completionFlowId') || changed.has('completionBranchId')) {
@@ -234,6 +239,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
         const payload: Record<string, unknown> = {
             code,
             language: this._normalizedLanguage(),
+            entrypoint: this.entrypoint || null,
             kind: this._validationKind(),
             node_type: this._validationKind() === 'tool' ? 'tool' : 'code',
         };
@@ -501,6 +507,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
                     }}
                 ></platform-segmented-control>
                 ${this._renderLanguageSegment()}
+                ${entrypointField(this, this.entrypoint, value => this._emitWorkbench({ type: 'entrypoint', value: value || null }))}
                 <platform-button class="verify-code" variant="ghost" density="compact"
                     .loading=${this._validation.status === 'pending'} ?disabled=${!this.code.trim()}
                     @click=${this._runCodeValidation}>${this.t('code_workbench.verify')}</platform-button>
@@ -596,7 +603,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
                 ${this._mainTab === 'code'
                     ? html`
                         <flows-code-editor
-                            .debugScope=${this.scopeKey}
+                            .debugScope=${this.scopeKey && JSON.stringify([this.scopeKey, this.entrypoint])}
                             language=${cmLang}
                             .value=${code}
                             .completionContext=${completionCtx}

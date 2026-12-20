@@ -1,4 +1,5 @@
 import { css, html } from 'lit';
+import '@platform/lib/components/fields/platform-field.js';
 import { isPlainObject } from '../../_helpers/flows-resolvers.js';
 import type { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { codeValidationStyles, renderCodeValidation, type CodeValidationState } from '@platform/lib/components/code-validation-status.js';
@@ -68,6 +69,22 @@ export class CodeValidation {
         }
         this.host.requestUpdate();
     }
+}
+
+export function entrypointField(host: PlatformElement, value: string, update: (name: string) => void) {
+    return html`
+        <platform-field
+            class="entrypoint"
+            mode="edit"
+            type="string"
+            .label=${host.t('code_workbench.entrypoint')}
+            .value=${value}
+            @change=${(event: CustomEvent<{ value: string | null }>) => {
+                event.stopPropagation();
+                update(event.detail.value?.trim() || '');
+            }}
+        ></platform-field>
+    `;
 }
 
 export function validationStatus(host: PlatformElement, state: CodeValidationState, message: string) {

@@ -52,6 +52,10 @@ export class FlowsCodeResourceEditor extends PlatformElement {
         if (!d || typeof d !== 'object' || !('type' in d)) {
             throw new Error('flows-code-resource-editor: code-workbench-change detail');
         }
+        if (d.type === 'entrypoint') {
+            this._emitConfig({ entrypoint: d.value });
+            return;
+        }
         if (d.type === 'code') {
             this._emitConfig({ code: asString(d.value) });
             return;
@@ -63,6 +67,7 @@ export class FlowsCodeResourceEditor extends PlatformElement {
             const patch: Record<string, unknown> = { language: normalizeFlowCodeLanguage(d.language) };
             if (typeof d.code === 'string') {
                 patch.code = d.code;
+                patch.entrypoint = null;
             }
             this._emitConfig(patch);
             return;
@@ -94,6 +99,7 @@ export class FlowsCodeResourceEditor extends PlatformElement {
                         .scopeKey=${this.resourceId}
                         .code=${code}
                         .language=${language}
+                        .entrypoint=${asString(config.entrypoint)}
                         @code-workbench-change=${this._onWorkbenchChange}
                     ></flows-code-workbench>
                 </div>
