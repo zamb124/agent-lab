@@ -10,7 +10,14 @@ from apps.crm.models.crm_entity import client_attributes
 from core.clients.crm_models import CrmMemoryRecallArgs, MemoryPassage
 from core.models.identity_models import NamespaceCRMSettings, NamespaceKind
 from core.types import JsonObject, JsonValue
-from core.utils.time import CalendarDay, CalendarDayText, Instant, InstantText, TimeZoneName, UTCInput
+from core.utils.time import (
+    CalendarDay,
+    CalendarDayText,
+    Instant,
+    InstantText,
+    TimeZoneName,
+    UTCInput,
+)
 from core.worktracker.models import WorkItem, WorkItemPriority
 
 SemanticTextIndexStatus = Literal["absent", "pending_embedding", "ready"]

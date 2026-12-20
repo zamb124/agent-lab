@@ -116,7 +116,7 @@ class TestInstantBoundaries(unittest.TestCase):
     def test_calendar_provider(self) -> None:
         local = "2026-10-25T02:30:00.123450"
         self.assertEqual(
-            _ = parse_calendar_instant(local, "Asia/Kathmandu"),
+            parse_calendar_instant(local, "Asia/Kathmandu"),
             parse_instant("2026-10-24T20:45:00.123450Z"),
         )
         for zone in (None, "Europe/Berlin"):

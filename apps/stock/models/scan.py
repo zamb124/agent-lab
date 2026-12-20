@@ -31,6 +31,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
+
 from core.utils.time import CalendarDay
 
 
@@ -504,7 +505,7 @@ def scan_lot(
     *,
     lot_name: str | None,
     serial: str | None,
-    expiration_date: CalendarDay | None,
+    expiration_date: date | None,
 ) -> ScanStepResult:
     """Ручной ввод партии/серийника/срока — поля не из штрихкода.
 
