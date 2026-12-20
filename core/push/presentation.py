@@ -32,10 +32,13 @@ class PushPresentation(BaseModel, extra="forbid", frozen=True):
     image_url: PushImageUrl | None = None
     countdown_until: UTCInput | None = None
     timer_id: str | None = Field(default=None, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$")
+    timer_revision: UTCInput | None = None
     end_timer: bool = False
 
     @model_validator(mode="after")
     def validate_timer(self) -> "PushPresentation":
+        if (self.timer_id is None) != (self.timer_revision is None):
+            raise ValueError("A timer requires both an ID and its UTC revision")
         if self.end_timer:
             if not self.timer_id or self.countdown_until is not None:
                 raise ValueError("Ending a timer requires its ID and no new deadline")

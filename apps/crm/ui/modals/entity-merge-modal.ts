@@ -27,6 +27,7 @@
 
 import { emptyBlock, sectionDivider } from '../styles/crm-shared.styles.js';
 import { html, css, nothing } from 'lit';
+import '@platform/lib/components/fields/platform-field.js';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -299,26 +300,6 @@ export class CRMEntityMergeModal extends PlatformModal {
 
             .empty-section { ${emptyBlock} }
 
-            .tags-row {
-                display: flex;
-                flex-wrap: wrap;
-                gap: var(--space-1);
-                padding: var(--space-2);
-                border-radius: var(--radius-md);
-                background: var(--crm-surface-muted);
-                border: 1px solid var(--crm-stroke);
-            }
-            .tag-chip {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                padding: 2px var(--space-2);
-                border-radius: var(--radius-full);
-                background: var(--crm-surface);
-                border: 1px solid var(--crm-stroke);
-                font-size: var(--text-xs);
-                color: var(--text-primary);
-            }
             .tag-empty { color: var(--text-tertiary); font-size: var(--text-xs); font-style: italic; }
             .tag-hint { color: var(--text-tertiary); font-size: var(--text-xs); margin-top: var(--space-1); }
 
@@ -648,12 +629,10 @@ export class CRMEntityMergeModal extends PlatformModal {
             merged.push(t);
         }
         if (merged.length === 0) {
-            return html`<div class="tags-row"><span class="tag-empty">${this.t('entity_merge_modal.tags_empty')}</span></div>`;
+            return html`<span class="tag-empty">${this.t('entity_merge_modal.tags_empty')}</span>`;
         }
         return html`
-            <div class="tags-row">
-                ${merged.map((tag) => html`<span class="tag-chip">${tag}</span>`)}
-            </div>
+            <platform-field type="array" mode="view" pill-embed .value=${merged}></platform-field>
             <div class="tag-hint">${this.t('entity_merge_modal.tags_union_hint')}</div>
         `;
     }

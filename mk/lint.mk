@@ -20,9 +20,7 @@ lint:
 lint-sandbox:
 	@cd apps/sandbox && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings
 
-lint-ts:
-	@echo "=== lint-ts: typecheck (tsc) ==="
-	@npx tsc -p tsconfig.json
+lint-ts: ui-typecheck
 	@echo "=== lint-ts: gates ==="
 	uv run python -m scripts.gates --suite lint_ts
 

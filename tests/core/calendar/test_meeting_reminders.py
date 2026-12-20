@@ -37,21 +37,25 @@ def test_calendar_changes_keep_only_the_correct_timer() -> None:
     start = meeting_reminder(event, "/calendar/")
     first = PushMessage.from_notification("a", start, company_id=event.company_id, recipient_id="member")
     assert first.timer_thread()
+    assert start.presentation and start.presentation.timer_revision == event.updated_at
+    assert "start_at" not in start.data
     assert meeting_change(event, event, NOW) is None
     assert meeting_change(event, None, event.start_at) is None
     assert meeting_change(event.model_copy(update={"metadata": {}}), None, NOW) is None
 
     deadline = NOW + timedelta(minutes=44)
-    moved = event.model_copy(update={"start_at": deadline, "deep_link": "/sync/"})
+    moved = event.model_copy(update={"updated_at": event.updated_at + timedelta(microseconds=1), "start_at": deadline, "deep_link": "/sync/"})
     change = meeting_change(event, moved, NOW)
     assert change and change.presentation and change.presentation.countdown_until == deadline
     assert change.action_url == "/sync/"
     update = PushMessage.from_notification("b", change, company_id=event.company_id, recipient_id="member")
     assert update.timer_thread() == first.timer_thread()
+    assert update.timer_version() == first.timer_version() + 2
     assert update.presentation_fields() == {"countdown": str(int(deadline.timestamp()))}
     assert update.activity_payload(int(NOW.timestamp())) == {
         "aps": {"event": "update", "timestamp": int(change.created_at.timestamp()),
-                "stale-date": int(deadline.timestamp()), "content-state": {"deadlineUnix": int(deadline.timestamp())}}
+                "stale-date": int(deadline.timestamp()),
+                "content-state": {"deadlineUnix": int(deadline.timestamp()), "timerVersion": update.timer_version()}}
     }
     for company, user in ((event.company_id, "other"), ("other", "member")):
         other = PushMessage.from_notification("b", change, company_id=company, recipient_id=user)
@@ -74,7 +78,8 @@ def test_calendar_stops_without_exposing_meeting_details() -> None:
         assert end.presentation_fields() == {} and end.native_metadata()["timer_end"] == "1"
         assert end.activity_payload(int(NOW.timestamp())) == {
             "aps": {"event": "end", "timestamp": int(change.created_at.timestamp()),
-                    "dismissal-date": int(NOW.timestamp()) - 1, "content-state": {"deadlineUnix": int(NOW.timestamp())}}
+                    "dismissal-date": int(NOW.timestamp()) - 1,
+                    "content-state": {"deadlineUnix": int(NOW.timestamp()), "timerVersion": end.timer_version()}}
         }
 
 

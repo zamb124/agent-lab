@@ -31,6 +31,7 @@ import type {
     StockScanOpenResponse,
     StockTransferDetail,
 } from '@platform/lib/events/wire/stock.gen.js';
+import { tsdOutboxId } from '../../events/resources/stock-tsd.resource.js';
 import type { StockTsdContextState, StockTsdSessionState } from '../../events/resources/stock-tsd.resource.js';
 import { tsdFormatQty, tsdVirtualLocationKey } from './tsd-format.js';
 import { tsdOpRetry, tsdScanTransition } from './scan/tsd-scan-lock.js';
@@ -73,6 +74,7 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
     private _resourceLogin: ControllerFor<'stock/resource_login'>;
     private _scanOpen: ControllerFor<'stock/scan_open'>;
     private _lotsList: ControllerFor<'stock/lots_list'>;
+    private _returnKey = '';
     private _transferReturn: ControllerFor<'stock/transfer_return'>;
     private _session: ControllerFor<'stock/tsd_session'>;
     private _context: ControllerFor<'stock/tsd_context'>;
@@ -290,6 +292,7 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
             ? `${res?.entity_kind ?? 'unknown'}:${entityId}` : '';
         if (key === this._loadedKey) return;
         this._loadedKey = key;
+        this._returnKey = '';
         if (key !== '') void this._load();
     }
 
@@ -506,12 +509,15 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
         // Возврат — факт, а не заявка: обратная накладная создаётся и
         // проводится одной полосой, исполнимых строк на ней нет.
         // Оператору остаётся подтверждение с номером документа.
+        if (this._transferReturn.busy) return;
+        if (!this._returnKey) this._returnKey = tsdOutboxId();
+        const transferId = this._entityId;
         const created = await tsdOpRetry(this._transferReturn, {
-            transfer_id: this._entityId,
+            transfer_id: transferId,
             move_quantities: null,
-            idempotency_key: null,
+            idempotency_key: this._returnKey,
         });
-        if (!isPlainRecord(created) || typeof created.transfer_id !== 'string') return;
+        if (transferId !== this._entityId || !isPlainRecord(created) || typeof created.transfer_id !== 'string') return;
         this._requestClose();
     }
 

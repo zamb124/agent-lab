@@ -2,7 +2,7 @@
 
 import unittest
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -20,6 +20,7 @@ from core.calendar.reminders import (
     meeting_reminder,
 )
 from core.db.instant_reconciliation import TimeEvidence
+from core.errors.boundary import PlatformConflictError
 from core.mail.imip import calendar_upsert_payload_from_imip
 from core.models.calendar_models import (
     CalendarEvent,
@@ -41,6 +42,7 @@ from core.utils.time import (
 from core.websocket.publisher import Notification, NotificationType
 from core.worktracker.requests import WorkItemUpdateRequest
 from scripts.gates.backend.instants import violations
+from tests.fixtures.calendar_days import CALENDAR_DAYS
 
 FOLD = "2026-10-25T02:30:00.123456"
 FIRST = FOLD + "+02:00"
@@ -56,13 +58,6 @@ class LocalMinute:
 
 
 @dataclass(frozen=True)
-class CalendarDay:
-    zone: str
-    day: date
-    start: str | None
-
-
-@dataclass(frozen=True)
 class WireExamples:
     valid: list[tuple[str, str]]
     invalid: list[str]
@@ -70,16 +65,41 @@ class WireExamples:
 
 class TestInstants(unittest.TestCase):
     def test_shared_day_start(self) -> None:
-        path = Path(__file__).parents[2] / "fixtures/calendar_days.json"
-        for case in TypeAdapter(list[CalendarDay]).validate_json(path.read_bytes()):
+        for case in CALENDAR_DAYS:
             with self.subTest(day=case.day, zone=case.zone):
                 if case.start is None:
                     with self.assertRaises(ValueError):
                         _ = day_start(case.day, case.zone)
                 else:
                     self.assertEqual(format_instant(day_start(case.day, case.zone)), case.start)
+                    payload = dict(
+                        title="Holiday", timezone=case.zone, all_day=True,
+                        start_at=case.start, end_at=case.end, zone_offsets_seconds=case.offsets,
+                    )
+                    request = CalendarUpsertRequest.model_validate(payload)
+                    # В Гаване прибавление часа снова даёт полночь, но день уже начался.
+                    for field, value in (("start_at", request.start_at), ("end_at", request.end_at)):
+                        with self.assertRaises(ValidationError):
+                            _ = CalendarUpsertRequest.model_validate(
+                                {**payload, field: format_instant(value + timedelta(hours=1))}
+                            )
                 with self.assertRaises(ValueError):
                     _ = resolve_local(datetime.combine(case.day, datetime.min.time()), case.zone)
+
+    def test_calendar_compares_both_offsets_before_saving(self) -> None:
+        event = dict(
+            title="Meeting", timezone=ZONE,
+            start_at="2026-10-25T00:30:00Z", end_at="2026-10-25T01:30:00Z",
+        )
+        valid = CalendarUpsertRequest.model_validate({**event, "zone_offsets_seconds": [7200, 3600]})
+        self.assertEqual(valid.end_at - valid.start_at, timedelta(hours=1))
+        for offsets in ([7200, 7200], [3600, 3600]):
+            with self.assertRaises(PlatformConflictError) as error:
+                _ = CalendarUpsertRequest.model_validate({**event, "zone_offsets_seconds": offsets})
+            self.assertEqual(error.exception.error_code, "calendar_timezone_conflict")
+        for invalid in ([7200], [7200, 86400], ["7200", 3600]):
+            with self.assertRaises(ValidationError):
+                _ = CalendarUpsertRequest.model_validate({**event, "zone_offsets_seconds": invalid})
 
     def test_shared_wire(self) -> None:
         path = Path(__file__).parents[2] / "fixtures/instant_wire.json"
@@ -289,7 +309,7 @@ class TestInstants(unittest.TestCase):
             title="Meeting",
             message="Meeting",
             service="calendar",
-            presentation=PushPresentation(timer_id="one", countdown_until=deadline),
+            presentation=PushPresentation(timer_id="one", timer_revision=start, countdown_until=deadline),
             created_at=start,
         )
         decoded = Notification.model_validate_json(notice.model_dump_json())
@@ -297,7 +317,8 @@ class TestInstants(unittest.TestCase):
         push = PushMessage.from_notification("notice", decoded, company_id="a", recipient_id="user")
         created_sec = int(datetime(2026, 10, 25, 0, 30, tzinfo=UTC).timestamp())
         expires = created_sec + 3600
-        self.assertEqual(push.created_ms, created_sec * 1000 + 999)
+        self.assertEqual(push.created_at, start)
+        self.assertEqual(push.timer_version(), 2 * (created_sec * 1_000_000 + 999_999))
         self.assertEqual(push.expires_at, expires)
         self.assertEqual(push.apns_payload()["countdown"], str(expires))
         self.assertEqual(push.presentation_fields()["countdown"], str(expires))
@@ -308,7 +329,7 @@ class TestInstants(unittest.TestCase):
                     "event": "update",
                     "timestamp": created_sec,
                     "stale-date": expires,
-                    "content-state": {"deadlineUnix": expires},
+                    "content-state": {"deadlineUnix": expires, "timerVersion": push.timer_version()},
                 }
             },
         )

@@ -1,0 +1,36 @@
+2026-12-20T14:59:23Z
+BEGIN
+ current_database  |         to_regclass
+-------------------+------------------------------
+ platform_realtime | platform_event_log_timer_idx
+(1 row)
+
+ pending | unversioned_pending | unversioned_history
+---------+---------------------+---------------------
+       0 |                   0 |                   0
+(1 row)
+
+    table_name
+------------------
+ oxyde_migrations
+(1 row)
+
+COMMIT
+BEGIN
+          name
+-------------------------
+ 0005_timer_journal
+ 0004_publication_cursor
+(2 rows)
+
+ indisready | indisvalid |                                                                                                                                        pg_get_indexdef
+------------+------------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ t          | t          | CREATE INDEX platform_event_log_timer_idx ON public.platform_event_log USING btree (company_id, ((payload ->> 'service'::text)), ((payload #>> '{presentation,timer_id}'::text[]))) WHERE ((type ~~ 'notify/%'::text) AND ((payload #>> '{presentation,timer_revision}'::text[]) IS NOT NULL))
+(1 row)
+
+COMMIT
+platform:events length 0
+platform:events:dlq length 0
+flows pending=0 lag=0
+realtime pending=0 lag=0
+shop pending=0 lag=0

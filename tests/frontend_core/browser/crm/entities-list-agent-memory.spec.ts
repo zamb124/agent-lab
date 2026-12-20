@@ -10,27 +10,30 @@
  * в стороннем хранилище.
  */
 
-import { searchControl } from '../helpers/dom.js';
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { seedCompanyNamespaceSelection } from '../helpers/namespace-selection.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { isI18nBundleReady } from '@platform/lib/events/effects/i18n.effect.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { executeServerCommand, sendKeys, sendMouse, setViewport } from '@web/test-runner-commands';
+import '@platform/lib/components/platform-modal-stack.js';
+import { worktrackerWorkItemFactories } from '@platform/lib/events/resources/work-items.resource.js';
+import { workItem } from '../../helpers/work-item.js';
 import crmEn from '../../../../core/i18n/translations/en/crm.json' with { type: 'json' };
 import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
 import {
     entitiesResource,
     entitiesListResource,
-    entityAggregateOp,
     entityBulkDeleteOp,
     entityBulkUpdateOp,
 } from '../../../../apps/crm/ui/events/resources/entities.resource.js';
 import { namespacesReflectOp } from '../../../../apps/crm/ui/events/resources/reflect.resource.js';
 import { entityTypesResource } from '../../../../apps/crm/ui/events/resources/entity-types.resource.js';
 import '../../../../apps/crm/ui/pages/entities-page.js';
-import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
+import { readCrmListViewMode, writeCrmListViewMode } from '../../../../apps/crm/ui/_helpers/crm-list-view-mode-preference.js';
+import { ensureTokensLoaded, qs, shadow, searchControl, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/crm-entities-list-agent-memory.png';
 const realRequest = platformWs.request;
@@ -149,11 +152,16 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 describe('crm entities list — agent memory namespace', function () {
     this.timeout(20_000);
+    let rows: Record<string, unknown>[];
+    let originalView: string;
 
     beforeEach(async () => {
+        originalView = readCrmListViewMode('entities', 'cards');
+        writeCrmListViewMode('entities', 'cards');
         resetPlatformState();
         setDefaultI18nNamespace('crm');
         queryBodies.length = 0;
+        rows = MEMORY_ROWS;
 
         // HTTP cursor-лента entities: POST /crm/api/v1/entities/query
         window.fetch = (input, init) => {
@@ -169,16 +177,13 @@ describe('crm entities list — agent memory namespace', function () {
                 // именно те факты памяти, что отвечают его словам, — не весь банк скопом
                 const lastBody = queryBodies[queryBodies.length - 1] ?? {};
                 const q = typeof lastBody.query === 'string' ? lastBody.query.trim().toLowerCase() : '';
-                const rows = q.length === 0
-                    ? MEMORY_ROWS
-                    : MEMORY_ROWS.filter((row) => q.split(/\s+/).some((word) =>
+                const matches = q.length === 0
+                    ? rows
+                    : rows.filter((row) => q.split(/\s+/).some((word) =>
                         `${row.name} ${row.description}`.toLowerCase().includes(word)));
                 return Promise.resolve(
-                    jsonResponse({ items: rows, next_cursor: null, has_more: false }),
+                    jsonResponse({ items: matches, next_cursor: null, has_more: false }),
                 );
-            }
-            if (url.includes('/crm/api/v1/entities/aggregate')) {
-                return Promise.resolve(jsonResponse({ total: MEMORY_ROWS.length, by_type: {}, by_status: {} }));
             }
             // Всё не-API — настоящее: SVG-иконки, i18n, ассеты грузятся реальные,
             // мокируется только backend API ленты.
@@ -189,15 +194,13 @@ describe('crm entities list — agent memory namespace', function () {
             if (opts.type === 'crm/entity_types/list_requested') {
                 return Promise.resolve({ items: MEMORY_TYPES, total: 3, limit: 200, offset: 0 });
             }
-            if (opts.type === 'crm/entities/aggregate_requested') {
-                return Promise.resolve({ total: 3, by_type: {}, by_status: {} });
-            }
             return Promise.resolve({ items: [], total: 0, limit: 100, offset: 0 });
         };
 
         bootstrapTestBus({
-            factories: [entitiesResource, entitiesListResource, entityTypesResource, entityAggregateOp, entityBulkDeleteOp, entityBulkUpdateOp, namespacesReflectOp],
+            factories: [...worktrackerWorkItemFactories, entitiesResource, entitiesListResource, entityTypesResource, entityBulkDeleteOp, entityBulkUpdateOp, namespacesReflectOp],
         });
+        await waitUntil(() => isI18nBundleReady(getPlatformBus().getState().i18n), 'initial translations', { timeout: 15_000 });
         seedCrm();
         await ensureTokensLoaded();
         await setViewport({ width: 1400, height: 900 });
@@ -210,6 +213,240 @@ describe('crm entities list — agent memory namespace', function () {
         platformWs.request = realRequest;
         window.fetch = realFetch;
         fixtureCleanup();
+        writeCrmListViewMode('entities', originalView);
+    });
+
+    async function renderList() {
+        const page = await fixture<TestEl>(html`<crm-entities-page style="height:100dvh"></crm-entities-page>`);
+        seedCompanyNamespaceSelection('c-test', 'agent-brain');
+        const root = shadow(page);
+        await waitUntil(() => root.querySelector('.row-action') && !root.querySelector('.list-results[inert]'));
+        return root;
+    }
+
+    async function openMenu(root: ShadowRoot, trigger: HTMLElement) {
+        trigger.focus();
+        await sendKeys({ press: 'Enter' });
+        await waitUntil(() => root.querySelector('.list-panel platform-menu')?.shadowRoot?.activeElement);
+        return shadow(qs(root, '.list-panel platform-menu'));
+    }
+
+    it('keeps the namespace and status on the next page of a filtered list', async () => {
+        const root = await renderList();
+        const request = window.fetch;
+        const pages: Record<string, unknown>[] = [];
+        window.fetch = (input, init) => {
+            if (typeof init?.body !== 'string' || !String(input).includes('/entities/query')) return request(input, init);
+            const body = JSON.parse(init.body);
+            pages.push(body);
+            const first = pages.length === 1;
+            return Promise.resolve(jsonResponse({
+                items: [MEMORY_ROWS[first ? 0 : 1]], has_more: first, next_cursor: first ? 'more' : null,
+            }));
+        };
+        await setViewport({ width: 1280, height: 1000 });
+        qs(root, '.filters-row > button.filter-chip:nth-last-child(2)').click();
+        await waitUntil(() => pages.length >= 2 && root.querySelectorAll('.row-action').length === 2, 'next page');
+        expect(pages[0]).to.deep.include({ namespace: 'agent-brain', filters: { field: 'status', op: '$eq', value: 'active' } });
+        expect(pages[1]).to.deep.equal({ ...pages[0], cursor: 'more' });
+    });
+
+    it('retains only failed IDs and retries a partial status change once', async () => {
+        const requests: unknown[] = [];
+        const notices: unknown[] = [];
+        const request = platformWs.request;
+        platformWs.request = opts => {
+            if (opts.type !== 'crm/entities/bulk_update_requested') return request(opts);
+            requests.push(opts.payload);
+            return Promise.resolve({
+                updated: [{ ...MEMORY_ROWS[requests.length - 1], status: 'archived' }],
+                errors: requests.length === 1 ? [{ index: 1, entity_id: 'fact-1', error: 'conflict' }] : [],
+            });
+        };
+        const root = await renderList();
+        qs(root, '.filters-row > button.filter-chip:nth-last-child(2)').click();
+        await waitUntil(() => queryBodies.at(-1)?.filters && !root.querySelector('.list-results[inert]'));
+        const stop = getPlatformBus().subscribeType(CoreEvents.UI_TOAST_SHOW, event => notices.push(event.payload));
+        try {
+            for (const row of [...root.querySelectorAll('.entity-card-item')].slice(0, 2)) {
+                const menu = await openMenu(root, qs(row, '.row-commands'));
+                qs(menu, '[data-menu-item="select"]').click();
+                await waitUntil(() => row.classList.contains('selected'));
+            }
+            const archive = async () => {
+                const menu = await openMenu(root, qs(shadow(qs(root, '.bulk-status')), 'button'));
+                expect([...menu.querySelectorAll('.label')].map(item => item.textContent?.trim()))
+                    .to.deep.equal(['Active', 'Archived', 'Draft', 'Completed']);
+                qs(menu, '[data-menu-item="archived"]').click();
+            };
+            await archive();
+            await waitUntil(() => root.querySelectorAll('.entity-card-item.selected').length === 1, 'partial selection');
+            expect(root.querySelector('[data-entity-id="fact-target"]')).to.equal(null);
+            expect(qs(root, '.selected .row-action').dataset.entityId).to.equal('fact-1');
+            expect(notices).to.have.length(1);
+            expect(notices[0]).to.include({ type: 'warning', i18n_key: 'crm:toast.entity.bulk_partial' });
+            await archive();
+            await waitUntil(() => !root.querySelector('.bulk-actions'), 'retry succeeded');
+            expect(notices).to.have.length(2);
+            expect(notices[1]).to.include({ type: 'success', i18n_key: 'crm:toast.entity.bulk_updated' });
+            const update = (entity_id: string) => ({ entity_id, updates: { status: 'archived' } });
+            expect(requests).to.deep.equal([
+                { items: [update('fact-target'), update('fact-1')] },
+                { items: [update('fact-1')] },
+            ]);
+        } finally {
+            stop();
+        }
+    });
+
+    it('keeps commands independent from the card and table hit areas', async () => {
+        rows = [{ ...MEMORY_ROWS[0], user_id: 'u-test' }, ...MEMORY_ROWS.slice(1)];
+        const root = await renderList();
+        const menu = await openMenu(root, qs(root, '.row-commands'));
+        expect(menu.querySelector('[data-menu-item="delete"]')).to.exist;
+        qs(menu, '[data-menu-item="merge"]').click();
+        await waitUntil(() => root.querySelector('.merge-mark'));
+        expect(root.querySelector('crm-entity-detail-page')).to.equal(null);
+        const views = shadow(qs(root, 'page-header platform-segmented-control'));
+        qs(views, '.segment-wrap:last-child button').click();
+        await waitUntil(() => root.querySelector('tbody tr .merge-mark'));
+        const row = qs(root, 'tbody tr:nth-child(2)');
+        const more = qs(row, '.row-commands');
+        const other = await openMenu(root, more);
+        expect(other.querySelector('[data-menu-item="delete"]')).to.equal(null);
+        expect(qs(other, '[data-menu-item="merge"]').textContent).to.include('Merge with marked entity');
+        await sendKeys({ press: 'Escape' });
+        await waitUntil(() => more.matches(':focus'));
+        const open = qs(row, '.row-action');
+        const rect = row.getBoundingClientRect();
+        const point: [number, number] = [Math.round(rect.x + rect.width / 2), Math.round(rect.y + rect.height / 2)];
+        expect(root.elementFromPoint(...point)).to.equal(open);
+        await sendMouse({ type: 'move', position: point });
+        await sendMouse({ type: 'down' });
+        try {
+            expect(open.matches(':active')).to.be.true;
+            expect(getComputedStyle(open).boxShadow).not.to.equal('none');
+            expect(root.querySelector('crm-entity-detail-page')).to.equal(null);
+            await sendMouse({ type: 'move', position: [1, 1] });
+        } finally {
+            await sendMouse({ type: 'up' });
+        }
+        expect(root.querySelector('crm-entity-detail-page')).to.equal(null);
+        expect(root.querySelectorAll('tbody .row-action')).to.have.length(MEMORY_ROWS.length);
+    });
+
+    it('opens the shared bulk menu above the list and returns focus on Escape', async () => {
+        await setViewport({ width: 320, height: 640 });
+        const root = await renderList();
+        qs(root, '.entity-card-item .row-action').dispatchEvent(new MouseEvent('click', { ctrlKey: true, bubbles: true }));
+        await waitUntil(() => root.querySelector('.bulk-status'));
+        const button = qs(shadow(qs(root, '.bulk-status')), 'button');
+        const menu = await openMenu(root, button);
+        await waitUntil(() => menu.activeElement?.getAttribute('data-menu-item') === 'active', 'first status');
+        const bounds = menu.activeElement!.getBoundingClientRect();
+        expect(bounds.left).to.be.at.least(0);
+        expect(bounds.right).to.be.at.most(innerWidth);
+        await sendKeys({ press: 'ArrowDown' });
+        await waitUntil(() => menu.activeElement?.getAttribute('data-menu-item') === 'archived');
+        await sendKeys({ press: 'Escape' });
+        await waitUntil(() => button.matches(':focus') && button.getAttribute('aria-expanded') === 'false', 'return to trigger');
+        expect(root.querySelectorAll('.entity-card-item.selected')).to.have.length(1);
+        seedCompanyNamespaceSelection('c-test', 'another-space');
+        await waitUntil(() => queryBodies.at(-1)?.namespace === 'another-space', 'new namespace request');
+        await waitUntil(() => !root.querySelector('.bulk-actions, .entity-card-item.selected'), 'old selection cleared');
+    });
+
+    it('preserves tag filters and focus through task inspection, then resets one pending query', async () => {
+        await setViewport({ width: 320, height: 640 });
+        rows = [
+            { ...MEMORY_ROWS[0], entity_type: 'task', work_item_id: 'task-1', tags: ['Q4-Plan'] },
+            ...MEMORY_ROWS.slice(1),
+            { ...MEMORY_ROWS[1], entity_id: 'fact-2' },
+        ];
+        const request = platformWs.request;
+        platformWs.request = opts => opts.type === 'worktracker/work_items/item_requested'
+            ? Promise.resolve({ ...workItem('task-1', 'Review contract'), state: 'open', kind: 'generic', priority: 'normal' })
+            : request(opts);
+        getPlatformBus().dispatch('team/members/loaded', { items: [{ user_id: 'u-1', name: 'Alex' }] });
+        const host = await fixture<TestEl>(html`<div>
+            <crm-entities-page style="height:100dvh"></crm-entities-page>
+            <platform-modal-stack></platform-modal-stack>
+        </div>`);
+        seedCrm();
+        seedCompanyNamespaceSelection('c-test', 'agent-brain');
+        const root = shadow(qs(host, 'crm-entities-page'));
+        await waitUntil(() => root.querySelector('platform-work-item-badge')?.shadowRoot?.textContent?.includes('Review contract') === true, 'linked task');
+        const bar = qs(root, 'platform-filter-bar');
+        const toggle = qs(shadow(bar), 'button');
+        expect(toggle.getAttribute('aria-expanded')).to.equal('false');
+        toggle.click();
+        await waitUntil(() => toggle.getAttribute('aria-expanded') === 'true');
+        const field = qs(bar, 'platform-field[type="array"]');
+        const tags = shadow(qs(shadow(qs(shadow(field), 'platform-field-array')), 'tag-input'));
+        const input = qs<HTMLInputElement>(tags, 'input');
+        const addTag = () => {
+            input.value = 'Q4-Plan';
+            input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true }));
+        };
+        addTag();
+        addTag();
+        await waitUntil(() => queryBodies.some(body => body.filters != null), 'tag request');
+        expect(queryBodies.at(-1)?.filters).to.deep.equal({ field: 'tags', op: '$contains', value: 'Q4-Plan' });
+        expect(input.value).to.equal('');
+        expect(tags.querySelectorAll('.tag')).to.have.length(1);
+        if (matchMedia('(pointer: fine) and (hover: hover)').matches) {
+            expect(field.offsetHeight).to.equal(qs(bar, 'platform-date-picker').offsetHeight);
+        }
+        expect(bar.activeCount).to.equal(1);
+        toggle.click();
+        await waitUntil(() => field.offsetHeight === 0);
+        const list = qs(root, '.cards-scroll');
+        const listTags = qs(root, '.cards-grid platform-field[type="array"]');
+        expect(shadow(qs(shadow(listTags), 'platform-field-array')).textContent).to.include('Q4-Plan');
+        const badge = qs(root, 'platform-work-item-badge');
+        const trigger = qs(shadow(badge), 'button');
+        await waitUntil(() => list.scrollHeight > list.clientHeight && !list.querySelector('[aria-busy="true"]'));
+        list.scrollTop = 64;
+        trigger.focus({ preventScroll: true });
+        const scroll = list.scrollTop;
+        expect(scroll).to.be.greaterThan(0);
+        trigger.click();
+        const dialog = () => document.querySelector('crm-linked-task-modal');
+        await waitUntil(() => dialog()?.shadowRoot?.querySelector('platform-work-item-detail')?.shadowRoot?.querySelector('.title-block platform-field'));
+        await sendKeys({ press: 'Escape' });
+        await waitUntil(() => !dialog() && shadow(badge).activeElement === trigger);
+        expect(root.querySelector('crm-entity-detail-page')).to.equal(null);
+        expect(list.scrollTop).to.equal(scroll);
+        expect(bar.activeCount).to.equal(1);
+        const mobileView = qs(shadow(qs(root, 'page-header platform-button[icon-only]:nth-of-type(2)')), 'button');
+        mobileView.click();
+        await waitUntil(() => root.querySelector('.entities-table platform-work-item-badge')?.shadowRoot?.textContent?.includes('Review contract'));
+        const tableBadge = qs(root, '.entities-table platform-work-item-badge');
+        const tableTrigger = qs(shadow(tableBadge), 'button');
+        tableTrigger.focus();
+        await sendKeys({ press: 'Enter' });
+        await waitUntil(() => dialog()?.shadowRoot?.querySelector('platform-work-item-detail'));
+        expect(root.querySelector('crm-entity-detail-page')).to.equal(null);
+        await sendKeys({ press: 'Escape' });
+        await waitUntil(() => !dialog() && shadow(tableBadge).activeElement === tableTrigger);
+        expect(bar.activeCount).to.equal(1);
+        expect(list.scrollWidth).to.be.at.most(list.clientWidth);
+        mobileView.click();
+        await waitUntil(() => root.querySelector('.cards-grid'));
+        const search = searchControl(qs(bar, '.search-box'))!;
+        search.value = 'pending query';
+        search.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+        const reset = qs(shadow(qs(root, '.clear-filters-btn')), 'button');
+        expect(reset.getBoundingClientRect().right).to.be.at.most(innerWidth);
+        const reads = queryBodies.length;
+        reset.click();
+        await waitUntil(() => queryBodies.length > reads, 'reset requested');
+        expect(queryBodies.at(-1)).not.to.have.property('filters');
+        expect(queryBodies.at(-1)).not.to.have.property('query');
+        expect(search.matches(':focus')).to.be.true;
+        expect(tags.querySelector('.tag')).to.equal(null);
+        await new Promise(resolve => setTimeout(resolve, 400));
+        expect(queryBodies.length).to.equal(reads + 1);
     });
 
     it('лента пространства «Agent brain» показывает факты, наблюдения и ментальную модель обычным списком', async () => {
@@ -286,33 +523,20 @@ describe('crm entities list — agent memory namespace', function () {
         expect(recallBody.namespace).to.equal('agent-brain');
         expect(recallBody.search_mode).to.equal('hybrid');
 
-        // Пользователь открывает панель фильтров кнопкой-adjustment — режимы поиска
-        // живут там; клик в скрытую панель был бы нечестным взаимодействием
-        const panelToggle = page.shadowRoot?.querySelector(
-            'page-header platform-button:has(platform-icon[name="adjustment"])',
-        )?.shadowRoot?.querySelector('button');
-        if (!(panelToggle instanceof HTMLButtonElement)) throw new Error('filters panel toggle required');
-        expect(panelToggle.getBoundingClientRect().height).to.be.greaterThan(0);
-        panelToggle.click();
-        await waitUntil(() => {
-            const panel = page.shadowRoot!.querySelector('.filters-collapsible');
-            return panel instanceof HTMLElement && panel.classList.contains('open');
-        }, 'filters panel opened', { timeout: 4000 });
-        // анимация раскрытия 300ms — даём панели раскрыться полностью перед кадром
-        await new Promise((resolve) => setTimeout(resolve, 400));
-
+        const bar = page.shadowRoot.querySelector('platform-filter-bar');
+        if (!bar) throw new Error('filter bar required');
+        const modes = qs(bar, 'platform-segmented-control');
         // Пользователь переключает режим на semantic — чистый смысловой recall.
         // i18n-гонка: до ресеидирования текст кнопки — сырой ключ, ждём человеческий
         let semanticButton: HTMLButtonElement | undefined;
         await waitUntil(() => {
             seedCrm();
-            const buttons = [...page.shadowRoot!.querySelectorAll('.search-mode-btn')]
+            const buttons = [...shadow(modes).querySelectorAll('button')]
                 .filter((b): b is HTMLButtonElement => b instanceof HTMLButtonElement);
             semanticButton = buttons.find((b) => (b.textContent ?? '').trim().toLowerCase() === 'semantic');
             return semanticButton instanceof HTMLButtonElement;
         }, 'semantic mode button human', { timeout: 6000 });
         if (!(semanticButton instanceof HTMLButtonElement)) throw new Error('semantic mode button required');
-        // кнопка реально видна пользователю, а не зажата в свёрнутой панели
         expect(semanticButton.getBoundingClientRect().height).to.be.greaterThan(0);
         semanticButton.click();
 

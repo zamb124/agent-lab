@@ -54,7 +54,7 @@ class UiCanonRule:
     multiline: bool = False
 
 
-FIELD_RULE_IDS = frozenset({"raw_controls", "control_tokens", "field_contract"})
+FIELD_RULE_IDS = frozenset({"raw_controls", "control_tokens", "field_contract", "tag_field_owner"})
 STRICT_UI_RULE_IDS = FIELD_RULE_IDS | {
     "css_colors", "css_duplicates", "css_undefined_tokens", "accent_contrast", "page_header_layout",
 }
@@ -181,6 +181,16 @@ RULES: tuple[UiCanonRule, ...] = (
         ("apps",),
         "hard",
         "Плотность и вариант задаёт UI Kit, ограничивать масштаб страницы запрещено",
+        multiline=True,
+    ),
+    UiCanonRule(
+        "tag_field_owner",
+        r"(?i)<tag-input(?=[\s>/])",
+        ("apps", "lib"),
+        "hard",
+        'Для тегов используй <platform-field type="array">. Редактор принадлежит platform-field-array.',
+        path_exclude=r"^core/frontend/static/lib/components/fields/platform-field-array\.ts$",
+        strip_comments=True,
         multiline=True,
     ),
     UiCanonRule(

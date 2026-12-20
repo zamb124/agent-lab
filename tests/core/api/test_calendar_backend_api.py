@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from core.calendar.service import CalendarService
+from tests.fixtures.calendar_days import CALENDAR_DAYS, CalendarDay
 
 
 def _range_window() -> tuple[str, str]:
@@ -19,14 +20,28 @@ def _range_window() -> tuple[str, str]:
     )
 
 
+@pytest.mark.parametrize(
+    "calendar_day",
+    [pytest.param(None, id="meeting"), *(
+        pytest.param(day, id=day.zone) for day in CALENDAR_DAYS if day.start is not None
+    )],
+)
 @pytest.mark.asyncio
 async def test_calendar_event_crud_and_filters(
     unique_id: str,
     frontend_client,
     auth_headers_system,
+    calendar_day: CalendarDay | None,
 ) -> None:
-    start_at = datetime.now(timezone.utc) + timedelta(hours=2)
-    end_at = start_at + timedelta(hours=1)
+    if calendar_day is None:
+        start_at = datetime.now(timezone.utc) + timedelta(hours=2)
+        end_at = start_at + timedelta(hours=1)
+        zone, offsets = "UTC", (0, 0)
+    else:
+        assert calendar_day.start and calendar_day.end and calendar_day.offsets
+        start_at = datetime.fromisoformat(calendar_day.start)
+        end_at = datetime.fromisoformat(calendar_day.end)
+        zone, offsets = calendar_day.zone, calendar_day.offsets
     create_payload = {
         "title": f"Calendar CRUD {unique_id}",
         "kind": "event",
@@ -37,11 +52,12 @@ async def test_calendar_event_crud_and_filters(
         "description": "Initial description",
         "location": "Room 101",
         "status": "confirmed",
-        "timezone": "UTC",
-        "all_day": False,
+        "timezone": zone,
+        "zone_offsets_seconds": offsets,
+        "all_day": calendar_day is not None,
         "start_at": start_at.isoformat(),
         "end_at": end_at.isoformat(),
-        "attendees": [{"email": f"user-{unique_id}@example.com"}],
+        "attendees": [] if calendar_day else [{"email": f"user-{unique_id}@example.com"}],
         "recurrence_rule": None,
         "recurrence_id": None,
         "series_id": None,
@@ -69,7 +85,7 @@ async def test_calendar_event_crud_and_filters(
     assert updated_event["location"] == "Room 202"
     assert updated_event["event_id"] == event_id
 
-    list_start, list_end = _range_window()
+    list_start, list_end = start_at.isoformat(), end_at.isoformat()
     list_response = await frontend_client.post(
         "/frontend/api/calendar/events/list",
         json={
@@ -83,7 +99,12 @@ async def test_calendar_event_crud_and_filters(
     assert list_response.status_code == 200
     list_data = list_response.json()
     events = list_data["events"]
-    assert any(item["event_id"] == event_id for item in events)
+    (saved,) = [item for item in events if item["event_id"] == event_id]
+    assert saved["timezone"] == zone
+    assert saved["all_day"] == create_payload["all_day"]
+    assert "zone_offsets_seconds" not in saved
+    assert datetime.fromisoformat(saved["start_at"]) == start_at
+    assert datetime.fromisoformat(saved["end_at"]) == end_at
 
     delete_response = await frontend_client.delete(
         f"/frontend/api/calendar/events/{event_id}",
@@ -192,6 +213,35 @@ async def test_calendar_rejects_invalid_time_ranges(
         headers=auth_headers_system,
     )
     assert invalid_list_response.status_code == 400
+
+    repeated_midnight = await frontend_client.post(
+        "/frontend/api/calendar/events",
+        json={
+            "title": "Holiday",
+            "all_day": True,
+            "timezone": "America/Havana",
+            "start_at": "2024-11-03T05:00:00Z",
+            "end_at": "2024-11-04T05:00:00Z",
+        },
+        headers=auth_headers_system,
+    )
+    assert repeated_midnight.status_code == 422, repeated_midnight.text
+    assert "day boundaries" in repeated_midnight.text
+
+    stale_zone = await frontend_client.post(
+        "/frontend/api/calendar/events",
+        json={
+            "title": "Meeting",
+            "timezone": "Europe/Berlin",
+            "start_at": "2026-10-25T00:30:00Z",
+            "end_at": "2026-10-25T01:30:00Z",
+            "zone_offsets_seconds": [7200, 7200],
+        },
+        headers=auth_headers_system,
+    )
+    assert stale_zone.status_code == 409, stale_zone.text
+    assert stale_zone.json()["error_code"] == "calendar_timezone_conflict"
+    assert stale_zone.json()["error_params"] == {"zone": "Europe/Berlin"}
 
     for invalid in ("2026-10-25T02:30:00", "2026-10-25T02:30:00+02:00", "2026-10-25T02:30:00-00:00"):
         response = await frontend_client.post(

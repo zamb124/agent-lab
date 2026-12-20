@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -25,10 +25,11 @@ from core.push.presentation import PushPresentation
 from core.push.products import product_catalog
 from core.push.schemas import SubscribeRequest
 from core.types import require_json_array, require_json_object
+from core.utils.time import utcnow
 from core.websocket.publisher import Notification, NotificationType
 from mobile.scripts.firebase_profile import android_settings, firebase_status
 from tests.ui.e2e.android_webview import AndroidDevice, AndroidView
-from tests.ui.e2e.ios_webview import IOSDevice
+from tests.ui.e2e.ios_webview import IOSDevice, timer_label
 from tests.ui.e2e.native_device import PageView
 
 
@@ -60,7 +61,8 @@ async def send_native_test(
             or subscription.endpoint != scheme + ":" + subscription.keys["device_token"]):
         raise ValueError("Expected the installation of the temporary member")
     if isinstance(device, AndroidDevice):
-        if os.environ["LINNEX_SIM_PUSH"] != "fcm" or device.serial != "emulator-5586":
+        await device.require_disposable()
+        if os.environ["LINNEX_SIM_PUSH"] != "fcm":
             raise ValueError("Expected the disposable Android emulator")
         settings, clients = android_settings()
         credentials = resolve_fcm_credentials(settings.push)
@@ -109,7 +111,7 @@ async def _assert_open(view: PageView, action: str, *messages: PushMessage) -> N
 
 
 def timer_meeting(event: str, user: str, company: str, path: str) -> CalendarEvent:
-    now = datetime.now(timezone.utc)
+    now = utcnow()
     start = now + timedelta(minutes=15)
     return CalendarEvent(
         event_id=uuid4().hex, source_id=event, company_id=company, created_by_user_id=user,
@@ -123,18 +125,21 @@ def timer_meeting(event: str, user: str, company: str, path: str) -> CalendarEve
 async def verify_remote_timer(
     device: IOSDevice | AndroidDevice, view: PageView, message: PushMessage, screenshot: Path,
     meeting: CalendarEvent, send: Callable[[PushMessage], Awaitable[None]],
-) -> None:
+) -> PushMessage:
     assert message.recipient_id and message.timer_thread()
     user = message.recipient_id
-    deadline = datetime.now(timezone.utc) + timedelta(minutes=37)
-    moved = meeting.model_copy(update={"start_at": deadline, "end_at": deadline + timedelta(minutes=30)})
+    revision = utcnow()
+    deadline = revision + timedelta(minutes=37)
+    moved = meeting.model_copy(update={
+        "updated_at": revision, "start_at": deadline, "end_at": deadline + timedelta(minutes=30),
+    })
     opened = [message]
 
     async def check_open() -> None:
         await _assert_open(view, "tap", *opened)
 
     async def change(end: bool) -> tuple[str, int]:
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         notification = meeting_change(moved, None, now) if end else meeting_change(meeting, moved, now)
         assert notification is not None
         update = PushMessage.from_notification(
@@ -144,21 +149,23 @@ async def verify_remote_timer(
         await send(update)
         if not end:
             opened.append(update)
-        assert update.created_ms is not None
-        return update.event_id, update.created_ms
+        return update.event_id, update.timer_version()
 
     if isinstance(device, AndroidDevice):
         await device.verify_timer(message.event_id, screenshot, remote=change,
                                   on_open=check_open if os.environ.get("LINNEX_SIM_OPEN_TIMER") == "1" else None)
     else:
-        await device.verify_timer(screenshot, remote=change, expected=deadline.astimezone().strftime("%H:%M"))
+        await device.verify_timer(screenshot, remote=change, expected=await timer_label(view.evaluate, deadline))
         await device.foreground()
+    _, moved_message = opened
+    return moved_message
 
 
 async def _remote_timer(
     device: IOSDevice | AndroidDevice, view: PageView, subscription: PushSubscription, message: PushMessage, screenshot: Path,
     meeting: CalendarEvent,
 ) -> None:
+    device_keys = subscription.keys
     states = "performance.getEntriesByName('timer-registration').map(mark => mark.detail)"
     if isinstance(device, IOSDevice):
         async with asyncio.timeout(45):
@@ -183,8 +190,18 @@ async def _remote_timer(
     async def deliver(update: PushMessage) -> None:
         await send_native_test(device, subscription, update)
 
-    await verify_remote_timer(device, view, message, screenshot, meeting, deliver)
-    if isinstance(device, IOSDevice):
+    stale = await verify_remote_timer(device, view, message, screenshot, meeting, deliver)
+    # Only the isolated transport test can replay the identical accepted packet.
+    # The authenticated scenario must retain normal server-side deduplication.
+    if isinstance(device, AndroidDevice):
+        assert message.recipient_id
+        reopened = meeting.model_copy(update={"updated_at": utcnow(), "start_at": meeting.start_at + timedelta(minutes=1)})
+        fresh = PushMessage.from_notification(
+            uuid4().hex, meeting_reminder(reopened, "/calendar/", moved=True),
+            company_id=meeting.company_id, recipient_id=message.recipient_id,
+        )
+        await device.verify_timer_replay(stale, fresh, deliver)
+    else:
         async with asyncio.timeout(15):
             while not await view.evaluate(states + ".includes(false)"):
                 await asyncio.sleep(.25)
@@ -192,6 +209,16 @@ async def _remote_timer(
         assert await view.evaluate(states) == [True, False]
         assert await view.evaluate("window.Capacitor.Plugins.LinnexShell.timerRegistration()", await_promise=True) == {}
         print(device.bundle, "timer registration active → cleared")
+        if os.environ.get("LINNEX_SIM_ISLAND") != "1":
+            subscription.keys = device_keys
+            repeat = screenshot.with_name(screenshot.stem + "-replay.png")
+            async with device.banner(repeat, tap=False, timer=True):
+                await deliver(stale)
+            await device.verify_timer(repeat, rejected=True)
+            await device.foreground()
+            assert await view.evaluate(states) == [True, False]
+            assert await view.evaluate("window.Capacitor.Plugins.LinnexShell.timerRegistration()", await_promise=True) == {}
+            print(device.bundle, "· APNs повтор переноса после отмены, нажатие не вернуло таймер")
 
 
 async def _verify(device: IOSDevice | AndroidDevice, view: PageView, screenshot: Path) -> None:
@@ -246,10 +273,12 @@ async def _verify(device: IOSDevice | AndroidDevice, view: PageView, screenshot:
         await view.close()
 
         async def deliver(event_id: str) -> None:
-            notification.created_at = datetime.now(timezone.utc)
+            # Each cache probe is a distinct Calendar revision. Replaying one revision must be suppressed.
+            revised = meeting.model_copy(update={"updated_at": utcnow()})
             update = PushMessage.from_notification(
-                event_id, notification, company_id=meeting.company_id, recipient_id=user,
+                event_id, meeting_reminder(revised, "/calendar/"), company_id=meeting.company_id, recipient_id=user,
             )
+            assert update.timer_thread() == message.timer_thread() and update.timer_version() > message.timer_version()
             await send_native_test(device, subscription, update)
 
         await device.verify_preview_recovery(deliver, title=message.title, body=message.message)

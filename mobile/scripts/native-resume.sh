@@ -8,7 +8,12 @@ LINNEX_SIM_DIR=$(mktemp -d "${TMPDIR:-/tmp}/linnex-resume.XXXXXX")
 dir=$LINNEX_SIM_DIR
 device=
 runner=
+checkin=
 cleanup() {
+    if [[ -n $checkin ]]; then
+        kill "$checkin" 2>/dev/null || true
+        wait "$checkin" 2>/dev/null || true
+    fi
     if [[ -n $runner ]]; then kill "$runner" 2>/dev/null || true; fi
     if [[ $platform == ios && -n $device ]]; then
         xcrun simctl shutdown "$device" || true
@@ -27,6 +32,10 @@ if [[ $platform == ios ]]; then
     device=$(xcrun simctl create LinnexResumeQA "iPhone 17" "com.apple.CoreSimulator.SimRuntime.iOS-26-3")
     xcrun simctl boot "$device"
     xcrun simctl bootstatus "$device"
+    if [[ ${LINNEX_SIM_TIMER_REPLAY:-0} == 1 ]]; then
+        LINNEX_IOS_SIMULATOR="$device" uv run python -m tests.ui.e2e.ios_timer_replay
+        exit 0
+    fi
     xcrun simctl spawn "$device" defaults write com.apple.WebInspector RemoteInspectionEnabled -bool YES
     xcrun simctl spawn "$device" defaults write com.apple.mobilesafari WebKitDeveloperExtrasEnabledPreferenceKey -bool YES
     xcrun simctl spawn "$device" launchctl kickstart -k user/501/com.apple.webinspectord
@@ -69,7 +78,7 @@ elif [[ $platform == android ]]; then
         echo "Set LINNEX_EMULATOR_SDK to the SDK with emulator and system-images;android-$api;$tag;arm64-v8a" >&2
         exit 1
     fi
-    device=emulator-5586
+    device=emulator-5584
     if adb devices | grep -q "^$device"; then echo "$device is busy" >&2; exit 1; fi
     mkdir -p "$ANDROID_AVD_HOME/LinnexQA.avd"
     printf 'path=%s/LinnexQA.avd\ntarget=android-%s\n' "$ANDROID_AVD_HOME" "$api" > "$ANDROID_AVD_HOME/LinnexQA.ini"
@@ -87,9 +96,14 @@ disk.dataPartition.size=4096M
 image.sysdir.1=$image/
 tag.id=$tag
 AVD
-    ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk" "$sdk/emulator/emulator" -avd LinnexQA -port 5586 \
+    ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk" "$sdk/emulator/emulator" -avd LinnexQA -port "${device#emulator-}" \
         -no-window -no-audio -no-snapshot -gpu "$gpu" -no-boot-anim &
     runner=$!
+    if [[ $tag == google_apis ]]; then
+        # Capture success from first boot. Gradle and APK installs can outlast the logcat ring buffer.
+        adb -s "$device" wait-for-device logcat -b main -s Checkin:I > "$dir/checkin.log" &
+        checkin=$!
+    fi
 else
     exit 2
 fi
@@ -102,28 +116,48 @@ fi
 bash mobile/scripts/resume-build.sh "$platform" "${products[@]}"
 deadline=$((SECONDS+240))
 if [[ $platform == android ]]; then
+    # A fresh AVD boots in parallel with Gradle. This limit only covers provisioning, before app launch.
+    boot_timeout=${LINNEX_ANDROID_BOOT_TIMEOUT:-600}
+    [[ $boot_timeout =~ ^[1-9][0-9]*$ ]] || exit 2
+    deadline=$((SECONDS+boot_timeout))
     until [[ $(adb -s "$device" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; do
-        kill -0 "$runner" && (( SECONDS < deadline )) || exit 1
+        if ! kill -0 "$runner" || (( SECONDS >= deadline )); then
+            echo "Android $api failed to boot before app installation" >&2
+            exit 1
+        fi
         sleep 1
     done
     if [[ $tag == google_apis ]]; then
         adb -s "$device" shell pm path com.google.android.gms | grep -q '^package:'
-    fi
-    if [[ ${LINNEX_SIM_DELIVERY:-0} != 1 ]]; then adb -s "$device" reverse tcp:19483 tcp:19483; fi
-    for product in "${products[@]}"; do adb -s "$device" install "$dir/$product.apk"; done
-    if [[ $tag == google_apis ]]; then
-        # Emulator boot and APK installs must not consume the Play Services readiness window.
-        deadline=$((SECONDS+240))
+        # This AVD has only the emulated access point. A new image can still be offline at boot_completed.
+        adb -s "$device" shell 'svc wifi enable && svc data enable'
+        until adb -s "$device" shell cmd wifi status | grep "^Wifi is enabled" >/dev/null; do
+            if ! kill -0 "$runner" || (( SECONDS >= deadline )); then
+                echo "Android Wi-Fi did not start" >&2
+                exit 1
+            fi
+            sleep 2
+        done
+        adb -s "$device" shell cmd wifi connect-network AndroidWifi open
+        # Wait before installing APKs. Package verification itself needs Play Services on a fresh image.
+        deadline=$((SECONDS+boot_timeout))
         # A new Google APIs image can have a validated network before Play Services
         # has checked in. Wait for its own success signal before requesting an FCM token.
         status=
         while true; do
             ready=$(adb -s "$device" shell '
                 dumpsys window | grep mCurrentFocus | grep -i launcher >/dev/null || echo launcher
-                dumpsys connectivity | grep VALIDATED >/dev/null || echo network
-                logcat -d -b main -s Checkin:I | grep -F "Checkin Operation finished with result: SUCCESS" >/dev/null || echo checkin
+                # A LISTEN request can mention VALIDATED even with no default network.
+                connectivity=$(dumpsys connectivity)
+                default=$(echo "$connectivity" | sed -n "s/^Active default network: \([0-9][0-9]*\)$/\1/p")
+                if [ -z "$default" ] || ! echo "$connectivity" | grep -F "NetworkAgentInfo{network{$default}" | grep -wq IS_VALIDATED; then
+                    echo network
+                fi
                 echo complete
             ' | tr -d '\r' | tr '\n' ' ') || ready="adb unavailable"
+            if ! grep -Fq "Checkin Operation finished with result: SUCCESS" "$dir/checkin.log"; then
+                ready="checkin $ready"
+            fi
             if [[ "$ready" == "complete " ]]; then
                 echo "Android ready: launcher, validated network, Play Services check-in"
                 break
@@ -138,6 +172,25 @@ if [[ $platform == android ]]; then
             fi
             sleep 2
         done
+    fi
+    if [[ ${LINNEX_SIM_DELIVERY:-0} != 1 ]]; then adb -s "$device" reverse tcp:19483 tcp:19483; fi
+    for product in "${products[@]}"; do adb -s "$device" install "$dir/$product.apk"; done
+    if [[ ${LINNEX_SIM_TIMER_REPLAY:-0} == 1 ]]; then
+        for product in "${products[@]}"; do
+            app=$(node -p "require('./mobile/config/products.json')['$product'].android")
+            adb -s "$device" install "$dir/$product-test.apk"
+            adb -s "$device" shell pm grant "$app" android.permission.POST_NOTIFICATIONS
+            thread=$(openssl rand -hex 32)
+            for restart in 0 1; do
+                adb -s "$device" shell am force-stop "$app"
+                echo "Timer replay $product restart=$restart"
+                adb -s "$device" shell am instrument -w -e class io.linnex.app.TimerActionTest \
+                    -e thread "$thread" -e restart "$restart" "$app.test/androidx.test.runner.AndroidJUnitRunner" \
+                    | tr -d '\r' | tee "$dir/result"
+                grep -Fxq 'OK (1 test)' "$dir/result"
+            done
+        done
+        exit 0
     fi
 elif [[ -n $runner ]]; then
     until curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:18106/status >/dev/null 2>&1; do

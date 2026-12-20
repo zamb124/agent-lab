@@ -11,7 +11,7 @@ from typing import ClassVar, Self, override
 from oxyde import Field as DbField
 from oxyde import Index, execute_raw
 from oxyde.queries.select import Query
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from core.models.base import StrictBaseModel
 from core.models.platform_model import PlatformModel, instant_field
@@ -19,6 +19,7 @@ from core.types import require_json_object
 from core.utils.time import (
     Instant,
     TimeZoneName,
+    day_start,
     time_zone,
     utcnow,
 )
@@ -267,6 +268,21 @@ class CalendarEventUpsertPayload(StrictBaseModel):
     deep_link: str | None = None
     metadata: dict[str, str] = Field(default_factory=dict)
     mailbox_binding_id: str | None = None
+
+    def _local_boundaries(self) -> tuple[datetime, datetime]:
+        zone = time_zone(self.timezone)
+        try:
+            return self.start_at.astimezone(zone), self.end_at.astimezone(zone)
+        except OverflowError as exc:
+            raise ValueError("Calendar date outside supported range") from exc
+
+    @model_validator(mode="after")
+    def _check_all_day_boundaries(self) -> Self:
+        if self.all_day:
+            for boundary, local in zip((self.start_at, self.end_at), self._local_boundaries(), strict=True):
+                if boundary != day_start(local.date(), self.timezone):
+                    raise ValueError("All-day events require day boundaries in the event timezone")
+        return self
 
     @field_validator("metadata")
     @classmethod

@@ -104,8 +104,9 @@ def test_countdown_uses_an_absolute_instant_and_does_not_extend_delivery() -> No
 def test_timer_updates_are_scoped_and_never_send_notification_text_to_the_widget() -> None:
     now = int(time.time())
     end = datetime.fromtimestamp(now + 3600, timezone.utc)
-    timer = PushPresentation(timer_id="meeting-1", countdown_until=end)
-    message = replace(_project(timer), created_ms=now * 1000)
+    revision = datetime.fromtimestamp(now, timezone.utc)
+    timer = PushPresentation(timer_id="meeting-1", timer_revision=revision, countdown_until=end)
+    message = replace(_project(timer), created_at=revision)
     thread = message.timer_thread()
     assert thread and thread == message.apns_payload()["timer_thread"]
     assert "meeting-1" not in json.dumps(message.apns_payload())
@@ -113,38 +114,67 @@ def test_timer_updates_are_scoped_and_never_send_notification_text_to_the_widget
     assert len({thread, _project(timer, "b").timer_thread(),
                 replace(message, recipient_id="bob").timer_thread(),
                 replace(message, service="calendar").timer_thread(),
-                _project(PushPresentation(timer_id="meeting-2", countdown_until=end)).timer_thread()}) == 5
+                _project(PushPresentation(timer_id="meeting-2", timer_revision=revision, countdown_until=end)).timer_thread()}) == 5
     assert replace(message, url="/new-route").timer_thread() == thread
+    for missing in (None, ""):
+        with pytest.raises(ValueError, match="recipient, company and service"):
+            _ = replace(message, recipient_id=missing)
+        with pytest.raises(ValueError, match="recipient, company and service"):
+            _ = replace(message, company_id=missing)
+    with pytest.raises(ValueError, match="recipient, company and service"):
+        _ = replace(message, service="")
+    for invalid in (None, datetime(2026, 10, 25), revision.astimezone(timezone(timedelta(hours=1)))):
+        with pytest.raises(ValueError):
+            _ = replace(message, created_at=invalid)
     assert message.activity_payload(now) == {"aps": {
         "event": "update", "timestamp": now, "stale-date": now + 3600,
-        "content-state": {"deadlineUnix": now + 3600},
+        "content-state": {"deadlineUnix": now + 3600, "timerVersion": message.timer_version()},
     }}
     assert message.activity_payload(now + 3600) is None
     assert message.activity_payload(now - 8 * 3600) is None
     assert _project(PushPresentation(countdown_until=end)).activity_payload(now) is None
-    stop = replace(_project(PushPresentation(timer_id="meeting-1", end_timer=True)), created_ms=now * 1000)
+    stop = replace(_project(PushPresentation(timer_id="meeting-1", timer_revision=revision, end_timer=True)), created_at=revision)
     assert stop.timer_thread() == thread
+    for item in (message, replace(message, url="/other"), stop):
+        alert = item.apns_payload()
+        aps = alert["aps"]
+        assert isinstance(aps, dict) and aps["thread-id"] == thread
+        assert alert["timer_version"] == str(item.timer_version())
     device = PushSubscription(push_subscription_id="android", user_id="alice", endpoint="fcm:installation",
                               keys={"app_id": "io.linnex.app"}, user_agent="LinnexRichPush/1")
     update = FcmPushService.payload(device, message)
     terminal = FcmPushService.payload(device, stop)
     assert "notification" not in update and "notification" not in terminal
     assert update["data"]["timer_thread"] == terminal["data"]["timer_thread"] == thread
-    assert update["data"]["timer_version"] == str(now * 1000)
+    assert update["data"]["timer_version"] == str(2 * now * 1_000_000)
+    assert terminal["data"]["timer_version"] == str(message.timer_version() + 1)
     assert terminal["data"]["timer_end"] == "1" and "countdown" not in terminal["data"]
     assert "timer_end" not in update["data"]
     later = message.activity_payload(now + 5)
     assert later == message.activity_payload(now)
     assert stop.activity_payload(now) == {"aps": {
         "event": "end", "timestamp": now, "dismissal-date": now - 1,
-        "content-state": {"deadlineUnix": now},
+        "content-state": {"deadlineUnix": now, "timerVersion": stop.timer_version()},
     }}
     with pytest.raises(ValidationError):
-        _ = PushPresentation(timer_id="meeting-1", countdown_until=end, end_timer=True)
+        _ = PushPresentation(timer_id="meeting-1", timer_revision=revision, countdown_until=end, end_timer=True)
     with pytest.raises(ValidationError):
         _ = PushPresentation(end_timer=True)
     with pytest.raises(ValidationError):
-        _ = PushPresentation(timer_id="meeting-1")
+        _ = PushPresentation(timer_id="meeting-1", timer_revision=revision)
+    with pytest.raises(ValidationError):
+        _ = PushPresentation(timer_id="meeting-1", countdown_until=end)
+    with pytest.raises(ValidationError):
+        _ = PushPresentation(timer_id="meeting-1", end_timer=True)
+    with pytest.raises(ValidationError):
+        _ = PushPresentation(timer_revision=revision, countdown_until=end)
+    for raw in ("2026-10-25T01:30:00", "2026-10-25T02:30:00+01:00", "2026-10-25T01:30:00-00:00", 123456):
+        with pytest.raises(ValidationError):
+            _ = PushPresentation.model_validate({"timer_id": "meeting-1", "timer_revision": raw, "end_timer": True})
+    later_revision = revision + timedelta(microseconds=1)
+    resumed = _project(PushPresentation(timer_id="meeting-1", timer_revision=later_revision, countdown_until=end))
+    assert message.timer_version() < stop.timer_version() < resumed.timer_version()
+    assert replace(message, created_at=end).timer_version() == message.timer_version()
 
 
 @pytest.mark.asyncio

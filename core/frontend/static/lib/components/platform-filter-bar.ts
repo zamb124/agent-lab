@@ -92,6 +92,12 @@ export class PlatformFilterBar extends PlatformElement {
                     }
                 }
             }
+            @media (pointer: coarse), (hover: none) {
+                .bar .toggle.btn {
+                    min-inline-size: var(--control-min-tap-target);
+                    min-block-size: var(--control-min-tap-target);
+                }
+            }
             @container filter-bar (max-width: 480px) {
                 :host([grid]) .fields { grid-template-columns: minmax(0, 1fr); }
             }

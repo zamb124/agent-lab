@@ -13,7 +13,7 @@ from core.push.channels import get_push_channels
 from tests.realtime.calendar_notifications import calendar_run
 from tests.ui.e2e.android_webview import AndroidDevice
 from tests.ui.e2e.flows_e2e_helpers import flows_doc_flow_id
-from tests.ui.e2e.ios_webview import IOSDevice
+from tests.ui.e2e.ios_webview import IOSDevice, timer_label
 from tests.ui.e2e.native_company import (
     PRIMARY,
     CompanyTraffic,
@@ -80,14 +80,14 @@ async def test_calendar_on_device(
 
                 async def change(end: bool) -> tuple[str, int]:
                     update = await run.change(end)
-                    assert update.timer_thread() == message.timer_thread() and update.created_ms
-                    return update.event_id, update.created_ms
+                    assert update.timer_thread() == message.timer_thread()
+                    return update.event_id, update.timer_version()
 
                 if isinstance(device, AndroidDevice):
                     await device.verify_timer(message.event_id, out, remote=change)
                 else:
                     since = len(traffic.requests)
-                    await device.verify_timer(out, remote=change, expected=run.deadline.astimezone().strftime("%H:%M"))
+                    await device.verify_timer(out, remote=change, expected=await timer_label(view.evaluate, run.deadline))
                     await verify_registered_timer(view, subscription, traffic, None, since=since)
                 assert len(run.events) == 3 and run.deleted
                 assert not traffic.switches and not traffic.sends

@@ -31,13 +31,17 @@ export interface WorkItemLite {
     priority?: string;
     kind?: string;
     due_date?: string;
+    company_id?: string;
     created_at?: string;
+    updated_at?: string;
     assignment?: WorkItemAssignment;
     links?: WorkItemLink[];
     [key: string]: unknown;
 }
 
-export function isLoadedWorkItem(value: unknown): value is WorkItemLite {
+export type LoadedWorkItem = WorkItemLite & { work_item_id: string };
+
+export function isLoadedWorkItem(value: unknown): value is LoadedWorkItem {
     if (!isPlainRecord(value)) return false;
     return typeof value.work_item_id === 'string' && value.work_item_id.length > 0;
 }

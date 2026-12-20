@@ -70,6 +70,13 @@ class AndroidDevice:
     async def adb(self, *args: str) -> str:
         return await execute("adb", "-s", self.serial, *args)
 
+    async def require_disposable(self) -> None:
+        directory = Path(os.environ["LINNEX_SIM_DIR"])
+        if (not (directory / "avd/LinnexQA.avd").is_dir()
+                or self.serial != (directory / "udid").read_text().strip()
+                or (await self.adb("emu", "avd", "name")).splitlines()[:1] != ["LinnexQA"]):
+            raise ValueError("Expected the disposable LinnexQA emulator for this run")
+
     async def _window(self) -> ElementTree.Element:
         path = "/data/local/tmp/window.xml"
         # A transitioning window has no idle accessibility tree. Never read a prior dump.
@@ -108,6 +115,28 @@ class AndroidDevice:
             raise RuntimeError("Incomplete notification service dump")
         return [record for record in listing.split("NotificationRecord(")[1:]
                 if f"pkg={self.bundle} " in record.splitlines()[0] and f"tag={event} " in record.splitlines()[0]]
+
+    async def verify_timer_replay(self, stale: PushMessage, fresh: PushMessage,
+                                  send: Callable[[PushMessage], Awaitable[None]]) -> None:
+        """A missing banner alone cannot prove delivery. Require a newer packet on this installation."""
+        await self.require_disposable()
+        assert stale.timer_thread() and stale.timer_thread() == fresh.timer_thread()
+        assert stale.event_id != fresh.event_id and stale.timer_version() < fresh.timer_version()
+        await send(stale)
+        for _ in range(4):
+            await asyncio.sleep(.5)
+            assert not await self._records(stale.event_id)
+        await send(fresh)
+        async with asyncio.timeout(40):
+            while not await self._records(fresh.event_id):
+                assert not await self._records(stale.event_id)
+                await asyncio.sleep(.5)
+        await asyncio.sleep(1)
+        record, = await self._records(fresh.event_id)
+        assert f"linnex.version=Long ({fresh.timer_version()})" in record
+        assert "android.chronometerCountDown=Boolean (true)" in record
+        assert not await self._records(stale.event_id)
+        print(self.bundle, "· FCM принял повтор, старый баннер отсутствует, новая версия показана")
 
     @asynccontextmanager
     async def _network(self, mode: PreviewMode | None) -> AsyncGenerator[None]:
@@ -249,15 +278,15 @@ class AndroidDevice:
 
     @asynccontextmanager
     async def _preview_banner(self, event: str, mode: PreviewMode | None, title: str, body: str) -> AsyncGenerator[None]:
-        assert self.serial == "emulator-5586" and re.fullmatch("[0-9a-f]{32}", event)
-        assert (await self.adb("emu", "avd", "name")).splitlines()[0] == "LinnexQA"
+        await self.require_disposable()
+        assert re.fullmatch("[0-9a-f]{32}", event)
         _ = await self.adb("shell", "input", "keyevent", "HOME")
         async with self._network(mode):
             yield
             await self._assert_preview(event, mode, title, body)
 
     async def calendar_banner(self, screenshot: Path, send: Callable[[], Awaitable[PushMessage]]) -> PushMessage:
-        assert self.serial == "emulator-5586" and (await self.adb("emu", "avd", "name")).splitlines()[0] == "LinnexQA"
+        await self.require_disposable()
         _ = await self.adb("shell", "input", "keyevent", "HOME")
         async with self._network("interrupt"):
             message = await send()

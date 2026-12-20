@@ -2,11 +2,18 @@ import days from '../../../fixtures/calendar_days.json';
 import examples from '../../../fixtures/instant_wire.json';
 import samples from '../../../fixtures/local_minutes.json';
 import { describe, expect, it } from 'vitest';
-import { before, calendarDay, dayBoundary, dayLimitUTC, lastCalendarDay, localMinute, moveInterval, parseDateInputLocal, readInstantMilliseconds, resolveMinute, utcInstant } from '../../../../core/frontend/static/lib/utils/instant.js';
+import { before, calendarDay, calendarInterval, dayBoundary, dayLimitUTC, lastCalendarDay, localMinute, moveInterval, parseDateInputLocal, readInstantMilliseconds, resolveMinute, utcInstant } from '../../../../core/frontend/static/lib/utils/instant.js';
 
 describe('calendar instants', () => {
     const zone = 'Europe/Berlin';
     const fold = '2026-10-25T02:30';
+    it('sends the independent zone offsets of two occurrences of the same minute', () => {
+        const start = '2026-10-25T00:30:00Z';
+        const end = '2026-10-25T01:30:00Z';
+        expect(calendarInterval(start, end, zone)).toEqual({
+            start_at: start, end_at: end, timezone: zone, zone_offsets_seconds: [7200, 3600],
+        });
+    });
     it('requires an explicit occurrence and preserves both instants', () => {
         expect(resolveMinute(fold, zone)).toEqual({ value: null, offsets: ['+02:00', '+01:00'] });
         expect(resolveMinute(fold, zone, '+02:00').value).toBe('2026-10-25T00:30:00Z');
@@ -50,14 +57,12 @@ describe('calendar instants', () => {
 
 describe('calendar date ranges', () => {
     const berlin = 'Europe/Berlin';
-    it.each(days)('uses the first instant of $day in $zone', ({ day, zone, start }) => {
+    it.each(days)('uses the first instant of $day in $zone', ({ day, zone, start, end, offsets }) => {
         expect(dayBoundary(day, zone, false).value).toBe(start);
-        const end = dayBoundary(day, zone, true).value;
-        if (start === null) {
-            expect(end).toBeNull();
-            return;
-        }
+        expect(dayBoundary(day, zone, true).value).toBe(end);
+        if (start === null) return;
         if (!end) throw new Error('Missing exclusive end');
+        expect(calendarInterval(start, end, zone).zone_offsets_seconds).toEqual(offsets);
         expect(lastCalendarDay(end, zone)).toBe(day);
         expect(dayLimitUTC(day, zone, 'first')).toBe(start);
         expect(moveInterval(start, end, zone, true, day)).toEqual({ start, end });

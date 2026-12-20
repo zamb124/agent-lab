@@ -3,84 +3,23 @@
  * пока запись идёт. Повторный Enter и сдвиг пальцем вторую команду не шлют.
  */
 
+import { mountTsdTokens, unmountTsdTokens } from './tsd-tokens.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
-import { tsdTokens } from '../../../../apps/stock/ui/pages/tsd/tsd-tokens.js';
-import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
-import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
-import stockTsdRu from '../../../../core/i18n/translations/ru/stock_tsd.json' with { type: 'json' };
-import {
-    stockScanQuantityOp,
-    stockScanLotOp,
-    stockScanCommitOp,
-    stockScanCountCommitOp,
-    stockScanAdhocCommitOp,
-    stockPutawaySuggestOp,
-    stockMoveLinesReleaseOp,
-    stockScanOpenOp,
-    stockTsdSessionSlice,
-    stockTsdContextSlice,
-    stockTsdOutboxSlice,
-} from '../../../../apps/stock/ui/events/resources/stock-tsd.resource.js';
-import {
-    stockProductsResource,
-    stockLocationsResource,
-    stockContainerMoveOp,
-} from '../../../../apps/stock/ui/events/resources/stock.resource.js';
-import '../../../../apps/stock/ui/pages/tsd/stock-tsd-run.js';
+import { bootstrapTsdRun, runPage, seedTsd } from './tsd-run-fixture.js';
+import { getPlatformBus } from '@platform/lib/events/index.js';
+import { tsdScanIdle } from '../../../../apps/stock/ui/pages/tsd/scan/tsd-scan-lock.js';
+import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
+import { emulateMedia, executeServerCommand, sendMouse, setViewport } from '@web/test-runner-commands';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 const READY_SHOT = '/tmp/tsd-commit-ready.png';
 const BUSY_SHOT = '/tmp/tsd-commit-busy.png';
-const TSD_STYLE_ID = 'tsd-commit-opacity-tokens';
 const realRequest = platformWs.request;
 
-type RunPage = HTMLElement & {
-    updateComplete: Promise<boolean>;
-};
-
-function isRun(el: Element): el is RunPage {
-    return el instanceof HTMLElement
-        && 'updateComplete' in el
-        && el.updateComplete instanceof Promise;
-}
-
-function runPage(): RunPage {
-    const el = document.querySelector('stock-tsd-run');
-    if (el === null || !isRun(el)) throw new Error('tsd run required');
-    return el;
-}
-
-function slider(root: RunPage): HTMLElement {
+function slider(root: HTMLElement): HTMLElement {
     const track = shadow(root).querySelector('.commit-btn');
     if (!(track instanceof HTMLElement)) throw new Error('commit slider required');
     return track;
-}
-
-function seedTsd(): void {
-    const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.ru;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'ru', bundle: { ...previous, stock_tsd: stockTsdRu } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'ru', default_namespace: 'stock_tsd' },
-        { source: 'system' },
-    );
-}
-
-function mountTsdTokens(): void {
-    const previous = document.getElementById(TSD_STYLE_ID);
-    if (previous !== null) previous.remove();
-    const style = document.createElement('style');
-    style.id = TSD_STYLE_ID;
-    style.textContent = tsdTokens.cssText.replace(':host', ':root');
-    document.head.appendChild(style);
 }
 
 function commitMoveId(payload: unknown): string {
@@ -222,49 +161,14 @@ async function shoot(el: HTMLElement, path: string): Promise<void> {
     });
 }
 
-describe('tsd commit opacity', function () {
+describe('терминал Stock, ввод и проводка', function () {
     this.timeout(20_000);
     const commits: string[] = [];
 
     beforeEach(async () => {
         commits.length = 0;
-        resetPlatformState();
-        bootstrapTestBus({
-            factories: [
-                stockTsdSessionSlice,
-                stockTsdContextSlice,
-                stockTsdOutboxSlice,
-                stockProductsResource,
-                stockLocationsResource,
-                stockScanQuantityOp,
-                stockScanLotOp,
-                stockScanOpenOp,
-                stockScanCommitOp,
-                stockScanCountCommitOp,
-                stockScanAdhocCommitOp,
-                stockContainerMoveOp,
-                stockMoveLinesReleaseOp,
-                stockPutawaySuggestOp,
-            ],
-        });
-        setDefaultI18nNamespace('stock_tsd');
-        seedTsd();
+        bootstrapTsdRun();
         platformWs.request = (opts) => {
-            if (opts.type === 'stock/products/list_requested') {
-                return Promise.resolve({
-                    items: [{ product_id: 'prod-steel', name: 'Сталь корпуса', tracking: 'lot' }],
-                    total: 1,
-                });
-            }
-            if (opts.type === 'stock/locations/list_requested') {
-                return Promise.resolve({
-                    items: [
-                        { location_id: 'loc-recv', name: 'Приёмка', complete_name: 'Северная верфь/Приёмка', usage: 'bin' },
-                        { location_id: 'loc-bin', name: 'А-01', complete_name: 'Северная верфь/А-01', usage: 'bin' },
-                    ],
-                    total: 2,
-                });
-            }
             if (opts.type === 'stock/scan/commit_requested') {
                 commits.push(commitMoveId(opts.payload));
                 return new Promise(() => {});
@@ -281,21 +185,172 @@ describe('tsd commit opacity', function () {
 
     afterEach(() => {
         platformWs.request = realRequest;
-        const style = document.getElementById(TSD_STYLE_ID);
-        if (style !== null) style.remove();
+        unmountTsdTokens();
         fixtureCleanup();
     });
 
-    for (const cancel of ['pointercancel', 'lostpointercapture', 'blur', 'Escape', 'return']) {
+    function openQuantity(flow = 'receive', move = 'move-hull'): void {
+        getPlatformBus().dispatch('stock/tsd_session/run_opened', {
+            context: { flow, step: 'quantity', product_id: 'prod-steel', lot_name: 'LOT-14' },
+            move_id: move, expected: { quantity: 12.5, product_id: 'prod-steel' },
+        }, { source: 'local' });
+    }
+
+    it('количество на 320 px, подстановка, шаги, запрет пустого и нуля вне пересчёта', async () => {
+        openReview();
+        openQuantity();
+        await setViewport({ width: 320, height: 900 });
+        const run = await fixture<TestEl>(html`<stock-tsd-run></stock-tsd-run>`);
+        const root = shadow(run);
+        const ok = qs<HTMLButtonElement>(root, '.ok');
+        const amount = () => qs(root, '.qty-display').textContent?.trim();
+        const tap = async (selector: string) => {
+            const button = qs<HTMLButtonElement>(root, selector);
+            const r = button.getBoundingClientRect();
+            expect(r.height).to.be.at.least(56);
+            expect(r.width).to.be.at.least(56);
+            if (matchMedia('(pointer: coarse)').matches) {
+                await executeServerCommand('tap-control', { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+            } else button.click();
+            await elementUpdated(run);
+        };
+        expect(ok.disabled).to.equal(true);
+        await tap('.numpad button:nth-child(11)');
+        expect(ok.disabled).to.equal(true);
+        await tap('.numpad button:nth-child(12)');
+        await tap('.numpad button:nth-child(10)');
+        expect(ok.disabled).to.equal(true);
+        await tap('.qty-fill');
+        expect(amount()).to.equal('12.5');
+        await tap('.qty-step button:last-child');
+        expect(amount()).to.equal('13.5');
+        await tap('.qty-step button:first-child');
+        expect(amount()).to.equal('12.5');
+        expect(ok.disabled).to.equal(false);
+        expect(run.scrollWidth).to.be.at.most(run.clientWidth);
+        openQuantity('count', 'move-count');
+        await elementUpdated(run);
+        expect(ok.disabled).to.equal(true);
+        await tap('.numpad button:nth-child(10)');
+        expect(ok.disabled).to.equal(false);
+    });
+
+    it('отказ сохраняет дробь, двойной ввод не дублирует запрос, поздний ответ не меняет другую строку', async () => {
+        openReview();
+        openQuantity();
+        const request = platformWs.request;
+        const values: unknown[] = [];
+        let finish: (() => void) | undefined;
+        const result = new Promise((resolve) => {
+            finish = () => resolve({ context: { flow: 'receive', step: 'review' } });
+        });
+        platformWs.request = (opts) => {
+            if (opts.type !== 'stock/scan/quantity_requested') return request(opts);
+            const payload = opts.payload;
+            if (!payload || typeof payload !== 'object' || !('quantity' in payload)) throw new Error('quantity missing');
+            values.push(payload.quantity);
+            if (values.length === 1) return Promise.reject(new WsTransportError('Denied', 'forbidden'));
+            return result;
+        };
+        const run = await fixture<TestEl>(html`<stock-tsd-run></stock-tsd-run>`);
+        const root = shadow(run);
+        qs(root, '.qty-fill').click();
+        await elementUpdated(run);
+        const ok = qs<HTMLButtonElement>(root, '.ok');
+        ok.click();
+        ok.click();
+        await tsdScanIdle();
+        await elementUpdated(run);
+        expect(values).to.deep.equal([12.5]);
+        expect(qs(root, '.qty-display').textContent?.trim()).to.equal('12.5');
+        expect(root.querySelector('[role="alert"]')).to.exist;
+        ok.click();
+        await elementUpdated(run);
+        expect(ok.disabled).to.equal(true);
+        openQuantity('count', 'move-next');
+        finish?.();
+        await tsdScanIdle();
+        await elementUpdated(run);
+        expect(values).to.deep.equal([12.5, 12.5]);
+        expect(qs(root, '.qty-display').textContent?.trim()).to.equal('0');
+        expect(root.querySelector('[role="alert"]')).to.equal(null);
+    });
+
+    it('реальная мышь ведёт бегунок, редактирование закрыто до открытия следующей строки', async () => {
+        openReview();
+        const request = platformWs.request;
+        let finish: (() => void) | undefined;
+        const nextLine = new Promise((resolve) => {
+            finish = () => resolve({ context: { flow: 'receive', step: 'quantity' }, move_id: 'move-next' });
+        });
+        platformWs.request = (opts) => {
+            if (opts.type === 'stock/scan/commit_requested') {
+                commits.push(commitMoveId(opts.payload));
+                return Promise.resolve({ expected: { move_line_id: 'line-next' } });
+            }
+            if (opts.type === 'stock/scan/open_requested') return nextLine;
+            return request(opts);
+        };
+        const run = await fixture<TestEl>(html`<stock-tsd-run></stock-tsd-run>`);
+        const track = slider(run);
+        const rect = track.getBoundingClientRect();
+        const y = Math.round(rect.top + rect.height / 2);
+        await sendMouse({ type: 'move', position: [Math.round(rect.left + 36), y] });
+        await sendMouse({ type: 'down' });
+        try {
+            await sendMouse({ type: 'move', position: [Math.round(rect.right - 24), y] });
+            expect(track.getAttribute('aria-valuenow')).to.equal('100');
+        } finally {
+            await sendMouse({ type: 'up' });
+        }
+        await waitUntil(() => commits.length === 1);
+        let scansReady = false;
+        const idle = tsdScanIdle().then(() => { scansReady = true; });
+        await elementUpdated(run);
+        expect(scansReady).to.equal(false);
+        expect(qs<HTMLButtonElement>(shadow(run), '.line-del').disabled).to.equal(true);
+        expect(qs<HTMLButtonElement>(shadow(run), '.run-close').disabled).to.equal(true);
+        finish?.();
+        await idle;
+        await elementUpdated(run);
+        expect(shadow(run).querySelector('.numpad')).to.exist;
+    });
+
+    it('отказ правил не повторяется, таймаут повторяет проводку с прежним ключом', async () => {
+        openReview();
+        const request = platformWs.request;
+        const keys: unknown[] = [];
+        platformWs.request = (opts) => {
+            if (opts.type !== 'stock/scan/commit_requested') return request(opts);
+            const payload = opts.payload;
+            if (typeof payload !== 'object' || !payload || !('idempotency_key' in payload)) throw new Error('missing key');
+            keys.push(payload.idempotency_key);
+            return Promise.reject(new WsTransportError('Failed', keys.length === 1 ? 'forbidden' : 'ws_timeout'));
+        };
+        const run = await fixture<TestEl>(html`<stock-tsd-run></stock-tsd-run>`);
+        const track = slider(run);
+        for (const count of [1, 3]) {
+            track.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+            await tsdScanIdle();
+            await elementUpdated(run);
+            expect(keys.length).to.equal(count);
+            expect(new Set(keys).size).to.equal(1);
+            expect(track.getAttribute('aria-disabled')).to.equal('false');
+            expect(shadow(run).querySelector('[role="alert"]')).to.exist;
+        }
+    });
+
+    for (const cancel of ['pointercancel', 'lostpointercapture', 'blur', 'Escape', 'return', 'outside']) {
         it(`${cancel} после порога отменяет проводку и освобождает следующий жест`, async () => {
             openReview();
             const run = await fixture<TestEl>(html`<stock-tsd-run></stock-tsd-run>`);
             const track = slider(run);
             track.setPointerCapture = () => {};
-            const pointer = (type: string, x: number) => track.dispatchEvent(new PointerEvent(type, {
-                pointerId: 17, isPrimary: true, clientX: x, bubbles: true,
+            const bounds = track.getBoundingClientRect();
+            const pointer = (type: string, x: number, y = bounds.top + 20) => track.dispatchEvent(new PointerEvent(type, {
+                pointerId: 17, isPrimary: true, clientX: x + bounds.left, clientY: y, bubbles: true,
             }));
-            const end = track.clientWidth;
+            const end = track.clientWidth - 4;
             expect(end).to.be.greaterThan(100);
             pointer('pointerdown', 10);
             pointer('pointermove', end);
@@ -303,8 +358,8 @@ describe('tsd commit opacity', function () {
             expect(track.getAttribute('aria-valuenow')).to.equal('100');
             if (cancel === 'blur') window.dispatchEvent(new Event('blur'));
             else if (cancel === 'Escape') track.dispatchEvent(new KeyboardEvent('keydown', { key: cancel }));
-            else if (cancel !== 'return') pointer(cancel, end);
-            pointer('pointerup', cancel === 'return' ? 10 : end);
+            else if (cancel !== 'return' && cancel !== 'outside') pointer(cancel, end);
+            pointer('pointerup', cancel === 'return' ? 10 : end, cancel === 'outside' ? bounds.bottom + 10 : undefined);
             await elementUpdated(run);
             expect(commits).to.deep.equal([]);
             expect(track.getAttribute('aria-valuenow')).to.equal('0');
@@ -319,6 +374,7 @@ describe('tsd commit opacity', function () {
         openReview();
         const run = await fixture<TestEl>(html`<stock-tsd-run></stock-tsd-run>`);
         const track = slider(run);
+        track.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
         track.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true }));
         await elementUpdated(run);
         expect(commits).to.deep.equal([]);
@@ -326,6 +382,22 @@ describe('tsd commit opacity', function () {
         await elementUpdated(run);
         expect(commits).to.deep.equal(['move-hull']);
         expect(track.getAttribute('aria-disabled')).to.equal('true');
+    });
+
+    it('при сокращении движения бегунок возвращается сразу, подсказка остаётся статичной', async () => {
+        openReview();
+        await emulateMedia({ reducedMotion: 'reduce' });
+        try {
+            const run = await fixture<TestEl>(html`<stock-tsd-run></stock-tsd-run>`);
+            const track = slider(run);
+            for (const selector of ['.commit-thumb', '.commit-fill']) {
+                const style = getComputedStyle(qs(track, selector));
+                expect(style.transitionDuration).to.equal('0s');
+            }
+            expect(getComputedStyle(qs(track, '.commit-hint platform-icon')).animationName).to.equal('none');
+        } finally {
+            await emulateMedia({ reducedMotion: 'no-preference' });
+        }
     });
 
     it('проводка гасит бегунок общей непрозрачностью', async () => {
@@ -410,6 +482,7 @@ describe('tsd commit opacity', function () {
         expect(pulse.still).to.equal('var(--opacity-disabled)');
         await shoot(surface, READY_SHOT);
 
+        seedTsd();
         ready.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         await elementUpdated(run);
         await waitUntil(() => {

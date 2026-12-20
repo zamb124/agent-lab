@@ -9,13 +9,13 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 
 from apps.realtime.services.bus_service import RealtimeBusService
+from apps.realtime.services.notifications import PushConsumer
 from core.clients.redis_client import RedisClient
 from core.config.models import RealtimeConfig
 from core.di import http_di, recipe, task_di
 from core.di.platform import PlatformDi
 from core.events.consumer import PlatformEventGroupConsumer
 from core.logging import get_logger
-from core.push.consumer import PushConsumer
 from core.realtime.submit import bind_local_event_ingest, unbind_local_event_ingest
 from core.utils.background import finish_background_task, run_with_log_context
 

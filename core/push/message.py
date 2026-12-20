@@ -7,7 +7,7 @@ from enum import StrEnum
 
 from core.push.presentation import PushPresentation
 from core.types import JsonObject
-from core.utils.time import epoch_milliseconds, epoch_seconds, utcnow
+from core.utils.time import Instant, epoch_microseconds, epoch_seconds, parse_utc_input, utcnow
 from core.websocket.publisher import Notification
 
 PUSH_LIFETIME_SECONDS = 3600
@@ -34,7 +34,16 @@ class PushMessage:
     recipient_id: str | None = None
     presentation: PushPresentation | None = None
     expires_at: int | None = None
-    created_ms: int | None = None
+    created_at: Instant | None = None
+
+    def __post_init__(self) -> None:
+        if self.created_at is not None:
+            _ = parse_utc_input(self.created_at)
+        if self.presentation and self.presentation.timer_id:
+            if self.created_at is None:
+                raise ValueError("A timer requires its original creation time")
+            if not (self.recipient_id and self.company_id and self.service):
+                raise ValueError("A timer requires a recipient, company and service")
 
     def ttl(self) -> int:
         if self.expires_at is None:
@@ -51,7 +60,7 @@ class PushMessage:
         return cls(
             presentation=notification.presentation,
             expires_at=expires_at,
-            created_ms=epoch_milliseconds(notification.created_at),
+            created_at=notification.created_at,
             event_id=event_id,
             company_id=company_id,
             recipient_id=recipient_id,
@@ -85,8 +94,7 @@ class PushMessage:
             metadata.update(company_id=self.company_id, recipient_id=self.recipient_id)
         if self.presentation and (timer := self.timer_thread()):
             metadata["timer_thread"] = timer
-            if self.created_ms is not None:
-                metadata["timer_version"] = str(self.created_ms)
+            metadata["timer_version"] = str(self.timer_version())
             if self.presentation.end_timer:
                 metadata["timer_end"] = "1"
         return metadata
@@ -100,8 +108,15 @@ class PushMessage:
                 fields["countdown"] = str(epoch_seconds(self.presentation.countdown_until))
         return fields
 
+    def timer_version(self) -> int:
+        """Упорядоченная версия для нативной доставки. Отмена замыкает свою ревизию."""
+        visual = self.presentation
+        if visual is None or visual.timer_revision is None:
+            raise ValueError("A timer requires a revision")
+        return 2 * epoch_microseconds(visual.timer_revision) + int(visual.end_timer)
+
     def timer_thread(self) -> str | None:
-        if not self.presentation or not self.presentation.timer_id or not self.recipient_id or not self.company_id:
+        if not self.presentation or not self.presentation.timer_id:
             return None
         scope = (self.recipient_id, self.company_id, self.service, self.presentation.timer_id)
         return hashlib.sha256(json.dumps(scope, separators=(",", ":")).encode()).hexdigest()
@@ -110,24 +125,26 @@ class PushMessage:
         visual = self.presentation
         if not visual or not visual.timer_id:
             return None
-        timestamp = self.created_ms // 1000 if self.created_ms is not None else now
+        if self.created_at is None:
+            raise ValueError("A timer requires its original creation time")
+        timestamp = epoch_seconds(self.created_at)
         if visual.end_timer:
             return {"aps": {"event": "end", "timestamp": timestamp, "dismissal-date": now - 1,
-                            "content-state": {"deadlineUnix": now}}}
+                            "content-state": {"deadlineUnix": now, "timerVersion": self.timer_version()}}}
         if not visual.countdown_until:
             return None
         deadline = epoch_seconds(visual.countdown_until)
         if not now < deadline <= now + 8 * 3600:
             return None
         return {"aps": {"event": "update", "timestamp": timestamp, "stale-date": deadline,
-                        "content-state": {"deadlineUnix": deadline}}}
+                        "content-state": {"deadlineUnix": deadline, "timerVersion": self.timer_version()}}}
 
     def apns_payload(self) -> JsonObject:
         aps: JsonObject = {"alert": {"title": self.title, "body": self.message}, "sound": "default"}
         visual = self.presentation_fields()
         if self.presentation:
             thread = f"{self.recipient_id}/{self.company_id}/{self.service}/{self.url}"
-            aps["thread-id"] = hashlib.sha256(thread.encode()).hexdigest()
+            aps["thread-id"] = self.timer_thread() or hashlib.sha256(thread.encode()).hexdigest()
             if self.url != "/":
                 aps["category"] = "LINNEX_OPEN"
             if visual:

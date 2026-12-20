@@ -5,10 +5,10 @@ from typing import override
 import pytest
 
 from apps.frontend.di import FrontendDi
+from apps.realtime.services.notifications import PushConsumer
 from core.events.contract import EventDelivery, PlatformEvent
 from core.push.apns_service import ApnsPushService
 from core.push.channels import PushChannels, install_push_channels, reset_push_channels
-from core.push.consumer import PushConsumer
 from core.push.delivery import PushReport, deliver_push
 from core.push.message import PushMessage, PushOutcome
 from core.push.models import PushSubscription

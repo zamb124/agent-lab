@@ -10,7 +10,6 @@ import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResu
 import { PlatformElement } from '../platform-element/index.js';
 import { WorkItemLookup } from '../base/work-item-lookup.js';
 import { surfaceActionStyles } from '../styles/shared/button.styles.js';
-import type { SelectController } from '../events/select-controller.js';
 import { openWorkItemDetail } from '../utils/work-item-deeplink.js';
 import { isIsoDateLike, isWorkItemState, workItemAssigneeUserId, type WorkItemLite } from '../utils/work-item-display.js';
 import { formatPlatformDate } from '../utils/format-platform-date.js';
@@ -27,8 +26,9 @@ export class PlatformWorkItemBadge extends PlatformElement {
     static override properties: PropertyDeclarations = {
         workItemId: { type: String, attribute: 'work-item-id' },
         item: { attribute: false },
-        size: { type: String },
-        variant: { type: String },
+        size: { type: String, reflect: true },
+        variant: { type: String, reflect: true },
+        openItem: { attribute: false },
         interactive: { type: Boolean },
         showPreview: { type: Boolean, attribute: 'show-preview' },
         embedded: { type: Boolean, reflect: true },
@@ -40,6 +40,7 @@ export class PlatformWorkItemBadge extends PlatformElement {
     declare item: WorkItemLite | null;
     declare size: string;
     declare variant: string;
+    declare openItem?: (id: string) => void;
     declare interactive: boolean;
     declare showPreview: boolean;
     declare embedded: boolean;
@@ -50,7 +51,6 @@ export class PlatformWorkItemBadge extends PlatformElement {
     private _dismissedFromPreview = false;
     private _previewCloseTimer: number | null;
     private readonly lookup = new WorkItemLookup(this, () => this.item ? '' : this.workItemId);
-    private _locale: SelectController<string>;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -78,6 +78,21 @@ export class PlatformWorkItemBadge extends PlatformElement {
             }
             :host([variant="chip"]) .badge {
                 border-radius: var(--radius-full);
+            }
+            @media (hover: hover) and (pointer: fine) {
+                :host([variant="chip"][size="md"]:not([embedded])) .badge {
+                    min-block-size: var(--control-height-dense);
+                    padding-inline: var(--space-3);
+                }
+            }
+            .chip-state { display: none; }
+            @media (forced-colors: active) {
+                :host([variant="chip"]) .state-dot { display: none; }
+                .chip-state {
+                    display: block;
+                    font-size: var(--text-xs);
+                    overflow-wrap: anywhere;
+                }
             }
             :host([variant="row"]) .badge,
             :host([variant="card"]) .badge {
@@ -123,6 +138,8 @@ export class PlatformWorkItemBadge extends PlatformElement {
                 gap: var(--space-2);
             }
             .badge.interactive {
+                box-shadow: var(--platform-btn-edge);
+                transition: var(--motion-transition-colors);
                 cursor: pointer;
                 --_surface-hover: var(--glass-tint-medium);
             }
@@ -225,17 +242,6 @@ export class PlatformWorkItemBadge extends PlatformElement {
                 gap: var(--space-2);
                 width: 100%;
             }
-            .card-footer {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-2);
-                width: 100%;
-            }
-            .loading {
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-            }
             :host([embedded]) .badge {
                 border: none;
                 background: transparent;
@@ -269,26 +275,25 @@ export class PlatformWorkItemBadge extends PlatformElement {
         this._previewAnchorRect = null;
         this._previewPinned = false;
         this._previewCloseTimer = null;
-        this._locale = this.select((s) => {
-            const locale = s.i18n.locale;
-            return locale.length > 0 ? locale : 'en';
-        });
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (this.size && !ALLOWED_SIZES.has(this.size)) {
             throw new Error(`platform-work-item-badge: invalid size "${this.size}"`);
         }
         if (this.variant && !ALLOWED_VARIANTS.has(this.variant)) {
             throw new Error(`platform-work-item-badge: invalid variant "${this.variant}"`);
         }
-        if (changed.has('workItemId') || changed.has('showPreview')) this._onPreviewLeave();
+        if (changed.has('workItemId') || changed.has('showPreview') ||
+            (changed.has('item') && changed.get('item')?.work_item_id !== this.item?.work_item_id)) {
+            this._onPreviewLeave();
+            this._dismissedFromPreview = false;
+            this._previewAnchorRect = null;
+        }
     }
 
     override disconnectedCallback(): void {
-        if (this._previewCloseTimer !== null) clearTimeout(this._previewCloseTimer);
-        this._previewCloseTimer = null;
         this._onPreviewLeave();
         super.disconnectedCallback();
     }
@@ -304,28 +309,24 @@ export class PlatformWorkItemBadge extends PlatformElement {
         if (!isIsoDateLike(value)) {
             return '';
         }
-        return formatPlatformDate(value, this._locale.value, { day: '2-digit', month: 'short' });
+        return formatPlatformDate(value, this.platformLocale.trim() || 'en', { day: '2-digit', month: 'short' });
     }
 
     _onClick() {
-        if (!this.interactive) {
-            return;
-        }
-        const id = this._effectiveWorkItemId();
-        if (!id) {
-            throw new Error('platform-work-item-badge: work_item_id required for navigation');
-        }
-        openWorkItemDetail(id, this.bus, { mode: 'page' });
+        if (!this.interactive) return;
+        this._onPreviewOpen();
     }
 
-    _onMouseEnter() {
-        if (!this.showPreview) {
+    private _cancelPreviewClose() {
+        if (this._previewCloseTimer !== null) clearTimeout(this._previewCloseTimer);
+        this._previewCloseTimer = null;
+    }
+
+    _showPreview(event?: PointerEvent) {
+        if (!this.showPreview || event?.pointerType === 'touch') {
             return;
         }
-        if (this._previewCloseTimer !== null) {
-            clearTimeout(this._previewCloseTimer);
-            this._previewCloseTimer = null;
-        }
+        this._cancelPreviewClose();
         const rect = this.getBoundingClientRect();
         this._previewAnchorRect = {
             top: rect.top,
@@ -338,17 +339,11 @@ export class PlatformWorkItemBadge extends PlatformElement {
         this._previewOpen = true;
     }
 
-    _onMouseLeave() {
-        if (!this.showPreview || this._previewPinned) {
+    _hidePreviewAfterDelay() {
+        if (!this._previewOpen || this._previewPinned) {
             return;
         }
-        this._schedulePreviewClose();
-    }
-
-    _schedulePreviewClose() {
-        if (this._previewCloseTimer !== null) {
-            clearTimeout(this._previewCloseTimer);
-        }
+        this._cancelPreviewClose();
         this._previewCloseTimer = window.setTimeout(() => {
             this._previewCloseTimer = null;
             if (!this._previewPinned) {
@@ -359,13 +354,11 @@ export class PlatformWorkItemBadge extends PlatformElement {
 
     _onPreviewEnter() {
         this._previewPinned = true;
-        if (this._previewCloseTimer !== null) {
-            clearTimeout(this._previewCloseTimer);
-            this._previewCloseTimer = null;
-        }
+        this._cancelPreviewClose();
     }
 
     _onPreviewLeave() {
+        this._cancelPreviewClose();
         this._previewPinned = false;
         this._previewOpen = false;
     }
@@ -375,7 +368,13 @@ export class PlatformWorkItemBadge extends PlatformElement {
         if (!id) {
             throw new Error('platform-work-item-badge: work_item_id required for open');
         }
-        openWorkItemDetail(id, this.bus, { mode: 'page' });
+        this._onPreviewLeave();
+        if (this.openItem) {
+            this.shadowRoot?.querySelector('button')?.focus({ preventScroll: true });
+            this.openItem(id);
+        } else {
+            openWorkItemDetail(id, this.bus, { mode: 'page' });
+        }
     }
 
     _renderMeta(item: WorkItemLite) {
@@ -413,9 +412,11 @@ export class PlatformWorkItemBadge extends PlatformElement {
         const item = this.item ?? this.lookup.value;
         const loading = item === null && this.lookup.busy;
         const state = isWorkItemState(item?.state) ? item.state : nothing;
-        const dot = state === nothing ? nothing : html`<span class="state-dot" data-state=${state}></span>`;
-        const title = item && typeof item.title === 'string' ? item.title : id;
-        const interactiveClass = this.interactive ? 'interactive' : '';
+        const chipState = this.variant === 'chip' && state !== nothing ? this.t(`work_item_badge.state.${state}`) : nothing;
+        const dot = state === nothing ? nothing : html`<span class="state-dot" data-state=${state}
+            title=${chipState} aria-hidden="true"></span>`;
+        const title = loading ? this.t('work_item_badge.loading') : item?.title || this.t('work_item_preview.not_found');
+        const interactiveClass = this.interactive && item ? 'interactive' : '';
         const body = this.variant === 'card'
             ? html`
                 <div class="card-top">
@@ -429,7 +430,8 @@ export class PlatformWorkItemBadge extends PlatformElement {
             : html`
                 ${dot}
                 <div class="main">
-                    <div class="title-row"><span class="title"><slot name="label">${loading ? this.t('work_item_badge.loading') : title}</slot></span></div>
+                    <div class="title-row"><span class="title"><slot name="label">${title}</slot></span></div>
+                    ${chipState === nothing ? nothing : html`<span id="chip-state" class="chip-state">${chipState}</span>`}
                     ${this.variant !== 'chip' && item ? this._renderMeta(item) : null}
                 </div>
             `;
@@ -438,22 +440,24 @@ export class PlatformWorkItemBadge extends PlatformElement {
                 type="button"
                 class="badge surface-action ${interactiveClass}"
                 data-state=${state}
-                ?disabled=${!this.interactive}
+                aria-busy=${String(loading)}
+                aria-describedby=${chipState === nothing ? nothing : 'chip-state'}
+                ?disabled=${!this.interactive || !item}
                 @click=${this._onClick}
                 @focus=${(event: FocusEvent) => {
                     if (this._dismissedFromPreview) {
                         this._dismissedFromPreview = false;
                         return;
                     }
-                    if (event.target instanceof Element && event.target.matches(':focus-visible')) this._onMouseEnter();
+                    if (event.target instanceof Element && event.target.matches(':focus-visible')) this._showPreview();
                 }}
-                @blur=${this._onMouseLeave}
-                @mouseenter=${this._onMouseEnter}
-                @mouseleave=${this._onMouseLeave}
+                @blur=${this._hidePreviewAfterDelay}
+                @pointerenter=${this._showPreview}
+                @pointerleave=${this._hidePreviewAfterDelay}
             >
                 ${body}
             </button>
-            <platform-work-item-preview
+            ${this.showPreview ? html`<platform-work-item-preview
                 ?preview-open=${this._previewOpen && item !== null}
                 @hover-card-dismiss=${() => {
                     this._dismissedFromPreview = this.shadowRoot?.activeElement?.localName === 'platform-work-item-preview';
@@ -465,7 +469,7 @@ export class PlatformWorkItemBadge extends PlatformElement {
                 @preview-enter=${this._onPreviewEnter}
                 @preview-leave=${this._onPreviewLeave}
                 @open=${this._onPreviewOpen}
-            ></platform-work-item-preview>
+            ></platform-work-item-preview>` : nothing}
         `;
     }
 }

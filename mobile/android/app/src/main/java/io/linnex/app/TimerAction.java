@@ -57,12 +57,18 @@ public final class TimerAction extends BroadcastReceiver {
                          NotificationCompat.Builder notice, long end) {
         String thread = data.get("timer_thread");
         String raw = data.get("timer_version");
-        if (thread == null || raw == null || !raw.matches("[0-9]{1,16}")) {
+        if (thread == null && raw == null && !data.containsKey("timer_end")) {
             String event = data.get("event_id");
             Notification current = event != null && end > 0 ? find(manager, event) : null;
             return current != null && current.when == end && current.extras.getBoolean(TRACKING);
         }
+        if (thread == null || !thread.matches("[0-9a-f]{64}") ||
+            raw == null || !raw.matches("0|[1-9][0-9]{0,17}")) return true;
         long version = Long.parseLong(raw);
+        boolean ending = "1".equals(data.get("timer_end"));
+        if (ending != data.containsKey("timer_end") || ending != ((version & 1) != 0) ||
+            ending != (end == 0) || ending == data.containsKey("countdown")) return true;
+        if (!TimerVersions.accept(context, thread, version)) return true;
         notice.getExtras().putString(THREAD, thread);
         notice.getExtras().putLong(VERSION, version);
         for (StatusBarNotification item : manager.getActiveNotifications()) {
@@ -74,7 +80,7 @@ public final class TimerAction extends BroadcastReceiver {
                 manager.cancel(item.getTag(), 0);
                 return false;
             }
-            if ("1".equals(data.get("timer_end"))) {
+            if (ending) {
                 manager.cancel(item.getTag(), 0);
             } else if (end > System.currentTimeMillis() && end - System.currentTimeMillis() <= 8 * 3600_000L) {
                 // Keep the system tag and tracking state, but use the current text and destination.

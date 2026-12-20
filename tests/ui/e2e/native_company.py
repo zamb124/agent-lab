@@ -893,7 +893,9 @@ async def notification_switch(
             assert isinstance(device, IOSDevice) and message and message.timer_thread()
             await verify_registered_timer(view, subscription, traffic, message.timer_thread())
             since = len(traffic.requests)
-            await verify_remote_timer(device, view, message, out, meeting, lambda update: probe.deliver_timer(traffic.product, update))
+            _ = await verify_remote_timer(
+                device, view, message, out, meeting, lambda update: probe.deliver_timer(traffic.product, update)
+            )
             await verify_registered_timer(view, subscription, traffic, None, since=since)
             assert traffic.sessions == [path] and traffic.switches == [SECONDARY, PRIMARY]
             assert not traffic.leaks and not traffic.sends and await chat(view) == first
@@ -1107,12 +1109,11 @@ async def test_company(
     traffic = CompanyTraffic(product=product)
     out = tmp_path / f"{product}.png"
     if push == "fcm":
-        if not isinstance(device, AndroidDevice) or device.serial != "emulator-5586" or not (directory / f"{product}.apk").is_file():
+        if not isinstance(device, AndroidDevice) or not (directory / f"{product}.apk").is_file():
             raise ValueError("Expected the disposable test installation")
+        await device.require_disposable()
         if cold and os.environ.get("LINNEX_SIM_COLD") == "both":
             # The background case signs in as another user. Start this case with an independent installation.
-            if (await device.adb("emu", "avd", "name")).splitlines()[0] != "LinnexQA":
-                raise ValueError("Unexpected emulator")
             assert await device.adb("shell", "pm", "clear", device.bundle) == "Success"
     if push and (evidence := os.environ.get("LINNEX_PUSH_EVIDENCE")):
         out = Path(evidence) / f"{product}-{_launch_name(cold)}.png"

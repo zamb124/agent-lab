@@ -22,7 +22,7 @@ import { centeredPageState } from '../styles/crm-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-work-item-badge.js';
+import { renderLinkedTask } from '../modals/linked-task-modal.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-button.js';
@@ -808,17 +808,8 @@ export class CRMEntityDetailPage extends PlatformPage {
                                     </span>`
                                     : nothing;
                             })()}
-                            ${entity.entity_type === 'task'
-                                && typeof entity.work_item_id === 'string'
-                                && entity.work_item_id.length > 0
-                                ? html`<platform-work-item-badge slot="actions"
-                                    work-item-id=${entity.work_item_id}
-                                    variant="chip"
-                                    size="sm"
-                                    interactive
-                                ></platform-work-item-badge>`
-                                : nothing}
                     </page-header>
+                    ${renderLinkedTask(this, entity.entity_type === 'task' ? entity.work_item_id : null)}
                 </div>
                 ${this._isMobile && !this.embedded
                     ? html`

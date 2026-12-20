@@ -12,7 +12,7 @@
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { isI18nBundleReady } from '@platform/lib/events/effects/i18n.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, shadow, qs, type TestEl } from '../helpers/dom.js';
 import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
@@ -53,10 +53,11 @@ describe('platform-date-picker диалог на языке интерфейса
     before(async () => {
         await setViewport({ width: 1360, height: 900 });
     });
-    beforeEach(() => {
+    beforeEach(async () => {
         // resetPlatformState сносит bus — bootstrap строго после него
         resetPlatformState();
-        bootstrapTestBus();
+        const bus = bootstrapTestBus();
+        await waitUntil(() => isI18nBundleReady(bus.getState().i18n), 'initial locale loaded', { timeout: 10_000 });
         seedPlatformCopy();
     });
     afterEach(() => {
@@ -73,7 +74,8 @@ describe('platform-date-picker диалог на языке интерфейса
             `);
             const root = shadow(field);
             const shell = qs(root, 'platform-field-shell');
-            expect(qs(shadow(shell), 'fieldset').offsetHeight).to.equal(36);
+            const touch = matchMedia('(pointer: coarse), (hover: none)').matches;
+            expect(qs(shadow(shell), 'fieldset').offsetHeight).to.equal(touch ? 48 : 36);
             qs(root, '.trigger').click();
             const surface = qs(shadow(qs(root, 'platform-popover')), '.surface');
             await waitUntil(() => surface.clientHeight > 100, 'calendar visible', { timeout: 4000 });

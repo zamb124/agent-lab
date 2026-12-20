@@ -225,23 +225,32 @@ def local_kit() -> Path:
     return Path(location).resolve(strict=True)
 
 
-def node_probe(plan: dict[str, object]) -> None:
-    env = os.environ | local_sandbox_env(testing=True)
+def _cargo(command: str, *args: str, plan: dict[str, object] | None = None) -> Path:
+    """Один toolchain из apps/sandbox/rust-toolchain.toml для сборки и проб."""
+    workspace = _ROOT / "apps/sandbox"
+    target = _ROOT / ".sandbox-cache/rust-target"
+    env = os.environ.copy()
+    for tool in ("cargo", "rustc"):
+        env[tool.upper()] = subprocess.check_output(
+            ["rustup", "which", tool], cwd=workspace, text=True,
+        ).strip()
+    if plan is not None:
+        env.update(local_sandbox_env(testing=True))
     _ = subprocess.run(
-        ["cargo", "run", "--release", "--locked", "--package", "sandbox", "--target-dir", str(_ROOT / ".sandbox-cache/rust-target"),
-         "--example", "probe"],
-        input=json.dumps(plan).encode(), env=env, cwd=_ROOT / "apps/sandbox", check=True,
+        [env["CARGO"], command, "--locked", "--package", "sandbox", "--target-dir", str(target), *args],
+        input=json.dumps(plan).encode() if plan is not None else None,
+        env=env, cwd=workspace, check=True,
     )
+    return target
+
+
+def node_probe(plan: dict[str, object]) -> None:
+    _ = _cargo("run", "--release", "--example", "probe", plan=plan)
 
 
 def sandbox_binary() -> Path:
     """Сборка того же бинарника для dev и локального стека."""
-    target = _ROOT / ".sandbox-cache/rust-target"
-    _ = subprocess.run(
-        ["cargo", "build", "--locked", "--package", "sandbox", "--target-dir", str(target)],
-        cwd=_ROOT / "apps/sandbox", check=True,
-    )
-    return target / "debug/sandbox"
+    return _cargo("build") / "debug/sandbox"
 
 
 def local_sandbox_env(*, testing: bool) -> dict[str, str]:

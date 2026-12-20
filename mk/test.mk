@@ -200,11 +200,12 @@ test-profile: test-up
 		$(_PYTEST_IGNORE_UI) \
 		-m "not integration and not network" -q
 
+UI_RUN := uv run python -m scripts.dev.ui_dependencies
+
 # Компонентные Lit-тесты (Web Test Runner, без реального бэкенда)
 test-ui-components: runtime-bootstrap
 	@echo "Запуск компонентных UI-тестов (npm run test:ui-components)..."
-	npm ci
-	npm run test:ui-components
+	$(UI_RUN) npm run test:ui-components
 
 # ==============================================================================
 # Frontend core: трёхслойная проверка фундамента event-архитектуры.
@@ -221,22 +222,20 @@ test-frontend-core-canon:
 
 test-frontend-core-unit: runtime-bootstrap
 	@echo "Layer 2/3: pure-node unit (Vitest)..."
-	@npm ci --silent
-	@node --test tests/scripts/publish-ui.test.ts
+	@$(UI_RUN) node --test tests/scripts/publish-ui.test.ts
 	@if [ "$(TEST_COVERAGE)" = "1" ]; then \
 		test -n "$(COV_RUN_ID)"; \
 		mkdir -p reports/coverage/$(COV_RUN_ID)/js; \
-		npx vitest run --config vitest.config.ts --coverage \
+		$(UI_RUN) npm run test:core-unit -- \
 			--coverage.reportsDirectory=reports/coverage/$(COV_RUN_ID)/js \
 			--coverage.reporter=text --coverage.reporter=lcov --coverage.reporter=html; \
 	else \
-		npm run test:core-unit:fast; \
+		$(UI_RUN) npm run test:core-unit:fast; \
 	fi
 
 test-frontend-core-browser: runtime-bootstrap
 	@echo "Layer 3/3: браузерные тесты (Web Test Runner + Playwright)..."
-	@npm ci --silent
-	@npm run test:core-browser
+	@$(UI_RUN) npm run test:core-browser
 
 # Статические SEO-артефакты: blog/*.md → seo-dist/ (страницы постов, index.json, feed.xml).
 seo-build:
@@ -246,26 +245,22 @@ seo-build:
 # Сборка UI-бандлов: esbuild per-app → apps/<svc>/ui-dist/ (index.js + hashed chunks + ассеты).
 ui-build: runtime-bootstrap seo-build
 	@echo "ui-build: esbuild bundles → ui-dist/"
-	@npm ci --loglevel=error
-	@npm run build:ui
+	@$(UI_RUN) npm run build:ui
 
 # Регенерация wire-типов из OpenAPI-моделей сервисов → lib/events/wire/*.gen.ts
 wire-types:
 	@uv run python -m scripts.build.wire_types
 
-# Typecheck всех .ts (strict). Конверсия идёт инкрементально — см. ratchet ui_js_files.
+# Проверка типов интерфейса.
 ui-typecheck: runtime-bootstrap
-	@echo "ui-typecheck: tsc --noEmit"
-	@npm ci --silent
-	@npx tsc -p tsconfig.json
+	@$(UI_RUN) npm run typecheck:ui
 
 # Dev watch: пересборка бандлов на изменение (параллельно с make app).
 ui-watch: runtime-bootstrap
-	@npm ci --silent
-	@npm run watch:ui
+	@$(UI_RUN) npm run watch:ui
 
 # Единая локальная проверка UI: сборка + typecheck + канон + core frontend (canon/unit/browser incl. UI Kit L1).
-ui: ui-build ui-typecheck lint-ts test-frontend-core
+ui: ui-build lint-ts test-frontend-core
 	@echo "ui: OK"
 
 # UI + Playwright L2 doc scenarios (нужен test-up) + regenerate docs/scenarios/platform/ui-kit/**
@@ -274,8 +269,7 @@ ui-doc: ui test-ui-kit-doc
 
 test-ui-kit: runtime-bootstrap
 	@echo "UI Kit L1: design-system contract specs (Web Test Runner)..."
-	@npm ci --silent
-	@npm run test:ui-kit
+	@$(UI_RUN) npm run test:ui-kit
 
 test-ui-kit-playwright: test-up
 	@echo "UI Kit L2: Playwright component doc scenarios..."

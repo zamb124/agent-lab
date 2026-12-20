@@ -260,10 +260,8 @@
     "optional_fields": "optional_fields"
   },
   "entity_filters": {
-    "panel_title": "Filters",
     "search_label": "Search",
     "subtype_label": "Subtype",
-    "add_tag": "Add tag",
     "tags_label": "Tags",
     "tags_placeholder": "Enter a tag...",
     "date_label": "Date",
@@ -935,7 +933,15 @@
     "delete_entity_title": "Delete entity",
     "delete_entity_confirm": "Delete \"{{name}}\"? Relationships and attachments will be removed permanently.",
     "delete_entity_tooltip": "Delete entity",
-    "drag_merge_handle": "Drag onto another card to merge",
+    "row_actions": "Actions for {{name}}",
+    "row_select": "Select",
+    "row_deselect": "Deselect",
+    "row_selected": "{{name}}, selected",
+    "row_merge_start": "Mark for merge",
+    "row_merge_cancel": "Unmark for merge",
+    "row_merge_finish": "Merge with marked entity",
+    "row_merge_marked": "Marked for merge",
+    "row_drag_hint": "Open actions or drag onto another entity to merge",
     "view_mode": "Entity view mode",
     "view_cards": "Cards",
     "view_table": "Table",
@@ -1221,6 +1227,8 @@
       "failed": "Failed"
     },
     "entity": {
+      "bulk_forbidden": "You do not have permission to change these records.",
+      "bulk_partial": "{{failed}} of {{count}} records could not be changed and remain selected.",
       "bulk_delete_failed": "Failed to delete records",
       "bulk_deleted": "Records deleted",
       "bulk_update_failed": "Failed to update records",
@@ -1343,7 +1351,7 @@
   },
   "reflect_ask": {
     "title": "Ask the space",
-    "placeholder": "Question to the space data…",
+    "placeholder": "Ask a question…",
     "submit": "Ask",
     "thinking": "Reasoning over the space graph…",
     "error": "Could not get an answer. Try rephrasing the question.",

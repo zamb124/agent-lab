@@ -19,11 +19,13 @@ import { buildFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import {
+    TSD_OUTBOX_LIMIT,
     tsdOffline,
     tsdOutboxId,
     tsdOutboxItem,
 } from '../../events/resources/stock-tsd.resource.js';
 import type { StockTsdContextState } from '../../events/resources/stock-tsd.resource.js';
+import { renderTsdQuantity, tsdQuantityStyles } from './tsd-quantity.js';
 import { tsdOpRetry } from './scan/tsd-scan-lock.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-spinner.js';
@@ -67,6 +69,7 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
 
     static override styles = [
         PlatformBottomSheet.styles,
+        tsdQuantityStyles,
         css`
             /* Глухая панель терминала — см. entity-sheet. */
             .panel { background: var(--bg-surface); }
@@ -101,58 +104,25 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
                 grid-template-columns: 1fr 1fr;
                 gap: var(--space-3);
             }
-            .reason {
-                display: flex;
-                align-items: center;
-                justify-content: center;
+            .reasons .reason {
                 min-height: var(--tsd-touch-lg);
                 padding: var(--space-3);
-                border: 1px solid var(--border-default);
                 border-radius: var(--radius-2xl);
-                background: var(--bg-surface);
-                color: var(--text-primary);
                 font-size: var(--tsd-text-body);
-                font-weight: var(--font-medium);
-                cursor: pointer;
-                text-align: center;
+                white-space: normal;
             }
-            .reason.selected {
-                border-color: var(--tsd-error);
+            .reason[aria-pressed="true"] {
                 background: var(--tsd-error-subtle);
                 color: var(--tsd-error);
                 font-weight: var(--font-semibold);
-            }
-            .qty-row {
-                display: flex;
-                align-items: center;
-                gap: var(--space-3);
-            }
-            .qty-btn {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                width: var(--tsd-touch-xl);
-                height: var(--tsd-touch-xl);
-                border: 1px solid var(--border-default);
-                border-radius: var(--radius-xl);
-                background: var(--bg-surface);
-                color: var(--text-primary);
-                font-size: var(--text-3xl);
-                font-weight: var(--font-bold);
-                cursor: pointer;
-            }
-            .qty-display {
-                flex: 1;
-                text-align: center;
-                font-size: 48px;
-                font-weight: var(--font-bold);
-                color: var(--text-primary);
-                font-variant-numeric: tabular-nums;
             }
             .qty-max {
                 text-align: center;
                 font-size: var(--text-sm);
                 color: var(--text-secondary);
+            }
+            .reasons .reason[aria-pressed="true"] {
+                box-shadow: inset 0 0 0 2px var(--tsd-error);
             }
             .photos {
                 display: flex;
@@ -200,36 +170,23 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
                 justify-content: center;
                 color: var(--tsd-error);
             }
-            .photo-remove {
+            .photo-thumb.failed { width: calc(2 * var(--tsd-touch-min) + var(--space-2)); }
+            .photo-thumb .btn {
                 position: absolute;
-                top: 2px;
-                right: 2px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                width: 24px;
-                height: 24px;
-                border: none;
-                border-radius: 50%;
-                background: var(--media-scrim);
-                color: var(--media-paper);
-                cursor: pointer;
+                top: 50%;
+                transform: translateY(-50%);
+                min-height: var(--tsd-touch-min);
+                width: var(--tsd-touch-min);
+                padding: 0;
             }
-            .submit {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                gap: var(--space-3);
+            .photo-thumb .photo-state.btn { left: 0; bottom: auto; right: auto; }
+            .photo-thumb .photo-remove { right: 0; }
+            .exc .submit {
                 min-height: var(--tsd-touch-xl);
-                border: none;
                 border-radius: var(--radius-2xl);
-                background: var(--tsd-error);
-                color: var(--text-inverse);
                 font-size: var(--tsd-text-title);
-                font-weight: var(--font-bold);
-                cursor: pointer;
+                white-space: normal;
             }
-            .submit:disabled { opacity: 0.6; }
         `,
     ];
 
@@ -255,9 +212,8 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
         return Number.isFinite(max) && max > 0 ? max : 999999;
     }
 
-    private _bump(delta: number): void {
-        const next = Math.min(this._max(), Math.max(1, (Number(this._qty) || 0) + delta));
-        this._qty = String(next);
+    private _shortage(): string {
+        return String(Math.min(this._max(), Number(this._qty)));
     }
 
     private _photoSpec(): string {
@@ -312,42 +268,37 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
         void this._uploadPhoto(entry.file);
     }
 
+    private _submitDisabled(): boolean {
+        return this._exception.busy || this._photos.some((photo) => photo.uploading || photo.failed);
+    }
+
     private async _submit(): Promise<void> {
-        if (this._photos.some((photo) => photo.uploading)) return;
+        if (this._submitDisabled()) return;
         const warehouseId = this._contextSel.value.warehouse_id;
         const fileIds = this._photos
             .map((photo) => photo.file_id)
             .filter((fileId) => fileId !== '');
-        if (tsdOffline()) {
-            // Мёртвая зона: репорт встаёт в outbox — недостача, резерв
-            // и задание пересчёта применятся при возврате связи.
-            this._outbox.enqueued(tsdOutboxItem('stock/move_lines_exception', {
-                warehouse_id: warehouseId,
-                move_line_id: this.move_line_id,
-                shortage: this._qty,
-                reason: this._reason,
-                file_ids: fileIds,
-                idempotency_key: this._reportKey,
-            }));
-
-            for (const photo of this._photos) URL.revokeObjectURL(photo.preview);
-            this._session.sessionCleared(null);
-            this.toast('exc.queued', { type: 'info' });
-            this._requestClose();
-            return;
-        }
-        const result = await tsdOpRetry(this._exception, {
+        const payload = {
             warehouse_id: warehouseId,
             move_line_id: this.move_line_id,
-            shortage: this._qty,
+            shortage: this._shortage(),
             reason: this._reason,
             file_ids: fileIds,
             idempotency_key: this._reportKey,
-        });
-        if (result === null) return;
+        };
+        const queued = tsdOffline() || this._outbox.value.items.length > 0;
+        if (queued) {
+            if (this._outbox.value.items.length >= TSD_OUTBOX_LIMIT) {
+                this.toast('outbox.full', { type: 'error' });
+                return;
+            }
+            this._outbox.enqueued(tsdOutboxItem('stock/move_lines_exception', payload));
+        } else if (await tsdOpRetry(this._exception, payload) === null) {
+            return;
+        }
         for (const photo of this._photos) URL.revokeObjectURL(photo.preview);
         this._session.sessionCleared(null);
-        this.toast('exc.reported', { type: 'success' });
+        this.toast(queued ? 'exc.queued' : 'exc.reported', { type: queued ? 'info' : 'success' });
         this._requestClose();
     }
 
@@ -362,17 +313,21 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
                 <div class="reasons">
                     ${REASONS.map((reason) => html`
                         <button
-                            class="reason ${this._reason === reason ? 'selected' : ''}"
+                            ?disabled=${this._exception.busy} aria-pressed=${String(this._reason === reason)}
+                            class="reason btn secondary"
                             @click=${() => { this._reason = reason; }}
                         >${this.t(`exc.reason_${reason}`)}</button>
                     `)}
                 </div>
                 <div class="section-title">${this.t('exc.qty_title')}</div>
-                <div class="qty-row">
-                    <button class="qty-btn" @click=${() => this._bump(-1)} aria-label="−">−</button>
-                    <div class="qty-display">${this._qty}</div>
-                    <button class="qty-btn" @click=${() => this._bump(1)} aria-label="+">+</button>
-                </div>
+                ${renderTsdQuantity(this, {
+                    value: this._shortage(),
+                    label: this.t('exc.qty_title'),
+                    disabled: this._exception.busy,
+                    min: Math.min(1, this._max()),
+                    max: this._max(),
+                    onChange: (value) => { this._qty = value; },
+                })}
                 <div class="qty-max">${this.t('exc.qty_max', { qty: String(this._max()) })}</div>
                 <div class="section-title">${this.t('exc.photos_title')}</div>
                 <div class="photos">
@@ -384,18 +339,19 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
                                     ? html`<span class="photo-state"><platform-spinner size="20"></platform-spinner></span>`
                                     : ''}
                                 ${photo.failed
-                                    ? html`<button class="photo-state" @click=${() => this._retryPhoto(photo)} aria-label="retry">
+                                    ? html`<button class="photo-state btn secondary" @click=${() => this._retryPhoto(photo)} aria-label=${this.t('exc.photo_retry')}>
                                         <platform-icon name="refresh" size="22"></platform-icon>
                                     </button>`
-                                    : html`<button class="photo-remove" @click=${() => this._removePhoto(photo)} aria-label="remove">
-                                        <platform-icon name="x" size="14"></platform-icon>
+                                    : ''}
+                                ${photo.uploading ? '' : html`<button class="photo-remove btn secondary" ?disabled=${this._exception.busy} @click=${() => this._removePhoto(photo)} aria-label=${this.t('exc.photo_remove')}>
+                                        <platform-icon name="x" size="20"></platform-icon>
                                     </button>`}
                             </div>
                         `,
                     )}
                     ${this._photos.length < MAX_PHOTOS
                         ? html`
-                            <button class="photo-add" @click=${() => this._photoInput.value?.click()}>
+                            <button class="photo-add btn secondary" ?disabled=${this._exception.busy} @click=${() => this._photoInput.value?.click()}>
                                 <platform-icon name="image" size="24"></platform-icon>
                                 ${this.t('exc.photo_add')}
                             </button>
@@ -409,7 +365,8 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
                     multiple: true,
                     onChange: this._onPhotoPicked,
                 })}
-                <button class="submit" ?disabled=${this._exception.busy || this._photos.some((p) => p.uploading)} @click=${() => void this._submit()}>
+                <button class="submit btn danger" aria-busy=${String(this._exception.busy)}
+                    ?disabled=${this._submitDisabled()} @click=${() => void this._submit()}>
                     ${this._exception.busy
                         ? html`<platform-spinner size="20"></platform-spinner>`
                         : html`<platform-icon name="alert-triangle" size="24"></platform-icon>`}

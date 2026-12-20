@@ -2,7 +2,7 @@
 """Discovery UI одним прогоном — очередь рекурсивного цикла frontend-engineer.
 
 Секции отчёта:
-  1. tsc         — ошибки `npx tsc -p tsconfig.json`.
+  1. tsc         — ошибки `make ui-typecheck`.
   2. Конвейер    — tsc в обязательном пути, сборка UI в dev/test, fail-closed раздача ui-dist.
   3. Сигнатуры   — правила `scripts/gates/frontend/ui_canon_rules.py` (hard и soft) по зонам и топ файлов.
   4. Скрытое     — находки, которые прячут исключения правил (embed closure, pragma `ui-canon: allow`).
@@ -204,7 +204,7 @@ def ui_source_index() -> tuple[set[str], set[str]]:
 
 def section_tsc() -> TscResult:
     completed = subprocess.run(
-        ["npx", "tsc", "-p", "tsconfig.json", "--pretty", "false"],
+        ["make", "--no-print-directory", "ui-typecheck"],
         cwd=REPO, capture_output=True, text=True, check=False,
     )
     errors = [line for line in completed.stdout.splitlines() if re.search(r"error TS\d+", line)]

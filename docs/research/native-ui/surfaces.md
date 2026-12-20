@@ -8,7 +8,7 @@
 
 | Владелец | Файлы TS на старте | Страницы | Модалки | Нижние панели |
 |---|---:|---:|---:|---:|
-| [crm](#crm) | 102 | 16 | 11 | 1 |
+| [crm](#crm) | 102 | 16 | 12 | 1 |
 | [flows](#flows) | 211 | 5 | 39 | 0 |
 | [frontend](#frontend) | 140 | 42 | 16 | 1 |
 | [geo](#geo) | 12 | 5 | 3 | 0 |
@@ -21,7 +21,7 @@
 | [wiki](#wiki) | 20 | 4 | 3 | 3 |
 | [worktracker](#worktracker) | 37 | 6 | 3 | 1 |
 | [core](#core) | 498 | 3 | 11 | 1 |
-| **Всего** | 1199 | 125 | 113 | 11 |
+| **Всего** | 1199 | 125 | 114 | 11 |
 
 ## crm
 
@@ -36,6 +36,7 @@
 | Modal | `crm-entity-type-create-mode-modal` | `CRMEntityTypeCreateModeModal.modalKind` | [entity-type-create-mode-modal.ts · 129](../../../apps/crm/ui/modals/entity-type-create-mode-modal.ts#L129) |
 | Modal | `crm-entity-type-preset-picker-modal` | `CRMEntityTypePresetPickerModal.modalKind` | [entity-type-preset-picker-modal.ts · 718](../../../apps/crm/ui/modals/entity-type-preset-picker-modal.ts#L718) |
 | Modal | `crm-knowledge-import-modal` | `CRMKnowledgeImportModal.modalKind` | [knowledge-import-modal.ts · 877](../../../apps/crm/ui/modals/knowledge-import-modal.ts#L877) |
+| Modal | `crm-linked-task-modal` | `CRMLinkedTaskModal.modalKind` | [linked-task-modal.ts](../../../apps/crm/ui/modals/linked-task-modal.ts) |
 | Modal | `crm-namespace-modal` | `CRMNamespaceModal.modalKind` | [namespace-modal.ts · 1287](../../../apps/crm/ui/modals/namespace-modal.ts#L1287) |
 | Modal | `crm-note-graph-modal` | `CRMNoteGraphModal.modalKind` | [note-graph-modal.ts · 152](../../../apps/crm/ui/modals/note-graph-modal.ts#L152) |
 | Modal | `crm-share-modal` | `CRMShareModal.modalKind` | [share-modal.ts · 694](../../../apps/crm/ui/modals/share-modal.ts#L694) |
@@ -236,8 +237,8 @@
 
 | Вид | Тег или константа | Ключ | Исходник |
 |---|---|---|---|
-| BottomSheet | `stock-tsd-entity-sheet` | `StockTsdEntitySheet.bottomSheetKind` | [tsd-entity-sheet.ts · 693](../../../apps/stock/ui/pages/tsd/tsd-entity-sheet.ts#L693) |
-| BottomSheet | `stock-tsd-exception-sheet` | `StockTsdExceptionSheet.bottomSheetKind` | [tsd-exception-sheet.ts · 424](../../../apps/stock/ui/pages/tsd/tsd-exception-sheet.ts#L424) |
+| BottomSheet | `stock-tsd-entity-sheet` | `StockTsdEntitySheet.bottomSheetKind` | [tsd-entity-sheet.ts · 698](../../../apps/stock/ui/pages/tsd/tsd-entity-sheet.ts#L698) |
+| BottomSheet | `stock-tsd-exception-sheet` | `StockTsdExceptionSheet.bottomSheetKind` | [tsd-exception-sheet.ts · 380](../../../apps/stock/ui/pages/tsd/tsd-exception-sheet.ts#L380) |
 | Modal | `stock-entity-form-modal` | `StockEntityFormModal.modalKind` | [stock-entity-form-modal.ts · 134](../../../apps/stock/ui/modals/stock-entity-form-modal.ts#L134) |
 | Modal | `stock-location-modal` | `StockLocationModal.modalKind` | [stock-location-modal.ts · 276](../../../apps/stock/ui/modals/stock-location-modal.ts#L276) |
 | Modal | `stock-product-modal` | `StockProductModal.modalKind` | [stock-product-modal.ts · 293](../../../apps/stock/ui/modals/stock-product-modal.ts#L293) |
@@ -261,7 +262,7 @@
 | Page | `stock-storage-types-page` | — | [stock-settings-pages.ts · 360](../../../apps/stock/ui/pages/stock-settings-pages.ts#L360) |
 | Page | `stock-transfer-page` | — | [stock-transfer-page.ts · 153](../../../apps/stock/ui/pages/stock-transfer-page.ts#L153) |
 | Page | `stock-transfers-page` | — | [stock-transfers-page.ts · 76](../../../apps/stock/ui/pages/stock-transfers-page.ts#L76) |
-| Page | `stock-tsd-home-page` | — | [stock-tsd-home-page.ts · 1579](../../../apps/stock/ui/pages/tsd/stock-tsd-home-page.ts#L1579) |
+| Page | `stock-tsd-home-page` | — | [stock-tsd-home-page.ts · 1576](../../../apps/stock/ui/pages/tsd/stock-tsd-home-page.ts#L1576) |
 | Page | `stock-tsd-login-page` | — | [stock-tsd-login-page.ts · 147](../../../apps/stock/ui/pages/tsd/stock-tsd-login-page.ts#L147) |
 | Page | `stock-uoms-page` | — | [stock-uoms-page.ts · 234](../../../apps/stock/ui/pages/stock-uoms-page.ts#L234) |
 | Page | `stock-valuation-batches-page` | — | [stock-valuation-batches-page.ts · 261](../../../apps/stock/ui/pages/stock-valuation-batches-page.ts#L261) |

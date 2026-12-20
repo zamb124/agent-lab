@@ -6,6 +6,7 @@ import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import './platform-icon.js';
 import './fields/platform-field.js';
+import { deepFindFocusable } from './fields/platform-field-shell.js';
 
 export class PlatformModalSearchField extends PlatformElement {
     static override properties: PropertyDeclarations = {
@@ -76,6 +77,10 @@ export class PlatformModalSearchField extends PlatformElement {
         this.placeholder = '';
         this.accessibleName = '';
         this.layout = 'header';
+    }
+
+    override focus(options?: FocusOptions): void {
+        deepFindFocusable(this.renderRoot)?.focus(options);
     }
 
     _onChange(e: CustomEvent<{ value?: unknown }>): void {

@@ -8,6 +8,7 @@ import documents from '../../../core/i18n/translations/ru/documents.json' with {
 import form_modal from '../../../core/i18n/translations/ru/form_modal.json' with { type: 'json' };
 import '../../../apps/office/ui/modals/document-upload-modal.js';
 import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/platform-work-item-badge.js';
 import '@platform/lib/components/platform-file-row.js';
 import '@platform/lib/components/platform-file-card.js';
 import '../../../apps/office/ui/components/office-file-details-panel.js';
@@ -42,12 +43,67 @@ function checkTargets(container: HTMLElement, ...targets: HTMLElement[]): void {
 }
 
 describe('Touch controls', () => {
-    beforeEach(async () => {
+    beforeEach(async function () {
+        // The first WebKit page loads the shared token stylesheet before any gesture.
+        this.timeout(15_000);
         resetPlatformState();
         bootstrapTestBus({ factories: [platformFileCreateOp, documentUploadOp] });
         await ensureTokensLoaded();
         document.body.style.margin = '0';
         expect(matchMedia('(pointer: coarse)').matches).to.be.true;
+    });
+
+    it('keeps the editable field and its adjacent command aligned at touch size for every density', async () => {
+        await setViewport({ width: 320, height: 568 });
+        for (const density of ['default', 'compact', 'dense']) {
+            const row = await fixture<TestEl>(html`
+                <div style="display:flex;align-items:center;gap:8px">
+                    <platform-field style="flex:1;min-width:0" type="string" mode="edit"
+                        aria-label="Вопрос" pill-density=${density}></platform-field>
+                    <platform-button density=${density}>Спросить</platform-button>
+                </div>`);
+            const shell = qs(shadow(qs(row, 'platform-field')), 'platform-field-shell');
+            const field = qs(shadow(shell), 'fieldset');
+            const button = qs(shadow(qs(row, 'platform-button')), 'button');
+            checkTargets(row, field, button);
+            expect(field.getBoundingClientRect().height).to.equal(button.getBoundingClientRect().height);
+        }
+    });
+
+    it('opens a compact linked task once on the first tap without a hover preview', async () => {
+        await setViewport({ width: 320, height: 568 });
+        const opened: string[] = [];
+        const item = { work_item_id: 'review', title: 'Согласовать договор поставки с новым контрагентом', state: 'open' };
+        const badge = await fixture<TestEl>(html`
+            <platform-work-item-badge size="sm" interactive .item=${item}
+                .openItem=${(id: string) => opened.push(id)}></platform-work-item-badge>
+        `);
+        const root = shadow(badge);
+        const button = qs(root, 'button');
+        checkTargets(badge, button);
+        await tap(button);
+        await elementUpdated(badge);
+        expect(opened).to.deep.equal([item.work_item_id]);
+        expect(qs(root, 'platform-work-item-preview').hasAttribute('preview-open')).to.be.false;
+    });
+
+    it('removes just the tapped tag and leaves the next entry ready at 320px', async function () {
+        this.timeout(15000);
+        await setViewport({ width: 320, height: 568 });
+        const field = await fixture<TestEl>(html`<platform-field type="array" label="Теги" mode="edit"
+            .value=${['q4-plan', 'Mobile', 'ПроектированиеИнтерфейсовДляМобильныхУстройств']}></platform-field>`);
+        const array = qs(shadow(field), 'platform-field-array');
+        const root = shadow(qs(shadow(array), 'tag-input'));
+        const buttons = qsa(root, '.tag-remove');
+        expect(buttons).to.have.length(3);
+        checkTargets(field, ...buttons);
+        const changes: unknown[] = [];
+        field.addEventListener('change', event => changes.push((event as CustomEvent).detail.value));
+        await tap(buttons[1]!);
+        await elementUpdated(field);
+        expect(changes).to.deep.equal([['q4-plan', 'ПроектированиеИнтерфейсовДляМобильныхУстройств']]);
+        expect(root.activeElement).to.equal(qs(root, 'input'));
+        checkTargets(field, ...qsa(root, '.tag-remove'));
     });
 
     it('keeps picking, removing and submitting a file separate on a narrow sheet', async function () {

@@ -1,4 +1,4 @@
-import { fixture, fixtureCleanup, html, expect, aTimeout } from '../helpers/render.js';
+import { fixture, fixtureCleanup, html, expect, aTimeout, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { collectFactories, registerFactory } from '@platform/lib/events/index.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
@@ -12,6 +12,7 @@ import {
 } from '../../../../apps/flows/ui/events/resources/code.resource.js';
 import { mcpServersResource, mcpServerSyncOp, mcpServerTestOp } from '../../../../apps/flows/ui/events/resources/mcp.resource.js';
 import '../../../../apps/flows/ui/modals/flows-library-picker-modal.js';
+import '../../../../apps/flows/ui/modals/flows-code-examples-modal.js';
 import '../../../../apps/flows/ui/modals/flows-tool-create-modal.js';
 import type { TestEl } from '../helpers/dom.js';
 
@@ -51,6 +52,21 @@ describe('flows library picker code templates', () => {
         window.fetch = originalFetch;
         platformWs.request = originalWsRequest;
         fixtureCleanup();
+    });
+
+    it('shows shared tags in a code example without duplicating the popularity badge', async () => {
+        platformWs.request = async opts => opts.type === 'flows/code/templates_requested'
+            ? { templates: [{
+                id: 'example', name: 'Example', language: 'python', code: 'result = 1',
+                category: 'math', tags: ['popular', 'Math', 'SQL'],
+            }] }
+            : originalWsRequest(opts);
+        const modal = await fixture<TestEl>(html`<flows-code-examples-modal open></flows-code-examples-modal>`);
+        const tags = () => modal.shadowRoot?.querySelector('.examples-detail platform-field[mode="view"][type="array"]')
+            ?.shadowRoot?.querySelector('platform-field-array')?.shadowRoot;
+        await waitUntil(() => tags()?.querySelectorAll('.tag-label').length === 2, 'code example tags');
+        expect(Array.from(tags()!.querySelectorAll('.tag-label'), tag => tag.textContent?.trim())).to.deep.equal(['Math', 'SQL']);
+        expect(tags()!.querySelector('button, input')).to.equal(null);
     });
 
     it('commits catalog code template with inferred parameters_schema', async () => {

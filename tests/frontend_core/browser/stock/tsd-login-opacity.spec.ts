@@ -3,6 +3,7 @@
  * При проверке бейджа поле и камера остаются на месте. Отказ допускает повторный ввод.
  */
 
+import { mountTsdTokens, unmountTsdTokens } from './tsd-tokens.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
@@ -17,7 +18,6 @@ const READY_SHOT = '/tmp/tsd-login-ready.png';
 const DISABLED_SHOT = '/tmp/tsd-login-disabled.png';
 const BUSY_SHOT = '/tmp/tsd-login-busy.png';
 const ERROR_SHOT = '/tmp/tsd-login-error.png';
-const TSD_STYLE_ID = 'tsd-login-opacity-tokens';
 
 type LoginPage = HTMLElement & {
     updateComplete: Promise<boolean>;
@@ -60,23 +60,6 @@ function seedTsd(): void {
         { locale: 'ru', default_namespace: 'stock_tsd' },
         { source: 'system' },
     );
-}
-
-function mountTsdTokens(): void {
-    const previous = document.getElementById(TSD_STYLE_ID);
-    if (previous !== null) previous.remove();
-    const style = document.createElement('style');
-    style.id = TSD_STYLE_ID;
-    style.textContent = `
-        :root {
-            --tsd-touch-min: 56px;
-            --tsd-text-body: var(--text-lg);
-            --tsd-text-hero: var(--text-3xl);
-            --tsd-error: #dc2626;
-            --tsd-error-subtle: #fee2e2;
-        }
-    `;
-    document.head.appendChild(style);
 }
 
 async function shoot(el: HTMLElement, path: string): Promise<void> {
@@ -129,8 +112,7 @@ describe('tsd login opacity', function () {
 
     afterEach(() => {
         restoreFetch();
-        const style = document.getElementById(TSD_STYLE_ID);
-        if (style !== null) style.remove();
+        unmountTsdTokens();
         fixtureCleanup();
     });
 

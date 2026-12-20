@@ -49,9 +49,13 @@ export interface TsdOperation<T> {
     run(payload: unknown): Promise<T | null>;
 }
 
+export function tsdTransportFailure(op: TsdOperation<unknown>): boolean {
+    return op.failureCode === 'ws_timeout' || op.failureCode === 'ws_disconnected' || op.failureCode === 'unavailable';
+}
+
 export async function tsdOpRetry<T>(op: TsdOperation<T>, payload: unknown): Promise<T | null> {
     const first = await op.run(payload);
-    if (first !== null || !['ws_timeout', 'ws_disconnected', 'unavailable'].includes(op.failureCode ?? '')) {
+    if (first !== null || !tsdTransportFailure(op)) {
         return first;
     }
     return op.run(payload);

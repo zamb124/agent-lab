@@ -11,6 +11,7 @@ function iconValue(map: object, key: string): string | undefined {
     if (!isPlainRecord(record)) {
         throw new Error('file icon: map must be an object');
     }
+    if (!Object.prototype.hasOwnProperty.call(record, key)) return undefined;
     const value = record[key];
     if (value === undefined) return undefined;
     if (typeof value !== 'string' || value.length === 0) {
@@ -273,12 +274,6 @@ export function resolveFileIconBasename(name: string): string {
         if (b.toLowerCase() === lower) return b;
     }
     throw new Error(`Unknown file icon: ${name}`);
-}
-
-export function isUiIconKnown(name: string): boolean {
-    if (typeof name !== 'string' || name.length === 0) return false;
-    return Object.prototype.hasOwnProperty.call(UI_ICON_MAP, name)
-        || Object.prototype.hasOwnProperty.call(UI_ICON_MAP, name.toLowerCase());
 }
 
 export function resolveUiIconFile(name: string): string {

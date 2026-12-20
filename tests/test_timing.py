@@ -261,8 +261,10 @@ def test_uses_slow_resource(slow_resource: str) -> None:
     assert slow_resource == "ready"
 
 
-def test_uses_fast_resource(fast_resource: str) -> None:
-    assert fast_resource == "fast"
+def test_uses_fast_resource(fast_resource: str, subtests: pytest.Subtests) -> None:
+    for index, letter in enumerate("fast"):
+        with subtests.test(index=index):
+            assert fast_resource[index] == letter
 """,
         encoding="utf-8",
     )
@@ -284,7 +286,7 @@ def test_uses_fast_resource(fast_resource: str) -> None:
             "--rootdir",
             str(_REPO_ROOT),
             "--override-ini",
-            "addopts=-q --tb=short",
+            "addopts=-q --tb=short --reruns 0",
             "-p",
             "tests.timing.plugin",
             str(test_file),
@@ -300,6 +302,7 @@ def test_uses_fast_resource(fast_resource: str) -> None:
     assert completed.returncode == 0, output
     assert "slow_resource:" in output
     assert "fixtures=fast_resource" not in output
+    assert sum("timing " in line and "test_uses_fast_resource" in line for line in output.splitlines()) == 1
     slow_line = next(
         line
         for line in output.splitlines()

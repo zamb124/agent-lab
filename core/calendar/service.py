@@ -1034,10 +1034,10 @@ class CalendarService:
                 organizer_user_id=user_id,
             )
         if current and active and (change or current.attendees != attendees):
-            await self._notify_reminder_change(current, event, change)
+            await self.send_sync_meeting_reminder_change(current, event, change)
         return event
 
-    async def _notify_reminder_change(
+    async def send_sync_meeting_reminder_change(
         self, previous: CalendarEvent, current: CalendarEvent | None, change: Notification | None,
     ) -> None:
         recipients = await self._reminder_recipients(previous)
@@ -1076,7 +1076,7 @@ class CalendarService:
             raise RuntimeError(f"Failed to delete calendar event {event_id}")
         change = meeting_change(event, None, utcnow())
         if change:
-            await self._notify_reminder_change(event, None, change)
+            await self.send_sync_meeting_reminder_change(event, None, change)
 
     async def _reminder_recipients(self, event: CalendarEvent) -> list[str]:
         organizer = event.created_by_user_id

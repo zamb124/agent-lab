@@ -155,7 +155,7 @@ alwaysApply: false
 
 ## Гейты
 
-- `npx tsc -p tsconfig.json` (`make ui-typecheck`) — имя `use*` зарегистрировано в `PlatformFactoryRegistry` и совпадает по виду; `scripts/gates/frontend/ui_kit_canon.py` (`make lint-ts`) — ratchet `ts_controller_cast` (каст результата `use*`).
+- `npm run typecheck:ui` (`make ui-typecheck`) — имя `use*` зарегистрировано в `PlatformFactoryRegistry` и совпадает по виду; `scripts/gates/frontend/ui_kit_canon.py` (`make lint-ts`) — ratchet `ts_controller_cast` (каст результата `use*`).
 - `scripts/gates/frontend/ui_factories.py` (`make check-ui-factories`) — уникальность и формат `name`, `baseUrl` под префиксом сервиса, toast-ключи с namespace в ru и en, `idField` у `get`/`update`/`remove`, запреты `createSlice`, фабрика из `use*` зарегистрирована в `static factories`.
 - `scripts/gates/backend/command_rest_mirror.py` (`make check-command-rest-mirror`) — `restMirror` операций `createAsyncOp`, `createResourceCollection`, `createCursorList` указывает на FastAPI route владельца; `transport: 'ws'` у `COMMAND_WS_SERVICES` вне `COMMAND_WS_HTTP_ALLOWLIST` и обязательного HTTP-входа Desktop (→ `desktop.mdc`).
 - `scripts/gates/frontend/core_frontend_canon.py` (`make check-core-frontend-canon`) — фолбеки в `events/reducers/` и `events/factories/`, имена `CoreEvents`, `fetch` и `WebSocket` только в `events/http.ts` и `events/effects/`.

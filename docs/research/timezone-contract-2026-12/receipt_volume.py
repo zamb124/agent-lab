@@ -7,8 +7,9 @@ from time import monotonic
 
 from oxyde import db
 from oxyde.migrations import apply_migrations
-from recovery import port, postgres
-from rehearse import connect
+
+from .recovery import port, postgres
+from .rehearse import connect
 
 DIRECTORY = "migrations/shared"
 TARGET = "0031_calendar_receipt"
@@ -21,7 +22,8 @@ async def measure(url: str) -> None:
         assert (await apply_migrations(DIRECTORY, target="0030_session_expiry"))[
             -1
         ] == "0030_session_expiry"
-        for offset in range(0, 1_000_000, 50_000):
+        batch = 5_000
+        for offset in range(0, 1_000_000, batch):
             _ = await c.execute(
                 """
                 INSERT INTO calendar_events
@@ -33,10 +35,12 @@ async def measure(url: str) -> None:
                           WHEN 0 THEN '{"sync_join_reminder_sent_at":"2026-10-25T02:30:00.123456+02:00"}'::jsonb
                           WHEN 1 THEN '{"sync_join_reminder_sent_at":"2026-10-25T02:30:00.123456"}'::jsonb
                           ELSE '{}'::jsonb END,now(),now()
-                FROM generate_series($1::int+1,$1::int+50000) AS k
+                FROM generate_series($1::int+1,$2::int) AS k
             """,
-                offset,
+                offset, offset + batch,
             )
+            if (offset + batch) % 100_000 == 0:
+                print('Prepared rows', offset + batch)
         print("OK 1000000 calendar events before 0031, 100000 receipts")
         async with c.transaction():
             _ = await c.execute("LOCK TABLE calendar_events IN ACCESS SHARE MODE")
@@ -61,17 +65,17 @@ async def measure(url: str) -> None:
         )
         counts = await c.fetchrow(
             """
-            SELECT count(*),count(sync_join_reminder_sent_at),count(*) FILTER (WHERE
+            SELECT count(*) AS total, count(sync_join_reminder_sent_at) AS sent, count(*) FILTER (WHERE
                 metadata <> jsonb_build_object('keep',event_id::int) OR created_at<>updated_at OR
                 sync_join_reminder_sent_at IS DISTINCT FROM CASE event_id::int%20
                     WHEN 0 THEN '2026-10-25T00:30:00.123456Z'::timestamptz
                     WHEN 1 THEN '2026-10-24T23:30:00.123456Z'::timestamptz
-                END)
+                END) AS differences
             FROM calendar_events
         """,
             timeout=300,
         )
-        assert counts and tuple(counts) == (1_000_000, 100_000, 0), counts
+        assert counts and (counts['total'], counts['sent'], counts['differences']) == (1_000_000, 100_000, 0), counts
         # Oxyde допускает target только для ещё не применённой миграции.
         following = await apply_migrations(DIRECTORY)
         assert TARGET not in following and await apply_migrations(DIRECTORY) == []

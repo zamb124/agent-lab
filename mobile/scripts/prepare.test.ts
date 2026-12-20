@@ -19,6 +19,12 @@ for (const [product, { name, ios, android, entry, links }] of Object.entries(pro
                 encoding: 'utf8',
             }).trim();
             const read = (file: string) => readFileSync(join(work, file), 'utf8');
+            const sources = platform === 'ios'
+                ? ['ios/App/App/TimerSignal.swift', 'ios/App/App/TimerLedger.swift']
+                : ['android/app/src/main/java/io/linnex/app/TimerVersions.java'];
+            for (const source of sources) {
+                assert.equal(read(source), readFileSync(join(import.meta.dirname, '..', source), 'utf8'));
+            }
             const config = JSON.parse(read('capacitor.config.json'));
             assert.ok(config[platform].appendUserAgent.includes('LinnexProduct/' + product));
             // A route can update before i18n renders the dialog. Both shells must keep
@@ -116,6 +122,8 @@ for (const [product, { name, ios, android, entry, links }] of Object.entries(pro
                 assert.ok(gradle.includes('versionCode 42'));
                 assert.ok(read('android/app/src/main/res/values/strings.xml').includes('>' + name + '</string>'));
                 const manifest = read('android/app/src/main/AndroidManifest.xml');
+                assert.doesNotMatch(manifest,
+                    /android\.permission\.(?:READ_MEDIA_\w+|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE)/);
                 assert.doesNotMatch(manifest, /pathPrefix="\/"|PRODUCT_LINKS/);
                 assert.deepEqual(Array.from(manifest.matchAll(/android:host="([^"]+)"/g), m => m[1]), hosts);
                 assert.match(manifest, /@string\/asset_statements/);

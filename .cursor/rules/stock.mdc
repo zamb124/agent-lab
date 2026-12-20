@@ -72,6 +72,7 @@ alwaysApply: false
 10. Топология: локация-родитель — `view` или `container`-в-`container` (`StockContainerType.allowed_parent_type_ids`); `move_container_in_lane` лочит контейнер, запрещает циклы, dst `view` и непустой контейнер → `partner` (`container_not_empty`: отгрузка заполненной тары — только через `post_step`, иначе товар уедет мимо леджера), перепривязывает поддерево; ресурс `login_in_lane`/`logout_in_lane` сериализованы полосой склада.
 11. Цепочки: `waiting`-плечо не резервируется и не проводится, пока `move_origin_id` не `done`; активация — отдельный lane-run после publish исходного коммита (полосы не вложены); split-строки наследуют `wave_id`, `stop_order`, `sequence` и route-поля.
 12. Scan: `models/scan.py` — чистая машина потоков (`receive`/`pick`/`move`/`putaway`/`count`/`container_move`), `ScanService.commit` → один `post_lines_in_lane` (всё или ничего), `kind=count`-строки не проводятся и пишут `inventory_quantity`-черновик + `last_count_at`; `container_move` из слотов контекста, не из `lines`.
+13. ТСД сохраняет порядок отдельных сканирований, включая одинаковые коды. Скан ждёт завершения ввода, проводки и открытия следующей строки. Отмена жеста не проводит строку. Повтор после потери связи использует исходный ключ и содержимое команды. Доменный отказ требует решения оператора.
 
 ## Контракты
 
@@ -105,5 +106,6 @@ alwaysApply: false
 - `scripts/gates/backend/model_files.py` (`make lint`) — один `PlatformModel` на файл.
 - `tests/stock/test_stock_domain.py`, `tests/stock/test_stock_valuation_math.py`, `tests/stock/test_stock_api.py`, `tests/stock/test_stock_ledger_lanes.py` — движок, оценка, API, lane-инварианты.
 - `tests/stock/test_stock_topology.py` — топология: storage/container types, контейнеры, ресурсы, packaging; `tests/stock/test_stock_gs1.py` — парсер GS1 и `storage_rules`; `tests/stock/test_stock_removal.py` — removal-стратегии; `tests/stock/test_stock_scan.py` — scan-машина/коммит, волны, исключения; `tests/stock/test_stock_routes.py` — маршрутные цепочки; `tests/stock/test_stock_maintenance.py` — тики stock_worker; `tests/stock/test_stock_concurrency.py` — параллельные резервы/проводки, reconcile-гонка; `tests/stock/test_stock_scenarios.py` — архетипы: пресеты топологии, putaway-CRUD/владельцы, reorder→маршрут, owner-фильтр остатков, auto_validate.
+- `tests/frontend_core/browser/stock/tsd-commit-opacity.spec.ts` и `tests/frontend_core/browser/stock/tsd-release-failure.spec.ts` — жест, повтор, очередь сканов и доставка команды ТСД.
 - `tests/core/lanes/` — примитив `run_in_lanes`.
 - Единственный писатель quant и слоёв `[без гейта]`.

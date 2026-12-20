@@ -601,7 +601,8 @@ def pytest_runtest_makereport(
 
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
     runtime = _runtime
-    if runtime is None:
+    # Подтест не имеет собственного setup и teardown. Его время входит в вызов родительского теста.
+    if runtime is None or isinstance(report, pytest.SubtestReport):
         return
     if report.when not in {"setup", "call", "teardown"}:
         return

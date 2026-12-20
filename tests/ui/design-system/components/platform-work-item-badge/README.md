@@ -1,61 +1,54 @@
-# Work Item Badge
-
-`platform-work-item-badge` импортируется из `@platform/lib/components/platform-work-item-badge.js`. Источник контракта: `core/frontend/static/lib/components/platform-work-item-badge.ts`, `manifest.yaml` и `contract.spec.ts`.
+# Значок задачи
 
 ## Назначение
 
-Компонент предоставляет единый платформенный интерфейс для рабочей задачи бейджа. Реализация строит интерфейс на `platform-work-item-preview` и связанных дочерних элементах.
+`platform-work-item-badge` показывает название и состояние связанной задачи Worktracker. Например, по значку в строке CRM можно перейти прямо к договору на согласовании.
 
 ## Когда использовать
 
-- Используйте `platform-work-item-badge` для рабочей задачи бейджа; это каноническая реализация данного интерфейса во всех SPA.
-- Подключайте модуль `@platform/lib/components/platform-work-item-badge.js` и выбирайте один из вариантов `manifest.yaml`.
+Передайте готовую задачу в `.item`, чтобы избежать повторной загрузки. Если известен только идентификатор, задайте `work-item-id`. Укажите один из этих источников до подключения элемента к странице.
 
 ## Когда не использовать
 
-- Не используйте `platform-work-item-badge` для данных, которые нельзя выразить перечисленными публичными свойствами.
-- Не рассчитывайте на клавиши, события или mobile-перестройку, которых нет в реализации и контрактном тесте.
-- Не дублируйте его шаблон локальным компонентом приложения.
+Для обычного тега или статуса объекта CRM задача не нужна. В кликабельной строке поместите значок рядом с основной кнопкой строки, чтобы у каждого действия был свой фокус.
 
 ## Публичный контракт
 
-- Публичные реактивные свойства: `workItemId`, `item`, `size`, `variant`, `interactive`, `showPreview`, `embedded`.
-- Внутренние состояния рендера: `_previewOpen`, `_previewAnchorRect`, `_previewPinned`.
-- Реализация не отправляет собственных DOM-событий.
-- Значимые элементы шаблона: `platform-work-item-preview`, `platform-user-chip`, `button`.
+По умолчанию значок служит подписью. С `interactive` он открывает задачу в Worktracker. Чтобы открыть её внутри текущего сервиса, передайте функцию `.openItem`, которая принимает ID задачи.
 
 ## Варианты и состояния
 
-- `default` — манифест не передаёт свойства; сценарии: `render`.
-
-Контрактные проверки:
-
-- Контракт запускает браузерные сценарии из [`platform-work-item-badge.spec.ts`](../../../../frontend_core/browser/components/platform-work-item-badge.spec.ts).
+- `chip` показывает название и индикатор состояния. Размер по умолчанию — `md`, для компактной подписи есть `sm`.
+- `row` и `card` дополнительно показывают тип, известное состояние, срок и исполнителя при наличии. `embedded` убирает собственную подложку.
+- Пока данные загружаются, кнопка сообщает `aria-busy`. Если задача недоступна, кнопка остаётся выключенной.
 
 ## Клавиатура и доступность
 
-Собственного `keydown`-обработчика нет. В шаблоне используется нативный `<button>`, поэтому активацию Enter/Space и disabled-состояние обеспечивает браузер. Собственных `role`/`aria-*` атрибутов реализация не задаёт.
+Перейдите к активной кнопке клавишей Tab. Нажмите Enter или пробел, чтобы открыть задачу. Для `chip` известное состояние связано с кнопкой через `aria-describedby`. В режиме принудительных цветов вместо точки виден текст.
 
 ## Мобильные устройства
 
-В реализации нет `@media`-веток. Компонент использует один DOM и один набор свойств на узких и широких экранах; ширину и переполнение определяют его CSS и контейнер.
+Одно касание открывает задачу. Предпросмотр появляется при наведении мыши или фокусе с клавиатуры. Чтобы отключить его в плотном списке, задайте свойство `badge.showPreview = false`. Строка `"false"` в логическом атрибуте оставит его включённым.
 
 ## Короткий пример
 
 ```js
-const element = document.createElement('platform-work-item-badge');
-container.append(element);
-```
+import '@platform/lib/components/platform-work-item-badge.js';
 
-Пример использует только свойства варианта `default` из `manifest.yaml`.
+const badge = document.createElement('platform-work-item-badge');
+badge.item = { work_item_id: 'demo-1', title: 'Согласовать договор поставки', state: 'open' };
+badge.interactive = true;
+container.append(badge);
+```
 
 ## Визуальная демонстрация
 
-`playwright.spec.py` загружает вариант `default` через UIKDS playground, ждёт видимый корень и записывает два именованных RU/EN шага через `ComponentDocRecorder`.
+[Сценарий галереи](playwright.spec.py) показывает вариант `default` из [манифеста](manifest.yaml) в окружении страницы и крупным планом. [Браузерные тесты](../../../../frontend_core/browser/components/platform-work-item-badge.spec.ts) проверяют открытие, состояние и предпросмотр.
 
 ## Запуск тестов
 
 ```bash
 npm run test:ui-components -- --files tests/ui/design-system/components/platform-work-item-badge/contract.spec.ts
+make test-up
 uv run pytest tests/ui/design-system/components/platform-work-item-badge/playwright.spec.py -v
 ```

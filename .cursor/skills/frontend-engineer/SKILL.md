@@ -7,7 +7,7 @@ description: "Frontend инженер Платформы: TypeScript strict + Li
 
 При работе с платформой → `main.mdc` § Единый контракт действия.
 
-При работе со временем → `database.mdc` § Время и часовые пояса. Проверь ввод в зоне события, повтор часа, смену суток и обратное чтение в другой зоне браузера. Используй `core/frontend/static/lib/utils/instant.ts` и проверь `tests/frontend_core/unit/utils/instant.spec.ts` с разными TZ. Для моментов используй `platform-field type="datetime"` либо `resolveMinute` с `renderTimeChoice`. Даты показывай через `format-platform-date.ts` с `this.platformLocale`. Группируй по дню в той же зоне, что и подпись. При пропуске часа только явный выбор пользователя меняет значение. Проверь, что в исходящем payload UTC с Z, зона расписания передаётся отдельно.
+При работе со временем → `database.mdc` § Время и часовые пояса. Проверь ввод в зоне события, повтор часа, смену суток и обратное чтение в другой зоне браузера. Используй `core/frontend/static/lib/utils/instant.ts` и проверь `tests/frontend_core/unit/utils/instant.spec.ts` с разными TZ. Для моментов используй `platform-field type="datetime"` либо `resolveMinute` с `renderTimeChoice`. Даты показывай через `format-platform-date.ts` с `this.platformLocale`. Группируй по дню в той же зоне, что и подпись. Сохранение и перенос встречи используют `calendarInterval`. Проверь конфликт версий правил зоны и обе границы дня по `calendar_days.json`. При пропуске часа только явный выбор пользователя меняет значение. Проверь, что в исходящем payload UTC с Z, зона расписания передаётся отдельно.
 
 Код инструмента вставляй только после явного выбора в библиотеке. Используй шаблон `sdk::tool_source` для языка ноды. В подсказках сверяй методы и сигнатуры с `CapabilityDocumentation` → [eval.mdc](../../rules/eval.mdc). Проверь сохранность ссылки при открытии ноды и единственность строки по `tool_id` в `library-picker-code-template.spec.ts` и `node-editors.spec.ts`.
 
@@ -41,6 +41,8 @@ description: "Frontend инженер Платформы: TypeScript strict + Li
 3. Проверь форму, панель и таблицу в светлой и тёмной теме, с русской и английской подписью, при ширине 320, 390 и 1440. Измерь высоту самого контрола, перенос подписи и отсутствие сдвига при фокусе. Пройди Tab, выбор стрелками, Enter, Escape, сброс, ошибку и повтор.
 4. После `make test-up` прогони `tests/ui/e2e/test_ui_audit_screenshots.py`, `test_ui_page_gallery.py` и `test_ui_dialog_gallery.py`. Устрани пропуски из `test_screen_selectors` локаторами в проверках видимого интерфейса. Сверь маршруты, `registerModalKind` и `registerBottomSheetKind` со сценариями. Для пропусков добавь тесты и осмотри снимки из `UI_AUDIT_DIR`. Разные режимы одного тега проверяй отдельно. Проверь ответ сервера, наличие содержимого, отсутствие обрезки и рабочие состояния. Скриншот заглушки, ошибки доступа или бесконечной загрузки не закрывает сценарий.
 5. Прогони гейты ниже и сравни инвентарь по всем каталогам `apps/*/ui/`. Новый сервис должен попадать в проверку автоматически. Макет с другим ритмом переводи через `references/design-standard.md`.
+
+Для терминала Stock проверь инварианты → `stock.mdc` § Инварианты. На экране количества пройди подстановку, исправление и пересчёт пустой ячейки. На сверке прерви жест после порога и отправь два одинаковых скана во время перехода. Сравни контексты запросов и ключи проводки до и после обрыва. Для проверки сенсорного ввода запусти `npm run test:core-touch`.
 
 ## Режимы
 
@@ -151,15 +153,7 @@ LOOP:
 
 ## Гейты перед «готово»
 
-```bash
-make ui-typecheck                 # npx tsc -p tsconfig.json — 0 ошибок
-make ui-build                     # esbuild собирает UI сервисов и виджеты по scripts/build/ui.ts
-make lint-ts                      # npx tsc -p tsconfig.json + python -m scripts.gates --suite lint_ts
-make test-frontend-core           # канон core + vitest + WTR (UIKDS L1 для каждого статуса каталога)
-make ui                           # всё выше одной командой — эталонный гейт UI
-uv run python -m scripts.gates.frontend.ui_kit_canon                              # ratchet hard-правил; --update только вниз
-uv run python -m scripts.tools.ui_audit       # дельта к preflight
-```
+Основной прогон — `make ui` (сборка, `lint-ts`, Vitest, WTR и UIKDS L1). Для отдельных проверок — `make ui-typecheck`, `make ui-build`, `make lint-ts`, `make test-frontend-core`. Команды Make используют `scripts.dev.ui_dependencies` для установки зависимостей между прогонами. Компилятор запускается через `npm run typecheck:ui`.
 
 - Затронут Python, скрипты гейтов или правила — `make lint`; все шаги без остановки — `uv run python .cursor/skills/refactor-engineer/scripts/gates_report.py /tmp/ui_gates`.
 - Core UI Kit или модалка — `make test-ui-components`; UIKDS-сценарии и доки — `make ui-doc` (нужен `make test-up`).

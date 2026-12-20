@@ -50,7 +50,7 @@ import {
     transportRequest,
 } from './_transport.js';
 import type { EffectCtx, PlatformEvent } from '../contract.js';
-import { isPlainRecord } from '../payload.js';
+import { isPlainRecord, isStaleOpResult } from '../payload.js';
 import { registerFactory } from '../factory-registry.js';
 import type { PlatformFactory } from '../factory-registry.js';
 import type { SliceDef } from '../reducers/index.js';
@@ -120,6 +120,7 @@ function isCursorListSlice<TItem>(value: unknown): value is CursorListSlice<TIte
     if (!isPlainRecord(value) || !Array.isArray(value.items) || !isPlainRecord(value.filters)) {
         return false;
     }
+    if (value.lastRequestId !== null && typeof value.lastRequestId !== 'string') return false;
     if (value.nextCursor !== null && typeof value.nextCursor !== 'string') return false;
     if (typeof value.hasMore !== 'boolean') return false;
     if (typeof value.loading !== 'boolean') return false;
@@ -131,6 +132,7 @@ function isCursorListSlice<TItem>(value: unknown): value is CursorListSlice<TIte
 
 export interface CursorListSlice<TItem = unknown> {
     items: readonly TItem[];
+    lastRequestId: string | null;
     nextCursor: string | null;
     hasMore: boolean;
     loading: boolean;
@@ -267,6 +269,7 @@ export function createCursorList<TItem = unknown>(options: CursorListOptions<TIt
     const emptyItems: TItem[] = [];
     const initialSlice: CursorListSlice<TItem> = freeze({
         items: freeze(emptyItems),
+        lastRequestId: null,
         nextCursor: null,
         hasMore: false,
         loading: false,
@@ -283,6 +286,11 @@ export function createCursorList<TItem = unknown>(options: CursorListOptions<TIt
                 const append = payload.append === true;
                 return freeze({
                     ...state,
+                    lastRequestId: event.id,
+                    // The next page must reuse the query that issued its cursor.
+                    filters: !append && isPlainRecord(payload.filters) ? freeze({ ...payload.filters }) : state.filters,
+                    nextCursor: append ? state.nextCursor : null,
+                    hasMore: append && state.hasMore,
                     loading: !append,
                     loadingMore: append,
                     error: null,
@@ -321,6 +329,7 @@ export function createCursorList<TItem = unknown>(options: CursorListOptions<TIt
                     ...state,
                     loading: false,
                     loadingMore: false,
+                    items: state.loading ? initialSlice.items : state.items,
                     error: message,
                 });
             }
@@ -328,10 +337,10 @@ export function createCursorList<TItem = unknown>(options: CursorListOptions<TIt
                 if (!isPlainRecord(event.payload) || !isPlainRecord(event.payload.filters)) {
                     throw new Error(`createCursorList(${name}): FILTERS_CHANGED payload.filters required (object)`);
                 }
-                return freeze({ ...state, filters: freeze({ ...state.filters, ...event.payload.filters }) });
+                return freeze({ ...state, nextCursor: null, hasMore: false, filters: freeze({ ...state.filters, ...event.payload.filters }) });
             }
             case events.FILTERS_RESET:
-                return freeze({ ...state, filters: freeze({ ...initialFilters }) });
+                return freeze({ ...state, nextCursor: null, hasMore: false, filters: freeze({ ...initialFilters }) });
             default:
                 if (Object.values(terminalEvents).includes(event.type)) {
                     const found = Object.entries(terminalEvents).find(([, t]) => t === event.type);
@@ -354,7 +363,10 @@ export function createCursorList<TItem = unknown>(options: CursorListOptions<TIt
         }
     }
 
+    const outcomes = new Set([events.LOADED, events.PAGE_LOADED, events.FAILED, ...Object.values(terminalEvents)]);
+
     function reducer(state: CursorListSlice<TItem> = initialSlice, event: PlatformEvent): CursorListSlice<TItem> {
+        if (outcomes.has(event.type) && isStaleOpResult(event, state.lastRequestId)) return state;
         const next = _baseReducer(state, event);
         if (extraReducer) {
             const extended = extraReducer(next, event, events);
@@ -459,6 +471,10 @@ export function createCursorList<TItem = unknown>(options: CursorListOptions<TIt
             );
         } catch (err) {
             if (!(err instanceof HttpError) && !(err instanceof WsTransportError)) throw err;
+            // Suppress obsolete notifications as well as the stale list update.
+            const state = ctx.getState();
+            const current = isPlainRecord(state) ? state[sliceKey] : null;
+            if (isCursorListSlice(current) && current.lastRequestId !== event.id) return;
             const httpStatus = err instanceof HttpError ? err.status : null;
             const terminalKey = httpStatus !== null
                 ? statusMap[httpStatus]

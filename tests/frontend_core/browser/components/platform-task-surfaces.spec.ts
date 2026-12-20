@@ -2,7 +2,7 @@ import { fixture, html, expect, elementUpdated, waitUntil } from '../helpers/ren
 import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { sendKeys } from '@web/test-runner-commands';
-import { collectFactories, getPlatformBus } from '@platform/lib/events/index.js';
+import { collectFactories, CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { registerFactory } from '@platform/lib/events/factory-registry.js';
 import { workItemGetOp, workItemMoveOp, workItemsResource, worktrackerWorkItemFactories } from '@platform/lib/events/resources/work-items.resource.js';
 import { workItem } from '../../helpers/work-item.js';
@@ -73,6 +73,58 @@ describe('platform task-surfaces', function () {
         el.item = b;
         expect(await el.updateComplete).to.be.true;
         expect(qs(shadow(el), '.title-block platform-field').value).to.equal(b.title);
+    });
+
+    it('shares only simultaneous reads within a company and ignores the previous company response', async () => {
+        const bus = getPlatformBus();
+        const requests: string[] = [];
+        const stop = bus.subscribeType(workItemGetOp.events.REQUESTED, event => requests.push(event.id));
+        const host = await fixture<TestEl>(html`<div>
+            <platform-work-item-badge interactive work-item-id="a"></platform-work-item-badge>
+            <platform-work-item-badge interactive work-item-id="a"></platform-work-item-badge>
+        </div>`);
+        const badges = qsa(host, 'platform-work-item-badge');
+        expect(requests).to.have.length(1);
+        const button = (el: TestEl) => qs(shadow(el), 'button');
+        expect(button(badges[0]!).disabled).to.be.true;
+        bus.dispatch(CoreEvents.AUTH_COMPANY_SWITCHED, { company_id: 'other' });
+        await waitUntil(() => requests.length === 2);
+        stop();
+        bus.dispatch(workItemGetOp.events.SUCCEEDED, { result: a }, { causation_id: requests[0]! });
+        await elementUpdated(badges[0]!);
+        expect(button(badges[0]!).textContent).not.to.include(a.title);
+        bus.dispatch(workItemGetOp.events.SUCCEEDED, { result: { ...a, title: 'New company' } }, { causation_id: requests[1]! });
+        await waitUntil(() => badges.every(el => button(el).textContent?.includes('New company')));
+        expect(button(badges[1]!).disabled).to.be.false;
+    });
+
+    it('checks access on every inspection, ignores a cached copy on denial and follows confirmed changes', async () => {
+        const bus = getPlatformBus();
+        bus.dispatch('team/members/loaded', { items: [{ user_id: 'u-1', name: 'Alex' }] });
+        bus.dispatch(workItemsResource.events.LIST_LOADED, { items: [a] });
+        const requests: string[] = [];
+        const stop = bus.subscribeType(workItemGetOp.events.REQUESTED, event => requests.push(event.id));
+        const inspect = () => fixture<TestEl>(html`<platform-work-item-detail layout="embed" work-item-id="a"></platform-work-item-detail>`);
+        const denied = await inspect();
+        const title = (el: TestEl) => shadow(el).querySelector<TestEl>('.title-block platform-field');
+        expect(title(denied)).to.equal(null);
+        bus.dispatch(workItemGetOp.events.FAILED, { message: 'No access' }, { causation_id: requests[0]! });
+        await waitUntil(() => shadow(denied).querySelector('[role="status"]'));
+        expect(title(denied)).to.equal(null);
+        denied.remove();
+        const detail = await inspect();
+        const badge = await fixture<TestEl>(html`<platform-work-item-badge work-item-id="a" interactive></platform-work-item-badge>`);
+        expect(requests).to.have.length(2);
+        stop();
+        bus.dispatch(workItemGetOp.events.SUCCEEDED, { result: a }, { causation_id: requests[1]! });
+        await waitUntil(() => title(detail)?.value === a.title);
+        bus.dispatch('worktracker/work_item/updated', { work_item: { ...a, title: 'Revised', updated_at: '2026-02-01T00:00:00Z' } });
+        await waitUntil(() => shadow(badge).textContent?.includes('Revised') === true);
+        expect(title(detail)?.value).to.equal('Revised');
+        title(detail)!.dispatchEvent(new CustomEvent('change', { detail: { value: 'Local draft' } }));
+        bus.dispatch('worktracker/work_item/updated', { work_item: { ...a, title: 'New version', updated_at: '2026-03-01T00:00:00Z' } });
+        await waitUntil(() => shadow(badge).textContent?.includes('New version') === true);
+        expect(title(detail)?.value).to.equal('Local draft');
     });
 
     it('keeps B when A finishes last and drops the preview after closing', async () => {

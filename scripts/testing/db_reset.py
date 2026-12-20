@@ -28,18 +28,24 @@ URL только с портом 54322 (Postgres test) и 63792 (Redis test). Н
 from __future__ import annotations
 
 import asyncio
-import json
 import subprocess
 import sys
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 from urllib.parse import urlparse
 
 import asyncpg
 import redis.asyncio as redis_asyncio
+from asyncpg.exceptions import (
+    InvalidCatalogNameError,
+    LockNotAvailableError,
+    PostgresError,
+    QueryCanceledError,
+)
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_MANIFEST_PATH = _REPO_ROOT / "migrations" / "services.json"
+from core.db.migration_manifest import load_migration_manifest
 
 # OpenFGA владеет своей схемой. TRUNCATE ломает migrate:
 # "failed to get db version: no next version found".
@@ -66,42 +72,30 @@ def _quote_ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
-def _load_database_names() -> list[str]:
-    """Список физических Postgres-БД из migrations/services.json."""
-    with _MANIFEST_PATH.open("r", encoding="utf-8") as fh:
-        manifest = json.load(fh)
-    databases = manifest.get("postgres", {}).get("databases")
-    if not isinstance(databases, list) or not databases:
-        raise RuntimeError(
-            f"migrations/services.json не содержит postgres.databases: {manifest}"
-        )
-    return list(databases)
-
-
 def _assert_test_postgres(dsn: str) -> None:
     parsed = urlparse(dsn)
     if parsed.hostname not in _TEST_POSTGRES_HOSTS:
         raise RuntimeError(
-            f"db_test_reset.py запрещено выполнять не на тестовом Postgres "
-            f"(host {parsed.hostname!r}). Разрешены только {_TEST_POSTGRES_HOSTS}."
+            "db_test_reset.py запрещено выполнять не на тестовом Postgres "
+            + f"(host {parsed.hostname!r}). Разрешены только {_TEST_POSTGRES_HOSTS}."
         )
     if parsed.port != _TEST_POSTGRES_PORT:
         raise RuntimeError(
-            f"db_test_reset.py запрещено выполнять не на тестовом Postgres "
-            f"(порт {parsed.port}). Тестовый порт — {_TEST_POSTGRES_PORT}."
+            "db_test_reset.py запрещено выполнять не на тестовом Postgres "
+            + f"(порт {parsed.port}). Тестовый порт — {_TEST_POSTGRES_PORT}."
         )
 
 
 def _assert_test_redis(host: str, port: int) -> None:
     if host not in _TEST_POSTGRES_HOSTS:
         raise RuntimeError(
-            f"db_test_reset.py запрещено выполнять не на тестовом Redis "
-            f"(host {host!r}). Разрешены только {_TEST_POSTGRES_HOSTS}."
+            "db_test_reset.py запрещено выполнять не на тестовом Redis "
+            + f"(host {host!r}). Разрешены только {_TEST_POSTGRES_HOSTS}."
         )
     if port != _TEST_REDIS_PORT:
         raise RuntimeError(
-            f"db_test_reset.py запрещено выполнять не на тестовом Redis "
-            f"(порт {port}). Тестовый порт — {_TEST_REDIS_PORT}."
+            "db_test_reset.py запрещено выполнять не на тестовом Redis "
+            + f"(порт {port}). Тестовый порт — {_TEST_REDIS_PORT}."
         )
 
 
@@ -167,7 +161,7 @@ def _restart_test_postgres_container() -> None:
         )
     print(
         f"db_test_reset: перезапущен {_TEST_POSTGRES_CONTAINER!r} "
-        "(неубиваемые backend'и после pg_terminate_backend)"
+        + "(неубиваемые backend'и после pg_terminate_backend)"
     )
 
 
@@ -189,12 +183,12 @@ async def _wait_test_postgres_ready(
                 port=port,
                 database=database,
             )
-        except (asyncpg.PostgresError, OSError, ConnectionError) as exc:
+        except (PostgresError, OSError, ConnectionError) as exc:
             last_error = exc
             await asyncio.sleep(_POSTGRES_RESTART_READY_SLEEP_SECONDS)
             continue
         try:
-            await conn.execute("SELECT 1")
+            _ = await conn.execute("SELECT 1")
         finally:
             await conn.close()
         return
@@ -204,7 +198,7 @@ async def _wait_test_postgres_ready(
         )
     raise RuntimeError(
         f"db_test_reset: Postgres не поднялся после restart ({_TEST_POSTGRES_CONTAINER!r}): "
-        f"{last_error}"
+        + f"{last_error}"
     ) from last_error
 
 
@@ -231,8 +225,8 @@ async def _drain_other_sessions(conn: asyncpg.Connection, *, db_name: str) -> in
     remaining = await _print_lock_diagnostics(conn, db_name)
     raise RuntimeError(
         f"db_test_reset: не удалось снять lock'и в {db_name!r} "
-        f"после terminate (pids={remaining}). Остановите test_stack: "
-        "uv run python -m scripts.testing.stack down"
+        + f"после terminate (pids={remaining}). Остановите test_stack: "
+        + "uv run python -m scripts.testing.stack down"
     )
 
 
@@ -256,10 +250,11 @@ async def _print_lock_diagnostics(conn: asyncpg.Connection, db_name: str) -> lis
         pid = row["pid"]
         if isinstance(pid, int):
             blocker_pids.add(pid)
-        q = (row["query"] or "")[:60].replace("\n", " ")
+        query = row["query"]
+        q = (query if isinstance(query, str) else "")[:60].replace("\n", " ")
         print(
             f"    {row['locktype']} {row['mode']} pid={pid} "
-            f"rel={row['relname']} q={q!r}"
+            + f"rel={row['relname']} q={q!r}"
         )
     return sorted(blocker_pids)
 
@@ -283,9 +278,12 @@ async def _truncate_with_retries(
     """TRUNCATE с повторной зачисткой сессий на race с переподключившимися сервисами."""
     for attempt in range(1, _TRUNCATE_ATTEMPTS + 1):
         try:
-            await conn.execute(f"TRUNCATE TABLE {quoted_tables} RESTART IDENTITY CASCADE")
+            # Roll back the short deadline before inspecting locks on a busy test host.
+            async with conn.transaction():
+                _ = await conn.execute("SET LOCAL statement_timeout = '5s'")
+                _ = await conn.execute(f"TRUNCATE TABLE {quoted_tables} RESTART IDENTITY CASCADE")
             return True
-        except (asyncpg.QueryCanceledError, asyncpg.LockNotAvailableError):
+        except (QueryCanceledError, LockNotAvailableError):
             blocker_pids = await _print_lock_diagnostics(conn, db_name)
             killed_blockers = await _terminate_pids(conn, blocker_pids)
             killed_sessions = await _terminate_other_sessions(conn)
@@ -293,7 +291,7 @@ async def _truncate_with_retries(
             if killed_total:
                 print(
                     f"  [{db_name}] TRUNCATE retry {attempt}/{_TRUNCATE_ATTEMPTS}: "
-                    f"завершено блокирующих/сторонних сессий: {killed_total}"
+                    + f"завершено блокирующих/сторонних сессий: {killed_total}"
                 )
             if attempt >= _TRUNCATE_ATTEMPTS:
                 return False
@@ -310,11 +308,10 @@ async def _delete_tables_fallback(
     """Fallback для stale AccessShareLock: DELETE совместим с обычным SELECT."""
     print(
         f"  [{db_name}] TRUNCATE заблокирован после {_TRUNCATE_ATTEMPTS} попыток; "
-        "fallback DELETE + reset sequences"
+        + "fallback DELETE + reset sequences"
     )
-    await conn.execute("SET statement_timeout = '60s'")
     for table in tables:
-        await conn.execute(f"DELETE FROM {_quote_ident(table)}")
+        _ = await conn.execute(f"DELETE FROM {_quote_ident(table)}")
 
     sequences = await conn.fetch(
         """
@@ -324,8 +321,7 @@ async def _delete_tables_fallback(
         """
     )
     for row in sequences:
-        await conn.execute(f"ALTER SEQUENCE {_quote_ident(row['sequence_name'])} RESTART WITH 1")
-    await conn.execute("SET statement_timeout = '5s'")
+        _ = await conn.execute(f"ALTER SEQUENCE {_quote_ident(str(row['sequence_name']))} RESTART WITH 1")
 
 
 async def _truncate_database(
@@ -341,7 +337,7 @@ async def _truncate_database(
     1. Повторяем terminate сессий пока не убьём все.
     2. SET session_replication_role = replica — отключает FK-триггеры,
        TRUNCATE ... CASCADE выполняется без блокировок по FK.
-    3. TRUNCATE по одной таблице — если падает, видим имя таблицы.
+    3. Диагностика и поштучный DELETE используют отдельный лимит в 60 секунд.
     """
     parsed = urlparse(base_dsn)
     user = parsed.username
@@ -357,7 +353,7 @@ async def _truncate_database(
             port=port,
             database=db_name,
         )
-    except asyncpg.InvalidCatalogNameError:
+    except InvalidCatalogNameError:
         print(f"  [{db_name}] БД отсутствует, пропуск")
         return 0, postgres_restarted
 
@@ -399,16 +395,16 @@ async def _truncate_database(
               AND table_name <> 'oxyde_migrations'
             """
         )
-        tables = [row["table_name"] for row in rows]
+        tables = [str(row["table_name"]) for row in rows]
         if not tables:
             print(f"  [{db_name}] нет user-таблиц, пропуск")
             return 0, postgres_restarted
 
         # `session_replication_role = replica` отключает FK enforcement.
         # TRUNCATE ... CASCADE не проверяет FK и не ждёт блокировок.
-        await conn.execute("SET session_replication_role = replica")
-        await conn.execute("SET statement_timeout = '5s'")
-        await conn.execute("SET lock_timeout = '5s'")
+        _ = await conn.execute("SET session_replication_role = replica")
+        _ = await conn.execute("SET statement_timeout = '60s'")
+        _ = await conn.execute("SET lock_timeout = '5s'")
 
         quoted = ", ".join(_quote_ident(name) for name in tables)
         truncated = await _truncate_with_retries(conn, db_name=db_name, quoted_tables=quoted)
@@ -424,7 +420,9 @@ async def _truncate_database(
 async def _flush_redis(host: str, port: int, db: int) -> None:
     client = redis_asyncio.Redis(host=host, port=port, db=db)
     try:
-        await client.flushdb()
+        flush = cast(Callable[[], Awaitable[bool]], client.flushdb)
+        if not await flush():
+            raise RuntimeError(f"Redis DB {db} did not confirm FLUSHDB")
         print(f"  [redis db={db}] FLUSHDB ok")
     finally:
         await client.aclose()
@@ -439,7 +437,9 @@ async def _main() -> int:
     _assert_test_redis(redis_host, redis_port)
 
     print(f"Сброс тестовой БД: postgres={urlparse(base_dsn).hostname}:{urlparse(base_dsn).port}")
-    databases = _load_database_names()
+    databases = load_migration_manifest().postgres.databases
+    if not databases:
+        raise RuntimeError("migrations/services.json не содержит postgres.databases")
     total_tables = 0
     postgres_restarted = False
     for db_name in databases:
@@ -461,7 +461,7 @@ async def _main() -> int:
     for db in (0, 1):
         await _flush_redis(redis_host, redis_port, db)
 
-    _TEST_INFRA_EPOCH_FILE.write_text(datetime.now(UTC).isoformat(), encoding="utf-8")
+    _ = _TEST_INFRA_EPOCH_FILE.write_text(datetime.now(UTC).isoformat(), encoding="utf-8")
     print("db_test_reset: готово")
     return 0
 

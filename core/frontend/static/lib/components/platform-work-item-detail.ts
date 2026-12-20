@@ -4,6 +4,7 @@
  * Мутации — worktracker/work_item_* фабрики.
  */
 
+import { isLoadedWorkItem, workItemAssigneeUserId, type LoadedWorkItem } from '../utils/work-item-display.js';
 import { before } from '../utils/instant.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
@@ -23,31 +24,6 @@ import { requireWorkItemMoveRecords } from '../events/resources/work-items.resou
 import type { SelectController } from '../events/select-controller.js';
 import { isPlainRecord } from '../events/payload.js';
 
-interface WorkItemLink {
-    link_kind?: unknown;
-    entity_id?: unknown;
-}
-
-interface WorkItemAssignment {
-    assignee_kind?: string;
-    user_ids?: unknown;
-    claimed_by_user_id?: unknown;
-}
-
-interface WorkItemRecord {
-    work_item_id: string;
-    title?: unknown;
-    description?: unknown;
-    due_date?: unknown;
-    attachments?: unknown;
-    links?: unknown;
-    assignment?: WorkItemAssignment;
-    state?: string;
-    priority?: string;
-    kind?: string;
-    [key: string]: unknown;
-}
-
 interface TeamMemberRecord {
     user_id?: unknown;
     name?: unknown;
@@ -63,45 +39,21 @@ const STATES = Object.freeze(['open', 'in_progress', 'blocked', 'done', 'cancell
 const PRIORITIES = Object.freeze(['low', 'normal', 'high', 'urgent']);
 const TERMINAL = Object.freeze(new Set(['done', 'cancelled', 'failed']));
 
-function isWorkItemLink(value: unknown): value is WorkItemLink {
-    return isPlainRecord(value);
-}
-
-function isWorkItem(value: unknown): value is WorkItemRecord {
-    return isPlainRecord(value) && typeof value.work_item_id === 'string';
-}
-
 function isFileRef(value: unknown): value is FileRefRecord {
     return isPlainRecord(value) && typeof value.file_id === 'string';
 }
 
-function _crmEntityId(item: WorkItemRecord | null | undefined): string {
+function _crmEntityId(item: LoadedWorkItem | null | undefined): string {
     if (!item || !Array.isArray(item.links)) {
         return '';
     }
     for (const link of item.links) {
-        if (!isWorkItemLink(link)) {
+        if (!isPlainRecord(link)) {
             continue;
         }
         if (link && link.link_kind === 'crm_entity' && typeof link.entity_id === 'string') {
             return link.entity_id;
         }
-    }
-    return '';
-}
-
-function _assigneeUserId(item: WorkItemRecord | null | undefined): string {
-    const assignment = item && item.assignment;
-    if (!assignment || typeof assignment !== 'object') {
-        return '';
-    }
-    if (assignment.assignee_kind === 'users' && Array.isArray(assignment.user_ids)) {
-        const userId = assignment.user_ids[0];
-        return typeof userId === 'string' ? userId : '';
-    }
-    if (assignment.assignee_kind === 'queue') {
-        const claimed = assignment.claimed_by_user_id;
-        return typeof claimed === 'string' ? claimed : '';
     }
     return '';
 }
@@ -125,20 +77,20 @@ export class PlatformWorkItemDetail extends PlatformElement {
         _descriptionDraft: { state: true },
         _dueDraft: { state: true },
         _attachmentsDraft: { state: true },
-        _draftsReadyForId: { state: true },
     }
     declare workItemId: string;
-    declare item: WorkItemRecord | null;
+    declare item: LoadedWorkItem | null;
     declare layout: string;
     declare showGraphLink: boolean;
     declare _titleDraft: string;
     declare _descriptionDraft: string;
     declare _dueDraft: string;
     declare _attachmentsDraft: FileRefRecord[];
-    declare _draftsReadyForId: string;
+    private draftSource: LoadedWorkItem | null = null;
 
     private readonly lookup = new WorkItemLookup(this, () => {
         const id = this.workItemId;
+        if (this.layout === 'embed') return id;
         return !id || this.item?.work_item_id === id || this._items?.byId[id] ? '' : id;
     });
     private _items: ResourceController | null;
@@ -156,6 +108,14 @@ export class PlatformWorkItemDetail extends PlatformElement {
                 min-height: 0;
                 height: 100%;
                 background: var(--bg-primary);
+            }
+            :host([layout='embed']) {
+                height: auto;
+                background: transparent;
+            }
+            :host([layout='embed']) .body {
+                padding: 0;
+                overflow: visible;
             }
             .head {
                 display: flex;
@@ -315,7 +275,6 @@ export class PlatformWorkItemDetail extends PlatformElement {
         this._descriptionDraft = '';
         this._dueDraft = '';
         this._attachmentsDraft = [];
-        this._draftsReadyForId = '';
         this._items = null;
         this._moveOp = null;
         this._assignOp = null;
@@ -328,18 +287,18 @@ export class PlatformWorkItemDetail extends PlatformElement {
         this._items ??= this.useResource('worktracker/work_items', { autoload: false });
         this._moveOp ??= this.useOp('worktracker/work_item_move');
         this._assignOp ??= this.useOp('worktracker/work_item_assign');
-        this._ensureTeamMembers();
     }
 
     protected override willUpdate(changed: PropertyValues): void {
         super.willUpdate(changed);
-        if (changed.has('workItemId') || changed.has('item')) {
-            this._ensureTeamMembers();
-        }
         const item = this._resolved();
-        if (item && item.work_item_id !== this._draftsReadyForId) {
-            this._hydrateDrafts(item);
+        if (item === this.draftSource) return;
+        if (item) {
+            const previous = this.draftSource?.work_item_id === item.work_item_id ? this.draftSource : null;
+            if (!previous) this._ensureTeamMembers();
+            this._hydrateDrafts(item, previous);
         }
+        this.draftSource = item;
     }
 
     _ensureTeamMembers(): void {
@@ -350,24 +309,26 @@ export class PlatformWorkItemDetail extends PlatformElement {
         }
     }
 
-    _resolved(): WorkItemRecord | null {
+    _resolved(): LoadedWorkItem | null {
+        if (this.layout === 'embed') return this.lookup.value;
         const supplied = this.item;
         const id = this.workItemId || supplied?.work_item_id;
         const cached = id ? this._items?.byId[id] : null;
-        if (isWorkItem(cached) && (!isWorkItem(supplied) || supplied.work_item_id !== id
+        if (isLoadedWorkItem(cached) && (!isLoadedWorkItem(supplied) || supplied.work_item_id !== id
             || (typeof supplied.updated_at === 'string' && typeof cached.updated_at === 'string'
                 && !before(cached.updated_at, supplied.updated_at)))) return cached;
-        if (isWorkItem(supplied) && supplied.work_item_id === id) return supplied;
-        const loaded = this.lookup.value;
-        return isWorkItem(loaded) ? loaded : null;
+        if (isLoadedWorkItem(supplied) && supplied.work_item_id === id) return supplied;
+        return this.lookup.value;
     }
 
-    _hydrateDrafts(item: WorkItemRecord): void {
-        this._titleDraft = typeof item.title === 'string' ? item.title : '';
-        this._descriptionDraft = typeof item.description === 'string' ? item.description : '';
-        this._dueDraft = typeof item.due_date === 'string' ? item.due_date : '';
-        this._attachmentsDraft = _cloneFileRefs(item.attachments);
-        this._draftsReadyForId = typeof item.work_item_id === 'string' ? item.work_item_id : '';
+    _hydrateDrafts(item: LoadedWorkItem, previous: LoadedWorkItem | null): void {
+        // Pushes update untouched fields while preserving edits still in progress.
+        if (!previous || this._titleDraft === (previous.title ?? '')) this._titleDraft = item.title ?? '';
+        if (!previous || this._descriptionDraft === (previous.description ?? '')) {
+            this._descriptionDraft = typeof item.description === 'string' ? item.description : '';
+        }
+        if (!previous || this._dueDraft === (previous.due_date ?? '')) this._dueDraft = item.due_date ?? '';
+        if (!previous || previous.attachments !== item.attachments) this._attachmentsDraft = _cloneFileRefs(item.attachments);
     }
 
     async _patch(fields: Record<string, unknown>): Promise<void> {
@@ -459,10 +420,7 @@ export class PlatformWorkItemDetail extends PlatformElement {
             work_item_id: item.work_item_id,
             assignment,
         });
-        if (isWorkItem(result)) {
-            this.item = result;
-            this._hydrateDrafts(this.item);
-        }
+        if (!isLoadedWorkItem(result) || result.work_item_id !== this._resolved()?.work_item_id) return;
         this.emit('work-item-changed', { work_item_id: item.work_item_id });
     }
 
@@ -510,8 +468,8 @@ export class PlatformWorkItemDetail extends PlatformElement {
         return values;
     }
 
-    _renderAssigneeControl(item: WorkItemRecord): TemplateResult {
-        const assignee = _assigneeUserId(item);
+    _renderAssigneeControl(item: LoadedWorkItem): TemplateResult {
+        const assignee = workItemAssigneeUserId(item);
         const teamOptions = this._teamOptions();
         const loading = Boolean(this._teamLoadingSel.value);
 
@@ -538,7 +496,7 @@ export class PlatformWorkItemDetail extends PlatformElement {
         `;
     }
 
-    _renderInspector(item: WorkItemRecord): TemplateResult {
+    _renderInspector(item: LoadedWorkItem): TemplateResult {
         const state = typeof item.state === 'string' && STATES.includes(item.state) ? item.state : 'open';
         const priority = typeof item.priority === 'string' && PRIORITIES.includes(item.priority) ? item.priority : 'normal';
         const terminal = TERMINAL.has(state);
@@ -631,13 +589,13 @@ export class PlatformWorkItemDetail extends PlatformElement {
             const loading = this.lookup.busy;
             return loading
                 ? html`<div class="loading"><platform-spinner></platform-spinner></div>`
-                : html`<div class="empty">${this.t('work_item_badge.loading')}</div>`;
+                : html`<div class="empty" role="status">${this.t('work_item_preview.not_found')}</div>`;
         }
         const entityId = _crmEntityId(item);
         const showClose = this.layout === 'panel';
 
         return html`
-            <div class="head">
+            ${this.layout === 'embed' ? nothing : html`<div class="head">
                 <span class="head-title">${this.t('work_item.detail_title')}</span>
                 <div class="head-actions">
                     ${item.kind === 'operator_handoff' ? html`
@@ -670,7 +628,7 @@ export class PlatformWorkItemDetail extends PlatformElement {
                           `
                         : nothing}
                 </div>
-            </div>
+            </div>`}
             <div class="body">
                 <div class="title-block">
                     <platform-field

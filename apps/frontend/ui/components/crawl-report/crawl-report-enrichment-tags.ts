@@ -1,4 +1,5 @@
 import { html, css, nothing } from 'lit';
+import '@platform/lib/components/fields/platform-field.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
@@ -123,8 +124,9 @@ export class CrawlReportEnrichmentTags extends PlatformElement {
                 ${categoryPath.length > 0
                     ? html`<span class="tag muted">${categoryPath.map((segment: string) => this._topicLabel(segment)).join(' / ')}</span>`
                     : nothing}
-                ${!this.compact
-                    ? topicTags.slice(0, 3).map((tag: string) => html`<span class="tag muted">${this._topicLabel(tag)}</span>`)
+                ${!this.compact && topicTags.length > 0
+                    ? html`<platform-field type="array" mode="view" pill-embed
+                        .value=${topicTags.slice(0, 3).map(tag => this._topicLabel(tag))}></platform-field>`
                     : nothing}
             </div>
             ${snapshot.page_title && !this.compact

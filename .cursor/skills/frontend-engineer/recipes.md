@@ -364,7 +364,7 @@ declare count: number;
 5. DOM: `this.renderRoot.querySelector<HTMLInputElement>('…')` с `throw` на `null`; `event.target` — `instanceof`-проверка; событие kit — его экспортированный тип.
 6. Тест — `*.spec.ts`, фикстуры и helpers — тоже `.ts`.
 7. Запрещено: `any`, `as unknown as`, non-null без контракта, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`. Не типизируется честно — корень в kit или фабрике, рекурсия (`SKILL.md` § Рекурсия).
-8. Прогон: `npm run build:ui -- --apps=<svc>`, `npx tsc -p tsconfig.json`, затронутые specs.
+8. Прогон: `npm run build:ui -- --apps=<svc>`, `npm run typecheck:ui`, затронутые specs.
 
 ## 17. Мутация с намерением
 

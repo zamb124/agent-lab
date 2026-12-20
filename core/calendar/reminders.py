@@ -39,6 +39,7 @@ def meeting_reminder(event: CalendarEvent, action_url: str, *, moved: bool = Fal
         image_url=public_image(event.metadata.get(REMINDER_IMAGE_META)),
         countdown_until=start,
         timer_id=_timer_id(event),
+        timer_revision=event.updated_at,
     )
     return Notification(
         type=NotificationType.CALENDAR_SYNC_MEETING_REMINDER,
@@ -46,7 +47,7 @@ def meeting_reminder(event: CalendarEvent, action_url: str, *, moved: bool = Fal
         message=event.title,
         presentation=visual,
         service="calendar",
-        data={"event_id": event.event_id, "company_id": event.company_id, "start_at": format_instant(start)},
+        data={"event_id": event.event_id, "company_id": event.company_id},
         action_url=action_url,
     )
 
@@ -58,7 +59,7 @@ def finish_reminder(event: CalendarEvent) -> Notification:
         title="Таймер остановлен",
         message="Напоминание о встрече больше не актуально.",
         service="calendar",
-        presentation=PushPresentation(timer_id=_timer_id(event), end_timer=True),
+        presentation=PushPresentation(timer_id=_timer_id(event), timer_revision=event.updated_at, end_timer=True),
     )
 
 

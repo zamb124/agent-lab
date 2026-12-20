@@ -3,7 +3,6 @@ import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import '../platform-icon.js';
 import { PlatformElement } from '../../platform-element/index.js';
-
 import { stepNumber } from '../../utils/step-number.js';
 
 export class PlatformFieldNumber extends PlatformElement {

@@ -14,6 +14,7 @@ import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
+import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import '@platform/lib/components/platform-empty-state.js';
@@ -326,20 +327,7 @@ export class FlowsCodeExamplesModal extends PlatformModal {
                 color: var(--text-secondary);
                 line-height: 1.5;
             }
-            .examples-detail-tags {
-                margin-top: var(--space-2);
-                display: flex;
-                flex-wrap: wrap;
-                gap: var(--space-1);
-            }
-            .examples-tag {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-                background: var(--glass-tint-medium);
-                border-radius: var(--radius-sm);
-                padding: 0 var(--space-2);
-                line-height: 1.7;
-            }
+            .examples-detail-tags { margin-top: var(--space-2); }
             .examples-detail-inputs {
                 display: flex;
                 flex-direction: column;
@@ -762,9 +750,8 @@ export class FlowsCodeExamplesModal extends PlatformModal {
                         ? html`<div class="examples-detail-description">${selected.description}</div>`
                         : nothing}
                     ${visibleTags.length > 0
-                        ? html`<div class="examples-detail-tags">
-                            ${visibleTags.map((tag) => html`<span class="examples-tag">${tag}</span>`)}
-                        </div>`
+                        ? html`<platform-field class="examples-detail-tags" type="array" mode="view"
+                            pill-embed .value=${visibleTags}></platform-field>`
                         : nothing}
                 </div>
                 ${this._renderInputs(selected)}

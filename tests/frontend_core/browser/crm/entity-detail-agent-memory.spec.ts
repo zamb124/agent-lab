@@ -14,10 +14,16 @@ import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { executeServerCommand, sendKeys, setViewport } from '@web/test-runner-commands';
+import '@platform/lib/components/platform-modal-stack.js';
+import { workItem } from '../../helpers/work-item.js';
+import { worktrackerWorkItemFactories } from '@platform/lib/events/resources/work-items.resource.js';
 import crmEn from '../../../../core/i18n/translations/en/crm.json' with { type: 'json' };
 import {
     entitiesResource,
+    entitiesListResource,
+    entityBulkDeleteOp,
+    entityBulkUpdateOp,
     entityCardOp,
     entityUpdateOp,
     entityCreateForm,
@@ -36,14 +42,18 @@ import {
 import { grantsListOp } from '../../../../apps/crm/ui/events/resources/grants.resource.js';
 import { relatedEntitiesOp, influenceGraphOp } from '../../../../apps/crm/ui/events/resources/graph.resource.js';
 import { graphViewSlice } from '../../../../apps/crm/ui/events/resources/graph-view.resource.js';
-import '../../../../apps/crm/ui/pages/entity-detail-page.js';
+import '../../../../apps/crm/ui/pages/entities-page.js';
 import { ensureTokensLoaded, qs, shadow, settleAnimations, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/crm-entity-detail-agent-memory.png';
 const realRequest = platformWs.request;
 
 const FACTORIES = [
+    ...worktrackerWorkItemFactories,
     entitiesResource,
+    entitiesListResource,
+    entityBulkDeleteOp,
+    entityBulkUpdateOp,
     namespacesReflectOp,
     entityCardOp,
     entityUpdateOp,
@@ -218,6 +228,122 @@ describe('crm entity detail — memory observation page', function () {
     afterEach(() => {
         platformWs.request = realRequest;
         fixtureCleanup();
+    });
+
+    it('retains one embedded card across breakpoints and restores its caller on Escape and system Back', async () => {
+        const realFetch = window.fetch;
+        const request = platformWs.request;
+        let reads = 0;
+        platformWs.request = opts => {
+            if (opts.type === 'crm/entities/card_requested') reads++;
+            return request(opts);
+        };
+        window.fetch = (input, init) => {
+            const url = input instanceof Request ? input.url : String(input);
+            if (!url.includes('/crm/api/v1/entities/query')) return realFetch(input, init);
+            return Promise.resolve(Response.json({ items: [ENTITY], next_cursor: null, has_more: false }));
+        };
+        try {
+            const page = await fixture<TestEl>(html`<crm-entities-page style="height:100dvh"></crm-entities-page>`);
+            const root = shadow(page);
+            await waitUntil(() => root.querySelector('.row-action') && !root.querySelector('.list-results[inert]'));
+            const trigger = qs(root, '.row-action');
+            trigger.focus();
+            await sendKeys({ press: 'Enter' });
+            await waitUntil(() => root.querySelector('crm-entity-detail-page')?.shadowRoot?.querySelector('crm-entity-card'), 'embedded entity');
+            const detail = qs(root, 'crm-entity-detail-page');
+            const card = qs(shadow(detail), 'crm-entity-card');
+            expect(root.activeElement).to.equal(qs(root, '.detail-panel'));
+            expect(qs(root, '.list-panel').inert).to.be.true;
+            expect(trigger.getAttribute('aria-expanded')).to.equal('true');
+            await setViewport({ width: 390, height: 830 });
+            await waitUntil(() => root.querySelector('.detail-panel.mobile-active') && !root.querySelector('.detail-backdrop'));
+            expect(qs(root, 'crm-entity-detail-page')).to.equal(detail);
+            expect(qs(shadow(detail), 'crm-entity-card')).to.equal(card);
+            await setViewport({ width: 1280, height: 900 });
+            await waitUntil(() => root.querySelector('.detail-backdrop'));
+            expect(qs(shadow(detail), 'crm-entity-card')).to.equal(card);
+            expect(reads).to.equal(1);
+            await sendKeys({ press: 'Escape' });
+            await waitUntil(() => !root.querySelector('.detail-panel') && root.activeElement === trigger, 'focus returned');
+            expect(qs(root, '.list-panel').inert).to.be.false;
+            await setViewport({ width: 390, height: 830 });
+            await sendKeys({ press: 'Space' });
+            await waitUntil(() => root.querySelector('.detail-panel.mobile-active'));
+            window.dispatchEvent(new Event('linnex-back'));
+            await waitUntil(() => !root.querySelector('.detail-panel') && root.activeElement === trigger, 'system back');
+        } finally {
+            window.fetch = realFetch;
+        }
+    });
+
+    async function linkedTask(edit: boolean) {
+        const request = platformWs.request;
+        let reads = 0;
+        const task = { ...ENTITY, entity_type: 'task', work_item_id: 'linked-1' };
+        platformWs.request = opts => {
+            if (opts.type === 'crm/entities/item_requested') return Promise.resolve(task);
+            if (opts.type === 'crm/entities/card_requested') return Promise.resolve({ ...CARD_BUNDLE, entity: task });
+            if (opts.type === 'worktracker/work_items/item_requested') {
+                reads++;
+                return Promise.resolve({ ...workItem('linked-1', 'Review contract'), state: 'open', priority: 'normal', kind: 'generic' });
+            }
+            return request(opts);
+        };
+        const bus = getPlatformBus();
+        bus.dispatch('team/members/loaded', { items: [{ user_id: 'u-1', name: 'Alex' }] });
+        bus.dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {
+            routeKey: 'entity', params: { itemId: 'obs-new-1' }, pathname: '/crm/entities/obs-new-1', search: edit ? '?edit=1' : '',
+        }, { source: 'system' });
+        const host = await fixture<TestEl>(html`<div>
+            <crm-entity-detail-page itemId="obs-new-1" style="height:100dvh"></crm-entity-detail-page>
+            <platform-modal-stack></platform-modal-stack>
+        </div>`);
+        const page = qs(host, 'crm-entity-detail-page');
+        const root = shadow(page);
+        await waitUntil(() => root.querySelector('platform-work-item-badge')?.shadowRoot?.textContent?.includes('Review contract') === true);
+        const badge = qs(root, 'platform-work-item-badge');
+        return { page, root, badge, card: qs(root, 'crm-entity-card'), reads: () => reads };
+    }
+
+    it('renders one Worktracker entry and makes one read for the whole card', async () => {
+        const { reads, card } = await linkedTask(false);
+        expect(shadow(card).querySelector('platform-work-item-badge')).to.equal(null);
+        expect(reads()).to.equal(1);
+    });
+
+    it('returns from Worktracker to the same CRM draft and keyboard trigger', async () => {
+        await setViewport({ width: 390, height: 844 });
+        const { page, root, badge, card, reads } = await linkedTask(true);
+        const name = qs(shadow(card), '.edit-name-status-row platform-field[type="string"]');
+        name.dispatchEvent(new CustomEvent('change', { detail: { value: 'Draft before task' } }));
+        await settleAnimations(page);
+        const tags = qs(shadow(card), 'platform-field[type="array"]');
+        expect(tags.querySelector('[slot="suffix"]')).to.equal(null);
+        const editor = qs(shadow(qs(shadow(tags), 'platform-field-array')), 'tag-input');
+        const row = qs(shadow(editor), '.tag-container');
+        const chip = qs(shadow(editor), '.tag');
+        expect(row.offsetHeight).to.be.at.most(chip.offsetHeight + 8);
+        const trigger = qs(shadow(badge), 'button');
+        trigger.focus();
+        trigger.click();
+        const modal = () => document.querySelector('crm-linked-task-modal');
+        await waitUntil(() => modal()?.shadowRoot?.querySelector('platform-work-item-detail')?.shadowRoot?.querySelector('.title-block platform-field'));
+        expect(reads()).to.equal(2);
+        await sendKeys({ press: 'Escape' });
+        await waitUntil(() => !modal() && shadow(badge).activeElement === trigger);
+        expect(qs(root, 'crm-entity-card')).to.equal(card);
+        expect(name.value).to.equal('Draft before task');
+        expect(entityEditForm.selectors.slice(getPlatformBus().getState()).draft.name).to.equal('Draft before task');
+    });
+
+    it('dismisses the linked inspector when the active company changes', async () => {
+        const { badge } = await linkedTask(false);
+        qs(shadow(badge), 'button').click();
+        const modal = () => document.querySelector('crm-linked-task-modal');
+        await waitUntil(() => modal()?.shadowRoot?.querySelector('platform-work-item-detail')?.shadowRoot?.querySelector('.title-block platform-field'));
+        getPlatformBus().dispatch(CoreEvents.AUTH_COMPANY_SWITCHED, { company_id: 'other' });
+        await waitUntil(() => !modal(), 'old company inspector dismissed');
     });
 
     it('loads a single card in edit mode and keeps save reachable across rotation', async () => {

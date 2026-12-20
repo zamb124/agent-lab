@@ -69,6 +69,10 @@ def epoch_milliseconds(value: datetime) -> int:
     return (parse_instant(value) - _EPOCH) // timedelta(milliseconds=1)
 
 
+def epoch_microseconds(value: datetime) -> int:
+    return (parse_instant(value) - _EPOCH) // timedelta(microseconds=1)
+
+
 def utcnow_iso() -> str:
     return format_instant(utcnow())
 

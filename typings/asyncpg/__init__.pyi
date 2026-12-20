@@ -14,7 +14,9 @@ class Transaction(AbstractAsyncContextManager[None]):
     async def rollback(self) -> None: ...
 
 class Connection:
+    def get_server_pid(self) -> int: ...
     def transaction(self) -> Transaction: ...
+    async def fetchrow(self, query: str, *args: object, timeout: float | None = None) -> Record | None: ...
     async def fetchval(self, query: str, *args: object) -> object: ...
     async def fetch(self, query: str, *args: object) -> list[Record]: ...
     async def execute(self, query: str, *args: object) -> str: ...
@@ -22,12 +24,12 @@ class Connection:
 
 async def connect(
     *,
-    host: str,
-    port: int,
-    user: str,
-    password: str,
+    host: str | None,
+    port: int | None,
+    user: str | None,
+    password: str | None,
     database: str,
-    ssl: str,
-    timeout: float,
-    command_timeout: float,
+    ssl: str | None = None,
+    timeout: float = 60,
+    command_timeout: float | None = None,
 ) -> Connection: ...

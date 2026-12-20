@@ -214,7 +214,9 @@ export const entitiesListResource = createCursorList<EntityResponse>({
             for (const entity of bulkUpdate.updated) {
                 byId.set(entity.entity_id, entity);
             }
-            const items = state.items.map((item) => byId.get(item.entity_id) ?? item);
+            const status = state.filters.status;
+            const items = state.items.map(item => byId.get(item.entity_id) ?? item);
+            if (status) return { ...state, items: items.filter(item => item.status === status) };
             return { ...state, items };
         }
         const mergeResult = opSucceededResult(event, entityMergeOp);
@@ -256,8 +258,7 @@ export const entityMergeOp = createAsyncOp({
 
 export const entityBulkDeleteOp = createAsyncOp({
     name: 'crm/entity_bulk_delete',
-    successToastKey: 'crm:toast.entity.bulk_deleted',
-    errorToastKey: 'crm:toast.entity.bulk_delete_failed',
+    silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,
     commandType: 'crm/entities/bulk_delete_requested',
@@ -266,8 +267,7 @@ export const entityBulkDeleteOp = createAsyncOp({
 
 export const entityBulkUpdateOp = createAsyncOp({
     name: 'crm/entity_bulk_update',
-    successToastKey: 'crm:toast.entity.bulk_updated',
-    errorToastKey: 'crm:toast.entity.bulk_update_failed',
+    silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,
     commandType: 'crm/entities/bulk_update_requested',

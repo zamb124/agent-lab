@@ -2,7 +2,10 @@
  * platform-work-item-badge: обязательный work-item-id, variant/size validation.
  */
 
-import { fixture, html, expect, elementUpdated } from '../helpers/render.js';
+import { emulateMedia } from '@web/test-runner-commands';
+import { getPlatformBus } from '@platform/lib/events/index.js';
+import { isI18nBundleReady } from '@platform/lib/events/effects/i18n.effect.js';
+import { fixture, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { registerFactory } from '@platform/lib/events/factory-registry.js';
 import '@platform/lib/components/platform-work-item-badge.js';
@@ -10,7 +13,7 @@ import {
     workItemGetOp,
     worktrackerWorkItemFactories,
 } from '@platform/lib/events/resources/work-items.resource.js';
-import {q, qs, shadow, type TestEl} from '../helpers/dom.js';
+import { ensureTokensLoaded, q, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 describe('platform-work-item-badge', () => {
     beforeEach(() => {
@@ -49,6 +52,56 @@ describe('platform-work-item-badge', () => {
             expect(shadow(el).querySelector('[data-state]')).to.equal(null);
             expect(shadow(el).querySelector('.state-dot')).to.equal(null);
         }
+    });
+
+    it('keeps a translated chip description synchronized with the item and suppresses disabled previews', async function () {
+        this.timeout(20_000);
+        await ensureTokensLoaded();
+        const bus = getPlatformBus();
+        await waitUntil(() => isI18nBundleReady(bus.getState().i18n), 'initial translations', { timeout: 15_000 });
+        const item = { work_item_id: 'wi-test', title: 'Review contract', state: 'open', kind: 'generic' };
+        const el = await fixture<TestEl>(html`<platform-work-item-badge .item=${item} interactive
+            .showPreview=${false}></platform-work-item-badge>`);
+        const root = shadow(el);
+        const button = qs(root, 'button');
+        const state = qs(root, '#chip-state');
+        expect(button.getAttribute('aria-describedby')).to.equal(state.id);
+        expect(state.textContent).to.equal(el.t('work_item_badge.state.open'));
+        expect(root.querySelector('platform-work-item-preview')).to.equal(null);
+        expect(el.getAttribute('variant')).to.equal('chip');
+        el.item = { ...item, state: 'blocked' };
+        await elementUpdated(el);
+        expect(qs(root, 'button')).to.equal(button);
+        expect(state.textContent).to.equal(el.t('work_item_badge.state.blocked'));
+        expect(getComputedStyle(state).display).to.equal('none');
+        await emulateMedia({ forcedColors: 'active' });
+        try {
+            expect(getComputedStyle(state).display).to.equal('block');
+            expect(getComputedStyle(qs(root, '.state-dot')).display).to.equal('none');
+        } finally {
+            await emulateMedia({ forcedColors: 'none' });
+        }
+        el.variant = 'row';
+        await elementUpdated(el);
+        expect(el.getAttribute('variant')).to.equal('row');
+        expect(button.hasAttribute('aria-describedby')).to.be.false;
+        expect(root.querySelector('#chip-state')).to.equal(null);
+    });
+
+    it('ignores touch hover and releases a mouse preview when the displayed task changes', async () => {
+        const item = { work_item_id: 'wi-a', title: 'First', state: 'open', kind: 'generic' };
+        const el = await fixture<TestEl>(html`<platform-work-item-badge .item=${item} interactive></platform-work-item-badge>`);
+        const root = shadow(el);
+        const button = qs(root, 'button');
+        const preview = qs(root, 'platform-work-item-preview');
+        button.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'touch' }));
+        await elementUpdated(el);
+        expect(preview.previewOpen).to.be.false;
+        button.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+        await waitUntil(() => preview.previewOpen);
+        el.item = { ...item, work_item_id: 'wi-b', title: 'Second' };
+        expect(await el.updateComplete, 'one render for the new item and closing the old preview').to.be.true;
+        await waitUntil(() => !preview.previewOpen && button.textContent?.includes('Second'));
     });
 
     it('рендерит title из .item', async () => {
