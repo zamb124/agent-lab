@@ -40,7 +40,7 @@ function fileRecord(file: unknown): Record<string, unknown> {
 }
 
 
-function fieldShell(block: FlowUiBlock, ctx: FlowUiRenderContext, control: unknown, { inline = false }: { inline?: boolean } = {}) {
+function fieldShell(block: FlowUiBlock, ctx: FlowUiRenderContext, control: unknown, { inline = false, invalid = false } = {}) {
     const label = shown(text(ctx, block.label));
     const error = ctx.fieldErrors.has(String(block.field)) ? shown(text(ctx, block.error_message)) : '';
     const errorText = invalid ? flowUIText(ctx.locale, block.type === 'date_input' ? 'invalid_date' : 'invalid_datetime')

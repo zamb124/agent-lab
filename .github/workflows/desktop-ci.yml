@@ -173,6 +173,9 @@ jobs:
         working-directory: desktop
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      - name: Git без преобразования концов строк
+        run: git config --global core.autocrlf false
+
       - name: cargo test
         working-directory: desktop
         run: cargo test --workspace --locked --all-targets

@@ -114,6 +114,7 @@ const OFFICE_ROUTES = [
 const OFFICE_BOTTOM_NAV_ITEMS = [
     { key: 'documents', routeKey: 'documents_list',     icon: 'doc-detail', labelKey: 'bottom_nav.documents' },
     { key: 'recent',    routeKey: 'documents_recent',   icon: 'clock',      labelKey: 'bottom_nav.recent' },
+    { key: 'spaces', sheet: 'office.workspace_picker', icon: 'layers', labelKey: 'bottom_nav.spaces' },
     { key: 'profile',   sheet: 'platform.service_switcher', icon: 'user',   labelKey: 'bottom_nav.profile' },
 ];
 

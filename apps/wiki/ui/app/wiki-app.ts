@@ -60,6 +60,7 @@ import '@platform/lib/components/platform-resizable-split.js';
 import '../components/wiki-sidebar.js';
 import '../components/sheets/wiki-outline-sheet.js';
 import '../components/sheets/wiki-tree-sheet.js';
+import '../components/sheets/wiki-workspace-picker-sheet.js';
 import '../components/sheets/wiki-public-tree-sheet.js';
 import '../pages/wiki-home-page.js';
 import '../pages/wiki-page-view.js';
@@ -89,6 +90,7 @@ const WIKI_BOTTOM_NAV_ITEMS = [
     { key: 'home',    routeKey: 'wiki_home',   icon: 'book-open', labelKey: 'bottom_nav.home' },
     { key: 'search',  routeKey: 'wiki_search', icon: 'search',    labelKey: 'bottom_nav.search' },
     { key: 'tree',    sheet: 'wiki.tree',      icon: 'trace-tree', labelKey: 'bottom_nav.tree' },
+    { key: 'spaces', sheet: 'wiki.workspace_picker', icon: 'layers', labelKey: 'bottom_nav.spaces' },
     { key: 'profile', sheet: 'platform.service_switcher', icon: 'user', labelKey: 'bottom_nav.profile' },
 ];
 

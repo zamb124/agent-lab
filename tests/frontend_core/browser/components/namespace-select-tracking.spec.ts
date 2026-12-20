@@ -11,13 +11,13 @@ const options = workspaceOptions([
     { name: 'design', title: 'Дизайн' },
     { name: 'ops', title: 'Операции' },
     { name: 'docs', title: 'Документы' },
-]);
+], 'team');
 
 async function mount(inline = false) {
     const el = await fixture<TestEl>(html`
         <platform-sidebar-namespace-select style="max-width: 240px" label="Пространство"
             company-id="team" value="native-ui" .options=${options} ?inline=${inline}
-            all-label="Все пространства" edit-title="Редактировать пространство" add-title="Создать пространство"
+            all-label="Все пространства" edit-title="Изменить пространство" add-title="Создать пространство"
         ></platform-sidebar-namespace-select>
     `);
     await elementUpdated(el);
@@ -100,7 +100,7 @@ describe('workspace switcher', function () {
         if (matchMedia('(pointer: coarse)').matches) {
             expect(search(el).matches(':focus')).to.equal(false);
             for (const target of [button, ...commands, pick(el, 'ops')]) {
-                expect(target.getBoundingClientRect().height).to.be.at.least(48);
+                expect(target.offsetHeight).to.be.at.least(48);
             }
         }
         pick(el, 'design').click();
@@ -137,6 +137,30 @@ describe('workspace switcher', function () {
         await typeQuery(el, 'OPS');
         await sendKeys({ press: 'Enter' });
         expect(values).to.deep.equal(['ops']);
+    });
+
+    it('keeps the current workspace visible and distinguishes identical titles before selection', async () => {
+        const el = await mount();
+        const values = changes(el);
+        el.options = [
+            { name: 'sales_west', title: 'Продажи' },
+            { name: 'sales', title: 'Продажи' },
+            { name: 'native-ui', title: 'НАТИВНОСТЬ UI' },
+        ];
+        await open(el);
+        expect(qsa(menu(el), 'button')[1]).to.equal(pick(el, 'native-ui'));
+        expect(qs(pick(el, 'sales_west'), '.description').textContent).to.equal('sales_west');
+        pick(el, 'native-ui').click();
+        await elementUpdated(el);
+        expect(values).to.deep.equal([]);
+        await open(el);
+        await typeQuery(el, 'sales west');
+        expect(qsa(menu(el), 'button')).to.have.length(1);
+        await typeQuery(el, 'sales');
+        expect(qsa(menu(el), 'button')[0]).to.equal(pick(el, 'sales'));
+        search(el).focus();
+        await sendKeys({ press: 'Enter' });
+        expect(values).to.deep.equal(['sales']);
     });
 
     it('uses keyboard navigation and rejects a stale row when a workspace is removed', async () => {
@@ -213,7 +237,8 @@ describe('workspace switcher', function () {
         el.options = workspaceOptions([
             { name: 'native-ui', title: 'Длинноеназвание'.repeat(5) },
             { name: 'private', kind: 'personal' }, { name: 'sys', kind: 'technical' },
-        ]);
+            { name: 'foreign', company_id: 'other' },
+        ], 'team');
         await elementUpdated(el);
         expect(trigger(el).getBoundingClientRect().width).to.be.at.most(el.clientWidth);
         await open(el);

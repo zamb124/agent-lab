@@ -17,6 +17,7 @@ def audit(report: Path) -> int:
         **dict.fromkeys(GOOGLE_CALLS, "oauth_required"),
         **dict.fromkeys(MAIL_CALLS, "missing_binding"),
         "ask_user": "user_message",
+        "handoff_to_flow": "handoff",
     }
     outcomes: dict[tuple[str, str], set[str]] = defaultdict(set)
     rejected = 0

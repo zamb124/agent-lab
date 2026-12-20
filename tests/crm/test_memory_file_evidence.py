@@ -16,7 +16,6 @@ from core.clients.crm_models import CrmMemoryReflectArgs
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient, ServiceClientError
 from core.context import require_context
-from core.files.checksum import compute_content_checksum_sha256
 from core.files.reader.extract_cache import extract_cache_key
 from core.files.reader.models import ReadFileEnvelope
 from core.llm_context.sources import LLMContextSourceRequest
@@ -32,13 +31,13 @@ from tests.crm.memory_test_helpers import (
     ensure_memory_namespace,
     preview_evidence,
     recall_evidence,
+    upload_evidence,
 )
 from tests.fixtures.auth import service_client_asgi_auth_context
 from tests.fixtures.crm_a2a import crm_skill_endpoint
 from tests.office.access_helpers import (
     create_private_catalog,
     patch_access_members,
-    upload_txt_document,
 )
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(180), pytest.mark.real_taskiq]
@@ -46,22 +45,13 @@ FIRST = "Payment is due in ten days."
 SECOND = "Payment is due in twenty days."
 
 
-async def _source(office_client, headers, catalog, title, text):
-    data = text.encode()
-    fid = await upload_txt_document(office_client, headers, catalog_id=catalog, title=title, content=data)
-    return {
-        "subject": SUBJECT, "start": 0, "end": len(FIRST),
-        "ref": {"file_id": fid, "checksum": compute_content_checksum_sha256(data), "page_start": 0, "page_end": 0},
-    }
-
-
 async def test_import_resume_and_concurrent_retry(crm_client, office_client, auth_headers_system, unique_id):
     headers = auth_headers_system
     ns = f"memdocs-{unique_id}"
     await ensure_memory_namespace(crm_client, headers, ns)
     catalog = await create_private_catalog(office_client, headers, unique_id)
-    first = await _source(office_client, headers, catalog, "contract", FIRST)
-    second = await _source(office_client, headers, catalog, "annex", FIRST)
+    first = await upload_evidence(office_client, headers, catalog, "contract", FIRST)
+    second = await upload_evidence(office_client, headers, catalog, "annex", FIRST)
     packet, preview = await preview_evidence(crm_client, headers, ns, [first, second, first])
     assert len(preview) == 2
     assert {item["excerpt"] for item in preview} == {FIRST}
@@ -101,8 +91,8 @@ async def test_correction_preserves_independent_support(crm_client, office_clien
     ns = f"memedit-{unique_id}"
     await ensure_memory_namespace(crm_client, headers, ns)
     catalog = await create_private_catalog(office_client, headers, unique_id)
-    original = await _source(office_client, headers, catalog, "schedule", FIRST + " " + SECOND)
-    annex = await _source(office_client, headers, catalog, "annex", FIRST)
+    original = await upload_evidence(office_client, headers, catalog, "schedule", FIRST + " " + SECOND, end=len(FIRST))
+    annex = await upload_evidence(office_client, headers, catalog, "annex", FIRST)
     packet, _ = await preview_evidence(crm_client, headers, ns, [original, annex])
     a, b = await commit_evidence(crm_client, headers, packet)
     initial_id = a["fact_id"]
@@ -141,7 +131,7 @@ async def test_source_revocation_keeps_bank_but_hides_quotes(
     namespace = f"memaccess-{unique_id}"
     await ensure_memory_namespace(crm_client, owner, namespace)
     catalog = await create_private_catalog(office_client, owner, unique_id)
-    selection = await _source(office_client, owner, catalog, "terms", FIRST)
+    selection = await upload_evidence(office_client, owner, catalog, "terms", FIRST)
     packet, _ = await preview_evidence(crm_client, owner, namespace, [selection])
     item, = await commit_evidence(crm_client, owner, packet)
     fid = selection["ref"]["file_id"]
@@ -234,7 +224,7 @@ async def test_source_version_requires_review(crm_client, office_client, fronten
     namespace = f"memedit-{unique_id}"
     await ensure_memory_namespace(crm_client, headers, namespace)
     catalog = await create_private_catalog(office_client, headers, unique_id)
-    selection = await _source(office_client, headers, catalog, "terms", FIRST)
+    selection = await upload_evidence(office_client, headers, catalog, "terms", FIRST)
     packet, _ = await preview_evidence(crm_client, headers, namespace, [selection])
     saved, = await commit_evidence(crm_client, headers, packet)
     assert saved["fact_id"] in await recall_evidence(crm_client, headers, namespace)
@@ -272,7 +262,7 @@ async def test_import_tool_sdk_and_read_only_policy(
     ns = f"memtools-{unique_id}"
     await ensure_memory_namespace(crm_client, headers, ns)
     catalog = await create_private_catalog(office_client, headers, unique_id)
-    selection = await _source(office_client, headers, catalog, "terms", FIRST)
+    selection = await upload_evidence(office_client, headers, catalog, "terms", FIRST)
     args = {"namespace": ns, "selections": [selection]}
     denied = await crm_client.post(IMPORT, headers=auth_headers_system_user2, json=args)
     assert denied.status_code in (403, 404), denied.text

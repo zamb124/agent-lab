@@ -623,6 +623,8 @@
         "select_all": "Select all files"
     },
     "workspace_switcher": {
+        "label": "Workspace",
+        "create": "Create workspace",
         "search": "Find a workspace",
         "no_match": "No matches",
         "empty": "No workspaces available",

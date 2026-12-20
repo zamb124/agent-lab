@@ -1,10 +1,7 @@
 /**
- * Текущий CRM/RAG namespace для HTTP X-Platform-Namespace.
- *
- * Источник правды о выборе namespace — state.ui.namespace (см. reducers/ui.js).
- * Хранилище localStorage поддерживается ui.effect.js при UI_NAMESPACE_SELECT_REQUESTED;
- * утилита используется только http-слоем для подмешивания заголовка и
- * легаси-чтения сразу при старте, до того как bus прогрузит state.
+ * Общее пространство активной компании хранится в state.ui.namespace.
+ * До загрузки состояния выбор для интерфейса и первого запроса читается из
+ * того же хранилища, которое обновляет ui.effect при UI_NAMESPACE_SELECT_REQUESTED.
  */
 
 import type { PlatformBusState } from '../events/bus-state.js';

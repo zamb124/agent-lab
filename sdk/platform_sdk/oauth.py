@@ -18,11 +18,8 @@ from filelock import FileLock, Timeout
 from keyring.errors import KeyringError
 from pydantic import BaseModel, Field, ValidationError
 
+from platform_sdk._transport import LOGIN_SCOPE, OAUTH_PATH, RESOURCE_PATH
 from platform_sdk.errors import EXIT_AUTH, PlatformCliError, usage_error
-
-MCP_PATH = "/flows/api/v1/mcp"
-_AUTH = "/frontend/api/mcp-oauth"
-_SCOPE = "mcp:read mcp:propose"
 
 
 class _Client(BaseModel):
@@ -99,13 +96,13 @@ def vault() -> CredentialStore:
         ) from None
 
 
-def _service(host: str) -> str:
+def vault_service(host: str) -> str:
     return "platform-sdk/" + origin(host)
 
 
 def store(backend: CredentialStore, host: str, account: str, login: Login) -> None:
     try:
-        backend.set_password(_service(host), account, login.model_dump_json())
+        backend.set_password(vault_service(host), account, login.model_dump_json())
     except KeyringError, OSError, RuntimeError:
         raise _error("Cannot save sign-in. Unlock the system credential store.") from None
 
@@ -117,7 +114,7 @@ def _tokens(response: httpx.Response, client_id: str) -> Login:
 
 
 def _saved_login(backend: CredentialStore, host: str, account: str) -> Login:
-    raw = backend.get_password(_service(host), account)
+    raw = backend.get_password(vault_service(host), account)
     if not isinstance(raw, str) or not raw:
         raise _error("No credentials in the system store. Run platform login again.")
     return Login.model_validate_json(raw)
@@ -130,14 +127,14 @@ def revoke(backend: CredentialStore, host: str, account: str, directory: Path) -
         with FileLock(directory / ".oauth.lock", timeout=35):
             login = _saved_login(backend, host, account)
             response = httpx.post(
-                host + _AUTH + "/revoke",
+                host + OAUTH_PATH + "/revoke",
                 data={"client_id": login.client_id, "token": login.token.refresh_token},
                 trust_env=not _loopback(host),
                 timeout=20,
                 follow_redirects=False,
             )
             _ = response.raise_for_status()
-            backend.delete_password(_service(host), account)
+            backend.delete_password(vault_service(host), account)
     except KeyringError, OSError, Timeout, ValidationError, RuntimeError, httpx.HTTPError:
         raise _error(
             "Sign-out incomplete. Retry or revoke access from the connections page."
@@ -152,12 +149,12 @@ def access_token(backend: CredentialStore, host: str, account: str, directory: P
             login = _saved_login(backend, host, account)
             if login.expires <= time.time() + 45:
                 response = httpx.post(
-                    host + _AUTH + "/token",
+                    host + OAUTH_PATH + "/token",
                     data={
                         "grant_type": "refresh_token",
                         "client_id": login.client_id,
                         "refresh_token": login.token.refresh_token,
-                        "resource": host + MCP_PATH,
+                        "resource": host + RESOURCE_PATH,
                     },
                     trust_env=not _loopback(host),
                     timeout=20,
@@ -246,7 +243,7 @@ async def authorize(host: str, *, no_browser: bool = False) -> Login:
                 redirect = "http://" + authority + path
                 await server.start_serving()
                 response = await http.post(
-                    _AUTH + "/register",
+                    OAUTH_PATH + "/register",
                     json={
                         "client_name": "Platform CLI",
                         "redirect_uris": [redirect],
@@ -258,7 +255,7 @@ async def authorize(host: str, *, no_browser: bool = False) -> Login:
                 client = _Client.model_validate_json(response.content)
                 common = {
                     "client_id": client.client_id,
-                    "resource": host + MCP_PATH,
+                    "resource": host + RESOURCE_PATH,
                     "redirect_uri": redirect,
                 }
                 query = urlencode(
@@ -266,12 +263,12 @@ async def authorize(host: str, *, no_browser: bool = False) -> Login:
                         **common,
                         "response_type": "code",
                         "state": state,
-                        "scope": _SCOPE,
+                        "scope": LOGIN_SCOPE,
                         "code_challenge": challenge,
                         "code_challenge_method": "S256",
                     }
                 )
-                url = host + _AUTH + "/authorize?" + query
+                url = host + OAUTH_PATH + "/authorize?" + query
                 if no_browser:
                     _ = sys.stderr.write(url + "\n")
                     _ = sys.stderr.flush()
@@ -281,7 +278,7 @@ async def authorize(host: str, *, no_browser: bool = False) -> Login:
             if not code:
                 raise _error("Access not granted.")
             response = await http.post(
-                _AUTH + "/token",
+                OAUTH_PATH + "/token",
                 data={
                     **common,
                     "grant_type": "authorization_code",

@@ -604,25 +604,19 @@ function readOutboxItem(item: unknown, nowMs: number): TsdOutboxItem | string {
     return { outbox_id, op, payload, enqueued_at, attempts, last_error };
 }
 
-function alreadyQueued(items: TsdOutboxItem[], next: TsdOutboxItem): boolean {
-    return items.some(item => item.outbox_id === next.outbox_id
-        || (item.op === next.op && item.payload.idempotency_key === next.payload.idempotency_key));
-}
-
-export function tsdOutboxId(): string {
-    return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `obx-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+/** Один ключ для повторов операции, другой — для адресации записи очереди. */
+function outboxKeys(item: TsdOutboxItem): string[] {
+    return [`id:${item.outbox_id}`, `op:${item.op}:${item.payload.idempotency_key}`];
 }
 
 /** Постановка в outbox: ключ идемпотентности фиксируется до первой попытки отправки. */
 export function tsdOutboxItem(op: string, payload: Record<string, unknown>): TsdOutboxItem {
     const body = { ...payload };
     if (body.idempotency_key === null || body.idempotency_key === undefined) {
-        body.idempotency_key = tsdOutboxId();
+        body.idempotency_key = crypto.randomUUID();
     }
     return {
-        outbox_id: tsdOutboxId(),
+        outbox_id: crypto.randomUUID(),
         op,
         payload: body,
         enqueued_at: utcNow(),
@@ -662,7 +656,8 @@ export const stockTsdOutboxSlice = createSlice<StockTsdOutboxState, {
         if (event.type === events.ENQUEUED) {
             const next = readOutboxItem(event.payload, event.meta.ts);
             if (typeof next === 'string') throw new Error(`stock/tsd_outbox.enqueued: ${next}`);
-            if (alreadyQueued(state.items, next)) return state;
+            const existing = new Set(state.items.flatMap(outboxKeys));
+            if (outboxKeys(next).some(key => existing.has(key))) return state;
             if (state.items.length >= TSD_OUTBOX_LIMIT) {
                 throw new Error('stock/tsd_outbox.enqueued: queue full');
             }
@@ -702,12 +697,17 @@ export const stockTsdOutboxSlice = createSlice<StockTsdOutboxState, {
             if (!isPlainRecord(payload) || !Array.isArray(payload.items)) {
                 throw new Error('stock/tsd_outbox.hydrated: items required');
             }
+            // Лимит действует при постановке. Скан, принятый во время чтения
+            // заполненной очереди, уже подтверждён оператору и не должен пропасть.
+            const seen = new Set<string>();
             const items: TsdOutboxItem[] = [];
             for (const entry of payload.items) {
                 const item = readOutboxItem(entry, event.meta.ts);
-                if (typeof item === 'string' || alreadyQueued(items, item)) continue;
+                if (typeof item === 'string') continue;
+                const keys = outboxKeys(item);
+                if (keys.some(key => seen.has(key))) continue;
+                for (const key of keys) seen.add(key);
                 items.push(item);
-                if (items.length === TSD_OUTBOX_LIMIT) break;
             }
             return { ...state, items };
         }

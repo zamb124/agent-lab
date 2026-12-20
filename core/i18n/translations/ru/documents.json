@@ -7,14 +7,13 @@
         "documents_public_preview": "Общий доступ"
     },
     "bottom_nav": {
+        "spaces": "Пространства",
         "documents": "Файлы",
         "recent": "Недавние",
         "profile": "Профиль"
     },
     "sidebar": {
         "title": "Документы",
-        "namespace_label": "Пространство",
-        "create_namespace_tooltip": "Создать пространство",
         "navList": "Все документы",
         "navCatalogs": "Каталоги",
         "navBack": "К списку",

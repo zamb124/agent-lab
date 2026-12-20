@@ -1,7 +1,8 @@
 /** Controlled workspace switcher. Only the owning service can commit a selection. */
 import { css, html, nothing, type PropertyValues } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
-import { requireNamespaceName } from '../../utils/platform-namespace.js';
+import type { ResourceController } from '../../base/use-resource.js';
+import { requireNamespaceName, selectWorkspaceName, setPlatformNamespaceSelection } from '../../utils/platform-namespace.js';
 import { PlatformMenu, type PlatformMenuItem } from '../platform-menu.js';
 import '../platform-modal-search-field.js';
 import '../platform-popover.js';
@@ -13,12 +14,33 @@ export interface WorkspaceOption {
     title: string;
 }
 
-export function workspaceOptions(items: readonly Record<string, unknown>[]): WorkspaceOption[] {
+export function workspaceOptions(items: readonly Record<string, unknown>[], companyId: string): WorkspaceOption[] {
     return items.flatMap(item => {
+        if (item.company_id !== undefined && item.company_id !== companyId) return [];
         if (item.kind !== undefined && item.kind !== 'company_workspace') return [];
         const name = requireNamespaceName(item.name);
         const title = typeof item.title === 'string' ? item.title.trim() : '';
         return [{ name, title: title || name }];
+    });
+}
+
+/** Reconcile only on a successful list response. A render or a filtered result must never switch scope. */
+export function bindWorkspaceSelection(
+    host: PlatformElement,
+    resource: ResourceController,
+    fallback: 'all' | 'first',
+    pinned?: () => boolean,
+) {
+    host.useEvent(resource.resource.events.LIST_LOADED, () => {
+        const state = host.bus.getState();
+        const companyId = state.auth.user?.company_id;
+        if (!companyId || pinned?.()) return;
+        const selected = selectWorkspaceName(state);
+        const options = workspaceOptions(resource.items, companyId);
+        if (options.some(option => option.name === selected)) return;
+        if (resource.items.length && !options.length) return;
+        const next = fallback === 'all' ? '' : options[0]?.name;
+        if (next !== undefined && next !== selected) setPlatformNamespaceSelection(companyId, next);
     });
 }
 
@@ -60,7 +82,7 @@ export class PlatformSidebarNamespaceSelect extends PlatformElement {
             .btn.trigger {
                 max-width: 100%;
                 padding: var(--space-1) var(--space-2);
-                gap: var(--space-2);
+                gap: calc(var(--space-3) / 2);
                 border-radius: var(--radius-md);
                 font-size: var(--text-sm);
                 font-weight: var(--font-medium);
@@ -171,6 +193,7 @@ export class PlatformSidebarNamespaceSelect extends PlatformElement {
 
     private matchesQuery(): PlatformMenuItem[] {
         const query = this.query.trim().toLowerCase();
+        const words = query.replace(/[\s_-]+/g, ' ');
         const rows: PlatformMenuItem[] = [];
         const choices = this.choices;
         const titles = new Set<string>();
@@ -183,10 +206,13 @@ export class PlatformSidebarNamespaceSelect extends PlatformElement {
         for (const { name, title } of choices) {
             const id = name.toLowerCase();
             const text = title.toLowerCase();
-            if (query && !id.includes(query) && !text.includes(query)) continue;
-            const row = { id: name, label: title, selected: this.value === name,
-                ...(name && (duplicates.has(text) || !text.includes(query)) ? { description: name } : {}) };
+            const titleMatch = text.includes(query);
+            if (!titleMatch && !id.includes(query) && !id.replace(/[_-]+/g, ' ').includes(words)) continue;
+            const row: PlatformMenuItem = { id: name, label: title, selected: this.value === name };
+            if (name && text !== id && (duplicates.has(text) || !titleMatch)) row.description = name;
+            // Keep the current workspace in view, even on page two. An explicit search wins.
             if (query && id === query) rows.unshift(row);
+            else if (!query && row.selected && name) rows.splice(this.allLabel ? 1 : 0, 0, row);
             else rows.push(row);
         }
         return rows;

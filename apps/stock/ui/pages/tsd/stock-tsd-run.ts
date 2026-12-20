@@ -26,7 +26,6 @@ import type {
 import {
     TSD_OUTBOX_LIMIT,
     tsdOffline,
-    tsdOutboxId,
     tsdOutboxItem,
 } from '../../events/resources/stock-tsd.resource.js';
 import type {
@@ -928,7 +927,7 @@ export class StockTsdRun extends PlatformElement {
     private _sessionKey(): string {
         const session = this._sessionSel.value;
         if (session.commit_key === '') {
-            const key = tsdOutboxId();
+            const key = crypto.randomUUID();
             this._session.commitKeyEnsured({ key });
             return key;
         }

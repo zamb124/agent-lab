@@ -14,7 +14,7 @@ export abstract class WorkspacePickerSheet extends PlatformBottomSheet {
     override connectedCallback() {
         super.connectedCallback();
         this.snap = 'half';
-        this.heading = this.t('sidebar.namespace_label');
+        this.heading = this.t('workspace_switcher.label', null, 'platform');
         if (!this.workspaces.loading && !this.workspaces.refreshing &&
             (this.workspaces.listTotal === null || this.workspaces.error)) this.workspaces.load();
     }
@@ -26,7 +26,7 @@ export abstract class WorkspacePickerSheet extends PlatformBottomSheet {
             .label=${this.heading}
             .companyId=${id}
             .value=${this.selected.value}
-            .options=${workspaceOptions(this.workspaces.items)}
+            .options=${workspaceOptions(this.workspaces.items, id)}
             .allLabel=${this.allLabel}
             ?loading=${this.workspaces.loading}
             ?failed=${!!this.workspaces.error}

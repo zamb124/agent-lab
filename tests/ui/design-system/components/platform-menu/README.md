@@ -19,7 +19,7 @@
 
 ## Публичный контракт
 
-- Публичные реактивные свойства: `items`, `ariaLabel`, `compact`.
+- Публичные реактивные свойства: `items`, `ariaLabel`, `compact`, `radio`. В режиме `radio` пункт получает роль `menuitemradio`, а `selected` задаёт `aria-checked`. Вторая строка `description` помогает различать одинаковые названия.
 - Внутренние состояния рендера: `_activeIndex`.
 - Публичные методы: `focusFirstItem`.
 - DOM-события из реализации: `menu-select`.

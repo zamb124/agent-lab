@@ -5,7 +5,7 @@ import { utcFromMilliseconds } from '@platform/lib/utils/instant.js';
 import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
 import { createTsdPersistEffect } from '../../../../apps/stock/ui/events/tsd-persist.effect.js';
 import {
-    stockTsdOutboxSlice, stockTsdSessionSlice, stockTsdContextSlice, tsdOutboxItem,
+    stockTsdOutboxSlice, stockTsdSessionSlice, stockTsdContextSlice, tsdOutboxItem, TSD_OUTBOX_LIMIT,
 } from '../../../../apps/stock/ui/events/resources/stock-tsd.resource.js';
 
 const keys = ['tsd.outbox', 'tsd.session', 'tsd.context'].map(name => platformStorageKey('stock', name));
@@ -77,15 +77,19 @@ describe('stock terminal UTC storage', () => {
     });
 
     it('keeps a new scan arriving during the initial storage read after the prior one', async () => {
-        const old = tsdOutboxItem('stock/scan_commit', { move_id: 'previous' });
+        const saved = Array.from({ length: TSD_OUTBOX_LIMIT }, (_, i) =>
+            tsdOutboxItem('stock/scan_commit', { move_id: String(i) }));
         const next = tsdOutboxItem('stock/scan_commit', { move_id: 'next' });
-        localStorage.setItem(outbox, JSON.stringify({ items: [old] }));
+        localStorage.setItem(outbox, JSON.stringify({ items: saved }));
         const bus = boot();
         const type = stockTsdOutboxSlice.events.ENQUEUED;
         if (!type) throw new Error('Missing enqueue event');
         bus.dispatch(type, next);
         await settled();
-        expect(stockTsdOutboxSlice.selectors.slice(bus.getState()).items).to.deep.equal([old, next]);
-        expect(localStorage.getItem(outbox)).to.equal(JSON.stringify({ items: [old, next] }));
+        expect(stockTsdOutboxSlice.selectors.slice(bus.getState()).items).to.deep.equal([...saved, next]);
+        const restarted = boot();
+        await settled();
+        expect(stockTsdOutboxSlice.selectors.slice(restarted.getState()).items).to.deep.equal([...saved, next]);
+        expect(localStorage.getItem(outbox)).to.equal(JSON.stringify({ items: [...saved, next] }));
     });
 });

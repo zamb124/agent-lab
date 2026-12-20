@@ -38,7 +38,7 @@ import {
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import '@platform/lib/components/platform-icon.js';
-import { workspaceOptions } from '@platform/lib/components/layout/platform-sidebar-namespace-select.js';
+import { bindWorkspaceSelection, workspaceOptions } from '@platform/lib/components/layout/platform-sidebar-namespace-select.js';
 import './office-explorer-nav-rail.js';
 import './office-explorer-tree.js';
 import type {CSSResultGroup, TemplateResult} from 'lit';
@@ -105,6 +105,7 @@ export class OfficeSidebar extends PlatformServiceNavigation {
 
     override connectedCallback(): void {
         super.connectedCallback();
+        bindWorkspaceSelection(this, this._namespaces, 'first', () => this._isEditor() || !!this._linkedWorkspace());
         if (!this._integration.lastResult && !this._integration.busy) {
             this._integration.run(null);
         }
@@ -154,8 +155,6 @@ export class OfficeSidebar extends PlatformServiceNavigation {
     private _onNamespaceChange(event: CustomEvent<{ value: string }>) {
         const id = this._companyId();
         if (!id || this._isEditor()) return;
-        // A catalog link pins both the workspace and folder. Leave it before switching.
-        if (this._linkedWorkspace()) this.navigate('documents_list', {}, { replace: true });
         setPlatformNamespaceSelection(id, event.detail.value);
     }
 
@@ -304,21 +303,17 @@ export class OfficeSidebar extends PlatformServiceNavigation {
     override render(): TemplateResult {
         const items = this._namespaces.items;
         const companyId = this._companyId();
-        const options = workspaceOptions(items);
+        const options = workspaceOptions(items, companyId);
         const linked = this._linkedWorkspace();
         const selected = this.workspace.value;
         const isEditor = this._isEditor();
-        if (!linked && !isEditor && companyId && !this._namespaces.loading && !this._namespaces.error
-            && options[0] && !options.some(item => item.name === selected)) {
-            setPlatformNamespaceSelection(companyId, options[0].name);
-        }
         return this.renderServiceSidebar(
             '/static/core/assets/service_logos/documents_logo.svg',
             this.t('sidebar.title'),
             html`
                 <div slot="header">
                     <platform-sidebar-namespace-select
-                        .label=${this.t('sidebar.namespace_label')}
+                        .label=${this.t('workspace_switcher.label', null, 'platform')}
                         .value=${linked || selected}
                         .companyId=${companyId}
                         .options=${options}
@@ -326,7 +321,7 @@ export class OfficeSidebar extends PlatformServiceNavigation {
                         ?loading=${this._namespaces.loading}
                         ?failed=${!!this._namespaces.error}
                         @retry-request=${() => this._namespaces.load()}
-                        add-title=${this.t('sidebar.create_namespace_tooltip')}
+                        add-title=${this.t('workspace_switcher.create', null, 'platform')}
                         @change=${this._onNamespaceChange}
                         @add-request=${this._openCreateNamespaceModal}
                     ></platform-sidebar-namespace-select>

@@ -1,8 +1,8 @@
 use crate::store::Store;
 use anyhow::{Context, Result, bail, ensure};
 use sandbox_protocol::{
-    ARTIFACT, Event, Image, MESSAGE, Manifest, Operation, Request, bytes, hash, receive, send,
-    send_bytes,
+    ARTIFACT, BLOB_CHUNK, Event, Image, MESSAGE, Manifest, Operation, Request, bytes, hash,
+    receive, send, send_bytes,
 };
 use std::{
     collections::HashSet,
@@ -10,7 +10,12 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::{fs, io, net::UnixStream, time::timeout};
+use tokio::{
+    fs,
+    io::{self, AsyncReadExt},
+    net::UnixStream,
+    time::timeout,
+};
 
 #[derive(Clone)]
 pub struct Worker {
@@ -126,9 +131,10 @@ impl Worker {
                     let source = self.store.blob(&d.digest)?;
                     let meta = fs::symlink_metadata(&source).await?;
                     ensure!(meta.is_file() && meta.len() == d.size, "invalid blob");
-                    let mut file = fs::File::open(source).await?;
+                    let file = fs::File::open(source).await?;
+                    let mut reader = io::BufReader::with_capacity(BLOB_CHUNK, file.take(d.size));
                     ensure!(
-                        io::copy(&mut file, &mut stream).await? == d.size,
+                        io::copy_buf(&mut reader, &mut stream).await? == d.size,
                         "incomplete upload"
                     );
                     next = i + 1;
@@ -226,6 +232,43 @@ mod tests {
         assert_eq!(requests.len(), Warmups::LIMIT);
         drop(requests);
         assert!(pool.0.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn installation_streams_exact_blobs_across_chunk_boundaries() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (store, base) = crate::store::fixture(dir.path())?;
+        let files = crate::store::Files::from([("main".into(), vec![42; BLOB_CHUNK * 2 + 1])]);
+        let (id, _) = store.compose(&base, files, &Default::default())?;
+        let worker = Worker {
+            socket: dir.path().join("controller"),
+            store,
+            seconds: 5,
+        };
+        let listener = tokio::net::UnixListener::bind(&worker.socket)?;
+        let receive_image = async {
+            let (mut peer, _) = listener.accept().await?;
+            let request: Request = receive(&mut peer).await?;
+            assert!(matches!(request.operation, Operation::Install));
+            assert_eq!(request.image.digest, id);
+            send(&mut peer, &Event::Missing).await?;
+            let raw = bytes(&mut peer, MESSAGE).await?;
+            assert_eq!(hash(&raw), id);
+            let manifest: Manifest = serde_json::from_slice(&raw)?;
+            manifest.validate()?;
+            for (index, blob) in manifest.blobs().enumerate() {
+                send(&mut peer, &Event::Blob(index.try_into()?)).await?;
+                let mut data = vec![0; blob.size.try_into()?];
+                peer.read_exact(&mut data).await?;
+                assert_eq!(hash(&data), blob.digest);
+            }
+            send(&mut peer, &Event::Installed).await
+        };
+        timeout(Duration::from_secs(5), async {
+            tokio::try_join!(worker.install(&id), receive_image)
+        })
+        .await??;
+        Ok(())
     }
 
     #[tokio::test]

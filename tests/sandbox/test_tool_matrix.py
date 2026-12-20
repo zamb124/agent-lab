@@ -1,7 +1,7 @@
 """Exercise the registered tools through the guest SDK and the signed Sandbox gateway."""
 
 from base64 import b64encode
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from io import BytesIO
@@ -16,7 +16,7 @@ from apps.flows.src.flow_ui.effects import apply_capability_platform_effects
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.builtin_specs import builtin_tool_ids
 from apps.stock.di import StockDi
-from apps.stock.models import StockLayoutPreset, StockOperationCode, StockRemovalStrategy
+from apps.stock.models import StockLayoutPreset, StockMove, StockOperationCode, StockRemovalStrategy
 from core.capabilities import CAPABILITY_LANGUAGES, CapabilityLanguage
 from core.catalog.models import CatalogUom
 from core.clients.google_workspace_scopes import GOOGLE_OAUTH_SERVICE_CANONICAL
@@ -377,6 +377,51 @@ def call(
     vm: ToolVm,
 ) -> ToolSession:
     return ToolSession(vm, sandbox_client, language, system_user_id, unique_id)
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.no_test_doubles(allow_mock_llm=True)
+@pytest.mark.parametrize("tool,field", [("format_text_markdown", "markdown"), ("summarize_text", "summary")])
+async def test_guest_text_transform(
+    call: ToolSession, tool: str, field: str,
+    mock_llm_redis: Callable[[Sequence[object]], Awaitable[None]],
+    mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]],
+) -> None:
+    source = f"Order {call.key} was delivered."
+    expected = f"**Delivered** {call.key}"
+    await mock_llm_redis([{"type": "text", "content": expected}])
+    assert (await call(tool, {"text": source}))[field] == expected
+    (request,) = await mock_llm_capture()
+    assert source in str(request["messages"])
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_handoff(call: ToolSession) -> None:
+    transfer: JsonObject = {
+        "target_flow_id": f"child_{call.key}", "target_branch_id": "main",
+        "reason": "Check order", "variables": {"order": call.key},
+    }
+    reply = await call.vm.invoke(
+        call.client, call.language, call.user_id, "handoff_to_flow", transfer,
+        state={"variables": {"private": "parent"}}, session_key=call.key,
+    )
+    assert reply.status == "interrupted" and reply.interrupt, reply.error
+    assert reply.interrupt.kind == "handoff"
+    for key, expected in transfer.items():
+        assert reply.interrupt.body[key] == expected
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+async def test_guest_handback(call: ToolSession) -> None:
+    reply = await call.vm.invoke(
+        call.client, call.language, call.user_id, "handback_to_parent",
+        {"response": "Confirmed", "variables": {"order": call.key}},
+        state={"variables": {"existing": 1}}, session_key=call.key,
+    )
+    assert reply.status == "completed" and reply.error is None, reply.error
+    assert reply.result == reply.state["response"] == "Confirmed"
+    assert reply.state["variables"] == {"existing": 1, "order": call.key}
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
@@ -1013,7 +1058,15 @@ async def test_guest_stock_receipt(call: ToolSession, stock_di: StockDi) -> None
     assert (await call("stock_transfers_cancel", cancelled_ref))["state"] == "cancel"
     transfer = await call("stock_transfers_create", receipt)
     assert transfer["transfer_id"] != cancelled["transfer_id"]
-    ref: JsonObject = {"transfer_id": transfer["transfer_id"]}
+    transfer_id = transfer["transfer_id"]
+    assert isinstance(transfer_id, str)
+    (move,) = await StockMove.list_for_transfer_by_created_at_asc(company, transfer_id)
+    decision = await call("stock_move_apply_decision", {
+        "move_id": move.move_id, "location_id": move.location_dest_id,
+    })
+    assert decision["status"] == "applied" and decision["move_id"] == move.move_id
+    assert decision["chosen_location_id"] == move.location_dest_id
+    ref: JsonObject = {"transfer_id": transfer_id}
     for step in ("stock_transfers_confirm", "stock_transfers_assign"):
         assert (await call(step, ref))["transfer_id"] == transfer["transfer_id"]
     assert (await call("stock_transfers_validate", ref))["state"] == "done"

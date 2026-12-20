@@ -11,15 +11,94 @@ from zoneinfo import ZoneInfo
 from docx import Document
 from openpyxl import Workbook
 
+from apps.crm.models.crm_entity import CRMEntity
+from apps.crm.services.entity_service import EntityService
+from apps.flows.src.flow_ui.action import validate_flow_ui_action
 from apps.flows.src.models import CronTriggerConfig
 from apps.flows.src.triggers.handlers.cron import cron_trigger_payload
 from apps.geo.models.api import GeoCursorItem
 from core.data_tables.import_tabular import parse_tabular_bytes
 from core.files.docx_template import DocxTemplateContextError, render_docx_template_bytes
-from core.utils.time import parse_calendar_instant, parse_instant
+from core.ui_document.document import FlowUIDocument
+from core.ui_document.protocol import FlowUIActionMessage
+from core.utils.time import parse_calendar_day, parse_calendar_instant, parse_instant
 
 
 class TestInstantBoundaries(unittest.TestCase):
+    def test_crm_calendar_days_and_utc_filters(self) -> None:
+        day = date(2028, 2, 29)
+        self.assertIs(parse_calendar_day(day), day)
+        self.assertEqual(parse_calendar_day("2028-02-29"), day)
+        with self.assertRaises(ValueError):
+            _ = parse_calendar_day(parse_instant("2028-02-29T00:00:00Z"))
+        validate = EntityService._validate_filter_value_type
+        validate("date", "$eq", "2028-02-29")
+        validate("datetime", "$in", ["2028-02-29T00:00:00.000001Z"])
+        for invalid in ("20280229", "2028-W09-2", "2026-02-29", "2028-02-29T00:00:00Z", "2028-02-29 junk"):
+            with self.subTest(day=invalid), self.assertRaises(ValueError):
+                validate("date", "$in", ["2028-02-29", invalid])
+        for invalid in ("2028-02-29", "2028-02-29T01:00:00", "2028-02-29T01:00:00+01:00"):
+            with self.subTest(stamp=invalid), self.assertRaises(ValueError):
+                validate("datetime", "$eq", invalid)
+
+    def test_crm_latest_note_is_an_instant(self) -> None:
+        def note(key: str, at: str) -> CRMEntity:
+            return CRMEntity(
+                entity_id=key,
+                company_id="qa",
+                user_id="owner",
+                entity_type="note",
+                name="Note",
+                updated_at=parse_instant(at),
+            )
+
+        first = note("a", "2026-10-25T01:30:00Z")
+        later = note("b", "2026-10-25T02:30:00.000001+01:00")
+        latest = {"notes_count": 2, "max_updated_at": "2026-10-25T01:30:00.000001Z"}
+        self.assertEqual(EntityService._build_source_version([first, later]), latest)
+        self.assertEqual(EntityService._build_source_version([later, first]), latest)
+        self.assertEqual(
+            EntityService._build_source_version([]),
+            {"notes_count": 0, "max_updated_at": None},
+        )
+
+    def test_calendar_action(self) -> None:
+        document = FlowUIDocument.model_validate(
+            {
+                "start_page_id": "main",
+                "pages": [
+                    {
+                        "page_id": "main",
+                        "blocks": [
+                            {
+                                "type": "date_input",
+                                "block_id": "day",
+                                "field": "day",
+                                "required": True,
+                            },
+                            {"type": "datetime_input", "block_id": "due", "field": "due"},
+                        ],
+                    }
+                ],
+            }
+        )
+
+        def action(day: str, due: str) -> FlowUIActionMessage:
+            return FlowUIActionMessage(action="save", source="day", fields={"day": day, "due": due})
+
+        stamp = "2026-10-25T01:30:59.123456"
+        submitted = action("2028-02-29", stamp + "+00:00")
+        result = validate_flow_ui_action(submitted, document, {})
+        self.assertEqual(result.fields, {"day": "2028-02-29", "due": stamp + "Z"})
+        self.assertIn(stamp + "Z", result.content)
+        self.assertNotIn("+00:00", result.content)
+        for day in ("2026-02-29", "20260202", "2026-W42-2", stamp + "Z"):
+            with self.subTest(day=day), self.assertRaises(ValueError):
+                validate_flow_ui_action(action(day, stamp + "Z"), document, {})
+        for bad in (stamp, stamp + "-00:00", stamp + "+01:00"):
+            with self.subTest(due=bad), self.assertRaises(ValueError):
+                validate_flow_ui_action(action("2028-02-29", bad), document, {})
+
     def test_calendar_provider(self) -> None:
         local = "2026-10-25T02:30:00.123450"
         self.assertEqual(
@@ -117,6 +196,8 @@ class TestInstantBoundaries(unittest.TestCase):
                     (app, "const value = Date['parse'](input);"),
                     (core, "const value = Date\n .parse(input);"),
                     (core, "const value = now.toISOString();"),
+                    (app, "a.updated_at.localeCompare(b.updated_at);"),
+                    (core, "String(a.created_at).localeCompare(String(b.created_at));"),
                     (app, "const value = utcNow();"),
                 ):
                     with self.subTest(ext=ext, source=source):

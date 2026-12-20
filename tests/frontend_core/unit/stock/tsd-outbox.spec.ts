@@ -156,7 +156,7 @@ describe('stock/tsd_outbox reducer', () => {
         expect(reduce(initial(), ev(stockTsdOutboxSlice.events.HYDRATED, { items })).items).toEqual([first, next]);
     });
 
-    it('hydrated фильтрует битые записи и режет до лимита', () => {
+    it('hydrated отбрасывает битые записи и сохраняет уже принятые сверх лимита', () => {
         const items = [
             makeItem({ outbox_id: 'ok' }),
             { outbox_id: 'no-op' },
@@ -167,6 +167,7 @@ describe('stock/tsd_outbox reducer', () => {
         expect(state.items.map((i) => i.outbox_id)).toEqual(['ok']);
         const many = Array.from({ length: TSD_OUTBOX_LIMIT + 1 }, (_, i) => makeItem({ outbox_id: String(i) }));
         const loaded = reduce(initial(), ev(stockTsdOutboxSlice.events.HYDRATED, { items: many }));
-        expect(loaded.items).toEqual(many.slice(0, TSD_OUTBOX_LIMIT));
+        expect(loaded.items).toEqual(many);
+        expect(() => enqueue(loaded, makeItem({ outbox_id: 'new' }))).toThrow(/queue full/);
     });
 });

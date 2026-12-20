@@ -18,14 +18,13 @@ import { html, css } from 'lit';
 import { PlatformServiceNavigation } from '@platform/lib/components/layout/platform-service-navigation.js';
 import { CoreEvents } from '@platform/lib/events/index.js';
 import {
-    getPlatformNamespaceSidebarSelection,
     selectWorkspaceName,
     setPlatformNamespaceSelection,
 } from '@platform/lib/utils/platform-namespace.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import '@platform/lib/components/layout/platform-sidebar-nav-tree.js';
 import '@platform/lib/components/platform-icon.js';
-import { workspaceOptions } from '@platform/lib/components/layout/platform-sidebar-namespace-select.js';
+import { bindWorkspaceSelection, workspaceOptions } from '@platform/lib/components/layout/platform-sidebar-namespace-select.js';
 import {
     buildDefaultSidebarNav,
     enrichSidebarNavWithEntityTypeIcons,
@@ -205,7 +204,7 @@ export class CRMSidebar extends PlatformServiceNavigation {
         });
         this.useEvent(CoreEvents.AUTH_USER_LOADED, () => this._reloadEntityTypesForSidebar());
         this.useEvent(CoreEvents.AUTH_COMPANY_SWITCHED, () => this._reloadEntityTypesForSidebar());
-        this.useEvent(this._namespaces.resource.events.LIST_LOADED, () => this._reconcileStoredNamespaceSelection());
+        bindWorkspaceSelection(this, this._namespaces, 'all');
         this._reloadEntityTypesForSidebar();
     }
 
@@ -239,32 +238,6 @@ export class CRMSidebar extends PlatformServiceNavigation {
         }
         const value = event.detail.value;
         setPlatformNamespaceSelection(user.company_id, value === '' ? null : value);
-    }
-
-    _reconcileStoredNamespaceSelection() {
-        // Stale namespace в localStorage (удалён/не provisioned) отравляет meta.namespace
-        // всех WS-команд и X-Platform-Namespace всех REST — массовые owner_rejected.
-        // Каталог — авторитетный источник: выбора в нём нет — сброс через канонический путь.
-        const user = this._authSel.value;
-        if (!user || typeof user.company_id !== 'string' || user.company_id.trim().length === 0) {
-            return;
-        }
-        const companyId = user.company_id.trim();
-        const items = this._namespaces.items;
-        if (!Array.isArray(items)) {
-            return;
-        }
-        const names = new Set<string>();
-        for (const ns of items) {
-            if (isPlainRecord(ns) && typeof ns.name === 'string' && ns.name.length > 0) {
-                names.add(ns.name);
-            }
-        }
-        const selection = getPlatformNamespaceSidebarSelection(companyId);
-        if (selection === 'all' || names.has(selection)) {
-            return;
-        }
-        setPlatformNamespaceSelection(companyId, null);
     }
 
     _reloadEntityTypesForSidebar() {
@@ -419,16 +392,16 @@ export class CRMSidebar extends PlatformServiceNavigation {
             html`
                 <div slot="header">
                     <platform-sidebar-namespace-select
-                        .label=${this.t('sidebar.namespace_label')}
+                        .label=${this.t('workspace_switcher.label', null, 'platform')}
                         .value=${selectValue}
                         .companyId=${companyId}
-                        .options=${workspaceOptions(items.filter(item => !isMemoryBank(item) || item.name === selectValue))}
+                        .options=${workspaceOptions(items.filter(item => !isMemoryBank(item) || item.name === selectValue), companyId)}
                         .allLabel=${this.t('sidebar.all_namespaces')}
                         ?disabled=${!companyId}
                         ?loading=${this._namespaces.loading}
                         ?failed=${!!this._namespaces.error}
                         edit-title=${this.t('sidebar.edit_namespace_tooltip')}
-                        add-title=${this.t('sidebar.create_namespace_tooltip')}
+                        add-title=${this.t('workspace_switcher.create', null, 'platform')}
                         @retry-request=${() => this._namespaces.load()}
                         @change=${this._onNamespaceChange}
                         @edit-request=${() => this._openEditNamespace(selectValue)}

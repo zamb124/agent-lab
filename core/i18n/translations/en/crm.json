@@ -1,9 +1,7 @@
 {
   "sidebar": {
-    "namespace_label": "Workspace",
     "all_namespaces": "All workspaces",
-    "create_namespace_tooltip": "Create namespace",
-    "edit_namespace_tooltip": "Edit namespace",
+    "edit_namespace_tooltip": "Edit workspace",
     "org_section": "Organization",
     "nav": {
       "namespaces": "Namespaces",
@@ -45,6 +43,7 @@
     "relationship_types": "Relationship types"
   },
   "bottom_nav": {
+    "spaces": "Spaces",
     "notes": "Notes",
     "tasks": "Tasks",
     "graph": "Graph",

@@ -6,7 +6,9 @@ use containerd_client::{
     tonic::{Code, Request, Status},
     types,
 };
-use sandbox_protocol::{Descriptor, Event, Image, MANIFEST, Manifest, bytes, hash, send};
+use sandbox_protocol::{
+    BLOB_CHUNK, Descriptor, Event, Image, MANIFEST, Manifest, bytes, hash, send,
+};
 use serde_json::Value;
 use std::{collections::HashMap, sync::Arc};
 use tokio::{
@@ -205,7 +207,7 @@ impl Store {
         let upload = async {
             let mut pos = 0;
             while pos < d.size {
-                let n = (d.size - pos).min(256 << 10) as usize;
+                let n = (d.size - pos).min(BLOB_CHUNK as u64) as usize;
                 let mut data = vec![0; n];
                 source.read_exact(&mut data).await?;
                 let last = pos + n as u64 == d.size;

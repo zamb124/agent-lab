@@ -136,8 +136,8 @@ function installOfficeWs() {
         }
         if (opts.type === 'office/namespaces/list_requested') {
             return {
-                items: [{ name: 'default', is_default: true }],
-                total: 1,
+                items: [{ name: 'default', is_default: true }, { name: 'design' }],
+                total: 2,
                 limit: 200,
                 offset: 0,
             };
@@ -222,18 +222,24 @@ describe('office documents explorer root', () => {
     let fetchMock: any;
     let wsMock: any;
 
+    let originalUrl: string;
     beforeEach(() => {
+        originalUrl = location.href;
         window.localStorage.clear();
         resetPlatformState();
         setDefaultI18nNamespace('documents');
         fetchMock = installOfficeFetch();
-        bootstrapTestBus({ factories: FACTORIES });
+        bootstrapTestBus({ factories: FACTORIES, routes: [
+            { key: 'documents_list', path: 'documents' },
+            { key: 'document_editor', path: 'documents/edit/:fileId' },
+        ] });
         wsMock = installOfficeWs();
         seedAuth();
         seedTranslations();
     });
 
     afterEach(() => {
+        history.replaceState({}, '', originalUrl);
         fetchMock.uninstall();
         wsMock.uninstall();
         qsa(document!, 'office-documents-explorer-page, office-sidebar').forEach((node) => node.remove());
@@ -596,6 +602,30 @@ describe('office documents explorer root', () => {
         const crumbs = [...qsa(shadow(toolbar), 'button.crumb')];
         const crumbLabels = crumbs.map((crumb) => crumb.textContent.trim());
         expect(crumbLabels).to.include('my-flow');
+    });
+
+    it('releases the linked catalog on an explicit workspace switch and keeps the new scope', async () => {
+        const bus = getPlatformBus();
+        bus.dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {
+            routeKey: 'documents_list', params: {}, pathname: '/documents',
+            search: '?namespace=default&catalog_id=cat-flow-child',
+        }, { source: 'system' });
+        const host = await fixture<TestEl>(html`
+            <div>
+                <office-sidebar></office-sidebar>
+                <office-documents-explorer-page></office-documents-explorer-page>
+            </div>
+        `);
+        const page = qs(host, 'office-documents-explorer-page');
+        await waitUntil(() => page._documents.state.activeCatalogId === 'cat-flow-child');
+        const picker = qs(shadow(qs(host, 'office-sidebar')), 'platform-sidebar-namespace-select');
+        qs(shadow(picker), 'button[data-namespace]').click();
+        await elementUpdated(picker);
+        qs(shadow(qs(shadow(picker), 'platform-menu')), '[data-menu-item="design"]').click();
+        await waitUntil(() => bus.getState().router.search === '' && page._documents.state.activeCatalogId === null);
+        await elementUpdated(page);
+        expect(bus.getState().ui.namespace.selectionByCompany.c1).to.equal('design');
+        expect(qs(shadow(picker), 'button[data-namespace]').textContent?.trim()).to.equal('design');
     });
 
     it('query catalog_id without namespace opens catalog in default workspace', async () => {

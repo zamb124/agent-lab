@@ -8,6 +8,7 @@
         "wiki_public_page": "Страница раздела"
     },
     "bottom_nav": {
+        "spaces": "Пространства",
         "home": "База",
         "search": "Поиск",
         "tree": "Дерево",
@@ -19,7 +20,6 @@
     },
     "sidebar": {
         "title": "База знаний",
-        "namespace_label": "Пространство",
         "create_page": "Создать страницу",
         "create_child": "Создать вложенную",
         "search_placeholder": "Поиск по дереву",

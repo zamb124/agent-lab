@@ -224,6 +224,7 @@ const CRM_BOTTOM_NAV_ITEMS = [
     { key: 'notes',    routeKey: 'notes',    icon: 'note',         labelKey: 'bottom_nav.notes' },
     { key: 'tasks',    routeKey: 'tasks',    icon: 'checklist',    labelKey: 'bottom_nav.tasks' },
     { key: 'graph',    routeKey: 'graph',    icon: 'share',        labelKey: 'bottom_nav.graph' },
+    { key: 'spaces', sheet: 'crm.workspace_picker', icon: 'layers', labelKey: 'bottom_nav.spaces' },
     { key: 'profile',  sheet: 'platform.service_switcher', icon: 'user', labelKey: 'bottom_nav.profile' },
 ];
 

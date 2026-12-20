@@ -7,7 +7,6 @@ import json
 import re
 
 import httpx2
-from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Locator, Page, expect
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
@@ -68,8 +67,8 @@ async def sync_e2e_activate_namespace_for_next_load(
 
 async def sync_e2e_expect_namespace(page: Page, namespace: str, *, timeout: float = 10_000) -> None:
     field = page.locator("platform-sidebar-namespace-select").first
-    await expect(field.locator("platform-field-enum input.field-pill-enum-input")).to_have_value(
-        namespace,
+    await expect(field.locator("button[data-namespace]")).to_have_attribute(
+        "data-namespace", namespace,
         timeout=timeout,
     )
 
@@ -136,26 +135,14 @@ async def sync_e2e_expect_namespace_in_list(page: Page, namespace: str, *, timeo
 
 async def sync_e2e_select_namespace(page: Page, namespace: str) -> None:
     await sync_e2e_expect_namespace_in_list(page, namespace, timeout=30_000)
-    for attempt in range(3):
-        try:
-            field = page.locator("platform-sidebar-namespace-select").first
-            input_box = field.locator("platform-field-enum input.field-pill-enum-input")
-            await expect(input_box).to_be_visible(timeout=5_000)
-            if await input_box.input_value(timeout=2_000) == namespace:
-                return
-            await input_box.click(timeout=5_000)
-            await input_box.fill(namespace, timeout=5_000)
-            option = field.locator(f'li[role="option"][data-enum-value="{namespace}"]')
-            await expect(option).to_be_visible(timeout=5_000)
-            # Enter надёжнее click: избегает гонки blur/willUpdate при обновлении config.
-            await input_box.press("Enter")
-            await sync_e2e_expect_namespace(page, namespace, timeout=5_000)
-            return
-        except (PlaywrightError, AssertionError):
-            if attempt == 2:
-                raise
-            await page.wait_for_load_state("domcontentloaded")
-            await page.wait_for_timeout(300)
+    field = page.locator("platform-sidebar-namespace-select").first
+    trigger = field.locator("button[data-namespace]")
+    if await trigger.get_attribute("data-namespace") == namespace:
+        return
+    await trigger.click()
+    await field.locator("platform-modal-search-field input").fill(namespace)
+    await field.locator(f'button[data-menu-item="{namespace}"]').click()
+    await sync_e2e_expect_namespace(page, namespace)
 
 
 async def sync_e2e_dismiss_pwa_install_banner(page: Page) -> None:

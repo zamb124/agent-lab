@@ -171,7 +171,7 @@ from core.types import (
     require_json_object,
     require_json_value,
 )
-from core.utils.time import format_instant, parse_instant, utcnow, utcnow_iso
+from core.utils.time import format_instant, parse_calendar_day, parse_utc_input, utcnow, utcnow_iso
 
 logger = get_logger(__name__)
 from apps.crm.config import get_crm_settings  # noqa: E402
@@ -293,8 +293,8 @@ def _crm_llm_interface_language_vars() -> dict[str, str]:
 
 
 def _iter_iso_dates_inclusive(date_from: str, date_to: str) -> list[str]:
-    start = date.fromisoformat(date_from)
-    end = date.fromisoformat(date_to)
+    start = parse_calendar_day(date_from)
+    end = parse_calendar_day(date_to)
     if end < start:
         raise ValueError("date_to must be >= date_from")
     out: list[str] = []
@@ -772,12 +772,12 @@ class EntityService:
             if field_type == "date":
                 if not isinstance(candidate, str):
                     raise ValueError("Date filter value must be ISO date string")
-                _ = date.fromisoformat(candidate)
+                _ = parse_calendar_day(candidate)
                 return
             if field_type == "datetime":
                 if not isinstance(candidate, str):
                     raise ValueError("Datetime filter value must be ISO datetime string")
-                _ = parse_instant(candidate)
+                _ = parse_utc_input(candidate)
                 return
             if field_type == "array":
                 if not isinstance(candidate, (str, int, float, bool)):
@@ -1152,15 +1152,10 @@ class EntityService:
 
     @staticmethod
     def _build_source_version(notes: list[CRMEntity]) -> JsonObject:
-        notes_count = len(notes)
-        max_updated_at: str | None = None
-        for note in notes:
-            note_updated_iso = format_instant(note.updated_at)
-            if max_updated_at is None or note_updated_iso > max_updated_at:
-                max_updated_at = note_updated_iso
+        latest = max((note.updated_at for note in notes), default=None)
         return {
-            "notes_count": notes_count,
-            "max_updated_at": max_updated_at,
+            "notes_count": len(notes),
+            "max_updated_at": format_instant(latest) if latest is not None else None,
         }
 
     async def _collect_notes_and_source_version(
@@ -4558,7 +4553,7 @@ class EntityService:
     def _parse_optional_date_iso(value: str | None) -> date | None:
         if value is None or value == "":
             return None
-        return date.fromisoformat(value)
+        return parse_calendar_day(value)
 
     async def analyze_text_with_ai(
         self,
@@ -6203,7 +6198,7 @@ class EntityService:
         namespace: str | None = None,
     ) -> JsonObject:
         """Синхронно вычисляет summary для даты и namespace (map-reduce по чанкам заметок с AI)."""
-        _ = date.fromisoformat(date_str)
+        _ = parse_calendar_day(date_str)
 
         notes, source_version = await self._collect_notes_and_source_version(
             date_str=date_str,
@@ -6439,7 +6434,7 @@ class EntityService:
     ) -> JsonObject:
         """Возвращает summary по SWR: stale-while-revalidate."""
         company_id = self._get_company_id()
-        _ = date.fromisoformat(date_str)
+        _ = parse_calendar_day(date_str)
 
         notes, current_version = await self._collect_notes_and_source_version(
             date_str=date_str,
@@ -6612,8 +6607,8 @@ class EntityService:
         namespace: str | None = None,
     ) -> JsonObject:
         """Сводка за диапазон: merge готовых дневных сводок (при необходимости досчитывает день)."""
-        _ = date.fromisoformat(date_from)
-        _ = date.fromisoformat(date_to)
+        _ = parse_calendar_day(date_from)
+        _ = parse_calendar_day(date_to)
         max_days = get_crm_settings().period_summary_max_days
         date_from, date_to, _ = _clamp_period_dates_for_summary(date_from, date_to, max_days)
         days = _iter_iso_dates_inclusive(date_from, date_to)
@@ -6865,8 +6860,8 @@ class EntityService:
     ) -> JsonObject:
         requested_date_from = date_from
         requested_date_to = date_to
-        _ = date.fromisoformat(requested_date_from)
-        _ = date.fromisoformat(requested_date_to)
+        _ = parse_calendar_day(requested_date_from)
+        _ = parse_calendar_day(requested_date_to)
         max_days = get_crm_settings().period_summary_max_days
         date_from, date_to, period_was_truncated = _clamp_period_dates_for_summary(
             requested_date_from, requested_date_to, max_days

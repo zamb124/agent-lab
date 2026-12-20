@@ -108,6 +108,14 @@ export function localMinute(value: string, zone: string): string {
     return instant(value).toZonedDateTimeISO(namedZone(zone)).toPlainDateTime().toString({ smallestUnit: 'minute' });
 }
 
+/** Стабильная сортировка без округления, один разбор на запись. */
+export function sortByInstant<T>(items: readonly T[], stamp: (item: T) => string, order: 'asc' | 'desc'): T[] {
+    const direction = order === 'asc' ? 1 : -1;
+    return items.map(item => ({ item, at: wireInstant(stamp(item)) }))
+        .sort((left, right) => direction * Temporal.Instant.compare(left.at, right.at))
+        .map(entry => entry.item);
+}
+
 export function before(start: string, end: string): boolean {
     return Temporal.Instant.compare(instant(start), instant(end)) < 0;
 }

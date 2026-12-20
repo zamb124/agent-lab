@@ -21,7 +21,6 @@ import type { SelectController } from '@platform/lib/events/select-controller.js
 import {
     TSD_OUTBOX_LIMIT,
     tsdOffline,
-    tsdOutboxId,
     tsdOutboxItem,
 } from '../../events/resources/stock-tsd.resource.js';
 import type { StockTsdContextState } from '../../events/resources/stock-tsd.resource.js';
@@ -200,7 +199,7 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
         this._reason = REASONS[0];
         this._qty = '1';
         this._photos = [];
-        this._reportKey = tsdOutboxId();
+        this._reportKey = crypto.randomUUID();
     }
 
     /** Стабильный ключ репорта: повтор после потерянного ответа не

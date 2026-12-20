@@ -14,7 +14,7 @@ from apps.flows.tools.builtin_specs import BUILTIN_INDEX
 from core.capabilities.catalog import DOMAINS, connected_routes, runtime_definitions
 from core.capabilities.models import ToolRoutes
 from core.capabilities.reviews import ACTION_STATUS, review_definitions
-from scripts.build.agent_sdk import agent_sources
+from scripts.build.agent_sdk import agent_sources, transport_sources
 
 _ROOT = Path(__file__).resolve().parents[2]
 _SANDBOX = _ROOT / "apps/sandbox"
@@ -125,6 +125,7 @@ def catalog_snapshot() -> dict[Path, str]:
     ]
     return {
         BUILTIN_INDEX: json.dumps(modules, indent=2) + "\n",
+        **transport_sources(),
         **agent_sources(
             [*[op.definition for op in connected], *review_definitions(), ACTION_STATUS]
         ),

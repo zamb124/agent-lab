@@ -21,7 +21,7 @@ const ITEMS: PlatformMenuItem[] = [
     { id: 'rename', label: 'Rename', icon: 'edit', hint: 'F2' },
     { id: 'pin', label: 'Pin', icon: 'pin', selected: true },
     { id: 'sep', kind: 'separator' },
-    { id: 'archive', label: 'Archive', icon: 'archive', disabled: true },
+    { id: 'archive', label: 'Archive', icon: 'box', disabled: true },
     { id: 'wipe', label: 'Wipe', icon: 'trash', danger: true, disabled: true },
     { id: 'long', label: LONG, hint: 'Shift+L' },
 ];

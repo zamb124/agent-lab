@@ -8,6 +8,7 @@
  * extraReducer оставляет в lastResult каноническую `WikiPage`.
  */
 
+import { before, requireUtcInstant } from '@platform/lib/utils/instant.js';
 import { createAsyncOp, createResourceCollection } from '@platform/lib/events/index.js';
 import type { AsyncOpSlice } from '@platform/lib/events/factories/async-op.js';
 import type { PlatformEvent } from '@platform/lib/events/contract.js';
@@ -25,9 +26,16 @@ export const WIKI_PAGE_EVENTS = [
     'wiki/page/access_changed',
 ];
 
+function checkedSummary(page: WikiPageSummary): WikiPageSummary {
+    requireUtcInstant(page.updated_at);
+    return page;
+}
+
 function mergeSummary(state: ResourceCollectionSlice<WikiPageSummary>, summary: WikiPageSummary): ResourceCollectionSlice<WikiPageSummary> {
-    const id = summary.wiki_page_id;
-    const index = state.items.findIndex((item) => item && item.wiki_page_id === id);
+    const id = checkedSummary(summary).wiki_page_id;
+    const previous = state.byId[id];
+    if (previous && before(summary.updated_at, previous.updated_at)) return state;
+    const index = state.items.findIndex(item => item.wiki_page_id === id);
     const items = index === -1
         ? [...state.items, summary]
         : state.items.map((item, position: number) => (position === index ? summary : item));
@@ -54,6 +62,7 @@ function unwrapWikiPageResult(state: AsyncOpSlice<WikiPage>, event: PlatformEven
 
 export const wikiPagesResource = createResourceCollection({
     name: 'wiki/pages',
+    mapItem: checkedSummary,
     baseUrl: '/wiki/api/v1/pages',
     idField: 'wiki_page_id',
     operations: ['list'],

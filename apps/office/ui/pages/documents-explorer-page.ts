@@ -165,6 +165,12 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         if (this.initialExplorerView === 'recent') {
             this._documents.setExplorerView({ explorerView: 'recent' });
         }
+        // Release the old folder link before the selection effect reloads the explorer.
+        this.useEvent(CoreEvents.UI_NAMESPACE_SELECT_REQUESTED, ({ payload }) => {
+            if (!isPlainRecord(payload) || payload.company_id !== this._companyId()) return;
+            const linked = documentsExplorerQueryNamespace(this._explorerQuery());
+            if (linked && linked !== payload.selection) this.navigate('documents_list', {}, { replace: true });
+        });
         this.useEvent(CoreEvents.UI_DOCUMENTS_RELOAD_REQUESTED, () => this._onNamespaceReload());
     }
 

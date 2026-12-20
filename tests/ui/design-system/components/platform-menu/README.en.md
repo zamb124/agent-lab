@@ -19,7 +19,7 @@ The component provides the shared platform interface for menu. The implementatio
 
 ## Public contract
 
-- Public reactive properties: `items`, `ariaLabel`, `compact`.
+- Public reactive properties: `items`, `ariaLabel`, `compact`, `radio`. With `radio`, each option uses `menuitemradio` and exposes `selected` as `aria-checked`. Use `description` to distinguish identical labels.
 - Internal render state: `_activeIndex`.
 - Public methods: `focusFirstItem`.
 - DOM events emitted by the implementation: `menu-select`.

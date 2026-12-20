@@ -8,6 +8,7 @@ import shutil
 import socket
 import sys
 import tomllib
+from collections.abc import MutableMapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,13 +18,20 @@ import httpx
 import pytest
 import uvicorn
 from platform_sdk import oauth
+from platform_sdk.actions import ActionReceipt, AgentClient, MeetingSchedule, MeetingWindow
+from platform_sdk.context_store import ContextsFile, PlatformContext
+from platform_sdk.errors import EXIT_INVALID, PlatformCliError
+from platform_sdk.http import PlatformClient
 from playwright.async_api import async_playwright
+from pydantic import TypeAdapter
+from starlette.types import ASGIApp, Message, Receive, Send
 
 from core.identity.mcp_clients import CLIENTS, OAUTH_PATH, RESOURCE_PATH
+from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 
 
 @asynccontextmanager
-async def _codex(root, *args):
+async def _codex(root: Path, *args: str):
     binary = shutil.which("codex")
     assert binary is not None, "Codex CLI must be installed to run this explicit pilot"
     process = await asyncio.create_subprocess_exec(
@@ -48,12 +56,12 @@ async def _codex(root, *args):
     finally:
         if process.returncode is None:
             process.kill()
-            await process.wait()
+            _ = await process.wait()
 
 
 def configure_codex(root: Path) -> None:
     root.mkdir(exist_ok=True)
-    (root / "config.toml").write_text(
+    _ = (root / "config.toml").write_text(
         'mcp_oauth_credentials_store = "file"\ncli_auth_credentials_store = "file"\n',
         encoding="utf-8",
     )
@@ -69,45 +77,54 @@ async def _register(root: Path, base: str) -> None:
             absent, _ = await lookup.communicate()
             assert lookup.returncode and b"No MCP server named 'linnex' found" in absent
         async with _codex(root, *command, base + RESOURCE_PATH) as register:
-            await register.communicate()
+            _ = await register.communicate()
             assert register.returncode == 0
         async with _codex(root, "mcp", "get", "linnex", "--json") as lookup:
             registered, _ = await lookup.communicate()
             assert lookup.returncode == 0
-            server = json.loads(registered)
-            assert server["enabled"] and server["transport"]["url"] == base + RESOURCE_PATH
+            server = parse_json_object(registered)
+            assert (
+                server["enabled"]
+                and require_json_object(server["transport"])["url"] == base + RESOURCE_PATH
+            )
 
 
-async def _request(process, index, method, params):
-    data = {"method": method, "params": params}
+async def _request(
+    process: asyncio.subprocess.Process, index: int | None, method: str, params: JsonObject
+) -> JsonObject:
+    assert process.stdin and process.stdout
+    data: JsonObject = {"method": method, "params": params}
     if index is not None:
         data["id"] = index
     process.stdin.write(json.dumps(data).encode() + b"\n")
     await process.stdin.drain()
     if index is None:
-        return None
+        return {}
     while raw := await process.stdout.readline():
         if not raw.startswith(b"{"):
             continue
-        reply = json.loads(raw)
+        reply = parse_json_object(raw)
         if reply.get("id") == index and "method" not in reply:
             if "error" in reply:
-                raise AssertionError(f"{method}: RPC error {reply['error']['code']}")
-            return reply["result"]
+                raise AssertionError(
+                    f"{method}: RPC error {require_json_object(reply['error'])['code']}"
+                )
+            return require_json_object(reply["result"])
     raise AssertionError(f"Codex closed the pipe during {method}")
 
 
-async def _catalog(rpc):
-    await _request(
+async def _catalog(rpc: asyncio.subprocess.Process) -> JsonObject:
+    _ = await _request(
         rpc,
         1,
         "initialize",
         {"clientInfo": {"name": "mcp_pilot", "version": "1.0.0"}},
     )
-    await _request(rpc, None, "initialized", {})
+    _ = await _request(rpc, None, "initialized", {})
     catalog = await _request(rpc, 2, "mcpServerStatus/list", {"detail": "full"})
-    entry = next(row for row in catalog["data"] if row["name"] == "linnex")
-    return entry["tools"]
+    entries = (require_json_object(row) for row in require_json_array(catalog["data"]))
+    entry = next(row for row in entries if row["name"] == "linnex")
+    return require_json_object(entry["tools"])
 
 
 async def check_native_codex(home: Path) -> None:
@@ -116,7 +133,7 @@ async def check_native_codex(home: Path) -> None:
 
 
 @asynccontextmanager
-async def _platform(root: Path, *args):
+async def _platform(root: Path, *args: str):
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
@@ -137,11 +154,11 @@ async def _platform(root: Path, *args):
     finally:
         if process.returncode is None:
             process.kill()
-            await process.wait()
+            _ = await process.wait()
 
 
 @asynccontextmanager
-async def _agent_browser(credential):
+async def _agent_browser(credential: str):
     async with async_playwright() as runtime:
         engine = await runtime.chromium.launch()
         try:
@@ -164,17 +181,17 @@ async def _agent_browser(credential):
             await engine.close()
 
 
-async def _check_cli(base, credential, root):
+async def _check_cli(base: str, credential: str, root: Path) -> None:
     async with httpx.AsyncClient(
         base_url=base, trust_env=False, timeout=15, cookies={"auth_token": credential}
     ) as browser:
 
-        async def approve(url, action):
+        async def approve(url: str, action: str) -> None:
             redirect = parse_qs(urlsplit(url).query)["redirect_uri"][0]
             async with httpx.AsyncClient(trust_env=False) as callback:
                 assert (await callback.get(redirect + "?state=invalid")).status_code == 400
             async with _agent_browser(credential) as page:
-                await page.goto(url)
+                _ = await page.goto(url)
                 assert await page.locator("html").get_attribute("lang") == "en"
                 assert await page.locator("input:checked").count() == 0
                 assert await page.locator('button[value="allow"]').is_disabled()
@@ -191,7 +208,7 @@ async def _check_cli(base, credential, root):
                     == "Return to the terminal. You can close this tab."
                 )
 
-        async def login(action):
+        async def login(action: str) -> None:
             async with _platform(root, "login", "--host", base, "--no-browser") as cli:
                 assert cli.stderr is not None
                 line = (await cli.stderr.readline()).decode().strip()
@@ -199,42 +216,56 @@ async def _check_cli(base, credential, root):
                     raise AssertionError("CLI did not produce an authorization URL")
                 await approve(line, action)
                 output, _ = await cli.communicate()
-                assert cli.returncode == 0 and json.loads(output)["host"] == base
+                assert cli.returncode == 0 and parse_json_object(output)["host"] == base
 
         path = root / "profiles.toml"
         backend = oauth.vault()
         try:
             await login("See Sync meeting times")
-            profile = tomllib.loads(path.read_text())["contexts"]["default"]
-            assert set(profile) == {"host", "oauth_account"} and path.stat().st_mode & 0o077 == 0
-            account = profile["oauth_account"]
+            profile = ContextsFile.model_validate(tomllib.loads(path.read_text())).contexts[
+                "default"
+            ]
+            assert profile.host == base and path.stat().st_mode & 0o077 == 0
+            account = profile.oauth_account
             async with _platform(root, "login", "--host", base, "--no-browser") as cli:
                 output, error = await asyncio.wait_for(cli.communicate(), timeout=45)
-                assert cli.returncode == 0 and json.loads(output)["host"] == base
+                assert cli.returncode == 0 and parse_json_object(output)["host"] == base
                 assert b"/authorize?" not in error
-            assert tomllib.loads(path.read_text())["contexts"]["default"] == profile
+            assert (
+                ContextsFile.model_validate(tomllib.loads(path.read_text())).contexts["default"]
+                == profile
+            )
             async with _platform(root, "whoami") as cli:
                 output, _ = await cli.communicate()
                 assert cli.returncode == 0
-                assert set(json.loads(output)["methods"]) == {"calendar_list", "linnex_help"}
-            window = (
-                b'{"start_at":"2025-02-01T08:00:00Z","end_at":"2025-02-01T09:00:00Z","limit":5}'
-            )
+                assert set(require_json_array(parse_json_object(output)["methods"])) == {
+                    "calendar_list",
+                    "linnex_help",
+                }
+            window: MeetingWindow = {
+                "start_at": "2025-02-01T08:00:00Z",
+                "end_at": "2025-02-01T09:00:00Z",
+                "limit": 5,
+            }
             async with _platform(root, "calendar", "list", "--args", "-") as cli:
-                data, _ = await cli.communicate(window)
+                data, _ = await cli.communicate(json.dumps(window).encode())
                 assert cli.returncode == 0
-                schedule = json.loads(data)
-                assert schedule["source"] == "sync" and schedule["complete_calendar"] is False
+                schedule = TypeAdapter(MeetingSchedule).validate_json(data, strict=True)
+                assert (
+                    schedule.get("source") == "sync" and schedule.get("complete_calendar") is False
+                )
             first = await asyncio.to_thread(oauth.access_token, backend, base, account, root)
-            await _check_typescript(base, first, schedule)
+            await _check_sdks(root, base, first, schedule, window)
             settings = await browser.get(OAUTH_PATH + "/connections")
             handle = re.search(r'name="grant" value="([^"]+)"', settings.text)
             assert handle and "calendar.list" in settings.text
             async with _platform(root, "logout") as cli:
                 output, _ = await cli.communicate()
-                assert cli.returncode == 0 and json.loads(output)["disconnected"] == "default"
+                assert (
+                    cli.returncode == 0 and parse_json_object(output)["disconnected"] == "default"
+                )
             assert not path.exists()
-            assert backend.get_password(oauth._service(base), account) is None
+            assert backend.get_password(oauth.vault_service(base), account) is None
             assert handle[1] not in (await browser.get(OAUTH_PATH + "/connections")).text
             response = await browser.post(
                 RESOURCE_PATH,
@@ -249,10 +280,10 @@ async def _check_cli(base, credential, root):
                     json.dumps({"title": "Draft", "markdown": "<img src=x> " + "W" * 200}).encode()
                 )
                 assert cli.returncode == 0
-                draft = json.loads(output)
+                draft = TypeAdapter(ActionReceipt).validate_json(output, strict=True)
             assert draft["status"] == "pending_approval"
             async with _agent_browser(credential) as page:
-                await page.goto(draft["review_url"])
+                _ = await page.goto(draft["review_url"])
                 assert await page.locator("pre").inner_text() == "<img src=x> " + "W" * 200
                 assert await page.locator("img").count() == 0
                 assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -263,22 +294,43 @@ async def _check_cli(base, credential, root):
                 root, "action", "status", "--pending-action-id", draft["pending_action_id"]
             ) as cli:
                 output, _ = await cli.communicate()
-                assert cli.returncode == 0 and json.loads(output)["status"] == "rejected"
+                assert cli.returncode == 0 and parse_json_object(output)["status"] == "rejected"
             async with _platform(root, "logout") as cli:
-                await cli.communicate()
+                _ = await cli.communicate()
                 assert cli.returncode == 0 and not path.exists()
         finally:
             if path.is_file():
-                record = tomllib.loads(path.read_text())["contexts"]["default"]
-                if record["host"] == base:
-                    account = record["oauth_account"]
-                    service = oauth._service(base)
+                record = ContextsFile.model_validate(tomllib.loads(path.read_text())).contexts[
+                    "default"
+                ]
+                if record.host == base:
+                    account = record.oauth_account
+                    service = oauth.vault_service(base)
                     if backend.get_password(service, account) is not None:
                         backend.delete_password(service, account)
 
 
-async def _check_typescript(base, credential, schedule):
-    """Send only the short-lived test fixture on stdin to the locally built package."""
+async def _check_sdks(
+    profile: Path, base: str, credential: str, schedule: MeetingSchedule, window: MeetingWindow
+) -> None:
+    """Compare one grant, one interval and one rejected limit across all clients."""
+    invalid: MeetingWindow = {**window, "limit": 0}
+    async with _platform(profile, "calendar", "list", "--args", "-") as cli:
+        data, error = await cli.communicate(json.dumps(invalid).encode())
+        assert cli.returncode == EXIT_INVALID and not data
+        code = parse_json_object(error)["error_code"]
+        assert code == "mcp_invalid"
+    client = PlatformClient(PlatformContext("default", base, credential, ""), timeout=30)
+    try:
+        calendar = AgentClient(client).calendar
+        assert await calendar.list(**window) == schedule
+        with pytest.raises(PlatformCliError) as exc:
+            _ = await calendar.list(**invalid)
+        assert exc.value.error_code == code
+    finally:
+        await client.close()
+
+    # Pass the short-lived test fixture on stdin only.
     root = Path(__file__).resolve().parents[2] / "sdk/typescript"
     assert (root / "dist/index.js").is_file(), "Run npm --prefix sdk/typescript run build"
     node = await asyncio.create_subprocess_exec(
@@ -286,15 +338,13 @@ async def _check_typescript(base, credential, schedule):
         "--input-type=module",
         "-e",
         """
-import {actions, AgentSession} from "./dist/index.js"
+import {actions, AgentError, AgentSession} from "./dist/index.js"
 import {readFileSync} from "node:fs"
-const {base,credential,schedule} = JSON.parse(readFileSync(0, "utf8"))
+import {deepStrictEqual, rejects} from "node:assert"
+const {base,credential,schedule,window,invalid,code} = JSON.parse(readFileSync(0, "utf8"))
 const service = actions(new AgentSession(base, credential))
-const calendar = await service.calendar.list({
-    start_at:"2025-02-01T08:00:00Z", end_at:"2025-02-01T09:00:00Z", limit:5,
-})
-import {deepStrictEqual} from "node:assert"
-deepStrictEqual(calendar, schedule)
+deepStrictEqual(await service.calendar.list(window), schedule)
+await rejects(service.calendar.list(invalid), e => e instanceof AgentError && e.code === code)
 """,
         env={"PATH": os.environ["PATH"], "NO_PROXY": "*"},
         cwd=root,
@@ -303,31 +353,51 @@ deepStrictEqual(calendar, schedule)
         stderr=asyncio.subprocess.DEVNULL,
     )
     try:
-        await node.communicate(
-            json.dumps({"base": base, "credential": credential, "schedule": schedule}).encode()
+        _ = await node.communicate(
+            json.dumps(
+                {
+                    "base": base,
+                    "credential": credential,
+                    "schedule": schedule,
+                    "window": window,
+                    "invalid": invalid,
+                    "code": code,
+                }
+            ).encode()
         )
         assert node.returncode == 0, "TypeScript calendar.list failed"
     finally:
         if node.returncode is None:
             node.kill()
-            await node.wait()
+            _ = await node.wait()
 
 
 @asynccontextmanager
-async def serve_platform(app, frontend_app, sock, *, consent_requests=None):
+async def serve_platform(
+    app: ASGIApp,
+    frontend_app: ASGIApp,
+    sock: socket.socket,
+    *,
+    consent_requests: asyncio.Queue[str] | None = None,
+):
     statuses: list[tuple[str, str, int]] = []
 
-    async def ingress(scope, receive, send):
-        if consent_requests is not None and scope["path"] == OAUTH_PATH + "/authorize":
-            consent_requests.put_nowait(scope["query_string"].decode("ascii"))
+    async def ingress(scope: MutableMapping[str, object], receive: Receive, send: Send) -> None:
+        path = scope["path"]
+        method = scope["method"]
+        assert isinstance(path, str) and isinstance(method, str)
+        if consent_requests is not None and path == OAUTH_PATH + "/authorize":
+            query = scope["query_string"]
+            assert isinstance(query, bytes)
+            consent_requests.put_nowait(query.decode("ascii"))
 
-        async def trace(message):
+        async def trace(message: Message) -> None:
             if message["type"] == "http.response.start":
-                if scope["path"].startswith(("/.well-known/", OAUTH_PATH, RESOURCE_PATH)):
-                    statuses.append((scope["method"], scope["path"], message["status"]))
+                if path.startswith(("/.well-known/", OAUTH_PATH, RESOURCE_PATH)):
+                    statuses.append((method, path, message["status"]))
             await send(message)
 
-        target = app if scope["path"].startswith("/flows/") else frontend_app
+        target = app if path.startswith("/flows/") else frontend_app
         await target(scope, receive, trace)
 
     config = uvicorn.Config(
@@ -349,8 +419,12 @@ async def serve_platform(app, frontend_app, sock, *, consent_requests=None):
 @pytest.mark.asyncio
 @pytest.mark.timeout(340)
 async def test_real_codex_oauth_and_tools(
-    app, frontend_app, auth_token_system, wiki_page, wiki_namespace
-):
+    app: ASGIApp,
+    frontend_app: ASGIApp,
+    auth_token_system: str,
+    wiki_page: dict[str, str],
+    wiki_namespace: str,
+) -> None:
     with TemporaryDirectory(prefix="mcp-pilot-") as folder, socket.socket() as sock:
         root = Path(folder)
         sock.bind(("127.0.0.1", 0))
@@ -363,6 +437,7 @@ async def test_real_codex_oauth_and_tools(
                 exc.add_note(f"Local OAuth and MCP responses: {statuses}")
                 raise
             async with _codex(root, *CLIENTS["Codex"].login, "--no-browser") as login:
+                assert login.stdin and login.stdout
                 while line := await login.stdout.readline():
                     match = re.search(r"http://127\.0\.0\.1:\d+/\S+", line.decode())
                     if match and match[0].startswith(base + OAUTH_PATH + "/authorize?"):
@@ -399,7 +474,7 @@ async def test_real_codex_oauth_and_tools(
                     login.stdin.write(grant.headers["location"].encode() + b"\n")
                     await login.stdin.drain()
                     login.stdin.close()
-                    await login.stdout.read()
+                    _ = await login.stdout.read()
                     assert await login.wait() == 0, f"Codex exchange failed {statuses}"
                     async with _codex(root, "app-server") as rpc:
                         assert set(await _catalog(rpc)) == {
@@ -415,7 +490,7 @@ async def test_real_codex_oauth_and_tools(
                             4,
                             "mcpServer/tool/call",
                             {
-                                "threadId": thread["thread"]["id"],
+                                "threadId": require_json_object(thread["thread"])["id"],
                                 "server": "linnex",
                                 "tool": "calendar_list",
                                 "arguments": {
@@ -426,9 +501,9 @@ async def test_real_codex_oauth_and_tools(
                             },
                         )
                         assert not result.get("isError"), statuses
-                        assert result["structuredContent"]["source"] == "sync"
-                        read_page = {
-                            "threadId": thread["thread"]["id"],
+                        assert require_json_object(result["structuredContent"])["source"] == "sync"
+                        read_page: JsonObject = {
+                            "threadId": require_json_object(thread["thread"])["id"],
                             "server": "linnex",
                             "tool": "wiki_get_markdown",
                             "arguments": {
@@ -437,7 +512,8 @@ async def test_real_codex_oauth_and_tools(
                         }
                         document = await _request(rpc, 5, "mcpServer/tool/call", read_page)
                         assert not document.get("isError"), statuses
-                        assert "Заголовок" in document["structuredContent"]["markdown"]
+                        markdown = require_json_object(document["structuredContent"])["markdown"]
+                        assert isinstance(markdown, str) and "Заголовок" in markdown
                         settings = await browser.get(OAUTH_PATH + "/connections")
                         handle = re.search(r'name="grant" value="([^"]+)"', settings.text)
                         assert handle is not None

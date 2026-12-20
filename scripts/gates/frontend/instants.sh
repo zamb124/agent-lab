@@ -14,3 +14,5 @@ check() {
 
 check "\bDate\s*(?:\??\.\s*parse\b|\[\s*['\"]parse['\"]\s*\])|\.\s*toISOString\b|\[\s*['\"]toISOString['\"]\s*\]" apps core/frontend
 check '\bnew\s+Date\s*\(\s*(?![\s)])|\.\s*toLocale(?:Date|Time)String\s*\(' apps/*/ui
+# ISO-строка с дробью сортируется раньше целой секунды с Z. Сравниваются моменты.
+check '\b\w+_at\s*\)?\s*\.\s*localeCompare\b|\.\s*localeCompare\s*\([^()\n]*\.\w+_at\b' apps core/frontend

@@ -1,23 +1,23 @@
 component: platform-sidebar-namespace-select
 doc_slug: platform-sidebar-namespace-select
 tier: T0
-title_ru: Sidebar Namespace Select
-title_en: Sidebar Namespace Select
+title_ru: Переключатель пространства
+title_en: Workspace switcher
 import: "@platform/lib/components/layout/platform-sidebar-namespace-select.js"
 variants:
   - id: default
     props:
       label: "Пространство"
-      config:
-      enabled: true
-      mode: "auto"
-      show-edit: true
-      show-add: true
+      company-id: "team"
+      value: "native_ui"
+      options:
+        - { name: "native_ui", title: "НАТИВНОСТЬ UI" }
+        - { name: "design", title: "Дизайн" }
+        - { name: "sales", title: "Продажи" }
+      all-label: "Все пространства"
       edit-title: "Изменить пространство"
-      add-title: "Добавить пространство"
-      edit-icon: "check"
-      pill-density: "compact"
+      add-title: "Создать пространство"
     scenarios: [render]
 playwright:
   min_steps: 2
-  min_screenshots: 1
+  min_screenshots: 2

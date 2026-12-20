@@ -7,14 +7,13 @@
         "documents_public_preview": "Shared document"
     },
     "bottom_nav": {
+        "spaces": "Spaces",
         "documents": "Files",
         "recent": "Recent",
         "profile": "Profile"
     },
     "sidebar": {
         "title": "Documents",
-        "namespace_label": "Workspace",
-        "create_namespace_tooltip": "Create workspace",
         "navList": "All documents",
         "navCatalogs": "Catalogs",
         "navBack": "Back to list",
