@@ -27,7 +27,6 @@ import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from http.client import HTTPResponse
 from pathlib import Path
 from typing import cast
@@ -57,6 +56,7 @@ from core.types import (
     parse_json_value,
     require_json_object,
 )
+from core.utils.time import utcnow_iso
 from mobile.scripts.firebase_profile import stack_fcm_env
 from scripts.testing.process_preflight_cleanup import TEST_HTTP_HOST, ProcessCatalog, cleanup
 from scripts.testing.stack_lock import STACK_LOCK_FD, acquire_stack
@@ -1030,7 +1030,7 @@ def _write_manifest(
 ) -> None:
     pytest_workers = resolve_pytest_workers()
     manifest = {
-        "created_at": datetime.now(UTC).isoformat(),
+        "created_at": utcnow_iso(),
         "controller_pid": os.getpid(),
         "pytest_workers_requested": pytest_workers,
         "stack_scale_factor": stack_scale_factor(pytest_workers),

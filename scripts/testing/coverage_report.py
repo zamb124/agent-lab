@@ -18,9 +18,10 @@ import json
 import os
 import subprocess
 import tempfile
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import TypedDict, cast
+
+from core.utils.time import utcnow_iso
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _REPORTS_ROOT = _REPO_ROOT / "reports" / "coverage"
@@ -140,7 +141,7 @@ def cmd_reset(run_id: str, *, workers: str | None) -> Path:
 
     meta: CoverageMeta = {
         "run_id": run_id,
-        "reset_at": datetime.now(UTC).isoformat(),
+        "reset_at": utcnow_iso(),
         "workers": workers,
         "python_phases": ["phase1", "phase2_optional", "phase3_ui_optional", "phase4a", "phase4c"],
         "notes": [_PYTHON_SCOPE_NOTE, _JS_SCOPE_NOTE],
@@ -450,7 +451,7 @@ def _build_summary(run_dir: Path) -> CoverageSummary:
 
     summary: CoverageSummary = {
         "run_id": run_dir.name,
-        "reported_at": datetime.now(UTC).isoformat(),
+        "reported_at": utcnow_iso(),
         "python": python_totals,
         "js": js_totals,
         "python_packages_low": low_packages,

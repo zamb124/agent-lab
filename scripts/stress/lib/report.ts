@@ -3,6 +3,8 @@
  * Контракт data — объект summary k6: metrics[name].values[...].
  */
 
+import { utcNow } from "../../../core/frontend/static/lib/utils/utc-clock.js";
+
 interface K6Metric {
     values?: Record<string, number>;
 }
@@ -51,7 +53,7 @@ function rateValue(data: K6Summary, name: string): number {
 }
 
 export function markdownSummary(data: K6Summary): string {
-  const started = new Date().toISOString();
+  const started = utcNow();
   const lines = [
     `# Stress Report`,
     ``,

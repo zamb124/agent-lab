@@ -1,4 +1,4 @@
-"""Запрет обходов единого времени в серверном коде приложений и ядра."""
+"""Запрет обходов единого времени в коде платформы."""
 
 import ast
 from pathlib import Path
@@ -115,7 +115,7 @@ def violations(path: Path, text: str) -> list[tuple[int, str]]:
 
 def main() -> int:
     failures = 0
-    for root in ("apps", "core"):
+    for root in ("apps", "core", "sdk", "desktop", "mobile", "scripts"):
         for path in sorted((REPO_ROOT / root).rglob("*.py")):
             relative = path.relative_to(REPO_ROOT)
             for line, message in violations(relative, path.read_text(encoding="utf-8")):

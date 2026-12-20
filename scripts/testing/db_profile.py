@@ -23,10 +23,11 @@ import json
 import os
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, Protocol, TypedDict
 from urllib.parse import urlparse
+
+from core.utils.time import utcnow_iso
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _MANIFEST_PATH = _REPO_ROOT / "migrations" / "services.json"
@@ -515,7 +516,7 @@ async def cmd_collect(base_dsn: str, run_id: str) -> Path:
         out_path.write_text(json.dumps(snapshot, indent=2, ensure_ascii=False), encoding="utf-8")
     meta = {
         "run_id": run_id,
-        "collected_at": datetime.now(tz=UTC).isoformat(),
+        "collected_at": utcnow_iso(),
         "database_count": len(snapshots),
         "pg_stat_statements_scope": "filtered_by_current_database_dbid",
     }

@@ -18,6 +18,7 @@ def audit(report: Path) -> int:
         **dict.fromkeys(MAIL_CALLS, "missing_binding"),
         "ask_user": "user_message",
         "handoff_to_flow": "handoff",
+        "mail_create_mailbox": "missing_connection",
     }
     outcomes: dict[tuple[str, str], set[str]] = defaultdict(set)
     rejected = 0
@@ -25,7 +26,6 @@ def audit(report: Path) -> int:
         if any(case.find(tag) is not None for tag in ("error", "failure", "skipped")):
             rejected += 1
             continue
-        name = case.get("name", "").partition("[")[0]
         for prop in case.findall("properties/property"):
             key = prop.get("name", "")
             if not key.startswith("sandbox."):
@@ -34,10 +34,6 @@ def audit(report: Path) -> int:
             tool = prop.attrib["value"]
             if tool not in catalog or language not in CAPABILITY_LANGUAGES:
                 raise ValueError(f"Observation outside the current matrix: {language}/{tool}")
-            if status == "failed" and name == "test_guest_tool_boundary":
-                status = "boundary"
-            elif status == "failed" and name == "test_guest_mail_authorization" and tool in MAIL_CALLS:
-                status = "missing_binding"
             outcomes[language, tool].add(status)
 
     missing = Counter[str]()

@@ -22,7 +22,6 @@ import json
 import math
 import os
 import sys
-from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -36,6 +35,7 @@ from core.search import (
     MetaSearchRetrievalOverrides,
     MetaSearchSerpMoreRequest,
 )
+from core.utils.time import format_instant, utcnow
 
 DEFAULT_GOLDEN_PATH = Path("conf/search_eval/runet_golden.json")
 DEFAULT_REPORTS_DIR = Path("reports/search_eval")
@@ -244,11 +244,12 @@ async def run_eval(
             return None
         return round(sum(values) / len(values), 4)
 
+    generated_at = utcnow()
     report = EvalReport(
         label=label,
         base_url=base_url,
         search_index_id=golden.search_index_id,
-        generated_at=datetime.now(UTC).isoformat(),
+        generated_at=format_instant(generated_at),
         queries_total=len(per_query),
         queries_failed=failed_count,
         mean_ndcg_at_10=_mean([item.ndcg_at_10 for item in succeeded]),
@@ -257,7 +258,7 @@ async def run_eval(
         per_query=per_query,
     )
     reports_dir.mkdir(parents=True, exist_ok=True)
-    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
+    timestamp = generated_at.strftime("%Y%m%dT%H%M%S")
     report_path = reports_dir / f"{timestamp}_{label}.json"
     _ = report_path.write_text(
         json.dumps(report.model_dump(mode="json"), ensure_ascii=False, indent=2),

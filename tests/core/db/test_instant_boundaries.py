@@ -18,6 +18,8 @@ from apps.flows.src.flow_ui.action import validate_flow_ui_action
 from apps.flows.src.models import CronTriggerConfig
 from apps.flows.src.triggers.handlers.cron import cron_trigger_payload
 from apps.geo.models.api import GeoCursorItem
+from apps.search.models.contracts import CrawlStructuralSignals
+from apps.stock.models.api import StockScanLotPayload
 from core.clients.crm_models import CrmListNotesArgs
 from core.data_tables.import_tabular import parse_tabular_bytes
 from core.files.docx_template import DocxTemplateContextError, render_docx_template_bytes
@@ -29,6 +31,7 @@ from core.utils.time import parse_calendar_day, parse_calendar_instant, parse_in
 class TestInstantBoundaries(unittest.TestCase):
     def test_calendar_day_contracts_before_coercion(self) -> None:
         for model, field in (
+            (CrawlStructuralSignals, "date_published"),
             (EntityUpdate, "note_date"),
             (DailySummaryRequest, "date"),
             (CrmListNotesArgs, "date_from"),
@@ -39,13 +42,29 @@ class TestInstantBoundaries(unittest.TestCase):
                 with self.subTest(model=model.__name__, value=bad), self.assertRaises(ValueError):
                     _ = model.model_validate({field: bad})
 
+    def test_scan_lot_and_nested_scan_context_reject_implicit_time(self) -> None:
+        for field in ("context", "lot"):
+            for expiry in ("2028-02-29", "2028-02-29T00:00:00Z", "2028-02-29T00:00:00", 0):
+                context: dict[str, object] = {"flow": "receive"}
+                data: dict[str, object] = {"warehouse_id": "qa", "context": context}
+                target = context if field == "context" else data
+                target["expiration_date"] = expiry
+                with self.subTest(field=field, expiry=expiry):
+                    if expiry == "2028-02-29":
+                        payload = StockScanLotPayload.model_validate(data)
+                        actual = payload.context.expiration_date if field == "context" else payload.expiration_date
+                        self.assertEqual(actual, date(2028, 2, 29))
+                    else:
+                        with self.assertRaises(ValueError):
+                            _ = StockScanLotPayload.model_validate(data)
+
     def test_crm_calendar_days_and_utc_filters(self) -> None:
         day = date(2028, 2, 29)
         self.assertIs(parse_calendar_day(day), day)
         self.assertEqual(parse_calendar_day("2028-02-29"), day)
         with self.assertRaises(ValueError):
             _ = parse_calendar_day(parse_instant("2028-02-29T00:00:00Z"))
-        validate = EntityService._validate_filter_value_type
+        validate = EntityService.validate_filter_value_type
         validate("date", "$eq", "2028-02-29")
         validate("datetime", "$in", ["2028-02-29T00:00:00.000001Z"])
         for invalid in ("20280229", "2028-W09-2", "2026-02-29", "2028-02-29T00:00:00Z", "2028-02-29 junk"):
@@ -69,10 +88,10 @@ class TestInstantBoundaries(unittest.TestCase):
         first = note("a", "2026-10-25T01:30:00Z")
         later = note("b", "2026-10-25T02:30:00.000001+01:00")
         latest = {"notes_count": 2, "max_updated_at": "2026-10-25T01:30:00.000001Z"}
-        self.assertEqual(EntityService._build_source_version([first, later]), latest)
-        self.assertEqual(EntityService._build_source_version([later, first]), latest)
+        self.assertEqual(EntityService.build_note_source_version([first, later]), latest)
+        self.assertEqual(EntityService.build_note_source_version([later, first]), latest)
         self.assertEqual(
-            EntityService._build_source_version([]),
+            EntityService.build_note_source_version([]),
             {"notes_count": 0, "max_updated_at": None},
         )
 
@@ -204,12 +223,16 @@ class TestInstantBoundaries(unittest.TestCase):
             core = Path(root, "core/frontend")
             app.mkdir(parents=True)
             core.mkdir(parents=True)
+            for name in ("sdk", "desktop", "mobile", "scripts"):
+                Path(root, name).mkdir()
             for ext in ("ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs", "html"):
                 for directory, source in (
                     (app, "const value = new Date(\n input);"),
                     (app, "const value = Date['parse'](input);"),
                     (core, "const value = Date\n .parse(input);"),
                     (core, "const value = now.toISOString();"),
+                    (Path(root, "mobile"), "const value = date.toISOString();"),
+                    (Path(root, "sdk"), "const value = Date.parse(value);"),
                     (app, "a.updated_at.localeCompare(b.updated_at);"),
                     (core, "String(a.created_at).localeCompare(String(b.created_at));"),
                     (app, "const value = utcNow();"),

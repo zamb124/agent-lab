@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Literal
 from uuid import uuid4
 
 from core.capabilities import (
@@ -68,6 +69,13 @@ class ToolVm:
     def __init__(self) -> None:
         self._programs: dict[tuple[str, CapabilityLanguage, str], CodeValidationResponse] = {}
         self.observed: set[tuple[str, str, str]] = set()
+
+    def confirm_rejection(
+        self, language: CapabilityLanguage, tool: str,
+        reason: Literal["boundary", "missing_binding", "missing_connection"],
+    ) -> None:
+        self.observed.remove((language, tool, "failed"))
+        self.observed.add((language, tool, reason))
 
     async def invoke(
         self,

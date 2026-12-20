@@ -751,7 +751,7 @@ class EntityService:
         return field_specs
 
     @staticmethod
-    def _validate_filter_value_type(field_type: str, operator: str, value: JsonValue) -> None:
+    def validate_filter_value_type(field_type: str, operator: str, value: JsonValue) -> None:
         def _validate_scalar(candidate: JsonValue) -> None:
             if field_type in {"string", "text", "enum"}:
                 if not isinstance(candidate, str):
@@ -888,7 +888,7 @@ class EntityService:
                 raise ValueError(
                     f"Operator '{operator}' is not allowed for field type '{field_type}'"
                 )
-            self._validate_filter_value_type(field_type, operator, value)
+            self.validate_filter_value_type(field_type, operator, value)
             used_field_types[field_name] = field_type
 
         _validate_node(filters)
@@ -1151,7 +1151,7 @@ class EntityService:
         return page.items
 
     @staticmethod
-    def _build_source_version(notes: list[CRMEntity]) -> JsonObject:
+    def build_note_source_version(notes: list[CRMEntity]) -> JsonObject:
         latest = max((note.updated_at for note in notes), default=None)
         return {
             "notes_count": len(notes),
@@ -1164,7 +1164,7 @@ class EntityService:
         namespace: str | None = None,
     ) -> tuple[list[CRMEntity], JsonObject]:
         notes = await self._list_notes_for_date(date_str=date_str, namespace=namespace)
-        source_version = self._build_source_version(notes)
+        source_version = self.build_note_source_version(notes)
         return notes, source_version
 
     async def sync_task_work_item(

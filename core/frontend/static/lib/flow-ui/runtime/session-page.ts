@@ -1,4 +1,4 @@
-import { readInstantMilliseconds } from '../../utils/instant.js';
+import { requireUtcInstant } from '../../utils/instant.js';
 import { isPlainRecord } from '../../events/payload.js';
 import type { ChangeChatProjectPayload, ChatProjectInfo, ChatSessionRow } from '../../events/wire/flows.gen.js';
 
@@ -48,14 +48,13 @@ export function readSessionPage(body: unknown, scope: SessionScope) {
             || item.session_id !== `${item.flow_id}:${item.context_id}`
             || (item.match_task_id !== null && typeof item.match_task_id !== 'string')
             || (item.snippet !== null && typeof item.snippet !== 'string')
-            || (item.first_message !== null && typeof item.first_message !== 'string')
-            || typeof item.last_activity !== 'string' || readInstantMilliseconds(item.last_activity) === null) {
+            || (item.first_message !== null && typeof item.first_message !== 'string')) {
             throw new Error('flow-ui: invalid session for current scope');
         }
         return {
             session_id: item.session_id, flow_id: item.flow_id, user_id: item.user_id, flow_name: item.flow_name,
             branch_id: item.branch_id, context_id: item.context_id, project_id: item.project_id,
-            first_message: item.first_message, last_activity: item.last_activity, snippet: item.snippet, match_task_id: item.match_task_id,
+            first_message: item.first_message, last_activity: requireUtcInstant(item.last_activity), snippet: item.snippet, match_task_id: item.match_task_id,
         };
     });
     const next = scope.offset + page.limit;

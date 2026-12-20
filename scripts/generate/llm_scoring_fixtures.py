@@ -12,7 +12,6 @@ import argparse
 import asyncio
 import json
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx2
@@ -38,6 +37,7 @@ from core.clients.scheduler_client import SchedulerClient  # noqa: E402
 from core.clients.service_client import ServiceClient  # noqa: E402
 from core.config import get_settings  # noqa: E402
 from core.db.oxyde_runtime import init_oxyde_databases  # noqa: E402
+from core.utils.time import utcnow_iso  # noqa: E402
 from tests.core.ai.scoring_fixture_support import (  # noqa: E402
     POOL_RANKING_PATH,
     PoolRankingSnapshot,
@@ -180,7 +180,7 @@ async def _build_snapshot() -> ScoringFixtureBuildResult:
     catalog_index = catalog_by_key(records_by_provider)
     rows = pool_rows_from_records(pool_records, catalog_index, settings=settings)
     ranking = pool_ranking_snapshot_from_rows(
-        generated_at=datetime.now(timezone.utc).isoformat(),
+        generated_at=utcnow_iso(),
         providers=fetched_providers,
         settings_hash_value=settings_hash(settings),
         rows=rows,

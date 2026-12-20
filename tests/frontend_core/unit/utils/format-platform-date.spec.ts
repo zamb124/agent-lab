@@ -1,3 +1,4 @@
+import { unixSecondsToMilliseconds } from '@platform/lib/utils/utc-clock.js';
 import { utcFromMilliseconds } from '@platform/lib/utils/instant.js';
 import { describe, it, expect } from 'vitest';
 import {
@@ -76,10 +77,21 @@ describe('calendar date and instant are different contracts', () => {
             expect(() => normalizeIsoDateForField(input)).toThrow(RangeError);
         },
     );
+    it('accepts only explicit decimal seconds for Play and push timers', () => {
+        expect(unixSecondsToMilliseconds('0')).toBe(0);
+        expect(utcFromMilliseconds(unixSecondsToMilliseconds('1'))).toBe('1970-01-01T00:00:01.000Z');
+        expect(utcFromMilliseconds(unixSecondsToMilliseconds('253402300799'))).toBe('9999-12-31T23:59:59.000Z');
+        for (const invalid of [null, 0, '', '01', '-1', ' 10', '1.01', '1e9', '0x10', '253402300800', '1800000000000']) {
+            expect(() => unixSecondsToMilliseconds(invalid)).toThrow(RangeError);
+        }
+    });
+
     it('uses explicit epoch milliseconds with the API year range', () => {
         expect(utcFromMilliseconds(-1)).toBe('1969-12-31T23:59:59.999Z');
         expect(utcFromMilliseconds(0)).toBe('1970-01-01T00:00:00.000Z');
-        for (const invalid of [0.1, NaN, 253402300800000]) {
+        expect(utcFromMilliseconds(-62135596800000)).toBe('0001-01-01T00:00:00.000Z');
+        expect(utcFromMilliseconds(253402300799999)).toBe('9999-12-31T23:59:59.999Z');
+        for (const invalid of [0.1, NaN, Infinity, -62135596800001, 253402300800000]) {
             expect(() => utcFromMilliseconds(invalid)).toThrow(RangeError);
         }
     });
