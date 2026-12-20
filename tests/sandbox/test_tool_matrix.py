@@ -1183,8 +1183,8 @@ async def test_guest_office_edits(
         if extension == "docx":
             assert docx_text(stored).splitlines() == [f"Order {call.key}", "Paid"]
         else:
-            sheet = load_workbook(BytesIO(stored))["Sheet1"]
-            assert [sheet[cell].value for cell in ("A1", "B2", "C3")] == [call.key, "keep", 42]
+            rows = tuple(load_workbook(BytesIO(stored))["Sheet1"].values)
+            assert (rows[0][0], rows[1][1], rows[2][2]) == (call.key, "keep", 42)
     finally:
         _ = await call("documents_delete", ref)
         _ = await call("documents_permanent_delete", ref)

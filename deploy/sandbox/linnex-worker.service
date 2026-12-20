@@ -4,6 +4,7 @@ Requires=linnex-containerd.service linnex-worker.socket
 After=linnex-containerd.service linnex-worker.socket
 
 [Service]
+Type=exec
 ExecStart=/opt/linnex/bin/sandbox-controller serve
 Restart=on-failure
 RestartSec=2
