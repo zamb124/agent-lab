@@ -4,11 +4,11 @@
 
 ## Purpose
 
-The component provides the shared platform interface for file card. The implementation renders a `platform-icon` and its related child elements.
+A card shows a file or folder in a grid. In an upload queue, `action="preview"` keeps the filename static and places status and progress below the name and size.
 
 ## When to use
 
-- Use `platform-file-card` for the file card interface; it is the canonical implementation shared by all SPAs.
+- For files, supply `fileSize` in bytes. For folders, set `itemKind="catalog"` and provide a `sizeLabel`.
 - Import `@platform/lib/components/platform-file-card.js` and select a variant declared in `manifest.yaml`.
 
 ## When not to use
@@ -25,7 +25,8 @@ The component provides the shared platform interface for file card. The implemen
 
 ## Variants and states
 
-- `default` — the manifest passes no properties; scenarios: `render`.
+- `default` shows a 245 KB PDF and its date.
+- In `preview`, put the explanation and progress indicator in the `status` slot and a labelled button in `actions`. The form owns the operation and retry logic. See [Office upload tests](../../../../frontend_core/browser/office/document-upload.spec.ts).
 
 Contract checks:
 
@@ -47,6 +48,10 @@ On coarse pointers and devices without hover the checkbox label expands to the p
 
 ```js
 const element = document.createElement('platform-file-card');
+element.fileName = 'Supply agreement.pdf';
+element.mimeType = 'application/pdf';
+element.fileSize = 250880;
+element.dateLabel = '12.05.2026';
 container.append(element);
 ```
 

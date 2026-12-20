@@ -1,7 +1,8 @@
-import { sendKeys } from '@web/test-runner-commands';
+import { emulateMedia, sendKeys, sendMouse } from '@web/test-runner-commands';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
+import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { CoreEvents, getPlatformBus, platformFileCreateOp } from '@platform/lib/events/index.js';
 import '@platform/lib/components/platform-modal-stack.js';
 import { documentsOp, documentUploadOp } from '../../../../apps/office/ui/events/resources/documents.resource.js';
@@ -127,6 +128,34 @@ describe('Office upload via Files', function () {
         expect(namespaces.every(value => value === 'default')).to.be.true;
     });
 
+    it('refreshes the original catalog without changing inspection or the checked files', async () => {
+        const bus = getPlatformBus();
+        const previous = platformWs.request;
+        const requests: unknown[] = [];
+        platformWs.request = async opts => {
+            requests.push(opts.payload);
+            return { items: [
+                { file_id: 'file-1', catalog_id: 'team', title: 'New.pdf' },
+                { file_id: 'old', catalog_id: 'team', title: 'Existing.pdf' },
+            ] };
+        };
+        try {
+            bus.dispatch(documentsOp.actions.setActiveCatalog, { catalogId: 'team' });
+            bus.dispatch(documentsOp.actions.setSelectedFile, { fileId: 'old' });
+            bus.dispatch(documentsOp.actions.setFileSelection, { fileIds: ['old'] });
+            await startUpload({ initialFiles: [file('New.pdf')] });
+            const state = () => documentsOp.selectors.slice(bus.getState());
+            await waitUntil(() => state().items?.length === 2, 'refreshed list');
+            expect(requests).to.have.length(1);
+            expect(requests[0]).to.deep.include({ catalog_ids: ['team'], q: null });
+            expect(state().selectedFileId).to.equal('old');
+            expect(state().selectedFileIds).to.deep.equal(['old']);
+            await waitUntil(() => !document.querySelector('office-document-upload-modal'), 'upload closed');
+        } finally {
+            platformWs.request = previous;
+        }
+    });
+
     it('restarts a rejected transfer and cleans up its partial upload', async () => {
         failFile = true;
         const modal = await openUpload({ initialFiles: [file('a.pdf')] });
@@ -181,6 +210,35 @@ describe('Office upload via Files', function () {
         expect(bound).to.deep.equal([]);
     });
 
+    it('stops the current transfer without losing the queue or resending completed files', async () => {
+        let resume!: () => void;
+        const blocked = new Promise<void>(resolve => { resume = resolve; });
+        let parts = 0;
+        failBinding = false;
+        afterPart = () => ++parts === 3 ? blocked : undefined;
+        const modal = await openUpload({ initialFiles: [file('first.pdf'), file('next.pdf'), file('last.pdf')] });
+        const root = shadow(modal);
+        const stop = qs(shadow(qs(root, 'platform-button[variant="ghost"]')), 'button');
+        try {
+            await waitUntil(() => parts === 3, 'second file in progress');
+            expect(stop.disabled).to.be.false;
+            stop.click();
+            await elementUpdated(modal);
+            expect(stop.disabled).to.be.true;
+        } finally {
+            resume();
+        }
+        await waitUntil(() => root.querySelector('.stopped') && !modal.loading, 'batch stopped');
+        expect(aborted).to.equal(1);
+        expect(parts).to.equal(3);
+        expect(bound).to.deep.equal(['file-1']);
+        expect(qsa(root, '.pending')).to.have.length(1);
+        qs(shadow(qs(root, 'platform-button[variant="primary"]')), 'button').click();
+        await waitUntil(() => !modal.isConnected, 'remaining files uploaded');
+        expect(created).to.deep.equal(['first.pdf', 'next.pdf', 'next.pdf', 'last.pdf']);
+        expect(bound).to.deep.equal(['file-1', 'file-3', 'file-4']);
+    });
+
     it('stops before the next part when the company changes', async () => {
         let parts = 0;
         afterPart = () => {
@@ -194,6 +252,37 @@ describe('Office upload via Files', function () {
         expect(parts).to.equal(1);
         expect(bound).to.deep.equal([]);
         expect(created).to.have.length(1);
+    });
+
+    it('gives the picker a raised edge, hover and inset press without moving', async () => {
+        await emulateMedia({ reducedMotion: 'reduce' });
+        try {
+            await sendMouse({ type: 'move', position: [0, 0] });
+            const dialog = await openUpload();
+            const root = shadow(dialog);
+            qs(root, 'input[type="file"]').addEventListener('click', (event: Event) => event.preventDefault());
+            const trigger = qs(root, '.drop-zone');
+            await document.fonts.ready;
+            const bounds = trigger.getBoundingClientRect();
+            const style = getComputedStyle(trigger);
+            const rest = style.backgroundColor;
+            const edge = style.boxShadow;
+            expect(edge).to.include('inset');
+            await sendMouse({ type: 'move', position: [Math.round(bounds.x + 12), Math.round(bounds.y + 12)] });
+            expect(style.backgroundColor).not.to.equal(rest);
+            await sendMouse({ type: 'down' });
+            try {
+                expect(style.boxShadow).not.to.equal(edge);
+                expect(style.boxShadow).to.include('inset');
+                expect(trigger.getBoundingClientRect().toJSON()).to.deep.equal(bounds.toJSON());
+            } finally {
+                await sendMouse({ type: 'up' });
+            }
+            expect(style.boxShadow).to.equal(edge);
+        } finally {
+            await sendMouse({ type: 'move', position: [0, 0] });
+            await emulateMedia({ reducedMotion: 'no-preference' });
+        }
     });
 
     it('opens the picker once per keyboard action and restores focus on removal', async () => {

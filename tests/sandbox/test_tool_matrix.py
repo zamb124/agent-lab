@@ -535,10 +535,12 @@ async def test_guest_visualization(call: ToolSession) -> None:
     try:
         first = track(created)
         title = f"Paid {call.key}"
-        updated = await call("update_viz", {"file_id": first, "title": title})
+        updated = await call(
+            "update_viz", {"file_id": first, "title": title}, state={"files": created["files"]}
+        )
         current = track(updated)
         assert updated["previous_file_id"] == first
-        opened = await call("viz_open_file", {"file_id": current})
+        opened = await call("viz_open_file", {"file_id": current}, state={"files": updated["files"]})
         blocks = opened["blocks"]
         assert isinstance(blocks, list) and len(blocks) == 1
         block = blocks[0]
@@ -663,13 +665,15 @@ async def test_guest_catalog_access(call: ToolSession, system_user2_id: str) -> 
     assert isinstance(members, list)
     assert any(isinstance(row, dict) and row["user_id"] == system_user2_id for row in members)
     assert (await call("documents_catalog_rag_status", folder))["enabled"] is False
-    _ = await call("documents_patch_access", {**access, "link_enabled": True, "link_permission": "viewer"})
+    enabled = await call("documents_patch_access", {**access, "link_enabled": True, "link_permission": "viewer"})
     try:
-        original = (await call("documents_get_access", access))["public_url"]
+        original = enabled["public_url"]
         assert isinstance(original, str) and "/documents/p/" in original
         rotated = (await call("documents_rotate_public_link", access))["public_url"]
         assert isinstance(rotated, str) and "/documents/p/" in rotated and rotated != original
-        assert (await call("documents_get_access", access))["public_url"] == rotated
+        permissions = await call("documents_get_access", access)
+        assert permissions["link_enabled"] is True and permissions["link_permission"] == "viewer"
+        assert permissions.get("public_url") is None
     finally:
         _ = await call("documents_patch_access", {**access, "link_enabled": False})
     assert (await call("documents_get_access", access))["link_enabled"] is False

@@ -371,6 +371,9 @@
         "add": "Add files",
         "pending": "Waiting",
         "completed": "Ready {{done}} of {{count}}",
+        "stop": "Stop",
+        "stopping": "Stopping…",
+        "stopped": "Stopped. The next upload will restart this file.",
         "retry": "Retry ({{count}})"
     },
     "toast": {

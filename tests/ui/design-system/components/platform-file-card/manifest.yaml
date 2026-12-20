@@ -10,7 +10,7 @@ variants:
       item-kind: "file"
       file-name: "Договор поставки.pdf"
       mime-type: "application/pdf"
-      size-label: "245 КБ"
+      file-size: 250880
       date-label: "12.05.2026"
     scenarios: [render]
 playwright:

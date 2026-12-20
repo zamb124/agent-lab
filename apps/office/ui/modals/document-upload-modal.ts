@@ -18,7 +18,7 @@ interface UploadEntry {
     file: File;
     fileId?: string;
     percent: number;
-    status: 'pending' | 'uploading' | 'registering' | 'done' | 'failed' | 'unconfirmed';
+    status: 'pending' | 'uploading' | 'registering' | 'done' | 'failed' | 'stopped' | 'unconfirmed';
 }
 
 export class OfficeDocumentUploadModal extends PlatformFormModal {
@@ -37,7 +37,7 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
     private readonly transfer = this.useOp('platform/file_create');
     private readonly register = this.useOp('office/document_upload');
     private readonly entries: UploadEntry[] = [];
-    private readonly abort = new AbortController();
+    private abort = new AbortController();
     private nextKey = 0;
     private readonly namespace = platformNamespaceHeader(this.bus)['X-Platform-Namespace'];
     private readonly identity = this.select(state => ({
@@ -123,7 +123,7 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
     }
 
     private active(): boolean {
-        return this.isConnected && !this.closing && !this.abort.signal.aborted
+        return this.isConnected && !this.closing
             && this.owner?.user === this.identity.value.user
             && this.owner?.company === this.identity.value.company
             && this.namespace === platformNamespaceHeader(this.bus)['X-Platform-Namespace'];
@@ -151,7 +151,7 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
     }
 
     private remaining(): UploadEntry[] {
-        return this.entries.filter(entry => entry.status === 'pending' || entry.status === 'failed');
+        return this.entries.filter(entry => entry.status === 'pending' || entry.status === 'failed' || entry.status === 'stopped');
     }
 
     private async submitEntry(entry: UploadEntry): Promise<void> {
@@ -169,11 +169,16 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
                         this.abort.abort();
                         return;
                     }
+                    if (this.abort.signal.aborted) return;
                     entry.percent = Math.floor(loaded * 100 / total);
                     this.requestUpdate();
                 },
             });
             if (!this.active()) return;
+            if (this.abort.signal.aborted) {
+                entry.status = 'stopped';
+                return;
+            }
             if (!isPlainRecord(result) || typeof result.file_id !== 'string' || !result.file_id) {
                 // The final acknowledgement can be lost after all parts have reached Files.
                 const status = this.transfer.failureStatus;
@@ -200,11 +205,12 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
         if (!this.catalogId) throw new Error('OfficeDocumentUploadModal: catalogId required');
         const pending = this.remaining();
         if (!pending.length) return;
+        if (this.abort.signal.aborted) this.abort = new AbortController();
         this.loading = true;
         try {
             for (const entry of pending) {
                 await this.submitEntry(entry);
-                if (!this.active()) return;
+                if (!this.active() || this.abort.signal.aborted) return;
             }
             this.isDirty = this.entries.some(entry => entry.status !== 'done');
             if (!this.isDirty) {
@@ -224,6 +230,16 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
         }
     }
 
+    private transferring(): boolean {
+        return this.loading && this.entries.some(entry => entry.status === 'uploading' && entry.percent < 100);
+    }
+
+    private readonly stopBatch = () => {
+        if (!this.transferring() || this.abort.signal.aborted) return;
+        this.abort.abort();
+        this.requestUpdate();
+    };
+
     protected override footerSubmit() {
         const pending = this.remaining();
         const failed = pending.some(entry => entry.status === 'failed');
@@ -231,7 +247,17 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
             : failed ? this.t('document_upload_modal.retry', { count: pending.length })
             : pending.length > 1 ? this.t('document_upload_modal.submit_count', { count: pending.length })
             : this.t('document_upload_modal.submit');
-        return { label, disabled: !pending.length };
+        const action = { label, disabled: !pending.length };
+        if (!this.transferring()) return action;
+        const stopping = this.abort.signal.aborted;
+        return {
+            ...action,
+            busyCancel: {
+                label: stopping ? this.t('document_upload_modal.stopping') : this.t('document_upload_modal.stop'),
+                disabled: stopping,
+                run: this.stopBatch,
+            },
+        };
     }
 
     override renderHeader() {
@@ -240,6 +266,7 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
 
     private statusLabel(entry: UploadEntry): string {
         switch (entry.status) {
+            case 'stopped': return this.t('document_upload_modal.stopped');
             case 'pending': return this.t('document_upload_modal.pending');
             case 'uploading': return this.t('document_upload_modal.status_uploading', { percent: entry.percent });
             case 'registering': return this.t('document_upload_modal.registering');
@@ -304,7 +331,7 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
                 </button>
                 <p class="summary ${failed ? 'error' : ''}" role="status" aria-atomic="true">
                     ${failed ? this.t('document_upload_modal.upload_partial', { done, failed })
-                        : this.loading ? this.t('document_upload_modal.completed', { done, count })
+                        : this.loading || done ? this.t('document_upload_modal.completed', { done, count })
                         : count ? this.t('document_upload_modal.files_count', { count }) : nothing}
                 </p>
                 ${count ? html`<div class="file-list">
