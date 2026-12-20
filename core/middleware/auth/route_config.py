@@ -289,6 +289,10 @@ ROUTE_RULES: list[RouteRule] = [
     # Страница подтверждения подключения Linnex Desktop — публичная входная
     # точка: JS сам проверяет авторизацию и открывает auth modal с returnPath,
     # approve API остаётся защищённым (паттерн страницы /join)
+    RouteRule("/frontend/api/mcp-oauth/register", skip=True),
+    RouteRule("/frontend/api/mcp-oauth/token", skip=True),
+    RouteRule("/frontend/api/mcp-oauth/revoke", skip=True),
+    RouteRule("/frontend/api/mcp-oauth/*", context_type="api", auth_required=True),
     RouteRule("/desktop-auth", auth_required=False, context_type="anonymous"),
     RouteRule("/api/companies/check-slug", context_type="api", auth_required=True),
     RouteRule("/api/companies/me", context_type="api", auth_required=True),
@@ -480,7 +484,10 @@ ROUTE_RULES: list[RouteRule] = [
 
     # API агентов (устаревший путь /api/v1)
     RouteRule("/flows/api/v1/tool-runtime/manifest", context_type="anonymous", auth_required=False),
-    RouteRule("/flows/api/v1/tool-runtime/call", context_type="anonymous", auth_required=False),
+    *(
+        RouteRule(f"/{owner}/api/internal/capabilities", context_type="anonymous", auth_required=False)
+        for owner in ("flows", "frontend", "office", "search", "wiki", "worktracker")
+    ),
     RouteRule("/flows/api/v1/internal/*", context_type="anonymous", auth_required=False),
     RouteRule("/flows/api/v1/browser-preview/*", context_type="anonymous", auth_required=False),
     # OpenAI LLM proxy: execution token | OnlyOffice editor JWT (apps/flows/src/llm_proxy/auth.py)

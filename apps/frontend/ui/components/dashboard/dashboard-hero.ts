@@ -32,7 +32,7 @@ export class DashboardHero extends PlatformElement {
             }
             h1 {
                 margin: 0;
-                font-size: clamp(var(--text-3xl), 4vw, var(--text-5xl));
+                font-size: clamp(var(--text-3xl), 4vw, var(--text-display-md));
                 font-weight: var(--font-bold);
                 line-height: 1.1;
                 background: linear-gradient(135deg, var(--text-primary) 10%, var(--accent) 85%);

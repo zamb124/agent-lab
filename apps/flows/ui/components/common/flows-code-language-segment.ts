@@ -13,6 +13,8 @@ import {
 } from '../../_helpers/flows-code-languages.js';
 import { isPlainObject } from '../../_helpers/flows-resolvers.js';
 
+const languageItems = flowCodeLanguageSegmentItems({ iconOnly: true });
+
 export class FlowsCodeLanguageSegment extends PlatformElement {
     static override properties: PropertyDeclarations = {
         value: { type: String },
@@ -37,8 +39,11 @@ export class FlowsCodeLanguageSegment extends PlatformElement {
                 display: flex;
                 width: 100%;
             }
-            platform-segmented-control {
-                max-width: 100%;
+            :host([slot="toolbar-start"]) platform-segmented-control::part(group) {
+                border: 0;
+                border-radius: var(--radius-md);
+                padding: 0;
+                background: transparent;
             }
         `,
     ];
@@ -52,6 +57,7 @@ export class FlowsCodeLanguageSegment extends PlatformElement {
     }
 
     _onChange(e: CustomEvent) {
+        e.stopPropagation();
         const detail = e.detail;
         if (!isPlainObject(detail)) {
             throw new Error('flows-code-language-segment: change detail required');
@@ -69,7 +75,7 @@ export class FlowsCodeLanguageSegment extends PlatformElement {
                 density=${this.density}
                 ?full-width=${this.fullWidth}
                 .value=${current}
-                .items=${flowCodeLanguageSegmentItems({ iconOnly: true })}
+                .items=${languageItems}
                 aria-label=${this.ariaLabel}
                 @change=${this._onChange}
             ></platform-segmented-control>

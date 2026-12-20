@@ -1,11 +1,15 @@
+import { fieldFeedback, type FieldFeedback } from '../../platform-element/field-feedback.js';
 import { html, css } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 
 export class PlatformFieldObject extends PlatformElement {
     static i18nNamespace = 'platform';
 
+    declare fieldFeedback: FieldFeedback | undefined;
+
     static override properties: PropertyDeclarations = {
+        fieldFeedback: { attribute: false },
         value: { type: Object },
         mode: { type: String },
         disabled: { type: Boolean },
@@ -14,7 +18,7 @@ export class PlatformFieldObject extends PlatformElement {
     declare value: unknown;
     declare mode: string;
     declare disabled: boolean;
-    _jsonError: string;
+    private draft: { text: string; value: unknown; invalid: boolean } | undefined;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -57,7 +61,13 @@ export class PlatformFieldObject extends PlatformElement {
         this.value = null;
         this.mode = 'view';
         this.disabled = false;
-        this._jsonError = '';
+    }
+
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        if (changed.has('mode') || (changed.has('value') && this.value !== this.draft?.value)) {
+            this.draft = undefined;
+        }
     }
 
     _onInput(e: InputEvent): void {
@@ -65,35 +75,22 @@ export class PlatformFieldObject extends PlatformElement {
         if (!(target instanceof HTMLTextAreaElement)) {
             throw new Error('platform-field-object: input target must be a textarea');
         }
-        const raw = target.value.trim();
-        if (raw === '') {
-            this._jsonError = '';
-            this.requestUpdate();
-            this.dispatchEvent(new CustomEvent('change', {
-                detail: { value: null },
-                bubbles: true,
-                composed: true,
-            }));
-            return;
-        }
-
+        const text = target.value;
+        let value: unknown;
         try {
-            const parsed: unknown = JSON.parse(raw);
-            if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            value = text.trim() === '' ? null : JSON.parse(text);
+            if (text.trim() && (value === null || typeof value !== 'object' || Array.isArray(value))) {
                 throw new SyntaxError('Expected an object');
             }
-            this._jsonError = '';
+        } catch (error) {
+            if (!(error instanceof SyntaxError)) throw error;
+            this.draft = { text, value: this.value, invalid: true };
             this.requestUpdate();
-            this.dispatchEvent(new CustomEvent('change', {
-                detail: { value: parsed },
-                bubbles: true,
-                composed: true,
-            }));
-        } catch (err) {
-            if (!(err instanceof SyntaxError)) throw err;
-            this._jsonError = this.t('platform_field.invalid_object');
-            this.requestUpdate();
+            return;
         }
+        this.draft = { text, value, invalid: false };
+        this.requestUpdate();
+        this.emit('change', { value });
     }
 
     _serialize(val: unknown): string {
@@ -109,17 +106,18 @@ export class PlatformFieldObject extends PlatformElement {
             return html`<pre class="view-json">${this._serialize(this.value)}</pre>`;
         }
 
+        const error = this.draft?.invalid ? this.t('platform_field.invalid_object') : '';
         return html`
             <textarea
                 aria-label=${this.ariaLabel}
-                aria-invalid=${this._jsonError !== ''}
+                ${fieldFeedback(this.fieldFeedback, error)}
                 class="field-pill-textarea"
-                .value=${this._serialize(this.value)}
+                .value=${this.draft?.text ?? this._serialize(this.value)}
                 placeholder=${(this.t('platform_field.object_placeholder') || 'platform_field.object_placeholder')}
                 ?disabled=${this.disabled}
                 @input=${this._onInput}
             ></textarea>
-            ${this._jsonError ? html`<div class="json-error" role="alert">${this._jsonError}</div>` : ''}
+            ${error ? html`<div class="json-error" role="alert">${error}</div>` : ''}
         `;
     }
 }

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
 from core.types import JsonObject
+from core.utils.time import Instant, UTCInput
 
 CallStatus = Literal["ringing", "active", "ended"]
 CallType = Literal["video"]
@@ -27,6 +27,11 @@ class TurnCredentials(BaseModel):
 
 class CallsInvitePayload(BaseModel):
     channel_id: str = Field(min_length=1)
+
+
+class CallsEmployeeInvitePayload(BaseModel):
+    call_id: str = Field(min_length=1)
+    employee_user_id: str = Field(min_length=1)
 
 
 class CallsAcceptPayload(BaseModel):
@@ -51,8 +56,8 @@ class CallsSignalPayload(BaseModel):
 class CallParticipantRead(BaseModel):
     user_id: str
     status: ParticipantStatus
-    joined_at: datetime | None = None
-    left_at: datetime | None = None
+    joined_at: Instant | None = None
+    left_at: Instant | None = None
 
 
 class CallRead(BaseModel):
@@ -62,9 +67,9 @@ class CallRead(BaseModel):
     call_type: CallType
     status: CallStatus
     livekit_room_name: str | None = None
-    started_at: datetime | None = None
-    ended_at: datetime | None = None
-    created_at: datetime
+    started_at: Instant | None = None
+    ended_at: Instant | None = None
+    created_at: Instant
     created_by_user_id: str
     participants: list[CallParticipantRead] = []
 
@@ -85,8 +90,8 @@ class CallLinkCreate(BaseModel):
         description="ID события platform calendar: создаётся канал calendar_meeting и ссылка.",
     )
     scheduled_title: str | None = None
-    scheduled_start_at: datetime | None = None
-    scheduled_end_at: datetime | None = None
+    scheduled_start_at: UTCInput | None = None
+    scheduled_end_at: UTCInput | None = None
     calendar_member_user_ids: list[str] | None = Field(
         default=None,
         description="Участники канала встречи (platform user_id), без создателя.",
@@ -121,18 +126,18 @@ class CallLinkRead(BaseModel):
     link_token: str
     channel_id: str
     call_type: CallType
-    expires_at: datetime
+    expires_at: Instant
     join_url: str
     title: str | None = None
-    scheduled_start_at: datetime | None = None
-    scheduled_end_at: datetime | None = None
+    scheduled_start_at: Instant | None = None
+    scheduled_end_at: Instant | None = None
     calendar_event_id: str | None = None
 
 
 class CallLinkPatch(BaseModel):
     scheduled_title: str | None = None
-    scheduled_start_at: datetime | None = None
-    scheduled_end_at: datetime | None = None
+    scheduled_start_at: UTCInput | None = None
+    scheduled_end_at: UTCInput | None = None
     calendar_member_user_ids: list[str] | None = Field(
         default=None,
         description="Полная синхронизация участников канала встречи (кроме создателя ссылки).",
@@ -161,11 +166,11 @@ class CallScheduledLinkRead(BaseModel):
     link_token: str
     channel_id: str
     title: str | None
-    scheduled_start_at: datetime
-    scheduled_end_at: datetime
+    scheduled_start_at: Instant
+    scheduled_end_at: Instant
     calendar_event_id: str
     join_url: str
-    expires_at: datetime
+    expires_at: Instant
 
 
 class CallLinkInfo(BaseModel):
@@ -181,7 +186,7 @@ class CallLinkInfo(BaseModel):
         description="URL аватара создателя ссылки (если задан в профиле).",
     )
     call_type: CallType
-    expires_at: datetime
+    expires_at: Instant
 
 
 class GuestJoinRequest(BaseModel):
@@ -189,8 +194,9 @@ class GuestJoinRequest(BaseModel):
 
 
 class CallsLinksListPayload(BaseModel):
-    start_at: datetime
-    end_at: datetime
+    ids_only: bool = False
+    start_at: UTCInput
+    end_at: UTCInput
     channel_id: str | None = Field(default=None)
     limit: int = Field(default=200, ge=1, le=1000)
     offset: int = Field(default=0, ge=0)

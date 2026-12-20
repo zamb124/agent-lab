@@ -9,6 +9,8 @@
  * stock-putaway-rules-page, stock-reorder-rules-page, stock-routes-page.
  */
 
+import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
+import { readInstantMilliseconds } from '@platform/lib/utils/instant.js';
 import { html } from 'lit';
 import type { PropertyValues, TemplateResult } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -22,7 +24,6 @@ import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-button.js';
-import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { stockPageStyles } from '../styles/stock-page.styles.js';
 import { StockEntityFormModal } from '../modals/stock-entity-form-modal.js';
 import type { StockEntityFormField } from '../modals/stock-entity-form-modal.js';
@@ -39,7 +40,7 @@ interface Column {
 interface FormField {
     key: string;
     labelKey: string;
-    type?: 'string' | 'number' | 'boolean' | 'enum' | 'date';
+    type?: 'string' | 'number' | 'boolean' | 'enum' | 'datetime';
     required?: boolean;
     options?: () => { value: string; label: string }[];
 }
@@ -74,7 +75,6 @@ abstract class StockSettingsPageBase extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         stockPageStyles,
-        responsiveTableStyles,
     ];
 
     protected abstract config: EntityConfig;
@@ -228,10 +228,9 @@ abstract class StockSettingsPageBase extends PlatformPage {
                     subtitle=${items.length ? subtitle : ''}
                 >
                     ${this._createOp !== null ? html`
-                        <platform-button slot="actions" variant="primary" data-create @click=${() => this._openCreate()}>
-                            <platform-icon name="plus" size="14"></platform-icon>
-                            ${this.t('settings.create')}
-                        </platform-button>
+                        <platform-button slot="actions" icon="plus"
+                            aria-label=${this.t('settings.create')}
+                            variant="primary" data-create @click=${() => this._openCreate()}></platform-button>
                     ` : ''}
                 </page-header>
                 ${this._renderToolbar()}
@@ -837,7 +836,7 @@ export class StockLotsPage extends StockSettingsPageBase {
         formFields: [
             { key: 'product_id', labelKey: 'lots.product', type: 'enum', required: true, options: () => this._productOptions() },
             { key: 'name', labelKey: 'lots.name', required: true },
-            { key: 'expiration_at', labelKey: 'lots.expiration', type: 'date' },
+            { key: 'expiration_at', labelKey: 'lots.expiration', type: 'datetime' },
             { key: 'barcode', labelKey: 'lots.barcode' },
         ],
         buildCreatePayload: (d) => ({
@@ -873,21 +872,20 @@ export class StockLotsPage extends StockSettingsPageBase {
     private _dateCell(row: PlainRow, key: string): TemplateResult | string {
         const v = row[key];
         if (typeof v !== 'string' || v === '') return '—';
-        const d = new Date(v);
-        if (Number.isNaN(d.getTime())) return '—';
-        const expired = d.getTime() < Date.now();
-        const soon = !expired && d.getTime() - Date.now() < 7 * 86_400_000;
-        return html`<span class=${expired ? 'date-expired' : soon ? 'date-soon' : ''}>${v.slice(0, 10)}</span>`;
+        const at = readInstantMilliseconds(v);
+        if (at === null) return '—';
+        const remaining = at - Date.now();
+        const expired = remaining < 0;
+        const soon = !expired && remaining < 7 * 86_400_000;
+        return html`<span class=${expired ? 'date-expired' : soon ? 'date-soon' : ''}>${formatPlatformDate(at, this.platformLocale)}</span>`;
     }
 
     private _fefoBadge(row: PlainRow): TemplateResult | string {
-        const exp = row.expiration_at;
-        if (typeof exp !== 'string' || exp === '') return '—';
-        const t = new Date(exp).getTime();
-        if (Number.isNaN(t)) return '—';
+        const t = readInstantMilliseconds(row.expiration_at);
+        if (t === null) return '—';
         if (t < Date.now()) return html`<span class="lot-badge expired">${this.t('lots.expired')}</span>`;
-        const removal = row.removal_at;
-        if (typeof removal === 'string' && removal !== '' && new Date(removal).getTime() < Date.now()) {
+        const removal = readInstantMilliseconds(row.removal_at);
+        if (removal !== null && removal < Date.now()) {
             return html`<span class="lot-badge blocked">${this.t('lots.blocked')}</span>`;
         }
         if (t - Date.now() < 7 * 86_400_000) return html`<span class="lot-badge soon">${this.t('lots.expiring_soon')}</span>`;

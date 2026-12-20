@@ -29,7 +29,7 @@ The component provides the shared platform interface for agent plan. The impleme
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Plan status labels are checked in both themes.
 
 ## Keyboard and accessibility
 

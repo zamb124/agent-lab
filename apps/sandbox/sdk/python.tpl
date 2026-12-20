@@ -30,7 +30,6 @@ class ExecutionStateView(dict):
         del self[name]
 
 
-out = sys.stdout
 sys.stdout = sys.stderr
 calls = os.fdopen(int(os.environ["LINNEX_CALL_FD"]), "w", encoding="utf-8")
 replies = os.fdopen(int(os.environ["LINNEX_REPLY_FD"]), encoding="utf-8")
@@ -93,4 +92,4 @@ except Interrupt as exc:
 except Exception as exc:
     response = {"failure": {"message": str(exc) or type(exc).__name__, "exception_type": type(exc).__name__,
                             "traceback": traceback.format_exc()}}
-json.dump({**response, "state": state}, out, ensure_ascii=False, allow_nan=False)
+print("result", json.dumps({**response, "state": state}, ensure_ascii=False, allow_nan=False), file=calls, flush=True)

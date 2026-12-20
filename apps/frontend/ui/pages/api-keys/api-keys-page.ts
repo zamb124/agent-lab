@@ -7,6 +7,8 @@
  * Поле `lastSecret` живёт в том же slice (extraReducer ресурса) и показывается в
  * баннере до явного `dismissSecret()`.
  */
+import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
+import '@platform/lib/components/platform-button.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -174,7 +176,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                         ${(Array.isArray(k.scopes) ? k.scopes : []).map((s: string) => html`<span class="scope-tag">${s}</span>`)}
                     </div>
                 </td>
-                <td data-label=${this.t('api_keys_page.col_created')}>${typeof k.created_at === 'string' || typeof k.created_at === 'number' ? new Date(k.created_at).toLocaleDateString() : ''}</td>
+                <td data-label=${this.t('api_keys_page.col_created')}>${typeof k.created_at === 'string' || typeof k.created_at === 'number' ? formatPlatformDate(k.created_at, this.platformLocale) : ''}</td>
                 <td class="record-controls">
                     <div class="record-actions">
                         <button class="btn btn-ghost" @click=${() => this._rename(k)}>
@@ -198,9 +200,9 @@ export class FrontendApiKeysPage extends PlatformPage {
                 title=${this.t('api_keys_page.title')}
                 subtitle=${this.t('api_keys_page.subtitle')}
             >
-                <button slot="actions" class="btn btn-primary" @click=${this._create}>
-                    ${this.t('api_keys_page.create')}
-                </button>
+                <platform-button slot="actions" icon="plus"
+                    aria-label=${this.t('api_keys_page.create')}
+                    variant="primary" @click=${this._create}></platform-button>
             </page-header>
             ${this._renderInfoBanner()}
             ${this._renderSecretBanner(lastSecret)}

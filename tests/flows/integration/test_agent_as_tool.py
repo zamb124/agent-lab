@@ -407,7 +407,7 @@ class TestToolRegistryInline:
     async def test_builtin_tools_in_repository(self, app):
         """Builtin tools резолвятся из in-process registry объектной формой без code.
 
-        Канон inline-архитектуры: builtins зарегистрированы в процессе (BUILTIN_TOOL_SPECS),
+        Канон inline-архитектуры: builtins зарегистрированы в процессе (builtin_tools()),
         DB-ряд ToolReference им не нужен — materialize возвращает registered builtin.
         """
         di = app.state.di

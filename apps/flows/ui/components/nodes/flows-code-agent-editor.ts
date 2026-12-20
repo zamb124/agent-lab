@@ -4,6 +4,8 @@
  * Детект — предложение с evidence; в конфиг значения пишутся явно по кнопке «Применить».
  */
 
+import { watchCodeAllowance } from '../../_helpers/code-allowance.js';
+import { renderSandboxTime, sandboxTimeStyles } from '@platform/lib/components/sandbox-time.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { editorSummary } from '../../styles/flows-shared.styles.js';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
@@ -16,7 +18,7 @@ import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-json-editor.js';
 import '@platform/lib/components/platform-spinner.js';
 import { buildCodeAgentSourceFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js';
-import { buildDocumentsCatalogEntryUrl } from '@platform/lib/utils/build-service-entry-url.js';
+import { buildDocumentsCatalogEntryUrl, buildServiceEntryUrl } from '@platform/lib/utils/build-service-entry-url.js';
 import { getActivePlatformNamespaceName } from '@platform/lib/utils/platform-namespace.js';
 import { glassStyles } from '@platform/lib/styles/shared/glass.styles.js';
 import { commitShaFromGitUrl } from '../../_helpers/code-agent-git.js';
@@ -148,6 +150,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         _draftCommandText: { state: true },
         _treeLoading: { state: true },
         _buildLogLines: { state: true },
+        _balanceBlocked: { state: true },
     }
     declare nodeId: string;
     declare flowId: string;
@@ -166,9 +169,11 @@ export class FlowsCodeAgentEditor extends PlatformElement {
     declare _draftCommandText: string | null;
     declare _treeLoading: boolean;
     declare _buildLogLines: string[];
+    declare _balanceBlocked: boolean;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        sandboxTimeStyles,
         glassStyles,
         css`
             :host { display: block; height: 100%; min-height: 0; }
@@ -430,6 +435,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
             }
         `,
     ];
+    private _allowanceOp: OpController;
     private _importGitOp: OpController;
     private _importArchiveOp: OpController;
     private _rebuildOp: OpController;
@@ -441,6 +447,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
 
     constructor() {
         super();
+        this._allowanceOp = this.useOp('flows/code_allowance');
         this.nodeId = '';
         this.flowId = '';
         this.branchId = '';
@@ -458,6 +465,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         this._draftCommandText = null;
         this._treeLoading = false;
         this._buildLogLines = [];
+        this._balanceBlocked = false;
         this._importGitOp = this.useOp('flows/code_agent_import_git');
         this._importArchiveOp = this.useOp('flows/code_agent_import_archive');
         this._rebuildOp = this.useOp('flows/code_agent_rebuild');
@@ -517,9 +525,15 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         return '';
     }
 
+    override platformBusReady(): void {
+        super.platformBusReady();
+        watchCodeAllowance(this, this._allowanceOp);
+    }
+
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
         if (changed.has('flowId') || changed.has('nodeId') || changed.has('branchId')) {
+            this._balanceBlocked = false;
             this._buildLogLines = [];
             this._draftSourceUrl = null;
             this._draftSourceSha = null;
@@ -934,6 +948,8 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         ) {
             throw new Error('flows-code-agent-editor: invoke_listen_port must be int or null');
         }
+        this._balanceBlocked = false;
+        const { flowId, nodeId, branchId } = this;
         const rebuilt = await this._rebuildOp.run({
             flow_id: this.flowId,
             node_id: this.nodeId,
@@ -945,7 +961,9 @@ export class FlowsCodeAgentEditor extends PlatformElement {
             git_url: isArchiveUrl(this._liveSourceUrl()) ? '' : this._liveSourceUrl(),
             source_sha: this._liveSourceSha(),
         });
+        if (flowId !== this.flowId || nodeId !== this.nodeId || branchId !== this.branchId) return;
         if (rebuilt === null) {
+            this._balanceBlocked = this._rebuildOp.failureCode === 'billing_balance_blocked';
             return;
         }
         if (!isPlainObject(rebuilt) || typeof rebuilt.program_id !== 'string' || !/^[a-f0-9]{64}$/.test(rebuilt.program_id)) {
@@ -1183,7 +1201,17 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                     <p class="status-line build-log-hint">${this.t('code_agent_editor.build_log_hint')}</p>
                 ` : nothing}
                 ${digest.length > 0 ? html`<p class="status-line">${this.t('code_agent_editor.digest')}: ${digest}</p>` : nothing}
-                ${buildError.length > 0 ? html`<pre class="build-error" data-testid="code-agent-build-error">${buildError}</pre>` : nothing}
+                ${renderSandboxTime(this, this._allowanceOp.lastResult)}
+                ${this._balanceBlocked ? html`
+                    <div role="alert" data-testid="code-agent-balance-blocked">
+                        <p class="status-line">${this.t('code_agent_editor.balance_blocked')}</p>
+                        <a class="open-docs"
+                            href=${new URL('/billing', new URL(buildServiceEntryUrl('frontend'), window.location.origin)).href}
+                            target="_blank" rel="noopener">
+                            ${this.t('code_agent_editor.open_billing')}
+                        </a>
+                    </div>
+                ` : buildError.length > 0 ? html`<pre class="build-error" data-testid="code-agent-build-error">${buildError}</pre>` : nothing}
                 <div class="status-row">
                     <platform-button
                         data-testid="code-agent-rebuild"
@@ -1426,7 +1454,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                                 <p class="field-hint">${this.t('code_agent_editor.metadata_hint')}</p>
                                 <platform-json-editor
                                     validate-json
-                                    show-toolbar="false"
+                                    .showToolbar=${false}
                                     .readonly=${false}
                                     .value=${metadataTemplateStr}
                                     @change=${(e: CustomEvent) => {

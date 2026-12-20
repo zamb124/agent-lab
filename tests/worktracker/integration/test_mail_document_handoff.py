@@ -19,7 +19,7 @@ from tests.office.access_helpers import create_private_catalog, patch_access_mem
 
 @pytest.mark.asyncio
 async def test_comment_shares_one_attachment_without_the_mailbox(
-    worktracker_di, worktracker_service, office_client, sandbox_di, auth_headers_system,
+    worktracker_di, worktracker_service, office_client, sandbox_client, auth_headers_system,
     auth_headers_system_user2, system_user_id, system_user2_id, unique_id,
 ) -> None:
     binding_id = f"mb-{unique_id}"
@@ -54,7 +54,7 @@ async def test_comment_shares_one_attachment_without_the_mailbox(
     selected = await FileRecord.get(copied.json()["file_id"])
     assert selected and selected.file_id not in ids.values() and not selected.is_public
     assert selected.catalog_id == catalog
-    read = file_caller(sandbox_di, capability_files_read_request(
+    read = file_caller(sandbox_client.call, capability_files_read_request(
         user_id=system_user2_id, file_ids=[selected.file_id], context_id=unique_id,
     ))
     with pytest.raises(PlatformAccessDeniedError):
@@ -76,7 +76,7 @@ async def test_comment_shares_one_attachment_without_the_mailbox(
     ])
     with service_client_asgi_auth_context(auth_headers_system_user2):
         with pytest.raises(MailPermissionError):
-            await mail.get_message(company_id="system", mailbox_binding_id=binding_id, uid=message.uid)
+            await mail.get_message(company_id="system", mailbox_binding_id=binding_id, uid=message.uid, mark_seen=True)
     for original in ids.values():
         with pytest.raises(PlatformAccessDeniedError):
             await read("get_bytes", {"file_id": original})

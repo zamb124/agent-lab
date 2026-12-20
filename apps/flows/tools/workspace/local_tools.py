@@ -13,15 +13,11 @@
 поэтому смешанные волны (корпоративные + локальные тулы) не теряют результаты.
 """
 
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from apps.flows.src.tools.client_tool_park import raise_client_tool_interrupt
-from apps.flows.src.tools.decorator import tool
-
-if TYPE_CHECKING:
-    from apps.flows.src.state import ExecutionState
+from apps.flows.src.tools.sandbox_tool import sandbox_tool
 
 WORKSPACE_TAG = "workspace"
 
@@ -191,7 +187,7 @@ class LocalListDirArgs(BaseModel):
 
 
 class LocalMoveArgs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True, serialize_by_alias=True)
 
     from_path: str = Field(
         ...,
@@ -246,7 +242,7 @@ class LocalDownloadFileArgs(BaseModel):
     )
 
 
-@tool(
+local_read = sandbox_tool(
     name="local_read",
     description=(
         "Читает текстовый файл с компьютера пользователя из рабочей папки. "
@@ -256,21 +252,9 @@ class LocalDownloadFileArgs(BaseModel):
     tags=[WORKSPACE_TAG],
     parameters_model=LocalReadArgs,
 )
-async def local_read(
-    path: str,
-    offset: int = 1,
-    limit: int = 400,
-    *,
-    state: "ExecutionState",
-) -> str:
-    _ = state
-    raise_client_tool_interrupt(
-        "local_read",
-        {"path": path, "offset": offset, "limit": limit},
-    )
 
 
-@tool(
+local_write = sandbox_tool(
     name="local_write",
     description=(
         "Записывает файл на компьютере пользователя в рабочей папке (создаёт или перезаписывает). "
@@ -280,20 +264,9 @@ async def local_read(
     parameters_model=LocalWriteArgs,
     confirmation_floor="preview",
 )
-async def local_write(
-    path: str,
-    content: str,
-    *,
-    state: "ExecutionState",
-) -> str:
-    _ = state
-    raise_client_tool_interrupt(
-        "local_write",
-        {"path": path, "content": content},
-    )
 
 
-@tool(
+local_edit = sandbox_tool(
     name="local_edit",
     description=(
         "Точечно правит файл на компьютере пользователя: заменяет точный фрагмент search_text на replacement_text. "
@@ -303,27 +276,9 @@ async def local_write(
     parameters_model=LocalEditArgs,
     confirmation_floor="preview",
 )
-async def local_edit(
-    path: str,
-    search_text: str,
-    replacement_text: str,
-    replace_all: bool = False,
-    *,
-    state: "ExecutionState",
-) -> str:
-    _ = state
-    raise_client_tool_interrupt(
-        "local_edit",
-        {
-            "path": path,
-            "search_text": search_text,
-            "replacement_text": replacement_text,
-            "replace_all": replace_all,
-        },
-    )
 
 
-@tool(
+local_glob = sandbox_tool(
     name="local_glob",
     description=(
         "Ищет файлы по glob-шаблону на компьютере пользователя в рабочей папке "
@@ -332,20 +287,9 @@ async def local_edit(
     tags=[WORKSPACE_TAG],
     parameters_model=LocalGlobArgs,
 )
-async def local_glob(
-    pattern: str,
-    path: str = ".",
-    *,
-    state: "ExecutionState",
-) -> str:
-    _ = state
-    raise_client_tool_interrupt(
-        "local_glob",
-        {"pattern": pattern, "path": path},
-    )
 
 
-@tool(
+local_grep = sandbox_tool(
     name="local_grep",
     description=(
         "Ищет совпадения по регулярному выражению в файлах рабочей папки пользователя "
@@ -354,31 +298,9 @@ async def local_glob(
     tags=[WORKSPACE_TAG],
     parameters_model=LocalGrepArgs,
 )
-async def local_grep(
-    pattern: str,
-    path: str = ".",
-    glob_pattern: str | None = None,
-    case_insensitive: bool = False,
-    context_lines: int = 0,
-    max_results: int = 100,
-    *,
-    state: "ExecutionState",
-) -> str:
-    _ = state
-    raise_client_tool_interrupt(
-        "local_grep",
-        {
-            "pattern": pattern,
-            "path": path,
-            "glob_pattern": glob_pattern,
-            "case_insensitive": case_insensitive,
-            "context_lines": context_lines,
-            "max_results": max_results,
-        },
-    )
 
 
-@tool(
+local_shell = sandbox_tool(
     name="local_shell",
     description=(
         "Выполняет команду системного shell на компьютере пользователя в рабочей папке. "
@@ -390,27 +312,9 @@ async def local_grep(
     parameters_model=LocalShellArgs,
     confirmation_floor="approval",
 )
-async def local_shell(
-    command: str,
-    workdir: str = ".",
-    timeout_seconds: int = 60,
-    read_only: bool = False,
-    *,
-    state: "ExecutionState",
-) -> str:
-    _ = state
-    raise_client_tool_interrupt(
-        "local_shell",
-        {
-            "command": command,
-            "workdir": workdir,
-            "timeout_seconds": timeout_seconds,
-            "read_only": read_only,
-        },
-    )
 
 
-@tool(
+local_upload_file = sandbox_tool(
     name="local_upload_file",
     description=(
         "Поднимает локальный бинарный файл (PDF, XLSX, DOCX, изображение, аудио) с компьютера "
@@ -421,19 +325,9 @@ async def local_shell(
     parameters_model=LocalUploadFileArgs,
     confirmation_floor="preview",
 )
-async def local_upload_file(
-    path: str,
-    *,
-    state: "ExecutionState",
-) -> str:
-    _ = state
-    raise_client_tool_interrupt(
-        "local_upload_file",
-        {"path": path},
-    )
 
 
-@tool(
+local_list_dir = sandbox_tool(
     name="local_list_dir",
     description=(
         "Показывает дерево директории на компьютере пользователя с размерами файлов. "
@@ -442,21 +336,9 @@ async def local_upload_file(
     tags=[WORKSPACE_TAG],
     parameters_model=LocalListDirArgs,
 )
-async def local_list_dir(
-    path: str = ".",
-    depth: int = 2,
-    include_hidden: bool = False,
-    *,
-    state: "ExecutionState",
-) -> str:
-    _ = state
-    raise_client_tool_interrupt(
-        "local_list_dir",
-        {"path": path, "depth": depth, "include_hidden": include_hidden},
-    )
 
 
-@tool(
+local_move = sandbox_tool(
     name="local_move",
     description=(
         "Перемещает или переименовывает файл/директорию на компьютере пользователя. "
@@ -466,20 +348,9 @@ async def local_list_dir(
     parameters_model=LocalMoveArgs,
     confirmation_floor="preview",
 )
-async def local_move(
-    from_path: str,
-    to_path: str,
-    *,
-    state: "ExecutionState",
-) -> str:
-    _ = state
-    raise_client_tool_interrupt(
-        "local_move",
-        {"from": from_path, "to": to_path},
-    )
 
 
-@tool(
+local_delete = sandbox_tool(
     name="local_delete",
     description=(
         "Перемещает файл или папку в системную корзину. Если корзина недоступна, операция завершается ошибкой. "
@@ -489,39 +360,18 @@ async def local_move(
     parameters_model=LocalDeleteArgs,
     confirmation_floor="approval",
 )
-async def local_delete(
-    path: str,
-    recursive: bool = False,
-    *,
-    state: "ExecutionState",
-) -> str:
-    _ = state
-    raise_client_tool_interrupt(
-        "local_delete",
-        {"path": path, "recursive": recursive},
-    )
 
 
-@tool(
+local_mkdir = sandbox_tool(
     name="local_mkdir",
     description="Создаёт директорию (включая родителей) на компьютере пользователя в рабочей папке.",
     tags=[WORKSPACE_TAG],
     parameters_model=LocalMkdirArgs,
     confirmation_floor="preview",
 )
-async def local_mkdir(
-    path: str,
-    *,
-    state: "ExecutionState",
-) -> str:
-    _ = state
-    raise_client_tool_interrupt(
-        "local_mkdir",
-        {"path": path},
-    )
 
 
-@tool(
+local_download_file = sandbox_tool(
     name="local_download_file",
     description=(
         "Скачивает файл платформы (file_id из файлов сессии) на компьютер пользователя "
@@ -531,14 +381,3 @@ async def local_mkdir(
     parameters_model=LocalDownloadFileArgs,
     confirmation_floor="preview",
 )
-async def local_download_file(
-    file_id: str,
-    path: str,
-    *,
-    state: "ExecutionState",
-) -> str:
-    _ = state
-    raise_client_tool_interrupt(
-        "local_download_file",
-        {"file_id": file_id, "path": path},
-    )

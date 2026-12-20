@@ -31,25 +31,25 @@ def test_detect_node_main_field() -> None:
 def test_detect_go_cmd_single() -> None:
     result = detect_language({"go.mod": b"module x\n", "cmd/worker/main.go": b"package main\n"})
     assert result.language == "go"
-    assert result.suggested_argv == ["/app/server"]
+    assert result.suggested_argv == ["./server"]
 
 
 def test_detect_rust_crate_name() -> None:
     result = detect_language({"Cargo.toml": b'[package]\nname = "myapp"\n'})
     assert result.language == "rust"
-    assert result.suggested_argv == ["/app/myapp"]
+    assert result.suggested_argv == ["./myapp"]
 
 
 def test_detect_java_maven() -> None:
     result = detect_language({"pom.xml": b"<project/>\n"})
     assert result.language == "java"
-    assert result.suggested_argv == ["java", "-jar", "/app/app.jar"]
+    assert result.suggested_argv == ["java", "-jar", "./app.jar"]
 
 
 def test_detect_dotnet_csproj() -> None:
     result = detect_language({"MyApp.csproj": b"<Project/>\n"})
     assert result.language == "dotnet"
-    assert result.suggested_argv == ["dotnet", "/app/MyApp.dll"]
+    assert result.suggested_argv == ["dotnet", "./MyApp.dll"]
 
 
 def test_detect_php() -> None:
@@ -200,7 +200,7 @@ def test_detect_dotnet_nested_csproj() -> None:
     det = detect_language(tree)
     assert det is not None
     assert det.language == GuestLanguage.DOTNET
-    assert det.suggested_argv == ["dotnet", "/app/App.dll"]
+    assert det.suggested_argv == ["dotnet", "./App.dll"]
 
 
 def test_detect_dotnet_root_csproj_preferred() -> None:
@@ -211,7 +211,7 @@ def test_detect_dotnet_root_csproj_preferred() -> None:
     }
     det = detect_language(tree)
     assert det is not None
-    assert det.suggested_argv == ["dotnet", "/app/Root.dll"]
+    assert det.suggested_argv == ["dotnet", "./Root.dll"]
 
 
 @pytest.mark.parametrize(
@@ -223,6 +223,9 @@ def test_detect_dotnet_root_csproj_preferred() -> None:
         'steps = [["   "]]\noutputs = ["bin/app"]',
         'steps = [["make"]]\noutputs = ["../app"]',
         'steps = [["make"]]\noutputs = ["a", "a"]',
+        'steps = [["make"]]\noutputs = ["vendor/", "vendor/a"]',
+        'steps = [["make"]]\noutputs = ["vendor//"]',
+        'steps = [["make"]]\noutputs = ["a", "a/"]',
         'steps = [["make"]]\noutputs = [".linnex-task.json"]',
         'steps = [["make"]]\noutputs = ["bin/.wh.app"]',
         '[runtime]\napt = ["--invalid"]',
@@ -231,3 +234,100 @@ def test_detect_dotnet_root_csproj_preferred() -> None:
 def test_reject_invalid_build_recipe(spec: str) -> None:
     with pytest.raises(ValueError):
         _ = parse_sandbox_toml(f"[build]\n{spec}".encode())
+
+
+def test_native_command_and_packages_follow_the_manifest() -> None:
+    detection = detect_language({
+        "sandbox.toml": b"""
+language = "generic"
+[build]
+apt = ["curl"]
+[runtime]
+executables = ["bin/report"]
+apt = ["curl", "sed"]
+[invoke]
+kind = "cli"
+argv = ["./bin/report"]
+""",
+        "bin/report": b"executable",
+    })
+    assert detection.suggested_argv == ["./bin/report"]
+    assert detection.apt == ["curl", "sed"]
+    assert detection.warnings == []
+
+
+def test_project_dependencies_require_a_digest_and_size() -> None:
+    with pytest.raises(ValueError, match="sha256"):
+        _ = parse_sandbox_toml(b'[runtime.dependencies."file"]\nurl="https://files.pythonhosted.org/a"\nsize=42')
+
+
+def test_python_lock_is_an_offline_build_step() -> None:
+    recipe = b'language="python"\n[build]\nlock={file="uv.lock",roots=["jsonpatch"]}\noutputs=["vendor/"]\n[invoke]\nkind="cli"\nargv=["python3","app.py"]'
+    lock = parse_sandbox_toml(recipe).build.lock
+    assert lock and lock.roots == ["jsonpatch"]
+    files = {"sandbox.toml": recipe}
+    assert "uv.lock" in detect_language(files).warnings[0]
+    assert not detect_language({**files, "uv.lock": b""}).warnings
+    for invalid in (
+        recipe.replace(b'"python"', b'"node"'),
+        recipe.replace(b'"jsonpatch"', b''),
+        recipe.replace(b'outputs=["vendor/"]', b''),
+    ):
+        with pytest.raises(ValueError):
+            _ = parse_sandbox_toml(invalid)
+
+
+@pytest.mark.parametrize(("language", "name", "manifest"), [
+    ("node", "package-lock.json", "package.json"),
+    ("rust", "Cargo.lock", "Cargo.toml"),
+    ("ruby", "Gemfile.lock", "Gemfile"),
+])
+def test_project_lock_identifies_language_and_missing_files(language: str, name: str, manifest: str) -> None:
+    recipe = f'[build]\nlock={{file="{name}"}}\noutputs=["app"]\n[invoke]\nkind="cli"\nargv=["./app"]'.encode()
+    bare = {name: b"", manifest: b""}
+    hint = detect_language(bare)
+    assert any(f'build.lock.file = "{name}"' in text for text in hint.warnings)
+    files = {"sandbox.toml": recipe}
+    result = detect_language(files)
+    assert result.language == language
+    assert len(result.warnings) == 2
+    assert name in result.warnings[0] and manifest in result.warnings[1]
+    assert not detect_language({**files, name: b"", manifest: b""}).warnings
+    with pytest.raises(ValueError, match="roots"):
+        _ = parse_sandbox_toml(recipe.replace(b"}", b',roots=["test"]}'))
+    with pytest.raises(ValueError, match="requires language"):
+        _ = parse_sandbox_toml(b'language="python"\n' + recipe)
+
+
+def test_build_output_directory() -> None:
+    manifest = parse_sandbox_toml(b'[build]\nsteps = [["make"]]\noutputs = ["app", "vendor/"]')
+    assert list(manifest.build.outputs) == ["app", "vendor/"]
+
+
+def test_build_tool_permissions_are_bound_to_the_stage() -> None:
+    recipe = b'[build]\nsteps = [["./compile"]]\noutputs = ["bin/"]\n'
+    manifest = parse_sandbox_toml(recipe + b'executables = ["compile"]')
+    assert manifest.build.executables == ["compile"]
+    assert not manifest.runtime.executables
+    with pytest.raises(ValueError, match="build.executables require build steps"):
+        _ = parse_sandbox_toml(b'[build]\nexecutables = ["compile"]')
+    with pytest.raises(ValueError, match="inherit permissions"):
+        _ = parse_sandbox_toml(recipe + b'[runtime]\nexecutables = ["report"]')
+
+
+@pytest.mark.parametrize(("marker", "hint"), [
+    ("requirements.txt", "uv.lock"),
+    ("package.json", "package-lock.json"),
+    ("Gemfile", "Gemfile.lock"),
+    ("Cargo.toml", "Cargo.lock"),
+    ("go.mod", "build.dependencies"),
+    ("pom.xml", "build.dependencies"),
+    ("composer.json", "build.dependencies"),
+    ("app.csproj", "build.dependencies"),
+])
+def test_import_distinguishes_language_detection_from_installation(marker: str, hint: str) -> None:
+    files = {marker: b""}
+    detected = detect_language(files)
+    assert any(marker in warning and hint in warning for warning in detected.warnings)
+    files["sandbox.toml"] = b'[build]\nsteps=[["./build"]]\noutputs=["app"]\n[invoke]\nargv=["./app"]'
+    assert not detect_language(files).warnings

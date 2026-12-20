@@ -81,6 +81,15 @@ describe('PlatformFormModal', () => {
             await waitUntil(() => !!root.querySelector('.header-save-btn'));
             expect(root.querySelector('.form-footer platform-button[variant="primary"]')).to.equal(null);
             expect(qs<HTMLInputElement>(modal, 'input').value).to.equal('Новая задача');
+            Object.defineProperty(modal, 'footerSubmit', {
+                value: () => ({ label: 'Создать', disabled: true }),
+            });
+            modal.requestUpdate();
+            await elementUpdated(modal);
+            expect(root.querySelector('.header-save-btn')).to.equal(null);
+            const create = qs(root, '.form-footer platform-button[variant="primary"]');
+            expect(create.textContent?.trim()).to.equal('Создать');
+            expect(create.hasAttribute('disabled')).to.equal(true);
             modal.closeAfterSave();
             await waitUntil(() => !modal.isConnected, 'closed');
         } finally {

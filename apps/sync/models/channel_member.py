@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class SyncChannelMember(PlatformModel):
@@ -39,7 +39,7 @@ class SyncChannelMember(PlatformModel):
     channel_id: str = DbField(db_pk=True, max_length=64)
     user_id: str = DbField(max_length=64)
     company_id: str = DbField(max_length=100)
-    last_read_at: datetime | None = DbField(default=None)
+    last_read_at: datetime | None = instant_field(default=None)
     notifications_muted: bool = DbField(default=False)
 
     @classmethod
@@ -167,8 +167,6 @@ class SyncChannelMember(PlatformModel):
         if len(rows) == 0:
             return None
         last_read_at = rows[0].last_read_at
-        if last_read_at is not None and last_read_at.tzinfo is None:
-            last_read_at = last_read_at.replace(tzinfo=UTC)
         return last_read_at
 
     @classmethod

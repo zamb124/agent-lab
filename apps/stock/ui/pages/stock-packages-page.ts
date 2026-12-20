@@ -165,20 +165,20 @@ export class StockPackagesPage extends PlatformPage {
             <div class="section"><h2>${this.t('packages.contents')}</h2></div>
             ${quants.length === 0 && nested.length === 0
                 ? html`<platform-empty-state title=${this.t('packages.empty_contents')}></platform-empty-state>`
-                : html`<div class="table-card"><div class="scroll"><table><thead><tr>
+                : html`<div class="records-table-scroll"><table class="records-table"><thead><tr>
                     <th>${this.t('report.col_product')}</th>
                     <th class="num">${this.t('report.col_qty')}</th>
                     <th class="num">${this.t('report.col_reserved')}</th>
                 </tr></thead><tbody>
                     ${quants.map((q) => html`<tr>
-                        <td>${this._productName(q.product_id)}</td>
-                        <td class="num">${q.quantity}</td>
-                        <td class="num">${q.reserved_quantity}</td>
+                        <td data-label=${this.t('report.col_product')}>${this._productName(q.product_id)}</td>
+                        <td class="num" data-label=${this.t('report.col_qty')}>${q.quantity}</td>
+                        <td class="num" data-label=${this.t('report.col_reserved')}>${q.reserved_quantity}</td>
                     </tr>`)}
                     ${nested.map((n) => html`<tr>
                         <td colspan="3"><platform-icon name=${usageIcon(n.usage)} size="14"></platform-icon> ${n.name} <span style="color:var(--text-tertiary)">(${this.t('packages.nested')})</span></td>
                     </tr>`)}
-                </tbody></table></div></div>`}
+                </tbody></table></div>`}
         `;
     }
 

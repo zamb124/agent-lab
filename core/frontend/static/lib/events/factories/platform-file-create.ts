@@ -5,6 +5,7 @@
 import { HttpError } from '../http.js';
 import { isPlainRecord } from '../payload.js';
 import { createAsyncOp } from './async-op.js';
+import { platformNamespaceHeader } from '../../utils/platform-namespace-header.js';
 import { uploadPlatformFile } from '../../utils/platform-file-upload.js';
 
 type UploadProgress = (progress: { loaded: number; total: number }) => void;
@@ -30,7 +31,12 @@ export function createPlatformFileCreateOp(config: { name?: string } = {}) {
         name,
         transport: 'http',
         silent: true,
-        request: async ({ payload }: { payload: unknown }) => {
+        // Consumers such as Shop match the operation by spec. File and UI callbacks belong to the request only.
+        extraReducer: (state, event, events) => {
+            if (event.type !== events.REQUESTED || !isPlainRecord(event.payload)) return state;
+            return { ...state, lastRequest: { payload: { spec: event.payload.spec } } };
+        },
+        request: async ({ payload, ctx }) => {
             if (!isPlainRecord(payload) || !(payload.file instanceof File)) {
                 throw new Error(`${name}: payload.file (File) required`);
             }
@@ -43,8 +49,13 @@ export function createPlatformFileCreateOp(config: { name?: string } = {}) {
                 throw new Error('platform/file_create: expected AbortSignal');
             }
             const onProgress = uploadProgress(payload.onProgress, name);
+            const namespace = payload.namespace;
+            if (namespace !== undefined && (typeof namespace !== 'string' || !namespace.trim())) {
+                throw new Error(`${name}: namespace must be a non-empty string`);
+            }
+            const headers = namespace === undefined ? undefined : platformNamespaceHeader(ctx, namespace);
             try {
-                return await uploadPlatformFile({ signal, file: payload.file, spec, onProgress });
+                return await uploadPlatformFile({ signal, file: payload.file, spec, onProgress, headers });
             } catch (error) {
                 if (error instanceof HttpError) throw error;
                 if (signal?.aborted && error === signal.reason) {

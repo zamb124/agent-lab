@@ -140,7 +140,7 @@ async def test_office_create_and_upload_documents(
         .first,
     )
     upload_modal = await office_e2e_open_upload_modal(ui_page_system)
-    await expect(upload_modal.get_by_text("Перетащите файлы сюда")).to_be_visible(timeout=5000)
+    await expect(upload_modal.locator("button.drop-zone")).to_be_visible(timeout=5000)
     await scenario.step(
         "Окно загрузки с drag-and-drop",
         ui_page_system,
@@ -150,7 +150,7 @@ async def test_office_create_and_upload_documents(
         details_en="The upload window accepts files by simple drag-and-drop from your desktop. You can also pick via the button — several files upload in one batch.",
         focus=upload_modal.locator(".drop-zone").first,
     )
-    await upload_modal.locator("button.btn-secondary").click()
+    await upload_modal.locator('platform-button[variant="ghost"] button').click()
     await expect(upload_modal).to_be_hidden(timeout=15000)
     png_path = office_e2e_min_png_path(tmp_path, upload_name)
     await office_e2e_upload_file_ui(ui_page_system, png_path)

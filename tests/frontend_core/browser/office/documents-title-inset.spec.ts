@@ -100,15 +100,16 @@ describe('documents explorer title', function () {
         const toolbar = qs(stage, 'office-file-toolbar');
         const root = shadow(toolbar);
         const results = shadow(qs(stage, 'office-catalog-semantic-search-results'));
-        expect(qsa(root, '.search-mode-btn').length).to.equal(2);
-        expect(qs(root, '.search-mode-btn.active').textContent.trim()).to.equal(documentsRu.toolbar.searchModeLiteral);
+        const modes = shadow(qs(root, '.search-mode-segment'));
+        expect(qsa(modes, '.segment').length).to.equal(2);
+        expect(qs(modes, '.segment[aria-pressed=true]').textContent.trim()).to.equal(documentsRu.toolbar.searchModeLiteral);
         expect(qs(results, '.result-score').textContent).to.include('12');
         expect(qs(results, '.result-score').textContent).to.include('48');
         expect(qs(results, 'mark').textContent).to.equal('Порядок оплаты');
         expect(qs(results, '[role="status"]').textContent).to.include('2');
         expect(Reflect.get(qs(root, '.search-field'), 'placeholder')).to.equal(documentsRu.toolbar.selectionPlaceholder);
         toolbar.setAttribute('semantic-search-available', '');
-        await waitUntil(() => qsa(root, '.search-mode-btn').length === 3, 'semantic search available');
+        await waitUntil(() => qsa(modes, '.segment').length === 3, 'semantic search available');
         const reviewWidths = async (mode: string) => {
             for (const width of [1200, 390, 320]) {
                 await setViewport({width, height: 480});
@@ -151,9 +152,10 @@ describe('documents explorer title', function () {
         for (const width of [320, 375, 390, 430]) {
             await setViewport({ width, height: 700 });
             await waitUntil(() => !trigger.hidden && qs(root, '.command:not(.btn-primary)').slot === (width < 375 ? 'overflow' : 'actions'), 'actions fit');
-            const controls = [...qsa(root, '.view-btn, .command[slot="actions"]'), trigger];
+            const views = shadow(qs(root, '.view-toggle'));
+            const controls = [...qsa(views, '.segment'), ...qsa(root, '.command[slot="actions"]'), trigger];
             const bounds = toolbar.getBoundingClientRect();
-            const first = qs(root, '.view-btn').getBoundingClientRect();
+            const first = qs(views, '.segment').getBoundingClientRect();
             let right = bounds.left + bounds.width / 2;
             const title = qs(header, '.title').getBoundingClientRect();
             expect(title.y + title.height / 2).to.be.closeTo(first.y + first.height / 2, 1);

@@ -3,6 +3,7 @@
  */
 
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
+import { installFetchMock } from '../helpers/fake-fetch.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
@@ -73,9 +74,12 @@ function shellEl(): HTMLElement | null {
 
 describe('work item detail inset', function () {
     this.timeout(20_000);
+    let api: ReturnType<typeof installFetchMock>;
 
     beforeEach(async () => {
         resetPlatformState();
+        api = installFetchMock();
+        api.respondJson('GET', '/api/team/members', { items: [] });
         setDefaultI18nNamespace('worktracker');
         platformWs.request = (opts) => {
             if (opts.type === 'worktracker/work_items/item_requested') {
@@ -108,6 +112,7 @@ describe('work item detail inset', function () {
     });
 
     afterEach(() => {
+        api.uninstall();
         platformWs.request = realRequest;
         fixtureCleanup();
     });
@@ -153,5 +158,15 @@ describe('work item detail inset', function () {
             width: box.width,
             height: box.height,
         });
+
+        // Узкий остров при открытом сайдбаре на планшете.
+        detailIsland.style.width = '468px';
+        const editor = shell.querySelector('work-item-detail-editor')?.shadowRoot;
+        const main = editor?.querySelector('.wt-page-main');
+        const inspector = editor?.querySelector('.wt-inspector-sticky');
+        if (!main || !inspector) throw new Error('task columns required');
+        expect(main.getBoundingClientRect().width).to.be.greaterThan(360);
+        expect(inspector.getBoundingClientRect().top).to.be.at.least(main.getBoundingClientRect().bottom);
+        expect(inspector.getBoundingClientRect().width).to.equal(main.getBoundingClientRect().width);
     });
 });

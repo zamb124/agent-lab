@@ -32,6 +32,7 @@ alwaysApply: false
 ## Инварианты
 
 1. Тир резолва значения: параметр WS-сессии → `SpeechOverride`/строка `company_voice_providers` → каталог `provider_litserve_models` (первая `ready`-запись по `created_at`) → `settings.voice.*`. После `PUT`/`DELETE` компанейского override обязателен `invalidate_company_overrides_cache(company_id)`.
+   При явной смене провайдера профиль одного провайдера не наследует параметры и ключи другого. В Core проверка совместимости профиля компании выполняется и при чтении из кэша. Ветка Flow с тем же провайдером может заменить только голос, сохранив модель и язык.
 2. Per-company override — только `stt`/`tts`: REST отклоняет `vad` (`_reject_vad_path_kind`); VAD резолвится из настроек и каталога.
 3. Auth на WS — cookie `auth_token` → `_open_voice_session_context`; `session_id` — path-параметр.
 4. Адрес, ключи и модель провайдера собирает только `voice_resolver`: ни `apps/voice`, ни вызывающие сервисы не хранят provider-URL и secrets в своих настройках.

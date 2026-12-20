@@ -17,12 +17,15 @@
  * Свайп от левого края (>20px) → history.back() (как видимая альтернатива дублирующая жест).
  */
 
+import { MOBILE_MAX_WIDTH_PX } from '../../utils/viewport-breakpoints.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import type { RouterRoute } from '../../events/reducers/router.js';
 import type { SelectController } from '../../events/select-controller.js';
 import '../platform-icon.js';
+import { surfaceActionStyles } from '../../styles/shared/button.styles.js';
+import { observeModalLayers } from '../../utils/modal-z-stack.js';
 
 const EDGE_SWIPE_START_X = 20;
 const EDGE_SWIPE_TRIGGER_DX = 60;
@@ -51,20 +54,19 @@ export class PlatformTopBar extends PlatformElement {
     declare _routes: readonly RouterRoute[];
 
     private _routerSelect: SelectController<{ routeKey: string | null; routes: readonly RouterRoute[] }>;
-    private _boundTouchStart: (e: TouchEvent) => void;
-    private _boundTouchMove: (e: TouchEvent) => void;
-    private _boundTouchEnd: (e: TouchEvent) => void;
-    private _edgeSwipeStartX: number | null = null;
-    private _edgeSwipeStartY: number | null = null;
+    private _edgeStart: Touch | null = null;
+    private _stopObserving?: () => void;
+    private _layerOpen = false;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        surfaceActionStyles,
         css`
             :host {
                 display: none;
             }
 
-            @media (max-width: 767px) {
+            @media (max-width: ${MOBILE_MAX_WIDTH_PX}px) {
                 :host {
                     display: block;
                     position: sticky;
@@ -123,21 +125,10 @@ export class PlatformTopBar extends PlatformElement {
                 border-radius: var(--radius-lg);
                 color: var(--text-primary);
                 cursor: pointer;
-                transition: var(--motion-transition-interactive);
+                transition: var(--motion-transition-colors);
                 flex-shrink: 0;
-            }
-
-            .icon-btn:hover {
-                background: var(--glass-tint-strong);
-            }
-
-            .icon-btn:active {
-                transform: scale(0.94);
-            }
-
-            .icon-btn:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: 2px;
+                box-shadow: var(--platform-btn-edge);
+                --_surface-hover: var(--glass-tint-strong);
             }
         `,
     ];
@@ -155,19 +146,24 @@ export class PlatformTopBar extends PlatformElement {
             routeKey: s.router.routeKey,
             routes: s.router.routes,
         }));
-        this._boundTouchStart = (e: TouchEvent) => this._onTouchStart(e);
-        this._boundTouchMove = (e: TouchEvent) => this._onTouchMove(e);
-        this._boundTouchEnd = () => this._onTouchEnd();
     }
 
     override connectedCallback(): void {
         super.connectedCallback();
-        this.useDomEvent(document, 'touchstart', this._boundTouchStart, { passive: true });
-        this.useDomEvent(document, 'touchmove', this._boundTouchMove, { passive: true });
-        this.useDomEvent(document, 'touchend', this._boundTouchEnd, { passive: true });
+        const doc = this.ownerDocument;
+        this._stopObserving = observeModalLayers(doc, open => {
+            this._layerOpen = open;
+            if (open) this._edgeStart = null;
+        });
+        this.useDomEvent(doc, 'touchstart', this._onTouchStart, { passive: true });
+        this.useDomEvent(doc, 'touchmove', this._onTouchMove, { passive: true });
+        this.useDomEvent(doc, 'touchend', this._onTouchEnd, { passive: true });
+        this.useDomEvent(doc, 'touchcancel', this._cancelTouch, { passive: true });
     }
 
     override disconnectedCallback(): void {
+        this._stopObserving?.();
+        this._cancelTouch();
         super.disconnectedCallback();
     }
 
@@ -175,6 +171,7 @@ export class PlatformTopBar extends PlatformElement {
         super.willUpdate && super.willUpdate(changed);
         const v = this._routerSelect ? this._routerSelect.value : null;
         if (v) {
+            if (this._routeKey !== v.routeKey) this._cancelTouch();
             this._routeKey = v.routeKey;
             this._routes = Array.isArray(v.routes) ? v.routes : [];
         }
@@ -212,43 +209,31 @@ export class PlatformTopBar extends PlatformElement {
         }
     }
 
-    _onTouchStart(e: TouchEvent) {
-        if (window.innerWidth > 767) return;
-        if (!e.touches || e.touches.length !== 1) return;
-        const t = e.touches.item(0);
-        if (!t) return;
-        if (t.clientX <= EDGE_SWIPE_START_X) {
-            this._edgeSwipeStartX = t.clientX;
-            this._edgeSwipeStartY = t.clientY;
-        }
-    }
+    private readonly _cancelTouch = (): void => { this._edgeStart = null; };
 
-    _onTouchMove(e: TouchEvent) {
-        if (this._edgeSwipeStartX === null) return;
-        if (!e.touches || e.touches.length !== 1) return;
-        const t = e.touches.item(0);
-        if (!t) return;
-        const dx = t.clientX - this._edgeSwipeStartX;
-        const startY = this._edgeSwipeStartY;
-        const dy = Math.abs(t.clientY - (startY === null ? 0 : startY));
-        if (dy > 40) {
-            this._edgeSwipeStartX = null;
-            this._edgeSwipeStartY = null;
-            return;
-        }
-        if (dx >= EDGE_SWIPE_TRIGGER_DX) {
-            this._edgeSwipeStartX = null;
-            this._edgeSwipeStartY = null;
-            if (this._hasParent() && !this.hideBack) {
-                this._onBackClick();
-            }
-        }
-    }
+    private readonly _onTouchStart = (event: TouchEvent): void => {
+        const touch = event.touches.length === 1 ? event.touches.item(0) : null;
+        this._edgeStart = touch && touch.clientX <= EDGE_SWIPE_START_X && !event.defaultPrevented
+            && !this._layerOpen && !this.hideBack && this._hasParent() && this.getClientRects().length
+            ? touch : null;
+    };
 
-    _onTouchEnd(): void {
-        this._edgeSwipeStartX = null;
-        this._edgeSwipeStartY = null;
-    }
+    private readonly _onTouchMove = (event: TouchEvent): void => {
+        const start = this._edgeStart;
+        if (!start) return;
+        const touch = event.touches.item(0);
+        if (!touch || touch.identifier !== start.identifier || event.touches.length !== 1
+            || Math.abs(touch.clientY - start.clientY) > 40) this._cancelTouch();
+    };
+
+    private readonly _onTouchEnd = (event: TouchEvent): void => {
+        const start = this._edgeStart;
+        this._cancelTouch();
+        if (!start || event.defaultPrevented || this.hideBack || !this._hasParent()) return;
+        const end = event.changedTouches.item(0);
+        if (end && end.identifier === start.identifier && Math.abs(end.clientY - start.clientY) <= 40
+            && end.clientX - start.clientX >= EDGE_SWIPE_TRIGGER_DX) this._onBackClick();
+    };
 
     _renderLeft(): TemplateResult {
         const hasSlot = this.querySelector('[slot="left"]');
@@ -261,7 +246,7 @@ export class PlatformTopBar extends PlatformElement {
         return html`
             <button
                 type="button"
-                class="icon-btn"
+                class="icon-btn surface-action"
                 aria-label=${aria}
                 @click=${this._onBackClick}
             >

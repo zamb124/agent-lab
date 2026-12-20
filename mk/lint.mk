@@ -12,9 +12,13 @@ lint:
 			$(MAKE) --no-print-directory lint-file FILE="$$lint_target"; \
 		done; \
 	else \
-		$(MAKE) --no-print-directory _lint-py lint-ts; \
+		$(MAKE) --no-print-directory _lint-py lint-ts lint-sandbox; \
 		echo "lint: OK"; \
 	fi
+
+.PHONY: lint-sandbox
+lint-sandbox:
+	@cd apps/sandbox && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings
 
 lint-ts:
 	@echo "=== lint-ts: typecheck (tsc) ==="
@@ -40,12 +44,15 @@ lint-file:
 			echo "=== lint-file: basedpyright ==="; \
 			uv run basedpyright --level warning --warnings "$(FILE)"; \
 			;; \
+		apps/sandbox/*.rs|apps/sandbox/*Cargo.toml|apps/sandbox/Cargo.lock) \
+			$(MAKE) --no-print-directory lint-sandbox; \
+			;; \
 		*.js|*.ts) \
 			$(MAKE) --no-print-directory lint-ts; \
 			;; \
 		*) \
 			echo "lint: unsupported file type: $(FILE)" >&2; \
-			echo "lint: поддерживаются .py, .js и .ts; полная проверка — make lint" >&2; \
+			echo "lint: поддерживаются .py, .js, .ts и Rust Sandbox; полная проверка — make lint" >&2; \
 			exit 1; \
 			;; \
 	esac

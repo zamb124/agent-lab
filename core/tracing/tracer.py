@@ -34,6 +34,7 @@ from core.types import (
     otel_attributes_to_json_object,
     require_json_object,
 )
+from core.utils.time import format_instant, utcnow
 
 from .context import TraceContext, get_current_trace_context
 from .operation_log_mirror import log_operation_finished, log_tool_call_finished
@@ -44,7 +45,7 @@ logger = get_logger(__name__)
 def _span_event_timestamp(timestamp: int | None) -> str | None:
     if timestamp is None:
         return None
-    return datetime.fromtimestamp(timestamp / 1_000_000_000, tz=timezone.utc).isoformat()
+    return format_instant(datetime.fromtimestamp(timestamp / 1000000000, tz=timezone.utc))
 
 
 def _sdk_span(span: OtelSpan) -> SDKSpan:
@@ -316,7 +317,7 @@ class PlatformTracer:
             logger.debug("tracing.span_not_persisted", operation_name=operation_name)
             return
 
-        end_time = datetime.now(timezone.utc)
+        end_time = utcnow()
         readable_span = _sdk_span(span)
         status = "OK"
         status_message = None
@@ -445,7 +446,7 @@ class PlatformTracer:
         trace_ctx: TraceContext | None = None,
     ) -> AsyncGenerator[OtelSpan, None]:
         """Span для HTTP-запроса (SendMessage, SendStreamingMessage)."""
-        start_time = datetime.now(timezone.utc)
+        start_time = utcnow()
         attributes = self._base_attributes(trace_ctx)
         attributes["http.method"] = method
 
@@ -473,7 +474,7 @@ class PlatformTracer:
         trace_ctx: TraceContext | None = None,
     ) -> AsyncGenerator[OtelSpan, None]:
         """Span для выполнения flow."""
-        start_time = datetime.now(timezone.utc)
+        start_time = utcnow()
         attributes = self._base_attributes(trace_ctx)
         attributes[attr.ATTR_FLOW_ID] = flow_id
         attributes[attr.ATTR_FLOW_ENTRY] = entry_node
@@ -509,7 +510,7 @@ class PlatformTracer:
         context manager'ы PlatformTracer получают parent_span_id и общий trace_id (дерево OTEL).
         Колонки event_type / resource_type / resource_id — выборки «журнал по сущности».
         """
-        start_time = datetime.now(timezone.utc)
+        start_time = utcnow()
         attributes = self._base_attributes(trace_ctx)
         attributes[attr.ATTR_RESOURCE_TYPE] = resource_type
         attributes[attr.ATTR_RESOURCE_ID] = resource_id
@@ -546,7 +547,7 @@ class PlatformTracer:
         Универсальный span значимой операции сервиса (RAG, Sync, CRM, …).
         operation_name: стабильный идентификатор вида service.area.action.
         """
-        start_time = datetime.now(timezone.utc)
+        start_time = utcnow()
         attributes = self._base_attributes(trace_ctx)
         if event_type:
             attributes[attr.ATTR_EVENT_TYPE] = event_type
@@ -581,7 +582,7 @@ class PlatformTracer:
         trace_ctx: TraceContext | None = None,
     ) -> AsyncGenerator[OtelSpan, None]:
         """Span для выполнения ноды."""
-        start_time = datetime.now(timezone.utc)
+        start_time = utcnow()
         attributes = self._base_attributes(trace_ctx)
         attributes[attr.ATTR_NODE_ID] = node_id
         attributes[attr.ATTR_NODE_TYPE] = node_type
@@ -613,7 +614,7 @@ class PlatformTracer:
         trace_ctx: TraceContext | None = None,
     ) -> AsyncGenerator[OtelSpan, None]:
         """Span на весь ReAct-цикл llm_node (LLM + tools)."""
-        start_time = datetime.now(timezone.utc)
+        start_time = utcnow()
         attributes = self._base_attributes(trace_ctx)
         attributes[attr.ATTR_LLM_NODE_LABEL] = node_label
         if flow_id:
@@ -647,7 +648,7 @@ class PlatformTracer:
         trace_ctx: TraceContext | None = None,
     ) -> AsyncGenerator[OtelSpan, None]:
         """Span для одной итерации ReAct цикла."""
-        start_time = datetime.now(timezone.utc)
+        start_time = utcnow()
         attributes = self._base_attributes(trace_ctx)
         attributes[attr.ATTR_REACT_ITERATION] = iteration
         attributes[attr.ATTR_LLM_NODE_LABEL] = node_label
@@ -680,7 +681,7 @@ class PlatformTracer:
         llm_provider: str | None = None,
     ) -> AsyncGenerator[OtelSpan, None]:
         """Span для вызова LLM."""
-        start_time = datetime.now(timezone.utc)
+        start_time = utcnow()
         attributes = self._base_attributes(trace_ctx)
         attributes[attr.ATTR_LLM_MODEL] = model
         attributes[attr.ATTR_LLM_REQUESTED_MODEL] = model
@@ -868,7 +869,7 @@ class PlatformTracer:
         trace_ctx: TraceContext | None = None,
     ) -> AsyncGenerator[OtelSpan, None]:
         """Span для вызова tool."""
-        start_time = datetime.now(timezone.utc)
+        start_time = utcnow()
         attributes = self._base_attributes(trace_ctx)
         attributes[attr.ATTR_TOOL_NAME] = tool_name
         attributes[attr.ATTR_TOOL_CALL_ID] = tool_call_id
@@ -947,7 +948,7 @@ class PlatformTracer:
         trace_ctx: TraceContext | None = None,
     ) -> AsyncGenerator[OtelSpan, None]:
         """Span для interrupt (ask_user)."""
-        start_time = datetime.now(timezone.utc)
+        start_time = utcnow()
         attributes = self._base_attributes(trace_ctx)
         attributes[attr.ATTR_INTERRUPT_QUESTION] = question[:200]
         attributes[attr.ATTR_INTERRUPT_TOOL] = tool_name
@@ -978,7 +979,7 @@ class PlatformTracer:
         trace_ctx: TraceContext | None = None,
     ) -> AsyncGenerator[OtelSpan, None]:
         """Span для сборки системного промпта."""
-        start_time = datetime.now(timezone.utc)
+        start_time = utcnow()
         attributes = self._base_attributes(trace_ctx)
         attributes[attr.ATTR_PROMPT_NODE_ID] = node_id
         attributes[attr.ATTR_PROMPT_TEMPLATE_LENGTH] = len(template)

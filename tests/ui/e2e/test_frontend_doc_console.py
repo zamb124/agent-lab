@@ -987,7 +987,7 @@ async def test_frontend_embed_widget(
         details_en="In the window write a clear name (e.g. «site chat») and pick the agent that will answer visitors. The toggles below enable voice and conversation restore for the visitor — turn on only what you need.",
         focus=share_field.locator("platform-switch"),
     )
-    await modal.locator("button.btn-primary").click()
+    await modal.locator('.form-footer platform-button[variant="primary"]').click()
     row = widgets_page.locator("tr").filter(has_text=f"doc-widget-{unique_id[:8]}").first
     await expect(row).to_be_visible(timeout=30000)
     await (

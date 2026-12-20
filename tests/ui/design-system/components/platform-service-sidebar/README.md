@@ -19,9 +19,8 @@
 
 ## Публичный контракт
 
-- Публичные реактивные свойства: `collapsed`, `mobileOpen`, `logoSrc`, `logoText`, `mobileBreakpoint`, `logoOpensServices`.
-- Публичные методы: `toggleMobile`, `closeMobile`.
-- DOM-события из реализации: `collapse-change`, `mobile-change`.
+- Публичные реактивные свойства: `collapsed`, `logoSrc`, `logoText`, `logoOpensServices`.
+- DOM-события из реализации: `collapse-change`.
 - Значимые элементы шаблона: `platform-sidebar`.
 
 ## Варианты и состояния
@@ -30,7 +29,7 @@
 
 Контрактные проверки:
 
-- Контрактный тест проверяет регистрацию custom element; отдельное интерактивное поведение тестом не закреплено.
+- При изменении ширины клавиатурный фокус остаётся на кнопке.
 
 ## Клавиатура и доступность
 

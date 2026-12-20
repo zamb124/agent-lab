@@ -1,8 +1,9 @@
 /**
  * platform-document-image-viewer — Lit viewer для image handler (без iframe).
  */
+import { keyed } from 'lit/directives/keyed.js';
 import { html, css } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import { documentLabel } from './document-viewer-labels.js';
 
@@ -17,7 +18,7 @@ export class PlatformDocumentImageViewer extends PlatformElement {
     declare streamUrl: string;
     declare originalName: string;
 
-    _failed: boolean;
+    private _failed = false;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -48,10 +49,15 @@ export class PlatformDocumentImageViewer extends PlatformElement {
         super();
         this.streamUrl = '';
         this.originalName = '';
-        this._failed = false;
     }
 
-    _onError(): void {
+    protected override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        if (changed.has('streamUrl')) this._failed = false;
+    }
+
+    private _onError(event: Event): void {
+        if (event.target !== this.renderRoot.querySelector('img')) return;
         this._failed = true;
         this.requestUpdate();
     }
@@ -64,13 +70,13 @@ export class PlatformDocumentImageViewer extends PlatformElement {
         if (this._failed) {
             return html`<div class="state">${documentLabel(this, 'load_failed', { status: 'image' })}</div>`;
         }
-        return html`
+        return html`${keyed(streamUrl, html`
             <img
                 src=${streamUrl}
                 alt=${this.originalName}
                 @error=${this._onError}
             />
-        `;
+        `)}`;
     }
 }
 

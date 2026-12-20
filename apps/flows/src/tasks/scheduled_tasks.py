@@ -5,7 +5,6 @@
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 
 from apps.flows.config import get_settings
 from apps.flows.di import Di
@@ -25,6 +24,7 @@ from core.identity.flow_employee import (
 )
 from core.logging import get_logger
 from core.models.identity_models import Company, User
+from core.push.presentation import PushPresentation
 from core.scheduler import get_schedule_source
 from core.scheduler.models import (
     PlatformScheduledTask,
@@ -33,6 +33,7 @@ from core.scheduler.models import (
 )
 from core.tasks import platform_task
 from core.types import JsonObject, require_json_value
+from core.utils.time import utcnow
 from core.websocket.publisher import Notification, NotificationType, notify_user
 
 logger = get_logger(__name__)
@@ -183,7 +184,7 @@ async def schedule_run(company_id: str, schedule_task_id: str) -> AsyncGenerator
             company_id=company_id,
             schedule_task_id=schedule_task_id,
             status=scheduler_status,
-            last_run_at=datetime.now(timezone.utc),
+            last_run_at=utcnow(),
             error_message=None,
         )
     except Exception as exc:
@@ -218,6 +219,20 @@ async def _fail_schedule(company_id: str, schedule_task_id: str, e: Exception) -
             logger.warning("flows.schedule.delete_failed", error=str(del_error))
 
 
+def scheduled_completion_notification(
+    *, flow_id: str, session_id: str, task_id: str, response: str,
+) -> Notification:
+    return Notification(
+        type=NotificationType.TASK_COMPLETED,
+        presentation=PushPresentation(),
+        title="Задача выполнена",
+        message=response[:100] + ("..." if len(response) > 100 else ""),
+        service="flows",
+        action_url=f"/flows/{flow_id}/session/{session_id}",
+        data={"flow_id": flow_id, "session_id": session_id, "task_id": task_id},
+    )
+
+
 async def notify_scheduled_completion(
     *,
     flow_id: str,
@@ -226,24 +241,11 @@ async def notify_scheduled_completion(
     initiator_user_id: str,
     response: str,
 ) -> None:
-    notify_targets = await _resolve_escalation_targets(initiator_user_id)
-    preview = response[:100] + ("..." if len(response) > 100 else "")
-    for notify_target in notify_targets:
-        await notify_user(
-            user_id=notify_target,
-            notification=Notification(
-                type=NotificationType.TASK_COMPLETED,
-                title="Задача выполнена",
-                message=preview,
-                service="flows",
-                action_url=f"/flows/{flow_id}/session/{session_id}",
-                data={
-                    "flow_id": flow_id,
-                    "session_id": session_id,
-                    "task_id": task_id,
-                },
-            ),
-        )
+    notification = scheduled_completion_notification(
+        flow_id=flow_id, session_id=session_id, task_id=task_id, response=response,
+    )
+    for target in await _resolve_escalation_targets(initiator_user_id):
+        await notify_user(user_id=target, notification=notification)
 
 
 async def _execute_tool_call_task(

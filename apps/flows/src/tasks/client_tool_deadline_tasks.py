@@ -21,7 +21,7 @@ from core.logging import get_logger
 from core.models.context_models import Context
 from core.tasks import platform_task
 from core.types import JsonObject
-from core.utils.time import utcnow
+from core.utils.time import format_instant, utcnow
 
 logger = get_logger(__name__)
 
@@ -91,6 +91,6 @@ async def flows_client_tools_deadline_tick(
         logger.info(
             "flows.client_tools.deadline.fired",
             task_id=wave.task_id,
-            deadline_at=wave.deadline_at.isoformat(),
+            deadline_at=format_instant(wave.deadline_at),
         )
     return {"fired": fired, "skipped": skipped, "failed": failed}

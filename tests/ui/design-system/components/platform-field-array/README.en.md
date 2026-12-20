@@ -4,7 +4,7 @@
 
 ## Purpose
 
-The component provides the shared platform interface for field array. The implementation renders a `button` and its related child elements.
+The component provides the shared platform interface for field array. The control uses `tag-input` / `select`.
 
 ## When to use
 
@@ -19,7 +19,7 @@ The component provides the shared platform interface for field array. The implem
 
 ## Public contract
 
-- Public reactive properties: `value`, `mode`, `disabled`, `config`, `placeholder`.
+- Public reactive properties: `value`, `mode`, `disabled`, `config`, `placeholder`, `fieldFeedback`.
 - DOM events emitted by the implementation: `change`.
 - Significant rendered elements: `button`, `select`.
 
@@ -29,11 +29,11 @@ The component provides the shared platform interface for field array. The implem
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The test follows `platform-field` through to `tag-input` / `select`. Clearing the error preserves focus. Disabling the field blocks input.
 
 ## Keyboard and accessibility
 
-There is no component-specific `keydown` handler. The template uses a native `<button>`, so the browser provides Enter/Space activation and disabled behavior. Template accessibility is expressed through `aria-label`.
+In edit mode, `fieldFeedback` passes errors and hints through nested shadow roots to the focused control. An error takes priority and sets `aria-invalid`. Clearing it restores the hint in `aria-description` when present.
 
 ## Mobile
 

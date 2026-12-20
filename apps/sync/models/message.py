@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from json import dumps
 from typing import ClassVar, Self
 
@@ -14,8 +14,9 @@ from oxyde.queries.select import Query
 from apps.sync.models.lane_preview import ChannelLaneSummary, lane_preview_from_content
 from apps.sync.models.message_content import SyncMessageContent
 from apps.sync.models.messages import MessageContentModel, ReactionEntry
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
+from core.utils.time import parse_instant
 
 
 class SyncMessage(PlatformModel):
@@ -47,13 +48,13 @@ class SyncMessage(PlatformModel):
     channel_id: str = DbField(max_length=64)
     sender_user_id: str = DbField(max_length=200)
     status: str = DbField(max_length=32)
-    sent_at: datetime
+    sent_at: datetime = instant_field()
     thread_id: str | None = DbField(default=None, max_length=64)
     parent_message_id: str | None = DbField(default=None, max_length=64)
     call_id: str | None = DbField(default=None, max_length=64)
-    edited_at: datetime | None = DbField(default=None)
+    edited_at: datetime | None = instant_field(default=None)
     reactions: list[JsonObject] = DbField(default_factory=list, db_type="JSONB")
-    deleted_at: datetime | None = DbField(default=None)
+    deleted_at: datetime | None = instant_field(default=None)
     forwarded_from_channel_id: str | None = DbField(default=None, max_length=64)
     forwarded_from_channel_name: str | None = DbField(default=None, max_length=255)
 
@@ -494,12 +495,6 @@ def _int_cell(value: JsonValue, label: str) -> int:
 
 
 def _datetime_cell(value: JsonValue | datetime, label: str) -> datetime:
-    if isinstance(value, datetime):
-        parsed = value
-    elif isinstance(value, str):
-        parsed = datetime.fromisoformat(value)
-    else:
+    if not isinstance(value, str | datetime):
         raise ValueError(label)
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
-    return parsed
+    return parse_instant(value)

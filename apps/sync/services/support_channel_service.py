@@ -7,7 +7,6 @@ Tenant канала — компания-клиент. Каскадные гра
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from uuid import uuid4
 
 from apps.sync.models.channel import SyncChannel
@@ -15,6 +14,7 @@ from apps.sync.models.channel_company_grant import SyncChannelCompanyGrant
 from apps.sync.models.channel_member import SyncChannelMember
 from apps.sync.models.channels import ChannelType
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
+from core.utils.time import utcnow
 
 _SYSTEM_COMPANY_ID = "system"
 _SUPPORT_NAMESPACE = "default"
@@ -59,7 +59,7 @@ class SupportChannelService:
                 channel_type=ChannelType.SUPPORT.value,
                 name=_SUPPORT_CHANNEL_NAME,
                 is_private=False,
-                created_at=datetime.now(UTC),
+                created_at=utcnow(),
                 created_by_user_id=owner_user_id,
                 pinned_message_ids=[],
                 transcribe_voice_messages=False,

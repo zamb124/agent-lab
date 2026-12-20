@@ -24,6 +24,8 @@ export class FlowsAgentSkillsHowItWorks extends PlatformElement {
         css`
             :host {
                 display: block;
+                min-width: 0;
+                overflow-wrap: anywhere;
             }
             .wrap {
                 display: flex;
@@ -45,7 +47,7 @@ export class FlowsAgentSkillsHowItWorks extends PlatformElement {
             }
             .steps {
                 display: grid;
-                grid-template-columns: repeat(3, minmax(0, 1fr));
+                grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
                 gap: var(--space-3);
             }
             .step {
@@ -60,6 +62,7 @@ export class FlowsAgentSkillsHowItWorks extends PlatformElement {
             }
             .step-num {
                 display: inline-flex;
+                flex-shrink: 0;
                 align-items: center;
                 justify-content: center;
                 width: 28px;
@@ -114,11 +117,6 @@ export class FlowsAgentSkillsHowItWorks extends PlatformElement {
             }
             :host([compact]) .subtitle {
                 display: none;
-            }
-            @media (max-width: 900px) {
-                .steps {
-                    grid-template-columns: 1fr;
-                }
             }
         `,
     ];

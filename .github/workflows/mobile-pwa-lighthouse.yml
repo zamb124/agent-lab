@@ -1,5 +1,5 @@
 # Опционально: проверка PWA на production URL (Lighthouse CI).
-# Задайте секрет PWA_LIGHTHOUSE_URL (например https://humanitec.ru/).
+# Задайте секрет PWA_LIGHTHOUSE_URL (например https://linnex.io/).
 name: mobile-pwa-lighthouse
 
 on:

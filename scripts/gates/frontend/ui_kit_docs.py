@@ -12,6 +12,7 @@ import yaml
 from pydantic import TypeAdapter
 
 from core.types import JsonObject
+from scripts.gates.frontend.ui_canon_rules import blank_comments, blank_string_literals
 from scripts.gates.kit import REPO_ROOT as ROOT
 
 DS_ROOT = ROOT / "tests" / "ui" / "design-system"
@@ -100,6 +101,31 @@ def _load_catalog() -> JsonObject:
     return _JSON_OBJECT_ADAPTER.validate_python(raw)
 
 
+def contract_issue(entry: Path) -> str | None:
+    """Проверяем явные заглушки L1, в том числе при импорте браузерной спеки."""
+    pending = [entry.resolve()]
+    seen: set[Path] = set()
+    has_check = False
+    while pending:
+        path = pending.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        if not path.is_file():
+            return f"missing contract or imported spec {path.name}"
+        source = blank_comments(path.read_text(encoding="utf-8"))
+        for match in re.finditer(r"""^\s*import\s+['"](\.[^'"]+\.spec\.[jt]s)['"]""", source, re.M):
+            pending.append((path.parent / match[1]).with_suffix(".ts").resolve())
+        code = blank_string_literals(source)
+        if re.search(r"\b(?:it|describe|test)\.(?:skip|only)\s*\(", code):
+            return f"focused or skipped suite in {path.name}"
+        if re.search(r"\b(?:it|test)\s*\(", code) and re.search(
+            r"\b(?:assert\.|expect\s*\((?!\s*customElements\.get\s*\())", code
+        ):
+            has_check = True
+    return None if has_check else "missing L1 assertion beyond custom element registration"
+
+
 def main() -> int:
     schema = _load_manifest_schema()
     catalog = _load_catalog()
@@ -176,14 +202,18 @@ def main() -> int:
         if component not in registered:
             fail(f"#32 catalog entry for unregistered component: {component}")
 
-    # Gate #33: production → L1+L2 files present (not skipped-only)
+    # Gate #33: all entries require L1. Production additionally requires the L2 pair.
     for component, entry in sorted(catalog_by_name.items()):
+        folder = DS_ROOT / "components" / component
+        issue = contract_issue(folder / "contract.spec.ts")
+        if issue:
+            fail(f"#33 {component}: {issue}")
         status = entry.get("status")
         if status != "production":
             if status == "backlog" and "deadline" not in entry:
                 fail(f"#33 {component}: backlog entry requires deadline")
             continue
-        pw_path = DS_ROOT / "components" / component / "playwright.spec.py"
+        pw_path = folder / "playwright.spec.py"
         if not pw_path.is_file():
             fail(f"#33 {component}: production requires playwright.spec.py")
             continue

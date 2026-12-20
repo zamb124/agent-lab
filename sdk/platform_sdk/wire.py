@@ -119,6 +119,13 @@ class ValidateResult(BaseModel):
     errors: list[JsonValue] = Field(default_factory=list)
 
 
+class OffsetPage(BaseModel):
+    items: list[JsonValue]
+    total: int = Field(ge=0)
+    limit: int = Field(gt=0)
+    offset: int = Field(ge=0)
+
+
 class LockFile(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

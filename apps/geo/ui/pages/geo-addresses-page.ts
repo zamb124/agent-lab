@@ -267,14 +267,9 @@ export class GeoAddressesPage extends PlatformPage {
                 title=${this.t('addresses.header_title')}
             >
                 ${this._tab === 'directory' ? html`
-                    <platform-button slot="actions"
-                        density="compact"
-                        variant="primary"
-                        @click=${() => this._openEditor(null)}
-                    >
-                        <platform-icon name="plus" size="14"></platform-icon>
-                        ${this.t('addresses.add')}
-                    </platform-button>
+                    <platform-button slot="actions" icon="plus"
+                        aria-label=${this.t('addresses.add')}
+                        density="compact" variant="primary" @click=${() => this._openEditor(null)}></platform-button>
                 ` : ''}
             </page-header>
             <div class="tabs">

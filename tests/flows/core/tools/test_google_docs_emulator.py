@@ -41,7 +41,7 @@ def _make_state(
     return ExecutionState(
         task_id=f"task-gdocs-emu-{unique_id}",
         context_id=f"ctx-gdocs-emu-{unique_id}",
-        user_id="u1",
+        user_id="system",
         session_id=f"flow-gdocs-emu:{unique_id}",
         variables={"google_access_token": google_api_emulator.oauth_token},
     )
@@ -75,14 +75,14 @@ async def test_all_gdocs_tools_via_run(
         company_credentials=di.company_integration_credential_service,
     )
     gdocs_create_document_bound = gdocs_create_document.with_dependencies(
-        [client, FilesClient(ServiceClient())]
+        [di.sandbox_client, client, FilesClient(ServiceClient())]
     )
-    gdocs_append_text_bound = gdocs_append_text.with_dependencies([client])
-    gdocs_read_document_bound = gdocs_read_document.with_dependencies([client])
-    gdocs_insert_text_bound = gdocs_insert_text.with_dependencies([client])
-    gdocs_find_replace_bound = gdocs_find_replace.with_dependencies([client])
-    gdocs_delete_range_bound = gdocs_delete_range.with_dependencies([client])
-    gdocs_share_document_bound = gdocs_share_document.with_dependencies([client])
+    gdocs_append_text_bound = gdocs_append_text.with_dependencies([di.sandbox_client, client])
+    gdocs_read_document_bound = gdocs_read_document.with_dependencies([di.sandbox_client, client])
+    gdocs_insert_text_bound = gdocs_insert_text.with_dependencies([di.sandbox_client, client])
+    gdocs_find_replace_bound = gdocs_find_replace.with_dependencies([di.sandbox_client, client])
+    gdocs_delete_range_bound = gdocs_delete_range.with_dependencies([di.sandbox_client, client])
+    gdocs_share_document_bound = gdocs_share_document.with_dependencies([di.sandbox_client, client])
 
     created = _as_payload(
         await gdocs_create_document_bound.run(

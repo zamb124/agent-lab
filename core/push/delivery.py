@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from core.clients.redis_client import RedisClient
 from core.logging import get_logger
 from core.push.channels import PushChannels, get_push_channels
-from core.push.message import PushMessage, PushOutcome
+from core.push.message import PUSH_LIFETIME_SECONDS, PushMessage, PushOutcome
 from core.push.models import PushSubscription
 
 logger = get_logger(__name__)
@@ -24,6 +24,8 @@ class PushReport:
 async def _send(
     channels: PushChannels, subscription: PushSubscription, message: PushMessage
 ) -> PushOutcome:
+    if message.ttl() == 0:
+        return PushOutcome.SKIPPED
     scheme = subscription.endpoint.partition(":")[0]
     channel = channels.channel_for(subscription)
     if channel is None:
@@ -44,6 +46,10 @@ async def _send(
         return PushOutcome.FAILED
 
 
+def delivery_receipt_key(event_id: str, subscription_id: str) -> str:
+    return f"push:delivery:{event_id}:{subscription_id}"
+
+
 async def _deliver_once(
     channels: PushChannels,
     subscription: PushSubscription,
@@ -55,13 +61,13 @@ async def _deliver_once(
 
     # Короткая аренда переживает одновременный XAUTOCLAIM, но не блокирует
     # повтор после падения процесса. Подтверждение хранится весь срок события.
-    key = f"push:delivery:{message.event_id}:{subscription.push_subscription_id}"
+    key = delivery_receipt_key(message.event_id, subscription.push_subscription_id)
     if not await redis.set_nx(key, "sending", ttl_seconds=60):
         return PushOutcome.SKIPPED if await redis.get(key) == "done" else PushOutcome.FAILED
     result = await _send(channels, subscription, message)
     if result == PushOutcome.FAILED:
         _ = await redis.delete(key)
-    elif not await redis.set(key, "done", ttl=3600):
+    elif not await redis.set(key, "done", ttl=PUSH_LIFETIME_SECONDS):
         raise RuntimeError("push delivery receipt unavailable")
     return result
 

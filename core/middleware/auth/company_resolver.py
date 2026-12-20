@@ -3,7 +3,9 @@
 """
 
 
+import re
 import time
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
 
@@ -11,7 +13,7 @@ from core.config import settings
 from core.identity.membership_revocation import get_membership_revocation_registry
 from core.logging import get_logger
 from core.models.identity_models import Company, User
-from core.utils.domain import extract_company_subdomain, extract_subdomain
+from core.utils.domain import extract_company_subdomain, extract_subdomain, is_supported_domain
 from core.utils.tokens import TokenData, TokenType
 
 from .route_config import RouteContextType
@@ -303,3 +305,19 @@ def build_service_base_url(request: Request, *, include_default_port: bool = Fal
             host = f"{host}:80"
 
     return f"{scheme}://{host}"
+
+
+def mcp_issuer(request: Request) -> str:
+    origin = build_service_base_url(request)
+    url = urlsplit(origin)
+    if (
+        not url.hostname
+        or url.netloc != request.headers.get("host")
+        or url.username is not None
+        or origin != f"{url.scheme}://{url.netloc}"
+        or not re.fullmatch(r"[a-z0-9.-]+(?::\d{1,5})?", url.netloc)
+        or not is_supported_domain(url.hostname)
+        or (url.scheme != "https" and (settings.server.env == "production" or url.hostname not in {"localhost","127.0.0.1"}))
+    ):
+        raise ValueError("Invalid issuer")
+    return origin

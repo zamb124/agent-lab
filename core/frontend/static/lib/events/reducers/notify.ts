@@ -33,6 +33,17 @@ function _nextToastId() {
     return `toast_${_toastSeq.toString(36)}`;
 }
 
+function sameFeedback(a: NotifyToast, b: NotifyToast): boolean {
+    if (a.type !== b.type || a.message !== b.message || a.i18n_key !== b.i18n_key || a.duration !== b.duration) return false;
+    const left = a.i18n_vars;
+    const right = b.i18n_vars;
+    if (left === right) return true;
+    if (!left || !right) return false;
+    const keys = Object.keys(left);
+    return keys.length === Object.keys(right).length
+        && keys.every(key => Object.hasOwn(right, key) && left[key] === right[key]);
+}
+
 export function notifyReducer(state: NotifyState = initialNotifyState, event: PlatformEvent): NotifyState {
     switch (event.type) {
         case CoreEvents.UI_TOAST_SHOW: {
@@ -44,8 +55,9 @@ export function notifyReducer(state: NotifyState = initialNotifyState, event: Pl
             if (vars != null && !isPlainRecord(vars)) {
                 throw new Error(`${event.type}: i18n_vars must be an object`);
             }
+            const id = typeof p.id === 'string' && p.id ? p.id : null;
             const toast = {
-                id: typeof p.id === 'string' && p.id ? p.id : _nextToastId(),
+                id: id ?? _nextToastId(),
                 type: typeof p.type === 'string' && p.type ? p.type : 'info',
                 message: hasMessage ? (p.message as string) : '',
                 i18n_key: hasI18nKey ? (p.i18n_key as string) : null,
@@ -53,6 +65,16 @@ export function notifyReducer(state: NotifyState = initialNotifyState, event: Pl
                 duration: typeof p.duration === 'number' ? p.duration : 3000,
                 ts: event.meta.ts,
             };
+            if (id) {
+                const existing = state.toasts.find(item => item.id === id);
+                if (existing) {
+                    if (sameFeedback(existing, toast)) return state;
+                    return { ...state, toasts: state.toasts.map(item => item === existing ? toast : item) };
+                }
+            } else if (state.toasts.some(item => sameFeedback(item, toast))) {
+                return state;
+            }
+
             return { ...state, toasts: [...state.toasts, toast] };
         }
         case CoreEvents.UI_TOAST_DISMISS: {

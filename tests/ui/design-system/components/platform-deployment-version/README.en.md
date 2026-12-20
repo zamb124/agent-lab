@@ -28,7 +28,7 @@ The component provides the shared platform interface for deployment version.
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The full build identifier wraps in a narrow column without requiring hover.
 
 ## Keyboard and accessibility
 

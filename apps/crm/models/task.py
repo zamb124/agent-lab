@@ -4,22 +4,19 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index, Query, execute_raw
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
+from core.utils.time import utcnow
 
 CRM_TASK_TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled", "rolled_back"})
 _RUNNING_GUARD = "status NOT IN ('completed', 'failed', 'cancelled', 'rolled_back')"
 _WORKER_TERMINAL_GUARD = "status IN ('pending', 'running')"
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
 
 
 class CRMTask(PlatformModel):
@@ -40,8 +37,8 @@ class CRMTask(PlatformModel):
     company_id: str = DbField(max_length=100, db_index=True)
     namespace: str = DbField(max_length=100, db_index=True)
     user_id: str = DbField(max_length=100)
-    created_at: datetime = DbField(default_factory=_utcnow)
-    updated_at: datetime = DbField(default_factory=_utcnow)
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
     status: str = DbField(default="pending", max_length=32, db_index=True)
     stage: str = DbField(default="pending", max_length=64)
     progress_pct: int = DbField(default=0)
@@ -49,8 +46,8 @@ class CRMTask(PlatformModel):
     payload: JsonObject = DbField(default_factory=dict, db_type="JSONB")
     taskiq_task_id: str | None = DbField(default=None, max_length=220)
     cancel_requested: bool = DbField(default=False)
-    started_at: datetime | None = DbField(default=None)
-    completed_at: datetime | None = DbField(default=None)
+    started_at: datetime | None = instant_field(default=None)
+    completed_at: datetime | None = instant_field(default=None)
 
     @classmethod
     async def create(cls, task: Self) -> Self:
@@ -141,7 +138,7 @@ class CRMTask(PlatformModel):
         completed_at: datetime | None = None,
     ) -> None:
         table = cls.get_table_name()
-        now = datetime.now(UTC)
+        now = utcnow()
         assignments = ["updated_at = $3"]
         params: list[str | int | datetime | bool | None] = [task_id, company_id, now]
 
@@ -187,7 +184,7 @@ class CRMTask(PlatformModel):
     @classmethod
     async def cancel_if_requested(cls) -> list[CRMTask]:
         table = cls.get_table_name()
-        now = datetime.now(UTC)
+        now = utcnow()
         rows = await execute_raw(
             "UPDATE "
             + table
@@ -205,7 +202,7 @@ class CRMTask(PlatformModel):
     @classmethod
     async def close_stale(cls, *, cutoff: datetime) -> list[CRMTask]:
         table = cls.get_table_name()
-        now = datetime.now(UTC)
+        now = utcnow()
         message = "Задача прервана: нет активности воркера (перезапуск сервиса или сбой процесса)."
         rows = await execute_raw(
             "UPDATE "

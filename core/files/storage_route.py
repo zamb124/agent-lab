@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 
 from core.files.create_spec import FileSourceKind
 from core.files.object_storage import DEFAULT_ROUTE_KIND
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 
 def storage_route_id(company_id: str, source_kind: FileSourceKind | None) -> str:
@@ -31,7 +32,7 @@ class StorageRoute(PlatformModel):
     company_id: str = DbField(db_index=True)
     source_kind: str = DbField(default=DEFAULT_ROUTE_KIND, db_index=True)
     storage_id: str = DbField(db_index=True)
-    updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = instant_field(default_factory=utcnow)
 
     @classmethod
     async def for_kind(cls, company_id: str, source_kind: FileSourceKind | None) -> Self | None:

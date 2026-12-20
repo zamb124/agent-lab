@@ -193,6 +193,7 @@ export class PlatformSchemaParameterCard extends PlatformElement {
     }
 
     _emitPatch(patch: Partial<ParameterRow>): void {
+        if (this.readonly) return;
         const current = this.row && typeof this.row === 'object' ? this.row : createEmptyParameterRow();
         this.emit('row-change', {
             index: this.index,
@@ -434,7 +435,7 @@ export class PlatformSchemaParameterCard extends PlatformElement {
     override render(): TemplateResult {
         const row = this.row && typeof this.row === 'object' ? this.row : createEmptyParameterRow();
         return html`
-            <div class="card">
+            <div class="card" @change=${(e: Event) => e.stopPropagation()}>
                 <div class="card-head">
                     <div class="card-main">
                         <div class="row-2">

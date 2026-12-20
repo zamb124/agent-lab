@@ -59,7 +59,7 @@ async def test_apply_pending_http_creates_note(
 ) -> None:
     state = _tool_state(unique_id=unique_id, system_user_id=system_user_id)
     propose_raw = await crm_create_note.with_dependencies(
-        [LaraClient(di.lara_facade)]
+        [di.sandbox_client, LaraClient(di.lara_facade)]
     )._run_impl(
         {"name": f"HTTP apply {unique_id}", "description": "body", "mode": "propose"},
         state,

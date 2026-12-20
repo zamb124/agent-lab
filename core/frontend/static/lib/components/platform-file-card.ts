@@ -1,54 +1,22 @@
 /**
  * platform-file-card — карточка файла или каталога для grid view file manager.
- * События: `open` (клик — выбор), `activate` (двойной клик — открыть).
+ * action: open — выбор, browse — выбор и открытие, preview — только просмотр.
  * Каталог: `itemKind=catalog`, цветная folder file-icon, обязательный `sizeLabel`.
  */
 
 import { html, css, nothing } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
+import { fileSelectionStyles } from '../styles/shared/file-table.styles.js';
 import { PlatformElement } from '../platform-element/index.js';
-import { resolveFileIconKey } from '../utils/file-icons.js';
-import { formatFileSize } from '../utils/format-file-size.js';
+import { fileEntryProperties, fileEntryStyles, FileEntry, type FileAction } from './file-entry.js';
 import './platform-icon.js';
-
-const RAG_INDEX_ICON_BY_STATUS = {
-    ready: 'check',
-    pending: 'hourglass-top',
-    failed: 'alert-triangle',
-    absent: 'database',
-};
-
-function ragIndexIcon(status: string): string | undefined {
-    switch (status) {
-        case 'ready': return RAG_INDEX_ICON_BY_STATUS.ready;
-        case 'pending': return RAG_INDEX_ICON_BY_STATUS.pending;
-        case 'failed': return RAG_INDEX_ICON_BY_STATUS.failed;
-        case 'absent': return RAG_INDEX_ICON_BY_STATUS.absent;
-        default: return undefined;
-    }
-}
-
-const ITEM_KIND_FILE = 'file';
-const ITEM_KIND_CATALOG = 'catalog';
 
 export class PlatformFileCard extends PlatformElement {
     static override properties: PropertyDeclarations = {
-        fileName: { type: String, attribute: 'file-name' },
-        mimeType: { type: String, attribute: 'mime-type' },
-        fileSize: { type: Number, attribute: 'file-size' },
-        sizeLabel: { type: String, attribute: 'size-label' },
-        dateLabel: { type: String, attribute: 'date-label' },
-        retentionLabel: { type: String, attribute: 'retention-label' },
-        typeLabel: { type: String, attribute: 'type-label' },
-        selected: { type: Boolean, reflect: true },
-        dropTarget: { type: Boolean, reflect: true, attribute: 'drop-target' },
-        itemKind: { type: String, attribute: 'item-kind' },
-        itemKey: { type: String, attribute: 'item-key' },
-        indexStatus: { type: String, attribute: 'index-status' },
-        indexStatusLabel: { type: String, attribute: 'index-status-label' },
-        hintIcon: { type: String, attribute: 'hint-icon' },
-        hintIconLabel: { type: String, attribute: 'hint-icon-label' },
+        ...fileEntryProperties,
     };
+    private readonly entry = new FileEntry(this);
+    declare action: FileAction;
     declare fileName: string;
     declare mimeType: string;
     declare fileSize: number;
@@ -57,6 +25,8 @@ export class PlatformFileCard extends PlatformElement {
     declare retentionLabel: string;
     declare typeLabel: string;
     declare selected: boolean;
+    declare selectable: boolean;
+    declare checked: boolean;
     declare dropTarget: boolean;
     declare itemKind: string;
     declare itemKey: string;
@@ -67,11 +37,15 @@ export class PlatformFileCard extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        fileEntryStyles,
+        fileSelectionStyles,
         css`
             :host {
-                display: block;
+                display: grid;
+                min-width: 0;
             }
             .card {
+                min-width: 0;
                 position: relative;
                 display: flex;
                 flex-direction: column;
@@ -81,17 +55,24 @@ export class PlatformFileCard extends PlatformElement {
                 background: var(--glass-solid-subtle);
                 border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-xl);
-                cursor: pointer;
-                transition: var(--motion-transition-interactive);
             }
-            .card:hover {
-                background: var(--glass-solid-medium);
-                border-color: var(--documents-selected-stroke);
-                box-shadow: var(--glass-shadow-medium);
-                transform: translateY(-1px);
+            :host(:not([action='preview'])) .card {
+                box-shadow: var(--glass-inner-glow-subtle), var(--glass-shadow-subtle);
+            }
+            .card-head {
+                display: flex;
+                gap: var(--space-1);
+                align-items: center;
+                flex-wrap: wrap;
+            }
+            .checkbox-wrap { margin-inline-start: auto; }
+            .checkbox-wrap .file-select { min-width: var(--control-height-compact); }
+            @media (pointer: coarse), (hover: none) {
+                .checkbox-wrap .file-select { min-width: var(--control-min-tap-target); }
+                :host([selectable]) .card { padding: var(--space-3); }
             }
             :host([selected]) .card {
-                border-color: var(--documents-selected-stroke);
+                border-color: var(--accent);
                 background: var(--documents-selected-bg);
             }
             :host([drop-target]) .card {
@@ -122,25 +103,8 @@ export class PlatformFileCard extends PlatformElement {
                 box-shadow: var(--glass-shadow-subtle);
                 color: var(--text-tertiary);
             }
-            .index-status--ready {
-                color: var(--success);
-            }
-            .index-status--pending {
-                color: var(--warning);
-                animation: index-status-pulse 1.6s ease-in-out infinite;
-            }
-            .index-status--failed {
-                color: var(--error);
-            }
-            .index-status--absent {
-                color: var(--text-tertiary);
-                opacity: 0.85;
-            }
-            @keyframes index-status-pulse {
-                0%, 100% { opacity: 1; }
-                50% { opacity: 0.45; }
-            }
-            .title {
+            .hint-icon:has(+ .index-status) { right: auto; left: -0.25rem; }
+            .card .title {
                 font-size: var(--text-base);
                 font-weight: 600;
                 color: var(--text-primary);
@@ -153,10 +117,29 @@ export class PlatformFileCard extends PlatformElement {
                 color: var(--text-tertiary);
                 line-height: 1.4;
             }
-            .actions {
-                position: absolute;
-                top: var(--space-2);
-                right: var(--space-2);
+            .actions { display: flex; }
+            .meta { overflow-wrap: anywhere; }
+            :host([action='preview']) .card {
+                display: grid;
+                min-height: 0;
+                grid-template-columns: auto minmax(0, 1fr) auto;
+                align-items: center;
+                column-gap: var(--space-3);
+                row-gap: var(--space-1);
+                padding: var(--space-3);
+            }
+            :host([action='preview']) .card-head { display: contents; }
+            :host([action='preview']) .checkbox-wrap { display: none; }
+            :host([action='preview']) .icon-wrap { grid-area: 1 / 1 / 3; }
+            :host([action='preview']) .actions { grid-area: 1 / 3 / 3; }
+            :host([action='preview']) :is(.title, .meta) { grid-column: 2; }
+            ::slotted([slot='status']) { grid-column: 1 / -1; }
+            :host([action='preview']) .title {
+                white-space: normal;
+                overflow-wrap: anywhere;
+                display: -webkit-box;
+                -webkit-box-orient: vertical;
+                -webkit-line-clamp: 2;
             }
         `,
     ];
@@ -171,8 +154,11 @@ export class PlatformFileCard extends PlatformElement {
         this.retentionLabel = '';
         this.typeLabel = '';
         this.selected = false;
+        this.selectable = false;
+        this.checked = false;
         this.dropTarget = false;
-        this.itemKind = ITEM_KIND_FILE;
+        this.itemKind = 'file';
+        this.action = 'open';
         this.itemKey = '';
         this.indexStatus = '';
         this.indexStatusLabel = '';
@@ -180,162 +166,34 @@ export class PlatformFileCard extends PlatformElement {
         this.hintIconLabel = '';
     }
 
-    _resolvedItemKind() {
-        const kind = typeof this.itemKind === 'string' && this.itemKind.length > 0
-            ? this.itemKind
-            : ITEM_KIND_FILE;
-        if (kind !== ITEM_KIND_FILE && kind !== ITEM_KIND_CATALOG) {
-            throw new Error(`platform-file-card: itemKind must be file|catalog, got '${kind}'`);
-        }
-        return kind;
-    }
-
-    _sizeLabel() {
-        const kind = this._resolvedItemKind();
-        if (kind === ITEM_KIND_CATALOG) {
-            if (typeof this.sizeLabel !== 'string' || this.sizeLabel.length === 0) {
-                throw new Error('platform-file-card: sizeLabel required for itemKind=catalog');
-            }
-            return this.sizeLabel;
-        }
-        if (typeof this.fileSize !== 'number' || this.fileSize <= 0) {
-            return '—';
-        }
-        return formatFileSize(this.fileSize);
-    }
-
-    _fileIconName() {
-        if (this._resolvedItemKind() === ITEM_KIND_CATALOG) {
-            return 'folder';
-        }
-        return resolveFileIconKey(this.fileName, this.mimeType);
-    }
-
-    _primaryMeta() {
-        if (this._resolvedItemKind() === ITEM_KIND_CATALOG) {
-            return `${this._sizeLabel()} · ${this.typeLabel}`;
-        }
-        return `${this._sizeLabel()} · ${this.dateLabel}`;
-    }
-
-    _isInteractiveTarget(target: EventTarget | null): boolean {
-        return target instanceof HTMLElement && Boolean(target.closest('.actions'));
-    }
-
-    _onClick(e: Event) {
-        if (this._isInteractiveTarget(e.target)) {
-            return;
-        }
-        this.emit('open', { itemKey: this.itemKey });
-    }
-
-    _onDblClick(e: Event) {
-        if (this._isInteractiveTarget(e.target)) {
-            return;
-        }
-        this.emit('activate', { itemKey: this.itemKey });
-    }
-
-    _onDragOver(e: DragEvent) {
-        if (this._resolvedItemKind() !== ITEM_KIND_CATALOG) {
-            return;
-        }
-        e.preventDefault();
-        e.stopPropagation();
-        if (e.dataTransfer) {
-            e.dataTransfer.dropEffect = 'move';
-        }
-        if (!this.dropTarget) {
-            this.dropTarget = true;
-        }
-        this.emit('row-dragover', { itemKey: this.itemKey, nativeEvent: e });
-    }
-
-    _onDragLeave(e: DragEvent) {
-        if (this._resolvedItemKind() !== ITEM_KIND_CATALOG) {
-            return;
-        }
-        e.preventDefault();
-        this.dropTarget = false;
-        this.emit('row-dragleave', { itemKey: this.itemKey, nativeEvent: e });
-    }
-
-    _onDrop(e: DragEvent) {
-        if (this._resolvedItemKind() !== ITEM_KIND_CATALOG) {
-            return;
-        }
-        e.preventDefault();
-        e.stopPropagation();
-        this.dropTarget = false;
-        this.emit('row-drop', { itemKey: this.itemKey, nativeEvent: e });
-    }
-
-    _renderIndexStatus() {
-        const status = typeof this.indexStatus === 'string' ? this.indexStatus.trim() : '';
-        const iconName = ragIndexIcon(status);
-        if (iconName === undefined) {
-            return nothing;
-        }
-        const label = typeof this.indexStatusLabel === 'string' ? this.indexStatusLabel : '';
-        return html`
-            <span
-                class="index-status index-status--${status}"
-                role="img"
-                title=${label}
-                aria-label=${label}
-            >
-                <platform-icon name=${iconName} size="12"></platform-icon>
-            </span>
-        `;
-    }
-
-    _renderHintIcon() {
-        const iconName = typeof this.hintIcon === 'string' ? this.hintIcon.trim() : '';
-        if (iconName.length === 0) {
-            return nothing;
-        }
-        const label = typeof this.hintIconLabel === 'string' ? this.hintIconLabel.trim() : '';
-        if (label.length === 0) {
-            throw new Error('platform-file-card: hintIconLabel required when hintIcon is set');
-        }
-        return html`
-            <span
-                class="hint-icon"
-                role="img"
-                title=${label}
-                aria-label=${label}
-            >
-                <platform-icon name=${iconName} size="12"></platform-icon>
-            </span>
-        `;
-    }
-
     override render(): TemplateResult {
-        const iconKey = this._fileIconName();
-        const kind = this._resolvedItemKind();
+        const iconKey = this.entry.icon;
+        const catalog = this.entry.catalog;
+        const meta = catalog ? this.typeLabel : this.dateLabel;
         return html`
             <div
-                class="card"
-                @click=${this._onClick}
-                @dblclick=${this._onDblClick}
-                @dragover=${this._onDragOver}
-                @dragleave=${this._onDragLeave}
-                @drop=${this._onDrop}
+                class="card file-entry"
+                @click=${this.entry.click}
+                @dblclick=${this.entry.activate}
+                @dragover=${this.entry.drag}
+                @dragleave=${this.entry.drag}
+                @drop=${this.entry.drag}
             >
-                <div class="actions" @click=${(e: Event) => e.stopPropagation()}>
-                    <slot name="actions"></slot>
+                <div class="card-head">
+                    <div class="icon-wrap">
+                        <platform-icon file-icon name=${iconKey} size="32"></platform-icon>
+                        ${this.entry.badges(12)}
+                    </div>
+                    <div class="checkbox-wrap">${this.entry.checkbox()}</div>
+                    <div class="actions"><slot name="actions"></slot></div>
                 </div>
-                <div class="icon-wrap">
-                    <platform-icon file-icon name=${iconKey} size="32"></platform-icon>
-                    ${this._renderHintIcon()}
-                    ${this._renderIndexStatus()}
-                </div>
-                <div class="title" title=${this.fileName}>${this.fileName}</div>
-                <div class="meta">${this._primaryMeta()}</div>
-                ${kind === ITEM_KIND_FILE && this.retentionLabel
+                ${this.entry.title('title')}
+                <div class="meta">${this.entry.size}${meta ? ` · ${meta}` : nothing}</div>
+                ${!catalog && this.retentionLabel
                     ? html`<div class="meta">${this.retentionLabel}</div>`
                     : nothing}
-                ${kind === ITEM_KIND_FILE && this.typeLabel
+                ${this.action === 'preview' ? html`<slot name="status"></slot>` : nothing}
+                ${!catalog && this.typeLabel
                     ? html`<div class="meta">${this.typeLabel}</div>`
                     : nothing}
             </div>

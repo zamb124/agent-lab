@@ -1,15 +1,11 @@
-"""index_search flows tool — real SearchClient, real search + RAG stack."""
+"""index_search flows tool — real Sandbox, real search + RAG stack."""
 
 import pytest
 
 from apps.flows.tools.web.index_search import index_search
-from core.clients.search_client import SearchClient
-from core.clients.service_client import ServiceClient
+from core.search.models import MetaSearchResponse
 from tests.search.conftest import make_search_index_slug
 from tests.search.integration.snippet_support import strip_snippet_highlight
-
-_PEER_CLIENTS = (SearchClient(ServiceClient()),)
-
 
 pytestmark = [pytest.mark.no_test_doubles, pytest.mark.timeout(120, func_only=True)]
 
@@ -23,6 +19,7 @@ async def test_index_search_tool_calls_real_search_service(
     search_system_context,
     auth_headers_system,
     make_test_state,
+    sandbox_client,
     unique_id,
 ):
     _ = rag_worker, provider_litserve_service, search_system_context
@@ -68,16 +65,17 @@ async def test_index_search_tool_calls_real_search_service(
     assert rag_ready.status_code == 200
     assert rag_ready.json().get("results")
 
-    payload = await index_search.with_dependencies(_PEER_CLIENTS).run(
+    raw = await index_search.with_dependencies((sandbox_client,)).run(
         {"query": doc_text, "search_index_ids": [search_index_id], "limit": 5},
         make_test_state(user_id=search_system_context.user.user_id),
     )
+    payload = MetaSearchResponse.model_validate(raw)
 
-    assert payload["query"] == doc_text
-    assert payload["providers"]["index"]["ok"] is True
-    assert payload["results"]
-    assert payload["results"][0]["search_index_id"] == search_index_id
-    assert marker in strip_snippet_highlight(payload["results"][0].get("snippet", ""))
+    assert payload.query == doc_text
+    assert payload.providers["index"].ok is True
+    assert payload.results
+    assert payload.results[0].search_index_id == search_index_id
+    assert marker in strip_snippet_highlight(payload.results[0].snippet)
 
 
 @pytest.mark.asyncio
@@ -88,6 +86,7 @@ async def test_index_search_tool_fail_closed_empty_index(
     provider_litserve_service,
     search_system_context,
     make_test_state,
+    sandbox_client,
     auth_headers_system,
     unique_id,
 ):
@@ -114,7 +113,7 @@ async def test_index_search_tool_fail_closed_empty_index(
     )
     assert namespace_response.status_code in {201, 400}
 
-    payload = await index_search.with_dependencies(_PEER_CLIENTS).run(
+    raw = await index_search.with_dependencies((sandbox_client,)).run(
         {
             "query": f"empty_tool_index_query_{unique_id}",
             "search_index_ids": [search_index_id],
@@ -122,7 +121,8 @@ async def test_index_search_tool_fail_closed_empty_index(
         },
         make_test_state(user_id=search_system_context.user.user_id),
     )
+    payload = MetaSearchResponse.model_validate(raw)
 
-    assert payload["providers"]["index"]["ok"] is False
-    assert payload["providers"]["index"]["error"] == "index returned no results"
-    assert payload["results"] == []
+    assert payload.providers["index"].ok is False
+    assert payload.providers["index"].error == "index returned no results"
+    assert payload.results == []

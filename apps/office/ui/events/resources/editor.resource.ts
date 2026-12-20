@@ -9,7 +9,7 @@
 
 import { createAsyncOp } from '@platform/lib/events/index.js';
 import { httpRequest } from '@platform/lib/events/http.js';
-import { nsHeader } from './_namespace-header.js';
+import { platformNamespaceHeader } from '@platform/lib/utils/platform-namespace-header.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 export const documentEditorConfigOp = createAsyncOp({
@@ -25,7 +25,7 @@ export const documentEditorConfigOp = createAsyncOp({
         return httpRequest({
             method: 'GET',
             url: `/documents/api/v1/documents/${encodeURIComponent(fileId)}/editor-config`,
-            headers: nsHeader(ctx, typeof namespace === 'string' ? namespace : ''),
+            headers: platformNamespaceHeader(ctx, typeof namespace === 'string' ? namespace : ''),
         });
     },
 });

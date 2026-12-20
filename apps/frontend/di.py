@@ -10,6 +10,9 @@ from apps.frontend.services.desktop_release_service import DesktopReleaseService
 from apps.frontend.services.public_search_favicon_service import PublicSearchFaviconService
 from apps.frontend.services.seo_snapshot_service import SeoSnapshotService
 from core.ai.free_pool import PlatformFreeModelsCache
+from core.capabilities.catalog import PlatformDomains
+from core.capabilities.platform_operations import PlatformOperations
+from core.capabilities.reviews import ActionReviews
 from core.clients.llm.provider_runtime_status import LLMRuntimeStatusService
 from core.clients.service_client import ServiceClient
 from core.di import http_di, recipe, task_di
@@ -26,6 +29,9 @@ def desktop_release_config(settings: FrontendSettings) -> DesktopReleaseConfig:
 
 
 class FrontendDi(PlatformDi, recipes=(desktop_release_config,)):
+    action_reviews: ActionReviews
+    platform_operations: PlatformOperations
+    platform_domains: PlatformDomains
     llm_runtime_status_service: LLMRuntimeStatusService
     platform_free_models_cache: PlatformFreeModelsCache
     authz_explorer_service: AuthzExplorerService

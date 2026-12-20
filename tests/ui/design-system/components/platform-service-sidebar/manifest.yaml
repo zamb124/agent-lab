@@ -7,9 +7,7 @@ import: "@platform/lib/components/layout/platform-service-sidebar.js"
 variants:
   - id: default
     props:
-      mobileOpen: true
       logo-text: "Письмо отправлено клиенту"
-      mobile-breakpoint: 3
       logo-opens-services: true
     scenarios: [render]
 playwright:

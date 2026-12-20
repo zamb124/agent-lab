@@ -111,12 +111,14 @@ describe('billing label tracking', function () {
         await waitUntil(() => {
             const root = document.querySelector('frontend-billing-page');
             const text = root instanceof HTMLElement ? root.shadowRoot?.textContent ?? '' : '';
-            return text.includes('Billing') && text.includes('Date') && text.includes('Пополнение');
+            const title = root?.shadowRoot?.querySelector('page-header')?.getAttribute('title');
+            return title === billingEn.frontend_console.page_title && text.includes(billingEn.history_table.date) && text.includes('Пополнение');
         }, 'billing ready', { timeout: 4000 });
 
         const probe = document.querySelector('#probe');
         const heading = pageRoot().shadowRoot?.querySelector('th');
-        const label = pageRoot().shadowRoot?.querySelector('.stat-label');
+        const label = pageRoot().shadowRoot?.querySelector('platform-metric-card')?.shadowRoot?.querySelector('.label');
+        expect(label?.textContent?.trim()).to.equal(billingEn.current_plan.title);
         if (!(probe instanceof HTMLElement) || !(heading instanceof HTMLElement) || !(label instanceof HTMLElement)) {
             throw new Error('billing labels required');
         }

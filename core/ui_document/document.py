@@ -14,7 +14,6 @@ structured output тулов ``llm_node`` и для code-node SDK.
 
 from __future__ import annotations
 
-from datetime import datetime
 from operator import not_
 from typing import Annotated, ClassVar, Literal
 
@@ -25,6 +24,7 @@ from pydantic_core import core_schema
 from core.models.base import StrictBaseModel
 from core.models.i18n_models import Language
 from core.types import JsonObject, JsonValue
+from core.utils.time import Instant
 from core.worktracker.models.types import WorkItemState
 
 STATE_PATH_PATTERN = r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*$"
@@ -483,7 +483,7 @@ class FlowUIWorkItemCard(FlowUIBlockBase):
     work_item_id: str = Field(min_length=1, max_length=64)
     title: str = Field(min_length=1)
     state: WorkItemState
-    created_at: datetime
+    created_at: Instant
 
 
 class FlowUIWorkItemPicker(FlowUIBlockBase):
@@ -504,6 +504,7 @@ class FlowUIConversationSettings(StrictBaseModel):
     suggested_prompts: list[FlowUIText] = Field(default_factory=list, max_length=12)
     placeholder: FlowUIText = ""
     show_reasoning: bool = False
+    show_memory: bool = True
     tool_calls: Literal["hidden", "compact", "detailed"] = "compact"
     show_activity: bool = True
     show_skill_loads: bool = True

@@ -4,6 +4,7 @@
  * Thumbnails use core file-type icons — never authenticated download URLs as <img>.
  */
 
+import { chromeIconButtonStyles } from './chrome-icon-button.styles.js';
 import { LitElement, css, html, nothing } from 'lit';
 import type { FlowUiRecord } from '../runtime/flow-ui-store.js';
 import { formatFileSize } from '../../utils/format-file-size.js';
@@ -36,27 +37,23 @@ export class FlowUIFilesPanel extends LitElement {
         _expanded: { state: true },
     };
 
-    static override styles = css`
+    static override styles = [chromeIconButtonStyles, css`
         :host { display: block; position: relative; z-index: 1; pointer-events: auto; }
         .widget { display: flex; flex-direction: column; align-items: flex-end; }
-        button {
+        .file-row {
             display: flex; align-items: center; gap: var(--flow-ui-space-2);
             border: 1px solid var(--flow-ui-border);
             background: var(--flow-ui-surface);
             color: var(--flow-ui-text);
             cursor: pointer; font: inherit; font-size: var(--flow-ui-font-size-sm);
         }
-        button:hover {
+        .file-row:hover {
             background: var(--flow-ui-surface-hover);
             border-color: color-mix(in srgb, var(--flow-ui-accent) 45%, var(--flow-ui-border));
         }
-        button:focus-visible { outline: 2px solid var(--flow-ui-accent); outline-offset: 2px; }
-        .trigger {
-            min-height: 36px; padding-inline: var(--flow-ui-space-3);
-            border-radius: var(--flow-ui-radius-full);
-            background: var(--flow-ui-panel-strong);
-            box-shadow: var(--flow-ui-panel-shadow);
-            font-weight: 600;
+        .file-row:focus-visible { outline: var(--flow-ui-focus-outline); }
+        @media (max-width: 520px) {
+            .widget .tray { position: fixed; inset: auto 14px max(14px, env(safe-area-inset-bottom)); width: auto; }
         }
         .tray {
             box-sizing: border-box;
@@ -81,14 +78,14 @@ export class FlowUIFilesPanel extends LitElement {
             color: var(--flow-ui-heading);
         }
         .file-size { font-size: var(--flow-ui-font-size-xs); }
-        .file-size, .count, .thumb { color: var(--flow-ui-muted); }
+        .file-size, .thumb { color: var(--flow-ui-muted); }
         .thumb {
             width: 34px; height: 34px; flex-shrink: 0;
             border-radius: var(--flow-ui-radius-md);
             display: grid; place-items: center;
             background: var(--flow-ui-surface-subtle);
         }
-    `;
+    `];
 
     constructor() {
         super();
@@ -146,16 +143,13 @@ export class FlowUIFilesPanel extends LitElement {
             <div class="widget" @click=${(event: Event) => event.stopPropagation()}>
                 <button
                     type="button"
-                    class="trigger"
+                    class="trigger chrome-icon-btn"
                     aria-expanded=${this._expanded ? 'true' : 'false'}
+                    title=${flowUIText(locale, 'session_files_panel', { count: String(files.length) })}
                     aria-label=${flowUIText(locale, 'session_files_panel', { count: String(files.length) })}
                     @click=${(event: Event) => this._toggle(event)}
                 >
-                    ${flowUIGlyph('paperclip', 16, this.platformUiOrigin)}
-                    <span>${flowUIText(locale, 'session_files')}
-                        <span class="count">${files.length}</span>
-                    </span>
-                    ${flowUIGlyph(this._expanded ? 'chevron-up' : 'chevron-down', 14, this.platformUiOrigin)}
+                    ${flowUIGlyph('paperclip', 18, this.platformUiOrigin)}
                 </button>
                 ${this._expanded
                     ? html`<div class="tray" role="list">${files.map((file) => this._renderFile(file))}</div>`

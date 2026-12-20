@@ -7,7 +7,8 @@ import type { CSSResultGroup, TemplateResult } from 'lit';
 import { PlatformModal } from './glass-modal.js';
 import { registerModalKind } from '../utils/modal-registry.js';
 import './platform-services-launcher.js';
-import { buildServiceEntryUrl, isStandalonePwaMode } from '../utils/build-service-entry-url.js';
+import { openUrlSameWindowOrTab } from '../utils/native-app-shell.js';
+import { buildServiceEntryUrl } from '../utils/build-service-entry-url.js';
 
 export class PlatformServicesModal extends PlatformModal {
     static modalKind = 'platform.services';
@@ -43,11 +44,7 @@ export class PlatformServicesModal extends PlatformModal {
         }
         const url = buildServiceEntryUrl(d.serviceId);
         this.close();
-        if (isStandalonePwaMode()) {
-            window.location.href = url;
-        } else {
-            window.open(url, '_blank', 'noopener,noreferrer');
-        }
+        openUrlSameWindowOrTab(url);
     }
 
     override renderHeader(): unknown {

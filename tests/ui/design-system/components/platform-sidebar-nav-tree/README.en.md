@@ -29,7 +29,7 @@ The component provides the shared platform interface for sidebar nav tree. The i
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Overlapping paths select a single leaf. Folding preserves the group name and selection.
 
 ## Keyboard and accessibility
 

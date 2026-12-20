@@ -249,6 +249,17 @@ spec:
                   value: "1"
                 - name: DATABASE__REDIS_URL
                   value: redis://{{ .Values.appCommonEnv.redisService }}:{{ .Values.appCommonEnv.redisPort }}/0
+                {{- if .Values.platformSecrets.proxyUrl }}
+                # Google Play недоступен с узла напрямую. Остальные проверки идут напрямую.
+                - name: HTTPS_PROXY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.platformSecretName }}
+                      key: proxy-url
+                      optional: true
+                - name: NO_PROXY
+                  value: "localhost,127.0.0.1,.svc,.cluster.local,linnex.io,.linnex.io,itunes.apple.com,www.rustore.ru"
+                {{- end }}
               resources:
                 requests:
                   cpu: 50m

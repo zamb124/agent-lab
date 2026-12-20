@@ -66,10 +66,10 @@ from core.catalog.models import CatalogProduct, CatalogUom
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.events.contract import PlatformEvent
 from core.lanes import LaneOutcome, LaneRun, LaneScope, run_in_lanes
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.utils.ids import generate_id
-from core.utils.time import utcnow
+from core.utils.time import format_instant, utcnow, utcnow_iso
 
 
 class StockTransfer(PlatformModel):
@@ -111,16 +111,16 @@ class StockTransfer(PlatformModel):
     owner_entity_id: str | None = DbField(default=None, max_length=64)
     name: str = DbField(max_length=64)
     state: StockTransferState = DbField(default=StockTransferState.DRAFT)
-    scheduled_at: datetime | None = DbField(default=None)
+    scheduled_at: datetime | None = instant_field(default=None)
     origin_document_type: str | None = DbField(default=None, max_length=64)
     origin_document_id: str | None = DbField(default=None, max_length=64)
     backorder_of_id: str | None = DbField(default=None, max_length=64)
     return_of_id: str | None = DbField(default=None, max_length=64)
     priority: int = DbField(default=0)
     """Приоритет документа — наследуется строками заданий и волнами."""
-    date_deadline: datetime | None = DbField(default=None)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    date_deadline: datetime | None = instant_field(default=None)
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def create(cls, row: Self) -> Self:
@@ -324,7 +324,7 @@ class StockTransfer(PlatformModel):
                 move_ids=[move.move_id],
                 origin_document_type=transfer.origin_document_type,
                 origin_document_id=transfer.origin_document_id,
-                done_at=done_at.isoformat(),
+                done_at=format_instant(done_at),
             ),
             company_id=company_id,
             actor_user_id=actor_user_id,
@@ -861,7 +861,7 @@ class StockTransfer(PlatformModel):
                             ],
                             origin_document_type=transfer.origin_document_type,
                             origin_document_id=transfer.origin_document_id,
-                            done_at=utcnow().isoformat(),
+                            done_at=utcnow_iso(),
                         ),
                         company_id=company_id,
                         actor_user_id=actor_user_id,

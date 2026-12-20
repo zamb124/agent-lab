@@ -13,6 +13,7 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
     flows_doc_flow_id,
     flows_llm_payload,
+    flows_reveal_activity,
     flows_seed_mock_llm,
 )
 from tests.ui.e2e.test_embed_autoload_browser import (
@@ -171,7 +172,7 @@ async def test_embed_memory_brain(
 
             # Чип recall в ленте виджета — один логический, не веер
             recall_chip = root.locator(".fu-chip[data-kind='memory']").filter(has_text="Вспомнил 1").first
-            await expect(recall_chip).to_be_visible(timeout=90_000)
+            await flows_reveal_activity(recall_chip, timeout=90_000)
             await expect(root.get_by_text(answer, exact=False).first).to_be_visible(timeout=20_000)
             await scenario.step(
                 "Найдите отметку с результатом",
@@ -179,8 +180,8 @@ async def test_embed_memory_brain(
                 screenshot_name="embed-memory-chip-in-feed",
                 focus=recall_chip,
                 label_en="Find the search that returned a match",
-                details="Спросите, когда «Луч» привозит зелень. Над ответом появятся две отметки. Одна сообщает, что записей нет. Нажмите «Вспомнил 1 из памяти», чтобы увидеть найденную запись.",
-                details_en="Ask when Luch delivers fresh herbs. Two labels appear above the reply. One bank returned no matches. Select ‘Recalled 1 from memory’ to see the matching record.",
+                details="Спросите, когда «Луч» привозит зелень. Раскройте «Действия» над ответом. Появятся две отметки. Одна сообщает, что записей нет. Нажмите «Вспомнил 1 из памяти», чтобы увидеть найденную запись.",
+                details_en="Ask when Luch delivers fresh herbs. Expand Activity above the reply to see both labels. One bank returned no matches. Select ‘Recalled 1 from memory’ to see the matching record.",
             )
 
             # detail-карточка чипа — что именно вспомнил агент

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 from core.errors.boundary import PlatformNotFoundError, PlatformUnavailableError
 from core.files.image_variants.variants import variant_family_keys
 from core.files.models import FileRecord
@@ -17,6 +15,7 @@ from core.files.object_store.resolved import (
 from core.files.object_store.s3_client import S3Client
 from core.files.storage_migration import StorageMigration, StorageMigrationState
 from core.files.storage_route import StorageRoute
+from core.utils.time import utcnow
 
 _BATCH = 20
 
@@ -117,7 +116,7 @@ async def run_storage_migration_batch(storage_migration_id: str) -> StorageMigra
     except Exception as exc:
         migration.last_error = str(exc)
         migration.state = StorageMigrationState.FAILED.value
-        migration.updated_at = datetime.now(timezone.utc)
+        migration.updated_at = utcnow()
         _ = await StorageMigration.set(migration)
         raise
     remaining = await FileRecord.count_for_storage(
@@ -127,7 +126,7 @@ async def run_storage_migration_batch(storage_migration_id: str) -> StorageMigra
     migration.bytes_moved += moved_bytes
     migration.cursor = rows[-1].file_id if rows else migration.cursor
     migration.last_error = None
-    migration.updated_at = datetime.now(timezone.utc)
+    migration.updated_at = utcnow()
     if remaining == 0:
         migration.state = StorageMigrationState.COMPLETED.value
     if remaining == 0 and migration.source_storage_id != PLATFORM_STORAGE_ID:

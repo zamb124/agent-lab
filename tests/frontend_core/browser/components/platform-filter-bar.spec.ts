@@ -1,0 +1,55 @@
+import { fixture, html, expect, elementUpdated } from '../helpers/render.js';
+import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { ensureTokensLoaded } from '../helpers/dom.js';
+import { PlatformFilterBar } from '@platform/lib/components/platform-filter-bar.js';
+
+describe('platform-filter-bar', () => {
+    beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
+
+    it('keeps the query visible and preserves filters across collapse and resize', async () => {
+        await ensureTokensLoaded();
+        const bar = await fixture<PlatformFilterBar>(html`
+            <platform-filter-bar style="width: 320px" .activeCount=${1}>
+                <input slot="search" value="query">
+                <input value="draft">
+            </platform-filter-bar>
+        `);
+        expect(bar).to.be.instanceof(PlatformFilterBar);
+        const toggle = bar.shadowRoot!.querySelector('button')!;
+        const search = bar.querySelector<HTMLInputElement>('[slot="search"]')!;
+        const filter = bar.querySelector<HTMLInputElement>('input:not([slot])')!;
+        expect(toggle.innerText.trim()).to.equal('1');
+        expect(toggle.getAttribute('aria-label')).to.include('1');
+        expect(toggle.offsetWidth).to.be.lessThan(80);
+        expect(toggle.offsetHeight).to.equal(36);
+        expect(toggle.getAttribute('aria-expanded')).to.equal('false');
+        expect(search.getBoundingClientRect().right).to.be.at.most(toggle.getBoundingClientRect().left);
+        expect(search.offsetWidth).to.be.greaterThan(120);
+        expect(filter.offsetWidth).to.equal(0);
+        toggle.click();
+        await elementUpdated(bar);
+        expect(filter.offsetWidth).to.be.greaterThan(0);
+        filter.value = 'selected';
+        toggle.click();
+        await elementUpdated(bar);
+        expect(filter.offsetWidth).to.equal(0);
+        bar.style.width = '900px';
+        expect(toggle.offsetWidth).to.equal(0);
+        expect(filter.offsetWidth).to.be.greaterThan(0);
+        bar.style.width = '390px';
+        toggle.click();
+        await elementUpdated(bar);
+        expect(filter.value).to.equal('selected');
+        expect(toggle.getAttribute('aria-expanded')).to.equal('true');
+        expect(bar.scrollWidth).to.equal(bar.clientWidth);
+        filter.focus();
+        bar.collapse();
+        await elementUpdated(bar);
+        expect(bar.shadowRoot!.activeElement).to.equal(toggle);
+        expect(toggle.getAttribute('aria-expanded')).to.equal('false');
+        expect(filter.value).to.equal('selected');
+        search.remove();
+        await elementUpdated(bar);
+        expect(toggle.querySelector<HTMLElement>('.caption')!.offsetWidth).to.be.greaterThan(0);
+    });
+});

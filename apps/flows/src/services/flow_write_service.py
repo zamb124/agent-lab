@@ -110,10 +110,7 @@ class FlowWriteService:
         variables: dict[str, FlowVariableConfig],
         branches: dict[str, BranchConfig],
     ) -> FlowConfig:
-        existing = await FlowConfig.current_for_flow(payload.flow_id)
-        if existing is None:
-            raise PlatformNotFoundError("Flow not found")
-        _check_base_version(existing.version, payload.base_version)
+        existing = await self.load_base(payload.flow_id, payload.base_version)
         speech_merged = payload.speech if payload.speech is not None else existing.speech
         interface_merged = payload.interface if payload.interface is not None else existing.interface
         self._assert_publishable(interface_merged, branches)
@@ -137,19 +134,23 @@ class FlowWriteService:
             interface=interface_merged,
             employee=payload.employee,
         )
-        await self._agent_memory_provisioner.ensure_flow_shape(
-            resources=flow_config.resources,
-            branches=flow_config.branches,
-            nodes=flow_config.nodes,
-        )
-        await self.pin_programs(flow_config)
-        await self._persist(flow_config, existing)
+        return await self.publish_revision(flow_config, existing)
+
+    async def load_base(self, flow_id: str, version: str | None) -> FlowConfig:
+        existing = await FlowConfig.current_for_flow(flow_id)
+        if existing is None:
+            raise PlatformNotFoundError("Flow not found")
+        _check_base_version(existing.version, version)
+        return existing
+
+    async def publish_revision(self, flow_config: FlowConfig, existing: FlowConfig) -> FlowConfig:
+        await self.persist(flow_config, previous=existing)
         await sync_flow_employee(self._authz_service, self._mail_service, flow_config)
         scope = require_company()
         await publish_event_to_user(
             user_id=scope.user_id,
             type="flows/flow/updated",
-            payload={"flow_id": payload.flow_id, "version": flow_config.version},
+            payload={"flow_id": flow_config.flow_id, "version": flow_config.version},
         )
         return flow_config
 
@@ -164,11 +165,20 @@ class FlowWriteService:
             if branch_cfg.interface is not None:
                 assert_flow_ui_publishable(branch_cfg.interface, limits)
 
-    async def _persist(self, flow_config: FlowConfig, previous: FlowConfig) -> None:
+    async def persist(self, flow_config: FlowConfig, *, previous: FlowConfig | None) -> None:
+        await self.pin_programs(flow_config)
+        await self._agent_memory_provisioner.ensure_flow_shape(
+            resources=flow_config.resources,
+            branches=flow_config.branches,
+            nodes=flow_config.nodes,
+        )
         async with FlowConfig.publication(flow_config, previous=previous):
-            scope = require_company()
-            await self._flow_access_service.sync_flow_saved(
-                flow_config,
-                company_id=scope.company_id,
-                owner_user_id=scope.user_id,
-            )
+            await self.sync_access(flow_config)
+
+    async def sync_access(self, flow_config: FlowConfig) -> None:
+        scope = require_company()
+        await self._flow_access_service.sync_flow_saved(
+            flow_config,
+            company_id=scope.company_id,
+            owner_user_id=scope.user_id,
+        )

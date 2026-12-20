@@ -2,310 +2,41 @@
 
 from __future__ import annotations
 
-import importlib
 from collections.abc import Mapping
 from functools import lru_cache
+from pathlib import Path
 from types import MappingProxyType
-from typing import Protocol
 
-from core.imports import imported_attr
+from pydantic import TypeAdapter
 
+from core.capabilities.catalog import DOMAINS
 
-class _NamedTool(Protocol):
-    name: str
-
-
-BUILTIN_TOOL_SPECS: tuple[tuple[str, str], ...] = (
-    ("apps.flows.tools.misc.math_tools", "calculator"),
-    ("apps.flows.tools.files.files", "create_file"),
-    ("apps.flows.tools.files.files", "files_locate_image_regions"),
-    ("apps.flows.tools.files.files", "files_materialize_image_regions"),
-    ("apps.flows.tools.images.images", "images_generate"),
-    ("apps.flows.tools.images.images", "images_edit"),
-    ("apps.flows.tools.documents.documents", "documents_open_file"),
-    ("apps.flows.tools.documents.documents", "documents_replace_text"),
-    ("apps.flows.tools.documents.documents", "documents_append_text"),
-    ("apps.flows.tools.documents.documents", "documents_update_cells"),
-    ("apps.flows.tools.documents.documents", "documents_create_empty"),
-    ("apps.flows.tools.documents.documents", "documents_rename"),
-    ("apps.flows.tools.documents.documents", "documents_move"),
-    ("apps.flows.tools.documents.documents", "documents_copy"),
-    ("apps.flows.tools.documents.documents", "documents_delete"),
-    ("apps.flows.tools.documents.documents", "documents_list_deleted"),
-    ("apps.flows.tools.documents.documents", "documents_restore"),
-    ("apps.flows.tools.documents.documents", "documents_permanent_delete"),
-    ("apps.flows.tools.documents.documents_catalog", "documents_list_catalog"),
-    ("apps.flows.tools.documents.documents_catalog", "documents_find"),
-    ("apps.flows.tools.documents.documents_catalog", "documents_get_link"),
-    ("apps.flows.tools.documents.documents_catalog", "documents_create_catalog"),
-    ("apps.flows.tools.documents.documents_catalog", "documents_update_catalog"),
-    ("apps.flows.tools.documents.documents_catalog", "documents_list_catalog_members"),
-    ("apps.flows.tools.documents.documents_catalog", "documents_add_catalog_member"),
-    ("apps.flows.tools.documents.documents_catalog", "documents_get_access"),
-    ("apps.flows.tools.documents.documents_catalog", "documents_patch_access"),
-    ("apps.flows.tools.documents.documents_catalog", "documents_rotate_public_link"),
-    ("apps.flows.tools.documents.documents_catalog", "documents_catalog_rag_status"),
-    ("apps.flows.tools.documents.documents_catalog", "documents_catalog_rag_enable"),
-    ("apps.flows.tools.documents.documents_catalog", "documents_catalog_rag_disable"),
-    ("apps.flows.tools.documents.documents_catalog", "documents_catalog_rag_rebuild"),
-    ("apps.flows.tools.viz.viz", "create_viz"),
-    ("apps.flows.tools.viz.viz", "update_viz"),
-    ("apps.flows.tools.viz.viz", "export_viz"),
-    ("apps.flows.tools.viz.viz", "viz_open_file"),
-    ("apps.flows.tools.tables.tables", "tables_create"),
-    ("apps.flows.tools.tables.tables", "tables_list"),
-    ("apps.flows.tools.tables.tables", "tables_schema"),
-    ("apps.flows.tools.tables.tables", "tables_query"),
-    ("apps.flows.tools.tables.tables", "tables_insert"),
-    ("apps.flows.tools.tables.tables", "tables_update"),
-    ("apps.flows.tools.tables.tables", "tables_delete_rows"),
-    ("apps.flows.tools.datasources.datasource_tools", "db_schema"),
-    ("apps.flows.tools.datasources.datasource_tools", "db_query"),
-    ("apps.flows.tools.datasources.datasource_tools", "db_execute"),
-    ("apps.flows.tools.misc.sandbox_codegen", "sandbox_codegen"),
-    ("apps.flows.tools.google_docs.google_docs", "gdocs_append_text"),
-    ("apps.flows.tools.google_docs.google_docs", "gdocs_create_document"),
-    ("apps.flows.tools.google_docs.google_docs", "gdocs_delete_range"),
-    ("apps.flows.tools.google_docs.google_docs", "gdocs_find_replace"),
-    ("apps.flows.tools.google_docs.google_docs", "gdocs_insert_text"),
-    ("apps.flows.tools.google_docs.google_docs", "gdocs_read_document"),
-    ("apps.flows.tools.google_docs.google_docs", "gdocs_share_document"),
-    ("apps.flows.tools.google_sheets.google_sheets", "sheets_add_sheet"),
-    ("apps.flows.tools.google_sheets.google_sheets", "sheets_append_rows"),
-    ("apps.flows.tools.google_sheets.google_sheets", "sheets_batch_clear_values"),
-    ("apps.flows.tools.google_sheets.google_sheets", "sheets_batch_get_values"),
-    ("apps.flows.tools.google_sheets.google_sheets", "sheets_batch_update_values"),
-    ("apps.flows.tools.google_sheets.google_sheets", "sheets_clear_values"),
-    ("apps.flows.tools.google_sheets.google_sheets", "sheets_create_spreadsheet"),
-    ("apps.flows.tools.google_sheets.google_sheets", "sheets_delete_sheet"),
-    ("apps.flows.tools.google_sheets.google_sheets", "sheets_get_metadata"),
-    ("apps.flows.tools.google_sheets.google_sheets", "sheets_get_values"),
-    ("apps.flows.tools.google_sheets.google_sheets", "sheets_list_sheets"),
-    ("apps.flows.tools.google_sheets.google_sheets", "sheets_rename_sheet"),
-    ("apps.flows.tools.google_sheets.google_sheets", "sheets_share"),
-    ("apps.flows.tools.google_sheets.google_sheets", "sheets_update_values"),
-    ("apps.flows.tools.text.format_text_markdown", "format_text_markdown"),
-    ("apps.flows.tools.knowledge.pravo", "pravo_catalog_search"),
-    ("apps.flows.tools.knowledge.pravo", "pravo_document_rag_search"),
-    ("apps.flows.tools.knowledge.rag", "rag_add_text"),
-    ("apps.flows.tools.knowledge.rag", "rag_create_namespace"),
-    ("apps.flows.tools.knowledge.rag", "rag_search"),
-    ("apps.flows.tools.web.index_search", "index_search"),
-    ("apps.flows.tools.web.index_search", "runet_search"),
-    ("apps.flows.tools.web.index_search", "web_search"),
-    ("apps.flows.tools.knowledge.documentation", "docs_search"),
-    ("apps.flows.tools.knowledge.documentation", "docs_prepare_context"),
-    ("apps.flows.tools.crm.crm_tools", "crm_analyze_note_text"),
-    ("apps.flows.tools.crm.crm_tools", "crm_apply_analysis_draft"),
-    ("apps.flows.tools.crm.crm_tools", "crm_create_activity_task"),
-    ("apps.flows.tools.crm.crm_tools", "crm_create_entity"),
-    ("apps.flows.tools.crm.crm_tools", "crm_create_note"),
-    ("apps.flows.tools.crm.crm_tools", "crm_create_note_and_analyze"),
-    ("apps.flows.tools.crm.crm_tools", "crm_create_relationship"),
-    ("apps.flows.tools.crm.crm_tools", "crm_daily_summary"),
-    ("apps.flows.tools.crm.crm_tools", "crm_delete_entity"),
-    ("apps.flows.tools.crm.crm_tools", "crm_discard_analysis_draft"),
-    ("apps.flows.tools.crm.crm_tools", "crm_get_entity"),
-    ("apps.flows.tools.crm.crm_tools", "crm_list_activity_tasks"),
-    ("apps.flows.tools.crm.crm_tools", "crm_list_entity_types"),
-    ("apps.flows.tools.crm.crm_tools", "crm_list_notes"),
-    ("apps.flows.tools.crm.crm_tools", "crm_merge_entities"),
-    ("apps.flows.tools.crm.crm_tools", "crm_period_summary"),
-    ("apps.flows.tools.crm.crm_tools", "crm_search_entities"),
-    ("apps.flows.tools.crm.crm_tools", "crm_update_entity"),
-    ("apps.flows.tools.crm.crm_graph_tools", "crm_delete_relationship"),
-    ("apps.flows.tools.crm.crm_graph_tools", "crm_entity_related"),
-    ("apps.flows.tools.crm.crm_graph_tools", "crm_list_relationship_types"),
-    ("apps.flows.tools.crm.crm_graph_tools", "crm_list_relationships"),
-    ("apps.flows.tools.crm.crm_graph_tools", "crm_shortest_path"),
-    ("apps.flows.tools.crm.crm_ops_tools", "crm_dismiss_suggest"),
-    ("apps.flows.tools.crm.crm_ops_tools", "crm_knowledge_import_status"),
-    ("apps.flows.tools.crm.crm_ops_tools", "crm_list_suggests"),
-    ("apps.flows.tools.crm.crm_memory_tools", "crm_memory_import"),
-    ("apps.flows.tools.crm.crm_memory_tools", "crm_memory_retain"),
-    ("apps.flows.tools.crm.crm_memory_tools", "crm_memory_recall"),
-    ("apps.flows.tools.crm.crm_memory_tools", "crm_memory_reflect"),
-    ("apps.flows.tools.crm.crm_ops_tools", "crm_resolve_suggest"),
-    ("apps.flows.tools.flows.flows_editor_tools", "flows_read_context"),
-    ("apps.flows.tools.flows.flows_editor_tools", "flows_get_node"),
-    ("apps.flows.tools.flows.flows_editor_tools", "flows_list_nodes"),
-    ("apps.flows.tools.flows.flows_editor_tools", "flows_patch_node"),
-    ("apps.flows.tools.flows.flows_editor_tools", "flows_patch_flow"),
-    ("apps.flows.tools.flows.editor_client_tools", "flows_editor_get_selection"),
-    ("apps.flows.tools.flows.editor_client_tools", "flows_editor_focus_node"),
-    ("apps.flows.tools.flows.editor_client_tools", "flows_editor_highlight_dataflow"),
-    ("apps.flows.tools.flows.editor_client_tools", "flows_editor_read_interface"),
-    ("apps.flows.tools.flows.editor_client_tools", "flows_editor_propose_interface"),
-    ("apps.flows.tools.files.docx_template", "fill_docx_template"),
-    ("apps.flows.tools.misc.agent_session_tools", "final_answer"),
-    ("apps.flows.tools.misc.finish_tool", "finish"),
-    ("apps.flows.tools.files.files", "read_file"),
-    ("apps.flows.tools.files.files", "replace_file"),
-    ("apps.flows.tools.files.files", "edit_file"),
-    ("apps.flows.tools.files.files", "list_files"),
-    ("apps.flows.tools.files.files", "glob_files"),
-    ("apps.flows.tools.files.files", "grep_files"),
-    ("apps.flows.tools.files.files", "compare_files"),
-    ("apps.flows.tools.files.files", "delete_file"),
-    ("apps.flows.tools.misc.agent_session_tools", "reason"),
-    ("apps.flows.tools.flows.agent_plan_tools", "agent_plan_write"),
-    ("apps.flows.tools.flows.agent_plan_tools", "agent_plan_get"),
-    ("apps.flows.tools.flows.flow_ui_tools", "ui_render"),
-    ("apps.flows.tools.flows.flow_ui_tools", "ui_navigate"),
-    ("apps.flows.tools.flows.flow_ui_tools", "state_set"),
-    ("apps.flows.tools.misc.agent_session_tools", "ask_user"),
-    ("apps.flows.tools.text.summarize_text", "summarize_text"),
-    ("apps.flows.tools.misc.agent_session_tools", "hitl_operator_task"),
-    ("apps.flows.tools.flows.agent_skill_tools", "load_agent_skill"),
-    ("apps.flows.tools.flows.agent_skill_tools", "read_agent_skill_reference"),
-    ("apps.flows.tools.sync.sync_tools", "sync_send_message"),
-    ("apps.flows.tools.sync.sync_tools", "sync_list_messages"),
-    ("apps.flows.tools.sync.sync_tools", "sync_edit_message"),
-    ("apps.flows.tools.sync.sync_tools", "sync_delete_message"),
-    ("apps.flows.tools.sync.sync_tools", "sync_react_message"),
-    ("apps.flows.tools.sync.sync_tools", "sync_mark_message_read"),
-    ("apps.flows.tools.sync.sync_channel_tools", "sync_list_channels"),
-    ("apps.flows.tools.sync.sync_channel_tools", "sync_list_channel_members"),
-    ("apps.flows.tools.sync.sync_channel_tools", "sync_mark_channel_read"),
-    ("apps.flows.tools.sync.sync_channel_tools", "sync_create_channel"),
-    ("apps.flows.tools.sync.sync_channel_tools", "sync_update_channel"),
-    ("apps.flows.tools.sync.sync_channel_tools", "sync_add_channel_member"),
-    ("apps.flows.tools.sync.sync_channel_tools", "sync_channel_notification_settings"),
-    ("apps.flows.tools.sync.sync_thread_tools", "sync_list_threads"),
-    ("apps.flows.tools.sync.sync_thread_tools", "sync_get_thread"),
-    ("apps.flows.tools.sync.sync_thread_tools", "sync_create_thread"),
-    ("apps.flows.tools.sync.sync_thread_tools", "sync_list_thread_messages"),
-    ("apps.flows.tools.worktracker.work_item_tools", "work_item_create"),
-    ("apps.flows.tools.worktracker.work_item_tools", "work_item_complete"),
-    ("apps.flows.tools.worktracker.work_item_tools", "work_item_list"),
-    ("apps.flows.tools.worktracker.work_item_tools", "work_item_list_mine"),
-    ("apps.flows.tools.worktracker.work_item_tools", "work_item_get"),
-    ("apps.flows.tools.worktracker.work_item_tools", "work_item_mine_summary"),
-    ("apps.flows.tools.worktracker.work_item_tools", "work_item_update"),
-    ("apps.flows.tools.worktracker.work_item_tools", "work_item_assign"),
-    ("apps.flows.tools.worktracker.work_item_tools", "work_item_move"),
-    ("apps.flows.tools.worktracker.work_item_tools", "work_item_claim"),
-    ("apps.flows.tools.worktracker.work_item_tools", "work_item_cancel"),
-    ("apps.flows.tools.worktracker.work_item_tools", "work_item_add_comment"),
-    ("apps.flows.tools.worktracker.work_item_tools", "work_item_list_comments"),
-    ("apps.flows.tools.worktracker.work_queue_tools", "work_queue_list"),
-    ("apps.flows.tools.worktracker.work_queue_tools", "work_queue_get_by_slug"),
-    ("apps.flows.tools.worktracker.work_queue_tools", "work_queue_create"),
-    ("apps.flows.tools.worktracker.work_queue_tools", "work_queue_update"),
-    ("apps.flows.tools.worktracker.work_queue_tools", "work_queue_list_members"),
-    ("apps.flows.tools.worktracker.work_queue_tools", "work_queue_add_member"),
-    ("apps.flows.tools.worktracker.work_queue_tools", "work_queue_remove_member"),
-    ("apps.flows.tools.worktracker.work_board_tools", "work_board_list"),
-    ("apps.flows.tools.worktracker.work_board_tools", "work_board_get"),
-    ("apps.flows.tools.worktracker.work_board_tools", "work_board_create"),
-    ("apps.flows.tools.worktracker.work_board_tools", "work_board_update"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_list_tree"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_list_namespaces"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_get_page"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_get_markdown"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_create_page"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_update_markdown"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_update_properties"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_move_page"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_move_page_namespace"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_delete_page"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_list_deleted"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_restore_page"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_import_markdown"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_parse_markdown"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_list_revisions"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_get_revision"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_restore_revision"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_list_comments"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_create_comment"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_resolve_comment"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_delete_comment"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_get_access"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_set_company_visible"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_set_member"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_remove_member"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_rotate_public_link"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_search"),
-    ("apps.flows.tools.wiki.wiki_tools", "wiki_list_backlinks"),
-    ("apps.flows.tools.misc.team_tools", "team_list_members"),
-    ("apps.flows.tools.misc.team_tools", "team_resolve_user"),
-    ("apps.flows.tools.mail.mail_tools", "mail_list_bindings"),
-    ("apps.flows.tools.mail.mail_tools", "mail_create_mailbox"),
-    ("apps.flows.tools.mail.mail_tools", "mail_connect_personal"),
-    ("apps.flows.tools.mail.mail_tools", "mail_patch_binding"),
-    ("apps.flows.tools.mail.mail_tools", "mail_set_default_binding"),
-    ("apps.flows.tools.mail.mail_tools", "mail_healthcheck_binding"),
-    ("apps.flows.tools.mail.mail_tools", "mail_list_members"),
-    ("apps.flows.tools.mail.mail_tools", "mail_add_member"),
-    ("apps.flows.tools.mail.mail_tools", "mail_remove_member"),
-    ("apps.flows.tools.mail.mail_tools", "mail_list_folders"),
-    ("apps.flows.tools.mail.mail_tools", "mail_list_messages"),
-    ("apps.flows.tools.mail.mail_tools", "mail_search_messages"),
-    ("apps.flows.tools.mail.mail_tools", "mail_get_message"),
-    ("apps.flows.tools.mail.mail_tools", "mail_get_thread"),
-    ("apps.flows.tools.mail.mail_tools", "mail_sync_now"),
-    ("apps.flows.tools.mail.mail_tools", "mail_send"),
-    ("apps.flows.tools.mail.mail_tools", "mail_save_draft"),
-    ("apps.flows.tools.mail.mail_tools", "mail_set_flags"),
-    ("apps.flows.tools.mail.mail_tools", "mail_move_message"),
-    ("apps.flows.tools.scheduling.scheduling", "schedule_cron_task"),
-    ("apps.flows.tools.scheduling.scheduling", "schedule_interval_task"),
-    ("apps.flows.tools.scheduling.scheduling", "schedule_one_time_task"),
-    ("apps.flows.tools.scheduling.scheduling", "list_scheduled_tasks"),
-    ("apps.flows.tools.scheduling.scheduling", "cancel_scheduled_task"),
-    ("apps.flows.tools.web.web_browser", "browser_duckduckgo_links"),
-    ("apps.flows.tools.web.web_browser", "browser_duckduckgo_links_batch"),
-    ("apps.flows.tools.web.web_browser", "browser_page_markdown"),
-    ("apps.flows.tools.web.web_browser", "browser_page_snapshot"),
-    ("apps.flows.src.tools.handoff_tools", "handoff_to_flow"),
-    ("apps.flows.src.tools.handoff_tools", "handback_to_parent"),
-    ("apps.flows.tools.stock.stock_tools", "stock_warehouse_pulse"),
-    ("apps.flows.tools.stock.stock_tools", "stock_quants_list"),
-    ("apps.flows.tools.stock.stock_tools", "stock_products_list"),
-    ("apps.flows.tools.stock.stock_tools", "stock_products_create"),
-    ("apps.flows.tools.stock.stock_tools", "stock_locations_list"),
-    ("apps.flows.tools.stock.stock_tools", "stock_transfers_list"),
-    ("apps.flows.tools.stock.stock_tools", "stock_transfers_create"),
-    ("apps.flows.tools.stock.stock_tools", "stock_transfers_confirm"),
-    ("apps.flows.tools.stock.stock_tools", "stock_transfers_assign"),
-    ("apps.flows.tools.stock.stock_tools", "stock_transfers_validate"),
-    ("apps.flows.tools.stock.stock_tools", "stock_transfers_cancel"),
-    ("apps.flows.tools.stock.stock_tools", "stock_barcode_resolve"),
-    ("apps.flows.tools.stock.stock_tools", "stock_move_apply_decision"),
-    ("apps.flows.tools.stock.stock_tools", "stock_valuation_product_value"),
-    ("apps.flows.tools.stock.stock_tools", "stock_valuation_layers_list"),
-    ("apps.flows.tools.workspace.local_tools", "local_read"),
-    ("apps.flows.tools.workspace.local_tools", "local_write"),
-    ("apps.flows.tools.workspace.local_tools", "local_edit"),
-    ("apps.flows.tools.workspace.local_tools", "local_glob"),
-    ("apps.flows.tools.workspace.local_tools", "local_grep"),
-    ("apps.flows.tools.workspace.local_tools", "local_shell"),
-    ("apps.flows.tools.workspace.local_tools", "local_upload_file"),
-    ("apps.flows.tools.workspace.local_tools", "local_download_file"),
-    ("apps.flows.tools.workspace.local_tools", "local_mkdir"),
-    ("apps.flows.tools.workspace.local_tools", "local_delete"),
-    ("apps.flows.tools.workspace.local_tools", "local_move"),
-    ("apps.flows.tools.workspace.local_tools", "local_list_dir"),
-)
+BUILTIN_INDEX = Path(__file__).with_name("builtin_index.json")
 
 
 @lru_cache(maxsize=1)
-def builtin_tools() -> Mapping[str, _NamedTool]:
-    """Unbound platform tools shared by registry bootstrap and delegation checks."""
-    tools: dict[str, _NamedTool] = {}
-    for module_name, attr_name in BUILTIN_TOOL_SPECS:
-        module = importlib.import_module(module_name)
-        tool = imported_attr(module, attr_name, _NamedTool)
-        if tool is None or not tool.name.strip() or tool.name in tools:
-            raise TypeError(f"Invalid or duplicate builtin tool {module_name}.{attr_name}")
-        tools[tool.name] = tool
-    return MappingProxyType(tools)
+def builtin_modules() -> Mapping[str, tuple[str, ...]]:
+    """Read the generated import index without importing tool implementations."""
+    modules = TypeAdapter(dict[str, tuple[str, ...]]).validate_json(BUILTIN_INDEX.read_bytes())
+    if not modules or any(
+        not module.startswith(("apps.flows.tools.", "apps.flows.src.tools.")) or not names
+        for module, names in modules.items()
+    ):
+        raise ValueError("Invalid builtin tool index")
+    return MappingProxyType(modules)
 
 
 @lru_cache(maxsize=1)
 def builtin_tool_ids() -> frozenset[str]:
     """Возвращает канонические id, зарезервированные для доверенных platform tools."""
-    return frozenset(builtin_tools())
+    explicit = (name for group in builtin_modules().values() for name in group)
+    generated = (
+        method.definition.tool_id
+        for domain in DOMAINS
+        for method in domain
+        if method.definition.tool_id is not None
+    )
+    return frozenset((*explicit, *generated))
 
 
 def require_not_builtin_tool_id(tool_id: str, *, source: str) -> None:
@@ -314,4 +45,4 @@ def require_not_builtin_tool_id(tool_id: str, *, source: str) -> None:
         raise ValueError(f"{source} must not use platform builtin tool_id {tool_id!r}")
 
 
-__all__ = ["BUILTIN_TOOL_SPECS", "builtin_tool_ids", "builtin_tools", "require_not_builtin_tool_id"]
+__all__ = ["BUILTIN_INDEX", "builtin_modules", "builtin_tool_ids", "require_not_builtin_tool_id"]

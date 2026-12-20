@@ -247,3 +247,28 @@ async def test_context_resource_resolution_errors_are_strict(unique_id: str) -> 
             skill_resources=None,
             node_resources_raw={},
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("meeting", "company", "node", "expected"),
+    [
+        (False, {}, {}, "off"),
+        (True, {}, {}, "window"),
+        (True, {"profile": "off"}, {}, "off"),
+        (True, {"profile": "agent"}, {}, "agent"),
+        (True, {}, {"mode": "off"}, "off"),
+    ],
+)
+async def test_meeting_changes_only_platform_default(meeting, company, node, expected):
+    policy = await resolve_llm_context_policy_for_runtime(
+        llm_context_resource_key=None,
+        flow_resources={},
+        skill_resources=None,
+        node_resources_raw={},
+        company=company,
+        node=node,
+        config=LLMContextConfig(),
+        employee_meeting=meeting,
+    )
+    assert policy.mode == expected

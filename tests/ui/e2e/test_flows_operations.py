@@ -333,7 +333,7 @@ async def test_flows_publish_and_operate(
     )
 
     await (
-        page.locator("flows-home-page .catalog-actions")
+        page.locator("flows-home-page page-header")
         .get_by_role("button", name=re.compile(r"Сессии|Sessions"))
         .click()
     )

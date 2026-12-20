@@ -6,7 +6,7 @@
 """
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 import jwt
 from pydantic import BaseModel, Field
@@ -15,6 +15,7 @@ from core.clients.process_store import ProcessStore
 from core.clients.redis_client import RedisClient
 from core.config.models import AuthConfig
 from core.logging import get_logger
+from core.utils.time import Instant, utcnow
 
 logger = get_logger(__name__)
 INVITE_TOKEN_TYPE = "invite"
@@ -30,8 +31,8 @@ class InviteTokenData(BaseModel):
     role: str = Field(description="Роль приглашённого в компании")
     invited_by: str = Field(description="user_id инициатора приглашения")
     jti: str = Field(description="Уникальный ID токена (для одноразовости)")
-    exp: datetime = Field(description="Время истечения")
-    iat: datetime = Field(description="Время создания")
+    exp: Instant = Field(description="Время истечения")
+    iat: Instant = Field(description="Время создания")
     typ: str = Field(default=INVITE_TOKEN_TYPE)
     aud: str = Field(default=INVITE_TOKEN_AUDIENCE)
 
@@ -56,7 +57,7 @@ class InviteTokenService:
         if invited_by == "":
             raise ValueError("invited_by must be non-empty string")
 
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         expires_at = now + timedelta(seconds=INVITE_EXPIRES_SECONDS)
         jti = str(uuid.uuid4())
 

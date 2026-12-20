@@ -1,0 +1,14 @@
+component: platform-calendar
+doc_slug: platform-calendar
+tier: T1
+title_ru: Календарь встреч
+title_en: Meeting calendar
+import: "@platform/lib/components/platform-calendar.js"
+variants:
+  - id: default
+    viewport: {width: 390, height: 844}
+    props: {meetingsOnly: true}
+    scenarios: [render]
+playwright:
+  min_steps: 2
+  min_screenshots: 2

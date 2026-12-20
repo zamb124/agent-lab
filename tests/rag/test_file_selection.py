@@ -7,22 +7,26 @@ import pymupdf
 import pytest
 from oxyde import execute_raw
 
+from apps.flows.tools.builtin_catalog import builtin_tools
 from apps.flows.tools.files.files import read_file
-from apps.flows.tools.knowledge.rag import rag_search
 from apps.rag.models import SearchResponse
-from apps.sandbox.capability.services.rag_capabilities import invoke_rag_client
+from core.capabilities.rag_capabilities import RAG
 from core.clients.rag_client import RagClient
 from core.clients.sandbox_client import SandboxClient
-from core.clients.service_client import ServiceClient
+from core.clients.service_client import ServiceClient, ServiceClientError
 from core.context import require_context
-from core.errors.boundary import PlatformAccessDeniedError, PlatformConflictError
+from core.errors.boundary import PlatformConflictError
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.models import FileRecord
 from core.files.reader.models import ReadFileEnvelope
 from core.files.selection import FileSelection
 from core.rag.models import DocumentProcessingStatus, VectorDocument
 from core.types import JsonObject
-from tests.core.files.corpus.e2e_helpers import capability_files_read_request, execution_state_for_files, file_caller
+from tests.core.files.corpus.e2e_helpers import (
+    capability_files_read_request,
+    execution_state_for_files,
+    file_caller,
+)
 from tests.fixtures.auth import service_client_asgi_auth_context
 from tests.office.access_helpers import (
     create_private_catalog,
@@ -119,19 +123,21 @@ async def test_three_versions_before_top_k_in_thousand(
             "namespace_id": ns, "query": query, "refs": [refs[1]],
             "channels": {"semantic": True, "lexical": False}, "rerank": False,
         }
-        tool = rag_search.with_dependencies([client])
+        tool = builtin_tools()["rag_search"].with_dependencies([SandboxClient(http)])
         found = SearchResponse.model_validate(await tool.run(args, state))
         assert [hit.document_id for hit in found.results] == [refs[1]["file_id"]]
         citation = found.results[0].ref
         assert citation is not None
         narrowed = SearchResponse.model_validate(
-            await invoke_rag_client(client, "search", {**args, "collection_id": "terms"})
+            await RAG["search"].call(client, {**args, "collection_id": "terms"})
         )
         assert [hit.ref for hit in narrowed.results] == [citation]
         excluded = SearchResponse.model_validate(await tool.run({**args, "collection_id": "other"}, state))
         assert not excluded.results
-        with pytest.raises(ValueError, match="collection or files"):
+        with pytest.raises(ServiceClientError) as error:
             await tool.run({"namespace_id": ns, "query": query}, state)
+        assert error.value.status_code == 400
+        assert "collection or files" in (error.value.response_text or "")
         opened = ReadFileEnvelope.model_validate(await read_file.with_dependencies([SandboxClient(http)]).run(
             {"refs": [citation.model_dump(mode="json")], "allow_models": False}, state
         ))
@@ -391,13 +397,13 @@ async def test_parallel_namespace_indexes_keep_distinct_status_and_lifetime(
     with service_client_asgi_auth_context(headers):
         client = RagClient(ServiceClient())
         for namespace in (primary, secondary):
-            batch = await invoke_rag_client(client, "get_documents_processing_statuses", {
+            batch = await RAG["get_documents_processing_statuses"].call(client, {
                 "namespace_id": namespace, "document_ids": [fid, fid],
             })
             if namespace == primary:
                 assert batch == {"statuses": {fid: None}}
             else:
-                status = await invoke_rag_client(client, "get_document_processing_status", {
+                status = await RAG["get_document_processing_status"].call(client, {
                     "namespace_id": namespace, "document_id": fid,
                 })
                 assert batch == {"statuses": {fid: status}}
@@ -406,7 +412,7 @@ async def test_parallel_namespace_indexes_keep_distinct_status_and_lifetime(
 
 
 async def test_transfer_selection_rechecks_each_source_in_destination(
-    rag_client, rag_worker, office_client, sandbox_di, auth_headers_system, auth_headers_system_user2,
+    rag_client, rag_worker, office_client, sandbox_client, auth_headers_system, auth_headers_system_user2,
     system_user2_id, unique_namespace_name, unique_id,
 ):
     """Move references between indexes. Membership in the destination gives no extra file access."""
@@ -455,14 +461,16 @@ async def test_transfer_selection_rechecks_each_source_in_destination(
     assert selected.status_code == 200, selected.text
     citation = selected.json()["results"][0]["ref"]
     assert FileSelection.model_validate(citation) == FileSelection.model_validate(shared)
-    call = file_caller(sandbox_di, capability_files_read_request(
+    call = file_caller(sandbox_client.call, capability_files_read_request(
         user_id=system_user2_id, file_ids=[ref["file_id"] for ref in refs], context_id=unique_id,
     ))
     assert "Delivery in May" in str(await call("read", {"refs": [citation]}))
-    with pytest.raises(PlatformAccessDeniedError):
+    with pytest.raises(ServiceClientError) as error:
         await call("read", {"refs": [private]})
+    assert error.value.status_code == 403
     await patch_access_members(office_client, owner, resource_path=grant, members=[])
     assert (await search(recipient, [citation])).status_code in (403, 404)
-    with pytest.raises(PlatformAccessDeniedError):
+    with pytest.raises(ServiceClientError) as error:
         await call("read", {"refs": [citation]})
+    assert error.value.status_code == 403
     assert (await search(owner, refs)).status_code == 200

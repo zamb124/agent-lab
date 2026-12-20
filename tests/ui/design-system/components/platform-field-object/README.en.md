@@ -4,7 +4,7 @@
 
 ## Purpose
 
-The component provides the shared platform interface for field object. The implementation renders a `textarea` and its related child elements.
+The component provides the shared platform interface for field object. The control uses `textarea` (JSON).
 
 ## When to use
 
@@ -19,7 +19,7 @@ The component provides the shared platform interface for field object. The imple
 
 ## Public contract
 
-- Public reactive properties: `value`, `mode`, `disabled`.
+- Public reactive properties: `value`, `mode`, `disabled`, `fieldFeedback`.
 - DOM events emitted by the implementation: `change`.
 - Significant rendered elements: `textarea`.
 
@@ -29,11 +29,11 @@ The component provides the shared platform interface for field object. The imple
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The test follows `platform-field` through to `textarea` (JSON). Clearing the error preserves focus. Disabling the field blocks input.
 
 ## Keyboard and accessibility
 
-There is no component-specific key handler; input and focus rely on the native `<textarea>`. The implementation declares no additional shortcuts. The implementation sets no component-specific `role`/`aria-*` attributes.
+In edit mode, `fieldFeedback` passes errors and hints through nested shadow roots to the focused control. An error takes priority and sets `aria-invalid`. Clearing it restores the hint in `aria-description` when present.
 
 ## Mobile
 

@@ -5,6 +5,8 @@
  * (detail = { startPercent, endPercent }).
  */
 
+import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
+import { compactGraphPanel } from '../styles/crm-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
@@ -156,7 +158,7 @@ export class CRMGraphTimeline extends PlatformElement {
                 .slider { width: 160px; }
             }
 
-            @media (max-width: 767px) {
+            ${compactGraphPanel(css`
                 :host {
                     width: auto;
                     display: grid;
@@ -179,7 +181,7 @@ export class CRMGraphTimeline extends PlatformElement {
                     width: var(--platform-bottom-nav-tap-target);
                     height: var(--platform-bottom-nav-tap-target);
                 }
-            }
+            `)}
         `,
     ];
 
@@ -193,7 +195,7 @@ export class CRMGraphTimeline extends PlatformElement {
 
     _formatDate(ts: number) {
         if (!ts) return '';
-        return new Date(ts).toLocaleDateString();
+        return formatPlatformDate(ts, this.platformLocale);
     }
 
     _timelineSpanOk() {

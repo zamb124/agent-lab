@@ -7,7 +7,7 @@ globs:
   - "apps/flows/realtime/datasource_operations.py"
   - "apps/flows/src/api/v1/datasources.py"
   - "apps/flows/tools/datasources/**"
-  - "apps/sandbox/capability/services/db_capabilities.py"
+  - "core/capabilities/db_capabilities.py"
 alwaysApply: false
 ---
 

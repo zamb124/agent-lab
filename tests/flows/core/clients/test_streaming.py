@@ -35,8 +35,9 @@ from apps.flows.src.a2a import A2ATaskProjectionService
 from apps.flows.src.models.a2a_projection import A2ATaskProjection
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.streaming import Emitter, EventSubscriber, InMemoryEmitter, StreamEvent
-from apps.flows.src.streaming.subscriber import event_platform_sequence, is_final_event, parse_event
+from apps.flows.src.streaming.subscriber import event_platform_sequence, is_final_event
 from core.a2a import TERMINAL_A2A_TASK_STATES, mapping_from_struct, struct_from_mapping
+from core.a2a.task_stream import parse_event
 from core.clients.redis_client import RedisClient
 from core.types import JsonObject
 

@@ -28,7 +28,7 @@ The component provides the shared platform interface for field external refs.
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- References remain read-only and retain zero values. Changing records clears previous references.
 
 ## Keyboard and accessibility
 

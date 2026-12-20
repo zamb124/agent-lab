@@ -24,8 +24,7 @@ export class FlowsMemoryCatalog extends PlatformElement {
         _filter: { state: true },
         _query: { state: true },
         _pending: { state: true },
-        _busy: { state: true },
-        _error: { state: true },
+        _operation: { state: true },
     };
     declare selected: string[];
     private declare _draft: MemoryPublishRequest | null;
@@ -35,8 +34,20 @@ export class FlowsMemoryCatalog extends PlatformElement {
     private declare _filter: string;
     private declare _query: string;
     private declare _pending: string;
-    private declare _busy: boolean;
-    private declare _error: boolean;
+    private declare _operation: 'load' | 'policy' | 'withdraw' | 'publish' | null;
+
+    private get working(): boolean {
+        return this._load.busy || this._policy.busy || this._publish.busy || this._withdraw.busy;
+    }
+
+    private get catalogError(): boolean {
+        switch (this._operation) {
+            case 'load': return !!this._load.error;
+            case 'policy': return !!this._policy.error;
+            case 'withdraw': return !!this._withdraw.error;
+            default: return false;
+        }
+    }
 
     private readonly _load = this.useOp('crm/memory_catalog');
     private readonly _policy = this.useOp('crm/memory_policy');
@@ -44,20 +55,21 @@ export class FlowsMemoryCatalog extends PlatformElement {
     static override styles = [PlatformElement.styles, css`
         :host([hidden]) { display: none; }
         :host { display: grid; gap: var(--space-3); min-width: 0; }
-        .results { display: grid; gap: var(--space-2); max-height: 48vh; overflow: auto; }
+        .results { display: grid; min-width: 0; gap: var(--space-2); max-height: 48dvh; overflow: auto; }
         article {
             display: grid; gap: var(--space-2); padding: var(--space-3);
-            border: 1px solid var(--border); border-radius: var(--radius-md);
+            border: 1px solid var(--border-default); border-radius: var(--radius-md);
             background: var(--bg-secondary);
             overflow-wrap: anywhere; min-width: 0;
         }
         article[data-selected] {
-            border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
+            border-color: color-mix(in srgb, var(--accent) 48%, var(--border-default));
             background: color-mix(in srgb, var(--accent) 5%, transparent);
         }
         .heading, .actions, .meta {
             display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
         }
+        strong { overflow-wrap: anywhere; }
         .heading { font-size: var(--text-sm); font-weight: 600; }
         .heading platform-icon {
             color: var(--accent); flex-shrink: 0;
@@ -76,8 +88,7 @@ export class FlowsMemoryCatalog extends PlatformElement {
         this._pending = '';
         this._draft = null;
         this._catalog = null;
-        this._busy = false;
-        this._error = false;
+        this._operation = null;
     }
 
     override connectedCallback(): void {
@@ -86,14 +97,11 @@ export class FlowsMemoryCatalog extends PlatformElement {
     }
 
     private async refresh(): Promise<void> {
-        this._busy = true;
-        this._error = false;
+        this._operation = 'load';
         const catalog = await this._load.run({});
-        if (!this.isConnected) return;
+        if (!this.isConnected || !catalog) return;
         this._catalog = catalog;
-        this._busy = false;
-        this._error = catalog === null;
-        if (catalog) this.emit('catalog-loaded', catalog);
+        this.emit('catalog-loaded', catalog);
     }
 
     private async togglePolicy(bank: MemoryBankPolicy): Promise<void> {
@@ -101,15 +109,11 @@ export class FlowsMemoryCatalog extends PlatformElement {
             this._pending = bank.namespace;
             return;
         }
-        this._busy = true;
+        if (this.working) return;
+        this._operation = 'policy';
         this._pending = '';
         const policy = await this._policy.run({ namespace: bank.namespace, read_only: !bank.read_only });
-        if (!this.isConnected) return;
-        this._busy = false;
-        if (!policy) {
-            this._error = true;
-            return;
-        }
+        if (!this.isConnected || !policy) return;
         await this.refresh();
     }
 
@@ -125,24 +129,22 @@ export class FlowsMemoryCatalog extends PlatformElement {
     }
 
     private async submitEdition(draft: MemoryPublishRequest): Promise<void> {
-        this._busy = true;
+        if (this.working) return;
+        this._operation = 'publish';
         const published = await this._publish.run(draft);
-        this._busy = false;
-        this._error = !published;
-        if (!published) return;
+        if (!this.isConnected || !published) return;
         this._draft = null;
         this._pending = '';
         await this.refresh();
     }
 
     private async withdraw(publication: MemoryPublication): Promise<void> {
-        this._busy = true;
+        if (this.working) return;
+        this._operation = 'withdraw';
         const result = await this._withdraw.run({
             publication_id: publication.publication_id, revision: publication.revision,
         });
-        this._busy = false;
-        this._error = !result;
-        if (!result) return;
+        if (!this.isConnected || !result) return;
         this._pending = '';
         await this.refresh();
     }
@@ -192,17 +194,17 @@ export class FlowsMemoryCatalog extends PlatformElement {
                     ${this.t('memory_catalog.more')}
                 </platform-button>
             `}
-            ${this._error ? html`<div role="alert">${this.t('memory_catalog.publish_failed')}</div>` : nothing}
+            ${this._operation === 'publish' && this._publish.error ? html`<div role="alert">${this.t('memory_catalog.publish_failed')}</div>` : nothing}
             <div class="actions">
-                <platform-button density="compact" variant="ghost" ?disabled=${this._busy}
+                <platform-button density="compact" variant="ghost" ?disabled=${this.working}
                     @click=${() => {
                         if (!reviewing) this._draft = null;
-                        this._error = false;
+                        this._operation = null;
                         this._pending = '';
                     }}>
                     ${reviewing ? this.t('memory_catalog.back') : this.t('agent_memory_resource_editor.edit_cancel')}
                 </platform-button>
-                <platform-button density="compact" ?disabled=${!complete || this._busy}
+                <platform-button density="compact" ?loading=${this._publish.busy} ?disabled=${!complete || this.working}
                     @click=${() => {
                         if (reviewing) void this.submitEdition(draft);
                         else this._pending = 'review';
@@ -237,12 +239,12 @@ export class FlowsMemoryCatalog extends PlatformElement {
                     ${selected ? html`<span class="meta" data-bank-added>
                         <platform-icon name="check" size="14"></platform-icon>${this.t('memory_catalog.added')}
                     </span>` : html`<platform-button density="compact" data-bank-add
-                        variant="secondary" ?disabled=${this._busy}
+                        variant="secondary" ?disabled=${this.working}
                         @click=${() => this.emit('bank-select', bank)}>
                         ${this.t('memory_catalog.add')}
                     </platform-button>`}
                     ${!published && this._catalog?.can_manage ? html`
-                        <platform-button density="compact" variant="ghost" ?disabled=${this._busy}
+                        <platform-button density="compact" variant="ghost" ?disabled=${this.working}
                             @click=${() => this.togglePolicy(bank)}>
                             ${pending ? this.t('memory_catalog.confirm') : locked ? this.t('memory_catalog.unlock') : this.t('memory_catalog.lock')}
                         </platform-button>
@@ -250,16 +252,16 @@ export class FlowsMemoryCatalog extends PlatformElement {
                 </div>
                 ${published && this._catalog?.can_publish ? html`
                     <div class="actions">
-                        <platform-button variant="ghost" density="compact" @click=${() => this.editEdition(bank)}>
+                        <platform-button variant="ghost" density="compact" ?disabled=${this.working} @click=${() => this.editEdition(bank)}>
                             ${this.t('memory_catalog.next')}
                         </platform-button>
-                        <platform-button variant="ghost" density="compact" ?disabled=${this._busy}
+                        <platform-button variant="ghost" density="compact" ?disabled=${this.working}
                             @click=${() => { if (pending) void this.withdraw(bank); else this._pending = address; }}>
                             ${pending ? this.t('memory_catalog.confirm') : this.t('memory_catalog.withdraw')}
                         </platform-button>
                     </div>
                     ${pending ? html`<div class="description">${this.t('memory_catalog.withdraw_hint')}</div>
-                        <platform-button variant="ghost" density="compact" @click=${() => { this._pending = ''; }}>
+                        <platform-button variant="ghost" density="compact" ?disabled=${this.working} @click=${() => { this._pending = ''; }}>
                             ${this.t('agent_memory_resource_editor.edit_cancel')}
                         </platform-button>` : nothing}
                 ` : nothing}
@@ -304,11 +306,11 @@ export class FlowsMemoryCatalog extends PlatformElement {
                     this._pending = '';
                 }}>
             </platform-segmented-control>
-            ${this._error ? html`<div role="alert">${this.t('memory_catalog.error')}
+            ${this.catalogError ? html`<div role="alert">${this.t('memory_catalog.error')}
                 <platform-button variant="ghost" density="compact" @click=${() => this.refresh()}>${this.t('memory_catalog.retry')}</platform-button>
             </div>` : nothing}
-            ${this._busy ? html`<div class="meta" role="status">${this.t('memory_catalog.loading')}</div>` : nothing}
-            ${catalog && !this._busy ? html`
+            ${this.working ? html`<div class="meta" role="status">${this.t('memory_catalog.loading')}</div>` : nothing}
+            ${catalog && !this.working ? html`
                 <div class="actions">
                     <span class="meta" role="status">${results.length
                         ? this.t('memory_catalog.found', { count: String(results.length) })
@@ -321,7 +323,7 @@ export class FlowsMemoryCatalog extends PlatformElement {
             ` : nothing}
             <div class="results">${results.map(bank => this.card(bank))}</div>
             ${catalog?.can_publish ? html`<platform-button variant="secondary" density="compact"
-                @click=${() => this.editEdition()}>${this.t('memory_catalog.create')}</platform-button>` : nothing}
+                ?disabled=${this.working} @click=${() => this.editEdition()}>${this.t('memory_catalog.create')}</platform-button>` : nothing}
         `;
     }
 }

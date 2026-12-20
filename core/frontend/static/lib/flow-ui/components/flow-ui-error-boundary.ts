@@ -7,14 +7,27 @@ export class FlowUIErrorBoundary extends LitElement {
 
     static override properties = { error: { attribute: false }, locale: { type: String } };
     static override styles = css`
-        :host { display: block; padding: 20px; }
-        .error { padding: 18px; border: 1px solid rgba(255, 104, 130, .35); border-radius: 16px; background: rgba(115, 23, 47, .2); color: #ffd7df; }
-        strong { display: block; margin-bottom: 5px; }
+        :host { display: block; padding: var(--space-5); }
+        .error {
+            padding: var(--space-4);
+            border: 1px solid var(--error-border);
+            border-radius: var(--radius-lg);
+            background: var(--error-bg);
+            color: var(--text-primary);
+            overflow-wrap: anywhere;
+        }
+        strong { display: block; margin-bottom: var(--space-1); color: var(--error); }
     `;
     constructor() { super(); this.error = null; this.locale = 'auto'; }
     override render() {
         const locale = resolveFlowUILocale(this.locale);
-        return html`<div class="error" role="alert"><strong>${flowUIText(locale, 'interface_unavailable')}</strong>${this.error instanceof Error ? this.error.message : String(this.error || flowUIText(locale, 'unknown_error'))}</div>`;
+        const error = this.error;
+        const message = error instanceof Error && 'status' in error && error.status === 403
+            ? flowUIText(locale, 'interface_access_denied')
+            : error instanceof Error ? error.message : error || flowUIText(locale, 'unknown_error');
+        return html`<div class="error" role="alert">
+            <strong>${flowUIText(locale, 'interface_unavailable')}</strong>${message}
+        </div>`;
     }
 }
 if (!customElements.get('flow-ui-error-boundary')) customElements.define('flow-ui-error-boundary', FlowUIErrorBoundary);

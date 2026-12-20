@@ -19,12 +19,16 @@ async function capability(name, kwargs = {}) {
     return exchange(name, kwargs);
 }
 
-function exchange(name, kwargs) {
-    const request = Buffer.from(JSON.stringify({ name, kwargs, state }) + "\n");
+function frame(value, prefix = "") {
+    const request = Buffer.from(prefix + JSON.stringify(value) + "\n");
     let offset = 0;
     while (offset < request.length) {
         offset += writeSync(send, request, offset, request.length - offset);
     }
+}
+
+function exchange(name, kwargs) {
+    frame({ name, kwargs, state });
     const chunks = [];
     for (;;) {
         const size = readSync(receive, chunk, 0, chunk.length);
@@ -58,18 +62,18 @@ globalThis.variables = state.variables ?? {};
 export async function execute(invokeProgram) {
     try {
         const value = await invokeProgram(args, state);
-        process.stdout.write(JSON.stringify({status: "completed", state, state_returned: value === state,
-                                            result: value === state ? null : value}));
+        frame({status: "completed", state, state_returned: value === state,
+               result: value === state ? null : value}, "result ");
     } catch (error) {
         if (!(error instanceof Interrupt || error instanceof FlowInterrupt)) {
             const failure = error instanceof Error
                 ? {message: error.message || error.name, exception_type: error.name, traceback: error.stack}
                 : {message: String(error) || "Error", exception_type: "Error"};
-            process.stdout.write(JSON.stringify({failure}));
+            frame({failure}, "result ");
             return;
         }
         const interrupt = error instanceof FlowInterrupt
             ? {kind: error.body.kind ?? "user_message", body: error.body} : error.body;
-        process.stdout.write(JSON.stringify({status: "interrupted", interrupt, state}));
+        frame({status: "interrupted", interrupt, state}, "result ");
     }
 }

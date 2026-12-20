@@ -11,8 +11,8 @@
  *
  * Поведение:
  *   - Появляется снизу, плавный slide-up + scrim. Drag-handle сверху + swipe-down закрывает.
- *   - Snap-points через property `snap`:  'half' (50dvh) | 'full' (90dvh). По умолчанию 'half'.
- *   - Размещается в `document.body` через _attachPortalToBody(), чтобы предки с backdrop-filter
+ *   - Snap-points через property `snap`: 'half' | 'full'. По умолчанию 'half'.
+ *   - Размещается в `document.body`, чтобы предки с backdrop-filter
  *     не ломали position:fixed (как у glass-modal).
  *   - Z-index: --platform-bottom-sheet-z-index.
  *
@@ -24,6 +24,7 @@ import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResu
 import { PlatformElement } from '../../platform-element/index.js';
 import { CoreEvents } from '../../events/contract.js';
 import { waitForPlatformMotion } from '../../utils/motion.js';
+import { nextModalLayerZIndex, ownsModalDismiss, trackModalLayer } from '../../utils/modal-z-stack.js';
 import '../platform-icon.js';
 
 const SNAP_HALF = 'half';
@@ -48,33 +49,11 @@ export class PlatformBottomSheet extends PlatformElement {
         dismissible: { type: Boolean },
         _sheetId: { state: true },
         _sheetKind: { state: true },
-        _dragOffset: { state: true },
-        _dragging: { state: true },
     };
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         css`
-            @keyframes platformBottomSheetIn {
-                from { transform: translateY(100%); }
-                to { transform: translateY(0); }
-            }
-
-            @keyframes platformBottomSheetOut {
-                from { transform: translateY(0); }
-                to { transform: translateY(100%); }
-            }
-
-            @keyframes platformBottomSheetScrimIn {
-                from { opacity: 0; }
-                to { opacity: 1; }
-            }
-
-            @keyframes platformBottomSheetScrimOut {
-                from { opacity: 1; }
-                to { opacity: 0; }
-            }
-
             :host {
                 display: none;
             }
@@ -93,15 +72,6 @@ export class PlatformBottomSheet extends PlatformElement {
                 background: var(--platform-bottom-sheet-scrim);
             }
 
-            :host([open]:not([closing])) .scrim {
-                animation: platformBottomSheetScrimIn var(--motion-duration-enter) var(--motion-ease-decelerate) both;
-            }
-
-            :host([closing]) .scrim {
-                animation: platformBottomSheetScrimOut var(--motion-duration-exit) var(--motion-ease-accelerate) both;
-                pointer-events: none;
-            }
-
             .panel {
                 position: absolute;
                 left: 0;
@@ -116,21 +86,32 @@ export class PlatformBottomSheet extends PlatformElement {
                 box-shadow: var(--glass-shadow-strong), var(--glass-inner-glow-medium);
                 padding-bottom: max(var(--space-4), env(safe-area-inset-bottom, 0px));
                 contain: layout paint style;
+                transform: translateY(0);
+                transition: transform var(--motion-duration-enter) var(--motion-ease-decelerate);
             }
 
-            :host([open]:not([closing])) .panel {
-                animation: platformBottomSheetIn var(--motion-duration-enter) var(--motion-ease-decelerate) both;
-                will-change: transform;
+            .scrim {
+                transition: opacity var(--motion-duration-enter) var(--motion-ease-decelerate);
             }
 
-            :host([closing]) .panel {
-                animation: platformBottomSheetOut var(--motion-duration-exit) var(--motion-ease-accelerate) both;
+            @starting-style {
+                :host([open]) .panel { transform: translateY(100%); }
+                :host([open]) .scrim { opacity: 0; }
+            }
+
+            :host([closing]) .panel { transform: translateY(100%); }
+            :host([closing]) .scrim { opacity: 0; }
+            :host([closing]) :is(.scrim, .panel) {
+                transition-duration: var(--motion-duration-exit);
+                transition-timing-function: var(--motion-ease-accelerate);
                 pointer-events: none;
-                will-change: transform;
             }
+
+            .panel[data-dragging] { transition: none; }
 
             :host([snap='half']) .panel {
-                max-height: 60dvh;
+                /* На низком экране оставляем место для текста и действий под шапкой. */
+                max-height: clamp(60dvh, 20rem, 90dvh);
             }
 
             :host([snap='full']) .panel {
@@ -179,29 +160,19 @@ export class PlatformBottomSheet extends PlatformElement {
             }
 
             .close-btn {
-                width: 32px;
-                height: 32px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                background: var(--glass-tint-medium);
+                width: var(--control-min-tap-target);
+                height: var(--control-min-tap-target);
                 border: none;
                 border-radius: var(--radius-full);
-                color: var(--text-secondary);
-                cursor: pointer;
-                transition:
-                    background-color var(--motion-duration-micro) var(--motion-ease-standard),
-                    color var(--motion-duration-micro) var(--motion-ease-standard),
-                    transform var(--motion-duration-micro) var(--motion-ease-standard);
                 flex-shrink: 0;
             }
 
-            .close-btn:hover {
-                background: var(--glass-tint-strong);
-                color: var(--text-primary);
+            .drag-handle[hidden] {
+                display: none;
             }
 
             .body {
+                line-height: var(--leading-normal);
                 flex: 1 1 auto;
                 min-height: 0;
                 overflow-y: auto;
@@ -212,8 +183,7 @@ export class PlatformBottomSheet extends PlatformElement {
             @media (prefers-reduced-motion: reduce) {
                 .scrim,
                 .panel {
-                    animation-duration: 1ms !important;
-                    transition-duration: 1ms !important;
+                    transition: none !important;
                 }
             }
         `,
@@ -226,15 +196,11 @@ export class PlatformBottomSheet extends PlatformElement {
     declare dismissible: boolean;
     declare _sheetId: string | null;
     declare _sheetKind: string | null;
-    declare _dragOffset: number;
-    declare _dragging: boolean;
-
-    _dragStartY: number;
+    // Pointer moves change only the transform, never the Lit render tree.
+    private _pointerId: number | null = null;
+    private _dragStartY = 0;
+    private _dragOrigin = 0;
     _panelEl: HTMLElement | null;
-    _boundEscape: (e: KeyboardEvent) => void;
-    _portalAttached: boolean;
-    _origParent: ParentNode | null;
-    _origNextSibling: ChildNode | null;
     _closeMotionPromise: Promise<void> | null;
 
     constructor() {
@@ -246,66 +212,29 @@ export class PlatformBottomSheet extends PlatformElement {
         this.dismissible = true;
         this._sheetId = null;
         this._sheetKind = null;
-        this._dragOffset = 0;
-        this._dragging = false;
-        this._dragStartY = 0;
         this._panelEl = null;
-        this._boundEscape = (e) => this._handleEscape(e);
-        this._portalAttached = false;
-        this._origParent = null;
-        this._origNextSibling = null;
+        trackModalLayer(this, () => {
+            this._requestClose();
+        }, 'dialog');
         this._closeMotionPromise = null;
     }
 
-    override connectedCallback(): void {
-        super.connectedCallback();
-        this.useDomEvent(document, 'keydown', this._boundEscape);
-    }
-
-    override disconnectedCallback(): void {
-        super.disconnectedCallback();
-        // Лист удаляется из DOM (через el.remove() в PlatformBottomSheetStack либо
-        // переезжает на портал) — оба случая допустимы. Восстанавливать предка не нужно:
-        // когда PlatformBottomSheetStack снимает лист, обратное вкорневление в стек
-        // оживило бы только что закрытый лист обратно (классическая «шторка не закрывается»).
-        // Просто чистим внутренние ссылки.
-        this._portalAttached = false;
-        this._origParent = null;
-        this._origNextSibling = null;
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        if (changed.has('open') && this.open) this.style.zIndex = String(nextModalLayerZIndex());
+        // Стек снимает панель через remove(). Не возвращаем её в прежнего родителя.
+        if ((changed.has('open') || changed.has('closing')) && (this.open || this.closing)
+            && this.isConnected && this.parentNode !== document.body) {
+            document.body.appendChild(this);
+        }
     }
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
-        if ((changed.has('open') || changed.has('closing')) && (this.open || this.closing)) {
-            this._attachPortalToBody();
-        }
-        if (this.shadowRoot) {
-            this._panelEl = this.shadowRoot.querySelector('.panel');
-        }
-    }
-
-    _attachPortalToBody(): void {
-        if (this._portalAttached) return;
-        if (this.parentNode === document.body) {
-            this._portalAttached = true;
-            return;
-        }
-        this._origParent = this.parentNode;
-        this._origNextSibling = this.nextSibling;
-        document.body.appendChild(this);
-        this._portalAttached = true;
-    }
-
-    _handleEscape(e: KeyboardEvent): void {
-        if (!this.open) return;
-        if (e.key !== 'Escape') return;
-        if (!this.dismissible) return;
-        e.preventDefault();
-        this._requestClose();
+        this._panelEl = this.renderRoot.querySelector('.panel');
     }
 
     _onScrimClick(): void {
-        if (!this.dismissible) return;
         this._requestClose();
     }
 
@@ -314,6 +243,7 @@ export class PlatformBottomSheet extends PlatformElement {
     }
 
     _requestClose(): void {
+        if (!this.dismissible || !ownsModalDismiss(this)) return;
         const payload: { id?: string; kind?: string } = {};
         if (this._sheetId) payload.id = this._sheetId;
         else if (this._sheetKind) payload.kind = this._sheetKind;
@@ -326,18 +256,13 @@ export class PlatformBottomSheet extends PlatformElement {
         }
         this.closing = true;
         this.open = false;
-        this._dragging = false;
-        this._dragOffset = 0;
-        if (this._panelEl) {
-            this._panelEl.style.transition = '';
-            this._panelEl.style.transform = '';
-        }
+        this._endDrag();
         this.requestUpdate();
         this._closeMotionPromise = (async () => {
             await this.updateComplete;
             const scrim = this.shadowRoot?.querySelector('.scrim');
             const panel = this.shadowRoot?.querySelector('.panel');
-            await waitForPlatformMotion([panel, scrim], { fallbackMs: 180 });
+            await waitForPlatformMotion([panel, scrim]);
         })();
         try {
             await this._closeMotionPromise;
@@ -347,38 +272,36 @@ export class PlatformBottomSheet extends PlatformElement {
     }
 
     _onHandlePointerDown(e: PointerEvent): void {
-        if (!this.dismissible) return;
-        if (e.pointerType === 'mouse' && e.button !== 0) return;
-        this._dragging = true;
-        this._dragStartY = e.clientY;
-        this._dragOffset = 0;
+        if (!this.dismissible || !this.open || this._pointerId !== null || !this._panelEl || e.button !== 0) return;
         pointerTarget(e).setPointerCapture(e.pointerId);
+        this._pointerId = e.pointerId;
+        this._dragStartY = e.clientY;
+        // A second gesture can catch the panel while it is still moving.
+        this._dragOrigin = new DOMMatrixReadOnly(getComputedStyle(this._panelEl).transform).m42;
+        this._panelEl.dataset.dragging = '';
+        this._onHandlePointerMove(e);
     }
 
     _onHandlePointerMove(e: PointerEvent): void {
-        if (!this._dragging) return;
-        const dy = e.clientY - this._dragStartY;
-        this._dragOffset = Math.max(0, dy);
-        if (this._panelEl) {
-            this._panelEl.style.transform = `translateY(${this._dragOffset}px)`;
-        }
+        if (e.pointerId !== this._pointerId || !this._panelEl) return;
+        const offset = Math.max(0, this._dragOrigin + e.clientY - this._dragStartY);
+        this._panelEl.style.transform = `translateY(${offset}px)`;
+    }
+
+    private _endDrag(): void {
+        this._pointerId = null;
+        this._panelEl?.removeAttribute('data-dragging');
+        this._panelEl?.style.removeProperty('transform');
     }
 
     _onHandlePointerUp(e: PointerEvent): void {
-        if (!this._dragging) return;
-        this._dragging = false;
-        const target = pointerTarget(e);
-        if (target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId);
-        if (this._dragOffset >= SWIPE_CLOSE_THRESHOLD_PX) {
+        if (e.pointerId !== this._pointerId) return;
+        if (e.type === 'pointerup' && e.clientY - this._dragStartY >= SWIPE_CLOSE_THRESHOLD_PX) {
+            this._pointerId = null;
             this._requestClose();
-        } else if (this._panelEl) {
-            this._panelEl.style.transition = 'transform var(--motion-duration-micro) var(--easing-smooth)';
-            this._panelEl.style.transform = 'translateY(0)';
-            setTimeout(() => {
-                if (this._panelEl) this._panelEl.style.transition = '';
-            }, 200);
+        } else {
+            this._endDrag();
         }
-        this._dragOffset = 0;
     }
 
     /**
@@ -401,7 +324,7 @@ export class PlatformBottomSheet extends PlatformElement {
                     ? html`
                         <button
                             type="button"
-                            class="close-btn"
+                            class="btn-icon close-btn"
                             aria-label=${ariaClose}
                             @click=${this._onCloseClick}
                         >
@@ -414,23 +337,26 @@ export class PlatformBottomSheet extends PlatformElement {
     }
 
     override render(): TemplateResult {
-        const ariaDrag = this.t('bottom_sheet.drag_handle_aria', null, 'platform');
+        const dragHint = this.t('bottom_sheet.drag_handle_aria', null, 'platform');
         return html`
             <div class="scrim" @click=${this._onScrimClick}></div>
             <div
                 class="panel"
                 role="dialog"
+                tabindex="-1"
                 aria-modal="true"
                 aria-label=${this.heading || this._sheetKind || 'bottom-sheet'}
             >
                 <div
                     class="drag-handle"
-                    role="button"
-                    aria-label=${ariaDrag}
+                    aria-hidden="true"
+                    ?hidden=${!this.dismissible}
+                    title=${dragHint}
                     @pointerdown=${this._onHandlePointerDown}
                     @pointermove=${this._onHandlePointerMove}
                     @pointerup=${this._onHandlePointerUp}
                     @pointercancel=${this._onHandlePointerUp}
+                    @lostpointercapture=${this._onHandlePointerUp}
                 >
                     <span class="drag-handle-bar"></span>
                 </div>

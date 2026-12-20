@@ -7,7 +7,7 @@
 
 import { createAsyncOp, createResourceCollection } from '@platform/lib/events/index.js';
 
-function _normalizeMember(member: any) {
+function _normalizeMember(member: Record<string, unknown>) {
     if (!member || typeof member !== 'object') return member;
     return Object.freeze({
         ...member,

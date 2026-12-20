@@ -104,12 +104,7 @@
         "catalogPickerTitle": "Select catalog",
         "rootAria": "Documents namespace root",
         "rootEmptyTitle": "Open a catalog",
-        "rootEmptyHint": "Files live inside a catalog. Open a catalog or create one.",
-        "upload": {
-            "uploading": "Uploading…",
-            "done": "Done",
-            "failed": "Failed"
-        }
+        "rootEmptyHint": "Files live inside a catalog. Open a catalog or create one."
     },
     "nav": {
         "sectionViews": "Views",
@@ -259,12 +254,6 @@
         "openFailed": "Could not open file",
         "catalogEmpty": "No files shared in this catalog"
     },
-    "links": {
-        "section": "Platform links",
-        "createWorkItem": "Create WorkItem task",
-        "attachCrm": "Attach to CRM entity",
-        "openSync": "Discuss in Sync"
-    },
     "catalogs": {
         "heading": "Document catalogs",
         "create": "New catalog",
@@ -366,17 +355,23 @@
         "drop_here": "Choose files",
         "drop_or_choose": "or drag them here",
         "files_count": "Selected files: {{count}}",
-        "remove_file": "Remove from list",
-        "status_uploading": "Uploading…",
+        "remove_file": "Remove {{name}}",
+        "status_uploading": "Sending · {{percent}}%",
         "status_done": "Uploaded",
-        "status_failed": "Failed",
+        "status_failed": "Transfer failed",
         "submit_count": "Upload ({{count}})",
         "upload_complete": "Uploaded files: {{count}}",
-        "upload_partial": "Uploaded: {{done}}, failed: {{failed}}",
-        "upload_failed": "Failed to upload files",
+        "upload_partial": "Ready {{done}} · Need attention {{failed}}",
         "cancel": "Cancel",
         "submit": "Upload",
-        "saving": "Uploading…"
+        "saving": "Uploading…",
+        "registering": "Adding to folder…",
+        "binding_failed": "File received. Retry adding it to the folder.",
+        "unconfirmed": "No confirmation. Check the folder before uploading again.",
+        "add": "Add files",
+        "pending": "Waiting",
+        "completed": "Ready {{done}} of {{count}}",
+        "retry": "Retry ({{count}})"
     },
     "toast": {
         "namespace_created": "Workspace created",
@@ -393,8 +388,6 @@
         "catalog_member_remove_failed": "Failed to remove member",
         "document_created": "Document created",
         "document_create_failed": "Failed to create document",
-        "document_uploaded": "File uploaded",
-        "document_upload_failed": "Failed to upload file",
         "document_renamed": "Title updated",
         "document_rename_failed": "Failed to rename document",
         "document_deleted": "Document deleted",

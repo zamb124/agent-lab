@@ -20,7 +20,7 @@ from oxyde import Field as DbField
 from oxyde import Index
 
 from apps.stock.models.common import QTY_DB, STOCK_DB
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
@@ -56,8 +56,8 @@ class StockReorderRule(PlatformModel):
     драфта разворачивается в плечи маршрута (например bulk-хранение →
     forward-зона вместо прямого заказа поставщику)."""
     is_active: bool = DbField(default=True)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def by_id(cls, company_id: str, rule_id: str) -> Self | None:

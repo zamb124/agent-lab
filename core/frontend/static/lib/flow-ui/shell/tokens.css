@@ -68,6 +68,12 @@
     --flow-ui-button-text: var(--text-on-accent);
     --flow-ui-chip: var(--accent-subtle);
     --flow-ui-interrupt-bg: var(--accent-subtle);
+    --flow-ui-focus-border: var(--border-focus);
+    --flow-ui-field-ring: var(--field-focus-ring);
+    --flow-ui-focus-outline: var(--focus-outline);
+    --flow-ui-tap: var(--platform-bottom-nav-tap-target);
+    --flow-ui-enter: var(--motion-duration-enter) var(--motion-ease-decelerate);
+    --flow-ui-pulse: var(--motion-duration-loading);
     --flow-ui-focus-ring: var(--focus-ring);
     --flow-ui-danger: var(--error);
     --flow-ui-danger-fill: var(--platform-btn-danger-bg);

@@ -140,4 +140,37 @@ describe('platform-confirm-modal дефолты на языке интерфей
         if (!(confirmButton instanceof HTMLButtonElement)) throw new Error('confirm button required');
         expect(confirmButton.classList.contains('btn-danger')).to.equal(false);
     });
+    it('keeps long IDs and all three actions visible on a 320px phone', async () => {
+        await ensureTokensLoaded();
+        await setViewport({ width: 320, height: 640 });
+        try {
+            const result = platformConfirm('project_' + 'a'.repeat(96), {
+                title: 'Save changes?',
+                extraText: 'Discard changes',
+                confirmText: 'Save and continue',
+                cancelText: 'Cancel',
+            });
+            const modal = document.querySelector('platform-confirm-modal') as TestEl;
+            await modal.updateComplete;
+            const root = modal.shadowRoot!;
+            const panel = root.querySelector<HTMLElement>('.platform-confirm-panel')!;
+            expect(panel.offsetWidth).to.equal(document.documentElement.clientWidth);
+            for (const selector of ['.modal-message', '.modal-actions', '.confirm-actions']) {
+                const row = root.querySelector<HTMLElement>(selector)!;
+                expect(row.scrollWidth, selector).to.equal(row.clientWidth);
+            }
+            const buttons = root.querySelectorAll<HTMLButtonElement>('.confirm-actions button');
+            expect(buttons.length).to.equal(3);
+            for (const button of buttons) {
+                button.focus();
+                expect(root.activeElement).to.equal(button);
+                expect(button.offsetHeight).to.be.at.least(36);
+            }
+            buttons[1]!.click();
+            expect(await result).to.equal('cancel');
+        } finally {
+            await setViewport({ width: 1360, height: 900 });
+        }
+    });
+
 });

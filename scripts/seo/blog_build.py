@@ -29,7 +29,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from email.utils import format_datetime
 from html import escape
 from pathlib import Path
@@ -254,7 +254,7 @@ def _parse_post(path: Path, slug: str) -> PostSource:
 
 
 def _human_date(iso: str, locale: str) -> str:
-    parsed = datetime.fromisoformat(iso)
+    parsed = date.fromisoformat(iso)
     months = _MONTHS_EN if locale == "en" else _MONTHS_RU
     return f"{parsed.day} {months[parsed.month - 1]} {parsed.year}"
 
@@ -396,7 +396,7 @@ def _render_shell(post: PostSource, *, locale: str, has_en: bool) -> str:
 def _feed_xml(posts: list[tuple[PostSource, PostSource | None]]) -> str:
     items: list[str] = []
     for ru, _en in sorted(posts, key=lambda p: p[0].date, reverse=True)[:20]:
-        pub = format_datetime(datetime.fromisoformat(ru.date).replace(tzinfo=UTC))
+        pub = format_datetime(datetime.combine(date.fromisoformat(ru.date), time.min, tzinfo=UTC))
         title = escape(ru.title.replace("{platformName}", PLATFORM_NAME))
         summary = escape(ru.summary.replace("{platformName}", PLATFORM_NAME))
         enclosure = ""

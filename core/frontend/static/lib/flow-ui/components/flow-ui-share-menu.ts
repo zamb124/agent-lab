@@ -9,6 +9,8 @@ import type { FlowUiRecord } from '../runtime/flow-ui-store.js';
 import { copyTextToClipboard } from '../../utils/clipboard.js';
 import { flowUIGlyph } from '../utils/glyph.js';
 import { flowUIText } from '../utils/text.js';
+import { buttonFeedbackStyles } from '../../styles/shared/button.styles.js';
+
 import { chromeIconButtonStyles } from './chrome-icon-button.styles.js';
 
 const IDLE_SHARE = Object.freeze({ loading: false, url: '', grantId: '', permission: 'viewer', copied: false, error: '' });
@@ -74,21 +76,8 @@ export class FlowUIShareMenu extends LitElement {
             min-height: var(--control-height-compact); padding: var(--space-2) var(--space-4); border: none; border-radius: var(--btn-radius);
             font-family: inherit; font-size: var(--text-sm); font-weight: 400; line-height: 20px;
             white-space: nowrap; cursor: pointer; user-select: none;
-            transition: var(--motion-transition-interactive);
         }
-        .share-btn.secondary { color: var(--platform-btn-secondary-text); background: var(--platform-btn-secondary-bg); }
-        .share-btn.secondary:hover:not(:disabled) {
-            background: var(--platform-btn-secondary-bg-hover);
-            box-shadow: var(--platform-btn-secondary-shadow-hover);
-        }
-        .share-btn.primary { color: var(--platform-btn-primary-text); background: var(--platform-btn-primary-bg); box-shadow: var(--platform-btn-primary-shadow); }
-        .share-btn.primary:hover:not(:disabled) {
-            background: var(--platform-btn-primary-bg-hover);
-            box-shadow: var(--platform-btn-primary-shadow-hover);
-        }
-        .share-btn.ghost { color: var(--text-secondary); background: transparent; }
-        .share-btn.ghost:hover:not(:disabled) { color: var(--text-primary); background: var(--platform-btn-secondary-bg); }
-        .share-btn:disabled { opacity: var(--opacity-disabled); cursor: wait; }
+        .share-btn:disabled { cursor: wait; }
         .result { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-items: center; }
         .result input {
             min-width: 0; height: var(--control-height-compact); box-sizing: border-box; padding: 0 var(--space-3);
@@ -106,9 +95,9 @@ export class FlowUIShareMenu extends LitElement {
                 max-height: calc(100dvh - 92px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
                 overflow: auto;
             }
-            .share-btn, .result input { min-height: var(--control-height); }
+            .share-btn, .result input { min-height: var(--control-min-tap-target); }
         }
-    `];
+    `, buttonFeedbackStyles];
 
     constructor() {
         super();
@@ -160,16 +149,16 @@ export class FlowUIShareMenu extends LitElement {
             <div class="card share-card">
                 <div><div class="title">${flowUIText(locale, 'share_title')}</div><div class="copy">${flowUIText(locale, 'share_description')}</div></div>
                 <div class="options">
-                    <button type="button" class="share-btn secondary" ?disabled=${share.loading} @click=${() => this._createShare('viewer')}>${flowUIText(locale, 'share_view_only')}</button>
-                    <button type="button" class="share-btn primary" ?disabled=${share.loading} @click=${() => this._createShare('editor')}>${flowUIText(locale, 'share_can_interact')}</button>
+                    <button type="button" class="btn share-btn secondary" ?disabled=${share.loading} @click=${() => this._createShare('viewer')}>${flowUIText(locale, 'share_view_only')}</button>
+                    <button type="button" class="btn share-btn primary" ?disabled=${share.loading} @click=${() => this._createShare('editor')}>${flowUIText(locale, 'share_can_interact')}</button>
                 </div>
                 ${share.loading && share.url === '' ? html`<div class="copy">${flowUIText(locale, 'share_creating')}</div>` : nothing}
                 ${share.url ? html`
                     <div class="result share-result">
                         <input readonly .value=${share.url} aria-label=${flowUIText(locale, 'share_link')}>
-                        <button type="button" class="share-btn secondary" @click=${() => this._copy(share.url, (copied: boolean) => { this._share = { ...this._share, copied }; })}>${flowUIText(locale, share.copied ? 'share_copied' : 'share_copy')}</button>
+                        <button type="button" class="btn share-btn secondary" @click=${() => this._copy(share.url, (copied: boolean) => { this._share = { ...this._share, copied }; })}>${flowUIText(locale, share.copied ? 'share_copied' : 'share_copy')}</button>
                     </div>
-                    <button type="button" class="share-btn ghost" ?disabled=${share.loading} @click=${() => this._revokeShare()}>${flowUIText(locale, 'share_revoke')}</button>
+                    <button type="button" class="btn share-btn ghost" ?disabled=${share.loading} @click=${() => this._revokeShare()}>${flowUIText(locale, 'share_revoke')}</button>
                 ` : nothing}
                 ${share.error ? html`<div class="error" role="alert">${share.error}</div>` : nothing}
             </div>
@@ -186,7 +175,7 @@ export class FlowUIShareMenu extends LitElement {
                 <div><div class="title">${flowUIText(locale, 'embed_title')}</div><div class="copy">${flowUIText(locale, 'embed_page_description')}</div></div>
                 <div class="result embed-result">
                     <input readonly .value=${pageUrl} aria-label=${flowUIText(locale, 'embed_page_url')}>
-                    <button type="button" class="share-btn secondary" @click=${() => this._copy(pageUrl, (copied: boolean) => { this._embedCopied = copied; })}>${flowUIText(locale, this._embedCopied ? 'embed_copied' : 'embed_copy')}</button>
+                    <button type="button" class="btn share-btn secondary" @click=${() => this._copy(pageUrl, (copied: boolean) => { this._embedCopied = copied; })}>${flowUIText(locale, this._embedCopied ? 'embed_copied' : 'embed_copy')}</button>
                 </div>
             </div>
         </details>`;

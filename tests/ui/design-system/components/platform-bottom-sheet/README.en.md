@@ -27,28 +27,21 @@ The component provides the shared platform interface for bottom sheet. The imple
 
 ## Variants and states
 
-- `default` — the manifest passes no properties; scenarios: `render`.
-
-Contract checks:
-
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+The `default` playground opens a sheet with an order filter summary. In the app, register the sheet kind and call `openBottomSheet` from the owning component. The stack controls `open` and `closing`. Use `heading` for the dialog name and `snap` for the half or full layout.
 
 ## Keyboard and accessibility
 
-The implementation explicitly matches `KeyboardEvent.key` against `Escape`; this is its keyboard contract. Template accessibility is expressed through `aria-label`, `role`, `aria-modal`, role `dialog`, role `button`.
+The close button is a native target with an accessible name. Escape and Back address the top layer. With `dismissible` set to false the close button and drag hint disappear. Provide an explicit way to finish the task. The L1 contract checks both policies and closes an unlocked sheet with Space.
 
 ## Mobile
 
-The implementation contains responsive rules for `(prefers-reduced-motion: reduce)`. Those conditions change CSS layout only; properties and events remain the same.
+Dragging the handle is optional. The close button provides a 48 CSS px target. Check scrolling with the keyboard visible and verify that the safe area stays clear.
 
 ## Short example
 
-```js
-const element = document.createElement('platform-bottom-sheet');
-container.append(element);
+```ts
+this.openBottomSheet('platform.service_switcher')
 ```
-
-The example uses only properties of the `default` variant from `manifest.yaml`.
 
 ## Visual demonstration
 

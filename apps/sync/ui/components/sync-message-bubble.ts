@@ -22,6 +22,8 @@
  * chat_ui.deleteErrors — текст отказа под пузырём.
  */
 
+import { formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
+import { before } from '@platform/lib/utils/instant.js';
 import type { SyncChannelsSlice, SyncMessagesStoreSlice } from '../events/sync.types.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
@@ -380,12 +382,10 @@ export class SyncMessageBubble extends PlatformElement {
             line-height: 1.2;
             color: var(--text-tertiary);
             margin-top: 2px;
-            opacity: 0.88;
             white-space: normal;
         }
         :host([data-own]) .meta {
             color: var(--text-on-accent);
-            opacity: 0.95;
         }
         .bubble-stack {
             display: flex;
@@ -427,7 +427,6 @@ export class SyncMessageBubble extends PlatformElement {
         }
         .delivery-retry:focus-visible {
             outline: 2px solid var(--error);
-            outline-offset: 2px;
         }
         .delete-status,
         .delete-error {
@@ -508,8 +507,7 @@ export class SyncMessageBubble extends PlatformElement {
             transform: translateY(1px);
         }
         .file:focus-visible {
-            outline: 2px solid var(--accent);
-            outline-offset: 2px;
+            outline: var(--focus-outline);
         }
         .file platform-icon[file-icon] {
             width: 32px;
@@ -1197,7 +1195,7 @@ export class SyncMessageBubble extends PlatformElement {
                     <platform-icon name="phone" size="14"></platform-icon>
                     ${this.t('bubble.call_boundary_started')}
                     ${typeof callId === 'string' ? html`
-                        <button class="call-join-btn" @click=${() => this._onJoinCall(callId)} title=${this.t('bubble.call_boundary_join_title')}>
+                        <button class="call-join-btn" ?disabled=${this._callAccept.busy} @click=${() => this._onJoinCall(callId)} title=${this.t('bubble.call_boundary_join_title')}>
                             ${this.t('bubble.call_boundary_join')}
                         </button>
                     ` : ''}
@@ -1362,16 +1360,11 @@ export class SyncMessageBubble extends PlatformElement {
         const readMap = channelId !== '' && channelsSlice && channelsSlice.readByChannelUser
             ? channelsSlice.readByChannelUser[channelId]
             : null;
-        const sentAtMs = typeof message.sent_at === 'string'
-            ? Date.parse(message.sent_at)
-            : NaN;
         let isRead = false;
-        if (readMap && typeof readMap === 'object' && !Number.isNaN(sentAtMs)) {
+        if (readMap && typeof message.sent_at === 'string') {
             for (const [readerId, readAt] of Object.entries(readMap)) {
-                if (readerId === this.myUserId) continue;
-                if (typeof readAt !== 'string') continue;
-                const readAtMs = Date.parse(readAt);
-                if (!Number.isNaN(readAtMs) && readAtMs >= sentAtMs) {
+                if (readerId === this.myUserId || typeof readAt !== 'string') continue;
+                if (!before(readAt, message.sent_at)) {
                     isRead = true;
                     break;
                 }
@@ -1453,7 +1446,7 @@ export class SyncMessageBubble extends PlatformElement {
     _renderMeta() {
         const sentAt = this.message && this.message.sent_at;
         const time = typeof sentAt === 'string'
-            ? new Date(sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            ? formatPlatformTime(sentAt, this.platformLocale)
             : '';
         const edited = this.message && this.message.edited_at
             ? html`<span>${this.t('bubble.edited_short')}</span>`

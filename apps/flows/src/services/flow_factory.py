@@ -20,6 +20,7 @@ from apps.flows.src.runtime.nodes import NodeConstructor
 from apps.flows.src.services.bundle_upgrade import config_for_next_turn
 from apps.flows.src.services.flow_access_service import FlowAccessService
 from apps.flows.src.services.graph_compiler import GraphCompiler
+from core.clients.flows_models import TRIAL_MAX_TOKENS, TRIAL_TIMEOUT_SECONDS
 from core.context import require_context
 from core.errors import InvalidGraphError
 from core.logging import get_logger
@@ -63,6 +64,7 @@ class FlowFactory:
         config_version: str | None = None,
         *,
         tool_registry: ToolRegistryProtocol,
+        assistant_trial: bool = False,
         allow_bundle_upgrade: bool = False,
     ) -> RuntimeFlowProtocol | None:
         """
@@ -86,6 +88,24 @@ class FlowFactory:
             logger.warning("flows.factory.flow_missing", flow_id=flow_id)
             return None
 
+        if assistant_trial:
+            if not config_version or config.version != config_version or branch_id != "default" or allow_bundle_upgrade:
+                raise ValueError("Assistant trial requires a pinned version")
+            # Build a single text turn from the approved identity. Never load the
+            # platform prompt, skills, tools, bindings or memory into this run.
+            if not config.nodes or set(config.nodes) != {"main"} or config.branches or config.triggers:
+                raise ValueError("Expected the template assistant")
+            llm = require_json_object(config.nodes["main"]["llm"], "assistant.llm")
+            config = config.model_copy(deep=True)
+            config.variables = {"assistant_identity": config.variables["assistant_identity"]}
+            config.resources = {}
+            config.timeout = TRIAL_TIMEOUT_SECONDS
+            config.nodes = {"main": {
+                "node_type": "llm_node", "name": config.name,
+                "prompt": "{assistant_identity}", "output_key": "response",
+                "llm": {**llm, "allow_model_selection": False, "max_tokens": TRIAL_MAX_TOKENS},
+                "react": {"max_iterations": 1},
+            }}
         return await self._create_flow(config, branch_id, tool_registry=tool_registry)
 
     async def get_resource_maps(
@@ -94,12 +114,7 @@ class FlowFactory:
         branch_id: str,
         config_version: str | None = None,
     ) -> tuple[ResourceMapInput, ResourceMapInput | None]:
-        """
-        Ресурсы уровня flow и ветки из БД (без inline state.flow_config).
-
-        Возвращает:
-            (flow_resources, branch_resources или None)
-        """
+        """Load the session version for a standalone node."""
         config = await self.get_flow_config_snapshot(flow_id, config_version)
         if config is None:
             if config_version:
@@ -200,6 +215,7 @@ class FlowFactory:
             node_constructor=self.node_constructor,
             tool_registry=tool_registry,
             flow_factory=self,
+            resource_maps=branch_resource_maps(config, config.execution_branch(branch_id)),
         )
 
     async def create_validation_flow(

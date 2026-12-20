@@ -14,16 +14,16 @@ class TestReasonTool:
     """Тесты reason tool."""
 
     @pytest.mark.asyncio
-    async def test_reason_saves_to_state(self, unique_id):
+    async def test_reason_saves_to_state(self, unique_id, sandbox_client):
         """Рассуждения сохраняются в state.reasoning_history."""
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id="system",
             session_id=f"test-agent:test-context-{unique_id}"
         )
 
-        result = await reason.run(
+        result = await reason.with_dependencies([sandbox_client]).run(
             args={
                 "observation": "Пользователь спрашивает про склад",
                 "analysis": "Нужно узнать название склада",
@@ -45,16 +45,16 @@ class TestReasonTool:
         assert "ask_user" in result
 
     @pytest.mark.asyncio
-    async def test_reason_sets_pending_flag(self, unique_id):
+    async def test_reason_sets_pending_flag(self, unique_id, sandbox_client):
         """reason устанавливает pending_reasoning."""
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id="system",
             session_id=f"test-agent:test-context-{unique_id}"
         )
 
-        await reason.run(
+        await reason.with_dependencies([sandbox_client]).run(
             args={
                 "observation": "Тест",
                 "analysis": "Анализ",
@@ -68,16 +68,16 @@ class TestReasonTool:
         assert state.pending_reasoning["observation"] == "Тест"
 
     @pytest.mark.asyncio
-    async def test_multiple_reasoning_calls_accumulate(self, unique_id):
+    async def test_multiple_reasoning_calls_accumulate(self, unique_id, sandbox_client):
         """Несколько вызовов накапливаются в истории."""
         state = ExecutionState(
             task_id=f"test-task-{unique_id}",
             context_id=f"test-context-{unique_id}",
-            user_id="test-user",
+            user_id="system",
             session_id=f"test-agent:test-context-{unique_id}"
         )
 
-        await reason.run(
+        await reason.with_dependencies([sandbox_client]).run(
             args={
                 "observation": "Первое наблюдение",
                 "analysis": "Первый анализ",
@@ -87,7 +87,7 @@ class TestReasonTool:
             state=state,
         )
 
-        await reason.run(
+        await reason.with_dependencies([sandbox_client]).run(
             args={
                 "observation": "Второе наблюдение",
                 "analysis": "Второй анализ",

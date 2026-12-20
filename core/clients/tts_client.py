@@ -507,7 +507,7 @@ class TTSClientFactory:
                 raise ValueError(
                     "TTS provider `litserve` is disabled in `voice.tts.litserve.enabled`."
                 )
-            chosen_model = model or cfg.default_model
+            chosen_model = model or (cfg.default_model if cfg.provider == provider_name else None)
             if not chosen_model:
                 raise ValueError(
                     "TTS litserve: model is set neither in override nor in "
@@ -519,7 +519,7 @@ class TTSClientFactory:
             return LitserveTTSClient(
                 base_url=resolved_base_url,
                 model=chosen_model,
-                default_voice=default_voice or cfg.default_voice,
+                default_voice=default_voice or (cfg.default_voice if cfg.provider == provider_name else None),
                 default_response_format=(
                     default_response_format or cfg.default_response_format
                 ),

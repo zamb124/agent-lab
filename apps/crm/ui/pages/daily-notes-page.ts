@@ -32,6 +32,8 @@
  * модалку.
  */
 
+import { calendarToday, formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
+import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import '@platform/lib/components/platform-button.js';
 import { crmPageHeaderStyles, scoreBadge, scoreBar } from '../styles/crm-shared.styles.js';
@@ -67,29 +69,6 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 const ENTITY_TYPES_RESOURCE = 'crm/entity_types';
 const SUMMARY_ENTITY_TOKEN_RE = /\[(@?[^\]]+)\]\(entity:([^)]+)\)/gi;
-
-function _formatIsoDate(d: Date): string {
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
-}
-
-function _today() {
-    return _formatIsoDate(new Date());
-}
-
-function _tomorrow() {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    return _formatIsoDate(d);
-}
-
-function _formatHHMM(date: Date): string {
-    const hours = String(date.getHours()).padStart(2, '0');
-    const minutes = String(date.getMinutes()).padStart(2, '0');
-    return `${hours}:${minutes}`;
-}
 
 const SUMMARY_CHIP_TONES = ['blue', 'cyan', 'orange', 'rose'];
 const ENTITY_TAG_TONES = ['primary', 'secondary', 'accent'];
@@ -173,6 +152,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
     static override styles: CSSResultGroup = [
         CRMNamespacePage.styles,
         crmPageHeaderStyles,
+        progressStyles,
         css`
             :host {
                 display: flex;
@@ -217,6 +197,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
             }
 
             .cards-scroll {
+                container: notes / inline-size;
                 flex: 1;
                 overflow-y: auto;
                 overflow-x: hidden;
@@ -233,6 +214,10 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                 width: 100%;
                 max-width: 100%;
                 min-width: 0;
+            }
+
+            @container notes (max-width: 544px) {
+                .cards-grid { grid-template-columns: minmax(0, 1fr); }
             }
 
             .note-card {
@@ -355,21 +340,6 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                 color: var(--text-tertiary);
                 font-weight: var(--font-medium);
             }
-            .note-analysis-progress-line {
-                width: 100%;
-                height: 5px;
-                border-radius: var(--radius-full);
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--glass-solid-subtle);
-                overflow: hidden;
-            }
-            .note-analysis-progress-line > span {
-                display: block;
-                height: 100%;
-                background: var(--accent);
-                transition: width var(--motion-duration-micro);
-            }
-
             .note-footer {
                 display: flex;
                 align-items: center;
@@ -515,7 +485,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                 display: inline;
                 border: 0;
                 background: transparent;
-                color: var(--crm-selected-text);
+                color: var(--selection-text);
                 font: inherit;
                 padding: 0;
                 cursor: pointer;
@@ -637,8 +607,8 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
             }
             .search-mode-btn:not(:last-child) { border-right: 1px solid var(--glass-border-subtle); }
             .search-mode-btn.active {
-                background: var(--crm-selected-bg);
-                color: var(--crm-selected-text);
+                background: var(--selection-bg);
+                color: var(--selection-text);
                 font-weight: 500;
             }
 
@@ -859,11 +829,12 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
         if (noteDates.length > 0 && earliestDate === undefined) {
             throw new Error('daily notes: note date missing');
         }
+        const today = calendarToday();
         const from = earliestDate === undefined
-            ? _today()
+            ? today.toString()
             : noteDates.reduce((earliest: string, value: string) => (value < earliest ? value : earliest), earliestDate);
         this._latestRangeBootstrapped = true;
-        this._dailyNotesUi.setRange({ from, to: _tomorrow() });
+        this._dailyNotesUi.setRange({ from, to: today.add({ days: 1 }).toString() });
         this._reloadNotes();
         this._reloadSummary();
     }
@@ -1179,9 +1150,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
         if (!r) return '';
         const raw = typeof r.generated_at === 'string' && r.generated_at.length > 0 ? r.generated_at : null;
         if (!raw) return '';
-        const date = new Date(raw);
-        if (Number.isNaN(date.getTime())) return '';
-        return _formatHHMM(date);
+        return formatPlatformTime(raw, this.platformLocale);
     }
 
     _summaryRevalidating() {
@@ -1311,9 +1280,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
 
     _formatTime(dateString: unknown): string {
         if (typeof dateString !== 'string') return '';
-        const d = new Date(dateString);
-        if (Number.isNaN(d.getTime())) return '';
-        return _formatHHMM(d);
+        return formatPlatformTime(dateString, this.platformLocale);
     }
 
     _openNote(note: Record<string, unknown>) {
@@ -1496,9 +1463,7 @@ export class CRMDailyNotesPage extends CRMNamespacePage {
                             <span class="note-analysis-progress-stage">${progressStage}</span>
                             <span class="note-analysis-progress-pct">${progressPct}%</span>
                         </div>
-                        <div class="note-analysis-progress-line">
-                            <span style="width:${progressPct}%;"></span>
-                        </div>
+                        ${renderProgress(progressStage, progressPct)}
                     </div>
                 ` : ''}
                 <div class="note-footer">

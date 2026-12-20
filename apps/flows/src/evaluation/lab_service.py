@@ -13,7 +13,7 @@ import uuid
 import zlib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Literal
 
 from a2a.types import TaskArtifactUpdateEvent, TaskStatusUpdateEvent
@@ -165,6 +165,7 @@ from core.types import (
     require_json_array,
     require_json_object,
 )
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -280,10 +281,6 @@ class LlmUsageAccumulator:
         return self.input_tokens + self.output_tokens
 
 
-def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
 def _generate_uuid() -> str:
     return str(uuid.uuid4())
 
@@ -345,7 +342,7 @@ class EvaluationLabService:
         flow = await FlowConfig.current_for_flow(request.flow_id)
         if flow is None:
             raise PlatformNotFoundError(f"Flow not found: {request.flow_id}")
-        now = _utc_now()
+        now = utcnow()
         suite = EvaluationSuite(
             suite_id=_generate_uuid(),
             flow_id=request.flow_id,
@@ -369,7 +366,7 @@ class EvaluationLabService:
                 "name": request.name,
                 "description": request.description,
                 "tags": request.tags,
-                "updated_at": _utc_now(),
+                "updated_at": utcnow(),
             }
         )
         _ = await EvaluationSuite.set(updated)
@@ -380,7 +377,7 @@ class EvaluationLabService:
         if existing.archived_at is not None:
             return existing
         archived = existing.model_copy(
-            update={"archived_at": _utc_now(), "updated_at": _utc_now()}
+            update={"archived_at": utcnow(), "updated_at": utcnow()}
         )
         _ = await EvaluationSuite.set(archived)
         return archived
@@ -586,7 +583,7 @@ class EvaluationLabService:
         request: EvaluationCaseCreateRequest,
     ) -> EvaluationCase:
         suite = await self._require_suite(suite_id)
-        now = _utc_now()
+        now = utcnow()
         case = EvaluationCase(
             case_id=_generate_uuid(),
             suite_id=suite.suite_id,
@@ -628,7 +625,7 @@ class EvaluationLabService:
                 "enabled": request.enabled,
                 "tags": request.tags,
                 "sort_order": request.sort_order,
-                "updated_at": _utc_now(),
+                "updated_at": utcnow(),
             }
         )
         _ = await EvaluationCase.set(updated)
@@ -777,7 +774,7 @@ class EvaluationLabService:
         flow = await FlowConfig.current_for_flow(request.flow_id)
         if flow is None:
             raise PlatformNotFoundError(f"Flow not found: {request.flow_id}")
-        now = _utc_now()
+        now = utcnow()
         rubric = EvaluationRubric(
             rubric_id=_generate_uuid(),
             flow_id=request.flow_id,
@@ -810,7 +807,7 @@ class EvaluationLabService:
                 "name": request.name,
                 "description": request.description,
                 "tags": request.tags,
-                "updated_at": _utc_now(),
+                "updated_at": utcnow(),
             }
         )
         _ = await EvaluationRubric.set(updated)
@@ -821,7 +818,7 @@ class EvaluationLabService:
         if rubric.archived_at is not None:
             return rubric
         archived = rubric.model_copy(
-            update={"archived_at": _utc_now(), "updated_at": _utc_now()}
+            update={"archived_at": utcnow(), "updated_at": utcnow()}
         )
         _ = await EvaluationRubric.set(archived)
         return archived
@@ -846,7 +843,7 @@ class EvaluationLabService:
             version=version_number,
             prompt=request.prompt,
             pass_threshold=request.pass_threshold,
-            created_at=_utc_now(),
+            created_at=utcnow(),
         )
         return await EvaluationRubricVersion.create(version)
 
@@ -888,7 +885,7 @@ class EvaluationLabService:
                 )
 
         version_number = await EvaluationSuiteVersion.next_after_latest_version_desc(suite.suite_id)
-        now = _utc_now()
+        now = utcnow()
         suite_version = EvaluationSuiteVersion(
             suite_version_id=_generate_uuid(),
             suite_id=suite.suite_id,
@@ -949,7 +946,7 @@ class EvaluationLabService:
             raise EvaluationLabValidationError(
                 f"Evaluation run job can only be created for queued run: {run.state}"
             )
-        now = _utc_now()
+        now = utcnow()
         taskiq_task_id = run.taskiq_task_id
         if taskiq_task_id is None:
             taskiq_task_id = f"evaluation-run:{uuid.uuid4().hex}"
@@ -977,7 +974,7 @@ class EvaluationLabService:
 
     async def mark_run_job_enqueued(self, run_id: str) -> EvaluationRunJob:
         job = await self.get_run_job(run_id)
-        now = _utc_now()
+        now = utcnow()
         enqueued = job.model_copy(
             update={
                 "state": EvaluationRunJobState.ENQUEUED,
@@ -995,7 +992,7 @@ class EvaluationLabService:
             update={
                 "state": EvaluationRunJobState.FAILED,
                 "error": error,
-                "updated_at": _utc_now(),
+                "updated_at": utcnow(),
             }
         )
         _ = await EvaluationRunJob.set(failed)
@@ -1009,13 +1006,13 @@ class EvaluationLabService:
         if not taskiq_task_id.strip():
             raise EvaluationLabValidationError("taskiq_task_id must be non-empty")
         run = await self._require_run_model(run_id)
-        updated = run.model_copy(update={"taskiq_task_id": taskiq_task_id, "updated_at": _utc_now()})
+        updated = run.model_copy(update={"taskiq_task_id": taskiq_task_id, "updated_at": utcnow()})
         _ = await EvaluationRun.set(updated)
         return updated
 
     async def mark_run_enqueue_failed(self, run_id: str, error: str) -> EvaluationRunWithCases:
         run = await self._require_run_model(run_id)
-        now = _utc_now()
+        now = utcnow()
         failed_run = run.model_copy(
             update={
                 "state": EvaluationRunState.ERROR,
@@ -1067,7 +1064,7 @@ class EvaluationLabService:
                 f"Evaluation run cannot be executed from state: {run.state}"
             )
         suite_version = await self._require_suite_version(run.suite_version_id)
-        now = _utc_now()
+        now = utcnow()
         started_run = await EvaluationRun.start_if_queued(
             run.run_id,
             started_at=now,
@@ -1198,7 +1195,7 @@ class EvaluationLabService:
         total_tokens = sum(case_run.total_tokens for case_run in run_with_cases.case_runs)
         billing_quantity = sum(case_run.billing_quantity for case_run in run_with_cases.case_runs)
         canceled = max(run.total_case_runs - passed - failed - errors, 0)
-        now = _utc_now()
+        now = utcnow()
         canceled_run = run.model_copy(
             update={
                 "state": EvaluationRunState.CANCELED,
@@ -1239,7 +1236,7 @@ class EvaluationLabService:
         if request.case_run_id is not None:
             case_run = self._case_run_by_id(run_with_cases.case_runs, request.case_run_id)
             case_id = case_run.case_id
-        now = _utc_now()
+        now = utcnow()
         annotation = EvaluationAnnotation(
             annotation_id=_generate_uuid(),
             run_id=run_id,
@@ -1270,7 +1267,7 @@ class EvaluationLabService:
                 "annotation_type": request.annotation_type,
                 "comment": request.comment,
                 "payload": request.payload,
-                "updated_at": _utc_now(),
+                "updated_at": utcnow(),
             }
         )
         _ = await EvaluationAnnotation.set(updated)
@@ -1295,7 +1292,7 @@ class EvaluationLabService:
             )
         if run.state in {EvaluationRunState.QUEUED, EvaluationRunState.RUNNING}:
             raise EvaluationLabValidationError("Baseline run must be terminal")
-        now = _utc_now()
+        now = utcnow()
         baseline = EvaluationBaseline(
             baseline_id=_generate_uuid(),
             suite_id=suite_id,
@@ -1325,7 +1322,7 @@ class EvaluationLabService:
         request: EvaluationGatePolicyCreateRequest,
     ) -> EvaluationGatePolicy:
         suite = await self._require_suite(suite_id)
-        now = _utc_now()
+        now = utcnow()
         policy = EvaluationGatePolicy(
             gate_policy_id=_generate_uuid(),
             suite_id=suite_id,
@@ -1364,7 +1361,7 @@ class EvaluationLabService:
                 "require_baseline": request.require_baseline,
                 "min_baseline_score_delta": request.min_baseline_score_delta,
                 "max_baseline_duration_delta_ms": request.max_baseline_duration_delta_ms,
-                "updated_at": _utc_now(),
+                "updated_at": utcnow(),
             }
         )
         _ = await EvaluationGatePolicy.set(updated)
@@ -1375,7 +1372,7 @@ class EvaluationLabService:
         if policy.archived_at is not None:
             return policy
         archived = policy.model_copy(
-            update={"archived_at": _utc_now(), "updated_at": _utc_now()}
+            update={"archived_at": utcnow(), "updated_at": utcnow()}
         )
         _ = await EvaluationGatePolicy.set(archived)
         return archived
@@ -1557,7 +1554,7 @@ class EvaluationLabService:
                 raise EvaluationLabValidationError(
                     "Monitor gate policy must belong to the requested suite and branch"
                 )
-        now = _utc_now()
+        now = utcnow()
         monitor = EvaluationMonitor(
             monitor_id=_generate_uuid(),
             suite_id=suite.suite_id,
@@ -1599,7 +1596,7 @@ class EvaluationLabService:
                 "max_traces_per_sample": request.max_traces_per_sample,
                 "filter": request.filter,
                 "gate_policy_id": request.gate_policy_id,
-                "updated_at": _utc_now(),
+                "updated_at": utcnow(),
             }
         )
         _ = await EvaluationMonitor.set(updated)
@@ -1610,7 +1607,7 @@ class EvaluationLabService:
         if monitor.state == EvaluationMonitorState.ARCHIVED:
             return monitor
         archived = monitor.model_copy(
-            update={"state": EvaluationMonitorState.ARCHIVED, "updated_at": _utc_now()}
+            update={"state": EvaluationMonitorState.ARCHIVED, "updated_at": utcnow()}
         )
         _ = await EvaluationMonitor.set(archived)
         return archived
@@ -1744,7 +1741,7 @@ class EvaluationLabService:
             feedback = llm_result.feedback
         else:
             raise EvaluationLabValidationError(f"Unsupported pairwise mode: {request.mode}")
-        now = _utc_now()
+        now = utcnow()
         judgment = EvaluationPairwiseJudgment(
             pairwise_judgment_id=_generate_uuid(),
             suite_id=left.suite_id,
@@ -1778,7 +1775,7 @@ class EvaluationLabService:
         case: EvaluationCase,
         trial_index: int,
     ) -> EvaluationCaseRun:
-        now = _utc_now()
+        now = utcnow()
         case_run = EvaluationCaseRun(
             case_run_id=_generate_uuid(),
             run_id=run.run_id,
@@ -1800,7 +1797,7 @@ class EvaluationLabService:
             {"case_id": case.case_id, "name": case.name, "trial_index": trial_index},
         )
 
-        started_at = _utc_now()
+        started_at = utcnow()
         task_id = _generate_uuid()
         context_id = _generate_uuid()
         case_run = case_run.model_copy(
@@ -1844,7 +1841,7 @@ class EvaluationLabService:
             case_run = case_run.model_copy(
                 update={
                     "session_id": session_id,
-                    "updated_at": _utc_now(),
+                    "updated_at": utcnow(),
                 }
             )
             _ = await EvaluationCaseRun.set(case_run)
@@ -2108,7 +2105,7 @@ class EvaluationLabService:
         usage: LlmUsageAccumulator,
         error: str | None,
     ) -> EvaluationCaseRun:
-        finished_at = _utc_now()
+        finished_at = utcnow()
         finished = case_run.model_copy(
             update={
                 "state": state,
@@ -2168,7 +2165,7 @@ class EvaluationLabService:
             state = EvaluationRunState.FAILED
         else:
             state = EvaluationRunState.PASSED
-        now = _utc_now()
+        now = utcnow()
         finished_run = run.model_copy(
             update={
                 "state": state,
@@ -2238,10 +2235,10 @@ class EvaluationLabService:
             state=gate_state,
             metrics=metrics,
             violations=violations,
-            created_at=_utc_now(),
+            created_at=utcnow(),
         )
         _ = await EvaluationGateResult.set(result)
-        updated_run = run.model_copy(update={"gate_state": gate_state, "updated_at": _utc_now()})
+        updated_run = run.model_copy(update={"gate_state": gate_state, "updated_at": utcnow()})
         _ = await EvaluationRun.set(updated_run)
         _ = await self._append_event(
             run.run_id,
@@ -3244,7 +3241,7 @@ class EvaluationLabService:
                 sequence=0,
                 event_type=event_type,
                 payload=payload,
-                created_at=_utc_now(),
+                created_at=utcnow(),
             )
             event = await EvaluationRunEvent.append(event)
         event_payload = require_json_object(
@@ -3632,7 +3629,7 @@ class EvaluationLabService:
         monitor: EvaluationMonitor,
         trace: TraceSearchResult,
     ) -> EvaluationMonitorObservation:
-        now = _utc_now()
+        now = utcnow()
         task_id = self._first_trace_task_id(trace.spans)
         session_id = self._first_trace_session_id(trace.spans)
         payload = require_json_object(

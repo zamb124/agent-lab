@@ -11,7 +11,7 @@ from apps.flows.src.tools.json_schema_parameters import (
 )
 from apps.flows.src.tools.provider_schema import compile_openai_strict_parameters
 from apps.flows.tools.flows.flow_ui_tools import UIRenderArgs
-from apps.flows.tools.mail.mail_tools import MailSendArgs
+from core.mail.operations import MailSendArgs
 from core.types import JsonObject, require_json_object
 
 pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch, pytest.mark.real_taskiq]

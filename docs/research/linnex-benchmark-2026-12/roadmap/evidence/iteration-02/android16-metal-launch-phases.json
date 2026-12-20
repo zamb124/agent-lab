@@ -1,0 +1,76 @@
+{
+  "linnex": [
+    {
+      "native_first_route_ms": 16275,
+      "webview_to_local_ms": 731,
+      "local_to_get_launch_url_ms": 357,
+      "get_launch_url_to_frame_ms": 15142,
+      "max_skipped_frames": 56
+    },
+    {
+      "native_first_route_ms": 49164,
+      "webview_to_local_ms": 7245,
+      "local_to_get_launch_url_ms": 17450,
+      "get_launch_url_to_frame_ms": 23450,
+      "max_skipped_frames": 817
+    },
+    {
+      "native_first_route_ms": 9692,
+      "webview_to_local_ms": 1092,
+      "local_to_get_launch_url_ms": 1225,
+      "get_launch_url_to_frame_ms": 7090,
+      "max_skipped_frames": 45
+    },
+    {
+      "native_first_route_ms": 5314,
+      "webview_to_local_ms": 419,
+      "local_to_get_launch_url_ms": 235,
+      "get_launch_url_to_frame_ms": 4498,
+      "max_skipped_frames": 0
+    },
+    {
+      "native_first_route_ms": 37694,
+      "webview_to_local_ms": 2380,
+      "local_to_get_launch_url_ms": 6897,
+      "get_launch_url_to_frame_ms": 27412,
+      "max_skipped_frames": 236
+    }
+  ],
+  "agents": [
+    {
+      "native_first_route_ms": 1411,
+      "webview_to_local_ms": 246,
+      "local_to_get_launch_url_ms": 91,
+      "get_launch_url_to_frame_ms": 1032,
+      "max_skipped_frames": 0
+    },
+    {
+      "native_first_route_ms": 5577,
+      "webview_to_local_ms": 171,
+      "local_to_get_launch_url_ms": 173,
+      "get_launch_url_to_frame_ms": 5195,
+      "max_skipped_frames": 37
+    },
+    {
+      "native_first_route_ms": 16456,
+      "webview_to_local_ms": 866,
+      "local_to_get_launch_url_ms": 1017,
+      "get_launch_url_to_frame_ms": 14421,
+      "max_skipped_frames": 65
+    },
+    {
+      "native_first_route_ms": 10142,
+      "webview_to_local_ms": 1890,
+      "local_to_get_launch_url_ms": 1081,
+      "get_launch_url_to_frame_ms": 6971,
+      "max_skipped_frames": 41
+    },
+    {
+      "native_first_route_ms": 9322,
+      "webview_to_local_ms": 1146,
+      "local_to_get_launch_url_ms": 1145,
+      "get_launch_url_to_frame_ms": 6922,
+      "max_skipped_frames": 71
+    }
+  ]
+}

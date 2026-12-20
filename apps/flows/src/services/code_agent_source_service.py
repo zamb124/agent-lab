@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import shutil
 import tarfile
 import tempfile
 import zipfile
+from itertools import batched
 from pathlib import Path
 
 from apps.flows.src.models.flow_config import FlowConfig
@@ -41,7 +43,6 @@ from core.sandbox.guest.models import (
 )
 from core.sandbox.guest.providers import detect_language
 from core.sandbox.guest.source_budget import (
-    assert_code_agent_source_upload_fits,
     assert_source_bytes_within_cap,
 )
 from core.sandbox.guest.source_tree import read_code_agent_files, walk_code_agent_catalog
@@ -361,7 +362,7 @@ class CodeAgentSourceService:
         ensured = await self._ensure_catalog(
             flow_id=flow_id, node_id=node_id, branch_id=branch_id
         )
-        files = await self.list_files(catalog_id=ensured.catalog_id)
+        contents = await self.snapshot(catalog_id=ensured.catalog_id)
         flow = await self._require_flow(flow_id)
         publication = await self._sandbox.rebuild(
             GuestRebuildRequest(
@@ -375,7 +376,7 @@ class CodeAgentSourceService:
                 invoke_kind=request.invoke_kind,
                 invoke_argv=request.invoke_argv,
                 invoke_listen_port=request.invoke_listen_port,
-                files=files,
+                files={path: base64.b64encode(data).decode("ascii") for path, data in contents.items()},
                 git_url=request.git_url,
                 source_sha=request.source_sha,
             )
@@ -436,40 +437,35 @@ class CodeAgentSourceService:
         root: Path,
         skip_names: set[str],
     ) -> None:
-        ensured = await self.ensure_source(
-            flow_id=flow_id, node_id=node_id, branch_id=branch_id
-        )
+        paths: list[tuple[Path, str]] = []
+        total = 0
+        for path in sorted(root.rglob("*")):
+            relative = path.relative_to(root)
+            if skip_names.intersection(relative.parts):
+                continue
+            if path.is_symlink():
+                raise ValueError(f"symbolic link in project: {relative}")
+            if not path.is_file():
+                continue
+            total += path.stat().st_size
+            assert_source_bytes_within_cap(
+                existing_bytes=0, incoming_bytes=total, max_bytes=self._max_source_bytes,
+            )
+            paths.append((path, relative.as_posix()))
+        if not paths or len(paths) > 10_000:
+            raise ValueError("code_agent requires between 1 and 10000 source files")
+        ensured = await self.ensure_source(flow_id=flow_id, node_id=node_id, branch_id=branch_id)
         existing = await walk_code_agent_catalog(self._documents, ensured.catalog_id)
         for item in existing:
             _ = await self._documents.delete(item.file_id)
-        max_bytes = self._max_source_bytes
-        total = 0
-        for path in sorted(root.rglob("*")):
-            if not path.is_file():
-                continue
-            rel = path.relative_to(root).as_posix()
-            parts = rel.split("/")
-            if any(part in skip_names for part in parts):
-                continue
-            if any(part in {".", ".."} for part in parts):
-                raise ValueError(f"invalid relative path: {rel}")
-            data = path.read_bytes()
-            if len(data) == 0:
-                continue
-            total += len(data)
-            if total > max_bytes:
-                raise ValueError(
-                    f"code_agent source exceeds {max_bytes} bytes: {total}"
-                )
-            parent, filename = _split_relative_path(rel)
-            await self._create_source_file(
-                flow_id=flow_id,
-                node_id=node_id,
-                branch_id=branch_id,
-                relative_dir=parent,
-                filename=filename,
-                data=data,
-            )
+        for batch in batched(paths, 4):
+            async with asyncio.TaskGroup() as writes:
+                for path, relative_path in batch:
+                    parent, filename = _split_relative_path(relative_path)
+                    _ = writes.create_task(self._create_source_file(
+                        flow_id=flow_id, node_id=node_id, branch_id=branch_id,
+                        relative_dir=parent, filename=filename, data=path.read_bytes(),
+                    ))
 
     async def _create_source_file(
         self,
@@ -491,12 +487,6 @@ class CodeAgentSourceService:
                 relative_dir=relative_dir,
             ),
             retention=default_retention_for_source(FileSourceKind.CODE_AGENT_SOURCE),
-        )
-        await assert_code_agent_source_upload_fits(
-            spec,
-            documents=self._documents,
-            incoming_bytes=len(data),
-            max_bytes=self._max_source_bytes,
         )
         suffix = Path(filename).suffix.lower()
         _ = await self._files.create(
@@ -564,13 +554,16 @@ class CodeAgentSourceService:
         branch_id: str,
         fields: JsonObject,
     ) -> None:
-        node = _project_node(flow, branch_id, node_id)
-        if node is None:
+        project = _locate_project(flow, branch_id, node_id)
+        if project is None:
             return
+        root_id, root, node = project
+        node.update(fields)
         branch = flow.execution_branch(branch_id)
         target = flow if branch is None else branch
-        nodes = dict(target.nodes) if target.nodes is not None else {}
-        nodes[node_id] = {**node, **fields}
+        nodes = dict(target.nodes or {})
+        patch = fields if node is root else {"tools": root["tools"]}
+        nodes[root_id] = {**nodes.get(root_id, {}), **patch}
         target.nodes = nodes
         if not await FlowConfig.create_version(flow, base_version=flow.version):
             raise RuntimeError("failed to persist flow after code_agent source update")
@@ -618,13 +611,32 @@ def _project_id(flow_id: str, branch_id: str, node_id: str) -> str:
     return sandbox_guest_id(require_active_company().company_id, flow_id, branch_id, node_id)
 
 
+def _locate_project(
+    flow: FlowConfig, branch_id: str, node_id: str,
+) -> tuple[str, JsonObject, JsonObject] | None:
+    """Resolve a unique Documents owner, including projects embedded in tool lists."""
+    nodes = branch_nodes(flow.nodes, flow.execution_branch(branch_id))
+    found: tuple[str, JsonObject, JsonObject] | None = None
+    for root_id, root in nodes.items():
+        pending = [root]
+        while pending:
+            node = pending.pop()
+            identity = root_id if node is root else node.get("node_id") or node.get("tool_id")
+            if identity == node_id:
+                if node.get("node_type") != "code_agent":
+                    raise ValueError(f"expected code_agent node: {node_id}")
+                if found is not None:
+                    raise ValueError(f"ambiguous code_agent node: {node_id}")
+                found = root_id, root, node
+            tools = node.get("tools")
+            if isinstance(tools, list):
+                pending.extend(tool for tool in tools if isinstance(tool, dict))
+    return found
+
+
 def _project_node(flow: FlowConfig, branch_id: str, node_id: str) -> JsonObject | None:
-    branch = flow.execution_branch(branch_id)
-    nodes = flow.nodes if branch is None else branch_nodes(flow.nodes, branch)
-    node = nodes.get(node_id) if nodes is not None else None
-    if node is not None and node.get("node_type") != "code_agent":
-        raise ValueError(f"expected code_agent node: {node_id}")
-    return node
+    project = _locate_project(flow, branch_id, node_id)
+    return project[2] if project is not None else None
 
 
 def _node_string(node: JsonObject, field: str) -> str | None:

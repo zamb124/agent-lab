@@ -46,15 +46,23 @@ export interface CalendarIntegrationRecord extends Record<string, unknown> {
     integration_id?: string;
 }
 
-export interface CalendarState {
+interface CalendarRange {
     events: CalendarEventRecord[];
-    integrations: CalendarIntegrationRecord[];
     loading: boolean;
+}
+
+export interface CalendarState extends CalendarRange {
+    scheduled: CalendarRange;
+    // Sync checks channel membership on the server. Never insert an unfiltered mutation here.
+    scheduleRevision: number;
+    integrations: CalendarIntegrationRecord[];
     syncing: boolean;
 }
 
 export const initialCalendarState: CalendarState = Object.freeze({
     events: [],
+    scheduled: { events: [], loading: false },
+    scheduleRevision: 0,
     integrations: [],
     loading: false,
     syncing: false,
@@ -117,39 +125,42 @@ function requireCalendarEvent(value: unknown, eventType: string): CalendarEventR
 export function calendarReducer(state: CalendarState = initialCalendarState, event: PlatformEvent): CalendarState {
     switch (event.type) {
         case CALENDAR_EVENTS.EVENTS_LOAD_REQUESTED:
-            return { ...state, loading: true };
         case CALENDAR_EVENTS.EVENTS_LOADED:
-            return { ...state, loading: false, events: requireCalendarEvents(event.payload, event.type) };
-        case CALENDAR_EVENTS.EVENTS_LOAD_FAILED:
-            return { ...state, loading: false };
-        case CALENDAR_EVENTS.EVENT_CREATED: {
-            const ev = requireCalendarEvent(payloadFields(event).event, event.type);
-            const eventId = ev.event_id;
-            const exists = state.events.some((item) => item.event_id === eventId);
-            if (exists) {
-                return {
-                    ...state,
-                    events: state.events.map((item) => (item.event_id === eventId ? ev : item)),
-                };
-            }
-            return { ...state, events: [...state.events, ev] };
+        case CALENDAR_EVENTS.EVENTS_LOAD_FAILED: {
+            const scheduled = isPlainRecord(event.payload) && event.payload.scheduled_meetings_only === true;
+            const range = {
+                loading: event.type === CALENDAR_EVENTS.EVENTS_LOAD_REQUESTED,
+                events: event.type === CALENDAR_EVENTS.EVENTS_LOADED
+                    ? requireCalendarEvents(event.payload, event.type)
+                    : (scheduled ? state.scheduled : state).events,
+            };
+            return scheduled ? { ...state, scheduled: range } : { ...state, ...range };
         }
+        case CALENDAR_EVENTS.EVENT_CREATED:
         case CALENDAR_EVENTS.EVENT_UPDATED: {
             const ev = requireCalendarEvent(payloadFields(event).event, event.type);
             const eventId = ev.event_id;
             const exists = state.events.some((item) => item.event_id === eventId);
-            if (!exists) {
-                return { ...state, events: [...state.events, ev] };
-            }
             return {
                 ...state,
-                events: state.events.map((item) => (item.event_id === eventId ? ev : item)),
+                scheduleRevision: state.scheduleRevision + 1,
+                events: exists
+                    ? state.events.map((item) => (item.event_id === eventId ? ev : item))
+                    : [...state.events, ev],
             };
         }
         case CALENDAR_EVENTS.EVENT_DELETED: {
             const eventId = (payloadFields(event)).event_id;
             if (typeof eventId !== 'string' || !eventId) return state;
-            return { ...state, events: state.events.filter((item) => item.event_id !== eventId) };
+            return {
+                ...state,
+                events: state.events.filter((item) => item.event_id !== eventId),
+                scheduled: {
+                    ...state.scheduled,
+                    events: state.scheduled.events.filter((item) => item.event_id !== eventId),
+                },
+                scheduleRevision: state.scheduleRevision + 1,
+            };
         }
         case CALENDAR_EVENTS.INTEGRATIONS_LOADED:
             return { ...state, integrations: requireCalendarIntegrations(event.payload, event.type) };

@@ -138,8 +138,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
                 border-color: color-mix(in srgb, var(--accent) 35%, transparent);
             }
             .add-members-icon-btn:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: 2px;
+                outline: var(--focus-outline);
             }
             .toggle-row {
                 display: flex;
@@ -243,8 +242,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
                 background: color-mix(in srgb, var(--text-primary) 78%, transparent);
             }
             .avatar-overlay-btn:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: 1px;
+                outline: var(--focus-outline);
             }
             .avatar-overlay-btn:disabled {
                 opacity: var(--opacity-disabled);
@@ -343,8 +341,8 @@ export class SyncChannelEditModal extends PlatformFormModal {
         return undefined;
     }
 
-    override async updated(changed: PropertyValues<this>) {
-        super.updated?.(changed);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (changed.has('channelId')) {
             this._hydrated = false;
             this._inviteEnabled = null;
@@ -377,8 +375,9 @@ export class SyncChannelEditModal extends PlatformFormModal {
                 if (item.type !== 'direct' && item.type !== 'support') {
                     void this._loadInviteSettings();
                 }
-                const members = await this._membersOp.run({ channel_id: channelId });
-                if (this.channelId === channelId && members !== null) this._members = memberRows(members);
+                void this._membersOp.run({ channel_id: channelId }).then(members => {
+                    if (this.channelId === channelId && members !== null) this._members = memberRows(members);
+                });
             }
         }
     }

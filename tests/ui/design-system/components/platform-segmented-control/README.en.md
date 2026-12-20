@@ -20,9 +20,9 @@ The component provides the shared platform interface for segmented control. The 
 ## Public contract
 
 - Public reactive properties: `value`, `items`, `density`, `iconOnly`, `fullWidth`, `orientation`, `ariaLabel`, `renderIcon`.
-- Internal render state: `_failedIconSrc`.
+- The caller supplies a distinct `value` and a readable `title` or `label` for each option.
 - DOM events emitted by the implementation: `change`, `segment-close`.
-- Significant rendered elements: `platform-icon`, `img`, `button`.
+- Significant rendered elements: `platform-icon`, `button`.
 
 ## Variants and states
 
@@ -30,15 +30,15 @@ The component provides the shared platform interface for segmented control. The 
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Tests cover selection, disabled options, keyboard focus in both axes and RTL, closing an item and rendering brand icons.
 
 ## Keyboard and accessibility
 
-There is no component-specific `keydown` handler. The template uses a native `<button>`, so the browser provides Enter/Space activation and disabled behavior. Template accessibility is expressed through `role`, `aria-label`, `aria-pressed`, role `group`.
+Arrow keys along the group axis move focus and select the next enabled button, wrapping at either end. Home and End select the first and last enabled buttons. Horizontal keys respect RTL. Tab can reach each enabled button, including close. The group uses `aria-pressed` for selection. A new value emits one `change`.
 
 ## Mobile
 
-The implementation has no `@media` branch. It uses the same DOM and property contract on narrow and wide screens; its CSS and container determine width and overflow.
+On coarse pointers and on devices without hover, each action has a minimum target of 48 × 48 CSS px. The horizontal group scrolls when space is limited.
 
 ## Short example
 

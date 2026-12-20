@@ -15,7 +15,7 @@ from apps.shop.models.enums import (
     ShopOrderSource,
     ShopOrderStatus,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.types import JsonObject
 
@@ -97,9 +97,9 @@ class ShopOrder(PlatformModel):
     delivery_entrance: str = DbField(default="", max_length=32)
     delivery_floor: str = DbField(default="", max_length=32)
     delivery_intercom: str = DbField(default="", max_length=64)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
-    status_changed_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
+    status_changed_at: datetime = instant_field()
 
     @classmethod
     async def get_by_id(cls, shop_order_id: str) -> Self | None:

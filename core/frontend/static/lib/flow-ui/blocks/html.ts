@@ -31,6 +31,7 @@ export class FlowUIHtmlBlock extends LitElement {
     private _sourceKey: string;
     private _reloadSeq: number;
     private _onFrameLoad: () => void;
+    private readonly _themeObserver = new MutationObserver(() => this._bridge?.sendTheme(readThemeTokens(this)));
 
     static override properties = {
         block: { attribute: false },
@@ -153,9 +154,11 @@ export class FlowUIHtmlBlock extends LitElement {
             },
         });
         iframe.addEventListener('load', this._onFrameLoad);
+        this._themeObserver.observe(this.ownerDocument.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     }
 
     _unbindFrame() {
+        this._themeObserver.disconnect();
         const iframe = this._iframe();
         if (iframe) iframe.removeEventListener('load', this._onFrameLoad);
         if (this._bridge) this._bridge.dispose();

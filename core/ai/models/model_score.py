@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self, override
 
 from oxyde import Field as DbField
 
 from core.ai.providers import AICapability
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 EDITORIAL_PRIOR_CAP = 5.0
 
@@ -33,8 +34,8 @@ class LLMModelScore(PlatformModel):
     editorial_prior: float = DbField(default=0.0, ge=-5, le=5)
     note: str | None = DbField(default=None, db_type="TEXT")
     updated_by_user_id: str | None = DbField(default=None)
-    created_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc), db_index=True)
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow, db_index=True)
 
     @override
     async def pre_save(self, *, is_create: bool, update_fields: set[str] | None = None) -> None:
@@ -42,7 +43,7 @@ class LLMModelScore(PlatformModel):
         if self.provider == "" or self.model_id == "":
             raise ValueError("provider and model_id are required")
         self.llm_model_score_id = f"{self.capability}:{self.provider}:{self.model_id}"
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = utcnow()
 
     @classmethod
     async def list_by_capability_provider_and_model_id_asc(cls) -> list[Self]:
@@ -86,7 +87,7 @@ class LLMModelScore(PlatformModel):
         model_id = _required_score_field(model_id, "model_id")
         capability_value = _score_capability(capability)
         prior = _editorial_prior(editorial_prior)
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         row = await cls.by_provider_model_id_and_capability(provider=provider, model_id=model_id, capability=capability_value)
         if row is None:
             created = cls(

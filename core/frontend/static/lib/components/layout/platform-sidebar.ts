@@ -3,43 +3,32 @@
  *
  * Поддержка collapsed mode (только иконки). Прозрачный design — использует slots для кастомизации.
  *
- * Mobile shell 2026: на ширине <= 767px хост скрыт (`display: none` в sidebar.styles.js).
- * Первичная навигация на мобиле — <platform-bottom-nav> + <platform-top-bar>,
- * вторичная — <platform-bottom-sheet>. `mobile-open`/`UI_SIDEBAR_*` живут только
- * для совместимости (no-op на мобиле); код будет упразднён при следующем рефакторинге.
+ * На телефоне навигацию обеспечивают platform-bottom-nav и platform-bottom-sheet.
  */
 import { html } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import { CoreEvents } from '../../events/contract.js';
 import { sidebarHostStyles, sidebarStyles } from '../../styles/shared/sidebar.styles.js';
 import '../platform-icon.js';
-import '../platform-deployment-version.js';
+import { surfaceActionStyles } from '../../styles/shared/button.styles.js';
 
 export class PlatformSidebar extends PlatformElement {
     static override properties: PropertyDeclarations = {
         collapsed: { type: Boolean, reflect: true },
-        mobileOpen: { type: Boolean, reflect: true, attribute: 'mobile-open' },
         logoSrc: { type: String, attribute: 'logo-src' },
         logoText: { type: String, attribute: 'logo-text' },
         /** Клик по блоку лого (иконка + название) открывает витрину `platform.services`. */
         logoOpensServices: { type: Boolean, attribute: 'logo-opens-services' },
-        mobileBreakpoint: { type: Number, attribute: 'mobile-breakpoint' },
-        _isMobile: { type: Boolean, state: true },
     };
     declare collapsed: boolean;
-    declare mobileOpen: boolean;
     declare logoSrc: string;
     declare logoText: string;
     declare logoOpensServices: boolean;
-    declare mobileBreakpoint: number;
-    declare _isMobile: boolean;
-
-    private _resizeObserver: ResizeObserver | null = null;
-    private _boundKeyHandler: (e: KeyboardEvent) => void;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        surfaceActionStyles,
         sidebarHostStyles,
         sidebarStyles,
     ];
@@ -47,146 +36,45 @@ export class PlatformSidebar extends PlatformElement {
     constructor() {
         super();
         this.collapsed = false;
-        this.mobileOpen = false;
         this.logoSrc = '';
         this.logoText = '';
         this.logoOpensServices = false;
-        this.mobileBreakpoint = 768;
-        this._isMobile = false;
-        this._boundKeyHandler = this._handleKeyDown.bind(this);
     }
 
-    override connectedCallback(): void {
-        super.connectedCallback();
-        this._checkMobile();
-        this._setupResizeObserver();
-        this.useDomEvent(document, 'keydown', this._boundKeyHandler);
-        /*
-         * Mobile shell 2026: на мобиле сайдбар скрыт CSS'ом (display:none). Подписки на
-         * UI_SIDEBAR_* оставлены для desktop-режимов (collapsed/expanded), но команды
-         * mobileOpen игнорируются при `_isMobile` — drawer'а нет.
-         */
-        this.useEvent(CoreEvents.UI_SIDEBAR_OPEN_REQUESTED, () => {
-            if (this._isMobile) return;
-        });
-        this.useEvent(CoreEvents.UI_SIDEBAR_CLOSE_REQUESTED, () => {
-            if (this._isMobile) return;
-            if (this.mobileOpen) {
-                this.mobileOpen = false;
-                this._notifyMobileChange(false);
-            }
-        });
-    }
-
-    override disconnectedCallback(): void {
-        super.disconnectedCallback();
-        this._resizeObserver?.disconnect();
-    }
-
-    _setupResizeObserver() {
-        this._resizeObserver = new ResizeObserver(() => {
-            this._checkMobile();
-        });
-        this._resizeObserver.observe(document.body);
-    }
-
-    _checkMobile() {
-        const wasMobile = this._isMobile;
-        this._isMobile = window.innerWidth < this.mobileBreakpoint;
-        
-        if (wasMobile && !this._isMobile) {
-            this.mobileOpen = false;
-        }
-    }
-
-    _handleKeyDown(e: KeyboardEvent) {
-        if (e.key === 'Escape' && this.mobileOpen) {
-            this.closeMobile();
+    protected override updated(changed: PropertyValues): void {
+        super.updated(changed);
+        if (changed.has('collapsed')) {
+            this.dispatch(CoreEvents.UI_SIDEBAR_COLLAPSE_CHANGED, { collapsed: this.collapsed });
         }
     }
 
     toggleCollapse() {
-        if (this._isMobile) return;
-
         this.collapsed = !this.collapsed;
-        this.dispatch(CoreEvents.UI_SIDEBAR_COLLAPSE_CHANGED, { collapsed: this.collapsed });
         this.emit('collapse-change', { collapsed: this.collapsed });
     }
 
-    toggleMobile() {
-        this.mobileOpen = !this.mobileOpen;
-        this._notifyMobileChange(this.mobileOpen);
-    }
-
-    closeMobile() {
-        if (this.mobileOpen) {
-            this.mobileOpen = false;
-            this._notifyMobileChange(false);
-        }
-    }
-
-    _notifyMobileChange(open: boolean): void {
-        this.dispatch(CoreEvents.UI_SIDEBAR_MOBILE_CHANGED, { open });
-        this.emit('mobile-change', { open });
-    }
-
-    _handleBackdropClick() {
-        this.closeMobile();
-    }
-
-    _collapseLabel() {
-        if (this._isMobile) {
-            return '';
-        }
-        return this.collapsed
-            ? (this.t('sidebar.expand') || 'Expand')
-            : (this.t('sidebar.collapse') || 'Collapse');
-    }
-
     _renderCollapseControl() {
-        if (this._isMobile) {
-            return null;
-        }
-        const label = this._collapseLabel();
+        const label = this.t(this.collapsed ? 'sidebar.expand' : 'sidebar.collapse', null, 'platform');
         return html`
             <button
                 type="button"
-                class="collapse-btn"
+                class="collapse-btn surface-action"
                 aria-label=${label}
                 title=${label}
                 aria-expanded=${String(!this.collapsed)}
                 @click=${this.toggleCollapse}
             >
                 <platform-icon
-                    name=${this.collapsed ? 'chevron-right' : 'chevron-left'}
+                    name="chevron-left"
                     size="18"
                 ></platform-icon>
             </button>
         `;
     }
 
-    _inlineCollapseIfExpanded() {
-        if (this._isMobile || this.collapsed) {
-            return null;
-        }
-        return this._renderCollapseControl();
-    }
-
-    _renderCollapseRowBetweenLogoAndNav() {
-        if (this._isMobile || !this.collapsed) {
-            return null;
-        }
-        return html`
-            <div class="sidebar-collapse-row">${this._renderCollapseControl()}</div>
-        `;
-    }
-
     _onLogoServicesClick(e: Event) {
         e.stopPropagation();
         this.openModal('platform.services', {});
-        if (this.mobileOpen) {
-            this.closeMobile();
-        }
     }
 
     _renderLogo() {
@@ -196,7 +84,7 @@ export class PlatformSidebar extends PlatformElement {
             return html`
                 <div class="sidebar-logo sidebar-logo--slot">
                     <slot name="logo"></slot>
-                    ${this._inlineCollapseIfExpanded()}
+                    ${this._renderCollapseControl()}
                 </div>
             `;
         }
@@ -220,13 +108,13 @@ export class PlatformSidebar extends PlatformElement {
                 <div class="sidebar-logo">
                     <button
                         type="button"
-                        class="sidebar-logo-hit"
+                        class="sidebar-logo-hit surface-action"
                         aria-label=${ariaLabel}
                         @click=${this._onLogoServicesClick}
                     >
                         ${logoBody}
                     </button>
-                    ${this._inlineCollapseIfExpanded()}
+                    ${this._renderCollapseControl()}
                 </div>
             `;
         }
@@ -234,17 +122,15 @@ export class PlatformSidebar extends PlatformElement {
         return html`
             <div class="sidebar-logo">
                 ${logoBody}
-                ${this._inlineCollapseIfExpanded()}
+                ${this._renderCollapseControl()}
             </div>
         `;
     }
 
     override render(): TemplateResult {
         return html`
-            <div class="mobile-backdrop" @click=${this._handleBackdropClick}></div>
             <div class="sidebar-content">
                 ${this._renderLogo()}
-                ${this._renderCollapseRowBetweenLogoAndNav()}
                 <div class="sidebar-header">
                     <slot name="header"></slot>
                 </div>

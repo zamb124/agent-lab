@@ -14,7 +14,7 @@ Select the round chat button at the bottom of the site. Look for the memory icon
 
 ## Step 2. Find the search that returned a match
 
-Ask when Luch delivers fresh herbs. Two labels appear above the reply. One bank returned no matches. Select ‘Recalled 1 from memory’ to see the matching record.
+Ask when Luch delivers fresh herbs. Expand Activity above the reply to see both labels. One bank returned no matches. Select ‘Recalled 1 from memory’ to see the matching record.
 
 ![Find the search that returned a match](embed-memory-brain--02-embed-memory-chip-in-feed.png)
 

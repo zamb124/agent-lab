@@ -55,7 +55,9 @@ class UiCanonRule:
 
 
 FIELD_RULE_IDS = frozenset({"raw_controls", "control_tokens", "field_contract"})
-STRICT_UI_RULE_IDS = FIELD_RULE_IDS | {"css_colors", "css_duplicates", "accent_contrast", "page_header_layout"}
+STRICT_UI_RULE_IDS = FIELD_RULE_IDS | {
+    "css_colors", "css_duplicates", "css_undefined_tokens", "accent_contrast", "page_header_layout",
+}
 
 # Skip Lit event arrows and generic event arguments while scanning a start tag.
 _FIELD_ATTRS = r"(?:[^<>]|(?<==)>|<[\w\s{},:|.\[\]]+>)*?"
@@ -70,10 +72,10 @@ RULES: tuple[UiCanonRule, ...] = (
     UiCanonRule(
         "page_header_layout",
         r"""<platform-breadcrumbs\b[^>]*></platform-breadcrumbs>\s*(?:</div>\s*)?(?:<div[^>]*>\s*)?<page-header\b"""
-        r"""|<platform-island\b|<platform-service-sidebar\b[^>]*?\s(?:collapsed-)?width\s*="""
-        r"""|<page-header\b[^>]*\bactions-overflow\s*="""
-        r"""|(?:--page-header-action-size|--island-[\w-]+|--(?:service-)?sidebar-(?:collapsed-)?width|--sidebar-logo-text-[\w-]+|--page-section-gap|--page-card-gap)\s*:"""
-        r"""|\bslot=["']overflow["']""",
+        + r"""|<platform-island\b|<platform-service-sidebar\b[^>]*?\s(?:collapsed-)?width\s*="""
+        + r"""|<page-header\b[^>]*\bactions-overflow\s*="""
+        + r"""|(?:--page-header-action-size|--island-[\w-]+|--(?:service-)?sidebar-(?:collapsed-)?width|--sidebar-logo-text-[\w-]+|--page-section-gap|--page-card-gap)\s*:"""
+        + r"""|\bslot=["']overflow["']""",
         ("apps",),
         "hard",
         "Островом, шапкой, крошками, переносом действий в меню и отступами страницы управляет Core UI Kit",
@@ -164,10 +166,10 @@ RULES: tuple[UiCanonRule, ...] = (
     UiCanonRule(
         "raw_controls",
         rf"""(?i)<input(?=[\s>/])(?={_FIELD_ATTRS}\s\.?type\s*=\s*(?:["']file["']|file(?=[\s/>])))"""
-        rf"""|<input(?=[\s>/])(?!{_FIELD_ATTRS}\stype\s*=\s*["'](?:hidden|range|color|checkbox|radio|search)["'])"""
-        rf"""(?!{_FIELD_ATTRS}\sdata-canon=["'](?:composer|mention|inline-edit|combobox|scanner)["'])"""
-        rf"""|<textarea(?=[\s>/])(?!{_FIELD_ATTRS}\sdata-canon=["'](?:composer|mention|inline-edit|combobox)["'])"""
-        rf"""|<select(?=[\s>/])(?!{_FIELD_ATTRS}\sdata-canon=["']combobox["'])""",
+        + rf"""|<input(?=[\s>/])(?!{_FIELD_ATTRS}\stype\s*=\s*["'](?:hidden|range|color|checkbox|radio|search)["'])"""
+        + rf"""(?!{_FIELD_ATTRS}\sdata-canon=["'](?:composer|mention|inline-edit|combobox|scanner)["'])"""
+        + rf"""|<textarea(?=[\s>/])(?!{_FIELD_ATTRS}\sdata-canon=["'](?:composer|mention|inline-edit|combobox)["'])"""
+        + rf"""|<select(?=[\s>/])(?!{_FIELD_ATTRS}\sdata-canon=["']combobox["'])""",
         ("apps",),
         "hard",
         "<platform-field> — сырой тег только по whitelist ui_fields.mdc",
@@ -184,11 +186,11 @@ RULES: tuple[UiCanonRule, ...] = (
     UiCanonRule(
         "field_contract",
         rf"""<platform-switch(?=[\s>])(?!{_FIELD_ATTRS}\s(?:\.?label|aria-label|\.ariaLabel)\s*=)"""
-        rf"""|<platform-field(?=\s)(?:{_FIELD_ATTRS}\s(?:\.enumConfig|@value-changed)\s*="""
-        rf"""|{_FIELD_ATTRS}\s\.?type\s*=\s*["'](?!(?:{_FIELD_TYPES})["'])"""
-        rf"""|{_FIELD_ATTRS}\s\.?mode\s*=\s*["'](?!(?:edit|view)["'])"""
-        rf"""|{_FIELD_ATTRS}\sinput-type\s*=\s*["'](?!(?:text|email|password|url|tel|search)["'])"""
-        rf"""|(?!{_FIELD_ATTRS}\s\.?mode\s*=){_FIELD_ATTRS}\s@change\s*=)""",
+        + rf"""|<platform-field(?=\s)(?:{_FIELD_ATTRS}\s(?:\.enumConfig|@value-changed)\s*="""
+        + rf"""|{_FIELD_ATTRS}\s\.?type\s*=\s*["'](?!(?:{_FIELD_TYPES})["'])"""
+        + rf"""|{_FIELD_ATTRS}\s\.?mode\s*=\s*["'](?!(?:edit|view)["'])"""
+        + rf"""|{_FIELD_ATTRS}\sinput-type\s*=\s*["'](?!(?:text|email|password|url|tel|search)["'])"""
+        + rf"""|(?!{_FIELD_ATTRS}\s\.?mode\s*=){_FIELD_ATTRS}\s@change\s*=)""",
         ("apps", "lib"),
         "hard",
         "Для switch нужна подпись, для поля с @change нужен mode, вид строки задаётся input-type, выбор через .config",
@@ -220,6 +222,13 @@ RULES: tuple[UiCanonRule, ...] = (
         ("apps", "lib"),
         "hard",
         "EventBus/фабрики — window.dispatchEvent запрещён",
+    ),
+    UiCanonRule(
+        "css_undefined_tokens",
+        r"var\(\s*(--[\w-]+)\s*\)",
+        ("apps", "lib"),
+        "hard",
+        "Использовать объявленный CSS-токен или явный fallback для внешнего значения",
     ),
     UiCanonRule(
         "css_duplicates",
@@ -373,8 +382,8 @@ _EMBED_ENTRYPOINTS = (
 
 _EMBED_IMPORT_RE = re.compile(
     r"""(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]"""
-    r"""|import\s*['"]([^'"]+)['"]"""
-    r"""|import\(\s*['"]([^'"]+)['"]\s*\)"""
+    + r"""|import\s*['"]([^'"]+)['"]"""
+    + r"""|import\(\s*['"]([^'"]+)['"]\s*\)"""
 )
 
 _embed_closure_cache: frozenset[str] | None = None
@@ -410,7 +419,7 @@ def embed_closure() -> frozenset[str]:
             if not tgt.exists() or tgt in visited:
                 continue
             try:
-                tgt.relative_to(static_root)
+                _ = tgt.relative_to(static_root)
             except ValueError:
                 continue
             visited.add(tgt)
@@ -460,6 +469,16 @@ def _blank_one_string(text: str, start: int) -> tuple[str, int]:
     return "".join(out), i
 
 
+LINE_COMMENT = re.compile(r"(^|[ \t])//[^\n]*", re.M)
+BLOCK_COMMENT = re.compile(r"^[ \t]*/\*.*?\*/", re.M | re.S)
+
+
+def blank_comments(text: str) -> str:
+    """Гасит комментарии пробелами той же длины: апостроф в комментарии не открывает строку."""
+    text = BLOCK_COMMENT.sub(lambda match: re.sub(r"[^\n]", " ", match.group(0)), text)
+    return LINE_COMMENT.sub(lambda match: match.group(1) + " " * (len(match.group(0)) - len(match.group(1))), text)
+
+
 def blank_string_literals(text: str) -> str:
     """Заменяет содержимое строк пробелами, переводы строк оставляет."""
     out: list[str] = []
@@ -475,11 +494,34 @@ def blank_string_literals(text: str) -> str:
     return "".join(out)
 
 
+def _undefined_tokens(pattern: str) -> list[tuple[Path, str, int, str]]:
+    """References with no declaration anywhere in the UI, including Lit styleMap and setProperty."""
+    roots = [*REPO_ROOT.glob("apps/*/ui"), REPO_ROOT / "core/frontend/static/lib",
+             REPO_ROOT / "core/frontend/static/assets/css"]
+    declaration = re.compile(r"""(?:setProperty\(\s*['"](--[\w-]+)|(--[\w-]+)['"]?\s*:)""")
+    reference = re.compile(pattern)
+    declarations: set[str] = set()
+    uses: list[tuple[Path, str, int, str]] = []
+    for root in sorted(roots):
+        for path in sorted(root.rglob("*")):
+            if path.suffix not in {".ts", ".js", ".css", ".html"} or _SKIP_PARTS.intersection(path.parts):
+                continue
+            rel = path.relative_to(REPO_ROOT).as_posix()
+            text = path.read_text(encoding="utf-8")
+            text = re.sub(r"/\*.*?\*/", lambda match: "\n" * match[0].count("\n"), text, flags=re.S)
+            declarations.update(match[1] or match[2] for match in declaration.finditer(text))
+            for match in reference.finditer(text):
+                uses.append((path, rel, text.count("\n", 0, match.start()) + 1, match[1]))
+    return [use for use in uses if use[3] not in declarations]
+
+
 def iter_findings(rule: UiCanonRule) -> list[tuple[Path, str, int, str]]:
     """(path, rel, line_no, line) по правилу."""
+    if rule.rule_id == "css_undefined_tokens":
+        return _undefined_tokens(rule.pattern)
     path_ex = re.compile(rule.path_exclude) if rule.path_exclude else None
     path_in = re.compile(rule.path_include) if rule.path_include else None
-    embed_ex = embed_closure() if rule.exempt_in_embed_closure else frozenset()
+    embed_ex = embed_closure() if rule.exempt_in_embed_closure else frozenset[str]()
     content_re = re.compile(rule.pattern) if rule.kind == "content" else None
     findings: list[tuple[Path, str, int, str]] = []
     owners: dict[str, tuple[str, int]] = {}

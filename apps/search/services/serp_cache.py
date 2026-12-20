@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
 
 from pydantic import Field
 
 from core.clients.redis_client import RedisClient
 from core.models import StrictBaseModel
 from core.search.models import SearchMode, WebSearchResult
+from core.utils.time import Instant, utcnow
 
 
 class SerpCacheEntry(StrictBaseModel):
@@ -17,7 +17,7 @@ class SerpCacheEntry(StrictBaseModel):
     mode: SearchMode
     index_ids: list[str] = Field(default_factory=list)
     ranked: list[WebSearchResult] = Field(default_factory=list)
-    created_at: datetime
+    created_at: Instant
 
 
 class SerpCacheMissError(LookupError):
@@ -54,7 +54,7 @@ class SerpCacheService:
             mode=mode,
             index_ids=list(index_ids),
             ranked=ranked,
-            created_at=datetime.now(UTC),
+            created_at=utcnow(),
         )
         _ = await self._redis_client.set(
             self._redis_key(serp_cache_key),

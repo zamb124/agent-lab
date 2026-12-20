@@ -6,6 +6,7 @@ from pydantic import Field
 
 from core.a2a.client_tools import ClientToolCallSpec
 from core.models import StrictBaseModel
+from core.utils.time import InstantText
 
 
 class ClientToolPendingRecord(StrictBaseModel):
@@ -24,7 +25,7 @@ class ClientToolPendingRecord(StrictBaseModel):
         min_length=1,
         description="Клиент сессии, который сам исполняет волну; None — волну подхватывает любое устройство владельца",
     )
-    created_at: str = Field(..., min_length=1)
+    created_at: InstantText = Field(..., min_length=1)
 
 
 class ClientToolPendingItem(StrictBaseModel):

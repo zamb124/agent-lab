@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import ClassVar, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -20,16 +21,14 @@ from apps.flows.src.models.flow_speech_settings import FlowSpeechSettings
 from apps.flows.src.models.node_config import GraphNodeConfig
 from apps.flows.src.models.resource import ResourceReference
 from apps.flows.src.models.trigger_config import TriggerConfig
+from core.clients.flows_models import AssistantRole
 from core.models.base import StrictBaseModel
 from core.types import JsonObject, JsonValue
 from core.ui_document.document import FlowUIDocument
 
 
-class AssistantCreateRequest(StrictBaseModel):
-    """A company member supplies the role. The platform owns graph, skills and memory IDs."""
-
-    name: str = Field(min_length=1, max_length=100)
-    instructions: str = Field(min_length=1, max_length=8000)
+class AssistantCreateRequest(AssistantRole):
+    request_id: UUID | None = None
 
 
 class FlowCreateRequest(BaseModel):

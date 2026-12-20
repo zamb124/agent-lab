@@ -6,7 +6,6 @@ API для приглашений в компанию по ссылке.
 Принятие: POST /api/invites/accept   — любой авторизованный пользователь.
 """
 
-from datetime import datetime, timezone
 
 import jwt
 from fastapi import APIRouter, Request, Response
@@ -28,6 +27,7 @@ from core.utils.auth_session_rebind import attach_session_auth_cookie, rebind_se
 from core.utils.invite_tokens import (
     get_invite_token_service,
 )
+from core.utils.time import utcnow
 from core.websocket import WsCommandError
 
 logger = get_logger(__name__)
@@ -200,7 +200,7 @@ async def accept_invite(
     # Сжигаем токен атомарно
     remaining_seconds = max(
         1,
-        int((invite.exp - datetime.now(timezone.utc)).total_seconds()),
+        int((invite.exp - utcnow()).total_seconds()),
     )
     burned = await svc.burn(invite.jti, ttl_seconds=remaining_seconds)
     if not burned:

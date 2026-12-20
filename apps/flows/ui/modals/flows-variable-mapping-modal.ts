@@ -140,10 +140,6 @@ export class FlowsVariableMappingModal extends PlatformModal {
         if (changed.has('sourcePath') || changed.has('targetNodeId') || (changed.has('open') && this.open)) {
             this._hydrated = false;
         }
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
         if (!this._hydrated && this.open && this.sourcePath) {
             this._targetParam = this._defaultTargetParam();
             this._createEdge = !this.pathExists;
@@ -253,7 +249,7 @@ export class FlowsVariableMappingModal extends PlatformModal {
     override renderFooter() {
         const valid = this._targetParam.trim().length > 0 && this.targetNodeId && this.sourcePath;
         return html`
-            <platform-button @click=${() => this.close()}>${this.t('common.action_cancel')}</platform-button>
+            <platform-button variant="ghost" @click=${() => this.close()}>${this.t('common.action_cancel')}</platform-button>
             <platform-button variant="primary" ?disabled=${!valid} @click=${this._confirm}>
                 ${this.t('variable_mapping_modal.action_map')}
             </platform-button>

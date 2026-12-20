@@ -21,10 +21,10 @@ import { html, css } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/glass-card.js';
-import '@platform/lib/components/platform-empty-state.js';
+import { renderChannelListState } from './_helpers/sync-channel-display.js';
 import '@platform/lib/components/layout/page-header.js';
 import { resolveAvatarImageSrc } from '@platform/lib/utils/placeholder-avatar.js';
-import { channelDisplayTitle } from './_helpers/sync-channel-display.js';
+import { resolveChannelTitle } from '../_helpers/sync-id-resolvers.js';
 import { syncChannelPlaceholderCollection } from '../_helpers/sync-channel-placeholder-collection.js';
 import { initialsFromName, syncAvatarHueVar } from '../_helpers/sync-hue.js';
 
@@ -49,15 +49,23 @@ export class SyncChannelPicker extends PlatformElement {
         }
         .tile {
             cursor: pointer;
-            padding: var(--space-4);
+            min-width: 0;
             display: flex;
             flex-direction: column;
             gap: var(--space-2);
-            transition: transform var(--motion-duration-micro) var(--motion-ease-standard),
-                        box-shadow var(--motion-duration-micro) var(--motion-ease-standard);
+            position: relative;
         }
-        .tile:hover {
-            transform: translateY(-2px);
+        .tile-action {
+            position: absolute;
+            inset: 0;
+            border: none;
+            border-radius: inherit;
+            background: transparent;
+            cursor: pointer;
+        }
+        .tile-action:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
         }
         .tile-head {
             display: flex;
@@ -101,9 +109,10 @@ export class SyncChannelPicker extends PlatformElement {
             -webkit-line-clamp: 2;
             -webkit-box-orient: vertical;
             overflow: hidden;
-            min-height: 40px;
+            overflow-wrap: anywhere;
         }
     `;
+    private readonly _connecting = this.select(s => s.network.ws.status === 'connecting');
     private _channels: ControllerFor<'sync/channels'>;
 
     constructor() {
@@ -156,17 +165,19 @@ export class SyncChannelPicker extends PlatformElement {
                 title=${this.t('channel_picker.title')}
                 subtitle=${this.t('channel_picker.subtitle_all_chats')}
             ></page-header>
-            ${channels.length === 0 ? html`
-                <platform-empty-state icon="chat" title=${this.t('channel_picker.empty')}></platform-empty-state>
-            ` : html`
+            ${channels.length === 0 ? renderChannelListState(
+                this._channels, null, this._connecting.value, this.t('channel_picker.empty'), key => this.t(key),
+            ) : html`
                 <div class="grid">
                     ${channels.map((c) => html`
-                        <glass-card class="tile" @click=${() => this.navigate('channel', { channelId: typeof c.channel_id === 'string' ? c.channel_id : '' })}>
+                        <glass-card class="tile" interactive compact>
                             <div class="tile-head">
                                 ${this._renderTileAvatar(c)}
-                                <h3 class="tile-title">${channelDisplayTitle(c)}</h3>
+                                <h3 class="tile-title">${resolveChannelTitle(c)}</h3>
                             </div>
-                            <p class="tile-preview">${typeof c.last_message_preview === 'string' ? c.last_message_preview : ''}</p>
+                            ${c.last_message_preview ? html`<p class="tile-preview">${c.last_message_preview}</p>` : null}
+                            <button class="tile-action" type="button" aria-label=${resolveChannelTitle(c)}
+                                @click=${() => this.navigate('channel', { channelId: c.channel_id })}></button>
                         </glass-card>
                     `)}
                 </div>

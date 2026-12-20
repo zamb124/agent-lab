@@ -20,7 +20,7 @@ The component provides the shared platform interface for user. The implementatio
 ## Public contract
 
 - Public reactive properties: `block`, `documentationTag`.
-- Internal render state: `_menuOpen`, `_anchor`, `_companySelectorOpen`, `_avatarFallbackLevel`.
+- Internal render state: `_menuOpen`, `_anchor`, `_companySelectorOpen`.
 - The implementation emits no component-specific DOM events.
 - Significant rendered elements: `button`, `img`, `platform-icon`, `platform-popover`.
 
@@ -30,7 +30,7 @@ The component provides the shared platform interface for user. The implementatio
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Notifications work independently of the account menu. Escape returns focus to its trigger. An old image error cannot replace the new account’s avatar.
 
 ## Keyboard and accessibility
 

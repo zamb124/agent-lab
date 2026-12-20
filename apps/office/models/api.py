@@ -2,7 +2,6 @@
 Pydantic-модели BFF office.
 """
 
-from datetime import datetime
 from typing import ClassVar, Literal, Self, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -12,6 +11,7 @@ from core.files.file_ref import FileRef
 from core.files.selection import FileSelection
 from core.pagination import ListResponse
 from core.rag.models import RAGNamespaceSearchRequest, RAGSearchOptions
+from core.utils.time import Instant
 
 SpreadsheetCellValue: TypeAlias = str | int | float | bool | None
 
@@ -26,10 +26,10 @@ class OfficeDocumentItem(BaseModel):
     file_category: str
     onlyoffice_document_type: str | None = None
     file_availability: Literal["available", "missing"] = "available"
-    file_expires_at: datetime | None = None
+    file_expires_at: Instant | None = None
     file_size: int
-    created_at: datetime
-    updated_at: datetime
+    created_at: Instant
+    updated_at: Instant
     created_by_user_id: str
     created_by_display_name: str
     created_by_avatar_url: str | None = None
@@ -156,8 +156,8 @@ class OfficeDocumentShareItem(BaseModel):
     file_id: str
     permission: str
     share_url: str | None = None
-    expires_at: datetime | None = None
-    created_at: datetime
+    expires_at: Instant | None = None
+    created_at: Instant
 
 
 class OfficeDocumentShareResolveResponse(BaseModel):
@@ -348,7 +348,7 @@ class OfficeCatalogRagIndexStatusResponse(BaseModel):
     search_options: RAGSearchOptions | None = None
     platform_defaults: RAGSearchOptions
     totals: OfficeCatalogRagIndexStatusTotals
-    rag_index_updated_at: datetime | None = None
+    rag_index_updated_at: Instant | None = None
 
 
 class OfficeCatalogRagIndexSettingsPatchRequest(RAGSearchOptions):

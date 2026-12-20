@@ -9,19 +9,12 @@ from typing import ClassVar
 
 from pydantic import ConfigDict, Field
 
-from apps.flows.config import get_settings as get_flows_settings
-from apps.flows.src.runners.capability_context import capability_execution_context
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.state_utils import find_file, normalize_file_lookup_name
-from apps.flows.src.tools.decorator import tool
-from core.capabilities import CapabilityCallRequest
-from core.clients.sandbox_client import SandboxClient
+from apps.flows.src.tools.sandbox_tool import sandbox_tool
 from core.files.file_ref import FileRef
-from core.files.operations import FillTemplateRequest, TemplateValues
+from core.files.operations import TemplateValues
 from core.files.writer.exceptions import FileWriteError
-from core.types import JsonObject, require_json_object
-
-JsonDict = JsonObject
+from core.types import JsonObject
 
 _FILL_DOCX_DESCRIPTION = """
 Заполняет шаблон Word (.docx) с плейсхолдерами Jinja2 (docxtpl: {{ var }}, вложенные {{ a.b }}, {% if %}…{% else %}…{% endif %}, {% for x in items %}…{% endfor %}, фильтры {{ name|upper }} и т.д.).
@@ -73,34 +66,16 @@ class FillDocxTemplateArgs(TemplateValues):
     )
 
 
-@tool(
-    name="fill_docx_template",
-    description=_FILL_DOCX_DESCRIPTION,
-    tags=["files"],
-    parameters_model=FillDocxTemplateArgs,
-)
-async def fill_docx_template(
-    variables: JsonObject,
-    output_original_name: str,
-    file_name: str | None = None,
-    strict: bool = False,
-    row_key: str | None = None,
-    *,
-    state: ExecutionState,
-    sandbox_client: SandboxClient,
-) -> JsonDict:
-    def _normalize_file_name(value: str | None) -> str | None:
-        normalized = normalize_file_lookup_name(value)
-        if not normalized:
-            return None
-        return normalized
+def _bind_template(arguments: JsonObject, files: list[FileRef]) -> JsonObject:
+    args = FillDocxTemplateArgs.model_validate(arguments)
+    file_name = args.file_name
+    output_original_name = args.output_original_name
 
     if not output_original_name.lower().endswith(".docx"):
         raise FileWriteError(
             f"output_original_name must end with .docx, got: {output_original_name!r}"
         )
 
-    files = state.files
     if not files:
         if file_name:
             raise ValueError(
@@ -111,14 +86,11 @@ async def fill_docx_template(
             "state.files is empty: attach a .docx template to the message, then call fill_docx_template."
         )
 
-    docx_entries = [
-        file_ref for file_ref in files if file_ref.original_name.lower().endswith(".docx")
-    ]
-    normalized_file_name = _normalize_file_name(file_name)
+    normalized_file_name = normalize_file_lookup_name(file_name)
     if normalized_file_name:
         finfo = find_file(files, normalized_file_name)
     else:
-        finfo = docx_entries[-1] if docx_entries else None
+        finfo = next((ref for ref in reversed(files) if ref.original_name.lower().endswith(".docx")), None)
 
     if finfo is None:
         raise ValueError(
@@ -135,30 +107,20 @@ async def fill_docx_template(
             + "fill_docx_template requires persisted FileRef"
         )
 
-    timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
-    execution_context = capability_execution_context(
-        state,
-        allowed_capabilities=["files.fill_docx_template"],
-    )
-    response = await sandbox_client.call(
-        CapabilityCallRequest(
-            context=execution_context,
-            name="files.fill_docx_template",
-            kwargs=require_json_object(
-                FillTemplateRequest(
-                    file_id=file_id.strip(), variables=variables, output_original_name=output_original_name,
-                    strict=strict, row_key=row_key, expected_checksum=finfo.checksum,
-                ).model_dump(mode="json", exclude_none=True),
-                "files.fill_docx_template",
-            ),
-        ),
-        timeout=timeout,
-    )
-    file_item = FileRef.model_validate(response.result)
-    return {
-        "success": True,
-        **require_json_object(file_item.model_dump(mode="json"), "fill_docx_template.response"),
-    }
+    _ = arguments.pop("file_name")
+    arguments["file_id"] = file_id.strip()
+    arguments["expected_checksum"] = finfo.checksum
+    return arguments
+
+
+fill_docx_template = sandbox_tool(
+    bind_files=_bind_template,
+    timeout_seconds=None,
+    name="fill_docx_template",
+    description=_FILL_DOCX_DESCRIPTION,
+    tags=["files"],
+    parameters_model=FillDocxTemplateArgs,
+)
 
 
 __all__ = ["fill_docx_template"]

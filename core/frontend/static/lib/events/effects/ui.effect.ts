@@ -7,7 +7,7 @@
  *   - UI_NAMESPACE_CHANGED: при смене активного namespace в текущей компании
  *     просим перезагрузку документов (для слушателей в office/rag/crm).
  *
- * Сайдбар (mobileOpen/collapsed) — pure state, без побочных эффектов:
+ * Сайдбар (collapsed) — pure state, без побочных эффектов:
  *   событие меняет state, компоненты подписаны через select.
  */
 

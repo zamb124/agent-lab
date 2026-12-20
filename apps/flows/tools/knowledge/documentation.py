@@ -7,7 +7,7 @@ from typing import ClassVar
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.flows.src.state import ExecutionState
-from apps.flows.src.tools.decorator import tool
+from apps.flows.src.tools.sandbox_tool import SandboxTool
 from core.ai.platform_config import require_ai_platform
 from core.clients.rag_client import RagClient
 from core.docs.assistant import (
@@ -209,7 +209,7 @@ async def _search_docs(
     }
 
 
-@tool(
+@SandboxTool.declare(
     name="docs_search",
     description=_DOCS_SEARCH_DESCRIPTION,
     tags=["knowledge"],
@@ -228,7 +228,7 @@ async def docs_search(
     )
 
 
-@tool(
+@SandboxTool.declare(
     name="docs_prepare_context",
     description=(
         "Детерминированно ищет по публичной документации и возвращает готовый "

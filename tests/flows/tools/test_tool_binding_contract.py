@@ -11,32 +11,17 @@
 
 from __future__ import annotations
 
-import importlib
 import inspect
 
-from apps.flows.tools.builtin_specs import BUILTIN_TOOL_SPECS
-from core.imports import imported_attr
-
-
-def _iter_tools():
-    seen: set[str] = set()
-    for module_name, attr_name in BUILTIN_TOOL_SPECS:
-        module = importlib.import_module(module_name)
-        tool_obj = imported_attr(module, attr_name, object)
-        assert tool_obj is not None, f"{module_name}.{attr_name} missing"
-        key = f"{module_name}.{attr_name}"
-        if key in seen:
-            continue
-        seen.add(key)
-        yield key, tool_obj
+from apps.flows.tools.builtin_catalog import builtin_tools
 
 
 def test_every_builtin_tool_model_fields_fit_function_signature() -> None:
     violations: list[str] = []
     checked = 0
-    for key, tool_obj in _iter_tools():
+    for key, tool_obj in builtin_tools().items():
         model = getattr(tool_obj, "parameters_model", None)
-        func = getattr(tool_obj, "_func", None) or getattr(tool_obj, "source_function", None)
+        func = getattr(tool_obj, "_func", None)
         if model is None or func is None:
             continue
         checked += 1
@@ -55,29 +40,7 @@ def test_every_builtin_tool_model_fields_fit_function_signature() -> None:
                 f"LLM-схеме (scoped slim-модель, прецедент crm_memory_tools)"
             )
     assert checked > 50, f"проверено подозрительно мало tools: {checked} — спеки не резолвятся?"
-    # Ratchet (канон гейтов): pre-existing нарушения зафиксированы точно и только убывают.
-    # Каждое — подтверждённый runtime-crash tool'а при любом вызове; чинятся slim-моделями
-    # по прецеденту crm_memory_tools в отдельной волне. НОВОЕ нарушение роняет тест немедленно.
-    known: dict[str, list[str]] = {}
-    unregistered_violations: list[str] = []
-    stale_known: list[str] = []
-    current: dict[str, list[str]] = {}
-    for line in violations:
-        tool_key = line.split(":", 1)[0]
-        fields_part = line.split("поля [", 1)[1].split("]", 1)[0]
-        current[tool_key] = sorted(f.strip().strip("'") for f in fields_part.split(","))
-    for tool_key, fields in current.items():
-        if tool_key not in known:
-            unregistered_violations.append(f"НОВОЕ нарушение binding-контракта: {tool_key} поля {fields}")
-        elif sorted(known[tool_key]) != fields:
-            unregistered_violations.append(
-                f"Изменился состав нарушения {tool_key}: было {sorted(known[tool_key])}, стало {fields}"
-            )
-    for tool_key in known:
-        if tool_key not in current:
-            stale_known.append(f"ratchet убывает: {tool_key} починен — убрать из known")
-    assert not stale_known, "\n".join(stale_known)
-    assert not unregistered_violations, "\n".join(unregistered_violations)
+    assert not violations, "\n".join(violations)
 
 
 def test_memory_tools_server_dimensions_absent_from_llm_schema() -> None:
@@ -86,10 +49,10 @@ def test_memory_tools_server_dimensions_absent_from_llm_schema() -> None:
     Серверные измерения исполнения берутся из ExecutionState (scopes.mdc): их присутствие
     в parameters_model одновременно крашит binding и врёт LLM о контролируемости.
     """
-    from apps.flows.tools.crm.crm_memory_tools import crm_memory_recall, crm_memory_reflect
+    from apps.flows.tools.crm.crm_memory_tools import crm_memory_reflect
     from core.clients.crm_models import CrmMemoryRecallArgs, CrmMemoryReflectArgs
 
-    for tool, model in ((crm_memory_recall, CrmMemoryRecallArgs), (crm_memory_reflect, CrmMemoryReflectArgs)):
+    for tool, model in ((builtin_tools()["crm_memory_recall"], CrmMemoryRecallArgs), (crm_memory_reflect, CrmMemoryReflectArgs)):
         assert tool.parameters_model is model
         assert "subject_user_id" not in model.model_fields
         assert "session_id" not in model.model_fields

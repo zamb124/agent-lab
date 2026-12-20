@@ -22,6 +22,7 @@ from core.push.schemas import (
     TestPushResponse,
     VapidPublicKeyResponse,
 )
+from core.websocket.publisher import Notification, NotificationType
 
 logger = get_logger(__name__)
 
@@ -105,17 +106,14 @@ async def test_send_push(
         raise HTTPException(status_code=503, detail="Push not configured")
     report = await deliver_push(
         user_id,
-        PushMessage(
-            event_id=str(uuid4()),
-            title=body.title,
-            message=body.message,
-            url="/dashboard",
-            priority="normal",
-            service="test",
-            kind="system",
-            products=("*",),
-            recipient_id=user_id,
-            company_id=SYSTEM_COMPANY_ID,
+        PushMessage.from_notification(
+            str(uuid4()),
+            Notification(
+                title=body.title, message=body.message, action_url="/dashboard",
+                service="test", type=NotificationType.SYSTEM, push_products=["*"],
+                presentation=body.presentation,
+            ),
+            recipient_id=user_id, company_id=SYSTEM_COMPANY_ID,
         ),
     )
     if report == PushReport():

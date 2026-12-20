@@ -67,7 +67,7 @@ export class DashboardStatStrip extends PlatformElement {
         return formatPlatformNumber(n, this._locale.value, { maximumFractionDigits: 2 });
     }
 
-    override updated() {
+    override platformBusReady(): void {
         if (this._loaded) return;
         this._loaded = true;
         this._subscription.run(null);

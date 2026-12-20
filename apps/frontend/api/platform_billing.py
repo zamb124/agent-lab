@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Query
@@ -49,6 +48,7 @@ from core.context import require_context
 from core.pagination import OffsetPage
 from core.tracing.facet_query import ADMIN_FACETS_MAX_LIMIT
 from core.types import JsonObject
+from core.utils.time import UTCInput
 from core.websocket import EmptyPayload
 
 router = APIRouter(prefix="/api/platform-billing", tags=["platform-billing"])
@@ -175,8 +175,8 @@ async def get_usage_report(
     company_id: Annotated[str | None, Query()] = None,
     usage_type: Annotated[str | None, Query()] = None,
     resource_name: Annotated[str | None, Query()] = None,
-    from_time: Annotated[datetime | None, Query(alias="from")] = None,
-    to_time: Annotated[datetime | None, Query(alias="to")] = None,
+    from_time: Annotated[UTCInput | None, Query(alias="from")] = None,
+    to_time: Annotated[UTCInput | None, Query(alias="to")] = None,
     limit: Annotated[int, Query(ge=1, le=5000)] = 200,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> OffsetPage[JsonObject]:

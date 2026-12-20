@@ -8,7 +8,9 @@ import { storageGet, storageSetJson } from '@platform/lib/utils/platform-storage
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 function _segment(raw: string): string {
-    return String(raw).trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_');
+    const segment = raw.toLowerCase().replace(/[^a-z0-9_]+/g, '_');
+    // UUID часто начинается с цифры. Отдельная группа сохраняет ключи буквенных ID без коллизий.
+    return /^[a-z]/.test(segment) ? segment : `entity.id_${segment}`;
 }
 
 const MIN_ZOOM = 0.12;

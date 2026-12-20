@@ -31,7 +31,7 @@ The component provides the shared platform interface for menu. The implementatio
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The contract runs the browser scenarios in [`platform-menu.spec.ts`](../../../../frontend_core/browser/components/platform-menu.spec.ts).
 
 ## Keyboard and accessibility
 

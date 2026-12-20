@@ -91,7 +91,7 @@ return_contract, error_contract, idempotency, tenant_scope, database_alias, call
 
 1. Существующий клиент того же сервиса в `core/clients/` — использовать его; нет — перенести класс в `core/clients/<service>_client.py` поверх `ServiceClient`.
 2. Модель владельца доступна процессу (общая БД) — клиент не нужен: чтение через `await Model.method(...)` (`architecture.mdc` § Межсервисный доступ).
-3. Все импорты — на новый путь; заменённый модуль убирается. Tools вызывают клиент тонким `@tool` (`tools.mdc`).
+3. Все импорты — на новый путь; заменённый модуль убирается. Проверь исполнителя инструмента по `tools.mdc`.
 4. Прямой `httpx2.AsyncClient` к внешнему API — через `core/clients/` и `get_httpx_client` (`integrations.mdc`).
 
 ## Копипаста → `core`

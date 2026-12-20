@@ -51,6 +51,7 @@ ALLOWED_ROOT_FILES: frozenset[str] = frozenset(
         "uv.lock",
         "vitest.config.ts",
         "web-test-runner.config.ts",
+        "web-test-runner.touch.config.ts",
         "web-test-runner.middleware.ts",
         "zensical.en.toml",
         "zensical.ru.toml",

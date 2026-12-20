@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
@@ -11,10 +11,11 @@ from oxyde import Index, atomic, execute_raw
 
 from core.errors.boundary import PlatformConflictError
 from core.logging import get_logger
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.rag.models.contracts import RAGDocument
 from core.rag.models.processing_status import DocumentProcessingStatus
 from core.types import JsonObject, JsonValue, require_json_object
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -42,8 +43,8 @@ class VectorDocument(PlatformModel):
     namespace_id: str = DbField(db_index=True, max_length=255)
     document_id: str = DbField(db_index=True, max_length=255)
     content: str = DbField(db_type="TEXT")
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     company_id: str | None = DbField(default=None, db_index=True, max_length=100)
     document_name: str | None = DbField(default=None, max_length=500)
     embedding: list[float] | None = DbField(default=None, db_type="vector(1024)")
@@ -286,7 +287,7 @@ class VectorDocument(PlatformModel):
         if len(doc_embeddings) == 0:
             return 0
         updated = 0
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         async with atomic(using="rag"):
             for chunk_id, embedding in doc_embeddings:
                 rows = await execute_raw(

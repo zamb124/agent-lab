@@ -1,5 +1,5 @@
 /**
- * Кнопки: выключенное и загружающееся состояние на общей непрозрачности,
+ * Кнопки: общая непрозрачность отключённых команд и видимый индикатор загрузки,
  * классические .btn и .btn-icon, плотности и запрещённые атрибуты.
  */
 
@@ -155,11 +155,15 @@ describe('platform button disabled opacity', function () {
         await elementUpdated(create);
         await waitUntil(
             () => getComputedStyle(face(action('draft'))).opacity === mutedOpacity
-                && getComputedStyle(face(action('saving'))).opacity === mutedOpacity
                 && getComputedStyle(classic('classic-archive')).opacity === mutedOpacity,
             'buttons faded',
             { timeout: 1000 },
         );
+
+        const spinner = shadow(action('saving')).querySelector('platform-spinner');
+        if (!(spinner instanceof HTMLElement)) throw new Error('saving spinner required');
+        await Promise.all(spinner.getAnimations().map(animation => animation.finished));
+        expect(getComputedStyle(spinner).opacity).to.equal('1');
 
         const island = document.querySelector('platform-island[data-shot="actions"]');
         if (!(island instanceof HTMLElement) || island.shadowRoot === null) throw new Error('button island required');
@@ -193,8 +197,9 @@ describe('platform button disabled opacity', function () {
         expect(remove.classList.contains('danger')).to.equal(true);
         expect(getComputedStyle(remove).opacity).to.equal(mutedOpacity);
         expect(saving.disabled).to.equal(true);
-        expect(getComputedStyle(saving).opacity).to.equal(mutedOpacity);
-        expect(shadow(action('saving')).querySelector('platform-spinner')).to.not.equal(null);
+        expect(saving.getAttribute('aria-busy')).to.equal('true');
+        expect(getComputedStyle(saving).opacity).to.equal('1');
+        expect(getComputedStyle(saving).cursor).to.equal('progress');
         const savingLabel = action('saving').textContent;
         if (savingLabel === null) throw new Error('saving label required');
         expect(savingLabel.trim()).to.equal('Сохранение');

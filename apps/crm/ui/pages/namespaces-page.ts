@@ -7,18 +7,19 @@
  *   - useResource('crm/namespaces', { autoload: true }) — список namespace.
  *
  * UI: page-header + кнопка «Создать пространство» → modal `crm.namespace`
- * (mode='create'); сетка карточек namespace с кнопками:
+ * (mode='create'); сетка пространств:
  *   - «Настройки» → navigate('namespace', { itemId: name }) — отдельная страница
  *     `namespace-detail-page` с полным редактированием namespace и его типов.
- *   - «Открыть» → setPlatformNamespaceSelection + navigate('notes').
+ *   - выбор карточки → setPlatformNamespaceSelection + navigate('notes').
  */
 
+import '@platform/lib/components/platform-button.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
-import { setPlatformNamespaceSelection } from '@platform/lib/utils/platform-namespace.js';
+import { requireNamespaceName, setPlatformNamespaceSelection } from '@platform/lib/utils/platform-namespace.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-empty-state.js';
-import '@platform/lib/components/platform-icon.js';
+import { pickerGridStyles } from '@platform/lib/components/platform-picker-card.js';
 import type {
     CSSResultGroup,
     TemplateResult,
@@ -46,6 +47,7 @@ export class CRMNamespacesPage extends PlatformPage {
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        pickerGridStyles,
         css`
             :host {
                 display: flex;
@@ -66,41 +68,10 @@ export class CRMNamespacesPage extends PlatformPage {
 
             platform-empty-state { margin-top: var(--space-8); }
 
-            .grid {
-                display: grid;
-                gap: var(--space-3);
-                grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-            }
-
-            .card {
-                display: grid;
-                gap: var(--space-2);
-                padding: var(--space-3);
-                border: 1px solid var(--crm-stroke);
-                border-radius: var(--radius-lg);
-                background: var(--crm-surface);
-            }
-            .card-header {
-                display: flex;
-                align-items: flex-start;
-                justify-content: space-between;
-                gap: var(--space-2);
-            }
-            .card-title {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                font-size: var(--text-base);
-                font-weight: 600;
-                color: var(--text-primary);
-                margin: 0;
-                flex: 1;
-                min-width: 0;
-            }
             .card-integrations {
                 display: flex;
                 flex-wrap: wrap;
-                justify-content: flex-end;
+                justify-content: flex-start;
                 gap: 6px;
                 flex-shrink: 0;
             }
@@ -120,27 +91,6 @@ export class CRMNamespacesPage extends PlatformPage {
                 height: 70%;
                 object-fit: contain;
                 display: block;
-            }
-            .card-name {
-                font-family: var(--font-mono);
-                color: var(--text-primary);
-            }
-            .card-description {
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                line-height: 1.4;
-                white-space: pre-wrap;
-                min-height: 1.4em;
-            }
-            .card-empty-description {
-                color: var(--text-tertiary);
-                font-style: italic;
-            }
-            .card-actions {
-                display: flex;
-                gap: 6px;
-                flex-wrap: wrap;
-                margin-top: var(--space-2);
             }
         `,
     ];
@@ -193,10 +143,9 @@ export class CRMNamespacesPage extends PlatformPage {
                 title=${this.t('namespaces_page.title')}
                 subtitle=${this.t('namespaces_page.subtitle')}
             >
-                <button slot="actions" type="button" class="btn btn-primary" @click=${() => this._onCreate()}>
-                    <platform-icon name="plus" size="14"></platform-icon>
-                    ${this.t('namespaces_page.action_create')}
-                </button>
+                <platform-button slot="actions" icon="plus"
+                    aria-label=${this.t('namespaces_page.action_create')}
+                    variant="primary" @click=${() => this._onCreate()}></platform-button>
             </page-header>
             <div class="body">
                 ${loading
@@ -207,7 +156,7 @@ export class CRMNamespacesPage extends PlatformPage {
                             title=${this.t('namespaces_page.empty_message')}
                         ></platform-empty-state>`
                         : html`
-                            <div class="grid">
+                            <div class="picker-grid picker-grid--rows">
                                 ${items.map((ns) => this._renderCard(ns))}
                             </div>
                         `}
@@ -220,51 +169,38 @@ export class CRMNamespacesPage extends PlatformPage {
             ? ns.description
             : '';
         const badges = this._connectedIntegrationBadges(ns);
-        const nsName = typeof ns.name === 'string' ? ns.name : '';
+        const nsName = requireNamespaceName(ns.name);
         return html`
-            <article class="card">
-                <div class="card-header">
-                    <h3 class="card-title">
-                        <platform-icon name="folder" size="14"></platform-icon>
-                        <span class="card-name">${nsName}</span>
-                    </h3>
-                    ${badges.length > 0
-                        ? html`
-                            <div
-                                class="card-integrations"
-                                aria-label=${this.t('namespaces_page.integrations_connected')}
-                            >
-                                ${badges.map(
-                                    (b) => html`
-                                        <span class="integration-icon-wrap" title=${b.provider_id}>
-                                            <img
-                                                class="integration-icon"
-                                                src=${crmIntegrationIconHref(b.provider_id)}
-                                                alt=""
-                                                loading="lazy"
-                                                decoding="async"
-                                            />
-                                        </span>
-                                    `,
-                                )}
-                            </div>
-                        `
-                        : nothing}
-                </div>
-                ${description.length > 0
-                    ? html`<p class="card-description">${description}</p>`
-                    : html`<p class="card-description card-empty-description">${this.t('namespaces_page.empty_description')}</p>`}
-                <div class="card-actions">
-                    <button type="button" class="btn btn-primary" @click=${() => this._onEdit(nsName)}>
-                        <platform-icon name="settings" size="12"></platform-icon>
-                        ${this.t('namespaces_page.action_settings')}
-                    </button>
-                    <button type="button" class="btn btn-secondary" @click=${() => this._onOpenNamespace(nsName)}>
-                        <platform-icon name="arrow-right" size="12"></platform-icon>
-                        ${this.t('namespaces_page.action_open')}
-                    </button>
-                </div>
-            </article>
+            <platform-picker-card row icon="folder" .title=${nsName}
+                .subtitle=${description || this.t('namespaces_page.empty_description')}
+                aria-label=${`${this.t('namespaces_page.action_open')} ${nsName}`}
+                @select=${() => this._onOpenNamespace(nsName)}>
+                <platform-button slot="action" icon-only icon="settings" variant="ghost"
+                    aria-label=${`${this.t('namespaces_page.action_settings')} · ${nsName}`}
+                    @click=${() => this._onEdit(nsName)}></platform-button>
+                ${badges.length > 0
+                    ? html`
+                        <div
+                            class="card-integrations"
+                            aria-label=${this.t('namespaces_page.integrations_connected')}
+                        >
+                            ${badges.map(
+                                (b) => html`
+                                    <span class="integration-icon-wrap" title=${b.provider_id}>
+                                        <img
+                                            class="integration-icon"
+                                            src=${crmIntegrationIconHref(b.provider_id)}
+                                            alt=""
+                                            loading="lazy"
+                                            decoding="async"
+                                        />
+                                    </span>
+                                `,
+                            )}
+                        </div>
+                    `
+                    : nothing}
+            </platform-picker-card>
         `;
     }
 }

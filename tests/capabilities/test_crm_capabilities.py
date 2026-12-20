@@ -7,7 +7,6 @@ from contextlib import contextmanager
 
 import pytest
 
-from apps.sandbox.capability.services.crm_capabilities import CRM_CLIENT_METHOD_NAMES
 from core.capabilities import (
     CapabilityCallRequest,
     CapabilityExecutionContext,
@@ -15,6 +14,7 @@ from core.capabilities import (
     execution_token_exp,
     issue_execution_token,
 )
+from core.capabilities.crm_capabilities import CRM
 from core.clients.crm_client import CrmClient
 from core.context import clear_context, get_context, set_context
 from core.context.job_context import build_job_context
@@ -72,24 +72,24 @@ def _execution_context(*, namespace: str) -> CapabilityExecutionContext:
     )
 
 
-async def test_crm_capabilities_cover_every_client_method(sandbox_di) -> None:
-    manifest = await sandbox_di.capability_registry.manifest()
+async def test_crm_capabilities_cover_every_client_method(sandbox_client) -> None:
+    manifest = await sandbox_client.manifest()
     names = {item.name for item in manifest.capabilities}
-    expected = {f"crm.{method}" for method in CRM_CLIENT_METHOD_NAMES}
+    expected = {f"crm.{method}" for method in CRM.names}
     assert expected <= names
     public_methods = {
         name
         for name in dir(CrmClient)
         if not name.startswith("_") and callable(getattr(CrmClient, name))
     }
-    assert CRM_CLIENT_METHOD_NAMES <= public_methods
+    assert CRM.names <= public_methods
 
 
 async def test_crm_capability_create_and_get_entity(
     crm_client,
     frontend_di,
     unique_id: str,
-sandbox_di) -> None:
+sandbox_client) -> None:
     _ = crm_client
     company = await Company.get("system")
     assert company is not None
@@ -97,11 +97,10 @@ sandbox_di) -> None:
     assert user is not None
     namespace = f"g_{unique_id}"
     name = f"Capability person {unique_id}"
-    registry = sandbox_di.capability_registry
     context = _execution_context(namespace=namespace)
 
     with _namespace_context(user=user, company=company, namespace=namespace):
-        created_response = await registry.call(
+        created_response = await sandbox_client.call(
             CapabilityCallRequest(
                 context=context,
                 name="crm.create_entity",
@@ -120,7 +119,7 @@ sandbox_di) -> None:
     entity_id = entity.get("entity_id")
     assert isinstance(entity_id, str) and entity_id.strip()
 
-    got_response = await registry.call(
+    got_response = await sandbox_client.call(
         CapabilityCallRequest(
             context=context,
             name="crm.get_entity",

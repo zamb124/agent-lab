@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index, atomic, execute_raw
-from pydantic import field_validator
 
 from apps.search.models.contracts import (
     CrawlDomainCreateRequest,
@@ -19,9 +18,10 @@ from apps.search.models.contracts import (
     normalize_domain,
 )
 from core.errors.boundary import PlatformNotFoundError
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.types import JsonValue, parse_json_object, require_json_object
+from core.utils.time import utcnow
 
 
 class CrawlDomain(PlatformModel):
@@ -38,34 +38,21 @@ class CrawlDomain(PlatformModel):
             Index(["crawl_profile_id", "status", "next_crawl_after"]),
         ]
 
-    @field_validator(
-        "next_crawl_after",
-        "created_at",
-        "updated_at",
-        "last_discovered_at",
-        "last_crawled_at",
-        mode="after",
-    )
-    @classmethod
-    def _bind_utc(cls, value: datetime | None) -> datetime | None:
-        if value is None or value.tzinfo is not None:
-            return value
-        return value.replace(tzinfo=timezone.utc)
 
     crawl_domain_id: str = DbField(db_pk=True, max_length=36)
     crawl_profile_id: str = DbField(max_length=64)
     domain: str = DbField(max_length=255)
     category: str = DbField(max_length=32)
     status: CrawlDomainStatus = DbField(db_type="TEXT")
-    next_crawl_after: datetime = DbField()
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    next_crawl_after: datetime = instant_field()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     domain_rank: int | None = DbField(default=None)
     refresh_interval_seconds: int | None = DbField(default=None)
     include_url_patterns: list[str] = DbField(default_factory=list, db_type="JSONB")
     exclude_url_patterns: list[str] = DbField(default_factory=list, db_type="JSONB")
-    last_discovered_at: datetime | None = DbField(default=None)
-    last_crawled_at: datetime | None = DbField(default=None)
+    last_discovered_at: datetime | None = instant_field(default=None)
+    last_crawled_at: datetime | None = instant_field(default=None)
     last_error: str | None = DbField(default=None, db_type="TEXT")
 
     @classmethod
@@ -78,7 +65,7 @@ class CrawlDomain(PlatformModel):
     ) -> int:
         if len(seeds) == 0:
             return 0
-        now = datetime.now(UTC)
+        now = utcnow()
         inserted = 0
         async with atomic(using="search"):
             for seed in seeds:
@@ -114,7 +101,7 @@ class CrawlDomain(PlatformModel):
         next_crawl_after: datetime,
     ) -> Self:
         domain = normalize_domain(body.domain)
-        now = datetime.now(UTC)
+        now = utcnow()
         existing = await cls.objects.filter(
             crawl_profile_id=crawl_profile_id,
             domain=domain,
@@ -149,7 +136,7 @@ class CrawlDomain(PlatformModel):
             row.include_url_patterns = list(body.include_url_patterns)
         if body.exclude_url_patterns is not None:
             row.exclude_url_patterns = list(body.exclude_url_patterns)
-        row.updated_at = datetime.now(UTC)
+        row.updated_at = utcnow()
         _ = await row.save()
         return row
 
@@ -202,7 +189,7 @@ class CrawlDomain(PlatformModel):
         _ = await cls.objects.filter(crawl_domain_id=crawl_domain_id).update(
             using="search",
             last_discovered_at=discovered_at,
-            updated_at=datetime.now(UTC),
+            updated_at=utcnow(),
             last_error=None,
         )
 
@@ -211,7 +198,7 @@ class CrawlDomain(PlatformModel):
         _ = await cls.objects.filter(crawl_domain_id=crawl_domain_id).update(
             using="search",
             last_crawled_at=crawled_at,
-            updated_at=datetime.now(UTC),
+            updated_at=utcnow(),
             last_error=None,
         )
 
@@ -224,7 +211,7 @@ class CrawlDomain(PlatformModel):
         last_error: str | None = None,
         status: CrawlDomainStatus | None = None,
     ) -> None:
-        now = datetime.now(UTC)
+        now = utcnow()
         query = cls.objects.filter(crawl_domain_id=crawl_domain_id)
         if last_error is not None and status is not None:
             _ = await query.update(

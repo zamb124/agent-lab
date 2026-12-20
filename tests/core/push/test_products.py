@@ -25,10 +25,15 @@ def _device(name: str, scheme: str, app_id: str = "") -> PushSubscription:
 
 WEB = _device("web", "https")
 IOS = _device("ios", "apns", "io.linnex.app")
-AGENTS = _device("agents", "apns", "io.linnex-agents.app")
+AGENTS = _device("agents", "apns", "io.linnex.agents.app")
 ANDROID = _device("android", "fcm", "io.linnex.app")
 LEGACY = _device("legacy", "fcm")
-UNKNOWN = _device("unknown", "fcm", "io.linnex-agents.app")
+UNKNOWN = _device("unknown", "fcm", "io.test.unknown.app")
+
+
+def test_agents_share_id_and_keep_separate_push_transports():
+    android = _device("agents_android", "fcm", "io.linnex.agents.app")
+    assert product_catalog().select(MESSAGE, [IOS, ANDROID, AGENTS, android], None) == [AGENTS, android]
 
 
 @pytest.mark.parametrize("service,products,expected", [
@@ -83,7 +88,7 @@ def test_separate_provider_uses_own_topics_and_never_inherits_default_key():
     other = channels.channel_for(device)
     assert isinstance(default, ApnsPushService)
     assert isinstance(other, ApnsPushService)
-    assert default.topic_for(AGENTS) == "io.linnex-agents.app"
+    assert default.topic_for(AGENTS) == "io.linnex.agents.app"
     assert default.topic_for(device) is None
     assert other.topic_for(device) == "io.test.other"
     assert other.topic_for(AGENTS) is None

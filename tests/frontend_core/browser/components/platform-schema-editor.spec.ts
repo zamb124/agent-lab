@@ -19,6 +19,7 @@ describe('platform-schema-editor', () => {
         `);
         await elementUpdated(el);
         expect(qs(shadow(el), '.empty')).to.exist;
+        expect(shadow(el).querySelectorAll('platform-button')).to.have.length(1);
         const addBtn = qs(shadow(el), 'platform-button');
         expect(addBtn).to.exist;
         setTimeout(() => (addBtn as TestEl).click());
@@ -42,7 +43,9 @@ describe('platform-schema-editor', () => {
         `);
         await elementUpdated(el);
         expect(q(shadow(el), '.banner')).to.exist;
-        expect(q(shadow(el), 'platform-json-editor')).to.exist;
+        const json = qs(shadow(el), 'platform-json-editor');
+        await elementUpdated(json);
+        expect(shadow(json).querySelector('.editor-toolbar')).to.equal(null);
         expect(q(shadow(el), 'platform-schema-parameter-card')).to.not.exist;
     });
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Annotated, ClassVar
 from urllib.parse import urlparse
 
@@ -36,6 +36,7 @@ from core.models.identity_models import SYSTEM_COMPANY_ID, User
 from core.search import PUBLIC_SEARCH_FLOW_ID, PUBLIC_SEARCH_SESSION_ISSUER, PublicSearchMode
 from core.search.models import MetaSearchResponse, MetaSearchSerpMoreRequest, SerpClickEvent
 from core.types import JsonObject
+from core.utils.time import Instant, format_instant, utcnow
 from core.utils.tokens import TokenType, get_token_service
 from core.websocket import WsCommandError, raise_not_found, raise_upstream
 
@@ -61,7 +62,7 @@ class PublicSearchSessionResponse(BaseModel):
 
     token: str
     token_type: str
-    expires_at: datetime
+    expires_at: Instant
     embed_id: str
     flow_id: str
     branch_id: str
@@ -214,7 +215,7 @@ async def issue_public_search_session(
         raise WsCommandError("internal", "Search branch configuration is corrupt", error_code="internal")
 
     embed_session_id = generate_embed_session_id()
-    expires_at = datetime.now(timezone.utc) + timedelta(seconds=body.expires_in_seconds)
+    expires_at = utcnow() + timedelta(seconds=body.expires_in_seconds)
     runtime_attributes: JsonObject
     if platform_user is not None:
         session_user_id = platform_user.user_id
@@ -222,7 +223,7 @@ async def issue_public_search_session(
         session_roles = _platform_user_roles(platform_user)
         runtime_attributes = {
             "issued_by": PUBLIC_SEARCH_SESSION_ISSUER,
-            "token_expires_at": expires_at.isoformat(),
+            "token_expires_at": format_instant(expires_at),
             EMBED_SESSION_ID_METADATA_KEY: embed_session_id,
         }
     else:
@@ -235,7 +236,7 @@ async def issue_public_search_session(
             "embed_flow_id": persisted_config.flow_id,
             "embed_branch_id": persisted_config.branch_id,
             "issued_by": PUBLIC_SEARCH_SESSION_ISSUER,
-            "token_expires_at": expires_at.isoformat(),
+            "token_expires_at": format_instant(expires_at),
             EMBED_SESSION_ID_METADATA_KEY: embed_session_id,
         }
 

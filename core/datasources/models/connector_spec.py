@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self, override
 
 from oxyde import Field as DbField
@@ -17,8 +17,9 @@ from core.datasources.models.contracts import (
     DatasourceOperation,
     datasource_required,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 
 class DatasourceConnectorSpec(PlatformModel):
@@ -54,8 +55,8 @@ class DatasourceConnectorSpec(PlatformModel):
     flow_branch_id: str = DbField(default="default", max_length=255)
     company_id: str | None = DbField(default=None, db_index=True, max_length=255)
     owner_user_id: str | None = DbField(default=None, max_length=255)
-    created_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
 
     @override
     async def pre_save(self, *, is_create: bool, update_fields: set[str] | None = None) -> None:
@@ -65,7 +66,7 @@ class DatasourceConnectorSpec(PlatformModel):
         if self.owner_user_id is None or self.owner_user_id == "":
             raise ValueError("owner_user_id is required")
         self.datasource_connector_id = f"{self.company_id}:{self.connector_id}"
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = utcnow()
 
     @model_validator(mode="after")
     def validate_executor_binding(self) -> DatasourceConnectorSpec:
@@ -111,7 +112,7 @@ class DatasourceConnectorSpec(PlatformModel):
             company_id=company_id,
             connector_id=spec.connector_id,
         ).get_or_none()
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         if existing is None:
             created = spec.model_copy(
                 update={

@@ -9,11 +9,6 @@ components:
   status: backlog
   tier: T0
   deadline: 2026-Q3
-- component: platform-assistant-message-actions
-  doc_slug: platform-assistant-message-actions
-  status: backlog
-  tier: T0
-  deadline: 2026-Q3
 - component: platform-audio-message-player
   doc_slug: platform-audio-message-player
   status: backlog
@@ -40,6 +35,10 @@ components:
   tier: T0
 - component: platform-button
   doc_slug: platform-button
+  status: production
+  tier: T1
+- component: platform-calendar
+  doc_slug: platform-calendar
   status: production
   tier: T1
 - component: platform-calendar-modal
@@ -125,6 +124,10 @@ components:
   status: backlog
   tier: T0
   deadline: 2026-Q3
+- component: platform-elapsed-time
+  doc_slug: platform-elapsed-time
+  status: production
+  tier: T1
 - component: platform-emoji-picker
   doc_slug: platform-emoji-picker
   status: backlog
@@ -217,6 +220,10 @@ components:
   status: backlog
   tier: T0
   deadline: 2026-Q3
+- component: platform-filter-bar
+  doc_slug: platform-filter-bar
+  status: production
+  tier: T1
 - component: platform-help-hint
   doc_slug: platform-help-hint
   status: backfill

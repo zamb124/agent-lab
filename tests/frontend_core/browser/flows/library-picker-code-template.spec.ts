@@ -6,7 +6,7 @@ import { toolsAllOp, toolsResource } from '../../../../apps/flows/ui/events/reso
 import { toolTagGroupsOp } from '../../../../apps/flows/ui/events/resources/tool-tag-groups.resource.js';
 import {
     codeDebugOp, codeLspSessionOp,
-    codeTemplatesOp,
+    codeTemplatesOp, codeToolSourceOp,
     codeParseSignatureOp,
     codeValidateOp,
 } from '../../../../apps/flows/ui/events/resources/code.resource.js';
@@ -20,7 +20,7 @@ const FACTORIES = [
     toolsResource,
     toolTagGroupsOp,
     codeDebugOp, codeLspSessionOp,
-    codeTemplatesOp,
+    codeTemplatesOp, codeToolSourceOp,
     codeParseSignatureOp,
     codeValidateOp,
     mcpServersResource,
@@ -58,6 +58,9 @@ describe('flows library picker code templates', () => {
             throw new Error(`unexpected fetch: ${String(url)}`);
         };
         platformWs.request = async (opts) => {
+            if (opts.type === 'flows/tools/list_all_requested' || opts.type === 'flows/tools/tag_groups_requested') {
+                return { items: [], total: 0, offset: 0, limit: 20 };
+            }
             if (opts.type === 'flows/code/parse_signature_requested') {
                 expect((opts.payload as Record<string, unknown>).func_name).to.equal(undefined);
                 expect((opts.payload as Record<string, unknown>).code).to.include('async def run');
@@ -92,12 +95,13 @@ describe('flows library picker code templates', () => {
             committed = detail;
         };
 
-        await modal._commitTemplate({
+        modal.open = true;
+        await modal._commitTemplate(modal._normalizeCatalogTemplate({
             id: 'http_post',
             name: 'HTTP POST запрос',
             language: 'python',
             code: 'async def run(url: str, data: dict = None, state: dict = None):\n    return {}',
-        });
+        }));
         await aTimeout(0);
 
         expect(committed!.config.parameters_schema.properties.url.type).to.equal('string');
@@ -118,12 +122,15 @@ describe('flows library picker code templates', () => {
             committed = detail;
         };
 
-        await modal._commitTemplate({
+        modal.open = true;
+        await modal.updateComplete;
+        modal._codeLanguage = 'typescript';
+        await modal._commitTemplate(modal._normalizeCatalogTemplate({
             id: 'ts_transform',
             name: 'TS transform',
             language: 'typescript',
             code: 'async function run(args: Record<string, unknown>, state: Record<string, unknown>) {\n  return {};\n}',
-        });
+        }));
         await aTimeout(0);
 
         expect(committed!.config.language).to.equal('typescript');
@@ -205,12 +212,33 @@ describe('flows library picker code templates', () => {
         ]);
         expect(modal._codeNodePickRows().map((row: { tool_id: string }) => row.tool_id)).to.include('browser_page_markdown');
 
-        modal._commitTool(platformTool);
+        const templates = modal._codeTemplates;
+        modal._codeTemplates = { lastResult: { templates: [
+            { ...platformTool, id: 'javascript-tool-browser_page_markdown', language: 'javascript', name: platformTool.title,
+                code: 'async function run(args, state) { return await tools.call("browser_page_markdown", args); }' },
+        ] } };
+        const toolRows = modal._codeNodePickRows().filter((row: { tool_id: string }) => row.tool_id === platformTool.tool_id);
+        expect(toolRows).to.have.length(1);
+        expect(toolRows[0]._pickerSource).to.equal('catalog');
+        modal._codeTemplates = templates;
+
+        modal.open = true;
+        await modal.updateComplete;
+        modal._codeLanguage = 'javascript';
+        platformWs.request = async (opts) => {
+            expect(opts.type).to.equal('flows/code/tool_source_requested');
+            expect(opts.payload).to.deep.equal({tool_path: platformTool.tool_id, language: 'javascript'});
+            return {
+                path: platformTool.tool_id,
+                source: 'async function run(args, state) { return {result: await tools.call("browser_page_markdown", args)}; }',
+            };
+        };
+        await modal._commitTemplate(platformTool);
         await aTimeout(0);
 
         expect(committed!.config.language).to.equal('javascript');
-        expect(committed!.config.tool_id).to.equal('browser_page_markdown');
-        expect(committed!.config.code).to.include('await tools.browser_page_markdown');
+        expect(committed!.config).not.to.have.property('tool_id');
+        expect(committed!.config.code).to.include('await tools.call("browser_page_markdown", args)');
         expect(committed!.config.parameters_schema.required).to.include('url');
     });
 });

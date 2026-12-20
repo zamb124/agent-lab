@@ -115,8 +115,7 @@ export class SelectCompanyPage extends PlatformPage {
                 transform: translateY(-2px);
             }
             .company-card:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: 3px;
+                outline: var(--focus-outline);
             }
             .company-card.active {
                 border-color: var(--accent);
@@ -160,9 +159,17 @@ export class SelectCompanyPage extends PlatformPage {
         this._authSel = this.select((s) => s.auth.user);
         this._loaded = false;
         this._createOpened = false;
+        this.useEvent(COMPANIES_EVENTS.LOADED, (event) => {
+            if (this.routeKey !== 'desktop-auth' || this._createOpened) return;
+            const data = event.payload;
+            if (isPlainRecord(data) && Array.isArray(data.items) && data.items.length === 0) {
+                this._createCompany();
+            }
+        });
     }
     private _companiesSel: SelectController<readonly CompanyRecord[]>;
     private _companiesLoadingSel: SelectController<boolean>;
+    private readonly _companiesError = this.select(state => state.companies.error);
     private _authSel: SelectController<AuthUser | null>;
     private _loaded: boolean;
     private _createOpened: boolean;
@@ -177,10 +184,9 @@ export class SelectCompanyPage extends PlatformPage {
                 }
             });
         }
-        if (!this._createOpened) {
+        if (!this._createOpened && this.routeKey === 'select-company') {
             const action = new URLSearchParams(window.location.search).get('action');
             if (action === 'create') {
-                this._createOpened = true;
                 this._createCompany();
             }
         }
@@ -191,7 +197,8 @@ export class SelectCompanyPage extends PlatformPage {
     }
 
     _createCompany() {
-        this.openModal('platform.company_create', null);
+        this._createOpened = true;
+        this.openModal('platform.company_create', this.routeKey === 'desktop-auth' ? { resumeOnCreate: true } : null);
     }
 
     _resolveCurrentCompanyId(user: AuthUser | null) {
@@ -247,7 +254,16 @@ export class SelectCompanyPage extends PlatformPage {
 
         return html`
             <h1 class="title page-title">${this.t('select_company.title')}</h1>
-            ${this._companiesLoadingSel.value && companies.length === 0
+            ${this._companiesError.value
+                ? html`
+                    <platform-empty-state .title=${this._companiesError.value}>
+                        <button type="button" class="btn btn-primary"
+                            @click=${() => this.dispatch(COMPANIES_EVENTS.LOAD_REQUESTED, null)}>
+                            ${this.t('select_company.retry')}
+                        </button>
+                    </platform-empty-state>
+                `
+                : this._companiesLoadingSel.value && companies.length === 0
                 ? html`<platform-empty-state loading></platform-empty-state>`
                 : companies.length === 0
                 ? html`

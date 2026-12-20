@@ -2,12 +2,12 @@
 
 import pytest
 
-from apps.flows.tools.documents.documents_catalog import documents_find
+from apps.flows.tools.builtin_catalog import builtin_tools
 from apps.flows.tools.files.files import read_file
-from apps.sandbox.capability.services.documents_capabilities import invoke_documents_client
+from core.capabilities.documents_capabilities import DOCUMENTS
 from core.clients.documents_client import DocumentsClient
 from core.clients.sandbox_client import SandboxClient
-from core.clients.service_client import ServiceClient
+from core.clients.service_client import ServiceClient, ServiceClientError
 from core.context import require_context
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.reader.models import DEFAULT_VIRTUAL_PAGE_SIZE
@@ -71,20 +71,22 @@ async def test_selected_files_reuse_catalog_index(
             assert item["ref"]["file_id"] == item["file_id"]
     with service_client_asgi_auth_context(headers):
         client = DocumentsClient(ServiceClient())
-        tool = documents_find.with_dependencies([client])
+        tool = builtin_tools()["documents_find"].with_dependencies([SandboxClient(ServiceClient())])
         state = execution_state_for_files(files=[], user_id=require_context().user.user_id)
         args = {"query": "Payment due", "catalog_id": catalog, "refs": [{"file_id": second}]}
         for found in (
             await tool.run(args, state),
-            await invoke_documents_client(client, "find", {**args, "mode": "semantic"}),
+            await DOCUMENTS["find"].call(client, {**args, "mode": "semantic"}),
         ):
             assert found["mode_used"] == "semantic"
             assert found["complete"] and found["searched"] == 1
             hit, = found["items"]
             assert hit["page"] == 1
             assert hit["ref"]["file_id"] == second and hit["ref"]["checksum"] == checksum
-        with pytest.raises(ValueError, match="rag_index_disabled"):
+        with pytest.raises(ServiceClientError) as error:
             await tool.run({**args, "catalog_id": other}, state)
+        assert error.value.status_code == 400
+        assert "rag_index_disabled" in (error.value.response_text or "")
         with pytest.raises(ValueError, match="Selected files"):
             await tool.run({**args, "mode": "lexical"}, state)
     after = [await wait_rag_document_status(rag_client, namespace, fid, headers) for fid in ids[:2]]

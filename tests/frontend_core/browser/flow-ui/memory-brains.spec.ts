@@ -97,6 +97,26 @@ describe('flow-ui-memory-brains', () => {
         expect(svgText).to.contain('Решение по закупке');
     });
 
+    it('keeps memory controls inside the safe area and restores focus after Escape', async () => {
+        const el = await brainsFixture();
+        el.style.setProperty('--platform-safe-top', '62px');
+        el.style.setProperty('--platform-safe-bottom', '34px');
+        const root = el.shadowRoot!;
+        const trigger = root.querySelector<HTMLButtonElement>('.brain-btn')!;
+        trigger.click();
+        await elementUpdated(el);
+        const close = root.querySelector<HTMLButtonElement>('.close-btn')!;
+        const panel = root.querySelector<HTMLElement>('.panel')!;
+        expect(close.getAttribute('aria-label')).to.equal('Закрыть');
+        expect(close.getBoundingClientRect().top).to.be.at.least(62);
+        expect(getComputedStyle(panel).paddingBottom).to.equal('34px');
+        expect(root.activeElement).to.equal(close);
+        close.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await elementUpdated(el);
+        expect(root.querySelector('.panel')).to.equal(null);
+        expect(root.activeElement).to.equal(trigger);
+    });
+
     it('повторный клик по тому же мозгу закрывает панель', async () => {
         const el = await brainsFixture();
         const button = el.shadowRoot!.querySelector<HTMLButtonElement>('.brain-btn')!;
@@ -143,8 +163,8 @@ describe('flow-ui-memory-brains', () => {
         el.networkleHref = ns => `/crm/graph?ns=${ns}`;
         const url = 'https://example.org/doc';
         el.events = [{
-            id: 'ref', kind: 'recall', namespace, namespaces: [namespace], hitCount: 1, writtenCount: 0,
-            channels: ['text'], entities: [{ name: 'Example', entityType: 'reference', sourceUrl: url }],
+            id: 'ref', kind: 'recall', durationMs: 24, namespace, namespaces: [namespace], hitCount: 1, writtenCount: 0,
+            channels: ['text'], entities: [{ name: 'Example', entityType: 'reference', score: 1, sourceUrl: url }],
         }];
         await elementUpdated(el);
         el.shadowRoot!.querySelector<HTMLButtonElement>('.brain-btn')!.click();

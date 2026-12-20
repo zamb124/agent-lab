@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
 import httpx2
@@ -19,6 +18,7 @@ from core.ai.provider_error import (
 from core.clients.llm.candidates import candidate_key
 from core.clients.redis_client import RedisClient, RedisOperationError
 from core.http.client import http_header_text
+from core.utils.time import parse_instant, utcnow
 
 _COOLDOWN_KEY_PREFIX = "llm:candidate_cooldown:"
 
@@ -42,10 +42,8 @@ def retry_after_ttl_seconds(response: httpx2.Response) -> int | None:
         raise ValueError("Retry-After header is empty")
     if stripped.isdigit():
         return max(1, int(stripped))
-    parsed = parsedate_to_datetime(stripped)
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    remaining = (parsed - datetime.now(timezone.utc)).total_seconds()
+    parsed = parse_instant(parsedate_to_datetime(stripped))
+    remaining = (parsed - utcnow()).total_seconds()
     return max(1, int(math.ceil(remaining)))
 
 

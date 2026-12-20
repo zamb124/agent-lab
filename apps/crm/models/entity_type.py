@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self, TypedDict
 
 from oxyde import Field as DbField
@@ -15,15 +15,12 @@ from pydantic import model_validator
 
 from apps.crm.models.catalog_revision import EntityTypeCatalogRevision
 from core.context import require_active_company
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 CATALOG_MAX_ROWS = 50_000
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
 
 
 def _default_public_fields() -> list[str]:
@@ -75,7 +72,7 @@ class EntityType(PlatformModel):
     namespace: str = DbField(max_length=100)
     type_id: str = DbField(max_length=100, db_index=True)
     name: str = DbField(max_length=200)
-    created_at: datetime = DbField(default_factory=_utcnow)
+    created_at: datetime = instant_field(default_factory=utcnow)
     parent_type_id: str | None = DbField(default=None, max_length=100)
     description: str | None = DbField(default=None, db_type="TEXT")
     prompt: str | None = DbField(default=None, db_type="TEXT")
@@ -257,7 +254,7 @@ class EntityType(PlatformModel):
             extractable=source.extractable,
             is_voice_target=source.is_voice_target,
             auto_resolve_suggests=source.auto_resolve_suggests,
-            created_at=datetime.now(UTC),
+            created_at=utcnow(),
         )
 
     @classmethod

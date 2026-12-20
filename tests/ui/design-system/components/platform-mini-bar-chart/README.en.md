@@ -28,7 +28,7 @@ The component provides the shared platform interface for mini bar chart.
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Zero stays in the legend. Shares fill the scale even if their sum is less than one.
 
 ## Keyboard and accessibility
 

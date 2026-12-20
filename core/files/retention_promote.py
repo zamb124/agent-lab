@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 from core.files.create_spec import FileSourceKind
 from core.files.models import FileRecord
 from core.files.retention import FileRetentionKind
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 _PROMOTION_TARGETS: frozenset[FileRetentionKind] = frozenset(
     {
@@ -60,7 +59,7 @@ def promote_file_retention_record(
             "retention_kind": retention_kind.value,
             "expires_at": None,
             "metadata": metadata,
-            "updated_at": datetime.now(UTC),
+            "updated_at": utcnow(),
         }
     )
     return promoted, True

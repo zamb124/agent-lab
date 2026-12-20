@@ -170,8 +170,8 @@ export class OfficePublicPreviewPage extends PlatformPage {
         this._publicCatalogBindingOpen = this.useOp('office/public_catalog_binding_open');
     }
 
-    override updated(changed: PropertyValues): void {
-        super.updated && super.updated(changed);
+    override willUpdate(changed: PropertyValues): void {
+        super.willUpdate(changed);
         if (changed.has('token')) {
             void this._load();
         }

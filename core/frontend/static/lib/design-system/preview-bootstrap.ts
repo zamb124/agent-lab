@@ -183,8 +183,7 @@ async function bootstrapUiKitRuntime(): Promise<void> {
 const ready = bootstrapUiKitRuntime();
 ready.catch((error: unknown) => {
     // Панель preview обязана показать причину, а не молча висеть на пустом компоненте.
-    // eslint-disable-next-line no-console
-    console.error('ui-kit preview bootstrap failed', error);
+    window.reportError(new Error('ui-kit preview bootstrap failed', { cause: error }));
 });
 
 export const uiKitRuntimeReady: Promise<void> = ready;

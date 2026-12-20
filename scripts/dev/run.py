@@ -225,8 +225,7 @@ SERVICES = {
         "port": "8015",
     },
     "sandbox": {
-        "type": "granian",
-        "app": "apps.sandbox.main:app",
+        "type": "native",
         "port": "8029",
     },
 
@@ -374,6 +373,14 @@ def build_command(service: str) -> list[str]:
         raise ValueError(f"Неизвестный сервис: {service}")
     config = SERVICES[service]
     service_type = str(config["type"])
+    if service_type == "native":
+        from scripts.testing.sandbox_kata import ensure_local_node, sandbox_binary
+
+        from scripts.dev.editor_packages import ensure_editor_packages
+
+        ensure_editor_packages()
+        ensure_local_node()
+        return [str(sandbox_binary()), "serve"]
     if service_type == "granian":
         cmd: list[str] = _python_m_prefix() + [
             "granian",
@@ -467,6 +474,7 @@ def build_env(service: str) -> dict[str, str]:
         from scripts.testing.sandbox_kata import local_sandbox_env
 
         out.update(local_sandbox_env(testing=False))
+        out.update({"SERVER__HOST": "0.0.0.0", "SERVER__PORT": str(cfg["port"])})
     if cfg.get("type") == "centrifugo-compose":
         from core.config import get_settings
 

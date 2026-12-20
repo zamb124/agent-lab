@@ -46,7 +46,7 @@ def _raise_for_centrifugo_payload(payload: JsonObject, *, path: str) -> JsonObje
     return require_json_object(result, f"centrifugo.{path}.result")
 
 
-async def centrifugo_publish(channel: str, data: JsonObject) -> None:
+async def centrifugo_publish(channel: str, data: JsonObject, *, event_id: str) -> None:
     if not channel:
         raise ValueError("Centrifugo publish channel is required")
     path = "/publish"
@@ -55,7 +55,7 @@ async def centrifugo_publish(channel: str, data: JsonObject) -> None:
             response = await client.post(
                 _api_url(path),
                 headers=_headers(),
-                json={"channel": channel, "data": data},
+                json={"channel": channel, "data": data, "idempotency_key": event_id},
             )
             _ = response.raise_for_status()
         except httpx2.HTTPError as exc:

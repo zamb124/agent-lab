@@ -14,7 +14,7 @@ Use a text field for identifiers that may start with zero. Use a range control f
 
 ## Public contract
 
-- Public reactive properties: `value`, `mode`, `disabled`, `placeholder`, `integer`.
+- Public reactive properties: `value`, `mode`, `disabled`, `placeholder`, `integer`, `fieldFeedback`.
 - DOM events emitted by the implementation: `change`.
 - Significant rendered elements: `input`, `button`.
 
@@ -25,6 +25,8 @@ The default example shows an editable quantity of 15. In view mode the buttons d
 ## Keyboard and accessibility
 
 Press ↑ or ↓ in the field to change the value by 1 for integers or 0.1 for decimals. A value of 1.25 increases to 1.35. Use Tab to reach the buttons and Enter or Space to activate them.
+
+In edit mode, `fieldFeedback` passes errors and hints through nested shadow roots to the focused control. An error takes priority and sets `aria-invalid`. Clearing it restores the hint in `aria-description` when present.
 
 ## Mobile
 

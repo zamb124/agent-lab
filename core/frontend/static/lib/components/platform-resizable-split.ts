@@ -16,9 +16,10 @@
  */
 
 import { css, html } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 
 import { PlatformElement } from '../platform-element/index.js';
+import { PointerMoveFrame } from '../utils/pointer-move-frame.js';
 import { platformStorageKey } from '../utils/storage-keys.js';
 import type { PlatformStorageScope } from '../utils/storage-keys.js';
 import { storageGet, storageSet } from '../utils/platform-storage.js';
@@ -32,7 +33,7 @@ export class PlatformResizableSplit extends PlatformElement {
         size: { type: Number },
         minSize: { type: Number, attribute: 'min-size' },
         maxSize: { type: Number, attribute: 'max-size' },
-        side: { type: String },
+        side: { type: String, reflect: true },
         /** Ключ внутри scope сервиса; без него раскладка не сохраняется. */
         storageKey: { type: String, attribute: 'storage-key' },
         storageScope: { type: String, attribute: 'storage-scope' },
@@ -51,9 +52,12 @@ export class PlatformResizableSplit extends PlatformElement {
     declare collapsed: boolean;
     declare collapsedSize: number;
 
-    _dragging: boolean;
-    _dragOrigin!: number;
-    _dragStartSize!: number;
+    private drag: { pointerId: number; x: number; size: number; handle: HTMLElement } | null = null;
+    private readonly moveFrame = new PointerMoveFrame(event => {
+        if (!this.drag) return;
+        const delta = event.clientX - this.drag.x;
+        this._setSize(this.drag.size + (this.side === 'right' ? -delta : delta));
+    });
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -91,8 +95,8 @@ export class PlatformResizableSplit extends PlatformElement {
 
             .handle {
                 flex: 0 0 auto;
-                width: 5px;
-                margin: 0 -2px;
+                width: 13px;
+                margin: 0 -6px;
                 border: none;
                 padding: 0;
                 background: transparent;
@@ -103,15 +107,15 @@ export class PlatformResizableSplit extends PlatformElement {
             }
 
             :host([service-sidebar]) .handle {
-                margin-inline-end: -3px;
+                margin-inline-end: -7px;
             }
 
             .handle::after {
                 content: '';
                 position: absolute;
-                inset: 0 2px;
+                inset: 0 6px;
                 background: transparent;
-                transition: background-color 120ms ease;
+                transition: background-color var(--motion-duration-micro) var(--motion-ease-standard);
             }
 
             .handle:hover::after,
@@ -120,8 +124,7 @@ export class PlatformResizableSplit extends PlatformElement {
             }
 
             .handle:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: 1px;
+                outline: var(--focus-outline);
             }
 
             @container split (max-width: 640px) {
@@ -131,7 +134,7 @@ export class PlatformResizableSplit extends PlatformElement {
 
                 .side {
                     width: 100%;
-                    flex-basis: 35%;
+                    flex-basis: var(--split-stacked-side-size, 35%);
                     min-height: 0;
                     border-block-end: 1px solid var(--border-subtle);
                 }
@@ -163,9 +166,6 @@ export class PlatformResizableSplit extends PlatformElement {
         this.disabled = false;
         this.collapsed = false;
         this.collapsedSize = 72;
-        this._dragging = false;
-        this._onPointerMove = this._onPointerMove.bind(this);
-        this._onPointerUp = this._onPointerUp.bind(this);
     }
 
     override connectedCallback(): void {
@@ -179,8 +179,13 @@ export class PlatformResizableSplit extends PlatformElement {
     }
 
     override disconnectedCallback(): void {
+        this._cancelDrag();
         super.disconnectedCallback();
-        this._detachDragListeners();
+    }
+
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        if (this.drag && (this.collapsed || this.disabled || changed.has('side'))) this._cancelDrag();
     }
 
     _fullStorageKey(): string | null {
@@ -231,51 +236,61 @@ export class PlatformResizableSplit extends PlatformElement {
     }
 
     _onPointerDown(event: PointerEvent): void {
-        if (this.disabled || this.collapsed) {
-            return;
-        }
+        if (this.drag || this.disabled || this.collapsed || event.button !== 0) return;
+        const handle = event.currentTarget;
+        if (!(handle instanceof HTMLElement)) return;
         event.preventDefault();
-        this._dragging = true;
-        this._dragOrigin = event.clientX;
-        this._dragStartSize = this.size;
+        if (event.isTrusted) handle.setPointerCapture(event.pointerId);
+        this.drag = { pointerId: event.pointerId, x: event.clientX, size: this.size, handle };
+        handle.classList.add('is-active');
         this._dragUnsubs = [
-            this.useDomEvent(window, 'pointermove', this._onPointerMove),
-            this.useDomEvent(window, 'pointerup', this._onPointerUp),
+            this.useDomEvent(window, 'pointermove', (move: PointerEvent) => {
+                if (move.pointerId === this.drag?.pointerId) this.moveFrame.schedule(move);
+            }),
+            this.useDomEvent(window, 'pointerup', (up: PointerEvent) => {
+                if (up.pointerId !== this.drag?.pointerId) return;
+                this.moveFrame.flush();
+                this._finishDrag();
+                this._persistSize();
+            }),
+            this.useDomEvent(window, 'pointercancel', this._onPointerCancel),
+            this.useDomEvent(window, 'blur', () => this._cancelDrag()),
+            this.useDomEvent(window, 'keydown', (key: KeyboardEvent) => {
+                if (key.key !== 'Escape') return;
+                key.preventDefault();
+                key.stopPropagation();
+                this._cancelDrag();
+            }, true),
         ];
-        this.requestUpdate();
     }
 
     private _dragUnsubs: Array<() => void> = [];
 
-    _onPointerMove(event: PointerEvent): void {
-        if (!this._dragging) {
-            return;
-        }
-        const delta = event.clientX - this._dragOrigin;
-        this._setSize(this.side === 'right' ? this._dragStartSize - delta : this._dragStartSize + delta);
+    private readonly _onPointerCancel = (event: PointerEvent): void => {
+        if (event.pointerId === this.drag?.pointerId) this._cancelDrag();
+    };
+
+    private _cancelDrag(): void {
+        if (!this.drag) return;
+        const initial = this.drag.size;
+        this.moveFrame.cancel();
+        this._finishDrag();
+        this._setSize(initial);
     }
 
-    _onPointerUp(): void {
-        if (!this._dragging) {
-            return;
-        }
-        this._dragging = false;
-        this._detachDragListeners();
-        this._persistSize();
-        this.requestUpdate();
-    }
-
-    _detachDragListeners(): void {
-        for (const unsub of this._dragUnsubs) {
-            unsub();
-        }
+    private _finishDrag(): void {
+        if (!this.drag) return;
+        const { handle, pointerId } = this.drag;
+        this.drag = null;
+        handle.classList.remove('is-active');
+        if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+        for (const unsub of this._dragUnsubs) unsub();
         this._dragUnsubs = [];
     }
 
     _onHandleKeyDown(event: KeyboardEvent): void {
-        if (this.collapsed) {
-            return;
-        }
+        if (this.disabled || this.collapsed) return;
+        if (this.drag) return;
         const towardsMain = this.side === 'right' ? 'ArrowLeft' : 'ArrowRight';
         const towardsSide = this.side === 'right' ? 'ArrowRight' : 'ArrowLeft';
         if (event.key === towardsMain) {
@@ -298,7 +313,7 @@ export class PlatformResizableSplit extends PlatformElement {
                     <slot name="side"></slot>
                 </div>
                 <div
-                    class=${this._dragging ? 'handle is-active' : 'handle'}
+                    class="handle"
                     part="handle"
                     role="separator"
                     tabindex="0"
@@ -308,6 +323,7 @@ export class PlatformResizableSplit extends PlatformElement {
                     aria-valuemax=${this.maxSize}
                     aria-label=${this.t('resizable_split.handle_aria')}
                     @pointerdown=${this._onPointerDown}
+                    @lostpointercapture=${this._onPointerCancel}
                     @keydown=${this._onHandleKeyDown}
                 ></div>
                 <div class="main" part="main">

@@ -25,6 +25,7 @@
  */
 
 import '@platform/lib/components/platform-modal-search-field.js';
+import { accessGrantStyles, renderAccessGrantRow } from '../components/access-grant-row.js';
 import { accessRow, clearSelection, emptyBlock, entityIcon, entityTitle, sectionDivider } from '../styles/crm-shared.styles.js';
 import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
@@ -112,6 +113,7 @@ export class CRMShareModal extends PlatformModal {
 
     static override styles: CSSResultGroup = [
         ...(PlatformModal.styles ? [PlatformModal.styles] : []),
+        accessGrantStyles,
         css`
             .body {
                 display: grid;
@@ -129,65 +131,6 @@ export class CRMShareModal extends PlatformModal {
             }
 
             .section-title { ${sectionDivider} }
-
-            .grants-list {
-                display: grid;
-                gap: var(--space-2);
-            }
-            .grant-item { ${accessRow} min-width: 0; }
-            @media (max-width: 600px) {
-                .grant-item { flex-wrap: wrap; gap: var(--space-2); }
-                .grant-item .grant-content { flex-basis: calc(100% - 32px - var(--space-2)); }
-                .grant-item .grant-role { margin-inline-end: auto; text-transform: none; }
-            }
-            .grant-icon {
-                width: 32px;
-                height: 32px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-md);
-                background: var(--crm-surface);
-                color: var(--accent);
-            }
-            .grant-content { flex: 1; min-width: 0; display: grid; gap: 2px; }
-            .grant-target {
-                font-size: var(--text-sm);
-                font-weight: 500;
-                color: var(--text-primary);
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
-            .grant-meta {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-            }
-            .grant-role {
-                padding: 2px var(--space-2);
-                background: var(--crm-selected-bg);
-                color: var(--accent);
-                border-radius: var(--radius-full);
-                font-size: var(--text-xs);
-                font-weight: 600;
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-            }
-            .revoke-btn {
-                background: transparent;
-                border: 1px solid transparent;
-                border-radius: var(--radius-md);
-                color: var(--text-tertiary);
-                padding: var(--space-1) var(--space-2);
-                font-size: var(--text-xs);
-                cursor: pointer;
-            }
-            .revoke-btn:hover {
-                background: color-mix(in srgb, var(--error) 10%, transparent);
-                border-color: var(--error);
-                color: var(--error);
-            }
-            .revoke-btn:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
 
             .empty-block { ${emptyBlock} }
 
@@ -215,7 +158,7 @@ export class CRMShareModal extends PlatformModal {
             }
             .subject-chip.picked {
                 border-color: var(--accent);
-                background: var(--crm-selected-bg);
+                background: var(--selection-bg);
                 box-shadow: 0 0 0 1px var(--accent) inset;
             }
             .subject-chip:disabled {
@@ -252,7 +195,7 @@ export class CRMShareModal extends PlatformModal {
             }
             .role-chip.picked {
                 border-color: var(--accent);
-                background: var(--crm-selected-bg);
+                background: var(--selection-bg);
                 color: var(--accent);
                 font-weight: 600;
             }
@@ -267,7 +210,7 @@ export class CRMShareModal extends PlatformModal {
                 align-items: center;
                 gap: var(--space-2);
                 padding: 4px var(--space-2);
-                background: var(--crm-selected-bg);
+                background: var(--selection-bg);
                 border: 1px solid var(--accent);
                 border-radius: var(--radius-full);
                 color: var(--text-primary);
@@ -298,7 +241,7 @@ export class CRMShareModal extends PlatformModal {
                 font-size: var(--text-sm);
             }
             .typeahead .results .result-row:hover {
-                background: var(--crm-selected-bg);
+                background: var(--selection-bg);
             }
             .typeahead .results .result-row .email {
                 font-size: var(--text-xs);
@@ -568,25 +511,14 @@ export class CRMShareModal extends PlatformModal {
         if (role.length === 0 || grantId.length === 0) {
             throw new Error('share-modal: grant role and grant_id required');
         }
-        return html`
-            <div class="grant-item">
-                <div class="grant-icon">
-                    <platform-icon name=${this._iconForSubject(grantType)} size="16"></platform-icon>
-                </div>
-                <div class="grant-content">
-                    <div class="grant-target" title=${target}>${target}</div>
-                </div>
-                <span class="grant-role">${this.t(`share_modal.role_${role}`)}</span>
-                <button
-                    type="button"
-                    class="revoke-btn"
-                    ?disabled=${this._grantRevokeOp.busy}
-                    @click=${() => this._onRevoke(grantId)}
-                >
-                    ${this.t('share_modal.revoke')}
-                </button>
-            </div>
-        `;
+        return renderAccessGrantRow({
+            icon: this._iconForSubject(grantType),
+            target,
+            role: this.t(`share_modal.role_${role}`),
+            revokeLabel: this.t('share_modal.revoke'),
+            busy: this._grantRevokeOp.busy,
+            onRevoke: () => this._onRevoke(grantId),
+        });
     }
 
     _formatGrantTarget(grant: Record<string, unknown>): string {

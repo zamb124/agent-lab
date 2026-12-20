@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import StrEnum
 from typing import ClassVar, Self, override
 
@@ -12,8 +12,9 @@ from pydantic import ConfigDict, Field, field_validator
 
 from core.documents.names import validate_relative_dir
 from core.models.base import StrictBaseModel
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonValue
+from core.utils.time import Instant, utcnow
 
 
 class GuestInvokeKind(StrEnum):
@@ -107,12 +108,12 @@ class SandboxGuest(PlatformModel):
     image_bytes: int | None = DbField(default=None, ge=0)
     build_status: GuestBuildStatus = DbField(default=GuestBuildStatus.NONE, db_index=True)
     build_error: str | None = DbField(default=None, db_type="TEXT")
-    updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = instant_field(default_factory=utcnow)
 
     @override
     async def pre_save(self, *, is_create: bool, update_fields: set[str] | None = None) -> None:
         _ = is_create, update_fields
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = utcnow()
 
     @classmethod
     async def company_sandbox_guests(cls, company_id: str) -> list[Self]:
@@ -130,7 +131,7 @@ class GuestRebuildRequest(StrictBaseModel):
     invoke_kind: GuestInvokeKind
     invoke_argv: list[str]
     invoke_listen_port: int | None = None
-    files: list[CodeAgentSourceFile]
+    files: dict[str, str]
     git_url: str | None = None
     source_sha: str | None = None
 
@@ -148,7 +149,7 @@ class SandboxGuestStatusResponse(StrictBaseModel):
 
 
 class GuestLogLine(StrictBaseModel):
-    ts: datetime
+    ts: Instant
     event: str = Field(..., min_length=1)
     line: str
     request_id: str | None = None

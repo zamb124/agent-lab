@@ -2,7 +2,6 @@
 API для работы со связями (relationships).
 """
 
-from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Response
@@ -30,6 +29,7 @@ from apps.crm.realtime.operations import (
 )
 from core.context import require_context
 from core.pagination import CursorPage, OffsetPage
+from core.utils.time import UTCInput
 
 router = APIRouter(prefix="/relationships", tags=["Relationships"])
 
@@ -120,8 +120,8 @@ async def find_shortest_path(
     source_entity_id: Annotated[str, Query(description="ID начальной сущности")],
     target_entity_id: Annotated[str, Query(description="ID конечной сущности")],
     max_depth: Annotated[int, Query(ge=1, le=20)] = 10,
-    created_at_from: Annotated[datetime | None, Query()] = None,
-    created_at_to: Annotated[datetime | None, Query()] = None,
+    created_at_from: Annotated[UTCInput | None, Query()] = None,
+    created_at_to: Annotated[UTCInput | None, Query()] = None,
     namespace: Annotated[str | None, Query()] = None,
     include_all_namespaces: Annotated[bool, Query()] = False,
 ):

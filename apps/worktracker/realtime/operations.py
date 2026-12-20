@@ -47,7 +47,7 @@ from core.worktracker.requests import (
     WorkQueueMembersList,
     WorkQueueUpdateRequest,
 )
-from core.worktracker.service import WorkItemMineSummary
+from core.worktracker.service import WorkItemCompletion, WorkItemMineSummary
 
 
 class WorkItemsMineSummaryPayload(StrictBaseModel):
@@ -187,31 +187,17 @@ async def op_work_items_create(
     *,
     user: User,
     di: Di,
+    manual: bool = False,
 ) -> WorkItem:
-    actor = _actor(user)
-    if payload.assignment is not None:
-        return await di.work_item_service.create(
-            company_id=_company_id(),
-            title=payload.title,
-            created_by=actor,
-            description=payload.description,
-            kind=payload.kind,
-            namespace=payload.namespace,
-            board_id=payload.board_id,
-            board_column_id=payload.board_column_id,
-            priority=payload.priority,
-            due_date=payload.due_date,
-            labels=payload.labels,
-            assignment=payload.assignment,
-            blocking=payload.blocking,
-            links=payload.links,
-            variables=payload.variables,
-            attachments=payload.attachments,
-        )
-    return await di.work_item_service.create_manual_task(
+    create = (
+        di.work_item_service.create_manual_task
+        if manual or payload.assignment is None
+        else di.work_item_service.create
+    )
+    return await create(
         company_id=_company_id(),
         title=payload.title,
-        created_by=actor,
+        created_by=_actor(user),
         description=payload.description,
         kind=payload.kind,
         namespace=payload.namespace,
@@ -220,6 +206,7 @@ async def op_work_items_create(
         priority=payload.priority,
         due_date=payload.due_date,
         labels=payload.labels,
+        assignment=payload.assignment,
         blocking=payload.blocking,
         links=payload.links,
         variables=payload.variables,
@@ -310,13 +297,14 @@ async def op_work_items_comment(
     *,
     user: User,
     di: Di,
+    role: WorkItemCommentRole = WorkItemCommentRole.OPERATOR,
 ) -> WorkItemComment:
     try:
         return await di.work_item_service.add_comment(
             company_id=_company_id(),
             work_item_id=payload.work_item_id,
             author=_actor(user),
-            role=WorkItemCommentRole.OPERATOR,
+            role=role,
             text=payload.text,
             files=payload.files,
         )
@@ -341,6 +329,16 @@ async def op_work_items_complete(
     user: User,
     di: Di,
 ) -> WorkItem:
+    completion = await complete_work_item(payload, user=user, di=di)
+    return await _with_policy(di, completion.work_item, user)
+
+
+async def complete_work_item(
+    payload: WorkItemCompletePayload,
+    *,
+    user: User,
+    di: Di,
+) -> WorkItemCompletion:
     resolution = WorkItemResolution(
         resolution_id=payload.resolution_id,
         text=payload.resolution_text,
@@ -356,7 +354,7 @@ async def op_work_items_complete(
         )
     except ValueError as exc:
         raise_invalid(exc)
-    return await _with_policy(di, completion.work_item, user)
+    return completion
 
 
 async def op_work_items_cancel(
@@ -365,6 +363,15 @@ async def op_work_items_cancel(
     user: User,
     di: Di,
 ) -> WorkItem:
+    completion = await cancel_work_item(payload, di=di)
+    return await _with_policy(di, completion.work_item, user)
+
+
+async def cancel_work_item(
+    payload: WorkItemIdPayload,
+    *,
+    di: Di,
+) -> WorkItemCompletion:
     try:
         completion = await di.work_item_service.cancel(
             company_id=_company_id(),
@@ -372,7 +379,7 @@ async def op_work_items_cancel(
         )
     except ValueError as exc:
         raise_invalid(exc)
-    return await _with_policy(di, completion.work_item, user)
+    return completion
 
 
 async def op_boards_list(

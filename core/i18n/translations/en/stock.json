@@ -67,6 +67,7 @@
   "home": {
     "title": "Warehouse pulse",
     "empty": "No warehouse configured",
+    "empty_quants": "No stock on hand",
     "quants": "On hand",
     "transfers": "Transfers",
     "subtitle": "Stock on hand and open transfers"
@@ -78,6 +79,7 @@
   "transfer": {
     "loading": "Loading transfer…",
     "confirm": "Confirm",
+    "empty_lines": "No items in this transfer yet",
     "assign": "Reserve",
     "validate": "Validate",
     "cancel": "Cancel",
@@ -350,6 +352,8 @@
     "state_all": "All",
     "state_draft": "Draft",
     "state_confirmed": "Confirmed",
+    "state_waiting": "Waiting",
+    "state_partially_available": "Partially reserved",
     "state_assigned": "Reserved",
     "state_done": "Done",
     "state_cancel": "Cancelled",

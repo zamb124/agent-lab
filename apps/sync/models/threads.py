@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
@@ -10,11 +10,8 @@ from oxyde import Index
 from pydantic import BaseModel, Field
 
 from apps.sync.models.common import UserBrief
-from core.models.platform_model import PlatformModel
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import Instant, utcnow
 
 
 class SyncThread(PlatformModel):
@@ -41,7 +38,7 @@ class SyncThread(PlatformModel):
     channel_id: str = DbField(max_length=64)
     root_message_id: str = DbField(max_length=64)
     created_by_user_id: str = DbField(max_length=64)
-    created_at: datetime = DbField(default_factory=_utcnow)
+    created_at: datetime = instant_field(default_factory=utcnow)
     title: str | None = DbField(default=None, max_length=255)
 
     @classmethod
@@ -76,7 +73,7 @@ class ThreadRow(BaseModel):
     channel_id: str = Field(description="Канал, в котором находится тред.")
     root_message_id: str = Field(description="Корневое сообщение треда.")
     title: str | None = Field(default=None, description="Опциональный заголовок треда.")
-    created_at: datetime = Field(description="Время создания треда.")
+    created_at: Instant = Field(description="Время создания треда.")
     created_by_user_id: str = Field(description="Создатель треда.")
 
 
@@ -90,7 +87,7 @@ class ThreadRead(BaseModel):
         default=None,
         description="Опциональный заголовок треда.",
     )
-    created_at: datetime = Field(description="Время создания треда.")
+    created_at: Instant = Field(description="Время создания треда.")
     created_by: UserBrief = Field(description="Пользователь, создавший тред.")
 
 
@@ -113,7 +110,7 @@ class ThreadSummary(BaseModel):
         description="Краткий текстовый превью корневого сообщения.",
     )
     replies_count: int = Field(description="Количество ответов в треде.")
-    last_reply_at: datetime | None = Field(
+    last_reply_at: Instant | None = Field(
         default=None,
         description="Время последнего ответа.",
     )

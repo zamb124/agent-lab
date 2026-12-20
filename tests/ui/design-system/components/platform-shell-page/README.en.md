@@ -29,7 +29,7 @@ The component provides the shared platform interface for shell page. The impleme
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The contract runs the browser scenarios in [`platform-shell-page.spec.ts`](../../../../frontend_core/browser/components/platform-shell-page.spec.ts).
 
 ## Keyboard and accessibility
 

@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 from core.context import get_context
-from core.mail.enqueue import enqueue_mail_mark_seen
 from core.mail.exceptions import MailConfigError, MailPermissionError
 from core.mail.models import (
     MailAttachment,
@@ -283,12 +282,7 @@ class MailClient:
             uid=uid,
             folder=folder,
             company_id=self._company_id(),
-        )
-        await enqueue_mail_mark_seen(
-            company_id=self._company_id(),
-            mailbox_binding_id=mailbox_binding_id,
-            folder=folder,
-            uid=uid,
+            mark_seen=False,
         )
         return message.model_dump(mode="json")
 
@@ -306,14 +300,8 @@ class MailClient:
                 uid=uid,
             ),
             company_id=self._company_id(),
+            mark_seen=False,
         )
-        for marked_uid in result.marked_seen_uids:
-            await enqueue_mail_mark_seen(
-                company_id=self._company_id(),
-                mailbox_binding_id=mailbox_binding_id,
-                folder=folder,
-                uid=marked_uid,
-            )
         return result.model_dump(mode="json")
 
     async def sync_now(self, mailbox_binding_id: str) -> JsonObject:

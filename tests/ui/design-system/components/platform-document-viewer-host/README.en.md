@@ -29,7 +29,7 @@ The component provides the shared platform interface for document viewer host. T
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Switching document types leaves one viewer. Clearing `openConfig` removes it.
 
 ## Keyboard and accessibility
 

@@ -201,6 +201,23 @@ async def test_spa_private_route_served_with_noindex_header(frontend_client: Asy
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/login", "/dashboard"])
+async def test_native_launch_keeps_web_release(frontend_client: AsyncClient, path: str, auth_token: str) -> None:
+    if path == "/dashboard":
+        frontend_client.cookies.set("auth_token", auth_token)
+    headers = {"Accept": "text/html", "User-Agent": "Linnex/1 LinnexProduct/agents"}
+    native = await frontend_client.get(path, headers=headers)
+    browser = await frontend_client.get(path, headers={"Accept": "text/html"})
+    assert native.status_code == browser.status_code == 200
+    assert "user-agent" in native.headers["vary"].lower()
+    assert "user-agent" in browser.headers["vary"].lower()
+    entry = 'src="/static/frontend/index.js'
+    launch = 'src="/static/frontend/launch.js'
+    assert browser.text.count(entry) == native.text.count(launch) == 1
+    assert native.text.split(launch)[1].split('"')[0] == browser.text.split(entry)[1].split('"')[0]
+
+
+@pytest.mark.asyncio
 async def test_sitemap_blog_survives_malformed_index(
     frontend_client: AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -7,19 +7,16 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from pydantic import ConfigDict
 
 from core.customers.enums import CustomerStatus
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.utils.ids import generate_id
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+from core.utils.time import utcnow
 
 
 class Customer(PlatformModel):
@@ -35,9 +32,9 @@ class Customer(PlatformModel):
     phone_e164: str = DbField(max_length=32, db_index=True)
     name: str | None = DbField(default=None, max_length=200)
     status: CustomerStatus = DbField(default=CustomerStatus.ACTIVE)
-    created_at: datetime = DbField(default_factory=_now)
-    updated_at: datetime = DbField(default_factory=_now)
-    last_login_at: datetime | None = DbField(default=None)
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
+    last_login_at: datetime | None = instant_field(default=None)
 
     class Meta:
         is_table: bool = True
@@ -56,11 +53,11 @@ class Customer(PlatformModel):
     @classmethod
     async def touch_login(cls, customer_id: str) -> None:
         _ = await cls.objects.filter(customer_id=customer_id).update(
-            last_login_at=_now(), updated_at=_now()
+            last_login_at=utcnow(), updated_at=utcnow()
         )
 
     @classmethod
     async def set_name(cls, customer_id: str, name: str) -> None:
         _ = await cls.objects.filter(customer_id=customer_id).update(
-            name=name.strip()[:200], updated_at=_now()
+            name=name.strip()[:200], updated_at=utcnow()
         )

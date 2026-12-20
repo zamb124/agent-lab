@@ -21,6 +21,8 @@ alwaysApply: false
 
 ## Инварианты
 
+Цели переноса по `board_column_id` и `state` различаются. Состояние и допустимость перехода определяет Worktracker. Вычислять статус задачи из позиции колонки в UI запрещено. Общая проекция → `ui_components.mdc` § WorkItem в чужом UI. `[без гейта]`
+
 ### Задача и исполнитель
 
 - `platform-work-item-picker` хранит только границы пройденных страниц и ключ выбранной задачи. При возврате заново читает страницу, при смене пользователя, компании, отключении или отказе в доступе сбрасывает границы. «Назад» возвращает на одну страницу, «К началу» доступно с третьей.
@@ -57,7 +59,8 @@ alwaysApply: false
 
 ## Интеграции
 
-- Потребители с доступом к базе пишут через `WorkItemService` из своего DI: flows — `HitlWorkItemService` и builtins `work_item_*` (`apps/flows/tools/worktracker/work_item_tools.py`), CRM — `CrmWorkItemService` → `crm.mdc § Инварианты`.
+- Для UI, SDK и инструментов агента Worktracker публикует общие операции через `publish` в `apps/worktracker/realtime/command_router.py`. Поручения Sandbox принимает `apps/worktracker/api/capabilities.py` с проверкой пользователя и прав. Контракт `work_*` задаёт `sandbox_tool`, преобразование аргументов и результата выполняет `apps/sandbox/src/worktracker.rs`.
+- Внутренние сценарии Flows и CRM используют `WorkItemService` через `HitlWorkItemService` и `CrmWorkItemService` соответственно.
 - Flows читает шину consumer group `flows` (`PlatformEventConsumerService`, `apps/flows/src/services/platform_event_consumer.py`): `completed` — resume HITL, `assigned` — inbox flow-сотрудника с write-back `FlowSessionLink` и системным `WorkItemComment` → `flow_employee.mdc § Интеграции`.
 - CRM-задача лежит на доске `board_key=task` или `task:<subtype>` пространства.
 - UI задачи вне `apps/worktracker` — только core UI Kit `platform-work-item-badge`, `platform-work-item-preview`, `platform-work-item-row`, `platform-work-item-board`, `platform-work-item-detail` (`core/frontend/static/lib/components/`) и фабрики `worktracker/work_item_get`, `worktracker/work_item_counts`, `worktracker/work_items` (`core/frontend/static/lib/events/resources/work-items.resource.ts`), которые `PlatformApp` регистрирует во всех сервисах → `ui_components.mdc § WorkItem в чужом UI`.

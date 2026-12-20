@@ -30,7 +30,7 @@ The component provides the shared platform interface for searchable combobox. Th
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The contract runs the browser scenarios in [`platform-searchable-combobox.spec.ts`](../../../../frontend_core/browser/components/platform-searchable-combobox.spec.ts).
 
 ## Keyboard and accessibility
 

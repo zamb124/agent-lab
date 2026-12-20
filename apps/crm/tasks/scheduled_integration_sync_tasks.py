@@ -7,7 +7,6 @@ Cron: unified синхронизация интеграции namespace (entitie
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
 
 from apps.crm.di import Di
 from apps.crm.models.task import CRMTask
@@ -19,6 +18,7 @@ from apps.crm.tasks.task_names import SCHEDULED_NAMESPACE_INTEGRATION_UNIFIED_SY
 from core.logging import get_logger
 from core.tasks import platform_task
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -52,7 +52,7 @@ async def scheduled_namespace_integration_unified_sync(
         )
         if existing is not None:
             logger.info("crm.scheduled_namespace_integration_unified_sync", job=job, task_id=existing.task_id)
-            skip_now = datetime.now(timezone.utc)
+            skip_now = utcnow()
             skip_tid = str(uuid.uuid4())
             _ = await CRMTask.create(
                 CRMTask(
@@ -84,7 +84,7 @@ async def scheduled_namespace_integration_unified_sync(
             }
 
     sync_task_id = str(uuid.uuid4())
-    sync_started = datetime.now(timezone.utc)
+    sync_started = utcnow()
     _ = await CRMTask.create(
         CRMTask(
             task_id=sync_task_id,
@@ -128,7 +128,7 @@ async def scheduled_namespace_integration_unified_sync(
         done_patch["entities_stats"] = {key: value for key, value in entities_stats.items()}
         done_patch["fields_stats"] = {key: value for key, value in fields_stats.items()}
 
-        done_at = datetime.now(timezone.utc)
+        done_at = utcnow()
         await CRMTask.patch_progress(
             sync_task_id,
             company_id,
@@ -155,7 +155,7 @@ async def scheduled_namespace_integration_unified_sync(
             "fields_stats": done_patch["fields_stats"],
         }
     except Exception as exc:
-        fail_at = datetime.now(timezone.utc)
+        fail_at = utcnow()
         await CRMTask.patch_progress(
             sync_task_id,
             company_id,

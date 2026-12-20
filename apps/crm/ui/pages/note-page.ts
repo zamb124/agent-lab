@@ -45,7 +45,6 @@ import type {
     OpController,
     ResourceController,
 } from '@platform/lib/base/use-resource.js';
-import type { PlatformEvent } from '@platform/lib/events/contract.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 function anyRecord(value: unknown): Record<string, unknown> | null {
@@ -71,7 +70,7 @@ export class CRMNotePage extends CRMNamespacePage {
     };
     declare noteId: string;
     declare _card: Record<string, unknown> | null;
-    declare _cardError: string;
+    declare _cardError: boolean;
     declare _noteUnavailable: boolean;
     declare _mode: 'view' | 'edit';
     declare _mobileHeaderPanel: string;
@@ -189,7 +188,7 @@ export class CRMNotePage extends CRMNamespacePage {
         super();
         this.noteId = '';
         this._card = null;
-        this._cardError = '';
+        this._cardError = false;
         this._noteUnavailable = false;
         this._mode = 'view';
         this._mobileHeaderPanel = '';
@@ -257,7 +256,7 @@ export class CRMNotePage extends CRMNamespacePage {
             if (note?.entity_id === this.noteId) this._noteUnavailable = false;
         });
         this.useEvent(this._cardOp.op.events.SUCCEEDED, (event) => {
-            if (this._isStaleEntityCardOpEvent(event)) {
+            if (this._cardOp.isStaleResult(event)) {
                 return;
             }
             const p = anyRecord(event.payload);
@@ -266,16 +265,14 @@ export class CRMNotePage extends CRMNamespacePage {
                 throw new Error('crm/entity_card SUCCEEDED: payload.result missing');
             }
             this._card = result;
-            this._cardError = '';
+            this._cardError = false;
         });
         this.useEvent(this._cardOp.op.events.FAILED, (event) => {
-            if (this._isStaleEntityCardOpEvent(event)) {
+            if (this._cardOp.isStaleResult(event)) {
                 return;
             }
-            const p = anyRecord(event.payload);
-            const err = p !== null && isPlainRecord(p.error) ? p.error : null;
             this._card = null;
-            this._cardError = err !== null && typeof err.message === 'string' ? err.message : 'load_failed';
+            this._cardError = true;
         });
         this.useEvent(this._tasks.resource.events.LIST_LOADED, () => {
             this.requestUpdate();
@@ -304,7 +301,7 @@ export class CRMNotePage extends CRMNamespacePage {
             this._lastDraftVersion = null;
             this._lastAutoOpenedDraftVersion = null;
             this._card = null;
-            this._cardError = '';
+            this._cardError = false;
             this._lastRequestedId = '';
             this._mode = 'view';
             return;
@@ -317,7 +314,7 @@ export class CRMNotePage extends CRMNamespacePage {
             this._lastDraftVersion = null;
             this._lastAutoOpenedDraftVersion = null;
             this._card = null;
-            this._cardError = '';
+            this._cardError = false;
             this._mode = 'edit';
             return;
         }
@@ -368,13 +365,6 @@ export class CRMNotePage extends CRMNamespacePage {
      * Два быстрых `crm/note/updated` при analyze→apply порождают параллельные GET card;
      * ответ без связей может прийти позже свежего — не перезаписываем UI.
      */
-    _isStaleEntityCardOpEvent(event: PlatformEvent | null): boolean {
-        const meta = event && event.meta;
-        const causationId = meta && typeof meta.causation_id === 'string' ? meta.causation_id : null;
-        const latestId = this._cardOp.lastRequestId;
-        return causationId !== null && latestId !== null && causationId !== latestId;
-    }
-
     _reloadCurrent() {
         if (typeof this.noteId !== 'string' || this.noteId.length === 0 || this._isDraftId(this.noteId)) {
             return;
@@ -386,10 +376,7 @@ export class CRMNotePage extends CRMNamespacePage {
     }
 
     _reloadCardOnly() {
-        this._cardOp.run({ entity_id: this.noteId }).catch((error) => {
-            const message = error instanceof Error ? error.message : 'load_failed';
-            this._cardError = message;
-        });
+        void this._cardOp.run({ entity_id: this.noteId });
     }
 
     override disconnectedCallback(): void {
@@ -771,7 +758,7 @@ export class CRMNotePage extends CRMNamespacePage {
             return html`
                 ${this._renderMobilePageHeader(false)}
                 <div class="body">
-                    <platform-empty-state icon="warning" title=${this.t('note_page.not_found_title')} hint=${this._cardError}>
+                    <platform-empty-state icon="warning" title=${this.t('note_page.not_found_title')} hint=${this._cardError ? this.t('entity_modal.load_failed') : ''}>
                         <platform-button variant="secondary" @click=${this._onBackToNotes}>
                             ${this.t('note_page.back_to_notes')}
                         </platform-button>

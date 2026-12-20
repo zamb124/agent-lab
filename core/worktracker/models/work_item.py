@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self, TypedDict, Unpack
 
 from oxyde import Field as DbField
 from oxyde import Index, execute_raw
-from pydantic import field_validator
 
 from core.files.file_ref import FileRef
 from core.identity.flow_employee import flow_employee_user_id
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.types import JsonValue, parse_json_object, require_json_object
 from core.variables.models import VariableMap
@@ -74,8 +73,8 @@ class WorkItem(PlatformModel):
     company_id: str = DbField(max_length=100, min_length=1, db_index=True)
     title: str = DbField(min_length=1, db_type="TEXT")
     created_by: UserActor | SystemActor = DbField(db_type="JSONB", discriminator="actor_kind")
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     namespace: str | None = DbField(default=None, max_length=100)
     description: str = DbField(default="", db_type="TEXT")
     kind: WorkItemKind = DbField(default=WorkItemKind.GENERIC, max_length=32, db_type="TEXT")
@@ -83,7 +82,7 @@ class WorkItem(PlatformModel):
     board_id: str | None = DbField(default=None, max_length=64)
     board_column_id: str | None = DbField(default=None, max_length=64)
     priority: WorkItemPriority = DbField(default=WorkItemPriority.NORMAL, max_length=16, db_type="TEXT")
-    due_date: datetime | None = DbField(default=None)
+    due_date: datetime | None = instant_field(default=None)
     labels: list[str] = DbField(default_factory=list, db_type="JSONB")
     assignment: UnassignedAssignment | UsersAssignment | QueueAssignment = DbField(
         default_factory=UnassignedAssignment,
@@ -109,13 +108,6 @@ class WorkItem(PlatformModel):
     attachments: list[FileRef] = DbField(default_factory=list, db_type="JSONB")
     interaction_policy: WorkItemInteractionPolicy | None = None
 
-    @field_validator("created_at", "updated_at", "due_date", mode="after")
-    @classmethod
-    def _bind_utc(cls, value: datetime | None) -> datetime | None:
-        """Postgres timestamps without a zone represent UTC, including deadlines read back from storage."""
-        if value is None or value.tzinfo is not None:
-            return value
-        return value.replace(tzinfo=UTC)
 
     class Meta:
         is_table: bool = True

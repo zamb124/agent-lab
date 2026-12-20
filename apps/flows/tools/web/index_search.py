@@ -6,11 +6,10 @@ from typing import Literal
 
 from pydantic import Field
 
-from apps.flows.src.tools.decorator import tool
-from core.clients.search_client import SearchClient
+from apps.flows.src.tools.sandbox_tool import sandbox_tool
 from core.models import StrictBaseModel
-from core.search.models import MetaSearchRequest, SearchMode
-from core.types import JsonObject, require_json_object
+from core.search.models import SearchMode
+from core.search.public import PUBLIC_SEARCH_WALL_TIME_SECONDS
 
 
 class IndexSearchToolArgs(StrictBaseModel):
@@ -24,32 +23,13 @@ class IndexSearchToolArgs(StrictBaseModel):
     limit: int = Field(default=8, ge=1, le=20, description="Max results returned.")
 
 
-async def _index_search_impl(
-    query: str, search_index_ids: list[str], limit: int = 8, *, search_client: SearchClient
-) -> JsonObject:
-    response = await search_client.search(
-        MetaSearchRequest(
-            query=query,
-            limit=limit,
-            providers=["index"],
-            index_ids=search_index_ids,
-        )
-    )
-    return require_json_object(response.model_dump(mode="json"), "index_search")
-
-
-@tool(
+index_search = sandbox_tool(
     name="index_search",
     description="Hybrid search across platform RAG indexes by search_index_id slug",
     tags=["web"],
+    timeout_seconds=PUBLIC_SEARCH_WALL_TIME_SECONDS,
     parameters_model=IndexSearchToolArgs,
 )
-async def index_search(
-    query: str, search_index_ids: list[str], limit: int = 8, *, search_client: SearchClient
-) -> JsonObject:
-    return await _index_search_impl(
-        query=query, search_index_ids=search_index_ids, limit=limit, search_client=search_client
-    )
 
 
 class RunetSearchToolArgs(StrictBaseModel):
@@ -57,16 +37,13 @@ class RunetSearchToolArgs(StrictBaseModel):
     limit: int = Field(default=8, ge=1, le=20, description="Max results returned.")
 
 
-@tool(
+runet_search = sandbox_tool(
     name="runet_search",
     description="Hybrid search in the runet platform index",
     tags=["web"],
+    timeout_seconds=PUBLIC_SEARCH_WALL_TIME_SECONDS,
     parameters_model=RunetSearchToolArgs,
 )
-async def runet_search(query: str, limit: int = 8, *, search_client: SearchClient) -> JsonObject:
-    return await _index_search_impl(
-        query=query, search_index_ids=["runet"], limit=limit, search_client=search_client
-    )
 
 
 class WebSearchToolArgs(StrictBaseModel):
@@ -102,7 +79,7 @@ class WebSearchToolArgs(StrictBaseModel):
     )
 
 
-@tool(
+web_search = sandbox_tool(
     name="web_search",
     codegen_capability="tools.web_search",
     description=(
@@ -111,28 +88,6 @@ class WebSearchToolArgs(StrictBaseModel):
         "Use provider_strategy='merge' with providers=['auto'] for broad research coverage."
     ),
     tags=["web"],
+    timeout_seconds=PUBLIC_SEARCH_WALL_TIME_SECONDS,
     parameters_model=WebSearchToolArgs,
 )
-async def web_search(
-    query: str,
-    providers: list[str],
-    provider_strategy: Literal["first_available", "merge"] = "merge",
-    language: str = "ru",
-    region: str = "ru",
-    mode: SearchMode = "research",
-    limit: int = 10,
-    *,
-    search_client: SearchClient,
-) -> JsonObject:
-    response = await search_client.search(
-        MetaSearchRequest(
-            query=query,
-            limit=limit,
-            providers=providers,
-            provider_strategy=provider_strategy,
-            language=language,
-            region=region,
-            mode=mode,
-        )
-    )
-    return require_json_object(response.model_dump(mode="json"), "web_search")

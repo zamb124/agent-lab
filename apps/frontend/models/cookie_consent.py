@@ -10,7 +10,7 @@ from oxyde import Index
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from apps.frontend.cookie_consent import CookieConsentDecision, CookieConsentLocale
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class CookieConsentCreateBody(BaseModel):
@@ -48,7 +48,7 @@ class CookieConsentRecord(PlatformModel):
         table_name: str = "cookie_consents"
         indexes: list[Index] = [Index(("apex_domain", "created_at"))]
 
-    created_at: datetime = DbField(db_index=True)
+    created_at: datetime = instant_field(db_index=True)
     brand_host: str = DbField(max_length=255)
     apex_domain: str = DbField(max_length=255)
     decision: CookieConsentDecision = DbField()

@@ -6,11 +6,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Coroutine, Iterable
-from datetime import date, datetime
+from collections.abc import Callable, Coroutine, Iterable
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import Enum
-from typing import ClassVar, Literal, Self, TypeGuard, overload, override
+from typing import TYPE_CHECKING, ClassVar, Literal, Self, TypeGuard, get_args, overload, override
 from uuid import UUID
 
 from oxyde import F, Field, Model, QueryManager
@@ -18,10 +18,28 @@ from oxyde.exceptions import UniqueViolationError
 from oxyde.models.base import OxydeModelMeta
 from oxyde.queries.base import SupportsExecute
 from oxyde.queries.select import Query
+from pydantic import TypeAdapter
+from pydantic.fields import FieldInfo
 
 from core.context.scope import current_active_company_id
 from core.models.database_alias import ensure_oxyde_alias
 from core.types import JsonValue, parse_json_object
+from core.utils.time import INSTANT_VALIDATOR, Instant
+
+_REQUIRED_INSTANT = TypeAdapter(Instant)
+_OPTIONAL_INSTANT = TypeAdapter(Instant | None)
+type InstantAdapter = TypeAdapter[datetime] | TypeAdapter[datetime | None]
+
+
+if TYPE_CHECKING:
+    instant_field = Field
+else:
+    def instant_field(**options: JsonValue | Callable[[], datetime]) -> FieldInfo:
+        """Oxyde теряет db_index и db_type у верхнего Annotated. Метаданные добавляем до регистрации."""
+        field: FieldInfo = Field(db_type="TIMESTAMPTZ", validate_default=True, **options)
+        field.metadata.append(INSTANT_VALIDATOR)
+        return field
+
 
 type PersistedValue = JsonValue | datetime | date | UUID | Decimal | Enum | F
 
@@ -212,6 +230,8 @@ class BoundQuery[TModel: "PlatformModel"](Query[TModel]):
                 client=client,
                 **values,
             )
+        for name in self.model_class.__instant_fields__.keys() & values.keys():
+            values[name] = self.model_class.__instant_fields__[name].validate_python(values[name])
         return await super().update(
             returning=returning,
             using=await self._using(using),
@@ -235,6 +255,8 @@ class BoundQuery[TModel: "PlatformModel"](Query[TModel]):
                 _ = data.setdefault("company_id", company_id)
             elif isinstance(instance, CompanyScopedModel) and instance.company_id == "":
                 instance.company_id = company_id
+        if instance is not None:
+            instance.check_stored_instants()
         return await super().create(
             instance=instance,
             using=await self._using(using),
@@ -257,8 +279,12 @@ class BoundQuery[TModel: "PlatformModel"](Query[TModel]):
             return await scoped.bulk_create(
                 objects, using=using, client=client, batch_size=batch_size
             )
+        batch = list(objects)
+        for item in batch:
+            if not isinstance(item, dict):
+                item.check_stored_instants()
         return await super().bulk_create(
-            objects,
+            batch,
             using=await self._using(using),
             client=client,
             batch_size=batch_size,
@@ -278,8 +304,11 @@ class BoundQuery[TModel: "PlatformModel"](Query[TModel]):
             return await scoped.bulk_update(
                 objects, fields, using=using, client=client
             )
+        batch = list(objects)
+        for item in batch:
+            item.check_stored_instants()
         return await super().bulk_update(
-            objects,
+            batch,
             fields,
             using=await self._using(using),
             client=client,
@@ -368,6 +397,7 @@ class PlatformModelMeta(OxydeModelMeta):
             setattr(created, "list", list_method)
         if _is_platform_table(created):
             created.embed_json_documents()
+            created.check_instant_fields()
         return created
 
 
@@ -381,6 +411,11 @@ class PlatformModel(Model, metaclass=PlatformModelMeta):
     __database_alias__: ClassVar[str | None] = None
     __database_aliases__: ClassVar[tuple[str, ...]] = ()
     __global_model__: ClassVar[bool] = False
+    # Oxyde resolves inherited annotations in each table's module. A reference to
+    # this module's InstantAdapter there prevents registration of all columns.
+    if TYPE_CHECKING:
+        __instant_fields__: ClassVar[dict[str, InstantAdapter]]
+    __instant_fields__ = {}
 
     @override
     async def save(
@@ -390,6 +425,7 @@ class PlatformModel(Model, metaclass=PlatformModelMeta):
         using: str | None = None,
         update_fields: Iterable[str] | None = None,
     ) -> Self:
+        self.check_stored_instants()
         alias = using
         if alias is None:
             aliases = type(self).__database_aliases__
@@ -484,6 +520,39 @@ class PlatformModel(Model, metaclass=PlatformModelMeta):
         for row in rows:
             found[cls._entity_id(row)] = row
         return found
+
+    @classmethod
+    def check_instant_fields(cls) -> None:
+        adapters: dict[str, InstantAdapter] = {}
+        # Обходим объявления. Пустой реестр Oxyde не должен отключать проверку.
+        for name, field in cls.model_fields.items():
+            annotation = field.annotation
+            if annotation is not datetime and datetime not in get_args(annotation) and Instant not in get_args(annotation):
+                continue
+            column = cls._db_meta.field_metadata.get(name)
+            if INSTANT_VALIDATOR not in field.metadata or (
+                cls._is_table and (column is None or column.db_type != "TIMESTAMPTZ")
+            ):
+                raise TypeError(f"{cls.__name__}.{name} requires instant_field()")
+            nullable = column.nullable if column is not None else type(None) in get_args(annotation)
+            adapters[name] = _OPTIONAL_INSTANT if nullable else _REQUIRED_INSTANT
+        cls.__instant_fields__ = adapters
+
+    @override
+    def __setattr__(self, name: str, value: object) -> None:
+        adapter = self.__instant_fields__.get(name)
+        if adapter is not None:
+            value = adapter.validate_python(value)
+        super().__setattr__(name, value)
+
+    def check_stored_instants(self) -> None:
+        """model_copy(update=...) и model_construct пропускают валидацию Pydantic."""
+        for name, adapter in self.__instant_fields__.items():
+            value: PersistedValue = self.__dict__.get(name)
+            if value is not None and (not isinstance(value, datetime) or value.tzinfo is not UTC):
+                raise ValueError(f"{type(self).__name__}.{name} must be UTC")
+            if value is None and adapter is _REQUIRED_INSTANT:
+                raise ValueError(f"{type(self).__name__}.{name} cannot be null")
 
     @classmethod
     def embed_json_documents(cls) -> None:

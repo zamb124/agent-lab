@@ -506,8 +506,12 @@ export interface WikiMarkdownParseResponse {
  */
 export interface WikiMarkdownResponse {
     "wiki_page_id": string;
-    "title"?: string | undefined;
-    "markdown"?: string | undefined;
+    "title": string;
+    "markdown": string;
+    /**
+     * Page version read with the body. Pass unchanged when proposing a replacement.
+     */
+    "updated_at": string;
     [key: string]: unknown;
 }
 
@@ -600,6 +604,8 @@ export interface WikiPageAccessChangedEventPayload {
  * WikiPageContentUpdatePayload
  */
 export interface WikiPageContentUpdatePayload {
+    "expected_updated_at"?: string | null | undefined;
+    "request_id"?: string | null | undefined;
     "content"?: ProseMirrorNode | null | undefined;
     /**
      * Новое содержимое в markdown. Взаимоисключимо с content.
@@ -615,6 +621,10 @@ export interface WikiPageContentUpdatePayload {
  * WikiPageCreateRequest
  */
 export interface WikiPageCreateRequest {
+    /**
+     * Stable key for retrying the same page creation.
+     */
+    "request_id"?: string | null | undefined;
     "title"?: string | undefined;
     "parent_page_id"?: string | null | undefined;
     "icon"?: string | undefined;
@@ -648,9 +658,12 @@ export interface WikiPageEventPayload {
 }
 
 /**
- * WikiPageIdPayload
+ * WikiPageIdArgs
  */
-export interface WikiPageIdPayload {
+export interface WikiPageIdArgs {
+    /**
+     * wiki_page_id from tools/UI. Never invent.
+     */
     "wiki_page_id": string;
     [key: string]: unknown;
 }
@@ -870,29 +883,29 @@ export interface WikiCommandMap {
     "wiki/comments/resolve_requested": { payload: WikiCommentResolvePayload; result: WikiComment },
     "wiki/company/init_requested": { payload: WikiCompanyInitPayload; result: unknown },
     "wiki/namespaces/list_requested": { payload: NamespacesListPayload; result: OffsetPage_Namespace_ },
-    "wiki/pages/access_requested": { payload: WikiPageIdPayload; result: WikiPageAccess },
+    "wiki/pages/access_requested": { payload: WikiPageIdArgs; result: WikiPageAccess },
     "wiki/pages/children_list_requested": { payload: WikiChildrenPayload; result: ListResponse_WikiPageSummary_ },
     "wiki/pages/comment_create_requested": { payload: WikiCommentCreatePayload; result: WikiComment },
-    "wiki/pages/comments_list_requested": { payload: WikiPageIdPayload; result: ListResponse_WikiComment_ },
+    "wiki/pages/comments_list_requested": { payload: WikiPageIdArgs; result: ListResponse_WikiComment_ },
     "wiki/pages/company_visible_requested": { payload: WikiCompanyVisiblePayload; result: WikiPageAccess },
     "wiki/pages/content_update_requested": { payload: WikiPageContentUpdatePayload; result: WikiPageResponse },
     "wiki/pages/create_requested": { payload: WikiPageCreateRequest; result: WikiPageResponse },
     "wiki/pages/deleted_list_requested": { payload: EmptyPayload; result: WikiTreeResponse },
-    "wiki/pages/item_requested": { payload: WikiPageIdPayload; result: WikiPageResponse },
+    "wiki/pages/item_requested": { payload: WikiPageIdArgs; result: WikiPageResponse },
     "wiki/pages/list_requested": { payload: EmptyPayload; result: WikiTreeResponse },
     "wiki/pages/markdown_create_requested": { payload: WikiMarkdownImportRequest; result: WikiMarkdownImportResponse },
-    "wiki/pages/markdown_file_requested": { payload: WikiPageIdPayload; result: WikiMarkdownFileResult },
+    "wiki/pages/markdown_file_requested": { payload: WikiPageIdArgs; result: WikiMarkdownFileResult },
     "wiki/pages/markdown_import_requested": { payload: WikiMarkdownImportPagePayload; result: WikiMarkdownImportResponse },
     "wiki/pages/markdown_parse_requested": { payload: WikiMarkdownParseRequest; result: WikiMarkdownParseResponse },
-    "wiki/pages/markdown_requested": { payload: WikiPageIdPayload; result: WikiMarkdownResponse },
+    "wiki/pages/markdown_requested": { payload: WikiPageIdArgs; result: WikiMarkdownResponse },
     "wiki/pages/member_add_requested": { payload: WikiMemberUpsertPayload; result: WikiPageAccess },
     "wiki/pages/member_remove_requested": { payload: WikiMemberRemovePayload; result: WikiPageAccess },
     "wiki/pages/move_namespace_requested": { payload: WikiPageMoveNamespacePayload; result: WikiPageResponse },
     "wiki/pages/move_requested": { payload: WikiPageMovePayload; result: WikiPageResponse },
     "wiki/pages/properties_update_requested": { payload: WikiPagePropertiesUpdatePayload; result: WikiPageResponse },
     "wiki/pages/public_link_requested": { payload: WikiPublicLinkPayload; result: WikiPublicLinkResponse },
-    "wiki/pages/remove_requested": { payload: WikiPageIdPayload; result: unknown },
-    "wiki/pages/restore_requested": { payload: WikiPageIdPayload; result: WikiPageResponse },
+    "wiki/pages/remove_requested": { payload: WikiPageIdArgs; result: unknown },
+    "wiki/pages/restore_requested": { payload: WikiPageIdArgs; result: WikiPageResponse },
     "wiki/pages/revisions_list_requested": { payload: WikiRevisionsListPayload; result: ListResponse_WikiRevisionSummary_ },
     "wiki/revisions/item_requested": { payload: WikiRevisionIdPayload; result: WikiRevision },
     "wiki/revisions/restore_requested": { payload: WikiRevisionIdPayload; result: WikiPageResponse },

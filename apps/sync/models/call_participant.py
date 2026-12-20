@@ -8,7 +8,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class SyncCallParticipant(PlatformModel):
@@ -34,8 +34,8 @@ class SyncCallParticipant(PlatformModel):
     call_id: str = DbField(max_length=64)
     user_id: str = DbField(max_length=64)
     status: str = DbField(default="invited", max_length=16)
-    joined_at: datetime | None = DbField(default=None)
-    left_at: datetime | None = DbField(default=None)
+    joined_at: datetime | None = instant_field(default=None)
+    left_at: datetime | None = instant_field(default=None)
 
     @classmethod
     async def mark_call_participant_status(

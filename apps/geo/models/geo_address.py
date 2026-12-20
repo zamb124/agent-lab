@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, NamedTuple, Self, TypedDict
 
 from oxyde import Field as DbField
@@ -21,8 +21,9 @@ from apps.geo.models.sql_row import (
     sql_int,
     sql_str,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, JsonValue, SqlParameterValue, require_json_object
+from core.utils.time import utcnow
 
 
 class GeoAddressMatchSqlRow(TypedDict):
@@ -99,7 +100,7 @@ class GeoAddress(PlatformModel):
     gar_guid: str = DbField(default="", max_length=36)
     canonical_name: str = DbField(default="", db_type="TEXT")
     cadastral_number: str = DbField(default="", max_length=32)
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
 
     @classmethod
     async def update_live_columns(cls, row_id: int, values: dict[str, SqlParameterValue]) -> None:
@@ -618,7 +619,7 @@ class GeoAddress(PlatformModel):
         for offset in range(0, len(rows), step):
             chunk = rows[offset : offset + step]
             params: list[SqlParameterValue] = []
-            created_at = datetime.now(UTC)
+            created_at = utcnow()
             for row in chunk:
                 params.extend(
                     [

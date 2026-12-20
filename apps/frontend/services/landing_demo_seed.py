@@ -4,14 +4,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 from apps.frontend.models import LandingDemoSpec
 from core.context import clear_context, set_context
 from core.logging import get_logger
 from core.models.context_models import Context
 from core.models.embed_models import EmbedConfig, EmbedStatus
 from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -114,7 +113,7 @@ async def ensure_system_landing_demo_embeds() -> None:
     )
     _ = set_context(ctx)
     try:
-        now = datetime.now(timezone.utc)
+        now = utcnow()
 
         for spec in LANDING_DEMO_SPECS:
             embed_id = spec.embed_id

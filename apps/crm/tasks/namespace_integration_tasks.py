@@ -6,8 +6,6 @@ TaskIQ: фоновая синхронизация интеграций namespace
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import core.tracing.attributes as trace_attributes
 from apps.crm.di import Di
 from apps.crm.models.task import CRMTask
@@ -18,6 +16,7 @@ from core.logging import get_logger
 from core.tasks import platform_task
 from core.tracing.operation_span import traced_operation
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -97,7 +96,7 @@ async def run_namespace_integration_job(
         if not task_row.cancel_requested:
             return False
         pct = int(task_row.progress_pct)
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         await CRMTask.patch_progress(
             task_id,
             company_id,
@@ -167,7 +166,7 @@ async def run_namespace_integration_job(
             status="completed",
             stage="completed",
             progress_pct=100,
-            completed_at=datetime.now(timezone.utc),
+            completed_at=utcnow(),
             payload_patch={"stats": stats},
         )
         title = _notification_title(label, job=job, ok=True)
@@ -204,7 +203,7 @@ async def run_namespace_integration_job(
             status="failed",
             stage="failed",
             progress_pct=100,
-            completed_at=datetime.now(timezone.utc),
+            completed_at=utcnow(),
             error_message=err_text,
         )
         title = _notification_title(label, job=job, ok=False)

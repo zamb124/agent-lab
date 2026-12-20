@@ -9,7 +9,7 @@ from apps.flows.realtime.lara_operations import (
     op_flows_lara_pending_actions_apply,
     op_flows_lara_pending_actions_reject,
 )
-from apps.flows.src.services.lara_action_engine import LaraPendingAction
+from core.capabilities.action_engine import PendingAction
 from core.context import require_context
 
 router = APIRouter(prefix="/lara", tags=["Lara"])
@@ -19,7 +19,7 @@ router = APIRouter(prefix="/lara", tags=["Lara"])
 async def lara_pending_actions_apply(
     body: LaraPendingActionApplyPayload,
     di: Di,
-) -> LaraPendingAction:
+) -> PendingAction:
     return await op_flows_lara_pending_actions_apply(
         body,
         user=require_context().user,
@@ -28,5 +28,5 @@ async def lara_pending_actions_apply(
 
 
 @router.post("/pending-actions/reject")
-async def lara_pending_actions_reject(body: LaraDecisionPayload, di: Di) -> LaraPendingAction:
+async def lara_pending_actions_reject(body: LaraDecisionPayload, di: Di) -> PendingAction:
     return await op_flows_lara_pending_actions_reject(body, user=require_context().user, di=di)

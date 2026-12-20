@@ -18,6 +18,7 @@ import {
 import { decodePart, filesFromParts, firstDataFromParts, textFromParts } from '../../a2a/parts.js';
 import { platformFileIdFromDownloadUrl } from '../../utils/platform-files-url.js';
 import { flowUIText } from '../utils/text.js';
+import { memoryActivity, type MemoryActivityEvent } from './memory-activity.js';
 import { taskInterrupt, type FlowUiTaskInterrupt } from './operator-handoff-from-task.js';
 
 export interface FlowUiTask extends Record<string, unknown> {
@@ -31,6 +32,8 @@ export interface FlowUiTask extends Record<string, unknown> {
 
 export interface FlowUiSettings extends Record<string, unknown> {
     show_activity?: boolean;
+    show_memory?: boolean;
+    show_reflection?: boolean;
     tool_calls?: string | undefined;
     errors?: string | undefined;
     show_skill_loads?: boolean;
@@ -39,19 +42,10 @@ export interface FlowUiSettings extends Record<string, unknown> {
 
 export interface FlowUiStoreLike {
     orderedTasks(): FlowUiTask[];
+    resumingTaskId?: string | null;
     state: { files?: unknown };
     task(id: string | null): FlowUiTask | null | undefined;
     activeTaskId: string | null;
-}
-
-export interface FlowUiMemoryDetail {
-    kind: 'recall' | 'retain';
-    namespace: string;
-    hitCount: number;
-    writtenCount: number;
-    durationMs: number;
-    channels: string[];
-    entities: Array<{ name: string; entityType: string; sourceUrl?: string; score: number }>;
 }
 
 export interface FlowUiActivityItem {
@@ -60,12 +54,15 @@ export interface FlowUiActivityItem {
     status: string;
     label: string;
     detail: string;
-    memory?: FlowUiMemoryDetail;
+    memory?: MemoryActivityEvent;
 }
 
 export interface ConversationLogEntry {
     id: string;
     role: 'user' | 'assistant';
+    question?: boolean;
+    activity?: FlowUiActivityItem[];
+    files?: AnyRecord[];
     text: string;
 }
 
@@ -144,13 +141,17 @@ function fileRefFromPart(file: { url: string; filename: string; mediaType: strin
     };
 }
 
-export function userMessageOfTask(task: FlowUiTask): ConversationTurnUser | null {
-    const history = Array.isArray(task.history) ? task.history : [];
-    for (const raw of history) {
-        if (!isPlainRecord(raw)) continue;
-        const message = raw;
-        if (message.role !== 'ROLE_USER') continue;
+function* taskMessages(task: FlowUiTask) {
+    for (const message of Array.isArray(task.history) ? task.history : []) {
+        if (!isPlainRecord(message)) continue;
         if (typeof message.taskId === 'string' && message.taskId !== '' && message.taskId !== task.id) continue;
+        yield message;
+    }
+}
+
+export function userMessageOfTask(task: FlowUiTask): ConversationTurnUser | null {
+    for (const message of taskMessages(task)) {
+        if (message.role !== 'ROLE_USER') continue;
         const decoded = (Array.isArray(message.parts) ? message.parts : []).map(decodePart);
         const action = decoded.find((part) => part.kind === 'ui_action');
         return {
@@ -164,12 +165,9 @@ export function userMessageOfTask(task: FlowUiTask): ConversationTurnUser | null
 
 /** Реплики хода из history Task: текст пользователя, вопрос ask_user и ответ, которым закрыт tool call. */
 export function conversationLog(task: FlowUiTask): ConversationLogEntry[] {
-    const history = Array.isArray(task.history) ? task.history : [];
     const askUserCallIds = new Set<string>();
     const entries: ConversationLogEntry[] = [];
-    for (const raw of history) {
-        if (!isPlainRecord(raw)) continue;
-        if (typeof raw.taskId === 'string' && raw.taskId !== '' && raw.taskId !== task.id) continue;
+    for (const raw of taskMessages(task)) {
         const text = textFromParts(raw.parts);
         const metadata = isPlainRecord(raw.metadata) ? raw.metadata : {};
         const toolCalls = Array.isArray(metadata.tool_calls) ? metadata.tool_calls : [];
@@ -178,7 +176,9 @@ export function conversationLog(task: FlowUiTask): ConversationLogEntry[] {
             ? raw.messageId
             : `log-${entries.length}`;
         if (raw.role === 'ROLE_USER') {
-            if (text !== '') entries.push({ id: messageId, role: 'user', text });
+            const files = filesFromParts(raw.parts).map(fileRefFromPart);
+            if (text !== '' || files.length) entries.push({ id: messageId, role: 'user', text, files });
+            askUserCallIds.clear();
             continue;
         }
         if (raw.role !== 'ROLE_AGENT') continue;
@@ -188,10 +188,11 @@ export function conversationLog(task: FlowUiTask): ConversationLogEntry[] {
             if (callId !== '') askUserCallIds.add(callId);
             const args = isPlainRecord(call.arguments) ? call.arguments : {};
             const question = typeof args.question === 'string' ? args.question : '';
-            if (question !== '') entries.push({ id: callId !== '' ? callId : messageId, role: 'assistant', text: question });
+            if (question !== '') entries.push({ id: callId !== '' ? callId : messageId, role: 'assistant', text: question, question: true });
         }
         if (toolCallId !== '' && askUserCallIds.has(toolCallId)) {
             if (text !== '') entries.push({ id: messageId, role: 'user', text });
+            askUserCallIds.delete(toolCallId);
             continue;
         }
         if (toolCallId === '' && toolCalls.length === 0 && text !== '') {
@@ -215,7 +216,7 @@ function localToolTarget(args: unknown): string {
 }
 
 /** Чипы инструментов и ошибок нод из платформенных data-артефактов задачи. */
-export function taskActivity(task: FlowUiTask, settings: FlowUiSettings, locale: string): FlowUiActivityItem[] {
+export function taskActivity(task: FlowUiTask, settings: FlowUiSettings, locale: string, settled = isSettledTaskState(taskStatus(task)?.state)): FlowUiActivityItem[] {
     const showTools = settings.show_activity !== false && settings.tool_calls !== 'hidden';
     const detailed = settings.tool_calls === 'detailed';
     const byId = new Map<string, FlowUiActivityItem>();
@@ -235,66 +236,22 @@ export function taskActivity(task: FlowUiTask, settings: FlowUiSettings, locale:
             });
             continue;
         }
-        // Активность памяти: recall/retain артефакты едут тем же artifact-контуром —
-        // каждый чат видит, как агент обращается к памяти, живьём и по-человечески
-        if (name.startsWith('memory:recall:')) {
-            if (settings.show_activity === false) continue;
-            const hits = typeof payload.hit_count === 'number' ? payload.hit_count : 0;
-            const topItems = Array.isArray(payload.top) ? payload.top : [];
-            const channels = isPlainRecord(payload.channels) ? Object.keys(payload.channels) : [];
-            const channelLabels = channels.map(c => flowUIText(locale, `memory_channel_${c}`)).join(' · ');
-            const label = hits > 0
-                ? flowUIText(locale, 'memory_recall_hits').replace('{count}', String(hits))
-                : flowUIText(locale, 'memory_recall_empty');
-            const entities = topItems
-                .filter((t) => isPlainRecord(t) && typeof t.name === 'string' && t.name !== '')
-                .map((t) => ({
-                    name: String(t.name),
-                    ...(typeof t.source_url === 'string' && /^https?:\/\//i.test(t.source_url)
-                        ? { sourceUrl: t.source_url } : {}),
-                    entityType: typeof t.entity_type === 'string' ? t.entity_type : '',
-                    score: typeof t.score === 'number' ? t.score : 0,
-                }));
-            byId.set(String(artifact.artifactId), {
-                id: artifact.artifactId,
-                kind: 'memory',
-                label,
-                detail: [entities.slice(0, 3).map(entity => entity.name).join(' · '), channelLabels].filter((s) => s !== '').join('\n'),
-                status: 'done',
-                memory: {
-                    kind: 'recall',
-                    namespace: typeof payload.namespace === 'string' ? payload.namespace : '',
-                    hitCount: hits,
-                    writtenCount: 0,
-                    durationMs: typeof payload.duration_ms === 'number' ? payload.duration_ms : 0,
-                    channels,
-                    entities,
-                },
-            });
-            continue;
-        }
-        if (name.startsWith('memory:retain:')) {
-            if (settings.show_activity === false) continue;
-            const written = typeof payload.written_count === 'number' ? payload.written_count : 0;
-            byId.set(String(artifact.artifactId), {
-                id: artifact.artifactId,
-                kind: 'memory_retain',
-                label: flowUIText(locale, 'memory_retain_written'),
-                detail: '',
-                status: 'done',
-                memory: {
-                    kind: 'retain',
-                    namespace: typeof payload.namespace === 'string' ? payload.namespace : '',
-                    hitCount: 0,
-                    writtenCount: written,
-                    durationMs: 0,
-                    channels: [],
-                    entities: [],
-                },
+        const memory = memoryActivity(artifact.artifactId, name, payload);
+        if (memory) {
+            if (settings.show_activity === false || settings.show_memory === false) continue;
+            const channels = memory.channels.map(c => flowUIText(locale, `memory_channel_${c}`)).join(' · ');
+            const names = memory.entities.slice(0, 3).map(entity => entity.name).join(' · ');
+            const label = memory.kind === 'retain' ? flowUIText(locale, 'memory_retain_written')
+                : memory.hitCount > 0 ? flowUIText(locale, 'memory_recall_hits', { count: String(memory.hitCount) })
+                    : flowUIText(locale, 'memory_recall_empty');
+            byId.set(memory.id, {
+                id: memory.id, kind: memory.kind === 'recall' ? 'memory' : 'memory_retain',
+                label, detail: [names, channels].filter(Boolean).join('\n'), status: 'done', memory,
             });
             continue;
         }
         if (typeof payload.tool !== 'string' || typeof payload.tool_call_id !== 'string') continue;
+        if (payload.tool === 'ask_user') continue;
         const isSkill = payload.tool === 'load_agent_skill';
         if (isSkill ? settings.show_skill_loads === false : !showTools) continue;
         const previous = byId.get(payload.tool_call_id);
@@ -325,7 +282,7 @@ export function taskActivity(task: FlowUiTask, settings: FlowUiSettings, locale:
             status: isResult || (previous && previous.status === 'done') ? 'done' : 'running',
         });
     }
-    if (isSettledTaskState(taskStatus(task)?.state)) {
+    if (settled) {
         for (const item of byId.values()) if (item.status === 'running') item.status = 'done';
     }
     return [...byId.values(), ...errors];
@@ -352,11 +309,11 @@ export function taskCards(task: FlowUiTask): AnyRecord[] {
     return [...cards.values()];
 }
 
-export function taskText(task: FlowUiTask, artifactName: string): string {
+export function taskText(task: FlowUiTask, artifactName: string, separator = ''): string {
     return artifactsOf(task)
         .filter((artifact) => artifact.name === artifactName)
-        .map((artifact) => textFromParts(artifact.parts))
-        .join('');
+        .map((artifact) => textFromParts(artifact.parts)).filter(Boolean)
+        .join(separator);
 }
 
 /** Реплики HITL в порядке артефактов: пользователь ↔ оператор во время takeover. */
@@ -393,28 +350,63 @@ function interruptWithoutEcho(interrupt: FlowUiTaskInterrupt | null, text: strin
     return { ...interrupt, question: '' };
 }
 
-/**
- * @returns {{
- *   taskId: string, state: string, settled: boolean,
- *   user: { text: string, files: object[], action: object | null } | null,
- *   activity: object[], cards: object[], reasoning: string, text: string,
- *   author: object | null, dialogue: object[], interrupt: object | null,
- *   error: string, files: object[],
- * }}
- */
-export function conversationTurn(task: FlowUiTask, settings: FlowUiSettings, locale: string): ConversationTurn {
+// Each ask_user call ends a response stream. Its id joins the ordered artifacts to the
+// history snapshot, including after reopening a task with several interruptions.
+function exchangeLog(task: FlowUiTask, settings: FlowUiSettings, locale: string) {
+    const entries: ConversationLogEntry[] = [];
+    const artifacts = artifactsOf(task);
+    const boundaries = new Map<string, number>();
+    for (const [index, artifact] of artifacts.entries()) {
+        if (typeof artifact.name === 'string' && artifact.name.startsWith('tool_call:')) {
+            boundaries.set(artifact.name.slice('tool_call:'.length), index);
+        }
+    }
+    let start = 0;
+    for (const entry of conversationLog(task)) {
+        if (entry.question) {
+            const end = boundaries.get(entry.id);
+            if (end !== undefined && end >= start) {
+                const previous = { artifacts: artifacts.slice(start, end) };
+                const text = taskText(previous, RESPONSE_ARTIFACT_NAME, '\n\n');
+                const activity = taskActivity(previous, settings, locale, true);
+                const reasoning = settings.show_reasoning && reasoningActivity(taskText(previous, REASONING_ARTIFACT_NAME), locale);
+                if (reasoning) activity.push(reasoning);
+                const prior = entries.at(-1);
+                if (text && text.trim() !== entry.text.trim() && !(prior?.role === 'assistant' && prior.text === text)) {
+                    entries.push({ id: `response:${entry.id}`, role: 'assistant', text, activity });
+                } else entry.activity = activity;
+                start = end + 1;
+            }
+        }
+        entries.push(entry);
+    }
+    return { entries, current: { ...task, artifacts: artifacts.slice(start) } };
+}
+
+export function reasoningActivity(detail: string, locale: string) {
+    return detail ? { id: 'reasoning', kind: 'reasoning', status: 'done', label: flowUIText(locale, 'reasoning'), detail } : null;
+}
+
+export function conversationTurn(task: FlowUiTask, settings: FlowUiSettings, locale: string, resumingTaskId?: string | null): ConversationTurn {
     const status = taskStatus(task);
     const state = typeof status?.state === 'string' ? status.state : 'TASK_STATE_SUBMITTED';
-    const settled = isSettledTaskState(state);
+    const resuming = typeof task.id === 'string' && task.id === resumingTaskId;
+    const settled = !resuming && isSettledTaskState(state);
     const error = taskErrorText(task, settings, locale);
-    const responseArtifact = artifactsOf(task).find((artifact) => artifact.name === RESPONSE_ARTIFACT_NAME);
-    const interrupt = taskInterrupt(task);
-    let text = taskText(task, RESPONSE_ARTIFACT_NAME);
+    const { entries, current } = exchangeLog(task, settings, locale);
+    const responseArtifact = artifactsOf(current).find((artifact) => artifact.name === RESPONSE_ARTIFACT_NAME);
+    const interrupt = resuming ? null : taskInterrupt(task);
+    let text = taskText(current, RESPONSE_ARTIFACT_NAME, '\n\n');
     if (text === '' && interrupt !== null && interrupt.kind === 'user_message') text = interrupt.question;
     if (text === '' && state === 'TASK_STATE_COMPLETED') {
         const message = statusMessage(status);
         text = textFromParts(message?.parts);
     }
+    const last = entries.at(-1);
+    // A saved final model message can mirror just the last stream after earlier tool calls.
+    if (last?.role === 'assistant' && !last.question
+        && (last.text.trim() === text.trim() || text.trim().endsWith(`\n\n${last.text.trim()}`))) entries.pop();
+    if (last?.question && last.text.trim() === text.trim()) text = '';
     const dialogue = taskDialogue(task);
     const closing = dialogue.at(-1);
     // A completed handoff can carry the operator's closing reply both as a
@@ -427,12 +419,12 @@ export function conversationTurn(task: FlowUiTask, settings: FlowUiSettings, loc
         state,
         settled,
         user: userMessageOfTask(task),
-        entries: conversationLog(task),
-        activity: taskActivity(task, settings, locale).filter(
+        entries,
+        activity: taskActivity(current, settings, locale, settled).filter(
             item => item.kind !== 'error' || item.label !== error,
         ),
-        cards: taskCards(task),
-        reasoning: settings.show_reasoning === true ? taskText(task, REASONING_ARTIFACT_NAME) : '',
+        cards: taskCards(task).filter(card => settings.show_reflection !== false || card.type !== 'reflection'),
+        reasoning: settings.show_reasoning === true ? taskText(current, REASONING_ARTIFACT_NAME) : '',
         text,
         author: responseArtifact ? authorOf(responseArtifact) : null,
         dialogue,
@@ -442,7 +434,7 @@ export function conversationTurn(task: FlowUiTask, settings: FlowUiSettings, loc
 }
 
 export function conversationTurns(store: FlowUiStoreLike, settings: FlowUiSettings, locale: string): ConversationTurn[] {
-    return store.orderedTasks().map((task) => conversationTurn(task, settings, locale));
+    return store.orderedTasks().map(task => conversationTurn(task, settings, locale, store.resumingTaskId));
 }
 
 /** Уникальные FileRef сессии: вложения пользователя и файлы из проекции ``state.files``. */
@@ -457,8 +449,9 @@ export function sessionFiles(store: FlowUiStoreLike): AnyRecord[] {
         byKey.set(key, { ...(previous === undefined ? {} : previous), ...record });
     };
     for (const task of store.orderedTasks()) {
-        const user = userMessageOfTask(task);
-        if (user) user.files.forEach(put);
+        for (const message of taskMessages(task)) {
+            if (message.role === 'ROLE_USER') filesFromParts(message.parts).forEach(file => put(fileRefFromPart(file)));
+        }
     }
     if (Array.isArray(store.state.files)) store.state.files.forEach(put);
     return [...byKey.values()];

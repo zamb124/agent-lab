@@ -1,0 +1,76 @@
+{
+  "linnex": [
+    {
+      "route": "switch",
+      "start_ms": 373,
+      "status": 200,
+      "headers_ms": 42,
+      "body_ms": 42
+    },
+    {
+      "route": "destination",
+      "start_ms": 428,
+      "status": 200,
+      "headers_ms": 13,
+      "body_ms": 13
+    },
+    {
+      "route": "device_registration",
+      "start_ms": 628,
+      "status": 200,
+      "headers_ms": 23,
+      "body_ms": 23
+    },
+    {
+      "route": "activity_registration",
+      "start_ms": 2665,
+      "status": 200,
+      "headers_ms": 43,
+      "body_ms": 43
+    },
+    {
+      "route": "device_registration",
+      "start_ms": 20867,
+      "status": 200,
+      "headers_ms": 53,
+      "body_ms": 53
+    }
+  ],
+  "agents": [
+    {
+      "route": "switch",
+      "start_ms": 384,
+      "status": 200,
+      "headers_ms": 28,
+      "body_ms": 28
+    },
+    {
+      "route": "destination",
+      "start_ms": 425,
+      "status": 200,
+      "headers_ms": 10,
+      "body_ms": 10
+    },
+    {
+      "route": "device_registration",
+      "start_ms": 618,
+      "status": 200,
+      "headers_ms": 21,
+      "body_ms": 21
+    },
+    {
+      "route": "activity_registration",
+      "start_ms": 2627,
+      "status": 200,
+      "headers_ms": 47,
+      "body_ms": 47
+    },
+    {
+      "route": "device_registration",
+      "start_ms": 20849,
+      "status": 200,
+      "headers_ms": 22,
+      "body_ms": 23
+    }
+  ]
+}

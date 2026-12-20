@@ -29,7 +29,7 @@ The component provides the shared platform interface for document text viewer. T
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Changing the stream or closing cancels the pending request. The viewer also switches from HTML preview to source.
 
 ## Keyboard and accessibility
 

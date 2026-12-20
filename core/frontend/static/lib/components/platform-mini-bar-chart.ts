@@ -33,6 +33,7 @@ export class PlatformMiniBarChart extends PlatformElement {
             .track {
                 display: flex;
                 width: 100%;
+                box-sizing: border-box;
                 min-height: 10px;
                 border-radius: var(--radius-full);
                 overflow: hidden;
@@ -40,8 +41,8 @@ export class PlatformMiniBarChart extends PlatformElement {
                 border: 1px solid var(--glass-border-subtle);
             }
             .segment {
-                min-width: 2px;
-                transition: flex-grow var(--motion-duration-layout) var(--motion-ease-standard);
+                flex-basis: 0;
+                min-width: 0;
             }
             .legend {
                 display: flex;
@@ -50,6 +51,9 @@ export class PlatformMiniBarChart extends PlatformElement {
                 margin-top: var(--space-2);
             }
             .legend-item {
+                min-width: 0;
+                max-width: 100%;
+                overflow-wrap: anywhere;
                 display: inline-flex;
                 align-items: center;
                 gap: var(--space-2);
@@ -79,8 +83,8 @@ export class PlatformMiniBarChart extends PlatformElement {
     _total(): number {
         let sum = 0;
         for (const segment of this.segments) {
-            if (typeof segment.value !== 'number' || !Number.isFinite(segment.value)) {
-                throw new Error('platform-mini-bar-chart: segment.value must be finite number');
+            if (typeof segment.value !== 'number' || !Number.isFinite(segment.value) || segment.value < 0) {
+                throw new Error('platform-mini-bar-chart: segment.value must be a finite non-negative number');
             }
             sum += segment.value;
         }
@@ -93,11 +97,11 @@ export class PlatformMiniBarChart extends PlatformElement {
             return html`<div class="empty">${this.emptyLabel}</div>`;
         }
         return html`
-            <div class="track" role="img" aria-hidden="true">
+            <div class="track" aria-hidden="true">
                 ${this.segments.filter((segment) => segment.value > 0).map((segment) => html`
                     <div
                         class="segment"
-                        style="flex-grow: ${segment.value}; background: ${segment.color};"
+                        style="flex-grow: ${segment.value / total}; background: ${segment.color};"
                     ></div>
                 `)}
             </div>

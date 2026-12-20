@@ -20,6 +20,7 @@ from core.files.service import FilesService
 from core.models import StrictBaseModel
 from core.rag.base_provider import BaseRAGProvider
 from core.types import JsonObject
+from core.utils.time import format_instant
 
 EXPORT_PAGE_SIZE = 500
 EXPORT_MAX_ROWS = 10000
@@ -88,7 +89,7 @@ async def export_entities_to_file(
                         entity.description or "",
                         entity.status,
                         ",".join(entity.tags or []),
-                        entity.created_at.isoformat() if entity.created_at else "",
+                        format_instant(entity.created_at) if entity.created_at else "",
                     ]
                 )
         else:

@@ -8,6 +8,10 @@
 
 ## Какой прогон
 
+Для Sandbox запусти в `apps/sandbox` команды `cargo test --workspace --locked` и `cargo clippy --workspace --all-targets --locked -- -D warnings`. После `make test-up` проверь пользовательские программы на узле через `uv run python -m scripts.testing.sandbox_latency --wait-for-stack --count 3 --hot` и полный HTTP-вызов через `uv run python -m scripts.testing.sandbox_load --count 30 --clients 1 4`. В отчёте раздели время прогрева, назначение готовой VM и выполнение, укажи язык, параллелизм и число успешных запусков.
+
+Для времени Sandbox после `make test-up` запусти `uv run pytest tests/core/billing tests/frontend/api/test_billing_api.py tests/sandbox/guest/test_code_agent_gaps.py -q`. Проверь общую границу пакета при конкуренции, смену месяца, повторный settlement и отсутствие начисления за попадание в кэш.
+
 | Изменение | Прогон |
 |---|---|
 | Узкая правка домена | `make test-up` один раз, затем `uv run pytest tests/<домен>/ -q` |
@@ -90,7 +94,7 @@ DB_PROFILE=0 PYTEST_WORKERS_PROFILE=0 TEST_COVERAGE=0 make test   # без пр�
 | `flows` granian | 14 | CRM note-analyze A2A на live `:9001` делит процесс с параллельными A2A e2e |
 | `crm` granian | 8 | 10 gw бьют `/crm/api`; 1 worker — HOL `GET /tasks` и knowledge-import |
 | `secrets` granian | 4 | A2A analyze делает `require_can_view(company)` на resolve |
-| `sandbox` granian | 1 | лимит VM задаёт `NodeCapacity`, сборки делят `SANDBOX_EXEC__BUILD_CONCURRENCY` |
+| `sandbox serve` | 1 | число VM ограничивает контроллер узла, число сборок — `SANDBOX_EXEC__BUILD_CONCURRENCY` |
 | `search` granian, `search_worker`, `sync_worker` | 2 | — |
 | `crm_summary_worker` | 2 | daily/period summary идут очередью `crm_summary`, а не `crm` |
 | `flows_worker` | 8 | OCC ledger — per `session_id`; один consumer сериализует A2A, note-analyze остаётся `running` до poll 90 с |
@@ -98,7 +102,7 @@ DB_PROFILE=0 PYTEST_WORKERS_PROFILE=0 TEST_COVERAGE=0 make test   # без пр�
 | `idle_worker` | 2 | не масштабируется |
 | `rag_worker`, `a2a_push_worker`, остальные granian | 1 | не масштабируются |
 
-Недостаточная ёмкость при полном прогоне проявляется как `ServiceClientError`/`ReadTimeout` к `sandbox`, `NodeWallClockTimeoutError` в public search и `TaskiqResultTimeoutError` на параллельных tool/flow тестах. Executor'ы sandbox python/node раздают запросы через очередь свободных worker'ов (`_acquire_worker`/`_release_worker`), поэтому длинный запрос не блокирует соседей.
+При таймауте Sandbox раздели загрузку зависимостей, установку образа, очередь контроллера, назначение VM и исполнение. Сверь свободные слоты узла, занятые сборки и время ответов сервисов, вызываемых через capabilities.
 
 ## Таймауты пакетов
 
@@ -248,12 +252,31 @@ tests/
 
 ## Проверка Sandbox
 
-При проверке публикации запускай неизменённые стартеры SDK с подписанным вызовом инструмента и проекты CLI и A2A из Documents. После удаления образа с тестового узла повтори запуск по ID. Сверь digest, ответ и state. Для очереди проверь повторную заявку владельца, отмену и снятие блокировок.
+Подготовь [локальные окружения](../../../../docs/research/sandbox/local-kata.md) и сверь SHA-256. Выполни `make lint-sandbox test-sandbox-rust`. При изменении сборки или запуска проверь поставку по `devops-engineer`. Для загрузчика C# пересобери слой SDK через `scripts.dev.sandbox_sdk`. При изменении `Task` собери обе архитектуры через `make sandbox-build` и выпусти каталоги командой `sandbox release`.
 
-Подготовь [локальные окружения](../../../../docs/research/sandbox/local-kata.md) и проверь контрольные суммы. После `make test-up` прогони `uv run pytest -q tests/flows/integration/test_code_agent_execution.py tests/scripts/test_sandbox_kata.py tests/sandbox/test_program_store.py tests/sandbox/test_node_capacity.py tests/sandbox/test_task_channel.py tests/sandbox/test_api.py tests/sandbox/test_build_pool.py tests/capabilities/test_sandbox_limits_and_interrupts.py tests/flows/tools/test_capability_routed_tools.py tests/capabilities/test_code_lsp_language_servers.py tests/sandbox/test_kata_publication.py tests/sandbox/guest/test_providers.py tests/capabilities/test_sandbox_exec_services.py tests/flows/test_code_starter_templates.py tests/flows/test_code_example_templates.py`. При изменении сборки и запуска выполни проверку Kata из `devops-engineer`. Для изменения контракта гостя добавь `tests/flows/e2e/test_code_agent_e2e.py` и `go test -race -count=1 ./...` на Linux из `apps/sandbox/guest/shim`. Проверь выдачу и исполнение примеров без правки исходников.
+После `make test-up` используй HTTP Sandbox и выделенный узел KVM.
 
-Проверь сохранённый `program_id` после изменения соседней ноды и повторный вызов без подготовки. В `test_kata_publication.py` проверь разные boot ID при повторных назначениях, попадание в пул, вытеснение, срок резерва и изоляцию компаний. В тестах Flows используй HTTP Sandbox поднятого стека.
+```sh
+uv run pytest -q --reruns 0 \
+  tests/flows/integration/test_code_agent_execution.py \
+  tests/scripts/test_sandbox_kata.py \
+  tests/sandbox/test_api.py \
+  tests/sandbox/test_configuration.py \
+  tests/capabilities/test_sandbox_limits_and_interrupts.py \
+  tests/flows/tools/test_capability_routed_tools.py \
+  tests/capabilities/test_code_lsp_language_servers.py \
+  tests/sandbox/test_kata_publication.py \
+  tests/sandbox/guest/test_providers.py \
+  tests/capabilities/test_sandbox_exec_services.py \
+  tests/flows/test_code_starter_templates.py \
+  tests/flows/test_code_example_templates.py
+```
 
-Проверка 100 последовательных шагов на одном слоте имеет отдельный таймаут 900 с для проверки состояния и порядка. Оцени задержку независимо по критериям выпуска.
-
-Проверь гонки публикации в `tests/flows/integration/test_flow_publication.py`, последовательное выполнение и fan-out в `test_code_sequence.py` и `test_map_node.py`. С запущенным узлом проверь публикацию и запуск по ID для Python, Go, JavaScript, TypeScript, C# и PHP командой `LINNEX_KATA_KIT="$KIT" uv run pytest -q tests/sandbox/test_kata_publication.py`. Проверь одну сборку для конкурентных публикаций, освобождение неназначенной VM, отказ при повторном назначении и смене компании, A2A на loopback гостя, два последовательных вызова инструмента, отказ без подписи и с ограниченными правами. Сверь [нагрузочные серии](../../../../docs/research/sandbox/load.md) отдельно на границах HTTP, Flows и worker.
+- **Программы**. Запусти стартеры SDK и примеры без правок, проекты CLI и A2A из Documents. Сверь два подписанных вызова инструмента, отказ без подписи и с ограниченными правами, A2A на loopback. Измени соседнюю ноду и повтори вызов по сохранённому `program_id` без подготовки.
+- **Хранилище**. В `test_concurrent_publish_uses_one_builder` проверь одну сборку при конкурентной публикации. После удаления копии с узла сравни digest, ответ и идентификатор сборочной VM. В трассе должна остаться одна сборка.
+- **Пул**. Проверь разные boot ID, прогрев, вытеснение, срок резерва, повторную заявку владельца, отмену и снятие блокировок. Исключи повторное назначение VM и доступ другой компании.
+- **Протокол**. При изменении контракта гостя прогони `tests/flows/e2e/test_code_agent_e2e.py`. Проверь зависание после результата, незавершённый кадр, лимит вывода и попытку завершить CLI через служебный канал.
+- **Инструменты**. При изменении `tools.*` прогони `uv run pytest -n0 --reruns 0 tests/sandbox/test_tool_matrix.py` по [правилу Sandbox](../../../rules/sandbox.mdc) § Гейты. Для записи проверь чтение из другой VM и очистку через сервис-владелец. Для каталога проверь `tests/capabilities/test_code_documentation_completeness.py` на всех языках.
+- **Пакеты**. С Wiki и RAG запусти `uv run pytest -n0 -m network --reruns 0 tests/sandbox/test_kata_publication.py tests/flows/e2e/test_code_agent_e2e.py::test_code_agent_project_tool`. Сверь `sandbox lock`, SHA-256 внутри Kata, транзитивные зависимости, повторную публикацию и два разных входа по одному ID. Проверь uv, npm, Cargo, Go, Maven, PHP, NuGet, офлайн-установку RubyGems, HTML для Ruby, число слов для Lua и ответ Wiki в запросе к MockLLM.
+- **Git**. Запусти `uv run pytest tests/flows/e2e/test_code_agent_cheetah_e2e.py -n0 -m network --reruns 0`. Сверь SHA, файлы Documents, сохранённый `program_id`, данные Wikipedia в запросе к MockLLM, ответ FlowUI и событие завершения. Проверь `guest_language_enum` на обновлённой базе.
+- **Конкурентность**. Проверь гонки в `tests/flows/integration/test_flow_publication.py`, порядок и параллельные вызовы в `test_code_sequence.py` и `test_map_node.py`. Таймаут 900 с на 100 последовательных шагов проверяет состояние и порядок. Сверь [нагрузочные серии](../../../../docs/research/sandbox/load.md) отдельно на границах HTTP, Flows и worker.

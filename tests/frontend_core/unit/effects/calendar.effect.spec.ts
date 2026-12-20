@@ -22,6 +22,31 @@ describe('calendarEffect', () => {
         expect(dispatched.find((d) => d.type === CALENDAR_EVENTS.INTEGRATIONS_LOADED)).toBeTruthy();
     });
 
+    it('cancels the obsolete range and ignores its result even if the transport resolves', async () => {
+        const effect = createCalendarEffect({ baseUrl: '/svc' });
+        const dispatched: DispatchedRecord[] = [];
+        const ctx = buildCtx(() => ({}), dispatched);
+        const load = () => effect(ev(CALENDAR_EVENTS.EVENTS_LOAD_REQUESTED, {}), ctx);
+        fetchMock.respondJson('POST', '/svc/api/calendar/events/list', { events: [{ event_id: 'old' }] });
+        const first = load();
+        fetchMock.respondJson('POST', '/svc/api/calendar/events/list', { events: [{ event_id: 'new' }] });
+        await Promise.all([first, load()]);
+        expect(fetchMock.calls[0]?.init.signal?.aborted).toBe(true);
+        expect(dispatched.map(item => item.type)).toEqual([CALENDAR_EVENTS.EVENTS_LOADED]);
+        expect(prop(dispatched[0]?.payload, 'items')).toEqual([{ event_id: 'new' }]);
+    });
+
+    it('keeps the channel schedule and the global calendar in flight independently', async () => {
+        const effect = createCalendarEffect({ baseUrl: '/svc' });
+        const dispatched: DispatchedRecord[] = [];
+        const ctx = buildCtx(() => ({}), dispatched);
+        const filter = { scheduled_meetings_only: true };
+        fetchMock.respondJson('POST', '/svc/api/calendar/events/list', { events: [] });
+        await Promise.all([filter, {}].map(payload => effect(ev(CALENDAR_EVENTS.EVENTS_LOAD_REQUESTED, payload), ctx)));
+        expect(JSON.parse(String(fetchMock.calls[0]?.init.body))).toMatchObject(filter);
+        expect(dispatched.map(d => d.payload)).toEqual([{ ...filter, items: [] }, { items: [] }]);
+    });
+
     it('EVENTS_LOAD_REQUESTED ошибка shape → EVENTS_LOAD_FAILED', async () => {
         fetchMock.respondJson('POST', '/svc/api/calendar/events/list', { wrong: true });
         const dispatched: DispatchedRecord[] = [];

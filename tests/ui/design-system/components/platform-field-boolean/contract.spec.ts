@@ -1,11 +1,7 @@
-/**
- * platform-field-boolean — L1 contract (T0 backlog): module registration smoke.
- */
 import { expect } from '../../../../frontend_core/browser/helpers/render.js';
-import '@platform/lib/components/fields/platform-field-boolean.js';
+import { checkFieldFeedback } from '../../helpers/field-feedback.js';
 
-describe('platform-field-boolean', () => {
-    it('registers custom element', async () => {
-        expect(customElements.get('platform-field-boolean')).to.exist;
-    });
+it('boolean / button exposes feedback, keeps focus, and disables the native control', async () => {
+    const control = await checkFieldFeedback('boolean', ['platform-field-boolean', 'platform-switch', 'button']);
+    expect(control.matches(':disabled')).to.be.true;
 });

@@ -5871,6 +5871,11 @@
             "title": "Show Reasoning",
             "default": false
           },
+          "show_memory": {
+            "type": "boolean",
+            "title": "Show Memory",
+            "default": true
+          },
           "tool_calls": {
             "type": "string",
             "enum": [

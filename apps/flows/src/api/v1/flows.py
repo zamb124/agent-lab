@@ -20,6 +20,8 @@ from apps.flows.realtime.operations import (
     op_flows_preview_share,
     op_flows_reload_from_bundle,
     op_flows_remove,
+    op_flows_revise_assistant,
+    op_flows_run_assistant,
     op_flows_store_bundles,
     op_flows_update,
     op_flows_validate,
@@ -48,6 +50,13 @@ from apps.flows.src.models.flow_api import (
     FlowVoiceSessionQueryRequest,
     FlowVoiceSessionQueryResponse,
     ReloadFlowFromBundleResponse,
+)
+from core.clients.flows_models import (
+    AssistantRevisionRequest,
+    AssistantRevisionResult,
+    AssistantTask,
+    AssistantTrialPreview,
+    AssistantTrialRequest,
 )
 from core.context import require_context
 from core.pagination import ListResponse, OffsetPage
@@ -103,6 +112,16 @@ async def list_store_bundles(di: Di) -> ListResponse[FlowStoreBundleResponse]:
 @router.post("/assistants", response_model=FlowResponse)
 async def create_assistant(request: AssistantCreateRequest, di: Di) -> FlowResponse:
     return await op_flows_create_assistant(request, user=require_context().user, di=di)
+
+
+@router.post("/assistants/trial")
+async def run_assistant(request: AssistantTrialRequest, di: Di) -> AssistantTrialPreview | AssistantTask:
+    return await op_flows_run_assistant(request, user=require_context().user, di=di)
+
+
+@router.patch("/assistants", response_model=AssistantRevisionResult)
+async def revise_assistant(request: AssistantRevisionRequest, di: Di) -> AssistantRevisionResult:
+    return await op_flows_revise_assistant(request, user=require_context().user, di=di)
 
 
 @router.post("", response_model=FlowResponse)

@@ -29,7 +29,7 @@ The component provides the shared platform interface for llm config editor. The 
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Both model selectors use the provider catalog and handle empty results.
 
 ## Keyboard and accessibility
 

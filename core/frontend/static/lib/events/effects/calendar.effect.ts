@@ -21,6 +21,8 @@ function unknownItems(value: unknown[]): unknown[] {
 
 export function createCalendarEffect({ baseUrl }: { baseUrl?: string }): (event: PlatformEvent, ctx: EffectCtx) => Promise<void> {
     const base = baseUrl === undefined ? '' : baseUrl;
+    // A workspace can stay mounted while the global calendar opens on top.
+    const ranges = new Map<string, AbortController>();
     return async function calendarEffect(event: PlatformEvent, ctx: EffectCtx): Promise<void> {
         switch (event.type) {
             case CALENDAR_EVENTS.EVENTS_LOAD_REQUESTED: {
@@ -29,21 +31,32 @@ export function createCalendarEffect({ baseUrl }: { baseUrl?: string }): (event:
                 const endAt = payload.end_at;
                 const sources = Array.isArray(payload.include_sources) ? payload.include_sources : null;
                 const limit = payload.limit;
+                const scheduled = payload.scheduled_meetings_only === true;
+                const scope = scheduled ? 'meetings' : 'calendar';
+                const filter = scheduled ? { scheduled_meetings_only: true } : {};
+                ranges.get(scope)?.abort();
+                const request = new AbortController();
+                ranges.set(scope, request);
                 try {
                     const data = await httpRequest({
                         method: 'POST',
                         url: `${base}/api/calendar/events/list`,
-                        body: { start_at: startAt, end_at: endAt, include_sources: sources, limit: typeof limit === 'number' ? limit : 1000 },
+                        signal: request.signal,
+                        body: { ...filter, start_at: startAt, end_at: endAt, include_sources: sources, limit: typeof limit === 'number' ? limit : 1000 },
                     });
+                    if (request.signal.aborted) return;
                     if (!isPlainRecord(data) || !Array.isArray(data.events)) {
                         throw new Error('calendar.events.list: events must be array');
                     }
-                    ctx.dispatch(CALENDAR_EVENTS.EVENTS_LOADED, { items: unknownItems(data.events) }, { causation_id: event.id, source: 'http' });
+                    ctx.dispatch(CALENDAR_EVENTS.EVENTS_LOADED, { ...filter, items: unknownItems(data.events) }, { causation_id: event.id, source: 'http' });
                     if (Array.isArray(data.integrations)) {
                         ctx.dispatch(CALENDAR_EVENTS.INTEGRATIONS_LOADED, { items: unknownItems(data.integrations) }, { causation_id: event.id, source: 'http' });
                     }
                 } catch (err) {
-                    ctx.dispatch(CALENDAR_EVENTS.EVENTS_LOAD_FAILED, { message: errorMessage(err) }, { causation_id: event.id, source: 'http' });
+                    if (request.signal.aborted) return;
+                    ctx.dispatch(CALENDAR_EVENTS.EVENTS_LOAD_FAILED, { ...filter, message: errorMessage(err) }, { causation_id: event.id, source: 'http' });
+                } finally {
+                    if (ranges.get(scope) === request) ranges.delete(scope);
                 }
                 return;
             }

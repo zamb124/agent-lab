@@ -2,8 +2,10 @@
  * platform-variables-panel — inline редактор VariableMap { key: { value, secret, ... } }.
  */
 
+import { surfaceActionStyles } from '../styles/shared/button.styles.js';
+import { repeat } from 'lit/directives/repeat.js';
 import { html, css, nothing } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import { isPlainRecord } from '../events/payload.js';
 import './platform-icon.js';
@@ -38,16 +40,6 @@ function fieldString(detail: unknown): string {
         throw new Error('platform-variables-panel: field change value must be a string');
     }
     return detail.value;
-}
-
-function _stringifyValue(entry: VariableMapEntry | null | undefined): string {
-    if (!entry || typeof entry !== 'object') {
-        return '';
-    }
-    if (entry.secret) {
-        return '***';
-    }
-    return _editValue(entry);
 }
 
 function _editValue(entry: VariableMapEntry | null | undefined): string {
@@ -93,7 +85,7 @@ export class PlatformVariablesPanel extends PlatformElement {
     private _valueDrafts: Record<string, string>;
     private _keyDrafts: Record<string, string>;
 
-    static override styles: CSSResultGroup = css`
+    static override styles: CSSResultGroup = [PlatformElement.styles, surfaceActionStyles, css`
         :host {
             display: block;
         }
@@ -125,10 +117,6 @@ export class PlatformVariablesPanel extends PlatformElement {
             background: transparent;
             color: var(--text-secondary);
             cursor: pointer;
-        }
-        .add-btn:hover {
-            background: var(--glass-tint-medium);
-            color: var(--text-primary);
         }
         .rows {
             display: flex;
@@ -179,7 +167,7 @@ export class PlatformVariablesPanel extends PlatformElement {
             font: inherit;
             text-decoration: underline;
         }
-    `;
+    `];
 
     constructor() {
         super();
@@ -191,6 +179,14 @@ export class PlatformVariablesPanel extends PlatformElement {
         this._keyDrafts = {};
     }
 
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        if (this.readonly && changed.has('readonly')) {
+            this._valueDrafts = {};
+            this._keyDrafts = {};
+        }
+    }
+
     _displayKey(key: string): string {
         const draft = this._keyDrafts[key];
         if (Object.prototype.hasOwnProperty.call(this._keyDrafts, key) && typeof draft === 'string') {
@@ -200,12 +196,10 @@ export class PlatformVariablesPanel extends PlatformElement {
     }
 
     _displayValue(key: string, entry: VariableMapEntry): string {
+        if (entry.secret && this.readonly) return '***';
         const draft = this._valueDrafts[key];
         if (Object.prototype.hasOwnProperty.call(this._valueDrafts, key) && typeof draft === 'string') {
             return draft;
-        }
-        if (entry.secret && this.readonly) {
-            return _stringifyValue(entry);
         }
         return _editValue(entry);
     }
@@ -267,6 +261,7 @@ export class PlatformVariablesPanel extends PlatformElement {
     }
 
     _emitChange(nextVariables: Record<string, unknown>): void {
+        if (this.readonly) return;
         this.emit('variables-change', { variables: nextVariables });
     }
 
@@ -363,7 +358,7 @@ export class PlatformVariablesPanel extends PlatformElement {
                     ${this.readonly ? nothing : html`
                         <button
                             type="button"
-                            class="add-btn"
+                            class="add-btn surface-action"
                             title=${this.t('variables_panel.add')}
                             aria-label=${this.t('variables_panel.add')}
                             @click=${() => this._add()}
@@ -376,7 +371,7 @@ export class PlatformVariablesPanel extends PlatformElement {
             <div class="rows">
                 ${entries.length === 0
                     ? html`<div class="empty">${this.t('variables_panel.empty')}</div>`
-                    : entries.map(({ key, entry }) => html`
+                    : repeat(entries, ({ key }) => key, ({ key, entry }) => html`
                         <div class="row">
                             <div
                                 class="field-key"
@@ -392,6 +387,8 @@ export class PlatformVariablesPanel extends PlatformElement {
                                     .placeholder=${this.t('variables_panel.key_placeholder')}
                                     ?disabled=${this.readonly}
                                     @change=${(e: CustomEvent) => {
+                                        e.stopPropagation();
+                                        if (this.readonly) return;
                                         this._setKeyDraft(key, fieldString(e.detail));
                                     }}
                                 ></platform-field>
@@ -410,6 +407,8 @@ export class PlatformVariablesPanel extends PlatformElement {
                                     input-type=${entry.secret ? 'password' : 'text'}
                                     ?disabled=${this.readonly}
                                     @change=${(e: CustomEvent) => {
+                                        e.stopPropagation();
+                                        if (this.readonly) return;
                                         this._setValueDraft(key, fieldString(e.detail));
                                     }}
                                 ></platform-field>
@@ -417,19 +416,17 @@ export class PlatformVariablesPanel extends PlatformElement {
                             ${this.readonly ? nothing : html`
                                 <button
                                     type="button"
-                                    class="secret-toggle"
+                                    class="secret-toggle surface-action"
                                     aria-pressed=${entry.secret ? 'true' : 'false'}
                                     title=${this.t('variables_panel.secret')}
-                                    @mousedown=${() => this._commitRowDrafts(key)}
                                     @click=${() => this._toggleSecret(key)}
                                 >
                                     <platform-icon name=${entry.secret ? 'lock' : 'unlock'} size="16"></platform-icon>
                                 </button>
                                 <button
                                     type="button"
-                                    class="secret-toggle"
+                                    class="secret-toggle surface-action"
                                     title=${this.t('variables_panel.remove')}
-                                    @mousedown=${() => this._commitRowDrafts(key)}
                                     @click=${() => this._remove(key)}
                                 >
                                     <platform-icon name="trash" size="16"></platform-icon>

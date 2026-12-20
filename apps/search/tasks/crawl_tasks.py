@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from apps.search.config import get_search_settings
 from apps.search.crawl.logging_events import log_crawl_reclaim_completed
@@ -27,6 +27,7 @@ from core.context import clear_context, set_context
 from core.identity.system_bootstrap import build_system_admin_job_context
 from core.tasks import enqueue, platform_task
 from core.types import JsonObject, require_json_object
+from core.utils.time import utcnow, utcnow_iso
 
 
 async def _enter_worker_context(*, trace_id: str) -> None:
@@ -158,15 +159,15 @@ async def crawl_reclaim_stale_fetching(
     di: Di,
 ) -> JsonObject:
     _ = schedule_task_id, company_id
-    trace_id = f"crawl:reclaim:{datetime.now(UTC).isoformat()}"
+    trace_id = f"crawl:reclaim:{utcnow_iso()}"
     await _enter_worker_context(trace_id=trace_id)
     try:
-        stale_before = datetime.now(UTC) - timedelta(hours=6)
+        stale_before = utcnow() - timedelta(hours=6)
         stale_jobs = await CrawlJob.finish_stale_running_jobs(
             stale_before=stale_before,
         )
         reclaimed_fetching = await CrawlUrl.reclaim_stale_fetching(
-            stale_before=datetime.now(UTC) - timedelta(minutes=30),
+            stale_before=utcnow() - timedelta(minutes=30),
         )
         requeued_failed = await CrawlUrl.requeue_failed_urls()
         crawl_profile_id = get_search_settings().crawl.default_crawl_profile_id

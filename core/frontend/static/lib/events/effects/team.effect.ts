@@ -39,8 +39,19 @@ export function createTeamEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
         switch (event.type) {
             case TEAM_EVENTS.MEMBERS_LOAD_REQUESTED: {
                 try {
-                    const data = await httpRequest({ method: 'GET', url: `${base}/api/team/members` });
-                    ctx.dispatch(TEAM_EVENTS.MEMBERS_LOADED, { items: itemsOf(data, 'team.members') }, { causation_id: event.id, source: 'http' });
+                    const items: unknown[] = [];
+                    for (;;) {
+                        const data = await httpRequest({
+                            method: 'GET', url: `${base}/api/team/members`,
+                            query: { limit: 1000, offset: items.length },
+                        });
+                        const page = itemsOf(data, 'team.members');
+                        items.push(...page);
+                        if (!isPlainRecord(data) || typeof data.total !== 'number') throw new Error('team.members: missing total');
+                        if (items.length >= data.total) break;
+                        if (page.length === 0) throw new Error('team.members: incomplete roster');
+                    }
+                    ctx.dispatch(TEAM_EVENTS.MEMBERS_LOADED, { items }, { causation_id: event.id, source: 'http' });
                 } catch (err) {
                     ctx.dispatch(TEAM_EVENTS.MEMBERS_LOAD_FAILED, { message: errorMessage(err) }, { causation_id: event.id, source: 'http' });
                 }

@@ -2,6 +2,7 @@
  * flows-durable-history-modal — журнал durable workflow, lineage веток и time-travel.
  */
 
+import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
@@ -669,11 +670,8 @@ export class FlowsDurableHistoryModal extends PlatformModal {
         this._manualPatchOp = this.useOp('flows/durable_manual_patch');
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
-        if (changed.has('open') && !this.open) {
-            return;
-        }
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (this.open && (changed.has('open') || changed.has('sessionId'))) {
             this._selectedBranchId = '';
             this._selectedEventId = '';
@@ -791,8 +789,7 @@ export class FlowsDurableHistoryModal extends PlatformModal {
         return this._forkOp.busy || this._rewindOp.busy || this._retryOp.busy || this._manualPatchOp.busy;
     }
 
-    _selectedEvent() {
-        const events = this._historyEvents();
+    _selectedEvent(events = this._historyEvents()) {
         if (events.length === 0) {
             return null;
         }
@@ -853,14 +850,7 @@ export class FlowsDurableHistoryModal extends PlatformModal {
         if (raw.length === 0) {
             return '';
         }
-        const date = new Date(raw);
-        if (!Number.isFinite(date.getTime())) {
-            return raw;
-        }
-        return new Intl.DateTimeFormat(undefined, {
-            dateStyle: 'short',
-            timeStyle: 'medium',
-        }).format(date);
+        return formatPlatformDate(raw, this.platformLocale, { dateStyle: 'short', timeStyle: 'medium' });
     }
 
     _eventClass(event: DurableEventRow, selectedEventId: string) {
@@ -1197,13 +1187,7 @@ export class FlowsDurableHistoryModal extends PlatformModal {
         `;
     }
 
-    _renderTimeline() {
-        const events = this._historyEvents();
-        const selected = this._selectedEvent();
-        const selectedEventId = selected === null ? '' : selected.event_id;
-        if (events.length === 0) {
-            return html`<platform-empty-state icon="scroll-text" title=${this.t('durable_history_modal.empty')}></platform-empty-state>`;
-        }
+    _renderTimeline(events: readonly DurableEventRow[], selectedEventId: string) {
         return html`
             <div class="timeline-list">
                 ${events.map((event) => {
@@ -1454,11 +1438,7 @@ export class FlowsDurableHistoryModal extends PlatformModal {
         `;
     }
 
-    _renderDetail() {
-        const event = this._selectedEvent();
-        if (event === null) {
-            return html`<platform-empty-state icon="scroll-text" title=${this.t('durable_history_modal.empty')}></platform-empty-state>`;
-        }
+    _renderDetail(event: DurableEventRow) {
         return html`
             <section class="detail-panel">
                 <div class="detail-head">
@@ -1521,18 +1501,22 @@ export class FlowsDurableHistoryModal extends PlatformModal {
         if (error) {
             return html`<div class="durable-history-error">${String(error)}</div>`;
         }
+        const events = this._historyEvents();
+        const selected = this._selectedEvent(events);
         return html`
             <div class="durable-history-body">
                 ${this._renderLineage()}
-                <div class="durable-main">
+                ${selected === null ? html`
+                    <platform-empty-state icon="scroll-text" title=${this.t('durable_history_modal.empty')}></platform-empty-state>
+                ` : html`<div class="durable-main">
                     <section class="timeline-panel">
                         <div class="timeline-head">
                             <div class="panel-title">${this.t('durable_history_modal.timeline_title')}</div>
                         </div>
-                        ${this._renderTimeline()}
+                        ${this._renderTimeline(events, selected.event_id)}
                     </section>
-                    ${this._renderDetail()}
-                </div>
+                    ${this._renderDetail(selected)}
+                </div>`}
             </div>
         `;
     }

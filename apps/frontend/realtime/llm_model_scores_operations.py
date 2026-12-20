@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -27,6 +26,7 @@ from core.models import StrictBaseModel
 from core.models.identity_models import User
 from core.request_scope import require_system_admin
 from core.types import JsonObject
+from core.utils.time import Instant
 from core.websocket import EmptyPayload, raise_invalid
 
 logger = get_logger(__name__)
@@ -44,8 +44,8 @@ class LLMModelScoreItem(LLMModelRuntimeStatus):
     agentic_index: float | None = None
     score_breakdown: dict[str, float] = Field(default_factory=dict)
     updated_by_user_id: str | None = None
-    created_at: datetime | None = None
-    updated_at: datetime | None = None
+    created_at: Instant | None = None
+    updated_at: Instant | None = None
 
 
 @dataclass(frozen=True)

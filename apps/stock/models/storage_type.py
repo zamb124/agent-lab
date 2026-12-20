@@ -29,7 +29,7 @@ from apps.stock.models.enums import (
     StockPutawayStrategy,
     StockRemovalStrategy,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class StockStorageType(PlatformModel):
@@ -89,8 +89,8 @@ class StockStorageType(PlatformModel):
     """Переопределение стратегии склада; ``None`` — правила склада."""
     cycle_count_days: int | None = DbField(default=None)
     """Период циклического пересчёта ячеек этого типа (Фаза 6)."""
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def create(cls, row: Self) -> Self:

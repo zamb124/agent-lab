@@ -1,0 +1,6 @@
+[invoke]
+kind="cli"
+bootstrap=true
+argv=["python3","program.py"]
+input="stdin_json"
+output="json"

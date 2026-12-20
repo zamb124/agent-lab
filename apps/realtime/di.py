@@ -22,6 +22,15 @@ from core.utils.background import finish_background_task, run_with_log_context
 logger = get_logger(__name__)
 
 
+async def _publication_loop(bus_service: RealtimeBusService, interval_seconds: float) -> None:
+    while True:
+        await asyncio.sleep(interval_seconds)
+        try:
+            _ = await bus_service.recover_publications()
+        except Exception:
+            logger.exception("realtime.publication.recovery_failed")
+
+
 async def _sweep_loop(bus_service: RealtimeBusService, interval_seconds: float) -> None:
     while True:
         await asyncio.sleep(interval_seconds)
@@ -50,12 +59,18 @@ async def command_deadline_sweeper(
         name="realtime.sweeper",
         background_kind="polling",
     )
-    logger.info("realtime.bus")
-    yield
-    _ = sweeper.cancel()
-    await bus_service.command_dispatcher.aclose()
-    unbind_local_event_ingest()
-    logger.info("realtime.bus")
+    publisher = run_with_log_context(
+        _publication_loop(bus_service, realtime.sweeper_interval_seconds),
+        name="realtime.publications",
+        background_kind="polling",
+    )
+    try:
+        yield
+    finally:
+        await finish_background_task(publisher)
+        await finish_background_task(sweeper)
+        await bus_service.command_dispatcher.aclose()
+        unbind_local_event_ingest()
 
 
 @recipe

@@ -1,0 +1,149 @@
+"""Публичные описания доменных операций. Клиенты привязывает владелец исполнения."""
+
+from pathlib import Path
+from time import time
+
+from fastapi import HTTPException
+from pydantic import TypeAdapter
+
+from core.calendar.service import CalendarService
+from core.capabilities.calendar_capabilities import CALENDAR
+from core.capabilities.codegen import SandboxCodegenCapabilityArgs
+from core.capabilities.crm_capabilities import CRM
+from core.capabilities.db_capabilities import DB
+from core.capabilities.documents_capabilities import DOCUMENTS
+from core.capabilities.domain import ConnectedMethod, ReviewedMethod
+from core.capabilities.flows_capabilities import FLOWS, FlowClients
+from core.capabilities.mail_capabilities import MAIL
+from core.capabilities.models import (
+    CapabilityCallResponse,
+    CapabilityDefinition,
+    DelegatedRead,
+    ReadRoute,
+)
+from core.capabilities.operations import CapabilityHandler
+from core.capabilities.rag_capabilities import RAG
+from core.capabilities.sync_capabilities import SYNC
+from core.capabilities.tables_capabilities import TABLES
+from core.capabilities.wiki_capabilities import WIKI
+from core.clients.a2a_client import A2AClient
+from core.clients.crm_client import CrmClient
+from core.clients.datasource_client import DatasourceClient
+from core.clients.documents_client import DocumentsClient
+from core.clients.mail_client import MailClient
+from core.clients.rag_client import RagClient
+from core.clients.service_client import ServiceClient
+from core.clients.sync_client import SyncClient
+from core.clients.wiki_client import WikiClient
+from core.context.capability import capability_context, check_membership_revocation
+from core.identity.mcp_access import McpAccess
+from core.tracing import attributes as tracing_attr
+from core.tracing.operation_span import traced_operation
+from core.types import require_json_object
+
+DOMAINS = (CALENDAR, CRM, DB, DOCUMENTS, FLOWS, MAIL, RAG, SYNC, TABLES, WIKI)
+
+
+def connected_routes() -> dict[str, ReadRoute]:
+    return {
+        domain[key].definition.name: domain.read_route(key)
+        for domain in DOMAINS for key in domain.names if domain[key].connected
+    }
+
+
+async def invoke_connected(
+    request: DelegatedRead, owner: str, access: McpAccess, method: ConnectedMethod,
+) -> CapabilityCallResponse:
+    """Recheck the live grant at the recipient and suppress results after revocation."""
+    name = request.operation
+    domain_name, _, operation = name.partition(".")
+    domain = next((d for d in DOMAINS if d.name == domain_name), None)
+    if name != method.definition.name or domain is None or operation not in domain.names:
+        raise HTTPException(status_code=403, detail="Unexpected read")
+    route = domain.read_route(operation)
+    if request.fingerprint != route.fingerprint or owner != route.owner:
+        raise HTTPException(status_code=403, detail="Read route changed")
+
+    async def authorize() -> str | None:
+        try:
+            grant = await access.grant_at(request.grant_key, request.issuer)
+        except ValueError as exc:
+            raise HTTPException(status_code=403, detail="Connection unavailable") from exc
+        if (
+            request.expires <= time()
+            or grant.company_id != request.company_id
+            or grant.user_id != request.user_id
+            or grant.namespace != request.namespace
+            or grant.contracts.get(name) != route.fingerprint
+        ):
+            raise HTTPException(status_code=403, detail="Invalid read grant")
+        return grant.targets.get(domain_name)
+
+    target = await authorize()
+    async with capability_context(request):
+        scoped = method.restricted(target) if target is not None else method
+        if scoped is None:
+            raise HTTPException(status_code=403, detail="Read outside grant")
+        async with traced_operation(
+            "platform.capability.call", event_type="capability.call",
+            operation_category="capability", resource_type="connection",
+            resource_id=request.request_id,
+            extra_attributes={tracing_attr.ATTR_CAPABILITY_NAME: name},
+        ):
+            result = await scoped.call(request.kwargs)
+        await check_membership_revocation(request.user_id, request.company_id)
+        if await authorize() != target:
+            raise HTTPException(status_code=403, detail="Read grant changed")
+        return CapabilityCallResponse(status="ok", result=result)
+
+
+def runtime_definitions() -> list[CapabilityDefinition]:
+    """Read native Sandbox contracts without booting any service."""
+    path = Path(__file__).resolve().parents[2] / "apps/sandbox/runtime_capabilities.json"
+    definitions = TypeAdapter(list[CapabilityDefinition]).validate_json(path.read_bytes())
+    for definition in definitions:
+        if definition.name == "sandbox.codegen":
+            if definition.input_schema:
+                raise ValueError("Codegen input must come from SandboxCodegenCapabilityArgs")
+            definition.input_schema = require_json_object(
+                SandboxCodegenCapabilityArgs.model_json_schema(), definition.name
+            )
+    return definitions
+
+
+class PlatformDomains:
+    """Общая привязка клиентов к методам для исполнения в контексте компании."""
+
+    def __init__(
+        self,
+        *,
+        service_client: ServiceClient,
+        a2a_client: A2AClient,
+        mail_client: MailClient,
+        calendar_service: CalendarService,
+        wiki_client: WikiClient,
+        crm_client: CrmClient,
+        sync_client: SyncClient,
+        rag_client: RagClient,
+        documents_client: DocumentsClient,
+        datasource_client: DatasourceClient,
+    ) -> None:
+        self.handlers: dict[str, CapabilityHandler] = {}
+        self.connected: dict[str, ConnectedMethod] = {}
+        self.reviewed: dict[str, ReviewedMethod] = {}
+        FLOWS.bind(
+            self.handlers, FlowClients(service_client, a2a_client),
+            connected=self.connected, reviewed=self.reviewed,
+        )
+        MAIL.bind(self.handlers, mail_client, connected=self.connected, reviewed=self.reviewed)
+        CALENDAR.bind(
+            self.handlers, calendar_service, connected=self.connected, reviewed=self.reviewed
+        )
+        WIKI.bind(self.handlers, wiki_client, connected=self.connected, reviewed=self.reviewed)
+        CRM.bind(self.handlers, crm_client, connected=self.connected, reviewed=self.reviewed)
+        SYNC.bind(self.handlers, sync_client, connected=self.connected, reviewed=self.reviewed)
+        DOCUMENTS.bind(
+            self.handlers, documents_client, connected=self.connected, reviewed=self.reviewed
+        )
+        RAG.bind(self.handlers, rag_client, connected=self.connected, reviewed=self.reviewed)
+        DB.bind(self.handlers, datasource_client, connected=self.connected, reviewed=self.reviewed)

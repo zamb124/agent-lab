@@ -24,7 +24,7 @@ from apps.stock.models.enums import StockBarcodeEntityType
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.lanes import LaneOutcome, LaneRun, LaneScope, run_in_lanes
 from core.models import StrictBaseModel
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.utils.time import utcnow
 
 
@@ -61,10 +61,10 @@ class StockResource(PlatformModel):
     resource_type_id: str = DbField(max_length=64)
     code: str = DbField(max_length=64)
     current_user_id: str | None = DbField(default=None, max_length=64)
-    logged_in_at: datetime | None = DbField(default=None)
+    logged_in_at: datetime | None = instant_field(default=None)
     is_active: bool = DbField(default=True)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def create(cls, row: Self) -> Self:

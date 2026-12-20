@@ -1,0 +1,20 @@
+language = "go"
+
+[build.dependencies."wrap.zip"]
+url = "https://proxy.golang.org/github.com/mitchellh/go-wordwrap/@v/v1.0.1.zip"
+size = 3740
+sha256 = "5f96426c4b3b3e90a9b7471568cb1d61d6a306744f5d4765a30fa8a61e1c0b47"
+
+[build]
+steps = [
+  ["unzip", "-q", "wrap.zip"],
+  ["/opt/stdlib/compile", "-pack", "-p", "github.com/mitchellh/go-wordwrap", "-importcfg", "/opt/stdlib/imports", "-o", "wrap.a", "github.com/mitchellh/go-wordwrap@v1.0.1/wordwrap.go"],
+  ["sh", "-ec", "cat /opt/stdlib/imports > imports; echo >> imports; echo 'packagefile github.com/mitchellh/go-wordwrap=wrap.a' >> imports"],
+  ["/opt/stdlib/compile", "-p", "main", "-importcfg", "imports", "-o", "main.o", "main.go"],
+  ["/opt/stdlib/link", "-s", "-w", "-importcfg", "imports", "-o", "report", "main.o"],
+]
+outputs = ["report"]
+
+[invoke]
+kind = "cli"
+argv = ["./report"]

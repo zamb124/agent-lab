@@ -1,7 +1,9 @@
+import { MOBILE_MAX_WIDTH_PX } from '../../utils/viewport-breakpoints.js';
 import { html, css, nothing } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import { mobileStickyHeaderPageHeaderShellStyles } from '../../styles/shared/mobile-sticky-header.styles.js';
+import { iconCommandStyles, surfaceActionStyles } from '../../styles/shared/button.styles.js';
 import { pageTitleStyles } from '../../styles/shared/page-title.styles.js';
 import '../platform-icon.js';
 import '../platform-breadcrumbs.js';
@@ -12,18 +14,26 @@ export class PageHeader extends PlatformElement {
     static override properties: PropertyDeclarations = {
         title: { type: String },
         subtitle: { type: String },
+        descriptionOpen: { state: true },
         /** На mobile: "title" — только заголовок; "search" — слот toolbar-search */
         mobileToolbarMode: { type: String },
         breadcrumbLabel: { type: String, attribute: 'breadcrumb-label' },
     };
     declare title: string;
     declare subtitle: string;
+    private declare descriptionOpen: boolean;
+    private readonly descriptionSize = new ResizeObserver(() => {
+        requestAnimationFrame(() => {
+            if (this.isConnected) this.fitDescription();
+        });
+    });
     declare mobileToolbarMode: string;
     declare breadcrumbLabel: string;
     private readonly actions = new PageHeaderActions(this);
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        surfaceActionStyles,
         mobileStickyHeaderPageHeaderShellStyles,
         pageTitleStyles,
         css`
@@ -80,7 +90,7 @@ export class PageHeader extends PlatformElement {
                 align-items: center;
             }
 
-            .subtitle {
+            .description {
                 grid-column: 1;
                 font-size: var(--text-base);
                 color: var(--text-secondary);
@@ -89,6 +99,9 @@ export class PageHeader extends PlatformElement {
                 line-height: var(--leading-normal);
                 text-wrap: pretty;
             }
+
+            .subtitle { margin: 0; }
+            .description-toggle { display: none; }
 
             ::slotted([slot="tools"]) {
                 grid-area: 1 / 2;
@@ -122,7 +135,10 @@ export class PageHeader extends PlatformElement {
                 border: 1px solid var(--glass-border-medium);
                 border-radius: var(--radius-md);
             }
-            .more:hover, .more[aria-expanded="true"] { background: var(--glass-solid-medium); }
+            .more[aria-expanded="true"] { background-color: var(--glass-solid-medium); }
+            @media (pointer: coarse), (hover: none) {
+                :host { --page-header-action-size: var(--control-min-tap-target); }
+            }
             .overflow {
                 max-width: calc(100vw - 2 * var(--space-4));
                 display: flex;
@@ -165,7 +181,12 @@ export class PageHeader extends PlatformElement {
                     --platform-button-icon-size: var(--page-header-action-size);
                 }
                 .actions > slot::slotted(platform-button) { max-width: none; }
-                .actions ::slotted([icon-only]), .header-left ::slotted([icon-only]) {
+                .actions > slot::slotted(platform-button[icon]) {
+                    ${iconCommandStyles}
+                }
+                .actions > slot::slotted(platform-button[icon]),
+                .actions ::slotted(:is(button, platform-button)[icon-only]),
+                .header-left ::slotted(:is(button, platform-button)[icon-only]) {
                     width: var(--page-header-action-size) !important;
                     min-width: var(--page-header-action-size) !important;
                     padding: 0 !important;
@@ -191,14 +212,40 @@ export class PageHeader extends PlatformElement {
                     --action-share: 0.5;
                     margin-inline-start: var(--space-1);
                 }
-                .subtitle {
+                .description {
                     grid-column: 1 / -1;
                     max-width: 100%;
                     font-size: var(--text-sm);
                     line-height: 1.35;
+                    display: flex;
+                    align-items: flex-start;
+                    gap: var(--space-1);
+                    min-width: 0;
+                    overflow-wrap: anywhere;
+                }
+                .subtitle { flex: 1; min-width: 0; }
+                .description[data-foldable] .description-toggle {
+                    display: grid;
+                    place-items: center;
+                    flex: none;
+                    width: var(--page-header-action-size);
+                    height: var(--control-height-compact);
+                    padding: 0;
+                    border: 0;
+                    border-radius: var(--radius-md);
+                    color: var(--accent);
+                    background: var(--accent-subtle);
+                    cursor: pointer;
+                }
+                .description[data-foldable]:has([aria-expanded="false"]) .subtitle {
+                    display: -webkit-box;
+                    -webkit-box-orient: vertical;
+                    -webkit-line-clamp: 1;
+                    overflow: hidden;
+                    align-self: center;
                 }
             }
-            @media (max-width: 767px) {
+            @media (max-width: ${MOBILE_MAX_WIDTH_PX}px) {
                 .title { font-size: var(--text-xl); }
                 .title-section:has(+ .toolbar-search-host) {
                     display: none;
@@ -231,6 +278,7 @@ export class PageHeader extends PlatformElement {
         super();
         this.title = '';
         this.subtitle = '';
+        this.descriptionOpen = false;
         this.mobileToolbarMode = 'title';
         this.breadcrumbLabel = '';
     }
@@ -239,6 +287,7 @@ export class PageHeader extends PlatformElement {
         super.connectedCallback();
         void this.updateComplete.then(() => {
             if (!this.isConnected) return;
+            this.observeDescription();
             const row = this.renderRoot.querySelector<HTMLElement>('.header');
             const group = this.renderRoot.querySelector<HTMLElement>('.actions');
             const trigger = this.renderRoot.querySelector<HTMLButtonElement>('.more');
@@ -247,8 +296,33 @@ export class PageHeader extends PlatformElement {
     }
 
     override disconnectedCallback(): void {
+        this.descriptionSize.disconnect();
         this.actions.disconnect();
         super.disconnectedCallback();
+    }
+
+    override willUpdate(changed: PropertyValues): void {
+        super.willUpdate(changed);
+        if (changed.has('subtitle')) this.descriptionOpen = false;
+    }
+
+    protected override updated(changed: PropertyValues): void {
+        super.updated(changed);
+        if (changed.has('subtitle')) this.observeDescription();
+    }
+
+    private observeDescription(): void {
+        this.descriptionSize.disconnect();
+        const text = this.renderRoot.querySelector('.subtitle');
+        if (text) this.descriptionSize.observe(text);
+    }
+
+    private fitDescription(): void {
+        const text = this.renderRoot.querySelector<HTMLElement>('.subtitle');
+        if (!text) return;
+        // scrollHeight включает строки за пределами line-clamp.
+        const lines = text.scrollHeight / parseFloat(getComputedStyle(text).lineHeight);
+        text.parentElement?.toggleAttribute('data-foldable', lines > 2.5);
     }
 
     private toggleActions(event: MouseEvent): void {
@@ -260,7 +334,12 @@ export class PageHeader extends PlatformElement {
         const trigger = this.renderRoot.querySelector<HTMLButtonElement>('.more');
         trigger?.setAttribute('aria-expanded', String(open));
         if (open) {
-            this.querySelector<HTMLElement>(':scope > :is([slot="overflow"], [slot="more"]):not([disabled])')?.focus();
+            const items = this.querySelectorAll<HTMLElement>(':scope > :is([slot="overflow"], [slot="more"])');
+            for (const item of items) {
+                if (item.hidden || item.hasAttribute('disabled') || item.matches('[loading]')) continue;
+                item.focus({ preventScroll: true });
+                if (item.matches(':focus-within')) break;
+            }
         }
     }
 
@@ -285,7 +364,7 @@ export class PageHeader extends PlatformElement {
                     <slot name="tools"></slot>
                     <div class="actions">
                         <slot name="actions"></slot>
-                        <button type="button" class="more" hidden aria-expanded="false"
+                        <button type="button" class="more surface-action" hidden aria-expanded="false"
                             aria-label=${this.t('menu.more_actions', {}, 'platform')}
                             @click=${this.toggleActions}>
                             <platform-icon name="more-vertical" size="16"></platform-icon>
@@ -305,7 +384,17 @@ export class PageHeader extends PlatformElement {
                             </div>
                         </platform-popover>
                     </div>
-                    ${this.subtitle ? html`<p class="subtitle">${this.subtitle}</p>` : nothing}
+                    ${this.subtitle ? html`
+                        <div class="description">
+                            <p class="subtitle" id="description">${this.subtitle}</p>
+                            <button class="description-toggle" type="button" aria-controls="description"
+                                aria-expanded=${String(this.descriptionOpen)}
+                                aria-label=${this.t(this.descriptionOpen ? 'menu.hide_description' : 'menu.show_description', {}, 'platform')}
+                                @click=${() => { this.descriptionOpen = !this.descriptionOpen; }}>
+                                <platform-icon name=${this.descriptionOpen ? 'chevron-up' : 'chevron-down'} size="16"></platform-icon>
+                            </button>
+                        </div>
+                    ` : nothing}
                 </div>
             </div>
         `;

@@ -1,10 +1,10 @@
 /**
  * Console namespaces page — admin list of company_workspace + personal.
  */
+import '@platform/lib/components/platform-button.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-user-chip.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
@@ -128,15 +128,8 @@ export class FrontendNamespacesPage extends PlatformPage {
                 title=${t('namespaces_page.title')}
                 subtitle=${t('namespaces_page.subtitle')}
             >
-                <button
-                    slot="actions"
-                    class="btn btn-primary"
-                    type="button"
-                    @click=${() => this.openModal('frontend.namespace_create')}
-                >
-                    <platform-icon name="plus" size="16"></platform-icon>
-                    ${t('namespaces_page.create')}
-                </button>
+                <platform-button slot="actions" icon="plus" aria-label=${t('namespaces_page.create')}
+                    @click=${() => this.openModal('frontend.namespace_create')}></platform-button>
             </page-header>
             <div class="filters">
                 ${['all', 'company_workspace', 'personal'].map((kind) => html`

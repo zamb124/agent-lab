@@ -4,17 +4,25 @@ import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import './platform-spinner.js';
+import './platform-icon.js';
 
 export class PlatformButton extends PlatformElement {
     static override styles: CSSResultGroup = [buttonStyles, css`
         :host {
             display: inline-flex;
+            font-family: var(--font-sans);
+            font-feature-settings: var(--font-feature-sans);
             max-width: 100%;
             box-sizing: border-box;
         }
 
         :host([icon-only]) {
             flex: 0 0 auto;
+        }
+
+        button.ghost[aria-expanded="true"]:not(:active) {
+            background: var(--glass-solid-medium);
+            color: var(--text-primary);
         }
 
         :host([block]) {
@@ -42,15 +50,44 @@ export class PlatformButton extends PlatformElement {
             max-width: 100%;
         }
 
+        /* Блокируем повтор сразу. До порога оставляем исходную подпись. */
+        button.btn[aria-busy="true"] {
+            opacity: 1;
+            cursor: progress;
+        }
+
+        button[aria-busy="true"] > :not(platform-spinner) {
+            animation: pending-label var(--duration-instant) step-end forwards;
+        }
+
+        @keyframes pending-label {
+            from { opacity: 1; }
+            to { opacity: 0; }
+        }
+
         button[aria-busy="true"] slot {
-            opacity: 0;
             display: flex;
             align-items: center;
             gap: var(--space-2);
         }
 
+        .command-label {
+            display: var(--platform-command-label, inline);
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        :host([icon]:not([icon-only])) button {
+            padding: var(--platform-command-padding, var(--btn-padding));
+            width: var(--platform-command-width, auto);
+        }
+
         platform-spinner {
+            animation: pending-label var(--duration-instant) step-start reverse forwards;
             position: absolute;
+            inset: 0;
+            overflow: clip;
+            pointer-events: none;
         }
 
         button ::slotted(span) {
@@ -60,11 +97,11 @@ export class PlatformButton extends PlatformElement {
         }
 
         :host([density="touch"]) button {
-            min-height: var(--platform-bottom-nav-tap-target);
+            min-height: var(--control-min-tap-target);
         }
 
         :host([density="touch"]) {
-            --platform-button-icon-size: var(--platform-bottom-nav-tap-target);
+            --platform-button-icon-size: var(--control-min-tap-target);
             --btn-padding: var(--space-2) var(--space-3);
         }
 
@@ -108,15 +145,21 @@ export class PlatformButton extends PlatformElement {
             -webkit-text-fill-color: currentColor;
         }
 
+        @media (max-width: 767px) {
+            :host([icon-only][density="default"]) {
+                --platform-button-icon-size: var(--control-height);
+            }
+        }
         @media (pointer: coarse), (hover: none) {
             :host([icon-only]) button {
-                min-width: var(--control-height);
-                min-height: var(--control-height);
+                min-width: var(--control-min-tap-target);
+                min-height: var(--control-min-tap-target);
             }
         }
     `];
 
     static override properties: PropertyDeclarations = {
+        icon: { type: String, reflect: true },
         variant: { type: String },
         disabled: { type: Boolean },
         loading: { type: Boolean },
@@ -133,6 +176,7 @@ export class PlatformButton extends PlatformElement {
         ghost: { type: Boolean, reflect: true },
     };
 
+    declare icon: string | null;
     declare variant: string;
     declare disabled: boolean;
     declare loading: boolean;
@@ -150,6 +194,7 @@ export class PlatformButton extends PlatformElement {
 
     constructor() {
         super();
+        this.icon = null;
         this.variant = 'primary';
         this.disabled = false;
         this.loading = false;
@@ -218,13 +263,20 @@ export class PlatformButton extends PlatformElement {
         return this.variant;
     }
 
+    override focus(options?: FocusOptions): void {
+        this.renderRoot.querySelector('button')?.focus(options);
+    }
+
     override render(): TemplateResult {
         const label =
             typeof this.ariaLabel === 'string' && this.ariaLabel.length > 0
                 ? this.ariaLabel
                 : (typeof this.title === 'string' && this.title.length > 0 ? this.title : '');
+        if (this.icon && !label.trim()) {
+            throw new Error('platform-button: icon requires aria-label or title');
+        }
         return html`
-            <button 
+            <button
                 type="${this.type}"
                 class="btn ${this._effectiveVariant()}"
                 aria-busy=${this.loading ? 'true' : nothing}
@@ -233,8 +285,11 @@ export class PlatformButton extends PlatformElement {
                 title=${label.length > 0 ? label : nothing}
                 ?disabled=${this.disabled || this.loading}
             >
-                ${this.loading ? html`<platform-spinner size="xs"></platform-spinner>` : ''}
-                <slot></slot>
+                ${this.loading ? html`<platform-spinner size="20"></platform-spinner>` : ''}
+                ${this.icon ? html`
+                    <platform-icon name=${this.icon} size="18" aria-hidden="true"></platform-icon>
+                    ${this.iconOnly ? nothing : html`<span class="command-label">${label}</span>`}
+                ` : html`<slot></slot>`}
             </button>
         `;
     }

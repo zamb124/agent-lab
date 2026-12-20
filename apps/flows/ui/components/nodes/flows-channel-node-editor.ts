@@ -1093,7 +1093,7 @@ export class FlowsChannelNodeEditor extends PlatformElement {
                             <p class="field-hint">${this.t('channel_node_editor.sms_body_template_hint')}</p>
                             <platform-json-editor
                                 validate-json
-                                show-toolbar="false"
+                                .showToolbar=${false}
                                 .readonly=${false}
                                 .value=${bodyTemplate}
                                 @change=${this._onSmsBodyTemplateChange}

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from starlette.requests import Request
 
 from apps.flows.di import FlowsDi
 from apps.flows.realtime.tool_runtime_operations import (
@@ -15,7 +14,6 @@ from apps.flows.src.runners.capability_context import (
     inherit_execution_context,
 )
 from apps.flows.src.state import ExecutionState
-from apps.sandbox.api.v1.capabilities import call_capability
 from core.capabilities import (
     CapabilityCallRequest,
     CapabilityExecutionContext,
@@ -27,13 +25,6 @@ from core.capabilities import (
 from core.clients.service_client import ServiceClientError
 from core.context.capability import capability_context
 from core.models.identity_models import User
-from core.websocket import WsCommandError
-
-
-def _http_request() -> Request:
-    """Минимальный ASGI Request для прямого вызова endpoint'а: endpoint читает
-    только traceparent-заголовки для OTEL-контекста."""
-    return Request({"type": "http", "method": "POST", "path": "/", "headers": []})
 
 
 def _signed_context(
@@ -87,36 +78,31 @@ def _request(
 
 @pytest.mark.asyncio
 async def test_call_capability_propagates_invalid_tool_arguments(
-    sandbox_di,
-    di: FlowsDi,
+    sandbox_client,
+    system_user_id: str,
 ) -> None:
-    _ = di
-    context = _signed_context(user_id="test_user", allowed_capabilities=["tools.ask_user"])
-    with pytest.raises(WsCommandError) as raised:
-        await call_capability(
-            sandbox_di,
+    context = _signed_context(user_id=system_user_id, allowed_capabilities=["tools.ask_user"])
+    with pytest.raises(ServiceClientError) as raised:
+        await sandbox_client.call(
             _request(context, name="tools.ask_user", kwargs={}),
-            _http_request(),
         )
 
-    assert raised.value.code == "ws_invalid_payload"
-    assert "ask_user" in raised.value.detail
-    assert "arguments failed validation" in raised.value.detail
+    assert raised.value.status_code == 400
+    assert "ask_user" in (raised.value.response_text or "")
+    assert "arguments failed validation" in (raised.value.response_text or "")
 
 
 @pytest.mark.asyncio
 async def test_call_capability_keeps_peer_500_as_exception(
-    sandbox_di,
-    di: FlowsDi,
+    sandbox_client,
+    system_user_id: str,
 ) -> None:
-    _ = di
     context = _signed_context(
-        user_id="test_user",
+        user_id=system_user_id,
         allowed_capabilities=["tools.hitl_operator_task"],
     )
     with pytest.raises(ServiceClientError) as raised:
-        await call_capability(
-            sandbox_di,
+        await sandbox_client.call(
             _request(
                 context,
                 name="tools.hitl_operator_task",
@@ -126,7 +112,6 @@ async def test_call_capability_keeps_peer_500_as_exception(
                     "assignee_queue": "ops",
                 },
             ),
-            _http_request(),
         )
 
     assert raised.value.status_code == 500
@@ -147,9 +132,9 @@ async def test_nested_tool_enforces_signed_identity_and_target(
         context=context, tool_id="ask_user" if field == "tool_id" else "calculator",
         state=request.state, arguments=request.kwargs,
     )
-    with pytest.raises(WsCommandError) as raised:
+    with pytest.raises(ServiceClientError) as raised:
         await op_flows_tool_runtime_call(payload, user=user, di=di)
-    assert raised.value.code == "forbidden"
+    assert raised.value.status_code == 403
 
 
 def test_unsigned_namespace_is_rejected() -> None:

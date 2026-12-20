@@ -51,7 +51,6 @@ export const manualScanStyles = css`
     .manual-btn { ${scannerAction} }
     .manual-btn:disabled { opacity: var(--opacity-disabled); }
     .manual-input:focus-visible, .manual-btn:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 2px;
+        outline: var(--focus-outline);
     }
 `;

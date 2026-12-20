@@ -8,32 +8,54 @@ const session: AuthState = {
 };
 const banner = { recipient_id: 'alice', company_id: 'first', url: '/flows/pay/session/42?tab=log#task' };
 
+function tap(data: unknown, actionId = 'tap') {
+    return { actionId, notification: { data } };
+}
+
 function visit(url: string) {
-    const target = notificationTarget({ ...banner, url }, session);
+    const target = notificationTarget(tap({ ...banner, url }), session);
     if (!target || target.company !== session.activeCompanyId) throw new Error('Expected current company');
     navigateIfChanged(target.path);
 }
 
 describe('переход из уведомления в мобильной оболочке', () => {
     it('сохраняет точный путь и выбирает компанию уведомления', () => {
-        expect(notificationTarget({ ...banner, company_id: 'second' }, session))
+        expect(notificationTarget(tap({ ...banner, company_id: 'second' }), session))
             .to.deep.equal({ company: 'second', path: banner.url });
-        expect(notificationTarget({ ...banner, company_id: 'system' }, session))
+        expect(notificationTarget(tap({ ...banner, company_id: 'system' }), session))
             .to.deep.equal({ company: 'first', path: banner.url });
     });
 
+    it('открывает с таймером только разрешённый маршрут получателя', () => {
+        const data = { ...banner, company_id: 'second' };
+        for (const action of ['tap', 'LINNEX_OPEN', 'LINNEX_OPEN_TRACK']) {
+            expect(notificationTarget(tap(data, action), session)).to.deep.equal({ company: 'second', path: banner.url });
+            expect(notificationTarget(tap(data, action), initialAuthState)).to.equal(null);
+            expect(notificationTarget(tap({ ...data, recipient_id: 'bob' }, action), session)).to.equal(null);
+            for (const url of ['/billing/payments/', '/checkout', '/%74opup', '//other.example/']) {
+                expect(notificationTarget(tap({ ...data, url }, action), session)).to.equal(null);
+            }
+        }
+    });
+
+    it('не меняет экран при запуске одного таймера, закрытии и неизвестном действии', () => {
+        for (const action of ['LINNEX_TRACK', 'dismiss', 'LINNEX_OPEN_OTHER', '']) {
+            expect(notificationTarget(tap(banner, action), session)).to.equal(null);
+        }
+    });
+
     it('не открывает уведомление после выхода, смены пользователя или без адресата', () => {
-        expect(notificationTarget(banner, undefined)).to.equal(null);
-        expect(notificationTarget(banner, initialAuthState)).to.equal(null);
-        expect(notificationTarget({ ...banner, recipient_id: 'bob' }, session)).to.equal(null);
-        expect(notificationTarget({ ...banner, company_id: '' }, session)).to.equal(null);
-        expect(notificationTarget({ url: banner.url }, session)).to.equal(null);
+        expect(notificationTarget(tap(banner), undefined)).to.equal(null);
+        expect(notificationTarget(tap(banner), initialAuthState)).to.equal(null);
+        expect(notificationTarget(tap({ ...banner, recipient_id: 'bob' }), session)).to.equal(null);
+        expect(notificationTarget(tap({ ...banner, company_id: '' }), session)).to.equal(null);
+        expect(notificationTarget(tap({ url: banner.url }), session)).to.equal(null);
     });
 
     it('отклоняет внешний адрес, подмену хоста и вложенный сетевой путь', () => {
         for (const url of ['//other.example', 'javascript:alert(1)', 'https://user@' + location.host,
             location.origin + '//other.example', '/a/..//outside', '/\\outside.example', null, 123]) {
-            expect(notificationTarget({ ...banner, url }, session)).to.equal(null);
+            expect(notificationTarget(tap({ ...banner, url }), session)).to.equal(null);
         }
     });
 

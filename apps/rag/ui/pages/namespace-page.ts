@@ -8,6 +8,8 @@
  * `extraEffect` на `rag/document/status_updated`).
  */
 
+import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
+import '@platform/lib/components/platform-button.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { resultCard } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
@@ -214,12 +216,9 @@ export class NamespacePage extends PlatformPage {
                 <button slot="leading" class="page-header-leading-btn" @click=${() => this._goBack()} title=${this.t('namespace_detail.back')}>
                     <platform-icon name="chevron-left" size="20"></platform-icon>
                 </button>
-                <button slot="actions" class="btn btn-primary" @click=${() => this._triggerFileInput()} ?disabled=${uploading}>
-                    <platform-icon name="plus" size="18"></platform-icon>
-                    <span>${uploading
-                        ? this.t('namespace_detail.uploading_short')
-                        : this.t('namespace_detail.upload_button')}</span>
-                </button>
+                <platform-button slot="actions" icon="upload"
+                    aria-label=${uploading ? this.t('namespace_detail.uploading_short') : this.t('namespace_detail.upload_button')}
+                    variant="primary" @click=${() => this._triggerFileInput()} ?loading=${uploading}></platform-button>
             </page-header>
 
             ${renderFileInput({
@@ -256,7 +255,7 @@ export class NamespacePage extends PlatformPage {
                                         ${doc.name}
                                     </div>
                                     <div class="document-meta">
-                                        ${doc.created_at === undefined || doc.created_at === null ? '' : html`<span>${this.t('namespace_detail.created_at_label')} ${new Date(doc.created_at).toLocaleDateString()}</span>`}
+                                        ${doc.created_at === undefined || doc.created_at === null ? '' : html`<span>${this.t('namespace_detail.created_at_label')} ${formatPlatformDate(doc.created_at, this.platformLocale)}</span>`}
                                         <span class="doc-status" data-status=${doc.status === undefined ? '' : doc.status}>${this._statusLabel(doc)}</span>
                                         ${doc.status === 'failed' && doc.metadata && typeof doc.metadata.error_message === 'string' ? html`<span>${doc.metadata.error_message}</span>` : ''}
                                     </div>

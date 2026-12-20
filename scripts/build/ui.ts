@@ -29,9 +29,11 @@
  */
 /// <reference types="node" />
 import * as esbuild from 'esbuild';
+import { writeUiRelease } from './ui-release.ts';
+import { publishUi } from './publish-ui.ts';
 import { associations, mobileProducts } from './mobile-links.ts';
 import { flowTheme } from './flow-theme.ts';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -56,6 +58,13 @@ const SOURCE_EXTS = new Set(['.ts', '.js', '.mjs', '.cjs', '.tsx', '.jsx']);
  */
 const ENTRY_BUDGET_BYTES: Readonly<Record<string, number>> = {
     'stock/tsd.js': 160 * 1024,
+};
+
+// Все статические импорты до первого экрана, включая общие чанки.
+const STARTUP_BUDGET_BYTES: Readonly<Record<string, number>> = {
+    'frontend/launch.js': 48 * 1024,
+    'frontend/index.js': 3050 * 1024,
+    'flows/index.js': 3000 * 1024,
 };
 
 /** Embed-точки входа: self-contained бандлы, отдаваемые по стабильным URL. */
@@ -200,28 +209,28 @@ function buildOptions({ entries, outDir }: UiApp): esbuild.BuildOptions & { meta
     };
 }
 
-async function buildApp(app: UiApp): Promise<esbuild.BuildResult> {
+async function buildApp(app: UiApp): Promise<void> {
     const { svc, uiDir, outDir } = app;
-    rmSync(outDir, { recursive: true, force: true });
     const result = await esbuild.build(buildOptions(app));
     const bundledInputs = new Set(Object.keys(result.metafile.inputs).map((p) => path.resolve(ROOT, p)));
     const copied = copyUnbundledAssets(uiDir, outDir, bundledInputs);
+    const sizes = DEV ? undefined : writeUiRelease(ROOT, outDir, result.metafile);
     const outputs = Object.keys(result.metafile.outputs)
         .map((p) => path.relative(outDir, path.resolve(ROOT, p)))
         .filter((p) => p.endsWith('.js'));
     const bytes = Object.values(result.metafile.outputs).reduce((sum, o) => sum + o.bytes, 0);
     console.log(`[build-ui] ${svc}: ${outputs.length} js files, ${(bytes / 1024).toFixed(0)} KiB, ${copied} assets copied`);
-    for (const [outRel, output] of Object.entries(result.metafile.outputs)) {
-        if (output.entryPoint === undefined) continue;
-        const file = path.relative(outDir, path.resolve(ROOT, outRel));
-        const budget = ENTRY_BUDGET_BYTES[`${svc}/${file}`];
-        if (budget !== undefined && output.bytes > budget) {
-            throw new Error(
-                `[build-ui] ${svc}/${file}: ${(output.bytes / 1024).toFixed(0)} KiB > бюджет ${(budget / 1024).toFixed(0)} KiB`,
-            );
-        }
+    if (!sizes) return;
+    for (const [key, budget] of Object.entries({ ...ENTRY_BUDGET_BYTES, ...STARTUP_BUDGET_BYTES })) {
+        if (!key.startsWith(svc + '/')) continue;
+        const file = key.slice(svc.length + 1);
+        const graph = Object.hasOwn(STARTUP_BUDGET_BYTES, key);
+        const size = graph ? sizes.get(file) : result.metafile.outputs[path.relative(ROOT, path.join(outDir, file))]?.bytes;
+        if (size === undefined) throw new Error('[build-ui] Missing entry ' + key);
+        const summary = `[build-ui] ${key}${graph ? ' + imports' : ''}: ${(size / 1024).toFixed(1)} KiB / ${budget / 1024} KiB`;
+        if (size > budget) throw new Error(summary);
+        console.log(summary);
     }
-    return result;
 }
 
 /**
@@ -230,7 +239,7 @@ async function buildApp(app: UiApp): Promise<esbuild.BuildResult> {
  * путь в lib/: granian (`--static-path-route /static/core/lib`) и spa.py отдают
  * embed-dist по стабильным URL `/static/core/lib/...`.
  */
-async function buildEmbed() {
+async function buildEmbed(outDir: string) {
     const entries = EMBED_ENTRYPOINTS.map((rel) => {
         const abs = path.join(LIB_DIR, rel);
         if (!existsSync(abs)) {
@@ -238,8 +247,6 @@ async function buildEmbed() {
         }
         return abs;
     });
-    // В watch-режиме каталог не удаляется: сервисы make app уже стартуют на нём и падают без бандлов.
-    if (!WATCH) rmSync(EMBED_DIST, { recursive: true, force: true });
     for (const entry of entries) {
         const rel = path.relative(LIB_DIR, entry).replace(/\.ts$/, '.js');
         await esbuild.build({
@@ -249,7 +256,7 @@ async function buildEmbed() {
             format: 'esm',
             platform: 'browser',
             target: 'es2022',
-            outfile: path.join(EMBED_DIST, rel),
+            outfile: path.join(outDir, rel),
             minify: !DEV,
             sourcemap: DEV ? 'inline' : 'linked',
             logLevel: 'warning',
@@ -261,10 +268,10 @@ async function buildEmbed() {
         console.log(`[build-ui] embed: ${rel}`);
     }
     for (const [name, file] of Object.entries(associations())) {
-        writeFileSync(path.join(EMBED_DIST, 'pwa', name), JSON.stringify(file));
+        writeFileSync(path.join(outDir, 'pwa', name), JSON.stringify(file));
     }
     // /static/core/lib целиком отдаётся из embed-dist: туда же ложатся не-TS ассеты lib/ (css, AudioWorklet).
-    const assets = copyUnbundledAssets(LIB_DIR, EMBED_DIST, new Set());
+    const assets = copyUnbundledAssets(LIB_DIR, outDir, new Set());
     console.log(`[build-ui] embed: ${assets} assets`);
 }
 
@@ -291,7 +298,7 @@ function designSystemEntries(): string[] {
     return entries;
 }
 
-async function buildPageModules() {
+async function buildPageModules(outDir: string) {
     const entries = [
         ...PAGE_ENTRYPOINTS.map((rel) => {
             const abs = path.join(LIB_DIR, rel);
@@ -305,7 +312,7 @@ async function buildPageModules() {
     await esbuild.build({
         entryPoints: entries,
         outbase: LIB_DIR,
-        outdir: EMBED_DIST,
+        outdir: outDir,
         bundle: true,
         splitting: true,
         format: 'esm',
@@ -340,34 +347,35 @@ function desktopApp(): UiApp {
     };
 }
 
-function copyDesktopAssets() {
-    mkdirSync(DESKTOP_DIST, { recursive: true });
-    copyFileSync(path.join(COMPANION_UI_DIR, 'companion.html'), path.join(DESKTOP_DIST, 'companion.html'));
+function copyDesktopAssets(outDir: string) {
+    mkdirSync(outDir, { recursive: true });
+    copyFileSync(path.join(COMPANION_UI_DIR, 'companion.html'), path.join(outDir, 'companion.html'));
     // assets/css/tokens.css imports the common Flow UI tokens relative to /static/core.
     const flowTokens = 'flow-ui/shell/tokens.css';
-    const target = path.join(DESKTOP_DIST, 'static', 'core', 'lib', flowTokens);
+    const target = path.join(outDir, 'static', 'core', 'lib', flowTokens);
     mkdirSync(path.dirname(target), { recursive: true });
     copyFileSync(path.join(LIB_DIR, flowTokens), target);
     for (const dir of DESKTOP_CORE_ASSET_DIRS) {
-        cpSync(path.join(CORE_STATIC, 'assets', dir), path.join(DESKTOP_DIST, 'static', 'core', 'assets', dir), { recursive: true });
+        cpSync(path.join(CORE_STATIC, 'assets', dir), path.join(outDir, 'static', 'core', 'assets', dir), { recursive: true });
     }
 }
 
-async function buildDesktop() {
-    rmSync(DESKTOP_DIST, { recursive: true, force: true });
-    const result = await esbuild.build(buildOptions(desktopApp()));
-    copyDesktopAssets();
+async function buildDesktop(outDir: string) {
+    const result = await esbuild.build(buildOptions({ ...desktopApp(), outDir }));
+    copyDesktopAssets(outDir);
     const bytes = Object.values(result.metafile.outputs).reduce((sum, o) => sum + o.bytes, 0);
     console.log(`[build-ui] desktop: ${(bytes / 1024).toFixed(0)} KiB js → ${path.relative(ROOT, DESKTOP_DIST)}`);
 }
 
 async function main(): Promise<void> {
     if (DESKTOP_ONLY) {
-        await buildDesktop();
+        await publishUi(ROOT, DESKTOP_DIST, buildDesktop);
         return;
     }
-    await buildEmbed();
-    await buildPageModules();
+    await publishUi(ROOT, EMBED_DIST, async outDir => {
+        await buildEmbed(outDir);
+        await buildPageModules(outDir);
+    });
     const apps = discoverApps();
     if (!apps.length) {
         console.error('[build-ui] entries not found (apps/*/ui/index.ts)');
@@ -396,14 +404,14 @@ async function main(): Promise<void> {
             metafile: false,
         });
         await desktopCtx.watch();
-        copyDesktopAssets();
+        copyDesktopAssets(DESKTOP_DIST);
         console.log('[build-ui] watching desktop');
         return;
     }
     for (const app of apps) {
-        await buildApp(app);
+        await publishUi(ROOT, app.outDir, outDir => buildApp({ ...app, outDir }));
     }
-    await buildDesktop();
+    await publishUi(ROOT, DESKTOP_DIST, buildDesktop);
     console.log(`[build-ui] OK: ${apps.length} apps + desktop`);
 }
 

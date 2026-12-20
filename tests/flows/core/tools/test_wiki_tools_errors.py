@@ -6,9 +6,8 @@ import pytest
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.state import ExecutionState
-from apps.flows.tools.wiki.wiki_tools import wiki_get_page
+from apps.flows.tools.builtin_catalog import builtin_tools
 from core.clients.service_client import ServiceClientError
-from core.clients.wiki_client import WikiClient
 from core.clients.wiki_models import WikiPageIdArgs
 from core.context import reset_context, set_context
 from core.models.context_models import Context
@@ -52,7 +51,7 @@ async def test_wiki_tool_raises_service_client_error(
         )
         args = WikiPageIdArgs(wiki_page_id=f"missing-{unique_id}").model_dump(mode="json")
         with pytest.raises(ServiceClientError) as raised:
-            bound = wiki_get_page.with_dependencies((WikiClient(di.service_client),))
+            bound = builtin_tools()["wiki_get_page"].with_dependencies((di.sandbox_client,))
             _ = await bound.run(args, state)
     finally:
         reset_context(token)

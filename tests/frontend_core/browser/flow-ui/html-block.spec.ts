@@ -50,6 +50,33 @@ describe('flow-ui-html-block', function () {
         expect(q(element.renderRoot, '.error')).to.equal(null);
     });
 
+    it('tracks the host color scheme without reloading the sandbox or changing state', async () => {
+        const root = document.documentElement;
+        const theme = root.getAttribute('data-theme');
+        const scheme = root.style.colorScheme;
+        const seen: string[] = [];
+        try {
+            root.style.colorScheme = 'light';
+            root.dataset.theme = 'light';
+            const { element, iframe } = await mount(htmlBlock(`
+                <style>:root { color-scheme: light dark; }</style>
+                <script>
+                    const report = () => flowUi.send(getComputedStyle(document.documentElement).colorScheme, {});
+                    new MutationObserver(report).observe(document.getElementById('flow-ui-theme'), { childList: true });
+                    report();
+                </script>`), { onAction: (scheme: string) => seen.push(scheme) });
+            await waitUntil(() => seen.includes('light'));
+            root.style.colorScheme = 'dark';
+            root.dataset.theme = 'dark';
+            await waitUntil(() => seen.includes('dark'));
+            expect(q(element.renderRoot, 'iframe')).to.equal(iframe);
+        } finally {
+            root.style.colorScheme = scheme;
+            if (theme === null) root.removeAttribute('data-theme');
+            else root.setAttribute('data-theme', theme);
+        }
+    });
+
     it('routes flowUi.send and flowUi.setValue through the bridge and rejects them in readonly mode', async () => {
         const actions: unknown[] = [];
         const values: unknown[] = [];
@@ -89,6 +116,18 @@ describe('flow-ui-html-block', function () {
         await waitUntil(() => element._bridge !== null, 'bridge was not reattached after move');
         await waitUntil(() => element._height > FLOW_UI_HTML_MIN_HEIGHT, 'iframe did not report height after move', { timeout: 4000 });
         holder.remove();
+    });
+
+    it('shrinks back after hiding content without remounting the frame', async () => {
+        const { element, iframe, events } = await mount(
+            htmlBlock('<div data-show="expanded" style="height:240px"></div>'),
+            { state: { expanded: true } },
+        );
+        await waitUntil(() => element._height === 240);
+        element.state = { expanded: false };
+        await waitUntil(() => element._height === FLOW_UI_HTML_MIN_HEIGHT);
+        expect(q(element.renderRoot, 'iframe')).to.equal(iframe);
+        expect(events.filter(event => event.kind === 'error')).to.deep.equal([]);
     });
 
     it('reports content height even when an overflow:hidden ancestor is shorter than the document', async () => {

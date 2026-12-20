@@ -20,7 +20,7 @@ from oxyde import Index
 
 from apps.stock.models.common import MONEY_DB, STOCK_DB
 from apps.stock.models.enums import StockContainerKind
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class StockContainerType(PlatformModel):
@@ -64,8 +64,8 @@ class StockContainerType(PlatformModel):
     """Многоразовый (тоут/тележка): не архивируется после опустошения."""
     allowed_parent_type_ids: list[str] = DbField(default_factory=list)
     """Пусто — вложенность не ограничена; иначе типы контейнеров-родителей."""
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def create(cls, row: Self) -> Self:

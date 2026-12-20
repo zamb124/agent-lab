@@ -1,0 +1,6 @@
+[invoke]
+kind="cli"
+bootstrap=true
+argv=["node","program.mjs"]
+input="stdin_json"
+output="json"

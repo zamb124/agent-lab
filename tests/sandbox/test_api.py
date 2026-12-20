@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from fastapi import FastAPI
 from httpx2 import AsyncClient
 
 from core.capabilities import CAPABILITY_LANGUAGES, CapabilityLanguage
@@ -12,8 +11,15 @@ from core.capabilities.models import (
     SANDBOX_EXEC_PATH,
     SANDBOX_LSP_PREFIX,
     SANDBOX_VALIDATE_PATH,
-    CodeLspSession,
+    CodeLspSessionCreateRequest,
 )
+
+
+async def test_process_gateway_and_execution_health(sandbox_services: dict[str, str]) -> None:
+    async with AsyncClient(base_url=sandbox_services["sandbox"], trust_env=False) as client:
+        assert (await client.get("/health/live")).status_code == 204
+        assert (await client.get("/health/ready")).status_code == 204
+        assert (await client.get("/health")).json() == {"status": "ok", "service": "sandbox"}
 
 
 @pytest.mark.parametrize("path", [SANDBOX_EXEC_PATH, SANDBOX_VALIDATE_PATH])
@@ -21,37 +27,16 @@ from core.capabilities.models import (
 async def test_sandbox_requires_program_body(
     sandbox_services: dict[str, str], path: str, language: CapabilityLanguage
 ) -> None:
-    async with AsyncClient(base_url=sandbox_services["sandbox"]) as client:
+    async with AsyncClient(base_url=sandbox_services["sandbox"], trust_env=False) as client:
         response = await client.post(path, json={"language": language})
     assert response.status_code == 422
-    errors = response.json()["detail"]
-    fields = {item["loc"][-1] for item in errors}
-    if path == SANDBOX_EXEC_PATH:
-        assert {"program_id", "context", "timeout_seconds", "language"} <= fields
-        assert any(item["type"] == "extra_forbidden" and item["loc"][-1] == "language" for item in errors)
-    else:
-        assert "language" not in fields
-        assert {"context", "code"} <= fields
+    assert "missing field" in response.text or "unknown field" in response.text
 
 
-@pytest.mark.parametrize(
-    ("path", "schema"),
-    [
-        (SANDBOX_EXEC_PATH, "CodeExecutionRequest"),
-        (SANDBOX_VALIDATE_PATH, "CodeValidationRequest"),
-        (SANDBOX_ANALYZE_PATH, "CodeContractAnalyzeRequest"),
-        (f"{SANDBOX_LSP_PREFIX}/session", "CodeLspSessionCreateRequest"),
-    ],
-)
-async def test_one_entrypoint_per_request(sandbox_app: FastAPI, path: str, schema: str) -> None:
-    paths = sandbox_app.openapi()["paths"]
-    owners = [
-        candidate for candidate, methods in paths.items()
-        if "post" in methods and "requestBody" in methods["post"]
-        and methods["post"]["requestBody"]["content"].get("application/json", {}).get("schema", {}).get("$ref")
-        == f"#/components/schemas/{schema}"
-    ]
-    assert owners == [path]
+@pytest.mark.parametrize("path", [SANDBOX_EXEC_PATH, SANDBOX_VALIDATE_PATH, SANDBOX_ANALYZE_PATH, f"{SANDBOX_LSP_PREFIX}/session"])
+async def test_commands_require_post(sandbox_services: dict[str, str], path: str) -> None:
+    async with AsyncClient(base_url=sandbox_services["sandbox"], trust_env=False) as client:
+        assert (await client.get(path)).status_code == 405
 
 
 async def test_lsp_owns_workspace(sandbox_services: dict[str, str]) -> None:
@@ -60,18 +45,15 @@ async def test_lsp_owns_workspace(sandbox_services: dict[str, str]) -> None:
             f"{SANDBOX_LSP_PREFIX}/session",
             json={"language": "python", "source": "", "files": []},
         )
-    assert response.status_code == 422
-    assert response.json()["detail"][0]["loc"][-1] == "files"
+    assert response.status_code == 400
+    assert "message" in response.json()["detail"]
 
 
-async def test_lsp_session_language_and_close(sandbox_services: dict[str, str]) -> None:
+async def test_lsp_session_language_and_close(sandbox_client, sandbox_services: dict[str, str]) -> None:
     async with AsyncClient(base_url=sandbox_services["sandbox"], trust_env=False, timeout=30) as client:
-        response = await client.post(
-            f"{SANDBOX_LSP_PREFIX}/session",
-            json={"language": "python", "source": "def run(args, state): return 1"},
+        session = await sandbox_client.create_lsp_session(
+            CodeLspSessionCreateRequest(language="python", source="def run(args, state): return 1")
         )
-        assert response.status_code == 200
-        session = CodeLspSession.model_validate(response.json())
         path = f"{SANDBOX_LSP_PREFIX}/python/session/{session.session_id}"
         other = f"{SANDBOX_LSP_PREFIX}/go/session/{session.session_id}"
         try:

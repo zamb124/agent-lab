@@ -8,6 +8,8 @@
  * скан-сессии (`count` без документа, `scan/open` по документу).
  */
 
+import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
+import { readInstantMilliseconds } from '@platform/lib/utils/instant.js';
 import { scannerRow } from '../../styles/stock-shared.styles.js';
 import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { scannerHeading } from '../../styles/scanner.styles.js';
@@ -181,23 +183,13 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
             .skeleton {
                 height: 52px;
                 border-radius: var(--radius-xl);
-                background: linear-gradient(90deg, var(--bg-secondary) 25%, var(--bg-surface) 50%, var(--bg-secondary) 75%);
-                background-size: 200% 100%;
-                animation: tsd-shimmer 1.4s ease-in-out infinite;
             }
-            .name-shimmer {
+            .name-placeholder {
                 display: inline-block;
                 width: 140px;
                 height: 14px;
                 border-radius: var(--radius-md);
-                background: linear-gradient(90deg, var(--bg-secondary) 25%, var(--bg-surface) 50%, var(--bg-secondary) 75%);
-                background-size: 200% 100%;
-                animation: tsd-shimmer 1.4s ease-in-out infinite;
                 vertical-align: middle;
-            }
-            @keyframes tsd-shimmer {
-                from { background-position: 200% 0; }
-                to { background-position: -200% 0; }
             }
             .actions {
                 display: flex;
@@ -290,7 +282,8 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
         return this._res?.quantity ?? null;
     }
 
-    override updated(changed: PropertyValues): void {
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         const res = this._res;
         const entityId = res?.entity_id;
         const key = typeof entityId === 'string' && entityId !== ''
@@ -356,11 +349,11 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
         if (this._entityKind !== 'lot') return '';
         if (lot === null) {
             return this._lotsList.busy
-                ? html`<div class="lot-card"><div class="skeleton"></div></div>`
+                ? html`<div class="lot-card"><div class="skeleton motion-skeleton"></div></div>`
                 : '';
         }
-        const exp = typeof lot.expiration_at === 'string' && lot.expiration_at !== '' ? lot.expiration_at.slice(0, 10) : null;
-        const expired = exp !== null && new Date(lot.expiration_at as string).getTime() < Date.now();
+        const exp = readInstantMilliseconds(lot.expiration_at);
+        const expired = exp !== null && exp < Date.now();
         return html`
             <div class="lot-card">
                 <div class="lot-row">
@@ -370,13 +363,13 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
                 ${exp !== null ? html`
                     <div class="lot-row">
                         <span class="lot-label">${this.t('entity.lot_expiration')}</span>
-                        <span class="lot-value ${expired ? 'lot-expired' : ''}">${exp}${expired ? ` · ${this.t('entity.lot_expired')}` : ''}</span>
+                        <span class="lot-value ${expired ? 'lot-expired' : ''}">${formatPlatformDate(exp, this.platformLocale)}${expired ? ` · ${this.t('entity.lot_expired')}` : ''}</span>
                     </div>
                 ` : ''}
                 ${typeof lot.best_before_at === 'string' && lot.best_before_at !== '' ? html`
                     <div class="lot-row">
                         <span class="lot-label">${this.t('entity.lot_best_before')}</span>
-                        <span class="lot-value">${lot.best_before_at.slice(0, 10)}</span>
+                        <span class="lot-value">${formatPlatformDate(lot.best_before_at, this.platformLocale)}</span>
                     </div>
                 ` : ''}
             </div>
@@ -413,7 +406,7 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
         return html`
             <div class="quant-row">
                 <span class="quant-loc">
-                    ${name !== null ? name : html`<span class="name-shimmer"></span>`}
+                    ${name !== null ? name : html`<span class="name-placeholder motion-skeleton"></span>`}
                 </span>
                 <span class="quant-res">${Number(reserved) > 0 ? this.t('entity.reserved', { qty: tsdFormatQty(reserved) }) : ''}</span>
                 <span class="quant-qty">${tsdFormatQty(qty)}</span>
@@ -433,9 +426,9 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
         return html`
             <div class="section-title">${this.t('entity.stock_title')}</div>
             ${this._quants.loading ? html`
-                <div class="quant-list">
-                    <div class="skeleton"></div>
-                    <div class="skeleton"></div>
+                <div class="quant-list motion-skeleton-group">
+                    <div class="skeleton motion-skeleton"></div>
+                    <div class="skeleton motion-skeleton"></div>
                 </div>
             ` : items.length === 0 ? html`
                 <div class="empty">${this.t('entity.stock_empty')}</div>
@@ -564,13 +557,13 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
             return html`
                 <div class="actions">
                     <button class="action" ?disabled=${this._scanOpen.busy} @click=${() => void this._openDocument()}>
-                        ${this._scanOpen.busy ? html`<platform-spinner size="s"></platform-spinner>` : html`<platform-icon name="play" size="20"></platform-icon>`}
+                        ${this._scanOpen.busy ? html`<platform-spinner size="20"></platform-spinner>` : html`<platform-icon name="play" size="20"></platform-icon>`}
                         ${this.t('entity.action_open_document')}
                     </button>
                     ${done ? html`
                         <button class="action secondary" data-action="return" ?disabled=${this._transferReturn.busy}
                             @click=${() => void this._startReturn()}>
-                            ${this._transferReturn.busy ? html`<platform-spinner size="s"></platform-spinner>` : html`<platform-icon name="rotate-left" size="20"></platform-icon>`}
+                            ${this._transferReturn.busy ? html`<platform-spinner size="20"></platform-spinner>` : html`<platform-icon name="rotate-left" size="20"></platform-icon>`}
                             ${this.t('entity.action_return')}
                         </button>
                     ` : ''}
@@ -581,7 +574,7 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
             return html`
                 <div class="actions">
                     <button class="action" ?disabled=${this._resourceLogin.busy} @click=${() => void this._bindResource()}>
-                        ${this._resourceLogin.busy ? html`<platform-spinner size="s"></platform-spinner>` : html`<platform-icon name="link" size="20"></platform-icon>`}
+                        ${this._resourceLogin.busy ? html`<platform-spinner size="20"></platform-spinner>` : html`<platform-icon name="link" size="20"></platform-icon>`}
                         ${this.t('entity.action_bind_resource')}
                     </button>
                 </div>

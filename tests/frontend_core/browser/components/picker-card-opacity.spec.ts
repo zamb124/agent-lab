@@ -5,7 +5,7 @@
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { executeServerCommand, sendKeys, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
 import '@platform/lib/components/layout/platform-island.js';
 import '@platform/lib/components/platform-picker-card.js';
@@ -175,15 +175,15 @@ describe('platform picker card disabled opacity', function () {
         expect(getComputedStyle(assistantFace).paddingTop).to.equal('16px');
         expect(getComputedStyle(assistantFace).borderRadius).to.equal('20px');
         expect(assistantFace.getAttribute('aria-pressed')).to.equal('true');
-        expect(assistantFace.getAttribute('aria-disabled')).to.equal('false');
-        expect(assistantFace.getAttribute('role')).to.equal('button');
+        expect(assistantFace.matches('button:enabled')).to.equal(true);
         expect(assistantFace.tabIndex).to.equal(0);
         expect(face(scenario).getAttribute('aria-pressed')).to.equal('false');
-        expect(face(archive).getAttribute('aria-disabled')).to.equal('true');
-        expect(face(archive).tabIndex).to.equal(-1);
+        expect(face(archive).matches('button:disabled')).to.equal(true);
+        face(archive).focus();
+        expect(shadow(archive).activeElement).not.to.equal(face(archive));
         expect(archive.disabled).to.equal(true);
         expect(face(draft).getAttribute('aria-pressed')).to.equal('true');
-        expect(face(draft).getAttribute('aria-disabled')).to.equal('true');
+        expect(face(draft).matches('button:disabled')).to.equal(true);
         expect(shadow(assistant).querySelector('platform-icon')?.getAttribute('name')).to.equal('layers');
         expect(shadow(assistant).querySelector('.picker-subtitle')?.textContent).to.equal('Отвечает в чате');
 
@@ -197,8 +197,9 @@ describe('platform picker card disabled opacity', function () {
 
         face(scenario).click();
         expect(picks).to.deep.equal(['scenario']);
-        face(assistant).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-        face(assistant).dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+        face(assistant).focus();
+        await sendKeys({press:'Enter'});
+        await sendKeys({press:'Space'});
         expect(picks).to.deep.equal(['scenario', 'assistant', 'assistant']);
 
         const blank = card('');

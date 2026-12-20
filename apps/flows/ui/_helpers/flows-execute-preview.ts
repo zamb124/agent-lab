@@ -39,7 +39,7 @@ function _opErrorToMessage(err: unknown) {
  *   canOpenFull: boolean,
  * } | null}
  */
-export function formatExecuteViewModel({ opError, lastResult }: { opError: unknown; lastResult: unknown }) {
+export function formatExecuteViewModel({ opError, lastResult, t }: { opError: unknown; lastResult: unknown; t(key: string): string }) {
     if (opError !== null && opError !== undefined) {
         return {
             kind: 'error',
@@ -64,7 +64,10 @@ export function formatExecuteViewModel({ opError, lastResult }: { opError: unkno
 
     const success = lastResult.success;
     if (success === false) {
-        const err = lastResult.error;
+        const payload = lastResult.error_payload;
+        const err = isPlainObject(payload) && payload.stage === 'billing'
+            ? t('code_agent_editor.balance_blocked')
+            : lastResult.error;
         const line = typeof err === 'string' ? err : JSON.stringify(err);
         return {
             kind: 'error',

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self, override
 
 from oxyde import Field as DbField
@@ -16,8 +16,9 @@ from core.mail.models.contracts import (
     MailRagIndexStatus,
     mail_required,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonValue, require_json_object
+from core.utils.time import utcnow
 
 
 class StoredMailMessage(PlatformModel):
@@ -44,15 +45,15 @@ class StoredMailMessage(PlatformModel):
     folder: str = DbField(max_length=255)
     uid: int = DbField()
     thread_id: str = DbField(db_index=True, max_length=255)
-    synced_at: datetime = DbField()
-    created_at: datetime = DbField()
+    synced_at: datetime = instant_field()
+    created_at: datetime = instant_field()
     user_id: str | None = DbField(default=None, db_index=True, max_length=255)
     message_id: str | None = DbField(default=None, max_length=998)
     subject: str = DbField(default="", db_type="TEXT")
     from_address: str = DbField(default="", max_length=998)
     to_addresses: list[str] = DbField(default_factory=list, db_type="JSONB")
     cc_addresses: list[str] = DbField(default_factory=list, db_type="JSONB")
-    date_at: datetime | None = DbField(default=None)
+    date_at: datetime | None = instant_field(default=None)
     unread: bool = DbField(default=True)
     flagged: bool = DbField(default=False)
     answered: bool = DbField(default=False)
@@ -71,7 +72,7 @@ class StoredMailMessage(PlatformModel):
         max_length=32,
         db_type="TEXT",
     )
-    updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = instant_field(default_factory=utcnow)
 
     @override
     async def pre_save(self, *, is_create: bool, update_fields: set[str] | None = None) -> None:
@@ -86,7 +87,7 @@ class StoredMailMessage(PlatformModel):
             raise ValueError(
                 "mail_message_id, company_id, mailbox_binding_id, folder and thread_id are required"
             )
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = utcnow()
 
 
     @classmethod

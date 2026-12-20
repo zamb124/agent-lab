@@ -1,0 +1,271 @@
+module,builtin,effects,confirmation_floor,static_capability,has_flow_operation,listed_in_platform_tool_docs,required,source,attribute,idempotency,has_explicit_output_schema,seed_skills
+crm,crm_analyze_note_text,,none,crm.analyze_note_text,0,1,note_id,core/capabilities/crm_capabilities.py,crm_analyze_note_text,none,0,crm-notes
+crm,crm_apply_analysis_draft,,none,crm.apply_analysis_draft,0,1,note_id,core/capabilities/crm_capabilities.py,crm_apply_analysis_draft,none,0,crm-notes
+crm,crm_create_activity_task,,none,crm.create_activity_task,0,1,title,core/capabilities/crm_capabilities.py,crm_create_activity_task,none,0,crm-entities
+crm,crm_create_entity,,none,crm.create_entity,0,1,entity_type name,core/capabilities/crm_capabilities.py,crm_create_entity,none,0,crm-entities
+crm,crm_create_note,,none,,1,1,,apps/flows/tools/crm/crm_tools.py,crm_create_note,none,0,crm-notes
+crm,crm_create_note_and_analyze,,none,crm.create_note_and_analyze,0,1,name description,core/capabilities/crm_capabilities.py,crm_create_note_and_analyze,none,0,crm-notes
+crm,crm_create_relationship,,none,crm.create_relationship,0,1,source_entity_id target_entity_id relationship_type,core/capabilities/crm_capabilities.py,crm_create_relationship,none,0,crm-entities
+crm,crm_daily_summary,,none,crm.daily_summary,0,1,date,core/capabilities/crm_capabilities.py,crm_daily_summary,none,0,crm-entities
+crm,crm_delete_entity,,none,crm.delete_entity,0,1,entity_id,core/capabilities/crm_capabilities.py,crm_delete_entity,none,0,crm-entities
+crm,crm_delete_relationship,,none,crm.delete_relationship,0,1,relationship_id,core/capabilities/crm_capabilities.py,crm_delete_relationship,none,0,crm-graph
+crm,crm_discard_analysis_draft,,none,crm.discard_analysis_draft,0,1,note_id,core/capabilities/crm_capabilities.py,crm_discard_analysis_draft,none,0,crm-notes
+crm,crm_dismiss_suggest,,none,crm.dismiss_suggest,0,1,suggest_id,core/capabilities/crm_capabilities.py,crm_dismiss_suggest,none,0,crm-ops
+crm,crm_entity_related,,none,crm.entity_related,0,1,entity_id,core/capabilities/crm_capabilities.py,crm_entity_related,none,0,crm-graph
+crm,crm_get_entity,,none,crm.get_entity,0,1,entity_id,core/capabilities/crm_capabilities.py,crm_get_entity,none,0,crm-entities crm-notes
+crm,crm_knowledge_import_status,,none,crm.knowledge_import_status,0,1,,core/capabilities/crm_capabilities.py,crm_knowledge_import_status,none,0,crm-ops
+crm,crm_list_activity_tasks,,none,crm.list_activity_tasks,0,1,,core/capabilities/crm_capabilities.py,crm_list_activity_tasks,none,0,crm-entities
+crm,crm_list_entity_types,,none,crm.list_entity_types,0,1,,core/capabilities/crm_capabilities.py,crm_list_entity_types,none,0,crm-entities crm-notes
+crm,crm_list_notes,,none,crm.list_notes,0,1,date_from,core/capabilities/crm_capabilities.py,crm_list_notes,none,0,crm-notes
+crm,crm_list_relationship_types,,none,crm.list_relationship_types,0,1,,core/capabilities/crm_capabilities.py,crm_list_relationship_types,none,0,crm-graph
+crm,crm_list_relationships,,none,crm.list_relationships,0,1,,core/capabilities/crm_capabilities.py,crm_list_relationships,none,0,crm-graph
+crm,crm_list_suggests,,none,crm.list_suggests,0,1,,core/capabilities/crm_capabilities.py,crm_list_suggests,none,0,crm-ops
+crm,crm_memory_import,,none,crm.import_memory,0,1,namespace selections,core/capabilities/crm_capabilities.py,crm_memory_import,none,0,crm-ops
+crm,crm_memory_recall,,none,crm.recall_memory,0,1,namespace query,core/capabilities/crm_capabilities.py,crm_memory_recall,none,0,crm-ops
+crm,crm_memory_reflect,,none,,1,1,namespace query,apps/flows/tools/crm/crm_memory_tools.py,crm_memory_reflect,none,0,
+crm,crm_memory_retain,,none,crm.retain_memory,0,1,namespace content idempotency_key,core/capabilities/crm_capabilities.py,crm_memory_retain,none,0,
+crm,crm_merge_entities,,none,crm.merge_entities,0,1,survivor_entity_id source_entity_id,core/capabilities/crm_capabilities.py,crm_merge_entities,none,0,crm-entities
+crm,crm_period_summary,,none,crm.period_summary,0,1,date_from date_to,core/capabilities/crm_capabilities.py,crm_period_summary,none,0,crm-entities
+crm,crm_resolve_suggest,,none,crm.resolve_suggest,0,1,suggest_id,core/capabilities/crm_capabilities.py,crm_resolve_suggest,none,0,crm-ops
+crm,crm_search_entities,,none,crm.search_entities,0,1,query,core/capabilities/crm_capabilities.py,crm_search_entities,none,0,crm-entities crm-notes
+crm,crm_shortest_path,,none,crm.shortest_path,0,1,from_entity_id to_entity_id,core/capabilities/crm_capabilities.py,crm_shortest_path,none,0,crm-graph
+crm,crm_update_entity,,none,crm.update_entity,0,1,entity_id,core/capabilities/crm_capabilities.py,crm_update_entity,none,0,crm-entities
+datasources,db_execute,create update delete,approval,db.execute,0,1,sql datasource_id,core/capabilities/db_capabilities.py,db_execute,none,0,company-data
+datasources,db_query,read,none,db.query,0,1,sql datasource_id,core/capabilities/db_capabilities.py,db_query,none,0,company-data
+datasources,db_schema,read,none,db.schema,0,1,datasource_id,core/capabilities/db_capabilities.py,db_schema,none,0,company-data
+documents,documents_add_catalog_member,,none,documents.add_catalog_member,0,1,catalog_id user_id,core/capabilities/documents_capabilities.py,documents_add_catalog_member,none,0,documents-catalog
+documents,documents_append_text,,none,,1,1,text,apps/flows/tools/documents/documents.py,documents_append_text,none,0,document-workspace
+documents,documents_catalog_rag_disable,,none,documents.catalog_rag_disable,0,1,catalog_id,core/capabilities/documents_capabilities.py,documents_catalog_rag_disable,none,0,documents-catalog
+documents,documents_catalog_rag_enable,,none,documents.catalog_rag_enable,0,1,catalog_id,core/capabilities/documents_capabilities.py,documents_catalog_rag_enable,none,0,documents-catalog
+documents,documents_catalog_rag_rebuild,,none,documents.catalog_rag_rebuild,0,1,catalog_id,core/capabilities/documents_capabilities.py,documents_catalog_rag_rebuild,none,0,documents-catalog
+documents,documents_catalog_rag_status,,none,documents.catalog_rag_status,0,1,catalog_id,core/capabilities/documents_capabilities.py,documents_catalog_rag_status,none,0,documents-catalog
+documents,documents_copy,,none,documents.copy,0,1,file_id catalog_id,core/capabilities/documents_capabilities.py,documents_copy,none,0,document-workspace
+documents,documents_create_catalog,,none,documents.create_catalog,0,1,title,core/capabilities/documents_capabilities.py,documents_create_catalog,none,0,documents-catalog
+documents,documents_create_empty,,none,documents.create_empty,0,1,title catalog_id,core/capabilities/documents_capabilities.py,documents_create_empty,none,0,document-workspace
+documents,documents_delete,,none,documents.delete,0,1,file_id,core/capabilities/documents_capabilities.py,documents_delete,none,0,document-workspace
+documents,documents_find,,none,documents.find,0,1,query,core/capabilities/documents_capabilities.py,documents_find,none,0,documents-catalog
+documents,documents_get_access,,none,documents.get_access,0,1,resource_kind resource_id,core/capabilities/documents_capabilities.py,documents_get_access,none,0,documents-catalog
+documents,documents_get_link,,none,documents.get_link,0,1,file_id,core/capabilities/documents_capabilities.py,documents_get_link,none,0,documents-catalog
+documents,documents_list_catalog,,none,documents.list_catalog,0,1,,core/capabilities/documents_capabilities.py,documents_list_catalog,none,0,documents-catalog
+documents,documents_list_catalog_members,,none,documents.list_catalog_members,0,1,catalog_id,core/capabilities/documents_capabilities.py,documents_list_catalog_members,none,0,documents-catalog
+documents,documents_list_deleted,,none,documents.list_deleted,0,1,,core/capabilities/documents_capabilities.py,documents_list_deleted,none,0,document-workspace
+documents,documents_move,,none,documents.move,0,1,file_id catalog_id,core/capabilities/documents_capabilities.py,documents_move,none,0,document-workspace
+documents,documents_open_file,,none,,1,1,,apps/flows/tools/documents/documents.py,documents_open_file,none,0,document-workspace
+documents,documents_patch_access,,none,documents.patch_access,0,1,resource_kind resource_id,core/capabilities/documents_capabilities.py,documents_patch_access,none,0,documents-catalog
+documents,documents_permanent_delete,,none,documents.permanent_delete,0,1,file_id,core/capabilities/documents_capabilities.py,documents_permanent_delete,none,0,document-workspace
+documents,documents_rename,,none,documents.rename,0,1,file_id title,core/capabilities/documents_capabilities.py,documents_rename,none,0,document-workspace
+documents,documents_replace_text,,none,,1,1,find,apps/flows/tools/documents/documents.py,documents_replace_text,none,0,document-workspace
+documents,documents_restore,,none,documents.restore,0,1,file_id,core/capabilities/documents_capabilities.py,documents_restore,none,0,document-workspace
+documents,documents_rotate_public_link,,none,documents.rotate_public_link,0,1,resource_kind resource_id,core/capabilities/documents_capabilities.py,documents_rotate_public_link,none,0,documents-catalog
+documents,documents_update_catalog,,none,documents.update_catalog,0,1,catalog_id,core/capabilities/documents_capabilities.py,documents_update_catalog,none,0,documents-catalog
+documents,documents_update_cells,,none,,1,1,cells,apps/flows/tools/documents/documents.py,documents_update_cells,none,0,document-workspace
+files,compare_files,create,preview,files.compare,0,1,left right,apps/flows/tools/files/files.py,compare_files,none,0,document-workspace
+files,create_file,create,preview,files.create,0,1,original_name,apps/flows/tools/files/files.py,create_file,none,0,document-workspace
+files,delete_file,delete,approval,files.delete,0,1,file_id,apps/flows/tools/files/files.py,delete_file,none,0,company-files
+files,edit_file,update,preview,files.edit,0,1,file_id search_text replacement_text,apps/flows/tools/files/files.py,edit_file,none,0,company-files document-workspace
+files,files_locate_image_regions,create,none,files.locate_image_regions,0,1,sections crop_prompt_template,apps/flows/tools/files/files.py,files_locate_image_regions,none,0,image-workspace
+files,files_materialize_image_regions,create,none,files.materialize_image_regions,0,1,sections,apps/flows/tools/files/files.py,files_materialize_image_regions,none,0,image-workspace
+files,fill_docx_template,,none,,0,1,variables output_original_name,apps/flows/tools/files/docx_template.py,fill_docx_template,none,0,docx-templates
+files,glob_files,read,none,files.glob,0,1,pattern,apps/flows/tools/files/files.py,glob_files,none,0,company-files
+files,grep_files,read,none,files.grep,0,1,pattern,apps/flows/tools/files/files.py,grep_files,none,0,company-files document-workspace
+files,list_files,read,none,files.list,0,1,,apps/flows/tools/files/files.py,list_files,none,0,company-files
+files,read_file,read,none,,0,1,,apps/flows/tools/files/files.py,read_file,none,0,crm-ops document-workspace documents-catalog knowledge-rag
+files,replace_file,update,approval,files.replace,0,1,file_id content,apps/flows/tools/files/files.py,replace_file,none,0,company-files
+flows,agent_plan_get,,none,,1,1,,apps/flows/tools/flows/agent_plan_tools.py,agent_plan_get,none,0,agent-planning
+flows,agent_plan_write,,none,,1,1,steps,apps/flows/tools/flows/agent_plan_tools.py,agent_plan_write,none,0,agent-planning
+flows,flows_editor_focus_node,,none,,0,1,node_id,apps/flows/tools/flows/editor_client_tools.py,flows_editor_focus_node,none,0,flows-editor
+flows,flows_editor_get_selection,,none,,0,1,,apps/flows/tools/flows/editor_client_tools.py,flows_editor_get_selection,none,0,flows-editor
+flows,flows_editor_highlight_dataflow,,none,,0,1,node_id,apps/flows/tools/flows/editor_client_tools.py,flows_editor_highlight_dataflow,none,0,flows-editor
+flows,flows_editor_propose_interface,,none,,0,1,flow_id branch_id revision changes_json,apps/flows/tools/flows/editor_client_tools.py,flows_editor_propose_interface,none,0,flows-editor
+flows,flows_editor_read_interface,,none,,0,1,flow_id branch_id page_id block_types,apps/flows/tools/flows/editor_client_tools.py,flows_editor_read_interface,none,0,flows-editor
+flows,flows_get_node,,none,,1,1,flow_id node_id,apps/flows/tools/flows/flows_editor_tools.py,flows_get_node,none,0,code-node flows-editor flows-node-edit llm-node-config
+flows,flows_list_nodes,,none,,1,1,flow_id,apps/flows/tools/flows/flows_editor_tools.py,flows_list_nodes,none,0,code-node flows-editor
+flows,flows_patch_flow,,none,,1,1,,apps/flows/tools/flows/flows_editor_tools.py,flows_patch_flow,none,0,flows-editor
+flows,flows_patch_node,,none,,1,1,,apps/flows/tools/flows/flows_editor_tools.py,flows_patch_node,none,0,code-node flows-editor flows-node-edit llm-node-config
+flows,flows_read_context,,none,,1,1,flow_id,apps/flows/tools/flows/flows_editor_tools.py,flows_read_context,none,0,flows-editor
+flows,load_agent_skill,,none,,1,1,agent_skill_id,apps/flows/tools/flows/agent_skill_tools.py,load_agent_skill,none,0,
+flows,read_agent_skill_reference,,none,,1,1,agent_skill_id,apps/flows/tools/flows/agent_skill_tools.py,read_agent_skill_reference,none,0,
+flows,state_set,,none,,1,1,path value,apps/flows/tools/flows/flow_ui_tools.py,state_set,none,0,
+flows,ui_navigate,,none,,1,1,page_id,apps/flows/tools/flows/flow_ui_tools.py,ui_navigate,none,0,
+flows,ui_render,,none,,1,1,slot_id blocks,apps/flows/tools/flows/flow_ui_tools.py,ui_render,none,0,conversation-cards
+google_docs,gdocs_append_text,update,preview,,1,1,document_id text,apps/flows/tools/google_docs/google_docs.py,gdocs_append_text,none,0,google-docs
+google_docs,gdocs_create_document,create,preview,,1,1,title,apps/flows/tools/google_docs/google_docs.py,gdocs_create_document,none,0,google-docs
+google_docs,gdocs_delete_range,delete,approval,,1,1,document_id start_index end_index,apps/flows/tools/google_docs/google_docs.py,gdocs_delete_range,none,0,google-docs
+google_docs,gdocs_find_replace,update,preview,,1,1,document_id find replace,apps/flows/tools/google_docs/google_docs.py,gdocs_find_replace,none,0,google-docs
+google_docs,gdocs_insert_text,update,preview,,1,1,document_id text index,apps/flows/tools/google_docs/google_docs.py,gdocs_insert_text,none,0,google-docs
+google_docs,gdocs_read_document,read,none,,1,1,document_id,apps/flows/tools/google_docs/google_docs.py,gdocs_read_document,none,0,google-docs
+google_docs,gdocs_share_document,update,approval,,1,1,document_id,apps/flows/tools/google_docs/google_docs.py,gdocs_share_document,none,0,google-docs
+google_sheets,sheets_add_sheet,,none,,1,1,spreadsheet_id title,apps/flows/tools/google_sheets/google_sheets.py,sheets_add_sheet,none,0,google-sheets
+google_sheets,sheets_append_rows,,none,,1,1,spreadsheet_id range values,apps/flows/tools/google_sheets/google_sheets.py,sheets_append_rows,none,0,google-sheets
+google_sheets,sheets_batch_clear_values,,none,,1,1,spreadsheet_id ranges,apps/flows/tools/google_sheets/google_sheets.py,sheets_batch_clear_values,none,0,google-sheets
+google_sheets,sheets_batch_get_values,,none,,1,1,spreadsheet_id ranges,apps/flows/tools/google_sheets/google_sheets.py,sheets_batch_get_values,none,0,google-sheets
+google_sheets,sheets_batch_update_values,,none,,1,1,spreadsheet_id data,apps/flows/tools/google_sheets/google_sheets.py,sheets_batch_update_values,none,0,google-sheets
+google_sheets,sheets_clear_values,,none,,1,1,spreadsheet_id range,apps/flows/tools/google_sheets/google_sheets.py,sheets_clear_values,none,0,google-sheets
+google_sheets,sheets_create_spreadsheet,,none,,1,1,title,apps/flows/tools/google_sheets/google_sheets.py,sheets_create_spreadsheet,none,0,google-sheets
+google_sheets,sheets_delete_sheet,,none,,1,1,spreadsheet_id sheet_id,apps/flows/tools/google_sheets/google_sheets.py,sheets_delete_sheet,none,0,google-sheets
+google_sheets,sheets_get_metadata,,none,,1,1,spreadsheet_id,apps/flows/tools/google_sheets/google_sheets.py,sheets_get_metadata,none,0,google-sheets
+google_sheets,sheets_get_values,,none,,1,1,spreadsheet_id range,apps/flows/tools/google_sheets/google_sheets.py,sheets_get_values,none,0,google-sheets
+google_sheets,sheets_list_sheets,,none,,1,1,spreadsheet_id,apps/flows/tools/google_sheets/google_sheets.py,sheets_list_sheets,none,0,google-sheets
+google_sheets,sheets_rename_sheet,,none,,1,1,spreadsheet_id sheet_id title,apps/flows/tools/google_sheets/google_sheets.py,sheets_rename_sheet,none,0,google-sheets
+google_sheets,sheets_share,,none,,1,1,spreadsheet_id,apps/flows/tools/google_sheets/google_sheets.py,sheets_share,none,0,google-sheets
+google_sheets,sheets_update_values,,none,,1,1,spreadsheet_id range values,apps/flows/tools/google_sheets/google_sheets.py,sheets_update_values,none,0,google-sheets
+images,images_edit,create,none,images.edit,0,1,prompt references,apps/flows/tools/images/images.py,images_edit,none,0,image-workspace
+images,images_generate,create,none,images.generate,0,1,prompt,apps/flows/tools/images/images.py,images_generate,none,0,image-workspace
+knowledge,docs_prepare_context,,none,,1,1,query,apps/flows/tools/knowledge/documentation.py,docs_prepare_context,none,0,docs-knowledge knowledge-rag
+knowledge,docs_search,,none,,1,1,query,apps/flows/tools/knowledge/documentation.py,docs_search,none,0,docs-knowledge knowledge-rag
+knowledge,pravo_catalog_search,,none,,1,1,keyword,apps/flows/tools/knowledge/pravo.py,pravo_catalog_search,none,0,regional-sources
+knowledge,pravo_document_rag_search,,none,,1,1,namespace_id collection_id document_ref query,apps/flows/tools/knowledge/pravo.py,pravo_document_rag_search,none,0,regional-sources
+knowledge,rag_add_text,,none,rag.ingest_text,0,1,namespace_id collection_id text,core/capabilities/rag_capabilities.py,rag_add_text,none,0,knowledge-rag
+knowledge,rag_create_namespace,,none,rag.create_namespace,0,1,name,core/capabilities/rag_capabilities.py,rag_create_namespace,none,0,knowledge-rag
+knowledge,rag_search,,none,rag.search,0,1,namespace_id query,core/capabilities/rag_capabilities.py,rag_search,none,0,knowledge-rag
+mail,mail_add_member,update,preview,,0,1,mailbox_binding_id user_id,core/capabilities/mail_capabilities.py,mail_add_member,none,0,mail-workspace
+mail,mail_connect_personal,create,preview,,0,1,email_address password imap_host smtp_host,core/capabilities/mail_capabilities.py,mail_connect_personal,none,0,
+mail,mail_create_mailbox,create,preview,,0,1,,core/capabilities/mail_capabilities.py,mail_create_mailbox,none,0,
+mail,mail_get_message,read,none,,0,1,mailbox_binding_id uid,core/capabilities/mail_capabilities.py,mail_get_message,none,0,mail-workspace
+mail,mail_get_thread,read,none,,0,1,mailbox_binding_id uid,core/capabilities/mail_capabilities.py,mail_get_thread,none,0,mail-workspace
+mail,mail_healthcheck_binding,read,none,,0,1,mailbox_binding_id,core/capabilities/mail_capabilities.py,mail_healthcheck_binding,none,0,mail-workspace
+mail,mail_list_bindings,read,none,,0,1,,core/capabilities/mail_capabilities.py,mail_list_bindings,none,0,mail-workspace
+mail,mail_list_folders,read,none,,0,1,mailbox_binding_id,core/capabilities/mail_capabilities.py,mail_list_folders,none,0,mail-workspace
+mail,mail_list_members,read,none,,0,1,mailbox_binding_id,core/capabilities/mail_capabilities.py,mail_list_members,none,0,mail-workspace
+mail,mail_list_messages,read,none,,0,1,mailbox_binding_id,core/capabilities/mail_capabilities.py,mail_list_messages,none,0,mail-workspace
+mail,mail_move_message,update,preview,,0,1,mailbox_binding_id uid,core/capabilities/mail_capabilities.py,mail_move_message,none,0,mail-workspace
+mail,mail_patch_binding,update,preview,,0,1,mailbox_binding_id,core/capabilities/mail_capabilities.py,mail_patch_binding,none,0,
+mail,mail_remove_member,update,preview,,0,1,mailbox_binding_id user_id,core/capabilities/mail_capabilities.py,mail_remove_member,none,0,mail-workspace
+mail,mail_save_draft,create,preview,,0,1,mailbox_binding_id,core/capabilities/mail_capabilities.py,mail_save_draft,none,0,mail-workspace
+mail,mail_search_messages,read,none,,0,1,mailbox_binding_id q,core/capabilities/mail_capabilities.py,mail_search_messages,none,0,mail-workspace
+mail,mail_send,external_send,approval,,0,1,to_addresses subject body_text,core/capabilities/mail_capabilities.py,mail_send,none,0,mail-workspace
+mail,mail_set_default_binding,update,none,,0,1,mailbox_binding_id,core/capabilities/mail_capabilities.py,mail_set_default_binding,none,0,mail-workspace
+mail,mail_set_flags,update,none,,0,1,mailbox_binding_id uid,core/capabilities/mail_capabilities.py,mail_set_flags,none,0,mail-workspace
+mail,mail_sync_now,update,none,,0,1,mailbox_binding_id,core/capabilities/mail_capabilities.py,mail_sync_now,none,0,mail-workspace
+misc,ask_user,,none,,0,1,question,apps/flows/tools/misc/agent_session_tools.py,ask_user,none,0,
+misc,calculator,,none,,0,1,expression,apps/flows/tools/misc/math_tools.py,calculator,none,0,company-data
+misc,final_answer,,none,,0,1,answer justification confidence,apps/flows/tools/misc/agent_session_tools.py,final_answer,none,0,
+misc,finish,,none,,0,1,answer,apps/flows/tools/misc/finish_tool.py,finish,none,0,
+misc,hitl_operator_task,,none,,1,1,question task_title assignee_queue,apps/flows/tools/misc/agent_session_tools.py,hitl_operator_task,none,0,
+misc,reason,,none,,1,1,observation analysis plan next_action,apps/flows/tools/misc/agent_session_tools.py,reason,none,0,
+misc,sandbox_codegen,code_execute,none,,1,0,,apps/flows/tools/misc/sandbox_codegen.py,sandbox_codegen,none,0,
+misc,team_list_members,read,none,,0,1,,apps/flows/tools/misc/team_tools.py,team_list_members,none,0,team-directory
+misc,team_resolve_user,read,none,,0,1,query,apps/flows/tools/misc/team_tools.py,team_resolve_user,none,0,team-directory
+scheduling,cancel_scheduled_task,delete,preview,,1,1,schedule_task_id,apps/flows/tools/scheduling/scheduling.py,cancel_scheduled_task,none,0,work-tracking
+scheduling,list_scheduled_tasks,read,none,,1,1,,apps/flows/tools/scheduling/scheduling.py,list_scheduled_tasks,none,0,work-tracking
+scheduling,schedule_cron_task,create,preview,,1,1,content_type content timezone cron,apps/flows/tools/scheduling/scheduling.py,schedule_cron_task,none,0,work-tracking
+scheduling,schedule_interval_task,create,preview,,1,1,content_type content interval_minutes,apps/flows/tools/scheduling/scheduling.py,schedule_interval_task,none,0,work-tracking
+scheduling,schedule_one_time_task,create,preview,,1,1,content_type content run_at,apps/flows/tools/scheduling/scheduling.py,schedule_one_time_task,none,0,work-tracking
+stock,stock_barcode_resolve,read,none,,0,1,barcode,apps/flows/tools/stock/stock_tools.py,stock_barcode_resolve,none,0,warehouse-operations
+stock,stock_locations_list,read,none,,0,1,,apps/flows/tools/stock/stock_tools.py,stock_locations_list,none,0,warehouse-operations
+stock,stock_move_apply_decision,update,approval,,0,1,move_id location_id,apps/flows/tools/stock/stock_tools.py,stock_move_apply_decision,none,0,warehouse-operations
+stock,stock_products_create,create,preview,,0,1,name sku uom_id valuation_method,apps/flows/tools/stock/stock_tools.py,stock_products_create,none,0,warehouse-operations
+stock,stock_products_list,read,none,,0,1,,apps/flows/tools/stock/stock_tools.py,stock_products_list,none,0,warehouse-operations
+stock,stock_quants_list,read,none,,0,1,,apps/flows/tools/stock/stock_tools.py,stock_quants_list,none,0,warehouse-operations
+stock,stock_transfers_assign,update,approval,,0,1,transfer_id,apps/flows/tools/stock/stock_tools.py,stock_transfers_assign,none,0,warehouse-operations
+stock,stock_transfers_cancel,update,approval,,0,1,transfer_id,apps/flows/tools/stock/stock_tools.py,stock_transfers_cancel,none,0,warehouse-operations
+stock,stock_transfers_confirm,update,approval,,0,1,transfer_id,apps/flows/tools/stock/stock_tools.py,stock_transfers_confirm,none,0,warehouse-operations
+stock,stock_transfers_create,create,preview,,0,1,warehouse_id operation_type_id moves,apps/flows/tools/stock/stock_tools.py,stock_transfers_create,none,0,warehouse-operations
+stock,stock_transfers_list,read,none,,0,1,,apps/flows/tools/stock/stock_tools.py,stock_transfers_list,none,0,warehouse-operations
+stock,stock_transfers_validate,update,approval,,0,1,transfer_id,apps/flows/tools/stock/stock_tools.py,stock_transfers_validate,none,0,warehouse-operations
+stock,stock_valuation_layers_list,read,none,,0,1,,apps/flows/tools/stock/stock_tools.py,stock_valuation_layers_list,none,0,warehouse-operations
+stock,stock_valuation_product_value,read,none,,0,1,product_id,apps/flows/tools/stock/stock_tools.py,stock_valuation_product_value,none,0,warehouse-operations
+stock,stock_warehouse_pulse,read,none,,0,1,warehouse_id,apps/flows/tools/stock/stock_tools.py,stock_warehouse_pulse,none,0,warehouse-operations
+sync,sync_add_channel_member,,none,sync.add_channel_member,0,1,channel_id user_id,core/capabilities/sync_capabilities.py,sync_add_channel_member,none,0,sync-channels
+sync,sync_channel_notification_settings,,none,sync.channel_notification_settings,0,1,channel_id notifications_muted,core/capabilities/sync_capabilities.py,sync_channel_notification_settings,none,0,sync-channels
+sync,sync_create_channel,,none,sync.create_channel,0,1,type,core/capabilities/sync_capabilities.py,sync_create_channel,none,0,sync-channels
+sync,sync_create_thread,,none,sync.create_thread,0,1,channel_id root_message_id,core/capabilities/sync_capabilities.py,sync_create_thread,none,0,sync-threads
+sync,sync_delete_message,,none,sync.delete_message,0,1,channel_id message_id,core/capabilities/sync_capabilities.py,sync_delete_message,none,0,sync-messaging
+sync,sync_edit_message,,none,sync.edit_message,0,1,channel_id message_id text,core/capabilities/sync_capabilities.py,sync_edit_message,none,0,sync-messaging
+sync,sync_get_thread,,none,sync.get_thread,0,1,thread_id,core/capabilities/sync_capabilities.py,sync_get_thread,none,0,sync-threads
+sync,sync_list_channel_members,,none,sync.list_channel_members,0,1,channel_id,core/capabilities/sync_capabilities.py,sync_list_channel_members,none,0,sync-channels
+sync,sync_list_channels,,none,sync.list_channels,0,1,,core/capabilities/sync_capabilities.py,sync_list_channels,none,0,sync-channels
+sync,sync_list_messages,,none,sync.list_messages,0,1,channel_id,core/capabilities/sync_capabilities.py,sync_list_messages,none,0,sync-messaging
+sync,sync_list_thread_messages,,none,sync.list_thread_messages,0,1,channel_id thread_id,core/capabilities/sync_capabilities.py,sync_list_thread_messages,none,0,sync-threads
+sync,sync_list_threads,,none,sync.list_threads,0,1,channel_id,core/capabilities/sync_capabilities.py,sync_list_threads,none,0,sync-threads
+sync,sync_mark_channel_read,,none,sync.mark_channel_read,0,1,channel_id,core/capabilities/sync_capabilities.py,sync_mark_channel_read,none,0,sync-channels
+sync,sync_mark_message_read,,none,sync.mark_message_read,0,1,channel_id message_id,core/capabilities/sync_capabilities.py,sync_mark_message_read,none,0,sync-messaging
+sync,sync_react_message,,none,sync.react_message,0,1,channel_id message_id,core/capabilities/sync_capabilities.py,sync_react_message,none,0,sync-messaging
+sync,sync_send_message,,none,sync.send_message,0,1,channel_id text,core/capabilities/sync_capabilities.py,sync_send_message,none,0,sync-messaging
+sync,sync_update_channel,,none,sync.update_channel,0,1,channel_id,core/capabilities/sync_capabilities.py,sync_update_channel,none,0,sync-channels
+tables,tables_create,,none,,0,1,name columns,apps/flows/tools/tables/tables.py,tables_create,none,0,
+tables,tables_delete_rows,,none,tables.delete_rows,0,1,file_id table_name row_ids,core/capabilities/tables_capabilities.py,tables_delete_rows,none,0,
+tables,tables_insert,,none,tables.insert,0,1,file_id table_name rows,core/capabilities/tables_capabilities.py,tables_insert,none,0,
+tables,tables_list,,none,tables.list,0,1,file_id,core/capabilities/tables_capabilities.py,tables_list,none,0,
+tables,tables_query,,none,tables.query,0,1,file_id sql,core/capabilities/tables_capabilities.py,tables_query,none,0,
+tables,tables_schema,,none,,0,1,file_id,apps/flows/tools/tables/tables.py,tables_schema,none,0,
+tables,tables_update,,none,tables.update,0,1,file_id table_name values row_id,core/capabilities/tables_capabilities.py,tables_update,none,0,
+text,format_text_markdown,,none,text.format_markdown,0,1,text,apps/flows/tools/text/format_text_markdown.py,format_text_markdown,none,0,document-workspace
+text,summarize_text,,none,text.summarize,0,1,text,apps/flows/tools/text/summarize_text.py,summarize_text,none,0,document-workspace
+tools,handback_to_parent,,none,,1,1,response,apps/flows/src/tools/handoff_tools.py,handback_to_parent,none,0,
+tools,handoff_to_flow,,none,,1,1,target_flow_id,apps/flows/src/tools/handoff_tools.py,handoff_to_flow,none,0,
+viz,create_viz,,none,,0,1,kind title,apps/flows/tools/viz/viz.py,create_viz,none,0,diagrams-viz
+viz,export_viz,,none,,0,1,file_id,apps/flows/tools/viz/viz.py,export_viz,none,0,diagrams-viz
+viz,update_viz,,none,,0,1,file_id,apps/flows/tools/viz/viz.py,update_viz,none,0,diagrams-viz
+viz,viz_open_file,,none,,0,1,,apps/flows/tools/viz/viz.py,viz_open_file,none,0,diagrams-viz
+web,browser_duckduckgo_links,,none,,1,1,query,apps/flows/tools/web/web_browser.py,browser_duckduckgo_links,none,0,web-research
+web,browser_duckduckgo_links_batch,,none,,1,1,queries,apps/flows/tools/web/web_browser.py,browser_duckduckgo_links_batch,none,0,web-research
+web,browser_page_markdown,,none,,1,1,url,apps/flows/tools/web/web_browser.py,browser_page_markdown,none,0,web-research
+web,browser_page_snapshot,,none,,1,1,url,apps/flows/tools/web/web_browser.py,browser_page_snapshot,none,0,web-research
+web,index_search,,none,,0,1,query search_index_ids,apps/flows/tools/web/index_search.py,index_search,none,0,web-research
+web,runet_search,,none,,0,1,query,apps/flows/tools/web/index_search.py,runet_search,none,0,regional-sources
+web,web_search,,none,,0,1,query,apps/flows/tools/web/index_search.py,web_search,none,0,web-research
+wiki,wiki_create_comment,,none,wiki.create_comment,0,1,wiki_page_id body_markdown,core/capabilities/wiki_capabilities.py,wiki_create_comment,none,0,wiki-pages
+wiki,wiki_create_page,create,preview,wiki.create_page,0,1,,core/capabilities/wiki_capabilities.py,wiki_create_page,none,0,wiki-pages
+wiki,wiki_delete_comment,,none,wiki.delete_comment,0,1,wiki_comment_id,core/capabilities/wiki_capabilities.py,wiki_delete_comment,none,0,wiki-pages
+wiki,wiki_delete_page,delete,approval,wiki.delete_page,0,1,wiki_page_id,core/capabilities/wiki_capabilities.py,wiki_delete_page,none,0,wiki-pages
+wiki,wiki_get_access,,none,wiki.get_access,0,1,wiki_page_id,core/capabilities/wiki_capabilities.py,wiki_get_access,none,0,wiki-access
+wiki,wiki_get_markdown,read,none,wiki.get_markdown,0,1,wiki_page_id,core/capabilities/wiki_capabilities.py,wiki_get_markdown,none,0,wiki-pages
+wiki,wiki_get_page,read,none,wiki.get_page,0,1,wiki_page_id,core/capabilities/wiki_capabilities.py,wiki_get_page,none,0,wiki-pages
+wiki,wiki_get_revision,,none,wiki.get_revision,0,1,wiki_revision_id,core/capabilities/wiki_capabilities.py,wiki_get_revision,none,0,wiki-pages
+wiki,wiki_import_markdown,,none,wiki.import_markdown,0,1,markdown,core/capabilities/wiki_capabilities.py,wiki_import_markdown,none,0,wiki-pages
+wiki,wiki_list_backlinks,,none,wiki.list_backlinks,0,1,target_kind target_id,core/capabilities/wiki_capabilities.py,wiki_list_backlinks,none,0,wiki-discovery
+wiki,wiki_list_comments,,none,wiki.list_comments,0,1,wiki_page_id,core/capabilities/wiki_capabilities.py,wiki_list_comments,none,0,wiki-pages
+wiki,wiki_list_deleted,,none,wiki.list_deleted,0,1,,core/capabilities/wiki_capabilities.py,wiki_list_deleted,none,0,wiki-pages
+wiki,wiki_list_namespaces,read,none,wiki.list_namespaces,0,1,,core/capabilities/wiki_capabilities.py,wiki_list_namespaces,none,0,wiki-pages
+wiki,wiki_list_revisions,,none,wiki.list_revisions,0,1,wiki_page_id,core/capabilities/wiki_capabilities.py,wiki_list_revisions,none,0,wiki-pages
+wiki,wiki_list_tree,read,none,wiki.list_tree,0,1,,core/capabilities/wiki_capabilities.py,wiki_list_tree,none,0,wiki-pages
+wiki,wiki_move_page,update,preview,wiki.move_page,0,1,wiki_page_id,core/capabilities/wiki_capabilities.py,wiki_move_page,none,0,wiki-pages
+wiki,wiki_move_page_namespace,update,approval,wiki.move_to_namespace,0,1,wiki_page_id target_namespace,core/capabilities/wiki_capabilities.py,wiki_move_page_namespace,none,0,wiki-pages
+wiki,wiki_parse_markdown,,none,wiki.parse_markdown,0,1,markdown,core/capabilities/wiki_capabilities.py,wiki_parse_markdown,none,0,wiki-pages
+wiki,wiki_remove_member,,none,wiki.remove_member,0,1,wiki_page_id user_id,core/capabilities/wiki_capabilities.py,wiki_remove_member,none,0,wiki-access
+wiki,wiki_resolve_comment,,none,wiki.resolve_comment,0,1,wiki_comment_id,core/capabilities/wiki_capabilities.py,wiki_resolve_comment,none,0,wiki-pages
+wiki,wiki_restore_page,,none,wiki.restore_page,0,1,wiki_page_id,core/capabilities/wiki_capabilities.py,wiki_restore_page,none,0,wiki-pages
+wiki,wiki_restore_revision,,none,wiki.restore_revision,0,1,wiki_revision_id,core/capabilities/wiki_capabilities.py,wiki_restore_revision,none,0,wiki-pages
+wiki,wiki_rotate_public_link,,none,wiki.rotate_public_link,0,1,wiki_page_id enabled,core/capabilities/wiki_capabilities.py,wiki_rotate_public_link,none,0,wiki-access
+wiki,wiki_search,,none,wiki.search,0,1,query,core/capabilities/wiki_capabilities.py,wiki_search,none,0,wiki-discovery
+wiki,wiki_set_company_visible,,none,wiki.set_company_visible,0,1,wiki_page_id company_visible,core/capabilities/wiki_capabilities.py,wiki_set_company_visible,none,0,wiki-access
+wiki,wiki_set_member,,none,wiki.set_member,0,1,wiki_page_id user_id,core/capabilities/wiki_capabilities.py,wiki_set_member,none,0,wiki-access
+wiki,wiki_update_markdown,update,preview,wiki.update_markdown,0,1,wiki_page_id markdown,core/capabilities/wiki_capabilities.py,wiki_update_markdown,none,0,wiki-pages
+wiki,wiki_update_properties,update,preview,wiki.update_properties,0,1,wiki_page_id,core/capabilities/wiki_capabilities.py,wiki_update_properties,none,0,wiki-pages
+workspace,local_delete,,approval,,0,1,path,apps/flows/tools/workspace/local_tools.py,local_delete,none,0,desktop-workspace
+workspace,local_download_file,,preview,,0,1,file_id path,apps/flows/tools/workspace/local_tools.py,local_download_file,none,0,desktop-workspace
+workspace,local_edit,,preview,,0,1,path search_text replacement_text,apps/flows/tools/workspace/local_tools.py,local_edit,none,0,desktop-workspace
+workspace,local_glob,,none,,0,1,pattern,apps/flows/tools/workspace/local_tools.py,local_glob,none,0,desktop-workspace
+workspace,local_grep,,none,,0,1,pattern,apps/flows/tools/workspace/local_tools.py,local_grep,none,0,desktop-workspace
+workspace,local_list_dir,,none,,0,1,,apps/flows/tools/workspace/local_tools.py,local_list_dir,none,0,desktop-workspace
+workspace,local_mkdir,,preview,,0,1,path,apps/flows/tools/workspace/local_tools.py,local_mkdir,none,0,desktop-workspace
+workspace,local_move,,preview,,0,1,from to,apps/flows/tools/workspace/local_tools.py,local_move,none,0,desktop-workspace
+workspace,local_read,,none,,0,1,path,apps/flows/tools/workspace/local_tools.py,local_read,none,0,desktop-workspace
+workspace,local_shell,,approval,,0,1,command,apps/flows/tools/workspace/local_tools.py,local_shell,none,0,desktop-workspace
+workspace,local_upload_file,,preview,,0,1,path,apps/flows/tools/workspace/local_tools.py,local_upload_file,none,0,desktop-workspace
+workspace,local_write,,preview,,0,1,path content,apps/flows/tools/workspace/local_tools.py,local_write,none,0,desktop-workspace
+worktracker,work_board_create,,none,,0,1,name,apps/flows/tools/worktracker/work_board_tools.py,work_board_create,none,0,work-boards
+worktracker,work_board_get,,none,,0,1,board_id,apps/flows/tools/worktracker/work_board_tools.py,work_board_get,none,0,work-boards
+worktracker,work_board_list,,none,,0,1,,apps/flows/tools/worktracker/work_board_tools.py,work_board_list,none,0,work-boards
+worktracker,work_board_update,,none,,0,1,board_id,apps/flows/tools/worktracker/work_board_tools.py,work_board_update,none,0,work-boards
+worktracker,work_item_add_comment,,none,,0,1,work_item_id text,apps/flows/tools/worktracker/work_item_tools.py,work_item_add_comment,none,0,work-items
+worktracker,work_item_assign,,none,,0,1,assignee_type work_item_id,apps/flows/tools/worktracker/work_item_tools.py,work_item_assign,none,0,work-items
+worktracker,work_item_cancel,,none,,0,1,work_item_id,apps/flows/tools/worktracker/work_item_tools.py,work_item_cancel,none,0,work-items
+worktracker,work_item_claim,,none,,0,1,work_item_id,apps/flows/tools/worktracker/work_item_tools.py,work_item_claim,none,0,work-items
+worktracker,work_item_complete,,none,,0,1,work_item_id,apps/flows/tools/worktracker/work_item_tools.py,work_item_complete,none,0,work-tracking
+worktracker,work_item_create,,none,,0,1,title,apps/flows/tools/worktracker/work_item_tools.py,work_item_create,none,0,work-tracking
+worktracker,work_item_get,,none,,0,1,work_item_id,apps/flows/tools/worktracker/work_item_tools.py,work_item_get,none,0,work-items
+worktracker,work_item_list,,none,,0,1,,apps/flows/tools/worktracker/work_item_tools.py,work_item_list,none,0,work-tracking
+worktracker,work_item_list_comments,,none,,0,1,work_item_id,apps/flows/tools/worktracker/work_item_tools.py,work_item_list_comments,none,0,work-items
+worktracker,work_item_list_mine,,none,,0,1,,apps/flows/tools/worktracker/work_item_tools.py,work_item_list_mine,none,0,work-tracking
+worktracker,work_item_mine_summary,,none,,0,1,,apps/flows/tools/worktracker/work_item_tools.py,work_item_mine_summary,none,0,work-items
+worktracker,work_item_move,,none,,0,1,work_item_id,apps/flows/tools/worktracker/work_item_tools.py,work_item_move,none,0,work-items
+worktracker,work_item_update,,none,,0,1,work_item_id,apps/flows/tools/worktracker/work_item_tools.py,work_item_update,none,0,work-items
+worktracker,work_queue_add_member,,none,,0,1,work_queue_id user_id,apps/flows/tools/worktracker/work_queue_tools.py,work_queue_add_member,none,0,work-queues
+worktracker,work_queue_create,,none,,0,1,name work_queue_slug,apps/flows/tools/worktracker/work_queue_tools.py,work_queue_create,none,0,work-queues
+worktracker,work_queue_get_by_slug,,none,,0,1,work_queue_slug,apps/flows/tools/worktracker/work_queue_tools.py,work_queue_get_by_slug,none,0,work-queues
+worktracker,work_queue_list,,none,,0,1,,apps/flows/tools/worktracker/work_queue_tools.py,work_queue_list,none,0,work-queues
+worktracker,work_queue_list_members,,none,,0,1,work_queue_id,apps/flows/tools/worktracker/work_queue_tools.py,work_queue_list_members,none,0,work-queues
+worktracker,work_queue_remove_member,,none,,0,1,work_queue_id user_id,apps/flows/tools/worktracker/work_queue_tools.py,work_queue_remove_member,none,0,work-queues
+worktracker,work_queue_update,,none,,0,1,work_queue_id,apps/flows/tools/worktracker/work_queue_tools.py,work_queue_update,none,0,work-queues

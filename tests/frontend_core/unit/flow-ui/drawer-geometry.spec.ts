@@ -4,13 +4,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
+import { MOBILE_MAX_WIDTH_PX } from '../../../../core/frontend/static/lib/utils/viewport-breakpoints.js';
 import {
     DEFAULT_PANEL_HEIGHT_PX,
     DEFAULT_PANEL_WIDTH_PX,
     LAUNCHER_SIZE_PX,
     MIN_PANEL_HEIGHT_PX,
     MIN_PANEL_WIDTH_PX,
-    MOBILE_MAX_WIDTH_PX,
     PANEL_GAP_PX,
     clampCluster,
     createDefaultGeometry,

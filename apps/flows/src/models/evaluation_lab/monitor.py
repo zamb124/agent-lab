@@ -19,7 +19,7 @@ from apps.flows.src.models.evaluation_lab.run import (
     EvaluationRun,
 )
 from core.models import StrictBaseModel
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 
 
 class EvaluationMonitor(CompanyScopedModel):
@@ -47,8 +47,8 @@ class EvaluationMonitor(CompanyScopedModel):
     sampling_rate: float = DbField(ge=0.0, le=1.0)
     max_traces_per_sample: int = DbField(ge=1, le=500)
     created_by: str = DbField()
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     company_id: str = DbField(default="", db_index=True)
     description: str = DbField(default="")
     filter: EvaluationMonitorFilter = DbField(

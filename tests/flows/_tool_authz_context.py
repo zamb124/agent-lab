@@ -6,9 +6,13 @@ import asyncio
 import time
 from collections.abc import AsyncIterator, Sequence
 
+import pytest
+
 from core.authz.company_sync import sync_company_member_roles
 from core.authz.group_sync import sync_user_groups
 from core.authz.models import AuthzObject
+from core.config import get_settings
+from core.config.models import AuthProviderConfig
 from core.context import clear_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
@@ -26,6 +30,19 @@ _TOOL_TEST_USER_IDS: tuple[str, ...] = (
 )
 
 
+def enable_google_oauth(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(
+        get_settings().auth.providers,
+        "google",
+        AuthProviderConfig(
+            client_id="cid",
+            client_secret="csec",
+            auth_url="https://accounts.google.com/o/oauth2/v2/auth",
+            token_url="https://oauth2.googleapis.com/token",
+        ),
+    )
+
+
 async def bind_flow_tool_authz_context(
     extra_user_ids: Sequence[str] = (),
     *,
@@ -34,7 +51,7 @@ async def bind_flow_tool_authz_context(
     """Seed company/group membership so BaseTool.run reaches _run_impl via OpenFGA."""
     set_context(
         Context(
-            user=User(user_id="u1", name="Tool Test User"),
+            user=User(user_id="system", name="System"),
             active_company=Company(
                 company_id=_TOOL_TEST_COMPANY_ID,
                 name="System",

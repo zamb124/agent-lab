@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar
 from uuid import uuid4
 
@@ -12,8 +12,9 @@ from oxyde import Field as DbField
 from oxyde import Index, atomic, execute_raw
 
 from core.logging import get_logger
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -55,12 +56,12 @@ class DocumentProcessingStatus(PlatformModel):
     namespace_id: str = DbField(db_index=True, max_length=255)
     document_name: str = DbField(max_length=500)
     status: str = DbField(db_index=True, max_length=50)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     error_message: str | None = DbField(default=None)
     file_size: int | None = DbField(default=None)
     chunks_count: int | None = DbField(default=None)
-    completed_at: datetime | None = DbField(default=None)
+    completed_at: datetime | None = instant_field(default=None)
     extra_metadata: JsonObject | None = DbField(default=None, db_type="JSONB")
     ttl_seconds: int = DbField(default=864000, db_default="864000")
 
@@ -88,7 +89,7 @@ class DocumentProcessingStatus(PlatformModel):
         """Начать попытку для одной пары пространства и файла с сохранением её счётчика запусков."""
         if ttl_seconds < 0:
             raise ValueError("ttl_seconds cannot be negative")
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         async with cls.index_transaction(namespace_id, document_id):
             existing = await cls.objects.filter(
                 namespace_id=namespace_id, document_id=document_id,
@@ -131,7 +132,7 @@ class DocumentProcessingStatus(PlatformModel):
             if row.status != "processing":
                 row.error_message = None
                 row.status = "processing"
-                row.updated_at = datetime.now(timezone.utc)
+                row.updated_at = utcnow()
                 _ = await row.save()
             return True
 
@@ -145,7 +146,7 @@ class DocumentProcessingStatus(PlatformModel):
         indexing_runtime: JsonObject | None = None,
     ) -> DocumentProcessingStatus | None:
         """Complete only the claimed attempt, once, even on redelivery."""
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         async with atomic(using="rag"):
             row = await cls.lock_attempt(document_id, task_id)
             if row is None:
@@ -174,7 +175,7 @@ class DocumentProcessingStatus(PlatformModel):
                 return False
             row.status = "failed"
             row.error_message = error if len(error) <= 5000 else error[:4997] + "..."
-            row.updated_at = datetime.now(timezone.utc)
+            row.updated_at = utcnow()
             _ = await row.save()
         logger.error("db.event", document_id=document_id, msg=row.error_message)
         return True

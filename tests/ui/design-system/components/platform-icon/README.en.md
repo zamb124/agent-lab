@@ -19,7 +19,7 @@ The component provides the shared platform interface for icon.
 
 ## Public contract
 
-- Public reactive properties: `name`, `size`, `filled`, `colored`, `fileIcon`.
+- Public reactive properties: `name`, `imageUrl`, `size`, `filled`, `colored`, `fileIcon`.
 - The implementation emits no component-specific DOM events.
 
 ## Variants and states
@@ -28,11 +28,11 @@ The component provides the shared platform interface for icon.
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Shared icon requests, changes to cached assets, and a labelled button with a decorative SVG are tested. Loading the SVG preserves the button and glyph dimensions.
 
 ## Keyboard and accessibility
 
-The implementation declares no `keydown`/`keyup` handler and creates no custom tab stop. Keyboard interaction belongs to rendered interactive children, when present. The implementation sets no component-specific `role`/`aria-*` attributes.
+For decorative use, set `aria-hidden="true"` on the icon and name the parent action. With `platform-button`, pass `icon` and a descriptive `aria-label`. Use `imageUrl` on its own for an uploaded logo.
 
 ## Mobile
 

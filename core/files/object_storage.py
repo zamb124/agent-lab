@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import StrEnum
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from pydantic import SerializerFunctionWrapHandler, model_serializer
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, require_serializer_json_object
+from core.utils.time import utcnow
 
 PLATFORM_STORAGE_ID = "platform"
 DEFAULT_ROUTE_KIND = "default"
@@ -46,9 +47,9 @@ class ObjectStorage(PlatformModel):
     secret_access_key_encrypted: str = DbField(db_type="TEXT")
     credentials_version: int = DbField(default=1)
     state: str = DbField(default=ObjectStorageState.VERIFYING.value, db_index=True)
-    verified_at: datetime | None = DbField(default=None)
-    created_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
+    verified_at: datetime | None = instant_field(default=None)
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
 
     @classmethod
     async def list_by_created_at_asc(cls, company_id: str) -> list[Self]:

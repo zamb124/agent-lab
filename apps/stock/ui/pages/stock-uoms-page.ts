@@ -18,7 +18,6 @@ import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-button.js';
-import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { stockPageStyles } from '../styles/stock-page.styles.js';
 import { StockEntityFormModal } from '../modals/stock-entity-form-modal.js';
 
@@ -30,7 +29,6 @@ export class StockUomsPage extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         stockPageStyles,
-        responsiveTableStyles,
     ];
 
     private _uoms: OpController;

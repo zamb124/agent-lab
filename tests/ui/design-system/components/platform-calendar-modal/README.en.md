@@ -4,7 +4,7 @@
 
 ## Purpose
 
-The component provides the shared platform interface for calendar modal. The implementation renders a `button` and its related child elements.
+The modal hosts the Core calendar. Mail, the app shell and Sync share the calendar grid, event editor and date navigation.
 
 ## When to use
 
@@ -19,17 +19,13 @@ The component provides the shared platform interface for calendar modal. The imp
 
 ## Public contract
 
-- Internal render state: `_view`, `_anchorDate`, `_saving`, `_syncing`, `_selectedEventId`, `_activeProvider`, `_activeIntegrationId`, `_integrationsMenuOpen`, `_integrationModalProvider`, `_eventDialogOpen`, `_showDescriptionField`, `_uploadingAttachments`, `_eventAttachments`, `_eventMetadata`, `_selectedEventSource`, `_selectedEventKind`, `_selectedEventNamespace`, `_attendeeDraft`, `_attendeeDropdownOpen`, `_eventForm`, `_integrationForm`, `_isCompactLayout`, `_dateSheetOpen`, `_dateSheetMonthRef`, `_eventDeepLink`, `_dragEvent`, `_dragGhostTop`, `_dragGhostLeft`, `_pendingAttachmentUploads`.
-- The implementation emits no component-specific DOM events.
-- Significant rendered elements: `button`, `platform-icon`, `img`, `input`, `textarea`, `platform-date-picker`, `platform-switch`, `platform-timezone-picker`, `select`, `a`, `platform-mail-calendar-rail`.
+Open the full calendar with `this.openModal('platform.calendar')`. The modal contains `<platform-calendar dismissible>` and closes on its `dismiss` event.
+
+For a page like Sync, import `@platform/lib/components/platform-calendar.js` and render `<platform-calendar meetings-only></platform-calendar>`. The server selects meetings for the user’s channels. The two calendars load independent date ranges.
 
 ## Variants and states
 
-- `default` — the manifest passes no properties; scenarios: `render`.
-
-Contract checks:
-
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+The default variant opens the modal. Tests cover positioning and contrast for the event palette in both themes, overlapping events, navigation and the embedded meeting editor.
 
 ## Keyboard and accessibility
 
@@ -37,16 +33,13 @@ The implementation explicitly matches `KeyboardEvent.key` against `Enter`, `Back
 
 ## Mobile
 
-The implementation contains responsive rules for `(max-width: 768px)`, `(max-width: 1100px)`, `(max-width: 1279px)`, `(max-width: 767px)`. Those conditions change CSS layout only; properties and events remain the same.
+Up to 767 px, the calendar shows one day and a week strip. Switching days in the loaded week reuses the current data.
 
 ## Short example
 
-```js
-const element = document.createElement('platform-calendar-modal');
-container.append(element);
+```ts
+this.openModal('platform.calendar');
 ```
-
-The example uses only properties of the `default` variant from `manifest.yaml`.
 
 ## Visual demonstration
 

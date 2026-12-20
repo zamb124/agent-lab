@@ -5,6 +5,7 @@
  * `stock/quant_inventory_apply`.
  */
 
+import { instantMilliseconds } from '@platform/lib/utils/instant.js';
 import { selectableRow } from '../styles/stock-shared.styles.js';
 import { html, css } from 'lit';
 import type { PropertyValues } from 'lit';
@@ -75,8 +76,8 @@ export class StockInventoryPage extends PlatformPage {
         this._reloadDue();
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (this._warehouseId === '') {
             const first = this._warehouses.items.find(isPlainRecord);
             if (first && typeof first.warehouse_id === 'string') {
@@ -105,7 +106,7 @@ export class StockInventoryPage extends PlatformPage {
 
     private _daysOverdue(loc: StockLocation): number | null {
         if (typeof loc.last_count_at !== 'string' || loc.last_count_at === '') return null;
-        const days = Math.floor((Date.now() - Date.parse(loc.last_count_at)) / 86_400_000);
+        const days = Math.floor((Date.now() - instantMilliseconds(loc.last_count_at)) / 86_400_000);
         return days;
     }
 
@@ -149,9 +150,8 @@ export class StockInventoryPage extends PlatformPage {
         }
     }
 
-    private _renderSide() {
+    private _renderSide(due: StockLocation[]) {
         const whOptions = this._warehouses.items.filter(isPlainRecord).map((w) => ({ value: w.warehouse_id as string, label: w.name as string }));
-        const due = this._dueItems();
         return html`
             <platform-searchable-combobox density="dense"
                 .label=${this.t('report.warehouse')}
@@ -159,31 +159,30 @@ export class StockInventoryPage extends PlatformPage {
                 .options=${whOptions}
                 @change=${(e: CustomEvent) => {
                     this._warehouseId = typeof e.detail.value === 'string' ? e.detail.value : '';
+                    this._select('');
                     this._reloadDue();
                 }}
             ></platform-searchable-combobox>
             <div class="section">${this.t('inventory.due_section')}</div>
-            ${due.length === 0
-                ? html`<platform-empty-state compact icon="calendar" title=${this.t('inventory.empty_due')}></platform-empty-state>`
-                : due.map((l) => {
-                    const days = this._daysOverdue(l);
-                    return html`
-                        <div class="due ${l.location_id === this._selectedId ? 'active' : ''}" @click=${() => this._select(l.location_id)}>
-                            <platform-icon name=${usageIcon(l.usage)} size="16"></platform-icon>
-                            <span class="due-name">${l.complete_name || l.name}</span>
-                            ${days !== null ? html`<span class="days">${this.t('inventory.due_days', { days })}</span>` : ''}
-                        </div>
-                    `;
-                })}
+            ${due.map((l) => {
+                const days = this._daysOverdue(l);
+                return html`
+                    <div class="due ${l.location_id === this._selectedId ? 'active' : ''}" @click=${() => this._select(l.location_id)}>
+                        <platform-icon name=${usageIcon(l.usage)} size="16"></platform-icon>
+                        <span class="due-name">${l.complete_name || l.name}</span>
+                        ${days !== null ? html`<span class="days">${this.t('inventory.due_days', { days })}</span>` : ''}
+                    </div>
+                `;
+            })}
         `;
     }
 
-    private _renderMain(quants: StockQuant[]) {
-        if (this._selectedId === '') return html`<platform-empty-state icon="calendar" title=${this.t('inventory.select_hint')}></platform-empty-state>`;
+    private _renderMain(quants: StockQuant[], hasDue: boolean) {
+        if (this._selectedId === '') return html`<platform-empty-state icon="calendar" title=${this.t(hasDue ? 'inventory.select_hint' : 'inventory.empty_due')}></platform-empty-state>`;
         return html`
             ${quants.length === 0
                 ? html`<platform-empty-state title=${this.t('explorer.empty_contents')}></platform-empty-state>`
-                : html`<div class="table-card"><div class="scroll"><table><thead><tr>
+                : html`<div class="records-table-scroll"><table class="records-table"><thead><tr>
                     <th>${this.t('report.col_product')}</th>
                     <th>${this.t('explorer.col_lot')}</th>
                     <th class="num">${this.t('explorer.col_qty')}</th>
@@ -191,10 +190,10 @@ export class StockInventoryPage extends PlatformPage {
                     <th></th>
                 </tr></thead><tbody>
                     ${quants.map((q) => html`<tr>
-                        <td>${this._productName(q.product_id)}</td>
-                        <td>${q.lot_id ?? '—'}</td>
-                        <td class="num">${q.quantity}</td>
-                        <td class="num">
+                        <td data-label=${this.t('report.col_product')}>${this._productName(q.product_id)}</td>
+                        <td data-label=${this.t('explorer.col_lot')}>${q.lot_id ?? '—'}</td>
+                        <td class="num" data-label=${this.t('explorer.col_qty')}>${q.quantity}</td>
+                        <td class="num" data-label=${this.t('inventory.fact')}>
                             <platform-field
                                 type="number" mode="edit" pill-density="dense"
                                 .value=${this._counts.get(q.quant_id) ?? (q.inventory_quantity !== null && q.inventory_quantity !== undefined ? String(q.inventory_quantity) : '')}
@@ -207,15 +206,16 @@ export class StockInventoryPage extends PlatformPage {
                                 }}
                             ></platform-field>
                         </td>
-                        <td><platform-button variant="secondary" density="compact"
+                        <td class="record-controls"><platform-button variant="secondary" density="compact"
                             @click=${() => this._setCount(q)}
                         ><platform-icon name="check" size="14"></platform-icon> ${this.t('inventory.set_count')}</platform-button></td>
                     </tr>`)}
-                </tbody></table></div></div>`}
+                </tbody></table></div>`}
         `;
     }
 
     override render() {
+        const due = this._dueItems();
         const quants = this._quantsFor();
         return html`
             <page-header title=${this.t('inventory.title')}>
@@ -227,8 +227,8 @@ export class StockInventoryPage extends PlatformPage {
                 ` : ''}
             </page-header>
             <platform-resizable-split storage-key="inventory" storage-scope="stock" min-size="240" max-size="420">
-                <div class="side" slot="side">${this._renderSide()}</div>
-                <div class="main">${this._renderMain(quants)}</div>
+                <div class="side" slot="side">${this._renderSide(due)}</div>
+                <div class="main">${this._renderMain(quants, due.length > 0)}</div>
             </platform-resizable-split>
         `;
     }

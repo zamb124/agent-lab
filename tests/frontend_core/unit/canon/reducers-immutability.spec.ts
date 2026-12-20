@@ -35,17 +35,17 @@ describe('canon: reducers immutability', () => {
         expect(b.theme).toEqual(a.theme);
     });
 
-    it('UI_SIDEBAR_OPEN_REQUESTED замораживает результат', () => {
+    it('UI_SIDEBAR_COLLAPSE_CHANGED замораживает результат', () => {
         const { reducer, initialState } = combineReducers(coreSlices);
-        const event = testEvent(CoreEvents.UI_SIDEBAR_OPEN_REQUESTED, null);
+        const event = testEvent(CoreEvents.UI_SIDEBAR_COLLAPSE_CHANGED, { collapsed: true });
         const next = reducer(initialState, event);
         expect(next).not.toBe(initialState);
-        expect(next.ui.sidebar.mobileOpen).toBe(true);
+        expect(next.ui.sidebar.collapsed).toBe(true);
     });
 
     it('два независимых dispatch + reduce дают эквивалентные state', () => {
         const { reducer, initialState } = combineReducers(coreSlices);
-        const ev1 = testEvent(CoreEvents.UI_SIDEBAR_OPEN_REQUESTED, null);
+        const ev1 = testEvent(CoreEvents.UI_SIDEBAR_COLLAPSE_CHANGED, { collapsed: true });
         const ev2 = testEvent(CoreEvents.NETWORK_OFFLINE, null);
         const a = reducer(reducer(initialState, ev1), ev2);
         const b = reducer(reducer(initialState, ev1), ev2);

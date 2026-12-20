@@ -6,11 +6,12 @@
  * рабочая зона, из которой следующие слои запускают очередь и скан-сессии.
  */
 
+import { formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
 import { scannerRow } from '../../styles/stock-shared.styles.js';
 import '@platform/lib/components/layout/page-header.js';
 import { manualScanStyles } from '../../styles/scanner.styles.js';
 import { html, css } from 'lit';
-import type { TemplateResult } from 'lit';
+import type { PropertyValues, TemplateResult } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { formatPlatformError } from '@platform/lib/utils/platform-error-message.js';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
@@ -134,7 +135,7 @@ export class StockTsdHomePage extends PlatformPage {
                 height: var(--tsd-touch-min);
                 border: none;
                 border-radius: var(--radius-xl);
-                background: var(--surface-primary);
+                background: var(--bg-surface);
                 color: var(--text-secondary);
                 cursor: pointer;
                 flex-shrink: 0;
@@ -292,7 +293,7 @@ export class StockTsdHomePage extends PlatformPage {
                 display: flex;
                 align-items: center;
                 gap: var(--space-3);
-                min-height: var(--tsd-touch-md);
+                min-height: var(--tsd-touch-min);
                 padding: var(--space-3) var(--space-4);
                 border: 1px solid var(--border-default);
                 border-radius: var(--radius-xl);
@@ -319,7 +320,7 @@ export class StockTsdHomePage extends PlatformPage {
                 display: flex;
                 align-items: center;
                 gap: var(--space-3);
-                min-height: var(--tsd-touch-md);
+                min-height: var(--tsd-touch-min);
                 padding: var(--space-3) var(--space-4);
                 border: 1px solid var(--border-default);
                 border-radius: var(--radius-2xl);
@@ -738,29 +739,26 @@ export class StockTsdHomePage extends PlatformPage {
         super.disconnectedCallback();
     }
 
-    override updated(): void {
-        const context = this._contextSel.value;
-        if (context.warehouse_id !== '' && context.warehouse_id !== this._loadedFor) {
-            this._loadedFor = context.warehouse_id;
-            this._reloadWork();
-        }
-        if (context.warehouse_id === '' && this._loadedFor !== '') {
-            this._loadedFor = '';
-        }
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        const { warehouse_id } = this._contextSel.value;
+        const warehouseChanged = warehouse_id !== this._loadedFor;
+        this._loadedFor = warehouse_id;
+        const running = this._sessionSel.value.context !== null;
+        const finished = this._hadSession && !running;
+        this._hadSession = running;
+        // При смене склада полная загрузка уже включает очередь и пульс.
+        if (warehouseChanged && warehouse_id !== '') this._reloadWork();
+        else if (finished) this._refreshQueue();
+    }
+
+    override updated(changed: PropertyValues<this>): void {
+        super.updated(changed);
         // Fade-маска края — только когда чипы реально не влезли:
         // длинные коды зоны/техники делают ряд шире терминала.
         const chips = this.renderRoot.querySelector('.context-chips');
         if (chips instanceof HTMLElement) {
             chips.classList.toggle('can-scroll', chips.scrollWidth > chips.clientWidth);
-        }
-        // Сессия закрылась (коммит, исключение, выход) — задание ушло
-        // в леджер: очередь и показатели оператора обновляем сразу.
-        const running = this._sessionSel.value.context !== null;
-        if (this._hadSession && !running) {
-            this._hadSession = false;
-            this._refreshQueue();
-        } else if (running) {
-            this._hadSession = true;
         }
         if (this._deliverable() && this._outboxSel.value.items.length > 0 && !this._draining
             && Date.now() >= this._drainCooldownUntil) {
@@ -838,10 +836,7 @@ export class StockTsdHomePage extends PlatformPage {
     }
 
     private _outboxWhen(item: TsdOutboxItem): string {
-        const at = new Date(item.enqueued_at);
-        return Number.isNaN(at.getTime())
-            ? item.enqueued_at
-            : at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+        return formatPlatformTime(item.enqueued_at, this.platformLocale);
     }
 
     private _queueQuery(): Record<string, unknown> {
@@ -1141,7 +1136,7 @@ export class StockTsdHomePage extends PlatformPage {
     private _renderPicker(): TemplateResult {
         const warehouses = this._warehouses.items;
         if (this._warehouses.loading && warehouses.length === 0) {
-            return html`<div class="center"><platform-spinner size="l"></platform-spinner></div>`;
+            return html`<div class="center"><platform-spinner size="lg"></platform-spinner></div>`;
         }
         if (warehouses.length === 0) {
             // Отказ загрузки (сеть/таймаут) — не «складов нет»: оператору
@@ -1412,7 +1407,7 @@ export class StockTsdHomePage extends PlatformPage {
         return html`
             <button class="give-work" ?disabled=${this._next.busy} @click=${() => void this._giveWork()}>
                 ${this._next.busy
-                    ? html`<platform-spinner size="m"></platform-spinner>`
+                    ? html`<platform-spinner size="md"></platform-spinner>`
                     : html`<platform-icon name="zap" size="30"></platform-icon>`}
                 <span>${this.t('home.give_work')}</span>
             </button>
@@ -1488,7 +1483,7 @@ export class StockTsdHomePage extends PlatformPage {
                             aria-label=${this.t('home.release')}
                             aria-busy=${releasing ? 'true' : 'false'}
                         >${releasing
-                            ? html`<platform-spinner size="s"></platform-spinner>`
+                            ? html`<platform-spinner size="20"></platform-spinner>`
                             : html`<platform-icon name="x" size="18"></platform-icon>`}</button>`
                         : ''}
                 </div>
@@ -1544,7 +1539,7 @@ export class StockTsdHomePage extends PlatformPage {
                 @tsd-scan=${(e: CustomEvent<{ code: string }>) => { this._cameraOpen = false; this._scanInput?.submit(e.detail.code); }}
                 @tsd-scan-close=${() => { this._cameraOpen = false; }}
             ><span slot="error">${this.t('home.camera_error')}</span></stock-tsd-camera-scanner>
-            ${this._scanStep.busy ? html`<div class="center"><platform-spinner size="m"></platform-spinner></div>` : ''}
+            ${this._scanStep.busy ? html`<div class="center"><platform-spinner size="md"></platform-spinner></div>` : ''}
             ${running ? '' : html`
                 <button class="warehouse-card" @click=${() => { this._session.sessionCleared(null); this._context.resetContext(null); }}>
                     <span class="warehouse-card-icon"><platform-icon name="swap" size="22"></platform-icon></span>

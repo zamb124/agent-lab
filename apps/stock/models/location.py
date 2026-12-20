@@ -41,7 +41,7 @@ from apps.stock.models.enums import (
 )
 from apps.stock.models.storage_type import StockStorageType
 from core.errors.boundary import PlatformConflictError
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import require_json_object
 from core.utils.ids import generate_id
 from core.utils.time import utcnow
@@ -104,8 +104,8 @@ class StockLocation(PlatformModel):
     removal_blocked: bool = DbField(default=False)
     is_active: bool = DbField(default=True)
     allow_negative: bool = DbField(default=False)
-    last_count_at: datetime | None = DbField(default=None)
-    created_at: datetime = DbField()
+    last_count_at: datetime | None = instant_field(default=None)
+    created_at: datetime = instant_field()
 
     @classmethod
     def build_path(cls, parent_path: str, location_id: str) -> str:

@@ -5,10 +5,11 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import datetime
 
 from core.tracing.models import Span
 from core.types import JsonObject, require_json_object
+from core.utils.time import parse_instant
 
 TraceTreeInput = Span | JsonObject
 
@@ -19,23 +20,21 @@ def _span_tree_payload(span: TraceTreeInput) -> JsonObject:
     return span
 
 
-def _parse_span_start_time(span: JsonObject) -> datetime:
+def _parse_span_start_time(span: JsonObject) -> datetime | None:
     raw = span.get("start_time")
     if raw is None:
-        return datetime.max.replace(tzinfo=timezone.utc)
+        return None
     if not isinstance(raw, str):
         raise ValueError("span.start_time must be an ISO string or null")
-    dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt
+    return parse_instant(raw)
 
 
-def _span_exec_sort_key(span: JsonObject) -> tuple[datetime, str]:
+def _span_exec_sort_key(span: JsonObject) -> tuple[bool, datetime | None, str]:
     raw_span_id = span.get("span_id")
     if not isinstance(raw_span_id, str):
         raise ValueError("span.span_id must be a string")
-    return (_parse_span_start_time(span), raw_span_id)
+    start = _parse_span_start_time(span)
+    return (start is None, start, raw_span_id)
 
 
 def _sort_span_tree_execution_order(nodes: list[JsonObject]) -> None:

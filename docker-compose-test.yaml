@@ -284,14 +284,17 @@ services:
           address: redis-test:6379
           db: 2
         rtc:
-          tcp_port: 7882
-          udp_port: 7881
+          # Chromium without device permissions must reach the advertised ICE
+          # candidates from the host. Keep the container IP for CLI and egress.
+          tcp_port: 7892
+          udp_port: 7891
+          enable_loopback_candidate: true
           use_external_ip: false
     command: --bind 0.0.0.0
     ports:
       - "7890:7880"
-      - "7891:7881/udp"
-      - "7892:7882/tcp"
+      - "7891:7891/udp"
+      - "7892:7892/tcp"
     depends_on:
       redis-test:
         condition: service_healthy

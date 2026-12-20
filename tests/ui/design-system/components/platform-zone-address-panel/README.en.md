@@ -30,7 +30,7 @@ The component provides the shared platform interface for zone address panel. The
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The map tests cover the collapsed panel size, clearance around search and address highlighting on hover.
 
 ## Keyboard and accessibility
 

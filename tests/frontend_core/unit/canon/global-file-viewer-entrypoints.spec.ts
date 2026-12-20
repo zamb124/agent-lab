@@ -11,7 +11,7 @@ const ENTRYPOINT_FILES = [
     'apps/crm/ui/components/entity-card.js',
     'apps/crm/ui/components/note-card-view.js',
     'apps/flows/ui/components/nodes/flows-base-node-editor.js',
-    'core/frontend/static/lib/components/platform-calendar-modal.js',
+    'core/frontend/static/lib/components/platform-calendar.js',
     'core/frontend/static/lib/components/platform-rich-editor.js',
 ];
 
@@ -20,7 +20,7 @@ const FILE_ICON_SURFACE_FILES = [
     'apps/crm/ui/components/entity-card.js',
     'apps/crm/ui/components/note-card-view.js',
     'core/frontend/static/lib/components/fields/attachment-field.ts',
-    'core/frontend/static/lib/components/platform-calendar-modal.js',
+    'core/frontend/static/lib/components/platform-calendar.js',
     'apps/crm/ui/modals/knowledge-import-modal.js',
     'core/frontend/static/lib/editor/wiki-editor-nodeviews.js',
 ];

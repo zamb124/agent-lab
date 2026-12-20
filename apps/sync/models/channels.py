@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from enum import Enum
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from apps.sync.models.common import UserBrief
+from core.utils.time import Instant
 
 ChannelMemberRole = Literal["owner", "admin", "member"]
 
@@ -44,7 +44,7 @@ class ChannelRead(BaseModel):
     is_private: bool = Field(
         description="Флаг приватности канала (доступ только по приглашению).",
     )
-    created_at: datetime = Field(description="Время создания канала.")
+    created_at: Instant = Field(description="Время создания канала.")
     created_by_user_id: str = Field(description="Создатель канала.")
     pinned_message_ids: list[str] = Field(
         default_factory=list,
@@ -70,11 +70,11 @@ class ChannelRead(BaseModel):
         default=None,
         description="Краткий текст последнего сообщения основной ленты.",
     )
-    last_message_at: datetime | None = Field(
+    last_message_at: Instant | None = Field(
         default=None,
         description="Время последнего сообщения основной ленты.",
     )
-    peer_last_read_at: datetime | None = Field(
+    peer_last_read_at: Instant | None = Field(
         default=None,
         description="Время, до которого собеседник прочитал основную ленту (только для direct).",
     )
@@ -145,6 +145,15 @@ class ChannelCreate(BaseModel):
             "Иначе берётся `Namespace.sync_settings.speech_to_chat_enabled` или false."
         ),
     )
+
+    @model_validator(mode="after")
+    def validate_topic(self) -> Self:
+        if self.type == ChannelType.TOPIC:
+            if not self.namespace or not self.namespace.strip():
+                raise ValueError("topic requires namespace")
+            if not self.name or not self.name.strip():
+                raise ValueError("topic requires name")
+        return self
 
 
 class ChannelUpdate(BaseModel):

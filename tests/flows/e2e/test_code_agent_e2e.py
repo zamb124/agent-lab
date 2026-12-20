@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import socket
 from collections.abc import Awaitable, Callable, Sequence
 
@@ -8,6 +9,8 @@ from httpx2 import AsyncClient
 
 from core.clients.flow_ui_client import FlowUIClient, FlowUIClientError
 from core.models.identity_models import Company, User
+from core.sandbox.guest.providers import parse_sandbox_toml
+from core.types import JsonObject
 from core.ui_document.protocol import STATE_ARTIFACT_ID
 from core.utils.tokens import get_token_service
 from tests.fixtures.ai_provider_defaults import make_test_company
@@ -16,6 +19,7 @@ from tests.fixtures.s3 import require_s3_configured
 from tests.sandbox.guest.http_helpers import (
     code_agent_headers,
     code_agent_logs,
+    code_agent_status_files,
     ensure_code_agent_catalog,
     example_a2a_python_bytes,
     example_cli_node_bytes,
@@ -24,7 +28,10 @@ from tests.sandbox.guest.http_helpers import (
     example_fail_cli_bytes,
     example_interrupt_cli_bytes,
     example_llm_cli_bytes,
+    example_lua_project,
     example_main_py_bytes,
+    example_node_project,
+    example_ruby_project,
     rebuild_code_agent,
     upload_code_agent_file,
 )
@@ -1078,3 +1085,100 @@ async def test_code_agent_guest_env_and_metadata_to_output_mapping(
     assert any(artifact["artifactId"] == STATE_ARTIFACT_ID for artifact in turn.artifacts)
     assert sdk.state.get("ticket") == prompt, sdk.state
     assert sdk.state.get("echo_ticket") == prompt, sdk.state
+
+
+@pytest.mark.asyncio
+@pytest.mark.network
+@pytest.mark.usefixtures("wiki_service_http")
+@pytest.mark.timeout(600, func_only=True)
+@pytest.mark.parametrize(("project", "source", "expected"), [
+    pytest.param(example_ruby_project, "*{title}*", "<strong>{title}</strong>", id="ruby"),
+    pytest.param(example_lua_project, "*{title}*", "Words: 1", id="lua"),
+    pytest.param(example_node_project, "See https://example.org/{title}", "Links: https://example.org/{title}", id="npm"),
+])
+async def test_code_agent_project_tool(
+    project: Callable[[], dict[str, bytes]],
+    source: str,
+    expected: str,
+    flows_client_http: AsyncClient,
+    office_service: object,
+    sandbox_service: object,
+    auth_headers_system: dict[str, str],
+    unique_id: str,
+    mock_llm_redis: MockLlmQueue,
+    mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]],
+) -> None:
+    """Publish a nested project and verify the program and Wiki results in the next model request."""
+    _ = office_service, sandbox_service
+    require_s3_configured()
+    headers = code_agent_headers(auth_headers_system)
+    files = project()
+    manifest = parse_sandbox_toml(files["sandbox.toml"])
+    argv = manifest.invoke.argv
+    assert manifest.language and argv and manifest.invoke.kind == "cli"
+    language = manifest.language
+    flow_id = f"ca_{language}_{unique_id}"
+    tool = {
+        "node_type": "code_agent",
+        "tool_id": "report",
+        "language": language,
+        "invoke_kind": "cli",
+        "invoke_argv": argv,
+        "description": "Produce a report for the given text",
+        "parameters_schema": {
+            "type": "object",
+            "properties": {"content": {"type": "string"}},
+            "required": ["content"],
+        },
+    }
+    create = await flows_client_http.post(
+        "/flows/api/v1/flows/",
+        headers=headers,
+        json={
+            "flow_id": flow_id,
+            "name": flow_id,
+            "entry": "main",
+            "nodes": {"main": {"node_type": "llm_node", "prompt": "Use report to render the input.", "tools": [tool]}},
+            "edges": [{"from_node": "main", "to_node": None}],
+            "interface": INTERFACE,
+        },
+    )
+    assert create.status_code == 200, create.text
+    _ = await ensure_code_agent_catalog(flows_client_http, headers, flow_id=flow_id, node_id="report")
+    for name, content in files.items():
+        _ = await upload_code_agent_file(
+            flows_client_http, headers, flow_id=flow_id, node_id="report",
+            original_name=name, content=content,
+        )
+    _, uploaded = await code_agent_status_files(
+        flows_client_http, headers, flow_id=flow_id, node_id="report",
+    )
+    assert sorted((item.relative_path, item.file_size) for item in uploaded) == sorted(
+        (name, len(content)) for name, content in files.items()
+    )
+    program = await rebuild_code_agent(
+        flows_client_http, headers, flow_id=flow_id, node_id="report", language=language, invoke_argv=argv,
+    )
+    snapshot = await flows_client_http.get(f"/flows/api/v1/flows/{flow_id}", headers=headers)
+    assert snapshot.status_code == 200, snapshot.text
+    nodes = snapshot.json()["nodes"]
+    assert set(nodes) == {"main"}
+    assert nodes["main"]["tools"][0]["program_id"] == program
+    title = f"Guest{unique_id.replace('_', '')}"
+    await mock_llm_redis([
+        {"type": "tool_call", "tool": "report", "args": {"content": source.format(title=title)}},
+        {"type": "text", "content": "Rendered."},
+    ])
+    base = str(flows_client_http.base_url).rstrip("/")
+    sdk = FlowUIClient(f"{base}/flows", flow_id=flow_id, headers=headers, timeout=300.0)
+    _ = await sdk.open(context_id=f"ctx-{language}-{unique_id}")
+    turn = await sdk.send("Render the report")
+    assert turn.status == "completed", turn.status
+    assert turn.response.strip() == "Rendered."
+    calls = await mock_llm_capture()
+    assert len(calls) == 2
+    messages = json.dumps(calls[1]["messages"])
+    assert expected.format(title=title) in messages, messages
+    assert "Wiki notices: 0" in messages
+    logs = await code_agent_logs(flows_client_http, headers, flow_id=flow_id, node_id="report")
+    assert [item["event"] for item in logs if isinstance(item, dict)].count("guest.invoke.completed") == 1

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, ClassVar
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from apps.flows.src.services.browser_client import BrowserClient
-from apps.flows.src.tools.decorator import tool
+from apps.flows.src.tools.sandbox_tool import SandboxTool
 from core.types import JsonObject, JsonValue
 
 if TYPE_CHECKING:
@@ -158,7 +158,7 @@ class BrowserPageSnapshotArgs(BaseModel):
     )
 
 
-@tool(
+@SandboxTool.declare(
     name="browser_duckduckgo_links",
     description=_BROWSER_DUCKDUCKGO_LINKS_DESCRIPTION,
     tags=["web"],
@@ -186,7 +186,7 @@ async def browser_duckduckgo_links(
     return {"success": True, "urls": urls}
 
 
-@tool(
+@SandboxTool.declare(
     name="browser_duckduckgo_links_batch",
     description=_BROWSER_DUCKDUCKGO_LINKS_BATCH_DESCRIPTION,
     tags=["web"],
@@ -212,7 +212,7 @@ async def browser_duckduckgo_links_batch(
     return {"success": True, "urls": urls}
 
 
-@tool(
+@SandboxTool.declare(
     name="browser_page_markdown",
     codegen_capability="tools.browser_page_markdown",
     description=_BROWSER_PAGE_MARKDOWN_DESCRIPTION,
@@ -258,7 +258,7 @@ async def browser_page_markdown(
     }
 
 
-@tool(
+@SandboxTool.declare(
     name="browser_page_snapshot",
     description=_BROWSER_PAGE_SNAPSHOT_DESCRIPTION,
     tags=["web"],

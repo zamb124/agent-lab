@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from croniter import CroniterBadCronError, croniter
@@ -18,6 +17,7 @@ from core.models.identity_models import Namespace, NamespaceCRMSettings
 from core.namespace import NamespaceService
 from core.scheduler.models import PlatformScheduleCreateRequest, PlatformScheduleType
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 
 def _copied_integrations(crm: NamespaceCRMSettings) -> dict[str, JsonObject]:
@@ -44,7 +44,7 @@ def validate_cron_for_timezone(cron: str, timezone_name: str) -> None:
         zi = ZoneInfo(tz_name)
     except ZoneInfoNotFoundError as exc:
         raise ValueError(f"Unknown timezone: {timezone_name}") from exc
-    base = datetime.now(zi)
+    base = utcnow().astimezone(zi)
     try:
         _ = croniter(raw, base)
     except CroniterBadCronError as exc:

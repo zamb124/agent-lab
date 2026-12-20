@@ -157,7 +157,7 @@ jobs:
         shell: bash
         run: |
           uv run --no-project python -m scripts.build.desktop_sidecar
-          npm run build:desktop-ui
+          npm run build:ui -- --apps=frontend
 
       - name: Общий чат Web, Desktop и Embed
         if: runner.os == 'Linux'

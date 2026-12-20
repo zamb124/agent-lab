@@ -9,6 +9,8 @@
  */
 
 import { html, css, nothing } from 'lit';
+import { preserveFileEntryFocus } from './file-entry.js';
+import { repeat } from 'lit/directives/repeat.js';
 import { PlatformModal } from './glass-modal.js';
 import { registerModalKind } from '../utils/modal-registry.js';
 import { formatPlatformDateTime } from '../utils/format-platform-date.js';
@@ -401,6 +403,10 @@ export class PlatformFilePickerModal extends PlatformModal {
         super.disconnectedCallback();
     }
 
+    protected override update(changed: PropertyValues<this>): void {
+        preserveFileEntryFocus(this.shadowRoot, () => super.update(changed));
+    }
+
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
         if (changed.has('open') && this.open) {
@@ -643,7 +649,7 @@ export class PlatformFilePickerModal extends PlatformModal {
                 <aside class="catalogs" aria-label=${this.t('file_picker.catalogs')}>
                     ${catalogs.length === 0
                         ? html`<div class="empty">${this.t('file_picker.no_catalogs')}</div>`
-                        : catalogs.map((catalog) => html`
+                        : repeat(catalogs, catalog => catalog.catalog_id, (catalog) => html`
                             <button
                                 type="button"
                                 class="catalog-btn"
@@ -711,7 +717,7 @@ export class PlatformFilePickerModal extends PlatformModal {
                         ? html`<div class="empty">${this.t('file_picker.empty')}</div>`
                         : html`
                             <div class="grid">
-                                ${docs.map((item) => html`
+                                ${repeat(docs, item => item.file_id, (item) => html`
                                     <platform-file-card
                                         .fileName=${item.title}
                                         .mimeType=${_asNonEmptyString(item.content_type)}

@@ -14,8 +14,9 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_chat_wait_ready,
     flows_doc_flow_id,
     flows_llm_payload,
-    flows_seed_mock_llm,
     flows_open_chat_page,
+    flows_reveal_activity,
+    flows_seed_mock_llm,
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -163,7 +164,7 @@ async def test_flows_chat_memory_brain(
     memory_chip = page.locator(
         "flows-chat-page platform-flow-ui .fu-chip[data-kind='memory']"
     ).filter(has_text="Вспомнил 1").first
-    await expect(memory_chip).to_be_visible(timeout=120_000)
+    await flows_reveal_activity(memory_chip, timeout=120_000)
     await expect(page.get_by_text(answer, exact=False).first).to_be_visible(timeout=20_000)
 
     await scenario.step(
@@ -172,8 +173,8 @@ async def test_flows_chat_memory_brain(
         screenshot_name="chat-memory-chip-in-feed",
         focus=memory_chip,
         label_en="Ask about the Friday report",
-        details="Введите «Когда сдавать пятничную сводку?» Над ответом найдите отметку «Вспомнил 1 из памяти». У каждого банка своя отметка. Если агент ничего не нашёл, попробуйте слова из заголовка записи.",
-        details_en="Type ‘When is the Friday report due?’ Look above the reply for ‘Recalled 1 from memory’. Each bank has its own label. If the search turns up nothing, try words from the record title.",
+        details="Введите «Когда сдавать пятничную сводку?» Раскройте «Действия» над ответом и найдите отметку «Вспомнил 1 из памяти». У каждого банка своя отметка. Если агент ничего не нашёл, попробуйте слова из заголовка записи.",
+        details_en="Type ‘When is the Friday report due?’ Expand Activity above the reply and look for ‘Recalled 1 from memory’. Each bank has its own label. If the search turns up nothing, try words from the record title.",
     )
 
     # Клик по баджу — раскрывается карточка с результатами recall.

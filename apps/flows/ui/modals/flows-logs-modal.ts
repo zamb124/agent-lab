@@ -6,6 +6,7 @@
  * traces/session, после чего вкладка trace_id становится активной.
  */
 
+import { readInstantMilliseconds } from '@platform/lib/utils/instant.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
@@ -67,8 +68,8 @@ function _traceIdFromLatestRoot(roots: unknown): string {
         const st = r.start_time;
         let ms = Number.NEGATIVE_INFINITY;
         if (typeof st === 'string' && st.length > 0) {
-            const parsed = Date.parse(st);
-            if (!Number.isNaN(parsed)) {
+            const parsed = readInstantMilliseconds(st);
+            if (parsed !== null) {
                 ms = parsed;
             }
         }

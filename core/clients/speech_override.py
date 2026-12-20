@@ -43,6 +43,11 @@ SpeechOverrideProviderName = SpeechProviderName | VADProviderName
 """Провайдер, допустимый в общем SpeechOverride для STT/TTS/VAD."""
 
 
+def speech_provider_changed(base: str | None, selected: str | None) -> bool:
+    """Provider-specific options can only be inherited within a backend."""
+    return bool(base and selected and base != selected)
+
+
 class SpeechOverride(BaseModel):
     """Per-call/per-process переопределение настроек речи.
 

@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 from typing import ClassVar, Self
 
@@ -17,8 +17,9 @@ from oxyde import Field as DbField
 from oxyde import execute_raw
 
 from apps.geo.models.sql_row import sql_count
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, require_json_object
+from core.utils.time import utcnow
 
 
 class GeoRegionKind(StrEnum):
@@ -50,9 +51,9 @@ class GeoRegion(PlatformModel):
     extract_urls: list[str] = DbField(default_factory=list, db_type="JSONB")
     replication_url: str = DbField(default="", db_type="TEXT")
     enabled: bool = DbField(default=True)
-    last_imported_at: datetime | None = DbField(default=None)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    last_imported_at: datetime | None = instant_field(default=None)
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     def bbox_tuple(self) -> tuple[float, float, float, float]:
         """``(lat_min, lng_min, lat_max, lng_max)`` — формат ``coverage_bbox``."""
@@ -73,7 +74,7 @@ class GeoRegion(PlatformModel):
         replication_url: str,
         enabled: bool,
     ) -> Self:
-        now = datetime.now(UTC)
+        now = utcnow()
         region = cls(
             name=name,
             title=title,
@@ -136,7 +137,7 @@ class GeoRegion(PlatformModel):
                 json.dumps(instance.extract_urls),
                 instance.replication_url,
                 instance.enabled,
-                datetime.now(UTC),
+                utcnow(),
             ],
             using="geo",
         )
@@ -147,7 +148,7 @@ class GeoRegion(PlatformModel):
         """``last_imported_at`` регионам прошедшего импорта."""
         if not names:
             return
-        now = datetime.now(UTC)
+        now = utcnow()
         _ = await cls.objects.filter(name__in=names).update(
             last_imported_at=now, updated_at=now
         )

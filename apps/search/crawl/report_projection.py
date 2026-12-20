@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
-
+from apps.search.crawl.publication_date import publication_date
 from apps.search.models import (
     CrawlEnrichedPage,
     CrawlPageFilterMetadata,
     CrawlUrlEnrichmentSnapshot,
 )
 from core.rag.models import RAGMetadata
-from core.types import JsonValue
 
 
 def enrichment_snapshot_from_enriched_page(enriched_page: CrawlEnrichedPage) -> CrawlUrlEnrichmentSnapshot:
@@ -20,25 +18,6 @@ def enrichment_snapshot_from_enriched_page(enriched_page: CrawlEnrichedPage) -> 
         page_summary=enriched_page.page_summary,
         filter_metadata=filter_metadata,
     )
-
-
-def _parse_iso_date_field(value: JsonValue) -> date | None:
-    if not isinstance(value, str):
-        return None
-    token = value.strip()
-    if not token:
-        return None
-    if token.endswith("Z"):
-        token = f"{token[:-1]}+00:00"
-    try:
-        return datetime.fromisoformat(token).date()
-    except ValueError:
-        if len(token) >= 10 and token[4] == "-" and token[7] == "-":
-            year = int(token[0:4])
-            month = int(token[5:7])
-            day = int(token[8:10])
-            return date(year, month, day)
-        return None
 
 
 def filter_metadata_from_rag_metadata(metadata: RAGMetadata) -> CrawlPageFilterMetadata | None:
@@ -73,8 +52,8 @@ def filter_metadata_from_rag_metadata(metadata: RAGMetadata) -> CrawlPageFilterM
     freshness_relevance = metadata.get("freshness_relevance")
     payload: dict[str, object] = {
         "content_type": content_type,
-        "date_published": _parse_iso_date_field(metadata.get("date_published")),
-        "date_modified": _parse_iso_date_field(metadata.get("date_modified")),
+        "date_published": publication_date(metadata.get("date_published")),
+        "date_modified": publication_date(metadata.get("date_modified")),
         "date_precision": date_precision if isinstance(date_precision, str) else None,
         "primary_topic": primary_topic,
         "topic_tags": topic_tags,

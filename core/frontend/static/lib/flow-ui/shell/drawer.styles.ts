@@ -1,5 +1,6 @@
 /** Стили ``<flow-ui-drawer>``: launcher-кластер, панель, resize-handle, mobile fullscreen. */
 
+import { MOBILE_MAX_WIDTH_PX } from '../../utils/viewport-breakpoints.js';
 import { css } from 'lit';
 
 export const flowUIDrawerStyles = css`
@@ -37,13 +38,13 @@ export const flowUIDrawerStyles = css`
             transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
                         box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1),
                         border-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
-            animation: flowUILauncherPopIn 420ms cubic-bezier(0.34, 1.56, 0.64, 1) 350ms backwards;
+            animation: flowUILauncherPopIn var(--motion-duration-enter, 180ms) var(--motion-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1)) backwards;
         }
         @keyframes flowUILauncherPopIn {
-            from { opacity: 0; transform: scale(0); }
+            from { opacity: 0; transform: scale(0.94); }
             to { opacity: 1; transform: scale(1); }
         }
-        @media (hover: hover) {
+        @media (hover: hover) and (width > ${MOBILE_MAX_WIDTH_PX}px) {
                 .launcher:hover {
                     transform: scale(1.08);
                     border-color: var(--flow-ui-logo-disc-border-hover, rgba(255, 255, 255, 0.3));
@@ -57,12 +58,11 @@ export const flowUIDrawerStyles = css`
                 }
         }
         .launcher:active {
-            transform: scale(0.88);
+            transform: scale(0.96);
             transition-duration: 90ms;
         }
         .launcher:focus-visible {
-            outline: 2px solid var(--flow-ui-accent, #8b8cf5);
-            outline-offset: 3px;
+            outline: var(--flow-ui-focus-outline);
         }
         .launcher__close {
             position: absolute;
@@ -199,7 +199,7 @@ export const flowUIDrawerStyles = css`
         :host(:not([data-drawer-gestures='on'])) .resize-handle {
             display: none;
         }
-        @media (max-width: 520px), (pointer: coarse) and (max-height: 520px) {
+        @media (max-width: ${MOBILE_MAX_WIDTH_PX}px), (pointer: coarse) and (max-height: 520px) {
             :host { inset: auto 10px calc(10px + var(--drawer-bottom-inset, 0px)) 10px; pointer-events: none; }
             :host([open]) .launcher, .resize-handle { display: none; }
             .panel {

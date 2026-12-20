@@ -221,7 +221,7 @@ describe('ragSearchTestRunHandler view model and run', () => {
     it('formats hit count from resultByNodeId', () => {
         const view = ragSearchTestRunHandler.formatViewModel({
             nodeId: 'n1',
-            t: (key: string, vars: { count: number }) => `${key}:${vars.count}`,
+            t: (key: string, vars?: { count: number }) => `${key}:${vars?.count}`,
             nodeTest: {
                 errorByNodeId: {},
                 resultByNodeId: { n1: { results: [{}, {}] } },
@@ -433,6 +433,15 @@ describe('uniquePinnedResourceType', () => {
 });
 
 describe('codeExecuteTestRunHandler', () => {
+    it('explains a billing refusal while keeping the diagnostic payload', () => {
+        const lastResult = { success: false, error: 'detail', error_payload: { stage: 'billing' } };
+        const view = codeExecuteTestRunHandler.formatViewModel({
+            nodeId: 'compute', nodeTest: null, t: key => key, op: { error: null, lastResult },
+        });
+        expect(view?.lines).toEqual(['code_agent_editor.balance_blocked']);
+        expect(view?.fullPayload).toBe(lastResult);
+    });
+
     it('sends matchCtx.nodeType, not DOM host.nodeType', async () => {
         const payloads: Record<string, unknown>[] = [];
         const host = {

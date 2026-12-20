@@ -4,7 +4,14 @@ set -euo pipefail
 test "$(uname -sm)" = 'Linux x86_64'
 test -c /dev/kvm
 test -c /dev/vhost-vsock
+workers=$(systemctl list-units --no-legend --plain --state=active,activating,deactivating,reloading 'linnex-worker*')
+if [[ -n "$workers" ]]; then
+    printf 'Drain Sandbox and stop worker units before installation. Active units\n%s\n' "$workers" >&2
+    exit 1
+fi
 src=$PWD
+controller=$(realpath "${1:?path to the Linux amd64 sandbox-controller binary}")
+printf '%s  %s\n' 9b820d8de45a48060f44146793b8610cb0173fe32d029c5de100cbb1e2cbe7c3 "$controller" | sha256sum -c -
 root=/var/cache/linnex/sandbox
 install -d -m 0700 "$root"
 cd "$root"
@@ -56,13 +63,19 @@ install_file "$share/kata-ubuntu-resolute.image" "/$share/kata-containers.img" 6
 install_file "$share/root_hash_base.txt" "/$share/root_hash_base.txt" 644
 for file in ctr containerd; do install_file "bin/$file" "/opt/linnex/bin/$file" 755; done
 install_file "$profile/configuration-clh-runtime-rs.toml" /etc/kata-containers/runtime-rs/configuration.toml 644
-install_file "$src/apps/sandbox/worker.py" /opt/linnex/worker.py 644
+install_file "$controller" /opt/linnex/bin/sandbox-controller 755
 for file in capacity.toml containerd.toml; do install_file "$profile/$file" "/etc/linnex/$file" 644; done
-install_file "$profile/worker_socket.py" /opt/linnex/worker_socket.py 644
-for unit in linnex-containerd.service linnex-worker.socket linnex-worker@.service; do
+for unit in linnex-containerd.service linnex-worker.socket linnex-worker.service; do
     install_file "$profile/$unit" "/etc/systemd/system/$unit" 644
 done
 install -d -m 0750 /var/lib/linnex/{programs,environments}
 systemctl daemon-reload
-systemctl enable --now linnex-containerd linnex-worker.socket
-/opt/linnex/bin/ctr --address /run/linnex/containerd.sock version
+systemctl enable linnex-containerd.service linnex-worker.socket
+test "$(systemctl show --property UMask --value linnex-containerd.service)" = 0022
+systemctl restart linnex-containerd.service
+systemctl start linnex-worker.socket linnex-worker.service
+test "$(systemctl show --property Accept --value linnex-worker.socket)" = no
+pid=$(systemctl show --property MainPID --value linnex-worker.service)
+test "$pid" -gt 0
+cmp "$controller" "/proc/$pid/exe"
+/opt/linnex/bin/sandbox-controller check

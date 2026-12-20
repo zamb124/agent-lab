@@ -16,6 +16,7 @@
  * Загрузка файла — `useOp('platform/file_create')` с FileCreateSpec.
  */
 
+import { composerFieldStyles, installComposerSizing } from '@platform/lib/components/composer-field.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import type { SyncChannelsSlice, SyncMessagesStoreSlice } from '../events/sync.types.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -73,6 +74,7 @@ export class SyncMessageComposer extends PlatformElement {
         _recording: { state: true },
         _mentionQuery: { state: true },
         _emojiOpen: { state: true },
+        _toolsOpen: { state: true },
         _mentionIndex: { state: true },
     };
     declare channelId: string;
@@ -82,26 +84,19 @@ export class SyncMessageComposer extends PlatformElement {
     declare _recording: boolean;
     declare _mentionQuery: { query: string; atPos: number } | null;
     declare _emojiOpen: boolean;
+    declare _toolsOpen: boolean;
     declare _mentionIndex: number;
 
-    static override styles: CSSResultGroup = [PlatformElement.styles, css`
+    static override styles: CSSResultGroup = [PlatformElement.styles, composerFieldStyles, css`
         :host {
             display: flex;
             flex-direction: column;
             container: message-composer / inline-size;
-            /* --platform-launcher-inline-end-inset: полоса Lara launcher у
-               нижней правой кромки — send не должен оказаться под ней. */
-            padding: var(--space-4)
-                calc(var(--island-page-inset) + var(--platform-launcher-inline-end-inset, 0px))
-                var(--space-4) var(--island-page-inset);
+            padding: var(--space-4) var(--island-page-inset);
             gap: var(--space-2);
         }
         @media (max-width: 767px) {
-            :host {
-                padding: var(--space-3)
-                    calc(var(--space-4) + var(--platform-launcher-inline-end-inset, 0px))
-                    var(--space-3) var(--space-4);
-            }
+            :host { padding: var(--space-2); }
         }
         .mode-bar {
             display: flex;
@@ -144,14 +139,9 @@ export class SyncMessageComposer extends PlatformElement {
             border-color: var(--accent);
             box-shadow: var(--focus-ring), var(--glass-shadow-medium);
         }
-        /* Высота textarea подгоняется под одну строку (24px) и совпадает с
-           высотой иконок 40px (height = 24 + 16 padding = 40). При вводе
-           _autoResize() выставляет height по scrollHeight в пределах 3 строк
-           (~88px). Дальше включается overflow-y. */
         :host textarea {
             flex: 1;
             min-width: 0;
-            height: 40px;
             min-height: 40px;
             max-height: 88px;
             padding: 8px var(--space-2);
@@ -162,9 +152,7 @@ export class SyncMessageComposer extends PlatformElement {
             font: inherit;
             font-size: var(--text-base);
             line-height: 1.4;
-            resize: none;
             outline: none;
-            overflow-y: hidden;
         }
         textarea::placeholder { color: var(--text-tertiary); }
         button.icon {
@@ -337,11 +325,26 @@ export class SyncMessageComposer extends PlatformElement {
             z-index: 10;
             box-sizing: border-box;
         }
-        /* Account for the launcher and split panes, even on wide viewports. */
-        @container message-composer (max-width: 359px) {
-            .pill { flex-wrap: wrap; row-gap: 0; }
-            .pill textarea { flex: 0 0 100%; order: -1; font-size: 1rem; }
-            .emoji-anchor { position: static; margin-inline-start: auto; }
+        button.tools { display: none; }
+        button.send, button.icon {
+            width: var(--control-height);
+            height: var(--control-height);
+        }
+        @container message-composer (max-width: 430px) {
+            .pill {
+                display: grid;
+                grid-template-columns: auto minmax(0, 1fr) auto;
+                gap: 0;
+                padding: var(--space-1);
+            }
+            button.tools { display: inline-flex; grid-area: 1 / 1; }
+            button.tools[aria-expanded="true"] { background: var(--selection-bg); color: var(--selection-text); }
+            .pill textarea { grid-area: 1 / 2; font-size: 1rem; width: 100%; padding-inline: var(--space-1); }
+            .pill textarea::placeholder { white-space: nowrap; text-overflow: ellipsis; }
+            button.send { grid-area: 1 / 3; }
+            .pill > button.icon:not(.tools), .emoji-anchor { grid-row: 2; justify-self: center; }
+            .emoji-anchor { position: static; }
+            .tools[aria-expanded="false"] ~ :is(button.icon, .emoji-anchor) { display: none; }
         }
         .warn { color: var(--error); font-size: var(--text-xs); padding: 0 var(--space-3); }
         .edit-error {
@@ -369,23 +372,25 @@ export class SyncMessageComposer extends PlatformElement {
 
     constructor() {
         super();
+        installComposerSizing(this);
         this.channelId = '';
         this.threadId = '';
         this._draft = '';
         this._attachments = [];
+        this._toolsOpen = false;
+        this._emojiOpen = false;
         this._recording = false;
         this._mentionQuery = null;
         this._mediaRecorder = null;
         this._recordedChunks = [];
         this._recordStartedAt = null;
         this._typingTimer = null;
-        this._emojiOpen = false;
         this._mentionIndex = 0;
         this._sendOp = this.useOp('sync/messages_send');
         this._editOp = this.useOp('sync/messages_edit');
         this._upload = this.useOp('platform/file_create');
         this._typing = this.useOp('sync/channel_typing');
-        this._members = this.useResource('sync/company_members', { autoload: true });
+        this._members = this.useResource('sync/company_members');
         this._store = this.useSlice('sync/messages_store');
         this._messagesStoreSel = this.select((s) => {
             const store = s.syncMessagesStore;
@@ -454,6 +459,8 @@ export class SyncMessageComposer extends PlatformElement {
         if (!(node instanceof HTMLElement)) {
             throw new Error(`sync-message-composer: ${id} control required`);
         }
+        this._toolsOpen = false;
+        this._emojiOpen = false;
         node.click();
     }
 
@@ -461,7 +468,6 @@ export class SyncMessageComposer extends PlatformElement {
         this.updateComplete.then(() => {
             const ta = composerTextarea(this.renderRoot);
             if (!ta) return;
-            this._autoResize(ta);
             ta.focus();
             if (selectAll) {
                 const len = typeof ta.value === 'string' ? ta.value.length : 0;
@@ -473,23 +479,15 @@ export class SyncMessageComposer extends PlatformElement {
         });
     }
 
-    _autoResize(ta: HTMLTextAreaElement | null) {
-        if (!ta) return;
-        ta.style.height = 'auto';
-        const max = parseFloat(getComputedStyle(ta).maxHeight) || 88;
-        const next = Math.min(ta.scrollHeight, max);
-        ta.style.height = `${next}px`;
-        ta.style.overflowY = ta.scrollHeight > max ? 'auto' : 'hidden';
-    }
-
     _onInput(e: Event) {
+        this._toolsOpen = false;
+        this._emojiOpen = false;
         const target = e.target;
         if (!(target instanceof HTMLTextAreaElement)) {
             throw new Error('sync-message-composer: textarea required');
         }
         const text = target.value;
         this._draft = text;
-        this._autoResize(target);
         this._maybeNotifyTyping();
         this._maybeMentionPopup(text, target);
     }
@@ -549,6 +547,13 @@ export class SyncMessageComposer extends PlatformElement {
         return new Set<string>(ids);
     }
 
+    private _onToolsKeyDown(e: KeyboardEvent) {
+        if (e.key !== 'Escape' || !this._toolsOpen) return;
+        this._toolsOpen = false;
+        this._emojiOpen = false;
+        this.renderRoot.querySelector<HTMLButtonElement>('.tools')?.focus();
+    }
+
     _onKeyDown(e: KeyboardEvent) {
         const suggestions = this._filteredMembers();
         if (suggestions.length > 0) {
@@ -567,6 +572,7 @@ export class SyncMessageComposer extends PlatformElement {
             if (e.key === 'Escape') { this._mentionQuery = null; return; }
         }
         if (e.key === 'Escape') {
+            if (this._toolsOpen) return;
             if (this._emojiOpen) { this._emojiOpen = false; return; }
             this._cancelMode();
             return;
@@ -579,6 +585,7 @@ export class SyncMessageComposer extends PlatformElement {
 
     _onInsertEmoji(emoji: string) {
         this._draft = this._draft + emoji;
+        this._toolsOpen = false;
         this._emojiOpen = false;
     }
 
@@ -744,10 +751,6 @@ export class SyncMessageComposer extends PlatformElement {
         this._store.setReplyMode({ messageId: null });
         this._store.setEditMode({ messageId: null });
         this._draft = '';
-        this.updateComplete.then(() => {
-            const ta = composerTextarea(this.renderRoot);
-            this._autoResize(ta);
-        });
     }
 
     async _send() {
@@ -820,12 +823,10 @@ export class SyncMessageComposer extends PlatformElement {
         });
         this._draft = '';
         this._attachments = [];
+        this._toolsOpen = false;
+        this._emojiOpen = false;
         if (reply) this._store.setReplyMode({ messageId: null });
         await this._sendOp.run({ channel_id: this.channelId, body });
-        this.updateComplete.then(() => {
-            const ta = composerTextarea(this.renderRoot);
-            this._autoResize(ta);
-        });
     }
 
     override render(): TemplateResult {
@@ -895,7 +896,7 @@ export class SyncMessageComposer extends PlatformElement {
                     })}
                 </div>
             ` : ''}
-            <div class="pill" @drop=${this._onDrop} @dragover=${(e: Event) => e.preventDefault()}>
+            <div class="pill" @keydown=${this._onToolsKeyDown} @drop=${this._onDrop} @dragover=${(e: Event) => e.preventDefault()}>
                 ${memberSuggestions.length > 0 ? html`
                     <div class="mention-popup">
                         ${memberSuggestions.map((m: Record<string, unknown>, i: number) => html`
@@ -918,6 +919,11 @@ export class SyncMessageComposer extends PlatformElement {
                     multiple: true,
                     onChange: this._onPickFiles,
                 })}
+                <button class="icon tools" type="button" aria-expanded=${String(this._toolsOpen)}
+                    aria-label=${this.t('chat_view.more_aria')}
+                    @click=${() => { this._emojiOpen = false; this._toolsOpen = !this._toolsOpen; }}>
+                    <platform-icon name=${this._toolsOpen ? 'close' : 'plus'} size="22"></platform-icon>
+                </button>
                 <button class="icon" title=${this.t('composer.attach_photo_video')} @click=${() => this._clickPicker('photopick')}>
                     <platform-icon name="image" size="22"></platform-icon>
                 </button>

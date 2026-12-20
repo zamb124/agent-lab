@@ -5,13 +5,12 @@
 
 import re
 from collections.abc import Mapping
-from datetime import datetime
 from typing import ClassVar, TypeAlias, overload
-from zoneinfo import ZoneInfo
 
 from core.context import get_context
 from core.logging import get_logger
 from core.types import JsonArray, JsonObject, JsonValue, require_json_object
+from core.utils.time import format_instant, time_zone, utcnow
 from core.variables.template_scan import UnmatchedBracesError, unmatched_brace_message
 
 logger = get_logger(__name__)
@@ -237,22 +236,20 @@ class VariableResolver:
 
         # Системные переменные (с учётом таймзоны из state.store.timezone если есть)
         if include_system:
-            tz = None
+            instant = utcnow()
+            now = instant
             if context and context.state:
-                state = context.state
-                store = state.get("store")
-                tz_name = store.get("timezone") if isinstance(store, dict) else None
-                if isinstance(tz_name, str) and tz_name:
-                    try:
-                        tz = ZoneInfo(tz_name)
-                    except Exception:
-                        tz = None
-            now = datetime.now(tz) if tz else datetime.now()
+                store = context.state.get("store")
+                if isinstance(store, dict) and "timezone" in store:
+                    zone = store["timezone"]
+                    if not isinstance(zone, str):
+                        raise VariableResolutionError("Store timezone must be an IANA name")
+                    now = instant.astimezone(time_zone(zone))
             variables.update(
                 {
                     "current_date": now.strftime("%Y-%m-%d"),
                     "current_time": now.strftime("%H:%M"),
-                    "current_datetime": now.strftime("%Y-%m-%d %H:%M:%S"),
+                    "current_datetime": format_instant(instant),
                     "current_year": now.year,
                     "current_month": now.month,
                     "current_day": now.day,

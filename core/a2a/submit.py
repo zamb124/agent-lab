@@ -19,7 +19,7 @@ import contextvars
 import secrets
 import uuid
 from collections.abc import Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 from core.a2a.continuation import consume_outcome
 from core.a2a.pending_call import PlatformA2APendingCall
@@ -31,6 +31,7 @@ from core.internal_context_headers import build_internal_context_headers
 from core.logging import get_logger
 from core.tasks.registry import TaskSpec
 from core.types import JsonObject, require_json_object
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -137,7 +138,7 @@ async def submit_a2a_call(
         if server_assigns_task_id else a2a_task_id or str(uuid.uuid4())
     )
     jitter = 1.0 + secrets.randbelow(100) / 100.0 * _DEADLINE_JITTER_RATIO
-    deadline_at = datetime.now(timezone.utc) + timedelta(
+    deadline_at = utcnow() + timedelta(
         seconds=deadline_seconds * jitter
     )
     resolved_kwargs = dict(continuation_kwargs)

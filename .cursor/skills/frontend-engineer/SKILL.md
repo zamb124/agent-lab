@@ -5,6 +5,14 @@ description: "Frontend инженер Платформы: TypeScript strict + Li
 
 # Frontend Engineer
 
+При работе с платформой → `main.mdc` § Единый контракт действия.
+
+При работе со временем → `database.mdc` § Время и часовые пояса. Общие сценарии Python и UI — `tests/fixtures/local_minutes.json`. Проверь ввод в зоне события, повтор часа, смену суток и обратное чтение в другой зоне браузера. Используй `core/frontend/static/lib/utils/instant.ts` и проверь `tests/frontend_core/unit/utils/instant.spec.ts` с разными TZ. Для моментов используй `platform-field type="datetime"` либо `resolveMinute` с `renderTimeChoice`. Даты показывай через `format-platform-date.ts` с `this.platformLocale`. Группируй по дню в той же зоне, что и подпись. При пропуске часа только явный выбор пользователя меняет значение. Проверь, что в исходящем payload UTC с Z, зона расписания передаётся отдельно.
+
+Код инструмента вставляй только после явного выбора в библиотеке. Используй шаблон `sdk::tool_source` для языка ноды. В подсказках сверяй методы и сигнатуры с `CapabilityDocumentation` → [eval.mdc](../../rules/eval.mdc). Проверь сохранность ссылки при открытии ноды и единственность строки по `tool_id` в `library-picker-code-template.spec.ts` и `node-editors.spec.ts`.
+
+Для вложенного проекта проверь сохранность `node_type`, `tool_id`, команды и `program_id` в `tool-ref.spec.ts`.
+
 Для редактора функций проверяй `tests/ui/e2e/test_flows_code_lsp.py` и `test_flows_node_assistant.py`. Шаг отладки продолжает текущий Play. Предложение Lara проверяй чтением сохранённой ноды до и после подтверждения.
 
 Процедура UI-работы и автономного выравнивания UI под эталон. Нормы — `frontend.mdc`, `ui_factories.mdc`, `ui_components.mdc`, `ui_fields.mdc` и правило домена; эталон, к которому сходится код, — `references/target-architecture.md`; честное состояние мутаций — `references/immediate-intent.md`; планка экранов — `references/ui-bar.md`. Скил норм не пересказывает: он задаёт порядок работы и не даёт закрыть работу, пока код расходится с эталоном.
@@ -46,6 +54,10 @@ description: "Frontend инженер Платформы: TypeScript strict + Li
 Пользователь назвал сервис, файл или класс нарушения — это граница discovery; иначе граница — весь UI и его инструменты (сборка, тесты, гейты, правила).
 
 ## Режим task
+
+Начни с остатка предыдущей итерации. Для каждого открытого дефекта запиши воспроизведение и ожидаемый результат. Найди роль, базовый компонент, источник данных, второй сервис-потребитель и снимаемый путь. Для правки только CSS, темы или страницы всё равно пройди `frontend.mdc` § Дизайн.
+
+До завершения приложи проверку до и после по `references/ui-bar.md`, список удалённых дублей и результат у соседа. Раздели подтверждённое, заблокированное и ещё не проверенное. Перенеси остаток в начало следующего цикла.
 
 ### Прочитать
 
@@ -96,7 +108,7 @@ description: "Frontend инженер Платформы: TypeScript strict + Li
 ```text
 LOOP:
   0. preflight  git status --porcelain > /tmp/ui_preflight_status.txt; чужие правки не трогаются
-  1. discovery  uv run python .cursor/skills/frontend-engineer/scripts/ui_audit.py --json /tmp/ui_audit_before.json
+  1. discovery  uv run python -m scripts.tools.ui_audit --json /tmp/ui_audit_before.json
                 + rules_drift.py + чтение кода находок + замер планки экранов границы (references/ui-bar.md)
   2. срез       первый непустой приоритет P0..P6; одна причина — один срез
   3. контракт   печатается пользователю до первой правки
@@ -143,10 +155,10 @@ LOOP:
 make ui-typecheck                 # npx tsc -p tsconfig.json — 0 ошибок
 make ui-build                     # esbuild собирает UI сервисов и виджеты по scripts/build/ui.ts
 make lint-ts                      # npx tsc -p tsconfig.json + python -m scripts.gates --suite lint_ts
-make test-frontend-core           # канон core + vitest + WTR (включая UIKDS L1)
+make test-frontend-core           # канон core + vitest + WTR (UIKDS L1 для каждого статуса каталога)
 make ui                           # всё выше одной командой — эталонный гейт UI
 uv run python -m scripts.gates.frontend.ui_kit_canon                              # ratchet hard-правил; --update только вниз
-uv run python .cursor/skills/frontend-engineer/scripts/ui_audit.py       # дельта к preflight
+uv run python -m scripts.tools.ui_audit       # дельта к preflight
 ```
 
 - Затронут Python, скрипты гейтов или правила — `make lint`; все шаги без остановки — `uv run python .cursor/skills/refactor-engineer/scripts/gates_report.py /tmp/ui_gates`.
@@ -226,4 +238,4 @@ uv run python .cursor/skills/frontend-engineer/scripts/ui_audit.py       # де�
 - `anti-patterns.md` — класс нарушения → замена → детектор.
 - `recipes.md` — рецепты задач на TS: фабрики, страница, модалка, sheet, push, i18n, upload, kit-компонент, конверсия в TS, мутация с намерением.
 - `references/design-standard.md` — семантика `tokens.css` и выбор компонентов.
-- `.cursor/skills/frontend-engineer/scripts/ui_audit.py` — discovery одним прогоном.
+- `scripts/tools/ui_audit.py` — discovery одним прогоном.

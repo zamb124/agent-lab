@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index
 
 from apps.sync.models.channel_member import SyncChannelMember
-from core.models.platform_model import PlatformModel
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 
 class SyncCallLink(PlatformModel):
@@ -41,13 +38,13 @@ class SyncCallLink(PlatformModel):
     channel_id: str = DbField(max_length=64)
     company_id: str = DbField(max_length=100)
     created_by_user_id: str = DbField(max_length=64)
-    expires_at: datetime
+    expires_at: datetime = instant_field()
     call_id: str | None = DbField(default=None, max_length=64)
     call_type: str = DbField(default="video", max_length=8)
-    created_at: datetime = DbField(default_factory=_utcnow)
+    created_at: datetime = instant_field(default_factory=utcnow)
     title: str | None = DbField(default=None, db_type="TEXT")
-    scheduled_start_at: datetime | None = DbField(default=None)
-    scheduled_end_at: datetime | None = DbField(default=None)
+    scheduled_start_at: datetime | None = instant_field(default=None)
+    scheduled_end_at: datetime | None = instant_field(default=None)
     calendar_event_id: str | None = DbField(default=None, max_length=64)
     is_persistent_channel_link: bool = DbField(default=False)
 
@@ -57,9 +54,7 @@ class SyncCallLink(PlatformModel):
         if row is None:
             raise ValueError(f"Link {link_token} not found.")
         expires_at = row.expires_at
-        if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=UTC)
-        if expires_at < datetime.now(UTC):
+        if expires_at < utcnow():
             raise ValueError("Link expired.")
         return row
 
@@ -103,7 +98,7 @@ class SyncCallLink(PlatformModel):
         )
 
     @classmethod
-    async def list_unordered_scheduled_calendar_links_for_user(
+    async def list_scheduled_calendar_links_for_user_by_start_at_asc(
         cls,
         company_id: str,
         user_id: str,
@@ -112,7 +107,7 @@ class SyncCallLink(PlatformModel):
         range_end: datetime,
         channel_id: str | None,
     ) -> list[Self]:
-        """Календарные ссылки каналов, где пользователь участник, пересекающие [range_start, range_end) по строгому неравенству. channel_id None — все такие каналы. Чужой channel_id и пустое членство — []. Порядка и limit нет."""
+        """Календарные ссылки каналов, где пользователь участник, пересекающие [range_start, range_end) по строгому неравенству. channel_id None — все такие каналы. Чужой channel_id и пустое членство — []. ORDER BY scheduled_start_at ASC, link_token ASC без limit."""
         member_rows = await SyncChannelMember.objects.filter(
             company_id=company_id,
             user_id=user_id,
@@ -132,7 +127,7 @@ class SyncCallLink(PlatformModel):
             scheduled_end_at__isnull=False,
             scheduled_start_at__lt=range_end,
             scheduled_end_at__gt=range_start,
-        ).all()
+        ).order_by("scheduled_start_at", "link_token").all()
 
     @classmethod
     async def find_by_calendar_event(cls, company_id: str, calendar_event_id: str) -> Self | None:

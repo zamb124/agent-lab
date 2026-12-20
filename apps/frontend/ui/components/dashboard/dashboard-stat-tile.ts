@@ -48,8 +48,8 @@ export class DashboardStatTile extends PlatformElement {
                 padding: var(--space-4) var(--space-5);
                 border-radius: var(--radius-lg);
                 background: var(--glass-solid-subtle);
-                backdrop-filter: blur(var(--glass-blur-soft));
-                -webkit-backdrop-filter: blur(var(--glass-blur-soft));
+                backdrop-filter: blur(var(--glass-blur-subtle));
+                -webkit-backdrop-filter: blur(var(--glass-blur-subtle));
                 border: 1px solid var(--glass-border-subtle);
                 transition: transform var(--motion-duration-layout) var(--motion-ease-standard),
                             border-color var(--motion-duration-layout) var(--motion-ease-standard);

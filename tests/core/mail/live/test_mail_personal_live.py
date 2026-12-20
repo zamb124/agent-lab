@@ -193,6 +193,7 @@ async def test_personal_a_to_b_plain(
         uid=local.uid,
         folder=INBOX_FOLDER,
         company_id=company_id,
+        mark_seen=True,
     )
     assert detail.body_text is not None
     assert body in detail.body_text
@@ -262,6 +263,7 @@ async def test_personal_b_to_a_reply_thread(
             uid=local_reply.uid,
         ),
         company_id=company_id,
+        mark_seen=True,
     )
     assert any(item.uid == local_reply.uid for item in thread.items)
     assert len(thread.items) >= 1
@@ -321,6 +323,7 @@ async def test_personal_attachment_txt(
         uid=local.uid,
         folder=INBOX_FOLDER,
         company_id=company_id,
+        mark_seen=True,
     )
     assert any(item.filename == filename for item in detail.attachments)
     assert any(item.size == len(payload) for item in detail.attachments)
@@ -425,6 +428,7 @@ async def test_personal_unicode_roundtrip(
         uid=local.uid,
         folder=INBOX_FOLDER,
         company_id=company_id,
+        mark_seen=True,
     )
     assert detail.subject == subject
     assert detail.body_text is not None
@@ -829,6 +833,7 @@ async def test_personal_draft_save_and_replace(
         uid=replaced.uid,
         folder=replaced.folder,
         company_id=company_id,
+        mark_seen=True,
     )
     assert detail.body_text is not None
     assert "draft-v2" in detail.body_text

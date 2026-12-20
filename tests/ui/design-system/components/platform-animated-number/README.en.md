@@ -20,6 +20,7 @@ The component provides the shared platform interface for animated number.
 ## Public contract
 
 - Public reactive properties: `value`, `locale`, `durationMs`, `maximumFractionDigits`.
+- The first render shows the final value. Later changes animate the formatted text once unless the user prefers reduced motion.
 - The implementation emits no component-specific DOM events.
 
 ## Variants and states
@@ -28,7 +29,7 @@ The component provides the shared platform interface for animated number.
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The first frame displays the final value. Updates preserve the configured precision.
 
 ## Keyboard and accessibility
 

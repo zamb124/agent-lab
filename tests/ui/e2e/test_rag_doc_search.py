@@ -27,7 +27,7 @@ async def _rag_nav(page: Page, index: int, *, page_selector: str) -> None:
 async def _rag_create_namespace(page: Page, name: str) -> None:
     """Создаёт пространство через модалку и открывает его карточку."""
     await expect(page.locator("rag-namespaces-page")).to_be_visible(timeout=30000)
-    await page.locator("rag-namespaces-page page-header .btn-primary").first.click()
+    await page.locator("rag-namespaces-page page-header platform-button[icon=plus]").first.click()
     modal = page.locator("rag-namespace-create-modal")
     await expect(modal).to_be_visible(timeout=15000)
     await ui_set_platform_field(modal.locator("platform-field[type='string']").first, name)
@@ -35,9 +35,9 @@ async def _rag_create_namespace(page: Page, name: str) -> None:
     await expect(create_btn).to_be_enabled(timeout=10000)
     await create_btn.click()
     await expect(modal).to_be_hidden(timeout=30000)
-    card = page.locator("namespace-card", has_text=name).first
+    card = page.locator("rag-namespaces-page platform-picker-card", has_text=name).first
     await expect(card).to_be_visible(timeout=15000)
-    await card.evaluate("(el) => el.shadowRoot.querySelector('.card').click()")
+    await card.locator(".picker-card").click()
     await expect(page.locator("rag-namespace-page")).to_be_visible(timeout=15000)
 
 

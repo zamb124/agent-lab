@@ -5,6 +5,7 @@
  * (detail = { actionId }) и `panel-toggle` (detail = { panelId }).
  */
 
+import { compactGraphPanel } from '../styles/crm-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
@@ -133,7 +134,7 @@ export class CRMGraphToolbar extends PlatformElement {
                 border-color: var(--accent);
             }
 
-            @media (max-width: 767px) {
+            ${compactGraphPanel(css`
                 :host {
                     display: grid;
                     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -164,7 +165,7 @@ export class CRMGraphToolbar extends PlatformElement {
                 .view-switch .icon-btn { justify-content: center; }
                 .icon-btn::after { content: attr(aria-label); overflow-wrap: anywhere; }
                 .icon-btn > * { flex-shrink: 0; }
-            }
+            `)}
         `,
     ];
 

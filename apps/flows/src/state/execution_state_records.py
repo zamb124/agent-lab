@@ -31,6 +31,7 @@ from typing import ClassVar, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.types import JsonObject, JsonValue
+from core.utils.time import InstantText
 
 
 class NodeCallRecord(BaseModel):
@@ -123,7 +124,7 @@ class ScheduledTaskRef(BaseModel):
     )
     cron: str | None = Field(default=None, description="Cron-выражение для периодической задачи")
     interval_seconds: int | None = Field(default=None, ge=1)
-    run_at: str | None = Field(default=None, description="ISO одноразовый запуск")
+    run_at: InstantText | None = Field(default=None, description="ISO одноразовый запуск")
     tool_args: JsonObject | None = Field(default=None, description="Аргументы tool_call")
     description: str | None = Field(default=None)
 

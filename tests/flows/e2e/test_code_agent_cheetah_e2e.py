@@ -1,22 +1,24 @@
 from __future__ import annotations
 
-import asyncio
 import json
-import os
-import shutil
 from collections.abc import Awaitable, Callable, Sequence
+from pathlib import Path
 
 import pytest
 from httpx2 import AsyncClient
 
 from core.clients.flow_ui_client import FlowUIClient
+from core.types import JsonObject
 from tests.fixtures.s3 import require_s3_configured
 from tests.sandbox.guest.http_helpers import (
     code_agent_headers,
+    code_agent_logs,
     ensure_code_agent_catalog,
     import_code_agent_git,
     rebuild_code_agent,
+    upload_code_agent_file,
 )
+from tests.sandbox.guest.repositories import CHEETAH, CHEETAH_WEB_URL
 
 pytestmark = [
     pytest.mark.e2e,
@@ -27,10 +29,7 @@ pytestmark = [
 
 MockLlmQueue = Callable[[Sequence[object]], Awaitable[None]]
 
-FLOWS_BASE_URL = "http://localhost:9001/flows"
-
-CHEETAH_WEB_URL = "https://github.com/zub123123123/cheetah-agent/tree/main"
-CHEETAH_SOURCE_SHA = "70eb6c3c6909d1f975d9c7e6c723bae5db897478"
+_EXAMPLE = Path("sdk/sandbox/examples/cheetah")
 
 INTERFACE = {
     "start_page_id": "main",
@@ -49,88 +48,29 @@ CHEETAH_NODE = {
     "node_type": "code_agent",
     "language": "python",
     "invoke_kind": "cli",
-    "invoke_argv": ["python3", "main.py"],
-    "guest_env": {
-        "API_KEY": "@platform:OPENAI_API_KEY",
-        "BASE_URL": "@platform:OPENAI_BASE_URL",
-        "MODEL_NAME": "auto",
-    },
+    "invoke_argv": ["python3", "entry.py"],
     "git_url": CHEETAH_WEB_URL,
-    "source_sha": CHEETAH_SOURCE_SHA,
+    "source_sha": CHEETAH.sha,
 }
 
-CHEETAH_MOCK_LLM: list[dict[str, str]] = [
-    {
-        "type": "text",
-        "content": json.dumps(
-            {
-                "queries": [
-                    {"query": "Cheetah", "lang": "en"},
-                    {"query": "Гепард", "lang": "ru"},
-                ]
-            },
-            ensure_ascii=False,
-        ),
-    },
-    {
-        "type": "text",
-        "content": json.dumps(
-            {
-                "facts": [
-                    {
-                        "entity": "Cheetah",
-                        "property": "max speed",
-                        "value": "120",
-                        "unit": "km/h",
-                        "source_text": "The cheetah can run at 120 km/h.",
-                        "confidence": 0.9,
-                    }
-                ]
-            },
-            ensure_ascii=False,
-        ),
-    },
-    {
-        "type": "text",
-        "content": json.dumps(
-            {
-                "cot": "From the extracted facts the cheetah reaches 120 km/h.",
-                "answer": "120 km/h",
-            },
-            ensure_ascii=False,
-        ),
-    },
-    {
-        "type": "text",
-        "content": json.dumps(
-            {
-                "reason": "The facts support 120 km/h as the modern cheetah top speed.",
-                "status": "VALID",
-            },
-            ensure_ascii=False,
-        ),
-    },
-]
-
-
-async def _require_cheetah_git() -> None:
-    git = shutil.which("git")
-    if git is None:
-        pytest.skip("git is required for cheetah import-git")
-    env = dict(os.environ)
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    process = await asyncio.create_subprocess_exec(
-        git,
-        "ls-remote",
-        "https://github.com/zub123123123/cheetah-agent.git",
-        CHEETAH_SOURCE_SHA,
-        env=env,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.STDOUT,
+QUESTION = "Каково научное название гепарда?"
+SPECIES = "Acinonyx jubatus"
+CHEETAH_MOCK_LLM = [
+    {"type": "text", "content": json.dumps(payload, ensure_ascii=False)}
+    for payload in (
+        {"queries": [{"query": "Cheetah", "lang": "en"}, {"query": "Гепард", "lang": "ru"}]},
+        {"facts": [{
+            "entity": "Cheetah",
+            "property": "scientific name",
+            "value": SPECIES,
+            "unit": None,
+            "source_text": SPECIES,
+            "confidence": 1.0,
+        }]},
+        {"cot": "", "answer": SPECIES},
+        {"reason": "Both articles give the same species name.", "status": "VALID"},
     )
-    out, _ = await process.communicate()
-    if process.returncode != 0:
-        pytest.skip(f"github cheetah ls-remote failed: {out.decode('utf-8', errors='replace')}")
+]
 
 
 async def _create_cheetah_flow(
@@ -169,12 +109,13 @@ async def _import_cheetah(
         flow_id=flow_id,
         node_id=node_id,
         git_url=CHEETAH_WEB_URL,
-        source_sha=CHEETAH_SOURCE_SHA,
+        source_sha=CHEETAH.sha,
     )
     assert status.git_url == CHEETAH_WEB_URL
-    assert status.source_sha == CHEETAH_SOURCE_SHA
+    assert status.source_sha == CHEETAH.sha
     names = {item.relative_path for item in status.files}
-    for required in ("main.py", "pyproject.toml", "uv.lock"):
+    assert any(f.relative_path == "agent/__init__.py" and f.file_size == 0 for f in status.files)
+    for required in ("main.py", "pyproject.toml", "uv.lock", "agent/graph.py"):
         if required not in names:
             raise AssertionError(f"cheetah catalog missing {required}: {sorted(names)}")
 
@@ -189,7 +130,6 @@ async def test_code_agent_cheetah_import_git_product_path(
 ) -> None:
     _ = office_service, sandbox_service
     require_s3_configured()
-    await _require_cheetah_git()
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_ch_in_{unique_id}"
     node_id = "agent"
@@ -204,30 +144,46 @@ async def test_code_agent_cheetah_flow_ui_chat(
     sandbox_service: object,
     auth_headers_system: dict[str, str],
     mock_llm_redis: MockLlmQueue,
+    mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]],
     unique_id: str,
 ) -> None:
     _ = office_service, sandbox_service
     require_s3_configured()
-    await _require_cheetah_git()
-    await mock_llm_redis(list(CHEETAH_MOCK_LLM))
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_ch_dk_{unique_id}"
     node_id = "agent"
     await _create_cheetah_flow(flows_client_http, headers, flow_id=flow_id, node_id=node_id)
     await _import_cheetah(flows_client_http, headers, flow_id=flow_id, node_id=node_id)
+    for name in ("sandbox.toml", "entry.py", "model.py", "wiki.py"):
+        await upload_code_agent_file(
+            flows_client_http, headers, flow_id=flow_id, node_id=node_id, original_name=name, content=(_EXAMPLE / name).read_bytes(),
+        )
     program_id = await rebuild_code_agent(
-        flows_client_http,
-        headers,
-        flow_id=flow_id,
-        node_id=node_id,
-        invoke_argv=["python3", "main.py"],
-        git_url=CHEETAH_WEB_URL,
-        source_sha=CHEETAH_SOURCE_SHA,
+        flows_client_http, headers, flow_id=flow_id, node_id=node_id,
+        invoke_argv=["python3", "entry.py"], git_url=CHEETAH_WEB_URL, source_sha=CHEETAH.sha,
     )
-    assert len(program_id) == 64
-    sdk = FlowUIClient(FLOWS_BASE_URL, flow_id=flow_id, headers=headers, timeout=600.0)
+    saved = await flows_client_http.get(f"/flows/api/v1/flows/{flow_id}", headers=headers)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["nodes"][node_id]["program_id"] == program_id
+    await mock_llm_redis(list(CHEETAH_MOCK_LLM))
+    base = str(flows_client_http.base_url).rstrip("/")
+    sdk = FlowUIClient(f"{base}/flows", flow_id=flow_id, headers=headers, timeout=600.0)
     _ = await sdk.open(context_id=f"ctx-ch-{unique_id}")
-    turn = await sdk.send("Какая максимальная скорость гепарда?")
-    assert turn.status == "completed"
-    if not turn.response.strip():
-        raise AssertionError("cheetah FlowUI response is empty")
+    turn = await sdk.send(QUESTION)
+    assert turn.status == "completed", turn.status
+    assert turn.response.strip() == SPECIES, turn.response
+    calls = await mock_llm_capture()
+    assert len(calls) == 4
+    assert QUESTION in json.dumps(calls[0]["messages"], ensure_ascii=False)
+    messages = calls[1]["messages"]
+    assert isinstance(messages, list)
+    extraction = "\n".join(
+        str(message["text"]) for message in messages if isinstance(message, dict) and message["role"] == "user"
+    )
+    for title in ("[en] Cheetah:", "[ru] Гепард:"):
+        _, heading, article = extraction.partition(title)
+        assert heading and SPECIES in article.split("\n\n[", 1)[0], title
+    for call in calls[2:]:
+        assert SPECIES in json.dumps(call["messages"], ensure_ascii=False)
+    logs = await code_agent_logs(flows_client_http, headers, flow_id=flow_id, node_id=node_id)
+    assert [item["event"] for item in logs if isinstance(item, dict)].count("guest.invoke.completed") == 1

@@ -15,88 +15,56 @@
  */
 
 import { createSlice } from '@platform/lib/events/index.js';
-import { isPlatformEventType, isPlainRecord } from '@platform/lib/events/payload.js';
+import { isPlatformEventType } from '@platform/lib/events/payload.js';
+import { TYPING_TTL_MS } from '../../_helpers/sync-typing.js';
+import type { SyncPresenceSlice } from '../sync.types.js';
 
-const TYPING_TTL_MS = 6_000;
-
-function typingMap(value: unknown): Record<string, unknown> {
-    if (!isPlainRecord(value)) {
-        throw new Error('sync/presence: typingByChannel must be an object');
-    }
-    const row: Record<string, unknown> = {};
-    for (const [key, field] of Object.entries(value)) row[key] = field;
-    return row;
-}
+type TypingPeers = SyncPresenceSlice['typingByChannel'][string];
+const emptyPresence: SyncPresenceSlice = { typingByChannel: Object.freeze({}), nextPruneAt: null };
 
 export const presenceResource = createSlice({
     name: 'sync/presence',
-    extraInitial: {
-        typingByChannel: Object.freeze({}),
-    },
-    extraEvents: {
-        TYPING_PRUNE: 'typing_prune',
-    },
-    actions: {
-        pruneTyping: 'typing_prune',
-    },
-    extraReducer: (state, event) => {
+    extraInitial: emptyPresence,
+    actions: { pruneTyping: 'typing_prune' },
+    extraReducer: (state: SyncPresenceSlice, event) => {
+        if (event.type === 'sync/context/company_cleared') return emptyPresence;
         if (isPlatformEventType(event, 'sync/channel/typing')) {
-            const p = event.payload;
-            const channelId = p.channel_id;
-            const typingByChannel = typingMap(state.typingByChannel);
-            const existing = typingByChannel[channelId];
-            if (existing != null && !isPlainRecord(existing)) {
-                throw new Error('sync/presence: channel typing must be an object');
+            const { channel_id: channelId, user, thread_id, typing } = event.payload;
+            const userId = user.user_id;
+            if (typeof userId !== 'string' || !userId) return state;
+            const current = state.typingByChannel[channelId];
+            if (!typing && !current?.[userId]) return state;
+            const channels = { ...state.typingByChannel };
+            const peers = { ...current };
+            if (typing) {
+                const ts = Date.now();
+                peers[userId] = { thread_id: typeof thread_id === 'string' ? thread_id : null, ts };
+                channels[channelId] = Object.freeze(peers);
+                // Renewing one peer must never defer another peer's expiry.
+                return { typingByChannel: Object.freeze(channels), nextPruneAt: state.nextPruneAt ?? ts + TYPING_TTL_MS };
             }
-            const cur = isPlainRecord(existing) ? existing : {};
-            const userId = p.user.user_id;
-            if (typeof userId !== 'string') return state;
-            const next: Record<string, unknown> = { ...cur };
-            if (p.typing) {
-                const threadId = typeof p.thread_id === 'string' ? p.thread_id : null;
-                next[userId] = { thread_id: threadId, ts: Date.now() };
-            } else {
-                delete next[userId];
-            }
-            return {
-                ...state,
-                typingByChannel: Object.freeze({
-                    ...typingByChannel,
-                    [channelId]: Object.freeze(next),
-                }),
-            };
+            delete peers[userId];
+            if (Object.keys(peers).length) channels[channelId] = Object.freeze(peers);
+            else delete channels[channelId];
+            if (!Object.keys(channels).length) return emptyPresence;
+            return { ...state, typingByChannel: Object.freeze(channels) };
         }
-        if (event.type === 'sync/presence/typing_prune') {
-            const now = Date.now();
-            const next: Record<string, unknown> = {};
-            let changed = false;
-            const pruneChannel = typingMap(state.typingByChannel);
-            for (const [chId, peersValue] of Object.entries(pruneChannel)) {
-                if (!isPlainRecord(peersValue)) {
-                    throw new Error('sync/presence: channel typing must be an object');
-                }
-                const filtered: Record<string, unknown> = {};
-                for (const [uid, entry] of Object.entries(peersValue)) {
-                    if (isPlainRecord(entry) && typeof entry.ts === 'number' && now - entry.ts < TYPING_TTL_MS) {
-                        filtered[uid] = entry;
-                    } else {
-                        changed = true;
-                    }
-                }
-                if (Object.keys(filtered).length > 0) {
-                    next[chId] = Object.freeze(filtered);
-                } else if (Object.keys(peersValue).length > 0) {
-                    changed = true;
-                }
-            }
-            if (!changed) return state;
-            return { ...state, typingByChannel: Object.freeze(next) };
+        if (event.type !== 'sync/presence/typing_prune' || state.nextPruneAt === null) return state;
+        const now = Date.now();
+        const channels: Record<string, TypingPeers> = {};
+        let nextPruneAt: number | null = null;
+        for (const [id, peers] of Object.entries(state.typingByChannel)) {
+            const active = Object.entries(peers).filter(([, entry]) => {
+                const expires = entry.ts + TYPING_TTL_MS;
+                if (expires <= now) return false;
+                if (nextPruneAt === null || expires < nextPruneAt) nextPruneAt = expires;
+                return true;
+            });
+            if (active.length) channels[id] = Object.freeze(Object.fromEntries(active));
         }
-        return state;
+        return { typingByChannel: Object.freeze(channels), nextPruneAt };
     },
 });
-
-export const TYPING_PRUNE_INTERVAL_MS = TYPING_TTL_MS;
 
 declare module '@platform/lib/events/factory-registry.js' {
     interface PlatformFactoryRegistry {

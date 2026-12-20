@@ -661,7 +661,7 @@ export class CRMEntityCard extends PlatformElement {
             .status-badge.active { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); }
             .status-badge.archived { background: color-mix(in srgb, var(--text-tertiary) 15%, transparent); color: var(--text-tertiary); }
             .status-badge.draft { background: color-mix(in srgb, var(--warning) 20%, transparent); color: var(--warning); }
-            .status-badge.completed { background: color-mix(in srgb, var(--info) 15%, transparent); color: var(--info); }
+            .status-badge.completed { background: color-mix(in srgb, var(--info) 15%, transparent); color: var(--text-blue); }
 
             .form-grid { display: grid; gap: var(--space-4); }
             .form-row { display: grid; gap: var(--space-2); }
@@ -684,7 +684,7 @@ export class CRMEntityCard extends PlatformElement {
                 color: var(--text-secondary);
             }
             .badge.type {
-                background: var(--crm-selected-bg);
+                background: var(--selection-bg);
                 color: var(--text-primary);
                 font-weight: 600;
             }
@@ -720,7 +720,7 @@ export class CRMEntityCard extends PlatformElement {
                 transition: border-color var(--motion-duration-micro), transform var(--motion-duration-micro);
             }
             .type-card:hover {
-                border-color: var(--crm-selected-stroke);
+                border-color: var(--selection-stroke);
                 transform: translateY(-1px);
             }
             .type-card .name {
@@ -838,8 +838,7 @@ export class CRMEntityCard extends PlatformElement {
             .attachments-popover-row { ${attachmentRow} }
             .attachments-popover-row:hover { background: var(--crm-note-action-bg); }
             .attachments-popover-row:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: 2px;
+                outline: var(--focus-outline);
             }
             .attachments-popover-info { min-width: 0; }
             .attachments-popover-name { ${attachmentName} }
@@ -929,8 +928,8 @@ export class CRMEntityCard extends PlatformElement {
                 font-size: var(--text-sm);
             }
             .search-result:hover {
-                background: var(--crm-selected-bg);
-                border-color: var(--crm-selected-stroke);
+                background: var(--selection-bg);
+                border-color: var(--selection-stroke);
             }
             .search-result .id {
                 color: var(--text-tertiary);
@@ -994,7 +993,6 @@ export class CRMEntityCard extends PlatformElement {
     private _typesQueryNamespace: string;
     private _entityAttachmentInputId: string;
     private _searchTimer: ReturnType<typeof setTimeout> | null;
-    private _cardBundleApplied: boolean;
 
     constructor() {
         super();
@@ -1062,7 +1060,6 @@ export class CRMEntityCard extends PlatformElement {
 
         this._typesQueryNamespace = '';
         this._searchTimer = null;
-        this._cardBundleApplied = false;
     }
 
     override connectedCallback(): void {
@@ -1086,6 +1083,9 @@ export class CRMEntityCard extends PlatformElement {
             return;
         }
 
+        // Страница детали уже загружает справочник для вкладки связей.
+        if (this.surface !== 'page') this._relationshipTypes.load(null);
+
         if (this.panelMode === MODE_EDIT) {
             this._editForm.openForm({
                 entity_id: this._effectiveEntityId(),
@@ -1101,18 +1101,11 @@ export class CRMEntityCard extends PlatformElement {
             this.useEvent(this._cardOp.op.events.FAILED, (event) => this._onCardFailed(event));
             this.useEvent(this._updateOp.op.events.SUCCEEDED, () => this._onUpdateSucceeded());
             this.useEvent(this._attachmentsListOp.op.events.SUCCEEDED, (event) => this._onAttachmentsLoaded(event));
-            this._relationshipTypes.load(null);
-            this._applyCardBundleOrLoad();
+            if (!this.cardBundle) this._loadCard();
             return;
         }
 
         this.useEvent(this._attachmentsListOp.op.events.SUCCEEDED, (event) => this._onAttachmentsLoaded(event));
-        const viewAttachId = this._effectiveEntityId();
-        if (typeof viewAttachId === 'string' && viewAttachId.length > 0 && !this.cardBundle) {
-            this._reloadAttachments();
-        }
-
-        this._relationshipTypes.load(null);
     }
 
     override disconnectedCallback(): void {
@@ -1144,14 +1137,6 @@ export class CRMEntityCard extends PlatformElement {
         return '';
     }
 
-    _applyCardBundleOrLoad() {
-        if (this.cardBundle && typeof this.cardBundle === 'object' && this.cardBundle.entity) {
-            this._hydrateFromBundle(this.cardBundle);
-            return;
-        }
-        this._loadCard();
-    }
-
     _hydrateFromBundle(bundle: Record<string, unknown>): void {
         const card = bundle;
         if (!isPlainRecord(card.entity)) {
@@ -1178,7 +1163,6 @@ export class CRMEntityCard extends PlatformElement {
             tags: Array.isArray(entityData.tags) ? [...entityData.tags] : [],
         });
         this._isDirty = false;
-        this._cardBundleApplied = true;
     }
 
     _applyRelatedAttachmentsFromBundle(card: Record<string, unknown>): void {
@@ -1204,9 +1188,9 @@ export class CRMEntityCard extends PlatformElement {
                 this._entities.get(id);
             }
         }
-        if (changed.has('entityId') && this.panelMode === MODE_VIEW && this.layoutVariant === 'full') {
+        if (changed.has('entityId') && this.panelMode === MODE_VIEW && this.surface !== 'page') {
             const attachId = this._effectiveEntityId();
-            if (typeof attachId === 'string' && attachId.length > 0 && !this.cardBundle) {
+            if (attachId && !this.cardBundle) {
                 this._reloadAttachments();
             }
         }
@@ -1225,21 +1209,11 @@ export class CRMEntityCard extends PlatformElement {
 
         this._syncDirty();
 
-        if (this.panelMode === MODE_VIEW) {
-            const ent = this._resolveEntity();
-            if (ent && typeof ent.namespace === 'string' && ent.namespace.length > 0) {
-                if (this._typesQueryNamespace !== ent.namespace) {
-                    this._typesQueryNamespace = ent.namespace;
-                    this._entityTypes.load({ namespace: ent.namespace });
-                }
-            }
-        } else if (this.panelMode === MODE_EDIT) {
-            const ent = this._entityData;
-            if (ent && typeof ent.namespace === 'string' && ent.namespace.length > 0) {
-                if (this._typesQueryNamespace !== ent.namespace) {
-                    this._typesQueryNamespace = ent.namespace;
-                    this._entityTypes.load({ namespace: ent.namespace });
-                }
+        if (this.panelMode === MODE_VIEW || (this.panelMode === MODE_EDIT && this.surface !== 'page')) {
+            const ent = this.panelMode === MODE_VIEW ? this._resolveEntity() : this._entityData;
+            if (ent && typeof ent.namespace === 'string' && ent.namespace && this._typesQueryNamespace !== ent.namespace) {
+                this._typesQueryNamespace = ent.namespace;
+                this._entityTypes.load({ namespace: ent.namespace });
             }
         }
 
@@ -1411,15 +1385,8 @@ export class CRMEntityCard extends PlatformElement {
         this._attachmentsListOp.run({ entity_id: id });
     }
 
-    _isStaleEntityCardOpEvent(event: PlatformEvent): boolean {
-        const meta = event && event.meta;
-        const causationId = meta && typeof meta.causation_id === 'string' ? meta.causation_id : null;
-        const latestId = this._cardOp.lastRequestId;
-        return causationId !== null && latestId !== null && causationId !== latestId;
-    }
-
     _onCardLoaded(event: PlatformEvent) {
-        if (this._isStaleEntityCardOpEvent(event)) {
+        if (this._cardOp.isStaleResult(event)) {
             return;
         }
         this._loadingCard = false;
@@ -1459,7 +1426,7 @@ export class CRMEntityCard extends PlatformElement {
     }
 
     _onCardFailed(event: PlatformEvent) {
-        if (this._isStaleEntityCardOpEvent(event)) {
+        if (this._cardOp.isStaleResult(event)) {
             return;
         }
         this._loadingCard = false;

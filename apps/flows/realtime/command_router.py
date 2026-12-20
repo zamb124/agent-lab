@@ -45,6 +45,7 @@ from apps.flows.realtime.code_agent_operations import (
     op_flows_code_agent_status,
 )
 from apps.flows.realtime.code_operations import (
+    op_flows_code_allowance,
     op_flows_code_debug,
     op_flows_code_documentation,
     op_flows_code_editor_state,
@@ -226,6 +227,8 @@ from apps.flows.realtime.operations import (
     op_flows_reload_from_bundle,
     op_flows_remove,
     op_flows_resource_types,
+    op_flows_revise_assistant,
+    op_flows_run_assistant,
     op_flows_store_bundles,
     op_flows_update,
     op_flows_validate,
@@ -406,7 +409,10 @@ from apps.flows.src.models.observability_api import (
     ObservabilityTraceSearchPayload,
 )
 from apps.flows.src.models.prompt_api import RenderPromptRequest
-from apps.flows.src.models.registry_contracts import RegistryCatalogPayload
+from apps.flows.src.models.registry_contracts import (
+    RegistryCatalogPayload,
+    RegistryProvidersPayload,
+)
 from apps.flows.src.models.resource import (
     ResourceDefinition,
     ResourceIdPayload,
@@ -431,6 +437,7 @@ from apps.flows.src.models.trigger_config import (
 from apps.flows.src.services.tool_preview import ToolPreviewRequest
 from core.a2a.client_tools import ClientToolLeasePayload
 from core.capabilities.debug import DebugCommand
+from core.clients.flows_models import AssistantRevisionRequest, AssistantTrialRequest
 from core.data_tables.models import DataTableCreateRequest
 from core.datasources.models import (
     DatasourceConnectionCreate,
@@ -474,6 +481,12 @@ FLOWS_OPERATIONS: dict[str, RegisteredOperation[FlowsDi]] = {
     "flows/flows/item_requested": Operation(payload_model=FlowsFlowIdPayload, fn=op_flows_item),
     "flows/flows/create_assistant_requested": Operation(
         payload_model=AssistantCreateRequest, fn=op_flows_create_assistant
+    ),
+    "flows/flows/run_assistant_requested": Operation(
+        payload_model=AssistantTrialRequest, fn=op_flows_run_assistant
+    ),
+    "flows/flows/revise_assistant_requested": Operation(
+        payload_model=AssistantRevisionRequest, fn=op_flows_revise_assistant
     ),
     "flows/flows/create_requested": Operation(payload_model=FlowCreateRequest, fn=op_flows_create),
     "flows/flows/update_requested": Operation(payload_model=FlowCreateRequest, fn=op_flows_update),
@@ -588,6 +601,7 @@ FLOWS_OPERATIONS: dict[str, RegisteredOperation[FlowsDi]] = {
     "flows/code/templates_requested": Operation(
         payload_model=CodeTemplatesPayload, fn=op_flows_code_templates
     ),
+    "flows/code/allowance_requested": Operation(payload_model=EmptyPayload, fn=op_flows_code_allowance),
     "flows/code/editor_state_requested": Operation(
         payload_model=CodeEditorStatePayload, fn=op_flows_code_editor_state
     ),
@@ -669,7 +683,7 @@ FLOWS_OPERATIONS: dict[str, RegisteredOperation[FlowsDi]] = {
         payload_model=RenderPromptRequest, fn=op_flows_prompts_render
     ),
     "flows/registry/providers_list_requested": Operation(
-        payload_model=RegistryCatalogPayload, fn=op_flows_registry_providers_list
+        payload_model=RegistryProvidersPayload, fn=op_flows_registry_providers_list
     ),
     "flows/registry/models_list_requested": Operation(
         payload_model=RegistryCatalogPayload, fn=op_flows_registry_models_list

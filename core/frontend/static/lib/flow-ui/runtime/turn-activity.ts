@@ -21,14 +21,14 @@ export interface TurnToast {
 }
 
 export function deriveTurnToasts(
-    store: { task: (id: string | null) => Record<string, unknown> | null | undefined; activeTaskId: string | null },
+    store: { task: (id: string | null) => Record<string, unknown> | null | undefined; activeTaskId: string | null; resumingTaskId?: string | null },
     settings: FlowUiSettings,
     locale: string,
     { allowCancel = false }: { allowCancel?: boolean } = {},
 ): readonly TurnToast[] {
     const task = store.task(store.activeTaskId);
     if (!task) return Object.freeze([]);
-    const turn = conversationTurn(task, settings, locale);
+    const turn = conversationTurn(task, settings, locale, store.resumingTaskId);
     if (!turn.settled) {
         const running = turn.activity.filter((item) => item.kind !== 'error').map((item) => item.label);
         return Object.freeze([{

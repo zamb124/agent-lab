@@ -9,7 +9,6 @@
 import { CoreEvents } from '../contract.js';
 import type { PlatformEvent, EffectCtx } from '../contract.js';
 import { payloadFields, stringField } from '../payload.js';
-import type { CompanyRecord } from '../reducers/companies.js';
 import { mobileChatEntry } from '../../utils/mobile-chat.js';
 import { mobileShell } from '../../utils/mobile-shell.js';
 import { buildCompanySubdomainUrl } from '../../utils/company-url.js';
@@ -18,20 +17,28 @@ import { storageSet } from '../../utils/platform-storage.js';
 
 export const COMPANY_SWITCH_STORAGE_KEY = platformStorageKey('core', 'company_switch');
 
-export function createAuthCompanyNavigationEffect(): (event: PlatformEvent, ctx: EffectCtx<{ companies?: { list?: CompanyRecord[] } }>) => Promise<void> {
-    return async function authCompanyNavigationEffect(event: PlatformEvent, ctx: EffectCtx<{ companies?: { list?: CompanyRecord[] } }>): Promise<void> {
+/** A session and its query string belong to the company that opened them. */
+export function companySwitchRoute(page: URL, notification: string | null, mobile: boolean) {
+    if (notification) return { path: notification, replace: true };
+    const { pathname, search, hash } = page;
+    if (pathname === '/flows' || pathname.startsWith('/flows/')) {
+        return { path: mobile ? mobileChatEntry : '/flows/', replace: true };
+    }
+    const picker = pathname === '/select-company' || pathname.startsWith('/select-company/');
+    return { path: picker ? '/dashboard' : pathname + search + hash, replace: false };
+}
+
+export function createAuthCompanyNavigationEffect(): (event: PlatformEvent, ctx: EffectCtx) => Promise<void> {
+    return async function authCompanyNavigationEffect(event: PlatformEvent, ctx: EffectCtx): Promise<void> {
         if (event.type !== CoreEvents.AUTH_COMPANY_SWITCHED) return;
 
         const companyId = stringField(payloadFields(event).company_id);
         if (companyId === null) return;
 
-        const state = ctx.getState();
-        const companies = state.companies && Array.isArray(state.companies.list) ? state.companies.list : [];
-        const company = companies.find((c) => c && c.company_id === companyId);
-
+        const subdomain = stringField(payloadFields(event).subdomain)?.trim();
         if (typeof globalThis.window === 'undefined' || !globalThis.window.location) return;
 
-        if (!company || typeof company.subdomain !== 'string' || company.subdomain.trim() === '') {
+        if (!subdomain) {
             ctx.dispatch(
                 CoreEvents.UI_TOAST_SHOW,
                 {
@@ -56,39 +63,18 @@ export function createAuthCompanyNavigationEffect(): (event: PlatformEvent, ctx:
             { causation_id: event.id, source: 'local' },
         );
 
-        const subdomain = company.subdomain.trim();
-        const payload = `${Date.now()}|${company.company_id}|${subdomain}`;
+        const payload = `${Date.now()}|${companyId}|${subdomain}`;
         storageSet(COMPANY_SWITCH_STORAGE_KEY, payload);
 
         const notification = stringField(payloadFields(event).notification_path);
-        if (notification) {
-            window.location.replace(buildCompanySubdomainUrl(subdomain, notification));
-            return;
-        }
-        const pathname =
-            typeof window.location.pathname === 'string' ? window.location.pathname : '';
-        // A session URL, search and fragment belong to the previous company.
-        // Resolve the destination only after the new origin has authenticated.
-        if (pathname === '/flows' || pathname.startsWith('/flows/')) {
-            window.location.replace(buildCompanySubdomainUrl(subdomain, mobileShell ? mobileChatEntry : '/flows/'));
-            return;
-        }
-        const search = typeof window.location.search === 'string' ? window.location.search : '';
-        const hash = typeof window.location.hash === 'string' ? window.location.hash : '';
-        let targetPath: string;
-        if (
-            pathname === '/select-company'
-            || pathname.startsWith('/select-company/')
-        ) {
-            targetPath = '/dashboard';
-        } else {
-            targetPath = `${pathname}${search}${hash}`;
-        }
-        const targetUrl = buildCompanySubdomainUrl(subdomain, targetPath);
-        if (targetUrl !== window.location.href) {
+        const route = companySwitchRoute(new URL(window.location.href), notification, Boolean(mobileShell));
+        const targetUrl = buildCompanySubdomainUrl(subdomain, route.path);
+        if (route.replace) {
+            window.location.replace(targetUrl);
+        } else if (targetUrl !== window.location.href) {
             window.location.href = targetUrl;
-            return;
+        } else {
+            window.location.reload();
         }
-        window.location.reload();
     };
 }

@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import PlatformModel
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 
 class SyncChannelInvite(PlatformModel):
@@ -40,8 +37,8 @@ class SyncChannelInvite(PlatformModel):
     invite_enabled: bool = DbField(default=True)
     allowed_company_ids: list[str] = DbField(default_factory=list, db_type="JSONB")
     created_by_user_id: str = DbField(max_length=64)
-    created_at: datetime = DbField(default_factory=_utcnow)
-    updated_at: datetime = DbField(default_factory=_utcnow)
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
 
     @classmethod
     async def by_link_token(cls, link_token: str) -> Self | None:
@@ -91,7 +88,7 @@ class SyncChannelInvite(PlatformModel):
             invite_enabled=invite_enabled,
             allowed_company_ids=allowed_company_ids,
             link_token=link_token,
-            updated_at=_utcnow(),
+            updated_at=utcnow(),
         )
 
     @classmethod

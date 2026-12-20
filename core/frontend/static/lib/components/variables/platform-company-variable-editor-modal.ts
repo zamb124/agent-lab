@@ -176,13 +176,13 @@ export class PlatformCompanyVariableEditorModal extends PlatformFormModal {
         this._variables = this.useResource('secrets/variables');
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (changed.has('variableKey')) {
+            this._resetCreateForm();
+            this.isDirty = false;
             if (this.variableKey) {
                 void this._loadExisting(this.variableKey);
-            } else {
-                this._resetCreateForm();
             }
         }
     }
@@ -217,7 +217,7 @@ export class PlatformCompanyVariableEditorModal extends PlatformFormModal {
             this._applyItem(cached);
         }
         const item = await this._variables.fetchItem(variableKey);
-        if (seq !== this._loadSeq) {
+        if (!this.isConnected || seq !== this._loadSeq || this.isDirty || this.variableKey !== variableKey) {
             return;
         }
         this._applyItem(item);

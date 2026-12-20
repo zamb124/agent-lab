@@ -19,6 +19,7 @@ from apps.stock.models.enums import (
     ValueEntryKind,
 )
 from core.events.contract import EventDelivery, PlatformEvent, PlatformEventMeta
+from core.utils.time import InstantText
 
 STOCK_MOVE_DONE = "stock/move/done"
 STOCK_TRANSFER_DONE = "stock/transfer/done"
@@ -53,7 +54,7 @@ class StockMoveDonePayload(BaseModel):
     returned_move_id: str | None = None
     origin_document_type: str | None = None
     origin_document_id: str | None = None
-    done_at: str
+    done_at: InstantText
 
 
 class StockTransferDonePayload(BaseModel):
@@ -71,7 +72,7 @@ class StockTransferDonePayload(BaseModel):
     move_ids: list[str] = Field(default_factory=list)
     origin_document_type: str | None = None
     origin_document_id: str | None = None
-    done_at: str
+    done_at: InstantText
 
 
 class StockQuantChangedPayload(BaseModel):
@@ -97,7 +98,7 @@ class StockContainerMovedPayload(BaseModel):
     from_parent_id: str | None = None
     to_parent_id: str
     warehouse_id: str | None = None
-    moved_at: str
+    moved_at: InstantText
 
 
 class StockMoveLineAssignedPayload(BaseModel):
@@ -145,7 +146,7 @@ class StockWaveReleasedPayload(BaseModel):
     warehouse_id: str
     name: str
     line_count: int
-    released_at: str
+    released_at: InstantText
 
 
 class StockValuationChangedPayload(BaseModel):

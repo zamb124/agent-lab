@@ -1,0 +1,212 @@
+{
+  "apps.flows.src.tools.handoff_tools": [
+    "handback_to_parent",
+    "handoff_to_flow"
+  ],
+  "apps.flows.tools.crm.crm_memory_tools": [
+    "crm_memory_reflect"
+  ],
+  "apps.flows.tools.crm.crm_tools": [
+    "crm_create_note"
+  ],
+  "apps.flows.tools.documents.documents": [
+    "documents_append_text",
+    "documents_open_file",
+    "documents_replace_text",
+    "documents_update_cells"
+  ],
+  "apps.flows.tools.files.docx_template": [
+    "fill_docx_template"
+  ],
+  "apps.flows.tools.files.files": [
+    "compare_files",
+    "create_file",
+    "delete_file",
+    "edit_file",
+    "files_locate_image_regions",
+    "files_materialize_image_regions",
+    "glob_files",
+    "grep_files",
+    "list_files",
+    "read_file",
+    "replace_file"
+  ],
+  "apps.flows.tools.flows.agent_plan_tools": [
+    "agent_plan_get",
+    "agent_plan_write"
+  ],
+  "apps.flows.tools.flows.agent_skill_tools": [
+    "load_agent_skill",
+    "read_agent_skill_reference"
+  ],
+  "apps.flows.tools.flows.editor_client_tools": [
+    "flows_editor_focus_node",
+    "flows_editor_get_selection",
+    "flows_editor_highlight_dataflow",
+    "flows_editor_propose_interface",
+    "flows_editor_read_interface"
+  ],
+  "apps.flows.tools.flows.flow_ui_tools": [
+    "state_set",
+    "ui_navigate",
+    "ui_render"
+  ],
+  "apps.flows.tools.flows.flows_editor_tools": [
+    "flows_get_node",
+    "flows_list_nodes",
+    "flows_patch_flow",
+    "flows_patch_node",
+    "flows_read_context"
+  ],
+  "apps.flows.tools.google_docs.google_docs": [
+    "gdocs_append_text",
+    "gdocs_create_document",
+    "gdocs_delete_range",
+    "gdocs_find_replace",
+    "gdocs_insert_text",
+    "gdocs_read_document",
+    "gdocs_share_document"
+  ],
+  "apps.flows.tools.google_sheets.google_sheets": [
+    "sheets_add_sheet",
+    "sheets_append_rows",
+    "sheets_batch_clear_values",
+    "sheets_batch_get_values",
+    "sheets_batch_update_values",
+    "sheets_clear_values",
+    "sheets_create_spreadsheet",
+    "sheets_delete_sheet",
+    "sheets_get_metadata",
+    "sheets_get_values",
+    "sheets_list_sheets",
+    "sheets_rename_sheet",
+    "sheets_share",
+    "sheets_update_values"
+  ],
+  "apps.flows.tools.images.images": [
+    "images_edit",
+    "images_generate"
+  ],
+  "apps.flows.tools.knowledge.documentation": [
+    "docs_prepare_context",
+    "docs_search"
+  ],
+  "apps.flows.tools.knowledge.pravo": [
+    "pravo_catalog_search",
+    "pravo_document_rag_search"
+  ],
+  "apps.flows.tools.misc.agent_session_tools": [
+    "ask_user",
+    "final_answer",
+    "hitl_operator_task",
+    "reason"
+  ],
+  "apps.flows.tools.misc.finish_tool": [
+    "finish"
+  ],
+  "apps.flows.tools.misc.math_tools": [
+    "calculator"
+  ],
+  "apps.flows.tools.misc.sandbox_codegen": [
+    "sandbox_codegen"
+  ],
+  "apps.flows.tools.misc.team_tools": [
+    "team_list_members",
+    "team_resolve_user"
+  ],
+  "apps.flows.tools.scheduling.scheduling": [
+    "cancel_scheduled_task",
+    "list_scheduled_tasks",
+    "schedule_cron_task",
+    "schedule_interval_task",
+    "schedule_one_time_task"
+  ],
+  "apps.flows.tools.stock.stock_tools": [
+    "stock_barcode_resolve",
+    "stock_locations_list",
+    "stock_move_apply_decision",
+    "stock_products_create",
+    "stock_products_list",
+    "stock_quants_list",
+    "stock_transfers_assign",
+    "stock_transfers_cancel",
+    "stock_transfers_confirm",
+    "stock_transfers_create",
+    "stock_transfers_list",
+    "stock_transfers_validate",
+    "stock_valuation_layers_list",
+    "stock_valuation_product_value",
+    "stock_warehouse_pulse"
+  ],
+  "apps.flows.tools.tables.tables": [
+    "tables_create",
+    "tables_schema"
+  ],
+  "apps.flows.tools.text.format_text_markdown": [
+    "format_text_markdown"
+  ],
+  "apps.flows.tools.text.summarize_text": [
+    "summarize_text"
+  ],
+  "apps.flows.tools.viz.viz": [
+    "create_viz",
+    "export_viz",
+    "update_viz",
+    "viz_open_file"
+  ],
+  "apps.flows.tools.web.index_search": [
+    "index_search",
+    "runet_search",
+    "web_search"
+  ],
+  "apps.flows.tools.web.web_browser": [
+    "browser_duckduckgo_links",
+    "browser_duckduckgo_links_batch",
+    "browser_page_markdown",
+    "browser_page_snapshot"
+  ],
+  "apps.flows.tools.workspace.local_tools": [
+    "local_delete",
+    "local_download_file",
+    "local_edit",
+    "local_glob",
+    "local_grep",
+    "local_list_dir",
+    "local_mkdir",
+    "local_move",
+    "local_read",
+    "local_shell",
+    "local_upload_file",
+    "local_write"
+  ],
+  "apps.flows.tools.worktracker.work_board_tools": [
+    "work_board_create",
+    "work_board_get",
+    "work_board_list",
+    "work_board_update"
+  ],
+  "apps.flows.tools.worktracker.work_item_tools": [
+    "work_item_add_comment",
+    "work_item_assign",
+    "work_item_cancel",
+    "work_item_claim",
+    "work_item_complete",
+    "work_item_create",
+    "work_item_get",
+    "work_item_list",
+    "work_item_list_comments",
+    "work_item_list_mine",
+    "work_item_mine_summary",
+    "work_item_move",
+    "work_item_update"
+  ],
+  "apps.flows.tools.worktracker.work_queue_tools": [
+    "work_queue_add_member",
+    "work_queue_create",
+    "work_queue_get_by_slug",
+    "work_queue_list",
+    "work_queue_list_members",
+    "work_queue_remove_member",
+    "work_queue_update"
+  ]
+}

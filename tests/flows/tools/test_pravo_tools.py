@@ -8,6 +8,7 @@ from apps.flows.tools.knowledge.pravo import pravo_document_rag_search
 from core.clients.pravo import PravoClient
 from core.clients.rag_client import RagClient
 from core.clients.service_client import ServiceClient
+from tests.flows.durable_runtime_harness import workflow_state
 
 H64 = "007c57b8a5c11e0eb8e77ae8e75586909c5a0e5fb9ab0d295b8acc3344ac4ccf"
 
@@ -17,6 +18,7 @@ H64 = "007c57b8a5c11e0eb8e77ae8e75586909c5a0e5fb9ab0d295b8acc3344ac4ccf"
 async def test_pravo_document_rag_search_uses_index_when_results_present(
     rag_service: object,
     unique_id: str,
+    sandbox_client,
 ) -> None:
     _ = rag_service
     namespace_id = f"pravo_hit_{unique_id}"
@@ -36,14 +38,16 @@ async def test_pravo_document_rag_search_uses_index_when_results_present(
         },
     )
 
-    out = await pravo_document_rag_search._func(
-        namespace_id=namespace_id,
-        collection_id=collection_id,
-        document_ref=H64,
-        query=marker,
-        limit=3,
-        force_refresh=False,
-        rag_client=client,
+    out = await pravo_document_rag_search.with_dependencies([client, sandbox_client]).run(
+        {
+            "namespace_id": namespace_id,
+            "collection_id": collection_id,
+            "document_ref": H64,
+            "query": marker,
+            "limit": 3,
+            "force_refresh": False,
+        },
+        workflow_state(flow_id="pravo", unique_id=unique_id, user_id="system"),
     )
 
     assert out["document_ingested"] is False
@@ -59,20 +63,23 @@ async def test_pravo_document_rag_search_uses_index_when_results_present(
 async def test_pravo_document_rag_search_ingests_when_empty_then_searches(
     rag_service: object,
     unique_id: str,
+    sandbox_client,
 ) -> None:
     _ = rag_service
     namespace_id = f"pravo_miss_{unique_id}"
     client = RagClient(ServiceClient())
     _ = await client.create_namespace(namespace_id, "pravo miss")
 
-    out = await pravo_document_rag_search._func(
-        namespace_id=namespace_id,
-        collection_id=f"ips_{unique_id}",
-        document_ref=H64,
-        query="статья",
-        limit=3,
-        force_refresh=False,
-        rag_client=client,
+    out = await pravo_document_rag_search.with_dependencies([client, sandbox_client]).run(
+        {
+            "namespace_id": namespace_id,
+            "collection_id": f"ips_{unique_id}",
+            "document_ref": H64,
+            "query": "статья",
+            "limit": 3,
+            "force_refresh": False,
+        },
+        workflow_state(flow_id="pravo", unique_id=unique_id, user_id="system"),
     )
 
     assert out["document_ingested"] is True

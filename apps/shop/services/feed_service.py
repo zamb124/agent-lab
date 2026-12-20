@@ -55,7 +55,7 @@ from core.errors.boundary import (
 )
 from core.types import JsonValue
 from core.utils.ids import generate_id
-from core.utils.time import utcnow
+from core.utils.time import format_instant, utcnow
 
 _HITS_WINDOW_DAYS = 30
 _NEW_LIMIT = 8
@@ -587,7 +587,7 @@ def feedback_response(feedback: ShopOrderFeedback) -> ShopOrderFeedbackResponse:
         chips=list(feedback.chips),
         chip_labels={c: labels[c] for c in feedback.chips if c in labels},
         comment=feedback.comment,
-        created_at=feedback.created_at.isoformat(),
+        created_at=format_instant(feedback.created_at),
     )
 
 
@@ -600,5 +600,5 @@ def _review_item(feedback: ShopOrderFeedback) -> ShopReviewItemResponse:
         chip_labels={c: labels[c] for c in feedback.chips if c in labels},
         comment=feedback.comment,
         customer_name=feedback.customer_name,
-        created_at=feedback.created_at.isoformat(),
+        created_at=format_instant(feedback.created_at),
     )

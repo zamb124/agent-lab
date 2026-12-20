@@ -14,7 +14,7 @@ from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class GeoSourceKind(StrEnum):
@@ -45,8 +45,8 @@ class GeoSource(PlatformModel):
     attribution: str = DbField(default="", db_type="TEXT")
     url: str = DbField(default="", db_type="TEXT")
     enabled: bool = DbField(default=True)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def by_name(cls, name: str) -> Self | None:

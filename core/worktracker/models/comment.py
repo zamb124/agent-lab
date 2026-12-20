@@ -9,7 +9,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 
 from core.files.file_ref import FileRef
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.worktracker.models.types import SystemActor, UserActor
 
 
@@ -30,7 +30,7 @@ class WorkItemComment(PlatformModel):
     work_item_id: str = DbField(max_length=64, min_length=1, db_index=True)
     company_id: str = DbField(max_length=100, min_length=1, db_index=True)
     author: UserActor | SystemActor = DbField(db_type="JSONB", discriminator="actor_kind")
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
     role: WorkItemCommentRole = DbField(default=WorkItemCommentRole.SYSTEM, max_length=16, db_type="TEXT")
     text: str = DbField(default="", db_type="TEXT")
     files: list[FileRef] = DbField(default_factory=list, db_type="JSONB")

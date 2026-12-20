@@ -422,17 +422,17 @@ async function waitForOnlyOfficeIframe(modal: any) {
     );
     expect(window.DocsAPI?.DocEditor, 'fake DocsAPI is installed before editor boot').to.be.a('function');
     expect(window.__ooDocsApiOrigin).to.equal(DOC_SERVER_URL);
-    await aTimeout(100);
-    if (modal._error) {
-        throw new Error(`OnlyOffice host emitted error: ${modal._error}`);
-    }
     await waitUntil(
-        () => window.__platformFileViewerSpecEditors!.length > 0,
+        () => {
+            if (modal._error) throw new Error(`OnlyOffice host emitted error: ${modal._error}`);
+            return window.__platformFileViewerSpecEditors!.length > 0;
+        },
         'fake OnlyOffice DocEditor constructed',
     );
+    // Mount precedes the layout frame that applies iframe permissions.
     await waitUntil(
-        () => Boolean(q(shadow(host!), 'iframe[name="frameEditor"]')),
-        'fake OnlyOffice iframe reparented into the host',
+        () => Boolean(q(shadow(host!), 'iframe[name="frameEditor"][allow]')),
+        'OnlyOffice iframe mounted and configured by the host',
     );
     return qs(shadow(host!), 'iframe[name="frameEditor"]');
 }
@@ -465,6 +465,33 @@ describe('platform-file-viewer-modal global viewer', () => {
         fixtureCleanup();
         qsa(document!, 'platform-file-viewer-modal, iframe[name="frameEditor"]').forEach((node) => node.remove());
         qsa(document!, '[data-file-viewer-underlay]').forEach((node) => node.remove());
+    });
+
+    it('loads text once, cancels a superseded stream and stops when closed', async () => {
+        const requests: AbortSignal[] = [];
+        const previous = window.fetch;
+        window.fetch = (url, init) => {
+            if (!String(url).startsWith('/test-stream/')) return previous(url, init);
+            if (!init?.signal) throw new Error('Missing stream cancellation');
+            requests.push(init.signal);
+            return new Promise<Response>((_, reject) => {
+                init.signal?.addEventListener('abort', () => reject(new DOMException('Closed', 'AbortError')), { once: true });
+            });
+        };
+        try {
+            const viewer = await fixture<HTMLElement>(html`
+                <platform-document-text-viewer stream-url="/test-stream/a"></platform-document-text-viewer>
+            `);
+            expect(requests).to.have.length(1);
+            viewer.setAttribute('stream-url', '/test-stream/b');
+            await elementUpdated(viewer);
+            expect(requests).to.have.length(2);
+            expect(requests[0]?.aborted).to.equal(true);
+            viewer.remove();
+            expect(requests[1]?.aborted).to.equal(true);
+        } finally {
+            window.fetch = previous;
+        }
     });
 
     it('opens through openFile, fetches editor config from FileRecord endpoint, renders invisible shell and syncs on close', async () => {

@@ -10,7 +10,7 @@ from oxyde import Index, atomic, execute_raw
 
 from apps.crm.models.memory_contracts import MemoryPublication, MemoryPublishRequest
 from core.errors.boundary import PlatformConflictError
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, require_json_object
 from core.utils.time import utcnow
 
@@ -34,7 +34,7 @@ class MemoryRelease(PlatformModel):
     title: str = DbField(max_length=160)
     description: str = DbField(db_type="TEXT")
     manifest: JsonObject = DbField(db_type="JSONB")
-    created_at: datetime = DbField(default_factory=utcnow)
+    created_at: datetime = instant_field(default_factory=utcnow)
     withdrawn: bool = DbField(default=False)
 
     def publication(self) -> MemoryPublication:

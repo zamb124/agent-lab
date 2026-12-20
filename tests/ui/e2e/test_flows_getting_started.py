@@ -83,22 +83,14 @@ async def test_flows_home_tour(
             "Open Flows to see your agents and the create button. Search by name on "
             "the left. Sessions and operator tasks are next to the create button."
         ),
-        focus=page.locator("flows-home-page .catalog-actions"),
+        focus=page.locator("flows-home-page page-header"),
     )
 
-    catalog_actions = page.locator("flows-home-page .catalog-actions").first
+    catalog_actions = page.locator("flows-home-page page-header").first
     await expect(catalog_actions).to_be_visible(timeout=15_000)
-    operator_button = (
-        catalog_actions.locator("platform-button")
-        .filter(has_text=re.compile(r"Оператор|Operator|HITL"))
-        .first
-    )
+    operator_button = catalog_actions.locator('[data-action="operator"]')
     await expect(operator_button).to_be_visible(timeout=15_000)
-    sessions_button = (
-        catalog_actions.locator("platform-button")
-        .filter(has_text=re.compile(r"Сессии|Sessions"))
-        .first
-    )
+    sessions_button = catalog_actions.locator('[data-action="sessions"]')
     await sessions_button.locator("button").first.click()
     sessions_modal = page.locator("flows-sessions-modal").first
     await expect(sessions_modal).to_be_visible(timeout=30_000)
@@ -278,7 +270,7 @@ async def test_flows_create_first_agent(
         details_en=(
             "Open the catalog on the left of the Flows home page and find the button to create an agent."
         ),
-        focus=page.locator("flows-home-page .catalog-actions"),
+        focus=page.locator("flows-home-page page-header"),
     )
 
     create_button = page.locator("flows-catalog-list [data-action='create-flow']").first
@@ -398,7 +390,7 @@ async def test_flows_chat_with_lara(
             "Start from Flows home. From here open chat and launch the built-in Lara "
             "platform assistant."
         ),
-        focus=page.locator("flows-home-page .catalog-actions"),
+        focus=page.locator("flows-home-page page-header"),
     )
 
     await flows_e2e_open_lara_chat(page, flows_ui)

@@ -4,7 +4,7 @@
 
 ## Purpose
 
-The component provides the shared platform interface for field date. The implementation renders a `input` and its related child elements.
+The component provides the shared platform interface for field date. The control uses `platform-date-picker`.
 
 ## When to use
 
@@ -19,7 +19,7 @@ The component provides the shared platform interface for field date. The impleme
 
 ## Public contract
 
-- Public reactive properties: `value`, `mode`, `disabled`, `datetime`, `placeholder`.
+- Public reactive properties: `value`, `mode`, `disabled`, `datetime`, `placeholder`, `fieldFeedback`.
 - DOM events emitted by the implementation: `change`.
 - Significant rendered elements: `input`, `platform-date-picker`.
 
@@ -29,11 +29,11 @@ The component provides the shared platform interface for field date. The impleme
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The test follows `platform-field` through to `platform-date-picker`. Clearing the error preserves focus. Disabling the field blocks input.
 
 ## Keyboard and accessibility
 
-There is no component-specific key handler; input and focus rely on the native `<input>`. The implementation declares no additional shortcuts. The implementation sets no component-specific `role`/`aria-*` attributes.
+In edit mode, `fieldFeedback` passes errors and hints through nested shadow roots to the focused control. An error takes priority and sets `aria-invalid`. Clearing it restores the hint in `aria-description` when present.
 
 ## Mobile
 

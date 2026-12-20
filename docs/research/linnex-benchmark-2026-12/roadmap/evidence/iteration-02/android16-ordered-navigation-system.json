@@ -1,0 +1,205 @@
+{
+  "linnex": [
+    {
+      "warnings": [
+        68,
+        42,
+        75,
+        81
+      ],
+      "process_ms": 27,
+      "webview_load_ms": 327,
+      "bridge_start_ms": 461,
+      "load_app_ms": 490,
+      "resumed_ms": 542,
+      "local_request_ms": 565,
+      "displayed_ms": 650,
+      "launch_url_ms": 694,
+      "ready_ms": 11477,
+      "native_first_route_ms": 10971,
+      "fully_drawn_ms": 11587,
+      "start_utc": "2026-12-19T12:14:53.056Z"
+    },
+    {
+      "warnings": [
+        81,
+        500,
+        209,
+        65,
+        117,
+        61,
+        93,
+        30
+      ],
+      "process_ms": 27,
+      "webview_load_ms": 3276,
+      "bridge_start_ms": 6752,
+      "load_app_ms": 7313,
+      "resumed_ms": 10552,
+      "local_request_ms": 10605,
+      "displayed_ms": 11989,
+      "launch_url_ms": 22423,
+      "fully_drawn_ms": 36344,
+      "ready_ms": 36293,
+      "native_first_route_ms": 26998,
+      "start_utc": "2026-12-19T12:15:19.542Z"
+    },
+    {
+      "warnings": [
+        44
+      ],
+      "process_ms": 775,
+      "webview_load_ms": 2489,
+      "bridge_start_ms": 3311,
+      "load_app_ms": 3439,
+      "resumed_ms": 3513,
+      "local_request_ms": 3547,
+      "displayed_ms": 3883,
+      "launch_url_ms": 4455,
+      "ready_ms": 6345,
+      "native_first_route_ms": 2884,
+      "fully_drawn_ms": 6484,
+      "start_utc": "2026-12-19T12:16:00.488Z"
+    },
+    {
+      "warnings": [],
+      "process_ms": 5,
+      "webview_load_ms": 274,
+      "bridge_start_ms": 422,
+      "load_app_ms": 457,
+      "resumed_ms": 499,
+      "local_request_ms": 514,
+      "displayed_ms": 592,
+      "launch_url_ms": 807,
+      "fully_drawn_ms": 3139,
+      "ready_ms": 3140,
+      "native_first_route_ms": 2671,
+      "start_utc": "2026-12-19T12:16:07.366Z"
+    },
+    {
+      "warnings": [
+        116,
+        79,
+        74,
+        61,
+        55,
+        31
+      ],
+      "process_ms": 17,
+      "webview_load_ms": 735,
+      "bridge_start_ms": 1202,
+      "load_app_ms": 1427,
+      "resumed_ms": 2090,
+      "local_request_ms": 2236,
+      "displayed_ms": 3145,
+      "launch_url_ms": 4986,
+      "ready_ms": 15185,
+      "native_first_route_ms": 13669,
+      "fully_drawn_ms": 15256,
+      "start_utc": "2026-12-19T12:16:11.352Z"
+    }
+  ],
+  "agents": [
+    {
+      "warnings": [
+        82,
+        103,
+        31,
+        44,
+        42,
+        37
+      ],
+      "process_ms": 86,
+      "webview_load_ms": 1082,
+      "bridge_start_ms": 1822,
+      "load_app_ms": 2002,
+      "resumed_ms": 2168,
+      "local_request_ms": 2262,
+      "displayed_ms": 3159,
+      "launch_url_ms": 4651,
+      "fully_drawn_ms": 12257,
+      "ready_ms": 12144,
+      "native_first_route_ms": 10071,
+      "start_utc": "2026-12-19T12:18:38.177Z"
+    },
+    {
+      "warnings": [
+        108,
+        266,
+        44,
+        31,
+        31,
+        32
+      ],
+      "process_ms": 202,
+      "webview_load_ms": 2818,
+      "bridge_start_ms": 5031,
+      "load_app_ms": 5234,
+      "resumed_ms": 5907,
+      "local_request_ms": 7017,
+      "displayed_ms": 8905,
+      "launch_url_ms": 12257,
+      "ready_ms": 21283,
+      "native_first_route_ms": 15795,
+      "fully_drawn_ms": 21790,
+      "start_utc": "2026-12-19T12:18:53.784Z"
+    },
+    {
+      "warnings": [
+        150,
+        249,
+        47
+      ],
+      "process_ms": 67,
+      "webview_load_ms": 2195,
+      "bridge_start_ms": 3053,
+      "load_app_ms": 3146,
+      "resumed_ms": 3307,
+      "local_request_ms": 3518,
+      "displayed_ms": 5771,
+      "launch_url_ms": 9060,
+      "ready_ms": 12828,
+      "native_first_route_ms": 9633,
+      "fully_drawn_ms": 12849,
+      "start_utc": "2026-12-19T12:19:17.926Z"
+    },
+    {
+      "warnings": [],
+      "process_ms": 15,
+      "webview_load_ms": 515,
+      "bridge_start_ms": 647,
+      "load_app_ms": 685,
+      "resumed_ms": 740,
+      "local_request_ms": 755,
+      "displayed_ms": 906,
+      "launch_url_ms": 921,
+      "ready_ms": 2836,
+      "native_first_route_ms": 2136,
+      "fully_drawn_ms": 2845,
+      "start_utc": "2026-12-19T12:19:31.411Z"
+    },
+    {
+      "warnings": [
+        31,
+        92,
+        61
+      ],
+      "process_ms": 13,
+      "webview_load_ms": 440,
+      "bridge_start_ms": 598,
+      "load_app_ms": 632,
+      "resumed_ms": 677,
+      "local_request_ms": 695,
+      "displayed_ms": 820,
+      "launch_url_ms": 1075,
+      "fully_drawn_ms": 7925,
+      "ready_ms": 7916,
+      "native_first_route_ms": 7273,
+      "start_utc": "2026-12-19T12:19:35.133Z"
+    }
+  ],
+  "first_install_fully_drawn_ms": {
+    "linnex": 3601,
+    "agents": 36327
+  }
+}

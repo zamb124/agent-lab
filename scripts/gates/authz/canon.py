@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from scripts.gates.kit import REPO_ROOT as _ROOT
+from scripts.gates.kit import source_files
 
 _OPENFGA_IMPORT = re.compile(r"^\s*(from|import)\s+openfga_sdk\b", re.M)
 _COMPANY_ADMIN_ROLES = re.compile(r"\b_COMPANY_ADMIN_ROLES\b")
@@ -48,9 +49,9 @@ _UI_JWT_ADMIN_GATE = re.compile(
     r"""|raw\.roles\.includes\(\s*['"](?:admin|owner)['"]\s*\)"""
 )
 _TEST_MEMBERS_ASSIGN = re.compile(
-    r"""company\.members\[[^\]]+\]\s*="""
-    r"""|company\.members\s*="""
-    r"""|Company\s*\([^)]{0,400}members\s*="""
+    r"""company\.members\[[^\]]+\]\s*=(?!=)"""
+    r"""|company\.members\s*=(?!=)"""
+    r"""|Company\s*\([^)]{0,400}members\s*=(?!=)"""
 )
 _TEST_SYNC_MARKERS = (
     "sync_company_member_roles",
@@ -121,24 +122,6 @@ def _group_factory_call_ok(snippet: str) -> bool:
     return False
 
 
-def _iter_py_files(root: Path) -> list[Path]:
-    files: list[Path] = []
-    for path in root.rglob("*.py"):
-        if any(part in {"__pycache__", ".venv", "node_modules"} for part in path.parts):
-            continue
-        files.append(path)
-    return files
-
-
-def _iter_js_files(root: Path) -> list[Path]:
-    files: list[Path] = []
-    for path in (p for g in ("*.js", "*.ts") for p in root.rglob(g)):
-        if any(part in {"__pycache__", ".venv", "node_modules", "dist"} for part in path.parts):
-            continue
-        files.append(path)
-    return files
-
-
 def main() -> int:
     errors: list[str] = []
 
@@ -146,7 +129,7 @@ def main() -> int:
     for root in scan_roots:
         if not root.is_dir():
             continue
-        for path in _iter_py_files(root):
+        for path in source_files((".",), {".py"}, exclude=frozenset({".venv"}), root=root):
             text = path.read_text(encoding="utf-8")
             rel = path.relative_to(_ROOT)
             if rel.as_posix() == "scripts/gates/authz/canon.py":
@@ -208,7 +191,7 @@ def main() -> int:
                     f"test membership mutate without sync_company_member_roles: {rel}"
                 )
 
-        for path in _iter_js_files(root):
+        for path in source_files((".",), {".js", ".ts"}, exclude=frozenset({".venv", "dist"}), root=root):
             text = path.read_text(encoding="utf-8")
             rel = path.relative_to(_ROOT)
             if _WIRE_INTERACT.search(text):
@@ -264,7 +247,7 @@ def main() -> int:
     office_extra_allow = frozenset(
         {"user_can_view_document", "user_can_manage_trashed_binding"}
     )
-    for path in _iter_py_files(_ROOT / "apps"):
+    for path in source_files(("apps",), {".py"}, exclude=frozenset({".venv"}), root=_ROOT):
         rel = path.relative_to(_ROOT)
         name = path.name
         if name.endswith("access_service.py") or path.parent.name == "authz":

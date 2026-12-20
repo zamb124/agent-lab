@@ -1,0 +1,9 @@
+{
+  "http.method": "GET",
+  "http.route": "/login",
+  "http.status_code": 500,
+  "http.duration_ms": 90007.439,
+  "timestamp": "2026-12-19T10:54:56.750454Z",
+  "message": "http_request_failed",
+  "error": "RuntimeError: Query execution error: Query failed: pool timed out while waiting for an open connection"
+}

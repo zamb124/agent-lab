@@ -92,12 +92,24 @@ PROTOCOL_HANDLERS: frozenset[str] = frozenset(
         "apps/wiki/api/public.py::get_public_site_page_markdown",
         "apps/wiki/api/public.py::get_public_site_tree",
         # MCP JSON-RPC поиска
+        "apps/flows/src/api/v1/agent_mcp.py::agent_mcp",
         "apps/search/api/mcp.py::mcp_jsonrpc",
         # OpenAI-compatible LLM proxy (не команда)
         "apps/flows/src/api/v1/llm_proxy.py::llm_proxy_chat_completions",
         "apps/flows/src/api/v1/llm_proxy.py::llm_proxy_images_generations",
         "apps/flows/src/api/v1/llm_proxy.py::llm_proxy_models",
         "apps/flows/src/api/v1/llm_proxy.py::llm_proxy_onlyoffice_proxy",
+        "apps/frontend/api/mcp_oauth.py::protected_resource",
+        "apps/frontend/api/mcp_oauth.py::authorization_server",
+        "apps/frontend/api/mcp_oauth.py::register_client",
+        "apps/frontend/api/mcp_oauth.py::authorize",
+        "apps/frontend/api/mcp_oauth.py::consent",
+        # Browser-only consent bound to a session cookie and Origin. The owners still run op_pages_create / op_messages_send.
+        "apps/frontend/api/mcp_oauth.py::review",
+        "apps/frontend/api/mcp_oauth.py::connections",
+        "apps/frontend/api/mcp_oauth.py::disconnect",
+        "apps/frontend/api/mcp_oauth.py::token",
+        "apps/frontend/api/mcp_oauth.py::revoke",
         "apps/frontend/api/services.py::get_services_status",
         # frontend: OAuth callback, платёжный webhook, embed-session по API-ключу, инвайты pre-session
         "apps/frontend/api/auth.py::auth_callback",

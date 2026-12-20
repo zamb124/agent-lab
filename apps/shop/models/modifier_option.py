@@ -8,7 +8,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class ShopModifierOption(PlatformModel):
@@ -36,8 +36,8 @@ class ShopModifierOption(PlatformModel):
     nested_group_id: str | None = DbField(default=None, max_length=64)
     external_id: str | None = DbField(default=None, max_length=128)
     sort: int = DbField(default=0)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def get_by_id(cls, option_id: str) -> Self | None:

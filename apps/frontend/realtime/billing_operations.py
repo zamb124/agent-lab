@@ -23,6 +23,7 @@ from core.models.billing_models import TariffPlan
 from core.models.identity_models import Company, User
 from core.models.payment_models import CreatePaymentResponse, TransactionResponse
 from core.models.payment_transaction import PaymentTransaction
+from core.models.sandbox_month import SandboxMonth
 from core.pagination import ListResponse
 from core.request_scope import require_company, require_company_admin
 from core.websocket import EmptyPayload, raise_forbidden, raise_invalid
@@ -44,6 +45,7 @@ async def op_billing_subscription(
     _ = require_company()
     company = require_active_company()
     return BillingSubscription(
+        sandbox=await SandboxMonth.allowance(company.company_id),
         plan=company.tariff_plan.value,
         balance=company.balance,
         monthly_budget=company.monthly_budget,

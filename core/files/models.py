@@ -5,7 +5,7 @@
 """
 
 from collections.abc import AsyncIterator
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import Enum
 from typing import ClassVar, Self, override
 
@@ -21,8 +21,9 @@ from core.files.object_storage import PLATFORM_STORAGE_ID
 from core.files.retention import FileRetentionKind, FileRetentionSpec, resolve_retention_ttl_seconds
 from core.files.selection import FileSelection
 from core.files.urls import files_download_url
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, require_serializer_json_object
+from core.utils.time import utcnow
 
 
 class FileStatus(str, Enum):
@@ -108,12 +109,12 @@ class FileRecord(PlatformModel):
             "(`/{segment}/api/v1/files/download/{file_id}`)."
         ),
     )
-    created_at: datetime = DbField(
-        default_factory=lambda: datetime.now(timezone.utc),
+    created_at: datetime = instant_field(
+        default_factory=utcnow,
         description="Время создания файла",
     )
-    updated_at: datetime = DbField(
-        default_factory=lambda: datetime.now(timezone.utc),
+    updated_at: datetime = instant_field(
+        default_factory=utcnow,
         db_index=True,
         description="Время обновления файла",
     )
@@ -131,14 +132,14 @@ class FileRecord(PlatformModel):
         max_length=255,
         description="NFC casefold original_name для уникальности в каталоге",
     )
-    deleted_at: datetime | None = DbField(default=None, description="Корзина Документов")
+    deleted_at: datetime | None = instant_field(default=None, description="Корзина Документов")
     deleted_by_user_id: str | None = DbField(default=None, max_length=100)
-    authz_synced_at: datetime | None = DbField(default=None)
+    authz_synced_at: datetime | None = instant_field(default=None)
     retention_kind: str | None = DbField(
         default=None,
         description="Канонический FileRetentionKind для audit и purge",
     )
-    expires_at: datetime | None = DbField(
+    expires_at: datetime | None = instant_field(
         default=None,
         db_index=True,
         description="None только для permanent (ttl_seconds=0)",
@@ -213,7 +214,7 @@ class FileRecord(PlatformModel):
             file_id=self.file_id, updated_at=self.updated_at, checksum=self.checksum, source_kind=self.source_kind,
             retention_kind=self.retention_kind, expires_at=self.expires_at, deleted_at__isnull=True,
         ).exclude(status=FileStatus.DELETED).update(
-            retention_kind=kind.value, expires_at=expires_at, updated_at=datetime.now(timezone.utc),
+            retention_kind=kind.value, expires_at=expires_at, updated_at=utcnow(),
         )
         return affected == 1
 
@@ -596,7 +597,7 @@ class FileRecord(PlatformModel):
     @override
     async def pre_save(self, *, is_create: bool, update_fields: set[str] | None = None) -> None:
         _ = update_fields
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         if is_create and "created_at" not in self.model_fields_set:
             self.created_at = now
         self.updated_at = now

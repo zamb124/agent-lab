@@ -10,7 +10,6 @@ import '@platform/lib/components/platform-button.js';
 import '../components/landing/landing-header.js';
 import '../components/landing/landing-footer.js';
 import '../components/cosmic/cosmic-scope.js';
-import '../components/cosmic/scramble-text.js';
 import type {CSSResultGroup, TemplateResult} from 'lit';
 
 export class AboutPage extends PlatformPage {
@@ -41,7 +40,7 @@ export class AboutPage extends PlatformPage {
                 <section data-cosmic-chapter data-cosmic-hue="222" data-cosmic-label=${this.t('about_page.title')}>
                 <div class="marketing-content">
                     <header class="marketing-content-hero">
-                        <h1 class="marketing-content-title"><scramble-text .text=${this.t('about_page.title')}></scramble-text></h1>
+                        <h1 class="marketing-content-title motion-fade-in">${this.t('about_page.title')}</h1>
                         <p class="marketing-content-lede">${this.t('about_page.lead')}</p>
                     </header>
                     <div class="marketing-prose">

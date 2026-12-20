@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index
-from pydantic import field_validator
 
 from apps.flows.src.durable_execution.models.contracts import (
     ActivityStatus,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
 
 
@@ -39,20 +38,13 @@ class ActivityAttempt(PlatformModel):
     execution_branch_id: str = DbField()
     attempt: int = DbField(ge=1)
     status: ActivityStatus = DbField()
-    scheduled_at: datetime = DbField()
+    scheduled_at: datetime = instant_field()
     result_json: JsonObject | None = DbField(default=None, db_type="JSONB")
     error: str | None = DbField(default=None, db_type="TEXT")
-    lease_until: datetime | None = DbField(default=None)
-    started_at: datetime | None = DbField(default=None)
-    completed_at: datetime | None = DbField(default=None)
+    lease_until: datetime | None = instant_field(default=None)
+    started_at: datetime | None = instant_field(default=None)
+    completed_at: datetime | None = instant_field(default=None)
 
-    @field_validator("scheduled_at", "lease_until", "started_at", "completed_at", mode="after")
-    @classmethod
-    def _bind_utc(cls, value: datetime | None) -> datetime | None:
-        """Timestamp-колонки хранят UTC; при чтении из базы naive означает UTC."""
-        if value is None or value.tzinfo is not None:
-            return value
-        return value.replace(tzinfo=timezone.utc)
 
     @classmethod
     async def latest_by_attempt_desc(cls, activity_id: str, *, for_update: bool) -> Self | None:

@@ -30,7 +30,7 @@ The component provides the shared platform interface for mail html body. The imp
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- [Email HTML isolation, images and iframe content](../../../../frontend_core/browser/components/platform-mail-html-body.spec.ts).
 
 ## Keyboard and accessibility
 

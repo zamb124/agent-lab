@@ -4,6 +4,7 @@
  * маршрута `shop_settings`; правки копятся в sticky-панель «Сохранить».
  */
 
+import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
 import { optionRow } from '../styles/shop-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import type { PropertyValues } from 'lit';
@@ -135,8 +136,9 @@ export class ShopSettingsPage extends PlatformPage {
 
     static override styles = [
         PlatformPage.styles,
+        progressStyles,
         css`
-            :host { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+            :host { container: shop-settings / inline-size; display: flex; flex-direction: column; height: 100%; overflow: hidden; }
             .head { flex-shrink: 0; padding: var(--island-page-inset) var(--island-page-inset) 0; }
             .settings {
                 flex: 1;
@@ -170,8 +172,8 @@ export class ShopSettingsPage extends PlatformPage {
             }
             .nav-item:hover { background: color-mix(in srgb, var(--text-primary) 5%, transparent); }
             .nav-item.active {
-                background: color-mix(in srgb, var(--accent) 12%, transparent);
-                color: var(--accent);
+                background: var(--accent-subtle);
+                color: var(--text-primary);
             }
             .nav-item platform-icon { flex-shrink: 0; }
             .nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -180,7 +182,7 @@ export class ShopSettingsPage extends PlatformPage {
                 height: 18px;
                 border-radius: 9px;
                 background: color-mix(in srgb, var(--warning) 22%, transparent);
-                color: var(--warning);
+                color: color-mix(in srgb, var(--warning) 72%, var(--text-primary));
                 font-size: var(--text-2xs, 10px);
                 font-weight: var(--font-semibold);
                 display: inline-flex;
@@ -324,18 +326,6 @@ export class ShopSettingsPage extends PlatformPage {
             .progress-row { display: flex; align-items: baseline; gap: var(--space-2); }
             .progress-title { font-weight: var(--font-semibold); color: var(--text-primary); }
             .progress-count { font-size: var(--text-sm); color: var(--text-tertiary); }
-            .progress-bar {
-                height: 6px;
-                border-radius: 3px;
-                background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-                overflow: hidden;
-            }
-            .progress-fill {
-                height: 100%;
-                border-radius: 3px;
-                background: var(--success);
-                transition: width var(--motion-duration-standard);
-            }
             .checklist { display: flex; flex-direction: column; }
             .check-item { ${optionRow} }
             .check-item + .check-item { border-top: 1px solid color-mix(in srgb, var(--text-primary) 6%, transparent); }
@@ -393,7 +383,7 @@ export class ShopSettingsPage extends PlatformPage {
                 display: block;
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
-                background: var(--bg-inset);
+                background: var(--bg-tertiary);
                 border-radius: var(--radius-sm);
                 padding: var(--space-2);
                 word-break: break-all;
@@ -466,9 +456,9 @@ export class ShopSettingsPage extends PlatformPage {
                 box-shadow: var(--glass-shadow-subtle);
             }
             .savebar-text { flex: 1; font-size: var(--text-sm); color: var(--text-secondary); }
-            @media (max-width: 767px) {
+            @container shop-settings (max-width: 767px) {
                 .head { padding: var(--space-4) var(--space-4) 0; }
-                .settings { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+                .settings { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
                 .nav {
                     flex-direction: row;
                     overflow-x: auto;
@@ -906,7 +896,7 @@ export class ShopSettingsPage extends PlatformPage {
                             <span class="progress-title">${this.t('settings.checklist_title')}</span>
                             <span class="progress-count">${this.t('settings.checklist_progress', { done, total: items.length })}</span>
                         </div>
-                        <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
+                        ${renderProgress(this.t('settings.checklist_title'), pct, 'success')}
                         <div class="checklist">
                             ${items.map((item) => html`
                                 <div class="check-item ${item.done ? 'done' : ''}">

@@ -8,12 +8,12 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
 
 from core.authz.company_sync import sync_company_member_roles
 from core.authz.service import AuthzService
 from core.models.identity_models import Company, User
 from core.models.integration_external_author import IntegrationExternalAuthor
+from core.utils.time import utcnow
 
 PREPROVISION_ROLE = "viewer"
 
@@ -86,7 +86,7 @@ class IntegrationExternalAuthorService:
             await self._ensure_company_membership(
                 user=user, company_id=company_id, company=company
             )
-            user.updated_at = datetime.now(timezone.utc)
+            user.updated_at = utcnow()
             _ = await User.set(user)
             _ = await Company.set(company)
             await sync_company_member_roles(

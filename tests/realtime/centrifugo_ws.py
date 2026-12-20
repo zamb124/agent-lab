@@ -5,15 +5,21 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
-from typing import Any, cast
+from typing import cast
 from uuid import uuid4
 
 import websockets
 from websockets.asyncio.client import ClientConnection
 
-from core.types import JsonObject, require_json_object
+from core.types import (
+    JsonObject,
+    JsonValue,
+    parse_json_object,
+    parse_json_value,
+    require_json_object,
+)
 from core.utils.tokens import get_token_service
 
 CENTRIFUGO_WS_URL = os.environ.get(
@@ -24,11 +30,12 @@ CENTRIFUGO_WS_URL = os.environ.get(
 
 class CentrifugoWsClient:
     def __init__(self, connection: ClientConnection) -> None:
-        self._connection = connection
-        self._command_id = 0
+        self._connection: ClientConnection = connection
+        self._command_id: int = 0
         self._pending: dict[int, asyncio.Future[JsonObject]] = {}
         self._publications: asyncio.Queue[JsonObject] = asyncio.Queue()
         self._company_id: str | None = None
+        self.client_id: str | None = None
 
     def bind_company_id(self, company_id: str) -> None:
         if not company_id:
@@ -69,7 +76,7 @@ class CentrifugoWsClient:
 
     async def pump_until_closed(self) -> None:
         async for raw in self._connection:
-            for frame in _parse_frames(raw):
+            for frame in parse_frames(raw):
                 if _maybe_pong(frame):
                     await self._send({"pong": {}})
                     continue
@@ -82,30 +89,20 @@ class CentrifugoWsClient:
                     await self._publications.put(publication)
 
 
-def _parse_frames(raw: str | bytes) -> list[JsonObject]:
+def parse_frames(raw: str | bytes) -> list[JsonObject]:
     text = raw.decode() if isinstance(raw, bytes) else raw
-    stripped = text.strip()
-    if stripped == "":
-        raise AssertionError("empty Centrifugo frame")
-    if "\n" not in stripped:
-        return _frames_from_parsed(json.loads(stripped))
     frames: list[JsonObject] = []
-    for line in stripped.splitlines():
-        line_stripped = line.strip()
-        if line_stripped == "":
+    for line in text.splitlines():
+        if not line.strip():
             continue
-        frames.extend(_frames_from_parsed(json.loads(line_stripped)))
+        parsed = parse_json_value(line, "centrifugo.ws.frame")
+        batch = parsed if isinstance(parsed, list) else [parsed]
+        if not batch:
+            raise AssertionError("empty Centrifugo frame list")
+        frames.extend(require_json_object(item, "centrifugo.ws.frame") for item in batch)
     if not frames:
         raise AssertionError("empty Centrifugo frame")
     return frames
-
-
-def _frames_from_parsed(parsed: Any) -> list[JsonObject]:
-    if isinstance(parsed, list):
-        if not parsed:
-            raise AssertionError("empty Centrifugo frame list")
-        return [require_json_object(item, "centrifugo.ws.frame") for item in parsed]
-    return [require_json_object(parsed, "centrifugo.ws.frame")]
 
 
 def _maybe_pong(frame: JsonObject) -> bool:
@@ -131,10 +128,10 @@ def _publication_data(frame: JsonObject) -> JsonObject | None:
 
 
 @asynccontextmanager
-async def connect_centrifugo(token: str) -> AsyncIterator[CentrifugoWsClient]:
+async def connect_centrifugo(token: str, *, url: str = CENTRIFUGO_WS_URL) -> AsyncGenerator[CentrifugoWsClient]:
     if not token:
         raise ValueError("SESSION JWT is required for Centrifugo connect")
-    async with websockets.connect(CENTRIFUGO_WS_URL, max_size=8 * 1024 * 1024) as connection:
+    async with websockets.connect(url, max_size=8 * 1024 * 1024, proxy=None) as connection:
         client = CentrifugoWsClient(connection)
         pump = asyncio.create_task(client.pump_until_closed(), name="centrifugo.pump")
         try:
@@ -142,22 +139,34 @@ async def connect_centrifugo(token: str) -> AsyncIterator[CentrifugoWsClient]:
             if token_data is None:
                 raise ValueError("SESSION JWT is invalid for Centrifugo connect")
             client.bind_company_id(token_data.company_id)
-            await client.connect(token)
+            reply = await client.connect(token)
+            connected = require_json_object(reply.get("connect"), "centrifugo.connect")
+            client_id = connected.get("client")
+            assert isinstance(client_id, str) and client_id, "Centrifugo did not issue a client ID"
+            client.client_id = client_id
             yield client
         finally:
-            pump.cancel()
+            _ = pump.cancel()
             try:
                 await pump
             except (asyncio.CancelledError, websockets.exceptions.ConnectionClosed):
                 pass
 
 
+def _matches(value: JsonValue, expected: Mapping[str, object] | None) -> bool:
+    if expected is None:
+        return True
+    if not isinstance(value, dict):
+        return False
+    return all(value.get(key) == item for key, item in expected.items())
+
+
 async def wait_platform_event(
     client: CentrifugoWsClient,
     *,
     type_: str,
-    where: Mapping[str, Any] | None = None,
-    meta_where: Mapping[str, Any] | None = None,
+    where: Mapping[str, object] | None = None,
+    meta_where: Mapping[str, object] | None = None,
     timeout: float = 10.0,
 ) -> JsonObject:
     deadline = asyncio.get_running_loop().time() + timeout
@@ -171,28 +180,8 @@ async def wait_platform_event(
         last_seen.append(event_type)
         if event_type != type_:
             continue
-        if where is not None:
-            payload = event.get("payload")
-            if not isinstance(payload, dict):
-                continue
-            matched = True
-            for key, expected in where.items():
-                if payload.get(key) != expected:
-                    matched = False
-                    break
-            if not matched:
-                continue
-        if meta_where is not None:
-            meta = event.get("meta")
-            if not isinstance(meta, dict):
-                continue
-            matched_meta = True
-            for key, expected in meta_where.items():
-                if meta.get(key) != expected:
-                    matched_meta = False
-                    break
-            if not matched_meta:
-                continue
+        if not _matches(event.get("payload"), where) or not _matches(event.get("meta"), meta_where):
+            continue
         return event
     raise AssertionError(
         f"wait_platform_event: type={type_!r} не получен; были: {last_seen}"
@@ -204,7 +193,7 @@ async def assert_no_platform_event(
     *,
     type_: str,
     duration: float = 1.5,
-    where: Mapping[str, Any] | None = None,
+    where: Mapping[str, object] | None = None,
 ) -> None:
     deadline = asyncio.get_running_loop().time() + duration
     while asyncio.get_running_loop().time() < deadline:
@@ -216,17 +205,8 @@ async def assert_no_platform_event(
         event_type = event.get("type")
         if event_type != type_:
             continue
-        if where is not None:
-            payload = event.get("payload")
-            if not isinstance(payload, dict):
-                continue
-            matched = True
-            for key, expected in where.items():
-                if payload.get(key) != expected:
-                    matched = False
-                    break
-            if not matched:
-                continue
+        if not _matches(event.get("payload"), where):
+            continue
         raise AssertionError(
             f"assert_no_platform_event: пришёл {type_!r} payload={event.get('payload')!r}"
         )
@@ -246,10 +226,7 @@ async def connect_rejected(token: str | None) -> int:
             if received is None:
                 raise AssertionError("Centrifugo close frame is required") from closed
             return received.code
-    text = raw.decode() if isinstance(raw, bytes) else raw
-    frame = json.loads(text)
-    if not isinstance(frame, dict):
-        raise AssertionError(f"Centrifugo reject frame must be object, got {frame!r}")
+    frame = parse_json_object(raw, "centrifugo.reject")
     if "error" in frame or "disconnect" in frame:
         error = frame.get("error")
         if isinstance(error, dict):

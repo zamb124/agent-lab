@@ -35,7 +35,7 @@ def _make_state(
     return ExecutionState(
         task_id=f"task-sheets-emu-llm-{unique_id}",
         context_id=context_id,
-        user_id="u1",
+        user_id="system",
         session_id=f"{flow_id}:{context_id}",
         content="Выполни",
         variables={"google_access_token": google_api_emulator.oauth_token},

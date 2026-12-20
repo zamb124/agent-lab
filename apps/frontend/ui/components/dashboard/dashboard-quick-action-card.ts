@@ -80,8 +80,7 @@ export class DashboardQuickActionCard extends PlatformElement {
                 transition-duration: var(--motion-duration-micro);
             }
             button:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: 2px;
+                outline: var(--focus-outline);
             }
             @media (prefers-reduced-motion: reduce) {
                 .qa-surface { transition: none; }

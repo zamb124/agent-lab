@@ -1,10 +1,10 @@
+import { utcFromMilliseconds } from '@platform/lib/utils/instant.js';
 import { describe, it, expect } from 'vitest';
 import {
     formatPlatformDate,
     formatPlatformDateTime,
     formatPlatformTime,
     normalizeIsoDateForField,
-    normalizeIsoDateTimeForField,
 } from '../../../../core/frontend/static/lib/utils/format-platform-date.js';
 
 describe('formatPlatformDate', () => {
@@ -49,27 +49,38 @@ describe('formatPlatformTime', () => {
     });
 });
 
-describe('normalizeIsoDateTimeForField', () => {
-    it('оставляет канонический формат без изменений', () => {
-        expect(normalizeIsoDateTimeForField('2026-06-24T21:00')).toBe('2026-06-24T21:00');
+describe('calendar date and instant are different contracts', () => {
+    it('preserves a literal day even west of UTC and on the other side of the date line', () => {
+        for (const timeZone of ['America/Los_Angeles', 'Pacific/Kiritimati']) {
+            expect(formatPlatformDate('2026-01-01', 'ru', { timeZone })).toBe('01.01.2026');
+            expect(formatPlatformDate('2024-02-29', 'ru', { timeZone })).toBe('29.02.2024');
+        }
+        expect(formatPlatformDate('0001-01-01', 'ru')).toBe('01.01.1');
+        expect(formatPlatformDateTime('2026-01-01', 'ru')).toBe('—');
+        expect(formatPlatformTime('2026-01-01', 'ru')).toBe('—');
     });
 
-    it('нормализует ISO с секундами и Z в локальное YYYY-MM-DDTHH:mm', () => {
-        const normalized = normalizeIsoDateTimeForField('2026-06-24T21:00:00Z');
-        expect(normalized).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
-        expect(normalized).not.toContain('Z');
+    it('applies the explicitly selected time zone only to instants', () => {
+        const input = '2026-12-19T18:25:00.123456Z';
+        expect(formatPlatformDateTime(input, 'ru', 'Asia/Kathmandu')).toBe('20.12.2026, 00:10');
+        expect(formatPlatformTime(input, 'ru', 'UTC')).toBe('18:25');
+        expect(normalizeIsoDateForField(input, 'Asia/Kathmandu')).toBe('2026-12-20');
+        expect(normalizeIsoDateForField('2026-12-19', 'Asia/Kathmandu')).toBe('2026-12-19');
     });
 
-    it('пустая строка для null/undefined/""', () => {
-        expect(normalizeIsoDateTimeForField(null)).toBe('');
-        expect(normalizeIsoDateTimeForField(undefined)).toBe('');
-        expect(normalizeIsoDateTimeForField('')).toBe('');
-    });
-});
-
-describe('normalizeIsoDateForField', () => {
-    it('нормализует datetime ISO к локальной дате', () => {
-        const normalized = normalizeIsoDateForField('2026-06-24T12:00:00Z');
-        expect(normalized).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    it.each(['2026-02-29', '2026-01-01T12:30', '2026-01-01 12:30:00', '0000-01-01',
+        '2026-01-01T12:00:00-00:00', '2026-01-01T12:00:00.1234567Z', '12/31/2026'])(
+        'never guesses the zone or repairs the date for %s', input => {
+            expect(formatPlatformDate(input, 'ru')).toBe('—');
+            expect(formatPlatformDateTime(input, 'en')).toBe('—');
+            expect(() => normalizeIsoDateForField(input)).toThrow(RangeError);
+        },
+    );
+    it('uses explicit epoch milliseconds with the API year range', () => {
+        expect(utcFromMilliseconds(-1)).toBe('1969-12-31T23:59:59.999Z');
+        expect(utcFromMilliseconds(0)).toBe('1970-01-01T00:00:00.000Z');
+        for (const invalid of [0.1, NaN, 253402300800000]) {
+            expect(() => utcFromMilliseconds(invalid)).toThrow(RangeError);
+        }
     });
 });

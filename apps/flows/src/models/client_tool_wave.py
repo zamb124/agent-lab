@@ -11,16 +11,15 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index, atomic
-from pydantic import field_validator
 
 from core.a2a.client_tools import ClientToolCallSpec, ClientToolResultsMessage
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
 from core.utils.time import utcnow
 
@@ -82,22 +81,15 @@ class ClientToolWave(PlatformModel):
     status: ClientToolWaveStatus = DbField(
         default=ClientToolWaveStatus.pending, max_length=32
     )
-    parked_at: datetime = DbField()
-    deadline_at: datetime = DbField()
+    parked_at: datetime = instant_field()
+    deadline_at: datetime = instant_field()
     claimed_by: str | None = DbField(default=None, max_length=255)
     lease_id: str | None = DbField(default=None, max_length=64)
-    claim_until: datetime | None = DbField(default=None)
+    claim_until: datetime | None = instant_field(default=None)
     close_reason: ClientToolWaveCloseReason | None = DbField(default=None, max_length=32)
-    closed_at: datetime | None = DbField(default=None)
+    closed_at: datetime | None = instant_field(default=None)
     context_data: JsonObject = DbField(default_factory=dict, db_type="JSONB")
 
-    @field_validator("parked_at", "deadline_at", "claim_until", "closed_at")
-    @classmethod
-    def as_utc(cls, value: datetime | None) -> datetime | None:
-        """Oxyde читает PostgreSQL timestamp без зоны. Время волны хранится в UTC."""
-        if value is None:
-            return None
-        return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
     def active_claim_owner(self, now: datetime) -> str | None:
         """Идентификатор устройства с действующей арендой волны."""

@@ -2670,7 +2670,7 @@ checksum = "4d9aae57673c1a235149777a74d152f3210ebd3e3b13346d2cdb6809e566bd3c"
 
 [[package]]
 name = "linnex-agent"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "agent-client-protocol",
  "async-trait",
@@ -2686,7 +2686,7 @@ dependencies = [
 
 [[package]]
 name = "linnex-agent-app"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "enigo",
  "linnex-core",
@@ -2708,7 +2708,7 @@ dependencies = [
 
 [[package]]
 name = "linnex-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "dbus",
@@ -2723,6 +2723,7 @@ dependencies = [
  "keyring",
  "landlock",
  "libc",
+ "nix 0.29.0",
  "reqwest 0.12.28",
  "ring",
  "serde",

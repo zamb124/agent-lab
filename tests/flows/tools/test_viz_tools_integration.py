@@ -15,10 +15,7 @@ from core.types import require_json_object
 from core.viz.models import VIZ_CONTENT_TYPE, VizDocument, parse_viz_document_bytes
 from tests.fixtures.s3 import require_s3_configured
 
-_PEER_CLIENTS = (
-    SandboxClient(ServiceClient()),
-    FilesClient(ServiceClient()),
-)
+_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 
 
 pytestmark = [pytest.mark.asyncio]
@@ -28,7 +25,7 @@ def _execution_state(unique_id: str) -> ExecutionState:
     return ExecutionState(
         task_id=f"viz-task-{unique_id}",
         context_id=f"viz-ctx-{unique_id}",
-        user_id="test_user",
+        user_id="system",
         session_id=f"viz-flow:{unique_id}",
         files=[],
     )

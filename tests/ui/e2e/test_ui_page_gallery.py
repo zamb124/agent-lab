@@ -26,6 +26,10 @@ system_admin_page_token = auth.auth_token_system
 
 PUBLIC = {
     **PRODUCT_PAGES,
+    "solutions/restaurant": "solution-restaurant-page",
+    "solutions/coffee-shop": "solution-coffee-shop-page",
+    "solutions/flowers": "solution-flowers-page",
+    "solutions/lawyer": "solution-lawyer-page",
     **dict.fromkeys(("terms", "policy", "cookies", "consent/cookies"), "legal-page"),
     "roadmap": "roadmap-page",
     "support": "support-page",
@@ -56,14 +60,23 @@ async def _inspect(page: Page, svc: str, url: str, tag: str) -> None:
         await capture_page(page, svc, url, f"{svc}-app", size)
         screen = page.locator(tag).first
         await expect(screen).to_be_visible(timeout=8_000)
+        if tag.startswith("solution-"):
+            await expect(screen.locator("h1").first).to_be_visible()
         assert await screen.evaluate("""el => {
             const root = el.shadowRoot || el;
             return [...root.querySelectorAll('*')].some(child =>
                 child.getBoundingClientRect().width > 0 && child.getBoundingClientRect().height > 0
                 && child.textContent.trim().length > 0);
         }"""), tag
-        if tag in {"legal-page", "roadmap-page", "about-page", "support-page", "blog-post-page",
-                   "blog-list-page", "landing-digital-workers-page"}:
+        if tag in {
+            "legal-page",
+            "roadmap-page",
+            "about-page",
+            "support-page",
+            "blog-post-page",
+            "blog-list-page",
+            "landing-digital-workers-page",
+        }:
             await expect(screen.locator("cosmic-scope")).to_be_visible()
             await expect(screen.locator("cosmic-scene")).to_have_count(0)
         assert not errors, errors
@@ -76,7 +89,9 @@ async def test_public_page(ui_page_anonymous: Page, path: str) -> None:
 
 @pytest.mark.parametrize("path", ADMIN)
 async def test_system_page(
-    path: str, system_admin_page_token: str, ui_authenticated_page_factory: Callable[[str], Awaitable[Page]]
+    path: str,
+    system_admin_page_token: str,
+    ui_authenticated_page_factory: Callable[[str], Awaitable[Page]],
 ) -> None:
     page = await ui_authenticated_page_factory(system_admin_page_token)
     await _inspect(page, "frontend", f"http://system.{UI_HOST}:9004/{path}", ADMIN[path])
@@ -99,6 +114,7 @@ async def test_blog_post(ui_page_anonymous: Page) -> None:
         article = page.locator("blog-post-page")
         heading = article.locator("h1")
         await expect(heading).to_have_text(re.compile(r"\S"), timeout=15_000)
+        await expect(heading).to_be_in_viewport()
         title = await heading.inner_text()
         await expect(article.locator("cosmic-scene")).to_have_count(0)
         for mode in ("app", "direct"):
@@ -106,7 +122,9 @@ async def test_blog_post(ui_page_anonymous: Page) -> None:
             if mode == "direct":
                 response = await page.reload(wait_until="domcontentloaded")
                 assert response and response.ok
-                await expect(page.locator("main article h1, blog-post-page h1").first).to_have_text(title)
+                await expect(page.locator("main article h1, blog-post-page h1").first).to_have_text(
+                    title
+                )
             if size == "mobile" and mode == "direct":
                 await page.set_viewport_size({"width": 320, "height": 640})
             await capture_screen(page, OUT / "frontend" / f"article_{mode}_{size}.png")

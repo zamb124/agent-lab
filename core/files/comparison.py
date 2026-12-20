@@ -144,10 +144,11 @@ class CompareFilesArgs(ArchiveOptions):
         json_schema_extra={"x-tool-setting": {"when": {"mode": ["semantic", "both"]}}},
         default=None, description="Настройки смыслового сравнения в режимах semantic и both."
     )
-    left: FileSelection
-    right: FileSelection
-    mode: Literal["exact", "semantic", "both"] = "exact"
+    left: FileSelection = Field(description="Исходный файл или выбранные страницы.")
+    right: FileSelection = Field(description="Файл или страницы для сравнения с исходными.")
+    mode: Literal["exact", "semantic", "both"] = Field(default="exact", description="exact сравнивает строки, semantic объясняет изменения с помощью модели, both объединяет оба отчёта.")
     original_name: str = Field(
+        description="Имя сохраняемого отчёта с расширением формата.",
         default="comparison.txt", pattern=r"^[^/\\]+\.(txt|md|html|pdf|docx)$"
     )
 

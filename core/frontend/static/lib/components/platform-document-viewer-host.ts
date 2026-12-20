@@ -234,6 +234,7 @@ export class PlatformDocumentViewerHost extends PlatformElement {
         if (openConfig.handler === 'media') {
             return html`
                 <platform-document-media-viewer
+                    .suspended=${this.suspended}
                     stream-url=${textOrEmpty(payload.stream_url)}
                     kind=${payload.kind || 'audio'}
                     original-name=${textOrEmpty(openConfig.original_name)}

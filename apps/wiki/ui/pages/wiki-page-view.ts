@@ -13,9 +13,9 @@
  * состояние и выбранная вкладка запоминаются, как ширина дерева.
  */
 
+import { MOBILE_SHELL_MQ } from '@platform/lib/utils/viewport-breakpoints.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { pageTitleTypography } from '@platform/lib/styles/shared/page-title.styles.js';
-import { toolbarAction } from '../styles/wiki-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
@@ -264,11 +264,15 @@ export class WikiPageView extends PlatformPage {
                 line-height: 1.35;
             }
 
-            .ghost-btn { ${toolbarAction} }
+            platform-breadcrumbs {
+                min-width: 0;
+                max-width: 100%;
+            }
 
-            .ghost-btn:hover {
-                background: var(--wiki-surface-muted);
-                color: var(--text-primary);
+            .page-actions {
+                display: flex;
+                flex-shrink: 0;
+                gap: var(--space-1);
             }
 
             .spacer {
@@ -296,7 +300,7 @@ export class WikiPageView extends PlatformPage {
             }
 
             @media (max-width: 767px) {
-                .edited {
+                .edited, .full-width-switch {
                     display: none;
                 }
             }
@@ -320,6 +324,7 @@ export class WikiPageView extends PlatformPage {
                 border: none;
                 border-radius: var(--radius-md);
                 background: transparent;
+                color: var(--text-secondary);
                 font-size: var(--text-3xl);
                 line-height: 1;
                 cursor: pointer;
@@ -329,9 +334,9 @@ export class WikiPageView extends PlatformPage {
                 background: var(--wiki-surface-muted);
             }
 
-            /* Специфичность выше :host input { font: inherit } из baseStyles —
+            /* Специфичность выше :host textarea { font: inherit } из baseStyles —
                иначе shorthand сбрасывает размер и вес до body. */
-            :host input.title-input {
+            :host textarea.title-input {
                 flex: 1;
                 min-width: 0;
                 width: auto;
@@ -340,10 +345,25 @@ export class WikiPageView extends PlatformPage {
                 color: var(--text-primary);
                 font-family: inherit;
                 ${pageTitleTypography}
+                padding: 0;
+                resize: none;
+                field-sizing: content;
+                overflow-wrap: anywhere;
+                min-height: 1lh;
                 outline: none;
             }
 
-            :host input.title-input::placeholder {
+            @supports not (field-sizing: content) {
+                :host textarea.title-input {
+                    min-height: 2lh;
+                }
+            }
+
+            :host textarea.title-input:focus-visible {
+                box-shadow: 0 2px var(--accent);
+            }
+
+            :host textarea.title-input::placeholder {
                 color: var(--text-disabled);
             }
 
@@ -409,7 +429,20 @@ export class WikiPageView extends PlatformPage {
 
             @media (max-width: 767px) {
                 .topbar {
-                    padding: var(--space-2);
+                    padding: var(--space-1) var(--space-2);
+                    gap: var(--space-1);
+                    background: var(--glass-solid-subtle);
+                    backdrop-filter: none;
+                    -webkit-backdrop-filter: none;
+                }
+                .topbar platform-breadcrumbs {
+                    flex-basis: 100%;
+                }
+                .topbar .spacer {
+                    display: none;
+                }
+                .page-actions {
+                    margin-inline-start: auto;
                 }
                 .paper {
                     padding: var(--space-3) var(--space-4) var(--space-10);
@@ -456,8 +489,8 @@ export class WikiPageView extends PlatformPage {
         this._accessModalOpened = false;
     }
 
-    override updated(changed: PropertyValues<this>) {
-        super.updated(changed);
+    override willUpdate(changed: PropertyValues<this>) {
+        super.willUpdate(changed);
         if (changed.has('pageId') && this.pageId !== '') {
             const previousPageId = changed.get('pageId');
             if (typeof previousPageId === 'string' && previousPageId !== '') {
@@ -468,6 +501,10 @@ export class WikiPageView extends PlatformPage {
             this._accessModalOpened = false;
             void this._loadPage();
         }
+    }
+
+    override updated(changed: PropertyValues<this>) {
+        super.updated(changed);
         this._maybeOpenAccessModal();
     }
 
@@ -509,22 +546,6 @@ export class WikiPageView extends PlatformPage {
         }
         this._canEdit = response?.can_edit === true;
         this._page = response === null ? null : response.page;
-        await this.updateComplete;
-        await this._refreshOutlineWhenEditorReady();
-    }
-
-    private async _refreshOutlineWhenEditorReady(): Promise<void> {
-        for (let attempt = 0; attempt < 60; attempt += 1) {
-            const editor = this.renderRoot.querySelector<PlatformRichEditor>('platform-rich-editor');
-            if (editor && editor.isReady) {
-                this._outline = editor.getOutline();
-                return;
-            }
-            await new Promise((resolve) => {
-                window.setTimeout(resolve, 20);
-            });
-        }
-        this._refreshOutline();
     }
 
     // --- боковая панель ---
@@ -689,8 +710,14 @@ export class WikiPageView extends PlatformPage {
 
     private _onTitleInput(event: Event) {
         const input = event.target;
-        if (!(input instanceof HTMLInputElement)) {
+        if (!(input instanceof HTMLTextAreaElement)) {
             throw new Error('wiki-page-view: title input required');
+        }
+        // Заголовок однострочный в данных даже при вставке нескольких абзацев.
+        if (input.value.includes('\n')) {
+            const caret = input.selectionStart;
+            input.value = input.value.replace(/\n/g, ' ');
+            input.setSelectionRange(caret, caret);
         }
         this._pendingTitle = input.value;
         this._scheduleSave();
@@ -810,6 +837,12 @@ export class WikiPageView extends PlatformPage {
         return [
             history,
             { id: 'access', label: this.t('tree_menu.access'), icon: 'lock' },
+            ...(window.matchMedia(MOBILE_SHELL_MQ).matches ? [{
+                id: 'toggle_width',
+                label: this.t(this._fullWidthChecked() ? 'page.standard_width' : 'page.full_width'),
+                icon: 'swap-horiz',
+                disabled: this._propertyBusy('is_full_width'),
+            }] : []),
             { id: 'move', label: this.t('tree_menu.move'), icon: 'swap-horiz' },
             { id: 'sep_md', kind: 'separator' },
             { id: 'import_markdown', label: this.t('page.import_markdown'), icon: 'import' },
@@ -834,6 +867,10 @@ export class WikiPageView extends PlatformPage {
         }
         if (action === 'access') {
             this.openModal('wiki.page_access', { pageId: this.pageId });
+            return;
+        }
+        if (action === 'toggle_width' && this._canEdit && !this._propertyBusy('is_full_width')) {
+            await this._commitProperties({ is_full_width: !this._fullWidthChecked() });
             return;
         }
         if (action === 'move') {
@@ -1161,17 +1198,20 @@ export class WikiPageView extends PlatformPage {
                     <div class="paper" ?data-full-width=${this._page.is_full_width}>
                         <div class="title-row">
                             ${this._renderIcon()}
-                            <input
+                            <textarea
                                 class="title-input"
-                                type="text"
+                                rows="1"
                                 data-canon="inline-edit"
                                 ?readonly=${!this._canEdit}
                                 data-wiki-title
                                 aria-label=${this.t('page.title_placeholder')}
                                 placeholder=${this.t('page.title_placeholder')}
                                 .value=${this._pendingTitle === null ? this._page.title : this._pendingTitle}
-                                @input=${(event: Event) => this._onTitleInput(event)}
-                            />
+                                @keydown=${(event: KeyboardEvent) => {
+                                    if (event.key === 'Enter' && !event.isComposing) event.preventDefault();
+                                }}
+                                @input=${this._onTitleInput}
+                            ></textarea>
                         </div>
                         <div class="save-state" data-state=${this._saveState} role=${this._saveState === SAVE_FAILED ? 'alert' : nothing}>
                             ${this._saveState === SAVE_FAILED
@@ -1187,6 +1227,7 @@ export class WikiPageView extends PlatformPage {
                         <platform-rich-editor
                             .readonly=${!this._canEdit}
                             .value=${this._page.content}
+                            @editor-ready=${this._refreshOutline}
                             @click=${this._openEditorLink}
                             .mentionProvider=${this._mentionProvider}
                             .markdownParser=${this._parseMarkdown}
@@ -1263,35 +1304,29 @@ export class WikiPageView extends PlatformPage {
                 ${this._propertyBusy('is_full_width')
                     ? html`<span class="prop-saving">${this.t('page.saving')}</span>`
                     : nothing}
-                <button
-                    class="ghost-btn"
-                    type="button"
-                    data-wiki-panel-comments
-                    aria-label=${this.t('page.comments')}
-                    title=${this.t('page.comments')}
-                    @click=${() => this._togglePanel('comments')}
-                >
-                    <platform-icon name="chat" size="16"></platform-icon>
-                </button>
-                <button
-                    class="ghost-btn"
-                    type="button"
-                    data-wiki-panel-toggle
-                    aria-label=${this.t('panel.open')}
-                    title=${this.t('panel.open')}
-                    @click=${() => this._togglePanel('outline')}
-                >
-                    <platform-icon name="list" size="16"></platform-icon>
-                </button>
-                <button
-                    class="ghost-btn"
-                    type="button"
-                    data-wiki-page-menu
-                    aria-label=${this.t('tree_menu.open')}
-                    @click=${(event: Event) => { this._menuAnchor = clickElement(event); }}
-                >
-                    <platform-icon name="more-vert" size="16"></platform-icon>
-                </button>
+                <div class="page-actions">
+                    <platform-button
+                        data-wiki-panel-comments
+                        variant="ghost" icon-only icon="chat"
+                        aria-label=${this.t('page.comments')}
+                        title=${this.t('page.comments')}
+                        @click=${() => this._togglePanel('comments')}
+                    ></platform-button>
+                    <platform-button
+                        data-wiki-panel-toggle
+                        variant="ghost" icon-only icon="list"
+                        aria-label=${this.t('panel.open')}
+                        title=${this.t('panel.open')}
+                        @click=${() => this._togglePanel('outline')}
+                    ></platform-button>
+                    <platform-button
+                        data-wiki-page-menu
+                        variant="ghost" icon-only icon="more-vert"
+                        aria-label=${this.t('tree_menu.open')}
+                        title=${this.t('tree_menu.open')}
+                        @click=${(event: Event) => { this._menuAnchor = clickElement(event); }}
+                    ></platform-button>
+                </div>
                 ${this._propertiesFailure() !== null
                     ? html`<div class="properties-error" role="alert"><platform-icon name="alert-circle" size="16"></platform-icon><span>${this._propertiesFailure()}</span></div>`
                     : nothing}
@@ -1322,7 +1357,7 @@ export class WikiPageView extends PlatformPage {
             >
                 <span>${this.t('page.edited_label')}</span>
                 <platform-user-chip user-id=${page.last_edited_by_user_id} size="sm"></platform-user-chip>
-                <span>${formatPlatformDateTime(new Date(updatedAt), textOrEmpty(this._locale.value))}</span>
+                <span>${formatPlatformDateTime(updatedAt, textOrEmpty(this._locale.value))}</span>
             </button>
         `;
     }

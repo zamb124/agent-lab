@@ -9,7 +9,7 @@ from apps.flows.src.models.flow_speech_settings import (
     FlowSpeechTtsBlock,
     FlowSpeechVadBlock,
 )
-from core.clients.speech_override import SpeechOverride
+from core.clients.speech_override import SpeechOverride, speech_provider_changed
 from core.models.context_models import Context
 from core.types import JsonObject, require_json_object
 
@@ -40,7 +40,7 @@ def _merge_stt_block(
 ) -> FlowSpeechSttBlock | None:
     if overlay is None:
         return base
-    if base is None:
+    if base is None or speech_provider_changed(base.provider, overlay.provider):
         return overlay
     return FlowSpeechSttBlock(
         provider=overlay.provider if overlay.provider is not None else base.provider,
@@ -55,7 +55,7 @@ def _merge_tts_block(
 ) -> FlowSpeechTtsBlock | None:
     if overlay is None:
         return base
-    if base is None:
+    if base is None or speech_provider_changed(base.provider, overlay.provider):
         return overlay
     return FlowSpeechTtsBlock(
         provider=overlay.provider if overlay.provider is not None else base.provider,
@@ -73,7 +73,7 @@ def _merge_vad_block(
 ) -> FlowSpeechVadBlock | None:
     if overlay is None:
         return base
-    if base is None:
+    if base is None or speech_provider_changed(base.provider, overlay.provider):
         return overlay
     return FlowSpeechVadBlock(
         provider=overlay.provider if overlay.provider is not None else base.provider,
@@ -147,6 +147,8 @@ def merge_explicit_over_flow_speech_layer(
     flow_layer: SpeechOverride,
 ) -> SpeechOverride:
     """Явный override побеждает по каждому полю; flow_layer заполняет пробелы."""
+    if speech_provider_changed(flow_layer.provider, explicit.provider):
+        return explicit
     return SpeechOverride(
         provider=explicit.provider if explicit.provider is not None else flow_layer.provider,
         model=explicit.model if explicit.model is not None else flow_layer.model,

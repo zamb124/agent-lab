@@ -1,3 +1,4 @@
+import { readInstantMilliseconds } from './instant.js';
 /**
  * Нормализация дерева spans для platform-trace-viewer.
  * Вход — узлы как в ответе API (после build_span_tree): объекты с children[].
@@ -75,20 +76,6 @@ export function assertTraceSpanRaw(raw: unknown): TraceSpanRaw {
     return span;
 }
 
-/**
- * @param {string|null|undefined} iso
- * @returns {number|null}
- */
-export function parseIsoToMs(iso: string | null | undefined): number | null {
-    if (iso == null || typeof iso !== 'string' || iso.length === 0) {
-        return null;
-    }
-    const ms = Date.parse(iso);
-    if (Number.isNaN(ms)) {
-        return null;
-    }
-    return ms;
-}
 
 /**
  * @param {TraceSpanRaw} raw
@@ -190,8 +177,8 @@ export function normalizeSpanNode(raw: TraceSpanRaw | unknown): TraceViewNode {
     }
     const subtitle = subtitleParts.join(' · ');
 
-    const startMs = parseIsoToMs(s.start_time);
-    let endMs = parseIsoToMs(s.end_time);
+    const startMs = readInstantMilliseconds(s.start_time);
+    let endMs = readInstantMilliseconds(s.end_time);
     let durationMs = typeof s.duration_ms === 'number' && !Number.isNaN(s.duration_ms) ? s.duration_ms : null;
     if (endMs == null && startMs != null && durationMs != null) {
         endMs = startMs + durationMs;
@@ -337,8 +324,8 @@ export function computeTraceTimeRangeMs(rootsRaw: unknown[]): { min: number; max
     /** @type {number[]} */
     const ends: number[] = [];
     function walk(node: TraceSpanRaw): void {
-        const startMs = parseIsoToMs(node.start_time);
-        let endMs = parseIsoToMs(node.end_time);
+        const startMs = readInstantMilliseconds(node.start_time);
+        let endMs = readInstantMilliseconds(node.end_time);
         const dur =
             typeof node.duration_ms === 'number' && !Number.isNaN(node.duration_ms) ? node.duration_ms : null;
         if (startMs == null) {

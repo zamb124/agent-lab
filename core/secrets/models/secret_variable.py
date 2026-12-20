@@ -9,7 +9,7 @@ from oxyde import Field as DbField
 from oxyde import atomic
 from oxyde.exceptions import IntegrityError
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.secrets.models.contracts import (
     encode_variable_value,
     executor_can_resolve,
@@ -55,8 +55,8 @@ class SecretVariable(PlatformModel):
     secret_variable_id: str = DbField(db_pk=True)
     company_id: str = DbField(db_index=True, max_length=100)
     variable_key: str = DbField(max_length=255)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     version: int = DbField(default=1, ge=1)
     secret: bool = DbField(default=False)
     scope: str = DbField(default="user", max_length=16)

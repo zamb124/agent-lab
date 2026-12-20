@@ -28,7 +28,7 @@ from apps.flows.src.tools.json_schema_parameters import (
     pydantic_model_to_parameters_schema,
     sanitize_parameters_schema_for_llm,
 )
-from apps.flows.tools.crm.crm_tools import CrmSearchEntitiesArgs
+from core.clients.crm_models import CrmSearchEntitiesArgs
 from core.config import get_settings
 
 

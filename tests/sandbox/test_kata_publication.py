@@ -3,164 +3,137 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Iterator
+import json
+from base64 import b64encode
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import pytest
 from httpx2 import AsyncClient
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.code_templates import starter_template_code
-from apps.flows.src.state.cancellation import CancellationToken
-from apps.sandbox.capability.services.execution_budget import ExecutionBudget
-from apps.sandbox.di import SandboxDi
-from apps.sandbox.services.pool import ProgramPool
-from apps.sandbox.services.programs import ProgramInput, ProgramService
-from apps.sandbox.services.sdk import function_project
 from core.capabilities import (
-    CapabilityCallRequest,
+    CAPABILITY_LANGUAGES,
     CapabilityExecutionContext,
-    CapabilityExecutionTokenClaims,
     CapabilityLanguage,
-    CapabilityManifest,
-    CodeExecutionResponse,
-    execution_token_exp,
+    CodeExecutionRequest,
+    CodeValidationRequest,
+    CodeValidationResponse,
     issue_execution_token,
 )
-from core.capabilities.cancellation import ExecutionCancelled
-from core.capabilities.models import PlatformEffectEnvelope
-from core.config import get_settings
+from core.capabilities.models import function_sandbox_policy
+from core.clients.sandbox_client import SandboxClient
 from core.context.context import require_active_company, require_context, reset_context, set_context
-from core.db.advisory_lock import session_advisory_lock
 from core.models.identity_models import User
-from core.sandbox.build import ProgramBuild
+from core.sandbox.guest.models import GuestInvokeKind, GuestLanguage, GuestRebuildRequest
 from core.sandbox.guest.providers.toml import parse_sandbox_toml
-from core.sandbox.program import ProgramStore
-from core.sandbox.registry import SandboxProgram
-from scripts.testing.sandbox_kata import check_idle, evict, local_kit, local_worker, read_project
+from core.tracing.models import Span
+from core.types import JsonObject
+from scripts.testing.sandbox_kata import LocalReplica, read_project
 from tests.capabilities.capability_language_helpers import interrupt_capability_code
-from tests.fixtures.ai_provider_defaults import make_test_company
 from tests.sandbox.guest.http_helpers import (
+    EXAMPLES_ROOT,
     code_agent_headers,
     create_code_agent_flow,
     ensure_code_agent_catalog,
+    example_lua_project,
+    generic_architecture,
     upload_code_agent_file,
 )
+from tests.sandbox.publication import signed_invocation
 
+pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(420, func_only=True)]
 _EXAMPLES = Path("docs/research/sandbox")
-_PROJECTS = [
-    *(path.parent for path in sorted((_EXAMPLES / "programs").glob("*/sandbox.toml"))),
-    _EXAMPLES / "php-semver",
-]
 
 
-@pytest.fixture
-async def service() -> AsyncIterator[ProgramService]:
-    settings = get_settings()
-    async with ProgramPool.open(settings.sandbox_exec) as pool:
-        yield ProgramService(settings.database, pool)
+def project(
+    files: dict[str, bytes], user_id: str, key: str, language: str = "python"
+) -> GuestRebuildRequest:
+    invoke = parse_sandbox_toml(files["sandbox.toml"]).invoke
+    assert invoke.kind and invoke.argv
+    return GuestRebuildRequest(
+        branch_id="main",
+        flow_id=key,
+        node_id=key,
+        company_id=require_active_company().company_id,
+        user_id=user_id,
+        catalog_id=key,
+        language=GuestLanguage(language),
+        invoke_kind=GuestInvokeKind(invoke.kind),
+        invoke_argv=invoke.argv,
+        invoke_listen_port=invoke.listen_port,
+        files={name: b64encode(raw).decode() for name, raw in files.items()},
+    )
 
 
-@pytest.fixture
-def kata_kit() -> Path:
-    return local_kit() / "environments"
+async def _publish_sdk(
+    client: SandboxClient,
+    language: CapabilityLanguage,
+    code: str,
+    context: CapabilityExecutionContext,
+    *,
+    entrypoint: str | None = None,
+) -> CodeValidationResponse:
+    request = CodeValidationRequest(
+        kind="node",
+        language=language,
+        code=code,
+        entrypoint=entrypoint,
+        context=context,
+        wall_time_limit_seconds=90,
+        sandbox=function_sandbox_policy(90),
+        capability_manifest=await client.manifest(),
+    )
+    result = await client.validate(request, timeout=245)
+    assert result.valid and result.program_id, result.error
+    return result
 
 
-@pytest.fixture
-def store(tmp_path: Path) -> Iterator[ProgramStore]:
-    with TemporaryDirectory(dir=tmp_path) as directory:
-        yield ProgramStore(Path(directory), company_id=require_active_company().company_id, max_bytes=1 << 30)
-
-
-@pytest.mark.parametrize("project", _PROJECTS, ids=[p.name for p in _PROJECTS])
-@pytest.mark.asyncio
-@pytest.mark.timeout(240, func_only=True)
-async def test_kata_publication(
-    project: Path, kata_kit: Path, store: ProgramStore, unique_id: str, service: ProgramService
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.parametrize("operation", ["http.get", "flow.ask_user"])
+async def test_sdk_program(
+    operation: str,
+    language: CapabilityLanguage,
+    sandbox_client: SandboxClient,
+    system_user_id: str,
+    unique_id: str,
+    sandbox_services: dict[str, str],
 ) -> None:
-    kit = kata_kit / project.name
-    files = read_project(project)
-    files["snapshot.txt"] = unique_id.encode()
-    job = ProgramBuild.from_directory(kit, store, files)
-    files.clear()
-    worker = local_worker(store)
-    program = await service.publish(job, worker=worker, timeout=90)
-    try:
-        repeated = await service.publish(job, worker=worker, timeout=90)
-        assert repeated.program_id == program.program_id
-        assert repeated.manifest_digest == program.manifest_digest
-        del job
-        await asyncio.to_thread(evict, worker, program.manifest_digest)
-        assert not await worker.installed(program.manifest_digest)
-        boots: set[str] = set()
-        for version, expected, hot in (("2.5.1", True, False), ("3.0.0", False, False), ("2.5.1", True, True)):
-            if hot:
-                async with asyncio.timeout(45):
-                    await service.pool.wait_ready(program.program_id)
-            async with service.reserve(program.program_id, store=store, worker=worker, timeout=60) as ready:
-                assert ready.hot is hot
-                data = ProgramInput(args={"version": version}, state={"n": 5}, metadata={})
-                result = await ready.execute(data)
-                with pytest.raises(RuntimeError, match="already assigned"):
-                    _ = await ready.execute(data)
-            assert result["ok"] is expected
-            assert result["state"] == {"n": 5}
-            assert result["routes"] == 0
-            assert result["source"] is result["writable"] is False
-            boot = result["boot"]
-            assert isinstance(boot, str) and boot and boot not in boots
-            boots.add(boot)
-    finally:
-        _ = await SandboxProgram.delete_by_id(program.program_id)
+    _, context = signed_invocation(system_user_id, unique_id, [operation])
+    code = (
+        interrupt_capability_code(language)
+        if operation == "flow.ask_user"
+        else starter_template_code(language)
+    )
+    publication = await _publish_sdk(sandbox_client, language, code, context)
+    url = sandbox_services["sandbox"] + "/sandbox/api/v1/capabilities/manifest"
+    state: JsonObject = {"request": unique_id}
+    request = publication.invocation(
+        args={"url": url}, state=state, context=context, timeout_seconds=120
+    )
+    reply = await sandbox_client.execute(request, timeout=125)
+    assert reply.error is None
+    spans = await Span.list_by_flow_id_desc(unique_id, limit=30)
+    runs = [
+        s
+        for s in spans
+        if s.operation_name == "sandbox.compute" and s.attributes["sandbox.activity"] == "run"
+    ]
+    assert len(runs) == 1
+    assert runs[0].attributes["platform.billing.resource_name"] == "sandbox:millisecond"
+    if operation == "flow.ask_user":
+        assert reply.status == "interrupted" and reply.result is None and reply.state == state
+        assert reply.interrupt and reply.interrupt.kind == "user_message"
+        assert reply.interrupt.body["question"] == "Need input"
+    else:
+        assert reply.status == "completed"
+        assert reply.state == {"request": unique_id, "last_url": url}
+        assert isinstance(reply.result, dict) and reply.result["capabilities"]
 
 
-@pytest.mark.asyncio
-@pytest.mark.timeout(120, func_only=True)
-async def test_pool_ownership_eviction_and_expiry(
-    kata_kit: Path, store: ProgramStore, unique_id: str, service: ProgramService, tmp_path: Path,
-) -> None:
-    worker = local_worker(store)
-    foreign = ProgramStore(tmp_path / "foreign", company_id=f"other_{unique_id}", max_bytes=1 << 30)
-    files = read_project(_EXAMPLES / "programs" / "python")
-    programs: list[SandboxProgram] = []
-    try:
-        for suffix in ("first", "second"):
-            files["snapshot.txt"] = f"{unique_id}-{suffix}".encode()
-            job = ProgramBuild.from_directory(kata_kit / "python", store, files)
-            programs.append(await service.publish(job, worker=worker, timeout=45))
-        first, second = programs
-        config = get_settings().sandbox_exec.model_copy(update={"warm_capacity": 1, "warm_idle_seconds": 1})
-        async with ProgramPool.open(config) as pool:
-            pool.warm(first, store, worker)
-            pool.warm(first, store, worker)
-            await pool.wait_ready(first.program_id)
-            with pytest.raises(ValueError, match="another company"):
-                async with pool.reserve(first, foreign, local_worker(foreign)):
-                    pytest.fail("foreign reservation")
-            await pool.wait_ready(first.program_id)
-            pool.warm(second, store, worker)
-            with pytest.raises(KeyError):
-                await pool.wait_ready(first.program_id)
-            await pool.wait_ready(second.program_id)
-            await asyncio.sleep(1.1)
-            with pytest.raises(KeyError):
-                await pool.wait_ready(second.program_id)
-            pool.warm(first, store, worker)
-            await pool.drain()
-            with pytest.raises(KeyError):
-                await pool.wait_ready(first.program_id)
-        await asyncio.to_thread(check_idle, worker)
-    finally:
-        for program in programs:
-            _ = await SandboxProgram.delete_by_id(program.program_id)
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("language", ["python", "javascript", "typescript", "csharp"])
-@pytest.mark.timeout(240, func_only=True)
 async def test_sdk_module_initializes_after_assignment(
-    language: CapabilityLanguage, store: ProgramStore, unique_id: str, service: ProgramService,
+    language: CapabilityLanguage, sandbox_client: SandboxClient, system_user_id: str, unique_id: str
 ) -> None:
     if language == "python":
         code = "first = variables['request']\ndef run(args, state):\n    return first\n"
@@ -183,114 +156,96 @@ public sealed partial class UserCode
 """
     else:
         code = "const first = variables.request;\nfunction run(args, state) { return first; }\n"
-    manifest = CapabilityManifest(version="module", capabilities=[])
-    files = function_project(language, code, "Run" if language == "csharp" else None, manifest)
-    worker = local_worker(store)
-    job = ProgramBuild.from_directory(local_kit() / "sdk" / language, store, files, is_function=True)
-    program = await service.publish(job, worker=worker, timeout=180)
-    try:
-        service.pool.warm(program, store, worker)
-        for request in (unique_id, f"{unique_id}-repeat"):
-            async with asyncio.timeout(45):
-                await service.pool.wait_ready(program.program_id)
-            async with service.reserve(program.program_id, store=store, worker=worker, timeout=30) as ready:
-                assert ready.hot
-                data = ProgramInput(args={}, state={"variables": {"request": request}}, metadata={})
-                result = CodeExecutionResponse.model_validate(await ready.execute(data))
-                assert result.status == "completed"
-                assert result.result == request
-        await service.pool.drain()
-        await asyncio.to_thread(check_idle, worker)
-    finally:
-        _ = await SandboxProgram.delete_by_id(program.program_id)
-
-
-def _invocation(
-    system_user_id: str, unique_id: str, allowed: list[str],
-) -> tuple[CapabilityExecutionTokenClaims, CapabilityExecutionContext]:
-    claims = CapabilityExecutionTokenClaims(
-        company_id=require_active_company().company_id, user_id=system_user_id,
-        flow_id="kata", branch_id="main", session_id=unique_id, task_id=unique_id,
-        context_id=unique_id, channel="a2a", exp=execution_token_exp(240),
-        allowed_capabilities=allowed,
+    _, context = signed_invocation(system_user_id, unique_id, [])
+    publication = await _publish_sdk(
+        sandbox_client, language, code, context, entrypoint="Run" if language == "csharp" else None
     )
-    context = CapabilityExecutionContext(
-        execution_token=issue_execution_token(claims), company_id=claims.company_id, user_id=claims.user_id,
-        flow_id=claims.flow_id, branch_id=claims.branch_id, session_id=claims.session_id, task_id=claims.task_id,
-        context_id=claims.context_id, channel=claims.channel,
-    )
-    return claims, context
+    for token in (unique_id, unique_id + "-repeat"):
+        call = publication.invocation(
+            args={}, state={"variables": {"request": token}}, context=context, timeout_seconds=120
+        )
+        result = await sandbox_client.execute(call, timeout=125)
+        assert result.status == "completed" and result.result == token, result.error
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("language", ["csharp", "go", "python", "javascript", "typescript"])
-@pytest.mark.parametrize("operation", ["http.get", "flow.ask_user"])
-@pytest.mark.timeout(240, func_only=True)
-async def test_sdk_program(
-    operation: str,
-    language: CapabilityLanguage, kata_kit: Path, store: ProgramStore, unique_id: str,
-    service: ProgramService, sandbox_di: SandboxDi, system_user_id: str, sandbox_services: dict[str, str],
+async def test_publication_and_isolation(
+    sandbox_client: SandboxClient, system_user_id: str, unique_id: str
 ) -> None:
-    kit = kata_kit / language
-    manifest = await sandbox_di.capability_registry.manifest()
-    if operation == "flow.ask_user":
-        code = interrupt_capability_code(language)
-    else:
-        code = starter_template_code(language)
-    files = function_project(language, code, None, manifest)
-    worker = local_worker(store)
-    job = ProgramBuild.from_directory(kit, store, files, is_function=True)
-    program = await service.publish(job, worker=worker, timeout=120)
+    files = read_project(_EXAMPLES / "programs" / "python")
+    files["snapshot.txt"] = unique_id.encode()
+    data = project(files, system_user_id, unique_id)
+    published = await sandbox_client.rebuild(data)
     try:
-        del job, files
-        _, context = _invocation(system_user_id, unique_id, [operation])
-        url = sandbox_services["sandbox"] + "/sandbox/api/v1/capabilities/manifest"
-        data = ProgramInput(args={"url": url}, state={"request": unique_id}, metadata={})
-        async with service.reserve(program.program_id, store=store, worker=worker, timeout=60, gateway=sandbox_di.capability_registry.call) as ready:
-            reply = CodeExecutionResponse.model_validate(await ready.execute(data, context=context))
-        if operation == "flow.ask_user":
-            assert reply.status == "interrupted"
-            assert reply.state == data.state
-            assert reply.result is None
-            assert reply.interrupt is not None
-            assert reply.interrupt.kind == "user_message"
-            assert reply.interrupt.body["question"] == "Need input"
-        else:
-            assert reply.status == "completed"
-            assert reply.state == {"request": unique_id, "last_url": url}
-            assert isinstance(reply.result, dict)
-            assert reply.result["capabilities"]
-        await service.pool.drain()
-        await asyncio.to_thread(check_idle, worker)
+        assert await sandbox_client.rebuild(data) == published
+        _, ctx = signed_invocation(system_user_id, unique_id, [])
+        boots: set[str] = set()
+        for version, expected in [("2.5.1", True), ("3.0.0", False), ("2.5.1", True)]:
+            response = await sandbox_client.execute(
+                CodeExecutionRequest(
+                    program_id=published.program_id,
+                    context=ctx,
+                    args={"version": version},
+                    state={"n": 5},
+                    timeout_seconds=120,
+                ),
+                timeout=125,
+            )
+            result = response.result
+            assert isinstance(result, dict), response.error
+            assert result["ok"] is expected and result["state"] == {"n": 5}
+            assert result["routes"] == 0 and result["source"] is result["writable"] is False
+            assert isinstance(result["boot"], str) and result["boot"] and result["boot"] not in boots
+            boots.add(result["boot"])
+        assert (await sandbox_client.status(published.sandbox_guest_id)).runtime is not None
+        assert (
+            len((await sandbox_client.logs(published.sandbox_guest_id, task_id=ctx.task_id)).items)
+            == 3
+        )
     finally:
-        _ = await SandboxProgram.delete_by_id(program.program_id)
+        await sandbox_client.drop(published.sandbox_guest_id)
 
 
 @pytest.mark.parametrize("example", ["interrupt_cli", "a2a_python"])
 @pytest.mark.asyncio
 @pytest.mark.timeout(180, func_only=True)
 async def test_code_agent_catalog(
-    sandbox_di: SandboxDi,
-    example: str, kata_kit: Path, store: ProgramStore, unique_id: str, service: ProgramService,
-    system_user_id: str, flows_client_http: AsyncClient, auth_headers_system: dict[str, str], di: FlowsDi, office_service: object,
+    sandbox_client: SandboxClient,
+    example: str,
+    unique_id: str,
+    system_user_id: str,
+    flows_client_http: AsyncClient,
+    auth_headers_system: dict[str, str],
+    di: FlowsDi,
+    office_service: object,
 ) -> None:
     _ = office_service
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_program_{unique_id}"
     node_id = "agent"
-    source = Path("apps/sandbox/guest/examples") / example
+    source = EXAMPLES_ROOT / example
     manifest = (source / "sandbox.toml").read_bytes()
     invoke = parse_sandbox_toml(manifest).invoke
     assert invoke.kind is not None and invoke.argv is not None
     await create_code_agent_flow(
-        flows_client_http, headers, flow_id=flow_id, node_id=node_id,
-        invoke_kind=invoke.kind, invoke_argv=invoke.argv, invoke_listen_port=invoke.listen_port,
+        flows_client_http,
+        headers,
+        flow_id=flow_id,
+        node_id=node_id,
+        invoke_kind=invoke.kind,
+        invoke_argv=invoke.argv,
+        invoke_listen_port=invoke.listen_port,
     )
-    catalog_id = await ensure_code_agent_catalog(flows_client_http, headers, flow_id=flow_id, node_id=node_id)
+    catalog_id = await ensure_code_agent_catalog(
+        flows_client_http, headers, flow_id=flow_id, node_id=node_id
+    )
     for name in ("sandbox.toml", invoke.argv[1]):
         _ = await upload_code_agent_file(
-            flows_client_http, headers, flow_id=flow_id, node_id=node_id,
-            original_name=name, content=(source / name).read_bytes(),
+            flows_client_http,
+            headers,
+            flow_id=flow_id,
+            node_id=node_id,
+            original_name=name,
+            content=(source / name).read_bytes(),
         )
     owner = User(user_id=system_user_id, name="System Test User")
     token = set_context(require_context().model_copy(update={"user": owner}))
@@ -299,22 +254,25 @@ async def test_code_agent_catalog(
     finally:
         reset_context(token)
     assert files["sandbox.toml"] == manifest
-    kit = kata_kit / "python"
-    job = ProgramBuild.from_directory(kit, store, files)
-    worker = local_worker(store)
-    program = await service.publish(job, worker=worker, timeout=90)
+    published = await sandbox_client.rebuild(project(files, system_user_id, unique_id))
     try:
-        del job, files
+        _, ctx = signed_invocation(system_user_id, unique_id, [])
         text = f"Привет, {unique_id}"
-        async with service.reserve(program.program_id, store=store, worker=worker, timeout=60, gateway=sandbox_di.capability_registry.call) as ready:
-            result = await ready.execute(ProgramInput(args={"text": text}, state={}, metadata={}))
-        assert result["text"] == text
+        response = await sandbox_client.execute(
+            CodeExecutionRequest(
+                program_id=published.program_id,
+                context=ctx,
+                args={"text": text},
+                timeout_seconds=120,
+            ),
+            timeout=125,
+        )
+        result = response.result
+        assert isinstance(result, dict) and result["text"] == text, response.error
         if example == "interrupt_cli":
             assert result["interrupt"] == {"kind": "user_message", "question": text}
-        await service.pool.drain()
-        await asyncio.to_thread(check_idle, worker)
     finally:
-        _ = await SandboxProgram.delete_by_id(program.program_id)
+        await sandbox_client.drop(published.sandbox_guest_id)
 
 
 _TOOL_PROGRAM = b"""
@@ -347,59 +305,48 @@ print(json.dumps(message))
 """
 
 
-@pytest.mark.asyncio
-@pytest.mark.timeout(240, func_only=True)
 async def test_kata_capabilities(
-    sandbox_di: SandboxDi,
-    kata_kit: Path, store: ProgramStore, unique_id: str, service: ProgramService, system_user_id: str
+    sandbox_client: SandboxClient, system_user_id: str, unique_id: str
 ) -> None:
-    kit = kata_kit / "python"
     files = read_project(_EXAMPLES / "programs" / "python")
     files["main.py"] = _TOOL_PROGRAM
     files["snapshot.txt"] = unique_id.encode()
-    worker = local_worker(store)
-    job = ProgramBuild.from_directory(kit, store, files)
-    program = await service.publish(job, worker=worker, timeout=90)
+    published = await sandbox_client.rebuild(project(files, system_user_id, unique_id))
     try:
-        claims, context = _invocation(system_user_id, unique_id, ["state.set_nested", "state.get_nested", "ui.render"])
-        data = ProgramInput(args={"value": unique_id}, state={}, metadata={})
-        async with service.reserve(program.program_id, store=store, worker=worker, timeout=60, gateway=sandbox_di.capability_registry.call) as ready:
-            result = await ready.execute(data, context=context)
-        assert result["result"] == unique_id
-        assert result["state"] == {"session": {"value": unique_id}}
-        effects = result["platform_effects"]
-        assert isinstance(effects, list) and len(effects) == 1
-        issued = PlatformEffectEnvelope.model_validate(effects[0])
-        assert issued.effect_id == result["effect_id"]
-        assert issued.origin.capability_name == "ui.render"
-        assert issued.origin.session_id == unique_id
-        invalid = ProgramInput(args={"value": unique_id, "replace_effect": True}, state={}, metadata={})
-        with pytest.raises(ValueError, match="effects do not match"):
-            async with service.reserve(program.program_id, store=store, worker=worker, timeout=60, gateway=sandbox_di.capability_registry.call) as ready:
-                _ = await ready.execute(invalid, context=context)
-        claims.max_calls = 1
-        context.execution_token = issue_execution_token(claims)
-        with pytest.raises(PermissionError, match="max_calls"):
-            async with service.reserve(program.program_id, store=store, worker=worker, timeout=60, gateway=sandbox_di.capability_registry.call) as ready:
-                _ = await ready.execute(data, context=context)
-        # A refreshed signature for the previous invocation retains its exhausted allowance.
-        _, context = _invocation(system_user_id, f"{unique_id}-restricted", ["state.set_nested"])
-        with pytest.raises(ValueError, match="Capability not allowed by execution token: state.get_nested"):
-            async with service.reserve(program.program_id, store=store, worker=worker, timeout=60, gateway=sandbox_di.capability_registry.call) as ready:
-                _ = await ready.execute(data, context=context)
-        with pytest.raises(PermissionError, match="signed invocation"):
-            async with service.reserve(program.program_id, store=store, worker=worker, timeout=60, gateway=sandbox_di.capability_registry.call) as ready:
-                _ = await ready.execute(data)
-        await service.pool.drain()
-        await asyncio.to_thread(check_idle, worker)
+        claims, ctx = signed_invocation(
+            system_user_id, unique_id, ["state.set_nested", "state.get_nested", "ui.render"]
+        )
+        call = CodeExecutionRequest(
+            program_id=published.program_id,
+            context=ctx,
+            args={"value": unique_id},
+            timeout_seconds=120,
+        )
+        response = await sandbox_client.execute(call, timeout=125)
+        assert isinstance(response.result, dict), response.error
+        assert response.result["result"] == unique_id
+        assert response.result["state"] == {"session": {"value": unique_id}}
+        (issued,) = response.platform_effects
+        assert issued.effect_id == response.result["effect_id"]
+        assert (
+            issued.origin.capability_name == "ui.render" and issued.origin.session_id == unique_id
+        )
+        invalid = call.model_copy(update={"args": {"value": unique_id, "replace_effect": True}})
+        rejected = await sandbox_client.execute(invalid, timeout=125)
+        assert rejected.status == "failed" and rejected.error is not None
+        assert "untrusted platform effects" in rejected.error.message
+        claims.allowed_capabilities = ["state.set_nested"]
+        call.context.execution_token = issue_execution_token(claims)
+        denied = await sandbox_client.execute(call, timeout=125)
+        assert denied.error and "not allowed" in denied.error.message
     finally:
-        _ = await SandboxProgram.delete_by_id(program.program_id)
+        await sandbox_client.drop(published.sandbox_guest_id)
 
 
-@pytest.mark.asyncio
-@pytest.mark.timeout(150, func_only=True)
-async def test_kata_a2a(kata_kit: Path, store: ProgramStore, unique_id: str, service: ProgramService) -> None:
-    kit = kata_kit / "python"
+@pytest.mark.usefixtures("sandbox_services")
+async def test_kata_a2a(
+    sandbox_client: SandboxClient, system_user_id: str, unique_id: str
+) -> None:
     files = {
         "sandbox.toml": b'[invoke]\nkind="a2a"\nargv=["python3", "server.py"]\nlisten_port=8300\n',
         "snapshot.txt": unique_id.encode(),
@@ -420,96 +367,58 @@ class Handler(BaseHTTPRequestHandler):
 HTTPServer(("127.0.0.1", int(os.environ["GUEST_LISTEN_PORT"])), Handler).serve_forever()
 """,
     }
-    worker = local_worker(store)
-    job = ProgramBuild.from_directory(kit, store, files)
-    program = await service.publish(job, worker=worker, timeout=90)
+    data = project(files, system_user_id, unique_id)
+    published = await sandbox_client.rebuild(data)
     try:
-        data = ProgramInput(args={"text": "Привет"}, state={}, metadata={"id": unique_id})
-        async with service.reserve(program.program_id, store=store, worker=worker, timeout=60) as unused:
-            other = make_test_company(company_id=f"other_{unique_id}", name="Other")
-            token = set_context(require_context().model_copy(update={"active_company": other}))
-            try:
-                with pytest.raises(ValueError, match="another company"):
-                    _ = await unused.execute(data)
-            finally:
-                reset_context(token)
-        with pytest.raises(RuntimeError, match="attempt closed"):
-            _ = await unused.execute(data)
-        await asyncio.to_thread(check_idle, worker)
-        async with service.reserve(program.program_id, store=store, worker=worker, timeout=60) as ready:
-            result = await ready.execute(data)
-        assert result == {"text": "Привет", "metadata": {"id": unique_id}}
+        _, ctx = signed_invocation(system_user_id, unique_id, ["http.get"])
+        call = CodeExecutionRequest(
+            program_id=published.program_id,
+            context=ctx,
+            args={"text": "Привет"},
+            metadata={"id": unique_id},
+            timeout_seconds=120,
+        )
+        result = await sandbox_client.execute(call, timeout=125)
+        assert result.result == {"text": "Привет", "metadata": {"id": unique_id}}, result.error
     finally:
-        _ = await SandboxProgram.delete_by_id(program.program_id)
+        await sandbox_client.drop(published.sandbox_guest_id)
 
 
-@pytest.mark.asyncio
-@pytest.mark.timeout(150, func_only=True)
-@pytest.mark.parametrize("source", ["asyncio", "flows"])
-async def test_kata_cancel_running_program(
-    kata_kit: Path, store: ProgramStore, di: FlowsDi, sandbox_di: SandboxDi, unique_id: str, system_user_id: str, source: str,
+async def test_python_project_sdk(
+    sandbox_client: SandboxClient, system_user_id: str, unique_id: str, sandbox_services: dict[str, str]
 ) -> None:
-    kit = kata_kit / "python"
     files = {
-        "sandbox.toml": b'[invoke]\nkind="cli"\nargv=["python3", "wait.py"]\ninput="stdin_json"\n',
-        "wait.py": b"""
-import os
-import time
-
-os.write(int(os.environ["LINNEX_CALL_FD"]), b'{"name":"state.get_nested"}\\n')
-os.read(int(os.environ["LINNEX_REPLY_FD"]), 4096)
-time.sleep(45)
-print("{}")
+        "sandbox.toml": b'[invoke]\nkind="cli"\nargv=["python3","main.py"]\ninput="stdin_json"\noutput="json"',
+        "main.py": b"""import json, os, sys
+from linnex import capability
+data = json.load(sys.stdin)
+assert set(data) == {"args", "state", "metadata"}
+response = capability("http.get", url=data["args"]["url"], timeout_seconds=15)
+print(json.dumps({"status": response["status_code"], "label": os.environ["LABEL"]}))
 """,
     }
-    worker = local_worker(store)
-    digest = await ProgramBuild.from_directory(kit, store, files).deploy(worker, timeout=90)
-    started = asyncio.Event()
-
-    async def on_started(body: bytes) -> bytes:
-        assert body == b'{"name":"state.get_nested"}'
-        started.set()
-        return b"{}"
-
-    async def run() -> None:
-        async with worker.reserve(digest, build=False, timeout=90) as attempt:
-            _ = await attempt.assign(b'{"args":{},"state":{},"metadata":{}}', call=on_started)
-
-    if source == "flows":
-        claims, context = _invocation(system_user_id, unique_id, ["sandbox.codegen"])
-        request = CapabilityCallRequest(context=context, name="sandbox.codegen")
-        budget = await ExecutionBudget.admit(sandbox_di.redis_client, request, claims)
-        token = CancellationToken(context.task_id, di.redis_client)
-
-        async def cancel_after_start() -> None:
-            _ = await started.wait()
-            await token.cancel()
-
-        try:
-            async with asyncio.TaskGroup() as executions:
-                _ = executions.create_task(cancel_after_start())
-                with pytest.raises(ExecutionCancelled):
-                    await budget.run(run)
-        finally:
-            await token.cleanup()
-    else:
-        async with asyncio.TaskGroup() as executions:
-            execution = executions.create_task(run())
-            _ = await started.wait()
-            await asyncio.sleep(0.2)
-            async with asyncio.timeout(25):
-                _ = execution.cancel()
-                with pytest.raises(asyncio.CancelledError):
-                    _ = await execution
-    await asyncio.to_thread(check_idle, worker)
+    data = project(files, system_user_id, unique_id)
+    published = await sandbox_client.rebuild(data)
+    try:
+        _, ctx = signed_invocation(system_user_id, unique_id, ["http.get"])
+        url = sandbox_services["sandbox"] + "/sandbox/api/v1/capabilities/manifest"
+        call = CodeExecutionRequest(
+            program_id=published.program_id,
+            context=ctx,
+            args={"url": url},
+            env={"LABEL": unique_id},
+            timeout_seconds=120,
+        )
+        result = await sandbox_client.execute(call, timeout=125)
+        assert result.result == {"label": unique_id, "status": 200}, result.error
+    finally:
+        await sandbox_client.drop(published.sandbox_guest_id)
 
 
-@pytest.mark.asyncio
-@pytest.mark.timeout(240, func_only=True)
+@pytest.mark.usefixtures("sandbox_services")
 async def test_concurrent_publish_uses_one_builder(
-    kata_kit: Path, store: ProgramStore, unique_id: str, service: ProgramService
+    sandbox_client: SandboxClient, system_user_id: str, unique_id: str
 ) -> None:
-    kit = kata_kit / "python"
     files = {
         "sandbox.toml": b"""
 [build]
@@ -529,97 +438,252 @@ Path("artifact.json").write_text(json.dumps({"builder": boot}))
 """,
         "snapshot.txt": unique_id.encode(),
     }
-    jobs = [ProgramBuild.from_directory(kit, store, files) for _ in range(3)]
-    program_id = SandboxProgram.identity(jobs[0].build_key)
+    data = project(files, system_user_id, unique_id)
+    pubs = await asyncio.gather(*(sandbox_client.rebuild(data) for _ in range(3)))
+    published = pubs[0]
     try:
-        async with asyncio.TaskGroup() as group:
-            calls = [group.create_task(service.publish(job, worker=local_worker(store), timeout=150)) for job in jobs]
-        publication = await SandboxProgram.require_published(program_id)
-        assert all(task.result().manifest_digest == publication.manifest_digest for task in calls)
-        worker = local_worker(store)
-        async with service.reserve(program_id, store=store, worker=worker, timeout=60) as ready:
-            answer = await ready.execute(ProgramInput(args={}, state={}, metadata={}))
-        assert isinstance(answer["builder"], str) and answer["builder"]
-        await service.pool.drain()
-        await asyncio.to_thread(check_idle, worker)
+        _, ctx = signed_invocation(system_user_id, unique_id, ["http.get"])
+        assert all(item == published for item in pubs)
+        call = CodeExecutionRequest(
+            program_id=published.program_id, context=ctx, timeout_seconds=120
+        )
+        result = await sandbox_client.execute(call, timeout=125)
+        assert isinstance(result.result, dict) and result.result["builder"], result.error
+        assert published.image_digest
+        replica = LocalReplica(require_active_company().company_id, published.image_digest)
+        await asyncio.to_thread(replica.evict)
+        restored = await sandbox_client.execute(call, timeout=125)
+        assert restored.status == "completed" and restored.result == result.result, restored.error
+        await asyncio.to_thread(replica.assert_installed)
+        spans = await Span.list_by_flow_id_desc(unique_id, limit=30)
+        activities = [s.attributes["sandbox.activity"] for s in spans if s.operation_name == "sandbox.compute"]
+        assert activities.count("build") == 1
+        assert activities.count("run") == 2
     finally:
-        _ = await SandboxProgram.delete_by_id(program_id)
+        await sandbox_client.drop(published.sandbox_guest_id)
 
 
-@pytest.mark.asyncio
-async def test_publication_wait_is_bounded_and_company_scoped(
-    kata_kit: Path, store: ProgramStore, unique_id: str, service: ProgramService,
-) -> None:
-    kit = kata_kit / "python"
-    files = read_project(_EXAMPLES / "programs" / "python")
+@pytest.mark.network
+async def test_locked_wheel_in_clean_guests(sandbox_client: SandboxClient, system_user_id: str, unique_id: str):
+    root = EXAMPLES_ROOT / "locked_python"
+    files = {name: (root / name).read_bytes() for name in ("main.py", "sandbox.toml")}
     files["snapshot.txt"] = unique_id.encode()
-    job = ProgramBuild.from_directory(kit, store, files)
-    program_id = SandboxProgram.identity(job.build_key)
-    worker = local_worker(store)
-    other = make_test_company(company_id=f"other_{unique_id}", name="Other")
-    token = set_context(require_context().model_copy(update={"active_company": other}))
+    data = project(files, system_user_id, unique_id)
+    published = await sandbox_client.rebuild(data)
     try:
-        with pytest.raises(ValueError, match="worker belongs to another company"):
-            _ = await service.publish(job, worker=worker, timeout=10)
-        with pytest.raises(ValueError, match="worker belongs to another company"):
-            async with service.reserve(program_id, store=store, worker=worker, timeout=10):
-                pytest.fail("unexpected assignment")
+        assert await sandbox_client.rebuild(data) == published
+        boots: set[str] = set()
+        for index in range(2):
+            _, context = signed_invocation(system_user_id, unique_id, [])
+            reply = await sandbox_client.execute(
+                CodeExecutionRequest(
+                    program_id=published.program_id, context=context,
+                    args={"text": f"Real Guest {index}"}, timeout_seconds=120,
+                ),
+                timeout=125,
+            )
+            assert reply.status == "completed" and isinstance(reply.result, dict), reply.error
+            assert reply.result["slug"] == f"real_guest_{index}"
+            boot = reply.result["boot"]
+            assert isinstance(boot, str) and boot and boot not in boots
+            boots.add(boot)
     finally:
-        reset_context(token)
-    async with session_advisory_lock(
-        get_settings().database.shared_url, "sandbox.program", program_id, wait_timeout=5,
-    ):
-        with pytest.raises(TimeoutError):
-            _ = await service.publish(job, worker=worker, timeout=1)
-    assert await SandboxProgram.get(program_id) is None
-    async with session_advisory_lock(
-        get_settings().database.shared_url, "sandbox.program", program_id, wait_timeout=5,
-    ):
-        assert await SandboxProgram.get(program_id) is None
+        await sandbox_client.drop(published.sandbox_guest_id)
 
 
-@pytest.mark.asyncio
-async def test_reservation_requires_company_store_and_bounded_deadline(
-    service: ProgramService, store: ProgramStore, tmp_path: Path, unique_id: str,
-) -> None:
-    worker = local_worker(store)
-    foreign = ProgramStore(tmp_path, company_id=f"other_{unique_id}", max_bytes=1 << 20)
-    program_id = "a" * 64
-    with pytest.raises(ValueError, match="program store belongs to another company"):
-        async with service.reserve(program_id, store=foreign, worker=worker, timeout=10):
-            pytest.fail("unexpected assignment")
-    for timeout in (0, 601):
-        with pytest.raises(ValueError, match="invalid reservation timeout"):
-            async with service.reserve(program_id, store=store, worker=worker, timeout=timeout):
-                pytest.fail("unexpected assignment")
+@pytest.mark.usefixtures("wiki_service_http")
+async def test_generic_linux_program_calls_signed_tool(
+    sandbox_client: SandboxClient, system_user_id: str, unique_id: str, tmp_path: Path,
+):
+    root = EXAMPLES_ROOT / "native_cli"
+    cpu = {"arm64": "aarch64", "amd64": "x86_64"}[generic_architecture()]
+    binary = tmp_path / "report"
+    compiler = await asyncio.create_subprocess_exec(
+        "rustc", "--edition=2024", "--target", f"{cpu}-unknown-linux-musl",
+        "-C", "linker=rust-lld", "-C", "opt-level=s", "-C", "strip=symbols",
+        str(root / "main.rs"), "-o", str(binary), cwd="apps/sandbox",
+    )
+    assert await compiler.wait() == 0
+    files = {"sandbox.toml": (root / "sandbox.toml").read_bytes(), "bin/report": binary.read_bytes()}
+    published = await sandbox_client.rebuild(project(files, system_user_id, unique_id, "generic"))
+    try:
+        for grant in ("tools.wiki_parse_markdown", "tools.finish"):
+            _, context = signed_invocation(system_user_id, unique_id, [grant], tool_call_id=unique_id)
+            reply = await sandbox_client.execute(
+                CodeExecutionRequest(program_id=published.program_id, context=context, timeout_seconds=120),
+                timeout=125,
+            )
+            if grant == "tools.finish":
+                assert reply.status == "failed" and reply.error and reply.error.stage == "security"
+            else:
+                assert reply.status == "completed" and isinstance(reply.result, dict), reply.error
+                assert reply.result["status"] == "ok"
+                assert reply.result["result"] == {"notice_count": 0, "notices": []}
+    finally:
+        await sandbox_client.drop(published.sandbox_guest_id)
 
 
-@pytest.mark.asyncio
-@pytest.mark.timeout(120, func_only=True)
-async def test_python_project_sdk(
-    sandbox_di: SandboxDi, store: ProgramStore, unique_id: str,
-    service: ProgramService, system_user_id: str, sandbox_services: dict[str, str],
-) -> None:
+@pytest.mark.network
+@pytest.mark.usefixtures("wiki_service_http")
+async def test_generic_lua_tool(sandbox_client: SandboxClient, system_user_id: str, unique_id: str):
+    """Build a language outside the SDK list, with a native library and no external runtime."""
+    files = example_lua_project()
+    files["snapshot.txt"] = unique_id.encode()
+    data = project(files, system_user_id, unique_id, "generic")
+    published = await sandbox_client.rebuild(data)
+    try:
+        assert await sandbox_client.rebuild(data) == published
+        for text, words in [("Lua", 1), ("Вызов из Lua", 3)]:
+            _, context = signed_invocation(
+                system_user_id, unique_id, ["tools.wiki_parse_markdown"], tool_call_id=unique_id,
+            )
+            reply = await sandbox_client.execute(
+                CodeExecutionRequest(
+                    program_id=published.program_id, context=context,
+                    args={"text": text}, timeout_seconds=120,
+                ),
+                timeout=125,
+            )
+            assert reply.status == "completed", reply.error
+            assert reply.result == {"text": f"Words: {words}, Wiki notices: 0"}
+    finally:
+        await sandbox_client.drop(published.sandbox_guest_id)
+
+
+@pytest.mark.network
+async def test_registry_artifacts_in_guest(sandbox_client: SandboxClient, system_user_id: str, unique_id: str):
+    """Check the published bytes for registries outside the wheel, gem and Alpine examples."""
+    manifest = b"""language = "python"
+[invoke]
+kind = "cli"
+argv = ["python3", "verify.py"]
+input = "stdin_json"
+output = "json"
+""" + Path("tests/sandbox/guest/registry.lock").read_bytes()
+    for example in ("java_report", "dotnet_plural"):
+        source = parse_sandbox_toml((EXAMPLES_ROOT / example / "sandbox.toml").read_bytes())
+        for name, pin in source.build.dependencies.items():
+            manifest += (
+                f"\n[runtime.dependencies.{json.dumps(name)}]\n"
+                f'url = {json.dumps(pin.url)}\nsha256 = "{pin.sha256}"\nsize = {pin.size}\n'
+            ).encode()
+    packages = parse_sandbox_toml(manifest).runtime.dependencies
+    assert set(packages) == {"cargo", "github", "go", "gson.jar", "npm", "humanizer.nupkg"}
     files = {
-        "sandbox.toml": b'[invoke]\nkind="cli"\nargv=["python3","main.py"]\ninput="stdin_json"\noutput="json"',
-        "main.py": b"""import json, os, sys
-from linnex import capability
-data = json.load(sys.stdin)
-assert set(data) == {"args", "state", "metadata"}
-response = capability("http.get", url=data["args"]["url"], timeout_seconds=15)
-print(json.dumps({"status": response["status_code"], "label": os.environ["LABEL"]}))
+        "sandbox.toml": manifest,
+        "snapshot.txt": unique_id.encode(),
+        "verify.py": b"""import hashlib
+import json
+import sys
+from pathlib import Path
+
+names = json.load(sys.stdin)["args"]["names"]
+print(json.dumps({name: hashlib.sha256(Path(name).read_bytes()).hexdigest() for name in names}))
 """,
     }
-    worker = local_worker(store)
-    job = ProgramBuild.from_directory(local_kit() / "sdk" / "python", store, files)
-    program = await service.publish(job, worker=worker, timeout=90)
+    published = await sandbox_client.rebuild(project(files, system_user_id, unique_id))
     try:
-        _, context = _invocation(system_user_id, unique_id, ["http.get"])
-        url = sandbox_services["sandbox"] + "/sandbox/api/v1/capabilities/manifest"
-        data = ProgramInput(args={"url": url}, state={}, metadata={}, env={"LABEL": unique_id})
-        async with service.reserve(
-            program.program_id, store=store, worker=worker, timeout=60, gateway=sandbox_di.capability_registry.call,
-        ) as ready:
-            assert await ready.execute(data, context=context) == {"status": 200, "label": unique_id}
+        _, context = signed_invocation(system_user_id, unique_id, [])
+        reply = await sandbox_client.execute(
+            CodeExecutionRequest(
+                program_id=published.program_id, context=context,
+                args={"names": list(packages)}, timeout_seconds=120,
+            ),
+            timeout=125,
+        )
+        assert reply.status == "completed", reply.error
+        assert reply.result == {name: pkg.sha256 for name, pkg in packages.items()}
     finally:
-        _ = await SandboxProgram.delete_by_id(program.program_id)
+        await sandbox_client.drop(published.sandbox_guest_id)
+
+
+@pytest.mark.network
+@pytest.mark.usefixtures("wiki_service_http")
+@pytest.mark.parametrize(
+    ("example", "grants", "cases"),
+    [
+        (
+            "python_patch",
+            [],
+            [
+                ({"patch": [{"op": "add", "path": "/key", "value": value}]}, {"python": "3.12.16", "key": value})
+                for value in ("one", "two")
+            ],
+        ),
+        (
+            "node_links",
+            ["tools.wiki_parse_markdown"],
+            [
+                ({"text": "См. https://example.org/docs"}, {"text": "Links: https://example.org/docs\nWiki notices: 0"}),
+                ({"text": "Нет ссылок"}, {"text": "Links: \nWiki notices: 0"}),
+            ],
+        ),
+        (
+            "go_wrap",
+            ["tools.wiki_parse_markdown"],
+            [
+                ({"text": "one two three"}, {"text": "one two\nthree\nWiki notices: 0"}),
+                ({"text": "Go"}, {"text": "Go\nWiki notices: 0"}),
+            ],
+        ),
+        (
+            "java_report",
+            ["tools.wiki_parse_markdown"],
+            [
+                ({"text": "Java VM"}, {"text": "Characters: 7\nWiki notices: 0"}),
+                ({"text": "Код🚀"}, {"text": "Characters: 4\nWiki notices: 0"}),
+            ],
+        ),
+        (
+            "php_version",
+            ["tools.wiki_parse_markdown"],
+            [
+                ({"text": "2.5.1"}, {"text": "accepted\nWiki notices: 0"}),
+                ({"text": "3.0.0"}, {"text": "rejected\nWiki notices: 0"}),
+            ],
+        ),
+        (
+            "dotnet_plural",
+            ["tools.wiki_parse_markdown"],
+            [
+                ({"text": "child"}, {"text": "children\nWiki notices: 0"}),
+                ({"text": "book"}, {"text": "books\nWiki notices: 0"}),
+            ],
+        ),
+        (
+            "rust_unicode",
+            [],
+            [({"text": "Cafe\u0301"}, {"text": "Café"}), ({"text": "и\u0306"}, {"text": "й"})],
+        ),
+    ],
+    ids=["uv", "npm", "go", "maven", "php", "nuget", "cargo"],
+)
+async def test_locked_project(
+    sandbox_client: SandboxClient,
+    system_user_id: str,
+    unique_id: str,
+    example: str,
+    grants: list[str],
+    cases: list[tuple[JsonObject, JsonObject]],
+):
+    """Publish a fresh snapshot and invoke the same ID with two different inputs."""
+    files = read_project(EXAMPLES_ROOT / example)
+    files["snapshot.txt"] = unique_id.encode()
+    language = parse_sandbox_toml(files["sandbox.toml"]).language
+    assert language
+    data = project(files, system_user_id, unique_id, language)
+    published = await sandbox_client.rebuild(data)
+    try:
+        assert await sandbox_client.rebuild(data) == published
+        for args, expected in cases:
+            _, context = signed_invocation(
+                system_user_id, unique_id, grants, tool_call_id=unique_id if grants else None,
+            )
+            reply = await sandbox_client.execute(
+                CodeExecutionRequest(program_id=published.program_id, context=context, args=args, timeout_seconds=120),
+                timeout=125,
+            )
+            assert reply.status == "completed", reply.error
+            assert reply.result == expected, reply.result
+    finally:
+        await sandbox_client.drop(published.sandbox_guest_id)

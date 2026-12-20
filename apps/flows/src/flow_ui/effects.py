@@ -21,7 +21,7 @@ from core.capabilities.models import (
 )
 from core.capabilities.tokens import execution_identity_digest
 from core.ui_document.document import FlowUIDocument
-from core.ui_document.protocol import FlowUIRender
+from core.ui_document.protocol import FlowUIEvent, FlowUIRender
 
 
 def apply_capability_platform_effects(
@@ -38,13 +38,16 @@ def apply_capability_platform_effects(
     for envelope in envelopes:
         _verify_effect_origin(envelope, context)
         _verify_manifest(envelope, manifest)
-        effect = envelope.effect
-        if isinstance(effect, FlowUIRender):
-            assert_known_slot(interface, effect.slot_id)
-            apply_ui_render(state, effect)
-        else:
-            assert_known_page(interface, effect.page_id)
-            apply_ui_navigate(state, effect)
+        apply_ui_effect(state, interface, envelope.effect)
+
+
+def apply_ui_effect(state: ExecutionState, interface: FlowUIDocument, effect: FlowUIEvent) -> None:
+    if isinstance(effect, FlowUIRender):
+        assert_known_slot(interface, effect.slot_id)
+        apply_ui_render(state, effect)
+    else:
+        assert_known_page(interface, effect.page_id)
+        apply_ui_navigate(state, effect)
 
 
 def _verify_manifest(envelope: PlatformEffectEnvelope, manifest: CapabilityManifest) -> None:
@@ -81,4 +84,4 @@ def _verify_effect_origin(
         raise ValueError("Platform effect causation binding mismatch")
 
 
-__all__ = ["apply_capability_platform_effects"]
+__all__ = ["apply_capability_platform_effects", "apply_ui_effect"]

@@ -218,9 +218,9 @@ export class CRMTasksPage extends CRMNamespacePage {
         return html`
             <div class="page">
                 <page-header .title=${this.t('tasks_page.title')}>
-                    <platform-button slot="actions" variant="primary" @click=${() => this._openCreate()}>
-                        ${this.t('tasks_page.create')}
-                    </platform-button>
+                    <platform-button slot="actions" icon="plus"
+                        aria-label=${this.t('tasks_page.create')}
+                        variant="primary" @click=${() => this._openCreate()}></platform-button>
                     <platform-button slot="actions"
                         icon-only
                         aria-label=${this.t('tasks_page.view_list')}

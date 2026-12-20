@@ -29,7 +29,7 @@ The component provides the shared platform interface for variables panel. The im
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- A draft stays with its key when a neighbor appears. Read-only mode masks secret values.
 
 ## Keyboard and accessibility
 

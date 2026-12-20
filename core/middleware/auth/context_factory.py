@@ -10,6 +10,7 @@ from core.authz.service import AuthzService
 from core.context import reset_context, set_context
 from core.customers.ref import CustomerRef
 from core.customers.session import CustomerSessionService
+from core.identity.mcp_access import REVIEW_PATH
 from core.logging import get_logger
 from core.models.context_models import Context
 from core.models.i18n_models import Language
@@ -229,6 +230,16 @@ class ContextFactory:
         if not company or not user:
             return "default"
         raw = (request.headers.get("X-Platform-Namespace") or "").strip()
+        if request.url.path.startswith(REVIEW_PATH):
+            spaces = request.query_params.getlist("namespace")
+            if len(spaces) != 1 or not spaces[0] or (raw and raw != spaces[0]):
+                raise HTTPException(status_code=403, detail="Invalid review namespace")
+            raw = spaces[0]
+        if token_data and token_data.metadata.get("auth_kind") == "mcp":
+            bound = token_data.metadata.get("mcp_namespace")
+            if not isinstance(bound, str) or not bound or (raw and raw != bound):
+                raise HTTPException(status_code=403, detail="Namespace outside grant")
+            raw = bound
         if not raw or raw == "default":
             return "default"
 

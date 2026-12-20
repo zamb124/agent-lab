@@ -1,6 +1,5 @@
 /**
  * Версия деплоя — берётся из state.pwa.deploymentVersion (заполняется pwa.effect).
- * Атрибут base-url принимается для совместимости с шаблонами; реально не используется.
  */
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
@@ -9,11 +8,9 @@ import type { SelectController } from '../events/select-controller.js';
 
 export class PlatformDeploymentVersion extends PlatformElement {
     static override properties: PropertyDeclarations = {
-        baseUrl: { attribute: 'base-url' },
         footer: { type: Boolean, reflect: true },
     };
 
-    declare baseUrl: string;
     declare footer: boolean;
 
     _versionSel: SelectController<string | null>;
@@ -36,7 +33,6 @@ export class PlatformDeploymentVersion extends PlatformElement {
 
     constructor() {
         super();
-        this.baseUrl = '';
         this.footer = false;
         this._versionSel = this.select((s) => s.pwa.deploymentVersion);
     }
@@ -44,8 +40,7 @@ export class PlatformDeploymentVersion extends PlatformElement {
     override render(): TemplateResult {
         const raw = this._versionSel.value;
         if (!raw) return html``;
-        const text = raw.length > 12 ? raw.slice(0, 7) : raw;
-        return html`<div class="line" title=${raw}>${text}</div>`;
+        return html`<div class="line">${raw}</div>`;
     }
 }
 

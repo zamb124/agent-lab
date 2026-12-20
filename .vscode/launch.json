@@ -606,34 +606,10 @@
         },
         {
             "name": "Debug: sandbox :8029",
-            "type": "debugpy",
-            "request": "launch",
-            "module": "granian",
-            "args": [
-                "--interface",
-                "asgi",
-                "apps.sandbox.main:app",
-                "--host",
-                "0.0.0.0",
-                "--port",
-                "8029",
-                "--http",
-                "auto",
-                "--ws",
-                "--reload",
-                "--reload-paths",
-                "apps/sandbox",
-                "--reload-paths",
-                "core",
-                "--no-access-log"
-            ],
-            "cwd": "${workspaceFolder}",
-            "python": "${workspaceFolder}/.venv/bin/python",
-            "env": {
-                "PYTHONUNBUFFERED": "1",
-                "PYTHONPATH": "${workspaceFolder}"
-            },
-            "justMyCode": false
+            "type": "lldb",
+            "request": "attach",
+            "program": "${workspaceFolder}/.sandbox-cache/rust-target/debug/sandbox",
+            "pid": "${command:pickProcess}"
         },
         {
             "name": "Debug: flows :8001",

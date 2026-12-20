@@ -1,6 +1,9 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 
 interface MobileShell {
+    timerRegistration(): Promise<{ activity_token: string; timer_thread: string } | Record<string, never>>;
+    clearTimer(): Promise<void>;
+    addListener(event: 'timerChanged', listener: () => void): Promise<PluginListenerHandle>;
     frame(options: { id: string }): Promise<void>;
     modal(options: { open: boolean }): Promise<void>;
     authenticate(options: { url: string }): Promise<{ url: string } | { cancelled: true }>;

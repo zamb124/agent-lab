@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime, timezone
 
 from core.authz.company_sync import remove_company_member, sync_company_member_roles
 from core.authz.errors import AuthzUnavailable
@@ -11,6 +10,7 @@ from core.authz.group_sync import sync_user_groups
 from core.authz.service import AuthzService
 from core.identity.membership_revocation import get_membership_revocation_registry
 from core.models.identity_models import Company, User, UserStatus
+from core.utils.time import utcnow
 
 
 def _normalize_roles(roles: Sequence[str]) -> list[str]:
@@ -48,7 +48,7 @@ async def set_company_member_roles(
     previous_active_company_id = user.active_company_id
 
     user.companies[company.company_id] = list(normalized)
-    user.updated_at = datetime.now(timezone.utc)
+    user.updated_at = utcnow()
     stored = await Company.put_member_roles(
         company.company_id,
         user.user_id,
@@ -81,7 +81,7 @@ async def set_company_member_roles(
         else:
             del user.companies[company.company_id]
         user.active_company_id = previous_active_company_id
-        user.updated_at = datetime.now(timezone.utc)
+        user.updated_at = utcnow()
         _ = await User.set(user)
         raise
     await get_membership_revocation_registry().unrevoke(user.user_id, company.company_id)
@@ -105,7 +105,7 @@ async def remove_company_membership(
     had_company_membership = user.user_id in company.members
     had_user_membership = company.company_id in user.companies
 
-    now = datetime.now(timezone.utc)
+    now = utcnow()
     if user.user_id in company.members:
         stored = await Company.discard_member(company.company_id, user.user_id)
         _apply_stored_roster(company, stored)
@@ -140,7 +140,7 @@ async def remove_company_membership(
         if had_user_membership:
             user.companies[company.company_id] = previous_user_roles
             user.active_company_id = previous_active_company_id
-            user.updated_at = datetime.now(timezone.utc)
+            user.updated_at = utcnow()
             _ = await User.set(user)
         raise
 
@@ -193,7 +193,7 @@ async def ensure_system_actor_membership(*, authz: AuthzService, company_id: str
         user.groups = merged_groups
     if company is None:
         user.companies[company_id] = list(_SYSTEM_ACTOR_ROLES)
-        user.updated_at = datetime.now(timezone.utc)
+        user.updated_at = utcnow()
         _ = await User.set(user)
         await sync_company_member_roles(
             authz,

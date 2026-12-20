@@ -203,9 +203,9 @@ describe('note markdown format opacity', function () {
         expect(banner.getAttribute('role')).to.equal('status');
         expect(banner.textContent).to.contain('Часть 1 из 4');
         expect(banner.textContent).to.contain('25%');
-        const line = shadow(card).querySelector('.note-markdown-format-banner-line span');
+        const line = shadow(card).querySelector('.note-markdown-format-banner [role=progressbar]');
         if (!(line instanceof HTMLElement)) throw new Error('format progress line required');
-        expect(line.style.width).to.equal('25%');
+        expect(line.getAttribute('aria-valuenow')).to.equal('25');
         busy.click();
         expect(formats).to.equal(1);
         await shoot(card, BUSY_SHOT);
@@ -216,6 +216,7 @@ describe('note markdown format opacity', function () {
         if (!(plainBanner instanceof HTMLElement) || plainBanner.textContent === null) throw new Error('plain banner required');
         expect(plainBanner.textContent).to.contain('Форматирование в Markdown…');
         expect(plainBanner.textContent).not.to.contain('%');
+        expect(plainBanner.querySelector('[role=progressbar]')?.hasAttribute('aria-valuenow')).to.equal(false);
         expect(formatButton(card).disabled).to.equal(true);
 
         card.markdownFormatting = false;

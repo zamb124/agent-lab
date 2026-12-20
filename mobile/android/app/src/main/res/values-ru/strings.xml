@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="push_open">Открыть</string>
+    <string name="push_channel">События</string>
+    <string name="push_track">Запустить таймер</string>
+    <string name="push_open_track">Открыть с таймером</string>
+    <string name="push_stop">Остановить таймер</string>
+</resources>

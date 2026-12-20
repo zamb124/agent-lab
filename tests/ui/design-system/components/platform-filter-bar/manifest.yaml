@@ -1,0 +1,19 @@
+component: platform-filter-bar
+doc_slug: platform-filter-bar
+tier: T1
+title_ru: Панель фильтров
+title_en: Filter bar
+import: "@platform/lib/components/platform-filter-bar.js"
+variants:
+  - id: default
+    viewport: {width: 390, height: 844}
+    props: {activeCount: 1}
+    imports:
+      - "/static/core/lib/components/fields/platform-field.js"
+    content: |
+      <platform-field slot="search" mode="edit" label="Поиск" placeholder="Найти документ"></platform-field>
+      <platform-field mode="edit" label="Автор" value="Анна Иванова"></platform-field>
+    scenarios: [render]
+playwright:
+  min_steps: 2
+  min_screenshots: 2

@@ -7,8 +7,8 @@
  * прогресса скролла: состояние ставит CosmicScrollController через свойства.
  *
  * three.js грузится ленивым чанком (`import('three')`). WebGL2 нет — элемент
- * скрывается, остаётся CSS-неbula фона scope. prefers-reduced-motion — один
- * статичный кадр без цикла.
+ * скрывается, остаётся CSS-неbula фона scope. На сенсорном экране и при reduced motion
+ * рисуем только при изменении данных или размера окна.
  */
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -154,8 +154,7 @@ export class CosmicScene extends PlatformElement {
     private _clockOffset = 0;
     private _targetHue = 0;
     private _currentHue = 0;
-    private _reduced = false;
-    private _live = false;
+    private _onDemand = false;
 
     constructor() {
         super();
@@ -166,20 +165,24 @@ export class CosmicScene extends PlatformElement {
     }
 
     override firstUpdated(): void {
-        this._reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const probe = document.createElement('canvas').getContext('webgl2');
-        if (probe === null) {
+        this._onDemand = window.matchMedia('(prefers-reduced-motion: reduce), (pointer: coarse)').matches;
+        const canvas = this._requireCanvas();
+        const context = canvas.getContext('webgl2', {
+            antialias: true,
+            powerPreference: this._onDemand ? 'default' : 'high-performance',
+        });
+        if (context === null) {
             this.hidden = true;
             return;
         }
-        void this._init();
-        this.useDomEvent(window, 'resize', () => this._resize());
+        void this._init(canvas, context);
+        this.useDomEvent(window, 'resize', () => {
+            this._resize();
+            if (this._onDemand) this._tick();
+        });
         this.useDomEvent(document, 'visibilitychange', () => {
-            if (document.hidden) {
-                this._stopLoop();
-            } else if (this._live) {
-                this._startLoop();
-            }
+            if (document.hidden) this._stopLoop();
+            else this._startLoop();
         });
     }
 
@@ -203,25 +206,17 @@ export class CosmicScene extends PlatformElement {
         if (changed.has('label')) {
             this._drawLabel();
         }
-        if (this._reduced && this._renderer !== null && this._scene !== null && this._camera !== null) {
-            this._pose();
-            this._renderer.render(this._scene, this._camera);
-        }
+        if (this._onDemand) this._tick();
     }
 
-    private async _init(): Promise<void> {
+    private async _init(canvas: HTMLCanvasElement, context: WebGL2RenderingContext): Promise<void> {
         const THREE_NS = await import('three');
         if (!this.isConnected) {
             return;
         }
         this._three = THREE_NS;
 
-        const canvas = this._requireCanvas();
-        const renderer = new THREE_NS.WebGLRenderer({
-            canvas,
-            antialias: true,
-            powerPreference: 'high-performance',
-        });
+        const renderer = new THREE_NS.WebGLRenderer({ canvas, context });
         const coarse = window.matchMedia('(pointer: coarse)').matches;
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, coarse ? 1.5 : 2));
         renderer.setClearColor(0x030508, 1);
@@ -240,13 +235,7 @@ export class CosmicScene extends PlatformElement {
         this._buildGrid(THREE_NS, scene);
         this._resize();
 
-        this._live = true;
-        if (this._reduced) {
-            this._pose();
-            renderer.render(scene, this._camera);
-        } else {
-            this._startLoop();
-        }
+        this._startLoop();
     }
 
     private _buildNebula(T: ThreeModule, scene: THREE.Scene): void {
@@ -448,10 +437,7 @@ export class CosmicScene extends PlatformElement {
             this._core.add(this._faceGlow);
             this._disposables.push(glowTex, glowMat);
 
-            if (this._reduced && this._renderer !== null && this._scene !== null && this._camera !== null) {
-                this._pose();
-                this._renderer.render(this._scene, this._camera);
-            }
+            if (this._onDemand) this._tick();
         });
     }
 
@@ -540,7 +526,7 @@ export class CosmicScene extends PlatformElement {
             this._faceMat.opacity = 0.78 + Math.sin(t * 2.1) * 0.12;
             this._faceMat.color.setHSL(this._currentHue, 0.42, 0.88);
             this._face.position.y = 0.05 + Math.sin(t * 0.9) * 0.025;
-            this._face.position.x = t % 7.3 < 0.09 ? (Math.random() - 0.5) * 0.05 : 0;
+            this._face.position.x = 0;
         }
         if (this._faceGlow !== null && this._faceGlowMat !== null) {
             this._faceGlowMat.opacity = 0.3 + Math.sin(t * 1.7) * 0.12;
@@ -563,9 +549,9 @@ export class CosmicScene extends PlatformElement {
         if (this._renderer === null || this._scene === null || this._camera === null) {
             return;
         }
-        this._clockOffset = this._renderer.info.render.frame / 60;
+        if (!this._onDemand) this._clockOffset = this._renderer.info.render.frame / 60;
         const hueLerp = this._targetHue - this._currentHue;
-        if (Math.abs(hueLerp) > 0.0004) {
+        if (!this._onDemand && Math.abs(hueLerp) > 0.0004) {
             this._currentHue += hueLerp * 0.055;
         } else {
             this._currentHue = this._targetHue;
@@ -583,10 +569,9 @@ export class CosmicScene extends PlatformElement {
     };
 
     private _startLoop(): void {
-        if (this._renderer === null) {
-            return;
-        }
-        this._renderer.setAnimationLoop(this._tick);
+        if (this._renderer === null || document.hidden) return;
+        if (this._onDemand) this._tick();
+        else this._renderer.setAnimationLoop(this._tick);
     }
 
     private _stopLoop(): void {

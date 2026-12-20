@@ -194,7 +194,7 @@ export class ShopBuilderPage extends PlatformPage {
             }
             .swatch:hover { transform: translateY(-1px); }
             .swatch.active { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
-            .modes { display: flex; background: var(--bg-inset); border-radius: var(--radius-md); padding: 4px; gap: 4px; }
+            .modes { display: flex; background: var(--bg-tertiary); border-radius: var(--radius-md); padding: 4px; gap: 4px; }
             .mode {
                 flex: 1;
                 border: 0;

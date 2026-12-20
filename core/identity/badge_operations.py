@@ -8,8 +8,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-
 from pydantic import BaseModel, Field
 
 from core.di.platform import PlatformDi
@@ -21,6 +19,7 @@ from core.models.base import StrictBaseModel
 from core.models.identity_models import User, UserBadge
 from core.pagination import OffsetPage
 from core.request_scope import require_company_admin
+from core.utils.time import Instant
 from core.websocket import Operation
 
 
@@ -35,7 +34,7 @@ class BadgeResponse(BaseModel):
     code: str
     user_id: str
     user_name: str
-    created_at: datetime
+    created_at: Instant
 
 
 class BadgeBindPayload(StrictBaseModel):

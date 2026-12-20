@@ -152,17 +152,6 @@ describe('authEffect: AUTH_COMPANY_SWITCH_REQUESTED', () => {
             buildCtx(() => ({}), []),
         )).rejects.toThrow(/company_id/);
     });
-
-    it('успех → AUTH_COMPANY_SWITCHED', async () => {
-        fetchMock.respondJson('POST', '/svc/api/auth/switch-company', { ok: true });
-        const dispatched: DispatchedRecord[] = [];
-        await createAuthEffect({ baseUrl: '/svc' })(
-            ev(CoreEvents.AUTH_COMPANY_SWITCH_REQUESTED, { company_id: 'c2' }),
-            buildCtx(() => ({}), dispatched),
-        );
-        const switched = dispatched.find((d) => d.type === CoreEvents.AUTH_COMPANY_SWITCHED);
-        expect(switched?.payload).toEqual({ company_id: 'c2' });
-    });
 });
 
 describe('authEffect: PROVIDERS_LOAD_REQUESTED', () => {

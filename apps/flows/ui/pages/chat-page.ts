@@ -71,8 +71,7 @@ export class ChatPage extends PlatformPage {
         platform-flow-ui[compact-tools]::part(tools) { display: none; }
     `];
     private _flows: ControllerFor<'flows/flows'>;
-    private _companyId: SelectController<string>;
-    private _userId: SelectController<string>;
+    private readonly _owner: SelectController<{ userId: string; companyId: string } | null>;
 
     constructor() {
         super();
@@ -84,19 +83,14 @@ export class ChatPage extends PlatformPage {
         this._mobile = false;
         this._toolsOpen = false;
         this._flows = this.useResource('flows/flows');
-        this._userId = this.select((state) => {
-            const id = state.auth.user?.user_id;
-            if (typeof id !== 'string' || !id.trim()) throw new Error('chat-page: user_id is required');
-            return id;
-        });
-        this._companyId = this.select((state) => {
-            // The switch event changes the selection before the old document unloads.
-            // Never rebind a mounted session or its draft to the incoming company.
-            const companyId = state.auth.user?.company_id;
-            if (typeof companyId !== 'string' || companyId.trim() === '') {
-                throw new Error('chat-page: active company_id is required');
-            }
-            return companyId.trim();
+        this._owner = this.select(({ auth }) => {
+            // Logout clears the user before the shell unmounts this page. A company
+            // switch changes activeCompanyId before the current document unloads.
+            if (!auth.user) return null;
+            const { user_id: userId, company_id: companyId } = auth.user;
+            if (typeof userId !== 'string' || !userId.trim()) throw new Error('chat-page: user_id is required');
+            if (typeof companyId !== 'string' || !companyId.trim()) throw new Error('chat-page: company_id is required');
+            return { userId, companyId: companyId.trim() };
         });
     }
 
@@ -257,11 +251,12 @@ export class ChatPage extends PlatformPage {
     }
 
     private _onOpenFailure(event: CustomEvent<{ operation?: string; error: unknown }>) {
-        if (!mobileShell || !this._contextId) return;
+        const owner = this._owner.value;
+        if (!owner || !mobileShell || !this._contextId) return;
         const { operation, error } = event.detail;
         if (event.type !== 'flow-ui-unavailable' && !(operation === 'open' && error instanceof Error
             && 'status' in error && error.status === 403)) return;
-        const saved = mobileChatFor(this._userId.value, this._companyId.value);
+        const saved = mobileChatFor(owner.userId, owner.companyId);
         if (saved?.flowId !== this.flowId || saved.branchId !== this._branch() || saved.contextId !== this._contextId) return;
         forgetMobileChat();
         this.navigate('agent_picker', {}, { replace: true });
@@ -273,12 +268,14 @@ export class ChatPage extends PlatformPage {
     }
 
     _onReady(event: CustomEvent) {
+        const owner = this._owner.value;
+        if (!owner) return;
         this._syncPageMode();
         this.requestUpdate();
         const contextId = presentText(event.detail?.contextId);
         if (!contextId) throw new Error('chat-page: flow-ui-ready requires contextId');
         if (mobileShell) rememberMobileChat({
-            userId: this._userId.value, companyId: this._companyId.value,
+            ...owner,
             flowId: this.flowId, branchId: this._branch(), contextId,
         });
         const sessionId = `${this.flowId}:${contextId}`;
@@ -348,10 +345,12 @@ export class ChatPage extends PlatformPage {
     }
 
     override render(): TemplateResult {
+        const owner = this._owner.value;
+        if (!owner) return html``;
         const action = this._conversation ? this.t('chat_page.new_chat') : this.t('chat_page.restart');
         const hint = this._conversation ? this.t('chat_page.new_chat_hint') : this.t('chat_page.restart_hint');
         return html`
-            <flow-ui-workspace user-id=${this._userId.value}
+            <flow-ui-workspace user-id=${owner.userId}
                 .createSessionLabel=${action} .createSessionHint=${hint}
                 @flow-ui-session-select=${(event: CustomEvent<ChatSession>) => this._navigateToSession(event.detail.session_id, event.detail.flow_id, event.detail.branch_id)}>
                 ${this._mobile ? this._mobileToolbar() : this._desktopToolbar()}
@@ -360,8 +359,8 @@ export class ChatPage extends PlatformPage {
                     flow-id=${this.flowId}
                     branch-id=${this._branch()}
                     context-id=${this._contextId}
-                    company-id=${this._companyId.value}
-                    user-id=${this._userId.value}
+                    company-id=${owner.companyId}
+                    user-id=${owner.userId}
                     model-picker
                     base-url="/flows"
                     display="page"

@@ -9,7 +9,7 @@ from oxyde import Field as DbField
 from oxyde import Index
 
 from apps.shop.models.enums import ShopDomainStatus
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class ShopDomain(PlatformModel):
@@ -38,8 +38,8 @@ class ShopDomain(PlatformModel):
     status: ShopDomainStatus = DbField(default=ShopDomainStatus.PENDING_DNS)
     last_error: str = DbField(default="", db_type="TEXT")
     verify_attempts: int = DbField(default=0, ge=0)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def get_by_id(cls, shop_domain_id: str) -> Self | None:

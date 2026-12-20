@@ -2,6 +2,8 @@
  * flows-agent-memory-resource-editor — явное имя NetWorkle namespace памяти.
  */
 
+import { utcFromMilliseconds } from '@platform/lib/utils/instant.js';
+import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -51,14 +53,14 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
             text-decoration: none; cursor: pointer;
         }
         .open-memory:hover { text-decoration: underline; }
-        .probe { margin-top: var(--space-3); border-top: 1px solid var(--border); padding-top: var(--space-2); }
+        .probe { margin-top: var(--space-3); border-top: 1px solid var(--border-default); padding-top: var(--space-2); }
         .probe-title { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); margin-bottom: var(--space-2); }
         .probe-row { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--space-2); }
         .probe-field { flex: 1 1 12rem; min-width: 0; }
         .probe-run { flex: 0 0 auto; margin-top: var(--space-1); }
         .probe-mission { font-size: var(--text-xs); color: var(--text-secondary); font-style: italic; margin: var(--space-2) 0; }
         .probe-empty { font-size: var(--text-sm); color: var(--text-secondary); margin-top: var(--space-2); }
-        .probe-item { margin-top: var(--space-2); padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md); }
+        .probe-item { margin-top: var(--space-2); padding: var(--space-2); border: 1px solid var(--border-default); border-radius: var(--radius-md); }
         .probe-item-head { display: flex; gap: var(--space-2); align-items: baseline; }
         .probe-item-type { font-size: var(--text-xs); color: var(--accent); font-weight: 600; }
         .probe-item-name { font-size: var(--text-sm); font-weight: 600; flex: 1; min-width: 0; }
@@ -69,11 +71,11 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
             font-size: var(--text-xs); padding: 1px var(--space-2); border-radius: var(--radius-full);
             background: var(--accent-subtle); color: var(--accent);
         }
-        .memory-pulse { margin-top: var(--space-3); border-top: 1px solid var(--border); padding-top: var(--space-2); }
+        .memory-pulse { margin-top: var(--space-3); border-top: 1px solid var(--border-default); padding-top: var(--space-2); }
         .memory-pulse-title { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); margin-bottom: var(--space-1); }
         .memory-pulse-line { font-size: var(--text-sm); color: var(--text-secondary); margin-bottom: var(--space-2); }
         .memory-pulse-loading { opacity: 0.6; }
-        .memory-item { margin-top: var(--space-2); padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md); }
+        .memory-item { margin-top: var(--space-2); padding: var(--space-2); border: 1px solid var(--border-default); border-radius: var(--radius-md); }
         .memory-item-head { display: flex; gap: var(--space-2); align-items: baseline; cursor: pointer; }
         .memory-item-head:hover .memory-item-name { color: var(--accent); }
         .memory-item-type { font-size: var(--text-xs); color: var(--accent); font-weight: 600; white-space: nowrap; }
@@ -87,10 +89,10 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
             overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
         }
         .memory-edit-fields { display: grid; gap: var(--space-2); margin-top: var(--space-1); }
-        .memory-graph { margin-top: var(--space-3); border-top: 1px solid var(--border); padding-top: var(--space-2); }
+        .memory-graph { margin-top: var(--space-3); border-top: 1px solid var(--border-default); padding-top: var(--space-2); }
         .memory-graph-title { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); margin-bottom: var(--space-1); }
         .memory-graph-empty { font-size: var(--text-sm); color: var(--text-secondary); }
-        .memory-graph-canvas { height: 220px; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+        .memory-graph-canvas { height: 220px; border: 1px solid var(--border-default); border-radius: var(--radius-md); overflow: hidden; }
     `];
 
     private _companyId: SelectController<string | null>;
@@ -214,10 +216,9 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         if (budget === 'narrow' || budget === 'standard' || budget === 'wide') request.budget = budget;
         if (typeof config.max_tokens === 'number') request.max_tokens = config.max_tokens;
         if (typeof config.freshness_days === 'number' && config.freshness_days >= 1) {
-            const now = new Date();
-            const start = new Date(now.getTime() - config.freshness_days * 86400000);
-            request.occurred_start = start.toISOString();
-            request.occurred_end = now.toISOString();
+            const now = Date.now();
+            request.occurred_start = utcFromMilliseconds(now - Math.round(config.freshness_days * 86_400_000));
+            request.occurred_end = utcFromMilliseconds(now);
         }
         this._probeError = false;
         this._probeResult = null;
@@ -298,9 +299,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
 
     private _formatStamp(raw: unknown): string {
         if (typeof raw !== 'string' || raw.length === 0) return '';
-        const date = new Date(raw);
-        if (Number.isNaN(date.getTime())) return '';
-        return date.toLocaleString(undefined, {
+        return formatPlatformDate(raw, this.platformLocale, {
             day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
         });
     }

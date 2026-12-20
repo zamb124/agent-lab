@@ -114,6 +114,7 @@ class FlowIngressService:
         task_id: str | None = None,
         branch_id: str = "default",
         metadata: JsonObject | None = None,
+        message_metadata: JsonObject | None = None,
         files_data: list[FileRef] | None = None,
         channel_name: str = "a2a",
         schedule_task_id: str | None = None,
@@ -130,8 +131,13 @@ class FlowIngressService:
             context_id=context_id if context_id is not None else str(uuid.uuid4()),
             parts=[Part(text=content)],
         )
+        # Only explicit, public turn provenance belongs in Task.history.
+        # Runtime metadata can include private context and must not be copied wholesale.
+        public_metadata = dict(message_metadata or {})
         if scheduled_title is not None:
-            message.metadata.CopyFrom(struct_from_mapping({"scheduled_title": scheduled_title}))
+            public_metadata["scheduled_title"] = scheduled_title
+        if public_metadata:
+            message.metadata.CopyFrom(struct_from_mapping(public_metadata))
         params = SendMessageRequest(
             message=message,
             metadata=struct_from_mapping(request_metadata),

@@ -41,7 +41,6 @@ import type {
 } from 'lit';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
-import type { PlatformEvent } from '@platform/lib/events/contract.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 const ENTITIES_NAME = 'crm/entities';
@@ -128,7 +127,7 @@ export class CRMEntityDetailPage extends PlatformPage {
     declare itemId: string;
     declare _isMobile: boolean;
     declare _card: Record<string, unknown> | null;
-    declare _cardError: string;
+    declare _cardError: boolean;
     declare _activeTab: string;
     declare _editToolbarSaveDisabled: boolean;
     declare _editToolbarSubmitting: boolean;
@@ -458,7 +457,7 @@ export class CRMEntityDetailPage extends PlatformPage {
                 display: inline-flex;
                 padding: 2px 8px;
                 border-radius: var(--radius-full);
-                background: var(--crm-selected-bg);
+                background: var(--selection-bg);
                 color: var(--text-secondary);
                 font-size: var(--text-xs);
             }
@@ -575,7 +574,7 @@ export class CRMEntityDetailPage extends PlatformPage {
         this.itemId = '';
         this._isMobile = typeof window !== 'undefined' && window.innerWidth <= 767;
         this._card = null;
-        this._cardError = '';
+        this._cardError = false;
         this._activeTab = TAB_CARD;
         this._lastRequestedId = '';
         this._editToolbarSaveDisabled = true;
@@ -608,7 +607,7 @@ export class CRMEntityDetailPage extends PlatformPage {
         }
 
         this.useEvent(this._cardOp.op.events.SUCCEEDED, (event) => {
-            if (this._isStaleEntityCardOpEvent(event)) {
+            if (this._cardOp.isStaleResult(event)) {
                 return;
             }
             const payload = isPlainRecord(event.payload) ? event.payload : null;
@@ -617,16 +616,14 @@ export class CRMEntityDetailPage extends PlatformPage {
                 throw new Error('crm/entity_card SUCCEEDED: payload.result missing');
             }
             this._card = copyRecord(result);
-            this._cardError = '';
+            this._cardError = false;
         });
         this.useEvent(this._cardOp.op.events.FAILED, (event) => {
-            if (this._isStaleEntityCardOpEvent(event)) {
+            if (this._cardOp.isStaleResult(event)) {
                 return;
             }
-            const payload = isPlainRecord(event.payload) ? event.payload : null;
-            const err = payload !== null && isPlainRecord(payload.error) ? payload.error : null;
             this._card = null;
-            this._cardError = err !== null && typeof err.message === 'string' ? err.message : 'load_failed';
+            this._cardError = true;
         });
 
         this.useEvent(this._entities.resource.events.REMOVED, (event) => {
@@ -640,10 +637,6 @@ export class CRMEntityDetailPage extends PlatformPage {
             }
             this.navigate('entities');
         });
-    }
-
-    override disconnectedCallback(): void {
-        super.disconnectedCallback();
     }
 
     _onCardToolbarState(ev: Event) {
@@ -663,13 +656,6 @@ export class CRMEntityDetailPage extends PlatformPage {
         this._draftStorageTypePair = { entity_type: d.entity_type, entity_subtype: d.entity_subtype };
     }
 
-    _isStaleEntityCardOpEvent(event: PlatformEvent | null): boolean {
-        const meta = event && event.meta;
-        const causationId = meta && typeof meta.causation_id === 'string' ? meta.causation_id : null;
-        const latestId = this._cardOp.lastRequestId;
-        return causationId !== null && latestId !== null && causationId !== latestId;
-    }
-
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
         if (this._activeTab !== TAB_CARD && this._activeTab !== TAB_RELATIONS && this._activeTab !== TAB_GRAPH) {
@@ -679,7 +665,7 @@ export class CRMEntityDetailPage extends PlatformPage {
             this._accessModalOpened = false;
             if (typeof this.itemId !== 'string' || this.itemId.length === 0) {
                 this._card = null;
-                this._cardError = '';
+                this._cardError = false;
                 this._lastRequestedId = '';
             } else if (this._lastRequestedId !== this.itemId) {
                 this._lastRequestedId = this.itemId;
@@ -901,7 +887,7 @@ export class CRMEntityDetailPage extends PlatformPage {
         if (this._cardError) {
             return html`
                 <div class="body">
-                    <platform-empty-state icon="warning" title=${this.t('entity_detail_page.not_found_title')} hint=${this._cardError}>
+                    <platform-empty-state icon="warning" title=${this.t('entity_detail_page.not_found_title')} hint=${this.t('entity_modal.load_failed')}>
                         ${this.embedded
                             ? nothing
                             : html`
@@ -919,7 +905,6 @@ export class CRMEntityDetailPage extends PlatformPage {
             return html`
                 <div class="body">
                     <platform-empty-state loading></platform-empty-state>
-                    </div>
                 </div>
             `;
         }

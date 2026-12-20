@@ -1390,7 +1390,7 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
                 <platform-json-editor
                     class="json-schema-editor"
                     validate-json
-                    show-toolbar="false"
+                    .showToolbar=${false}
                     min-height="150"
                     .value=${turn.jsonSchema}
                     @change=${(event: CustomEvent) => {

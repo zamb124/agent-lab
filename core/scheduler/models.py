@@ -1,17 +1,17 @@
 """Модели для платформенного scheduler."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from enum import Enum
 from typing import ClassVar, Self, override
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from oxyde import Field as DbField
 from oxyde import Index
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, model_validator
 
 from core.models import FlexibleBaseModel
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
+from core.utils.time import Instant, TimeZoneName, UTCInput, utcnow
 
 
 class PlatformScheduleType(str, Enum):
@@ -40,8 +40,8 @@ class PlatformScheduleCreateRequest(FlexibleBaseModel):
     schedule_type: PlatformScheduleType = Field(..., description="Тип расписания")
     cron: str | None = Field(default=None, description="Cron expression")
     interval_seconds: int | None = Field(default=None, ge=1, description="Интервал в секундах")
-    run_at: datetime | None = Field(default=None, description="Время запуска для one-time")
-    timezone: str = Field(default="UTC", min_length=1)
+    run_at: UTCInput | None = Field(default=None, description="Время запуска для one-time")
+    timezone: TimeZoneName = Field(default="UTC", min_length=1)
     payload: JsonObject = Field(default_factory=dict, description="kwargs для задачи")
 
     @model_validator(mode="after")
@@ -51,10 +51,6 @@ class PlatformScheduleCreateRequest(FlexibleBaseModel):
                 raise ValueError("cron is required for schedule_type=cron")
             if len(self.cron.split()) != 5:
                 raise ValueError("cron requires five fields")
-            try:
-                _ = ZoneInfo(self.timezone)
-            except (ValueError, ZoneInfoNotFoundError) as exc:
-                raise ValueError("Unknown schedule timezone") from exc
             return self
         if self.schedule_type == PlatformScheduleType.INTERVAL:
             if self.interval_seconds is None:
@@ -63,15 +59,6 @@ class PlatformScheduleCreateRequest(FlexibleBaseModel):
         if self.run_at is None:
             raise ValueError("run_at is required for schedule_type=one_time")
         return self
-
-    @field_validator("run_at")
-    @classmethod
-    def validate_run_at_timezone(cls, value: datetime | None) -> datetime | None:
-        if value is None:
-            return None
-        if value.tzinfo is None:
-            raise ValueError("run_at must be timezone-aware")
-        return value
 
 
 class PlatformScheduleUpdateStatusRequest(FlexibleBaseModel):
@@ -120,36 +107,29 @@ class PlatformScheduledTask(PlatformModel):
     schedule_type: PlatformScheduleType = DbField(db_index=True, max_length=32)
     cron: str | None = DbField(default=None, max_length=128)
     interval_seconds: int | None = DbField(default=None)
-    run_at: datetime | None = DbField(default=None)
+    run_at: datetime | None = instant_field(default=None)
     timezone: str = DbField(default="UTC", max_length=64)
     payload: JsonObject = DbField(default_factory=dict, db_type="JSONB")
     status: ScheduledTaskStatus = DbField(default=ScheduledTaskStatus.PENDING, db_index=True, max_length=32)
     created_by_user_id: str | None = DbField(default=None, db_index=True, max_length=255)
-    created_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
-    last_run_at: datetime | None = DbField(default=None)
-    next_run_at: datetime | None = DbField(default=None, db_index=True)
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
+    last_run_at: datetime | None = instant_field(default=None)
+    next_run_at: datetime | None = instant_field(default=None, db_index=True)
     error_message: str | None = DbField(default=None, db_type="TEXT")
 
-    @field_validator("run_at", "created_at", "updated_at", "last_run_at", "next_run_at", mode="after")
-    @classmethod
-    def _bind_utc(cls, value: datetime | None) -> datetime | None:
-        """Колонки timestamp без зоны хранят UTC: строка базы читается без tzinfo."""
-        if value is None or value.tzinfo is not None:
-            return value
-        return value.replace(tzinfo=timezone.utc)
 
     @override
     async def pre_save(self, *, is_create: bool, update_fields: set[str] | None = None) -> None:
         _ = is_create, update_fields
         if self.schedule_task_id == "" or self.company_id == "":
             raise ValueError("schedule_task_id and company_id are required")
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = utcnow()
 
     def next_run_for_interval(self) -> datetime:
         if self.interval_seconds is None:
             raise ValueError("interval_seconds is required for interval schedules")
-        return datetime.now(timezone.utc) + timedelta(seconds=self.interval_seconds)
+        return utcnow() + timedelta(seconds=self.interval_seconds)
 
     @classmethod
     async def upsert_by_schedule_task_id(cls, task: Self) -> Self:
@@ -224,7 +204,7 @@ class PlatformScheduledTask(PlatformModel):
             task.next_run_at = next_run_at
         if error_message is not None:
             task.error_message = error_message
-        task.updated_at = datetime.now(timezone.utc)
+        task.updated_at = utcnow()
         _ = await task.save()
         return True
 
@@ -266,7 +246,7 @@ class PlatformRedisScheduleSnapshot(FlexibleBaseModel):
     cron: str | None = None
     cron_offset: str | timedelta | None = None
     interval_seconds: int | None = None
-    run_at: datetime | None = None
+    run_at: Instant | None = None
     taskiq_task_id: str | None = None
     kwargs: JsonObject = Field(default_factory=dict)
     labels: JsonObject = Field(default_factory=dict)

@@ -72,7 +72,7 @@ export class CosmicScope extends PlatformElement {
                 --marketing-hero-title-gradient: linear-gradient(
                     180deg,
                     var(--marketing-cosmic-text) 30%,
-                    color-mix(in srgb, var(--marketing-cosmic-text) 55%, transparent)
+                    color-mix(in srgb, var(--marketing-cosmic-text) 86%, transparent)
                 );
                 --text-primary: var(--marketing-cosmic-text);
                 --text-secondary: var(--marketing-cosmic-muted);

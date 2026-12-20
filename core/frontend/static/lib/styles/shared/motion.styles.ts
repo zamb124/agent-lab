@@ -6,19 +6,30 @@
  */
 import { css } from 'lit';
 
-export const motionStyles = css`
-    :host {
-        --motion-transition-interactive:
-            background-color var(--motion-duration-micro) var(--motion-ease-standard),
-            border-color var(--motion-duration-micro) var(--motion-ease-standard),
-            color var(--motion-duration-micro) var(--motion-ease-standard),
-            box-shadow var(--motion-duration-micro) var(--motion-ease-standard),
-            opacity var(--motion-duration-micro) var(--motion-ease-standard),
-            transform var(--motion-duration-micro) var(--motion-ease-standard);
-        --motion-transition-surface:
-            opacity var(--motion-duration-enter) var(--motion-ease-decelerate),
-            transform var(--motion-duration-enter) var(--motion-ease-decelerate);
+/** Shared with standalone Flow UI and list renderers that omit the full platform theme. */
+export const skeletonStyles = css`
+    @keyframes platformSkeletonPulse {
+        0% { opacity: 0.48; }
+        50% { opacity: 0.82; }
+        100% { opacity: 0.48; }
     }
+
+    .motion-skeleton {
+        border-radius: var(--radius-md);
+        background-color: var(--glass-tint-medium);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .motion-skeleton-group,
+        .motion-skeleton:not(.motion-skeleton-group .motion-skeleton) {
+            animation: platformSkeletonPulse var(--motion-duration-loading)
+                var(--motion-ease-standard) infinite;
+        }
+    }
+`;
+
+export const motionStyles = css`
+    ${skeletonStyles}
 
     @keyframes platformMotionFadeIn {
         from { opacity: 0; }
@@ -50,12 +61,6 @@ export const motionStyles = css`
             opacity: 0;
             transform: translate3d(0, var(--motion-exit-offset-y), 0) scale(0.98);
         }
-    }
-
-    @keyframes platformSkeletonPulse {
-        0% { opacity: 0.48; }
-        50% { opacity: 0.82; }
-        100% { opacity: 0.48; }
     }
 
     .motion-surface,
@@ -95,16 +100,6 @@ export const motionStyles = css`
         pointer-events: none;
     }
 
-    .motion-skeleton {
-        border-radius: var(--radius-md);
-        background:
-            linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.08), transparent),
-            var(--glass-tint-medium);
-        background-size: 220% 100%;
-        animation: platformSkeletonPulse var(--motion-duration-loading)
-            var(--motion-ease-standard) infinite;
-    }
-
     .transition-fast,
     .transition-normal,
     .transition-slow,
@@ -119,14 +114,37 @@ export const motionStyles = css`
         }
     }
 
+`;
+
+/** Applied last, including components that define an independent set of styles. */
+export const reducedMotionStyles = css`
     @media (prefers-reduced-motion: reduce) {
-        *,
-        *::before,
-        *::after {
-            animation-duration: 1ms !important;
+        :host, :host::before, :host::after, *, *::before, *::after {
+            animation-duration: 0s !important;
+            animation-delay: 0s !important;
             animation-iteration-count: 1 !important;
             scroll-behavior: auto !important;
-            transition-duration: 1ms !important;
+            transition: none !important;
+        }
+    }
+`;
+
+/** Floating notices, including incoming calls. Let an interrupted entrance reverse in place. */
+export const notificationMotionStyles = css`
+    @media (prefers-reduced-motion: no-preference) {
+        :host { transition: var(--motion-transition-surface); }
+        @starting-style {
+            :host {
+                opacity: 0;
+                transform: translateY(calc(-1 * var(--motion-enter-offset-y)));
+            }
+        }
+        :host([closing]) {
+            opacity: 0;
+            transform: translateY(calc(-1 * var(--motion-exit-offset-y)));
+            transition-duration: var(--motion-duration-exit);
+            transition-timing-function: var(--motion-ease-accelerate);
+            pointer-events: none;
         }
     }
 `;

@@ -29,27 +29,19 @@ export function isCapacitorNativePlatform(): boolean {
     return window.Capacitor.isNativePlatform();
 }
 
+/** Only the native clients. A standalone web app retains browser capabilities. */
+export function isNativeAppShell(): boolean {
+    return typeof window !== 'undefined' && (
+        !!window.androidBridge || !!window.webkit?.messageHandlers?.bridge
+        || isCapacitorNativePlatform() || window.navigator.userAgent.includes('Linnex/')
+    );
+}
+
 export function isStandaloneOrNativeAppShell(): boolean {
-    if (typeof window === 'undefined') {
-        return false;
-    }
-    if (window.androidBridge) {
-        return true;
-    }
-    if (window.webkit?.messageHandlers?.bridge) {
-        return true;
-    }
+    if (typeof window === 'undefined') return false;
+    if (isNativeAppShell()) return true;
     const mediaQuery = window.matchMedia?.('(display-mode: standalone)');
-    if (mediaQuery && mediaQuery.matches) {
-        return true;
-    }
-    if (window.navigator.standalone === true) {
-        return true;
-    }
-    if (typeof window.Capacitor !== 'undefined' && typeof window.Capacitor.isNativePlatform === 'function') {
-        return window.Capacitor.isNativePlatform();
-    }
-    return false;
+    return mediaQuery?.matches === true || window.navigator.standalone === true;
 }
 
 function _hostnameOnly(host: string): string {
@@ -66,7 +58,7 @@ function _sameProductSiteHostnames(a: string, b: string): boolean {
     if (h1 === h2) {
         return true;
     }
-    const suffixes = ['linnex.io', 'humanetic.ru', 'agents-lab.ru'];
+    const suffixes = ['linnex.io', 'agents-lab.ru'];
     for (const s of suffixes) {
         if ((h1 === s || h1.endsWith(`.${s}`)) && (h2 === s || h2.endsWith(`.${s}`))) {
             return true;

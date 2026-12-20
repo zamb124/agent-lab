@@ -3,6 +3,7 @@
  * Триумвират скоупов (scopes.mdc): shared = scope agent, private = scope user.
  */
 
+import { surfaceActionStyles } from '../../styles/shared/button.styles.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
@@ -36,11 +37,11 @@ export class PlatformVariableSecretPolicy extends PlatformElement {
     declare readonly: boolean;
     declare disabled: boolean;
 
-    static override styles: CSSResultGroup = css`
+    static override styles: CSSResultGroup = [PlatformElement.styles, surfaceActionStyles, css`
         :host { display: block; }
         .cards {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
             gap: var(--space-3);
         }
         .card {
@@ -54,13 +55,12 @@ export class PlatformVariableSecretPolicy extends PlatformElement {
             cursor: pointer;
             text-align: left;
             color: var(--text-secondary);
-            transition: var(--motion-transition-interactive);
+            --_surface-hover-border: var(--accent);
+            --_surface-hover: var(--glass-tint-medium);
+            transition: var(--motion-transition-colors);
         }
-        .card:hover:not(:disabled) {
-            border-color: var(--accent);
-            color: var(--text-primary);
-        }
-        .card.active {
+        .card[aria-pressed="true"] {
+            --_surface-hover: var(--accent-subtle);
             border-color: var(--accent);
             background: var(--accent-subtle);
             color: var(--text-primary);
@@ -77,7 +77,7 @@ export class PlatformVariableSecretPolicy extends PlatformElement {
             font-size: var(--text-xs);
             line-height: 1.4;
         }
-    `;
+    `];
 
     constructor() {
         super();
@@ -92,7 +92,7 @@ export class PlatformVariableSecretPolicy extends PlatformElement {
     }
 
     _select(policy: string): void {
-        if (this.readonly || this.disabled) {
+        if (this.readonly || this.disabled || policy === this._currentPolicy()) {
             return;
         }
         let secret = false;
@@ -118,7 +118,8 @@ export class PlatformVariableSecretPolicy extends PlatformElement {
         return html`
             <button
                 type="button"
-                class="card ${active ? 'active' : ''}"
+                class="card surface-action"
+                aria-pressed=${String(active)}
                 ?disabled=${this.readonly || this.disabled}
                 @click=${() => this._select(policy)}
             >

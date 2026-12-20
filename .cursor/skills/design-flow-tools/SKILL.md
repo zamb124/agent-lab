@@ -5,6 +5,8 @@ description: "Проектировать, создавать, изменять �
 
 # Design Flow Tools
 
+При работе с платформой → `main.mdc` § Единый контракт действия.
+
 Проектируй tool как версионированную capability с двумя независимыми интерфейсами:
 
 1. человек и LLM видят ясный, узкий контракт;
@@ -16,7 +18,7 @@ description: "Проектировать, создавать, изменять �
 
 | Задача | Маршрут |
 |---|---|
-| Новый или изменяемый platform builtin | Immutable `ToolDefinition` + trusted adapter к узкому use-case port |
+| Платформенный инструмент | Доменная операция через `CapabilityDomain.declare`, вычисление Rust или клиентская команда через `sandbox_tool`, действие графа через `@SandboxTool.declare` |
 | Удобная версия существующего builtin для flow | Editable `ToolBinding`; не копируй и не открывай platform-код |
 | Новый tool с кодом разработчика flow | Immutable user `ToolRevision` в untrusted sandbox |
 | MCP tool | Pin server/tool/schema revision; проверяй trust, scopes и изменения схемы |
@@ -107,8 +109,15 @@ description: "Проектировать, создавать, изменять �
 
 ## Держи границу безопасности на сервере
 
-- Для кода Flows получай `RemoteSandboxRunner` из DI. Внутри Sandbox используй `CodeService` из того же контейнера DI. Проверь один tool через ноду, Lab и прямой запуск. Для доверенного pipeline без сервиса-владельца используй обработчик `apps/sandbox/capability/services/`. В builtin оставь контекст, типизированный клиент и применение эффектов.
-- Для опубликованной программы передавай только `CapabilityInvocation`. Подпись и контекст исполнения остаются в Sandbox. Проверь отказ для инструмента за пределами выданных прав.
+- Для Worktracker проверь `publish`, контракт Rust в `worktracker.rs` и совпадение схем в `tests/capabilities/test_worktracker_capabilities.py`.
+- Для команды клиенту объяви `sandbox_tool`, проверь прерывание и возобновление смешанной волны в `test_client_tools_mixed_wave.py`. Для Desktop запусти `uv run python -m scripts.gates.desktop.server_local_tools` и `uv run python -m scripts.build.wire_types --client --check`.
+- Для доменной операции задай модель, метод и эффекты через `CapabilityDomain.declare`. Имя инструмента выводится автоматически. Для внешнего чтения укажи `response` и `connected=True`. Для метода без инструмента используй `tool=False`. Для действия графа используй `@SandboxTool.declare(...)` на функции уровня модуля в `apps/flows/tools` или `apps/flows/src/tools`. Там же сборка находит `имя = sandbox_tool(...)`. Назови символ точно как инструмент. Индекс `builtin_index.json` генерируется. Внешнюю запись публикуй через `review_payload`, `describe` и исполнителя подтверждённого действия. Проверь сборку командой `uv run python -m scripts.build.capabilities --check` после генерации. Выполни `uv run python -m scripts.build.capabilities`, проверь разницу и `uv run python -m scripts.gates.flows.tool_contracts`. Проверь граф и SDK с одним разрешением и лимитом одного вызова. Пользовательский код исполняй через `RemoteSandboxRunner` из DI.
+- Сверь `parameters_schema` шаблона и инструмента. Проверь генерацию через `test_tool_template_invokes_only_the_selected_tool`.
+- В `build.lock.file` укажи имя lock-файла. Для [Python](../../../sdk/sandbox/examples/cheetah) добавь `build.lock.roots` и каталог `vendor/`, для [Node.js](../../../sdk/sandbox/examples/node_links) включи `node_modules/` в результаты, для [Rust](../../../sdk/sandbox/examples/rust_unicode) собери бинарник через `cargo build --frozen`, для [Ruby](../../../sdk/sandbox/examples/ruby_report) проверь `CHECKSUMS` и включи `vendor/bundle/`.
+- Для отдельных файлов получи записи `sandbox lock build|runtime ПУТЬ URL …`, сверь их с источником и включи в `sandbox.toml`. Сверь примеры для [Go Modules](../../../sdk/sandbox/examples/go_wrap), [Maven](../../../sdk/sandbox/examples/java_report) и [NuGet](../../../sdk/sandbox/examples/dotnet_plural). В [PHP](../../../sdk/sandbox/examples/php_version) Composer Semver входит в образ. Для своего интерпретатора проверь [проект Lua](../../../sdk/sandbox/examples/lua_tool) и границы сборки по [sandbox.mdc](../../rules/sandbox.mdc). Проверь запуск CLI или A2A из `/src` и выдачу только необходимых полномочий. Для проекта в `tools` проверь через `test_code_agent_project_tool` точные пути и размеры в Documents, сохранение `program_id` и результат в следующем запросе модели. Секреты провайдеров и сетевой доступ VM не требуются.
+- Добавь предметный сценарий в `tests/sandbox/test_tool_matrix.py`. После `make test-up` запусти `uv run pytest tests/sandbox/test_tool_matrix.py -n0 --reruns 0`. Проверь результат, эффект или точное прерывание на каждом SDK. Отказ валидации проверяет только границу.
+- Проверь вызовы из ноды, Lab и SDK. Для отказа, отмены и повтора подписанного запроса проверь отсутствие побочного действия. Запусти `scripts.gates.flows.tool_contracts` и тесты `tests/capabilities/test_execution_budget.py`.
+- Для запуска передавай `CodeExecutionRequest` с `program_id` и подписанным контекстом. Из VM в Sandbox отправляй `CapabilityInvocation` без токена. Проверь отказ за пределами прав вызова.
 - Проверяй actor, tenant, flow, source node, tool id/version, resources и argument hash в executor/gateway.
 - Выдавай runner только subset manifest, разрешённый конкретному invocation grant.
 - Не передавай runner полный `ExecutionState`; собери allowlisted context view.
@@ -148,6 +157,8 @@ description: "Проектировать, создавать, изменять �
 Если хотя бы один пункт неизвестен, не маскируй его произвольным default. Найди источник правды или сделай риск явным.
 
 ## Проверки перед завершением
+
+Если действие доступно человеку и агенту, проследи оба входа до одного доменного обработчика. Сравни права каждого входа, валидный результат, отказ и единственность эффекта. Для виджета пройди `frontend-engineer` и `flow_ui.mdc` § Embed, share, HITL.
 
 Минимальный gate:
 

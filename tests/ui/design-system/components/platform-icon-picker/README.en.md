@@ -30,7 +30,7 @@ The component provides the shared platform interface for icon picker. The implem
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The contract runs the browser scenarios in [`platform-icon-picker.spec.ts`](../../../../frontend_core/browser/components/platform-icon-picker.spec.ts).
 
 ## Keyboard and accessibility
 

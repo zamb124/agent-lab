@@ -46,9 +46,9 @@ alwaysApply: false
 ### Documents bind
 
 1. Каждый durable `FilesService.create`/`register_s3` кладётся в дерево `DocumentTreeService.place` (`core/documents/tree_service.py`) либо exempt; сбой размещения — компенсация `FilesService.delete` и `raise`.
-2. Путь источника — `source_catalog_path` (`core/documents/paths.py`): `Mail/…`, `Sync/…`, `Flows/…`, `Flows/{flow}/code_agent/{node_id}/…`, `Networkle/…`, `Worktracker/…`, `Wiki/…`, `Shop/{shop_id}`. Явный путь — `DocumentPlacement.catalog_path`. Namespace — `resolve_namespace_or_raise()`.
+2. Путь источника — `source_catalog_path` (`core/documents/paths.py`): `Mail/…`, `Sync/…`, `Flows/…`, `Flows/{flow}/code_agent/{node_id}/…` в основной ветке, `Flows/{flow}/branches/{branch_id}/code_agent/{node_id}/…` в именованной, `Networkle/…`, `Worktracker/…`, `Wiki/…`, `Shop/{shop_id}`. Явный путь — `DocumentPlacement.catalog_path`. Namespace — `resolve_namespace_or_raise()`.
 3. `office_document` не получает автоматический путь источника: каталог задаёт `DocumentPlacement`, и `place` кладёт файл в дерево. Редакции `document_revision` принадлежат документу через `source_ref.parent_file_id` и не создают дополнительных записей в каталоге. Снимки создаёт `FilesService.create_revision` из открытого `FileHandle`. Байты и тип источника неизменяемы. Доступ к снимку требует действующего исходника и права чтения. Служебные файлы `generated_ephemeral` и `platform_auxiliary` также не создают запись в каталоге.
-4. Новый источник — `FileSourceKind` + строка registry + placement или exempt, не новый HTTP endpoint. Источники со своим контрактом: `MAIL_MESSAGE` (идемпотентность — `MailAttachmentFileIndex`), `CODE_AGENT_SOURCE` (`node_id` обязателен → `sandbox.mdc`), `WIKI_PAGE` (`wiki_page_id` + `namespace_id`, retention permanent).
+4. Новый источник — `FileSourceKind` + строка registry + placement или exempt, не новый HTTP endpoint. Источники со своим контрактом: `MAIL_MESSAGE` (идемпотентность — `MailAttachmentFileIndex`), `CODE_AGENT_SOURCE` (обязательны граф, ветка и нода, сохраняй точные имена, байты и пустые файлы пакетов, без дополнения расширений и перекодирования → `sandbox.mdc`), `WIKI_PAGE` (`wiki_page_id` + `namespace_id`, retention permanent).
 
 ### Выдача
 
@@ -73,7 +73,7 @@ Purge — TaskIQ `file_retention_purge_tick` (idle, cron `files.retention.purge_
 2. Платформенное S3-хранилище — `settings.s3` (`storage_id=platform`). Хранилище компании — `ObjectStorage`. `list_by_created_at_asc(company_id) -> list[ObjectStorage]` — все хранилища компании, `ORDER BY created_at ASC`, без предела. Маршрут записи — `StorageRoute`. `list_by_source_kind_asc(company_id) -> list[StorageRoute]` — все маршруты компании, `ORDER BY source_kind ASC`, без предела. `list_unordered_for_storage(storage_id) -> list[StorageRoute]` — все маршруты хранилища, порядка и limit нет. Выбор маршрута — по `FileSourceKind`, иначе дефолт компании, иначе `platform`. `FileRecord.storage_id` — адрес уже записанных байтов, маршрут его не меняет.
 3. Доступ — `authorize_file`: публичный файл, `SignedFileGrant` на свой `file_id`, иначе компания принципала совпадает с `FileRecord.company_id`; сессия дополнительно проверяет `company#can_view` и родителя по `source_kind`.
 4. Новое подключение становится `active` только после probe. Смена endpoint — новая строка и перенос `storage_migration_tick`. Удаление при живых файлах — `conflict`. Перенос с платформы ограничен компанией, допустимыми классами и временем создания до начала переноса. Для переноса и завершения загрузки `S3Client.measure_object` проверяет размер и SHA-256 потоком. Для закрытого файла `SystemPrincipal` ограничен компанией владельца.
-5. Self-hosted S3 (SeaweedFS, MinIO) создаёт бакет при первой записи, если `provider` ∈ {seaweedfs, minio}. Прокси для self-hosted S3 и localhost выключен. Сдвиг часов SigV4 — `core/files/s3_sigv4_clock.py`.
+5. Self-hosted S3 (SeaweedFS, MinIO) создаёт бакет при первой записи, если `provider` ∈ {seaweedfs, minio}. Прокси для self-hosted S3 и localhost выключен. Подпись SigV4 использует часы SDK. Подмена времени процесса запрещена. [без гейта]
 
 ### Типы в UI
 

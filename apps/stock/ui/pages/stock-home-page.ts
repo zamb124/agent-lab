@@ -9,6 +9,7 @@ import type { OpController, ResourceController } from '@platform/lib/base/use-re
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-empty-state.js';
+import { stockNames, stockStateLabel } from '../_helpers/stock-names.js';
 import { stockPageStyles } from '../styles/stock-page.styles.js';
 
 interface PulseQuantRow {
@@ -44,22 +45,15 @@ function isWarehousePulse(value: unknown): value is WarehousePulseResult {
     }
     return true;
 }
-import '@platform/lib/components/platform-button.js';
-import '@platform/lib/components/platform-icon.js';
 
 export class StockHomePage extends PlatformPage {
     static i18nNamespace = 'stock';
 
-    declare _warehouseId: string;
+    private _warehouseId: string;
     private _warehouses: ResourceController;
     private _pulse: OpController;
     private _products: ResourceController;
     private _locations: ResourceController;
-
-    static override properties = {
-        _pulse: { state: true },
-        _warehouseId: { state: true },
-    };
 
     static override styles = [
         PlatformPage.styles,
@@ -70,8 +64,9 @@ export class StockHomePage extends PlatformPage {
                 font-weight: var(--font-semibold); letter-spacing: var(--tracking-wide);
                 text-transform: uppercase; margin-bottom: var(--space-2);
             }
-            .table-card { margin-bottom: var(--space-4); }
-            platform-empty-state { margin-top: var(--space-8); }
+            .records-table-scroll { margin-bottom: var(--space-4); }
+            platform-empty-state:not([compact]) { margin-top: var(--space-8); }
+            platform-empty-state[compact] { margin-bottom: var(--space-4); }
         `,
     ];
 
@@ -84,25 +79,8 @@ export class StockHomePage extends PlatformPage {
         this._locations = this.useResource('stock/locations', { autoload: true });
     }
 
-    /** Имена по справочникам; у внешних псевдо-локаций (partner:*) записи нет — показываем id. */
-    private _nameMaps(): { products: Map<string, string>; locations: Map<string, string> } {
-        const products = new Map<string, string>();
-        for (const row of this._products.items as { product_id?: unknown; name?: unknown }[]) {
-            if (typeof row.product_id === 'string' && typeof row.name === 'string') {
-                products.set(row.product_id, row.name);
-            }
-        }
-        const locations = new Map<string, string>();
-        for (const row of this._locations.items as { location_id?: unknown; name?: unknown }[]) {
-            if (typeof row.location_id === 'string' && typeof row.name === 'string') {
-                locations.set(row.location_id, row.name);
-            }
-        }
-        return { products, locations };
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (this._warehouseId === '') {
             const first = this._warehouses.items[0];
             if (first && typeof first.warehouse_id === 'string') {
@@ -115,7 +93,10 @@ export class StockHomePage extends PlatformPage {
     override render() {
         const rawPulse = this._pulse.lastResult;
         const pulse = isWarehousePulse(rawPulse) ? rawPulse : null;
-        const names = this._nameMaps();
+        const quants = pulse?.quants ?? [];
+        const transfers = pulse?.transfers ?? [];
+        const products = stockNames(this._products.items, 'product_id');
+        const locations = stockNames(this._locations.items, 'location_id');
         return html`
             <div class="wrap">
                 <page-header title=${this.t('home.title')} subtitle=${this.t('home.subtitle')}></page-header>
@@ -125,7 +106,9 @@ export class StockHomePage extends PlatformPage {
                     ? html`<platform-empty-state icon="box" title=${this.t('home.empty')}></platform-empty-state>`
                     : html`
                     <div class="section-title">${this.t('home.quants')}</div>
-                    <div class="table-card"><div class="scroll"><table>
+                    ${quants.length === 0
+                        ? html`<platform-empty-state compact title=${this.t('home.empty_quants')}></platform-empty-state>`
+                        : html`<div class="records-table-scroll"><table class="records-table">
                             <thead><tr>
                                 <th>${this.t('fields.product')}</th>
                                 <th>${this.t('fields.location')}</th>
@@ -136,36 +119,38 @@ export class StockHomePage extends PlatformPage {
                                 <th class="num">${this.t('fields.value')}</th>
                             </tr></thead>
                             <tbody>
-                                ${(pulse.quants === undefined ? [] : pulse.quants).map((row: PulseQuantRow) => html`
+                                ${quants.map((row: PulseQuantRow) => html`
                                     <tr>
-                                        <td>${names.products.get(String(row.product_id)) ?? row.product_id}</td>
-                                        <td>${names.locations.get(String(row.location_id)) ?? row.location_id}</td>
-                                        <td class="num">${row.quantity}</td>
-                                        <td class="num">${row.reserved_quantity}</td>
-                                        <td class="num">${row.available_quantity}</td>
-                                        <td class="num">${row.avg_cost}</td>
-                                        <td class="num">${row.value}</td>
+                                        <td data-label=${this.t('fields.product')}>${products.get(String(row.product_id)) ?? row.product_id}</td>
+                                        <td data-label=${this.t('fields.location')}>${locations.get(String(row.location_id)) ?? row.location_id}</td>
+                                        <td class="num" data-label=${this.t('fields.qty')}>${row.quantity}</td>
+                                        <td class="num" data-label=${this.t('fields.reserved')}>${row.reserved_quantity}</td>
+                                        <td class="num" data-label=${this.t('fields.available')}>${row.available_quantity}</td>
+                                        <td class="num" data-label=${this.t('fields.avg_cost')}>${row.avg_cost}</td>
+                                        <td class="num" data-label=${this.t('fields.value')}>${row.value}</td>
                                     </tr>
                                 `)}
                             </tbody>
-                        </table></div></div>
+                        </table></div>`}
                     <div class="section-title">${this.t('home.transfers')}</div>
-                    <div class="table-card"><div class="scroll"><table>
+                    ${transfers.length === 0
+                        ? html`<platform-empty-state compact title=${this.t('transfers.empty')}></platform-empty-state>`
+                        : html`<div class="records-table-scroll"><table class="records-table">
                             <thead><tr>
                                 <th>${this.t('fields.name')}</th>
                                 <th>${this.t('fields.type')}</th>
                                 <th>${this.t('fields.state')}</th>
                             </tr></thead>
                             <tbody>
-                                ${(pulse.transfers === undefined ? [] : pulse.transfers).map((row: PulseTransferRow) => html`
+                                ${transfers.map((row: PulseTransferRow) => html`
                                     <tr>
-                                        <td>${row.name}</td>
-                                        <td>${row.operation_code}</td>
-                                        <td>${row.state}</td>
+                                        <td data-label=${this.t('fields.name')}>${row.name}</td>
+                                        <td data-label=${this.t('fields.type')}>${row.operation_code}</td>
+                                        <td data-label=${this.t('fields.state')}>${stockStateLabel(this, row.state)}</td>
                                     </tr>
                                 `)}
                             </tbody>
-                        </table></div></div>
+                        </table></div>`}
                 `}
             </div>
         `;

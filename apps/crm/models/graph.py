@@ -7,6 +7,7 @@
 from pydantic import BaseModel, Field
 
 from core.types import JsonObject
+from core.utils.time import InstantText
 
 
 class GraphNode(BaseModel):
@@ -21,7 +22,7 @@ class GraphNode(BaseModel):
     name: str = Field(description="Название entity или 'Hidden'")
     level: int = Field(description="Глубина от корневого узла (0 для root)")
     access: bool = Field(description="Есть ли полный доступ к entity")
-    created_at: str | None = Field(default=None, description="Время создания entity (ISO8601)")
+    created_at: InstantText | None = Field(default=None, description="Время создания entity (ISO8601)")
     attributes: JsonObject | None = Field(
         default=None, description="Атрибуты entity (только если access=True)"
     )

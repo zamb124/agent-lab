@@ -1,6 +1,10 @@
 ---
 description: "MCP-серверы, которые потребляет flows: MCPServerConfig, Store и каталог, provisioner, sync tools, MCP-нода, branding. Читать при правке MCP"
 globs:
+  - "apps/flows/src/api/v1/agent_mcp.py"
+  - "apps/frontend/api/mcp_oauth.py"
+  - "core/identity/mcp_access.py"
+  - "core/identity/mcp_clients.*"
   - "apps/flows/src/models/mcp*.py"
   - "apps/flows/src/services/mcp_*.py"
   - "apps/flows/src/tasks/mcp_catalog_tasks.py"
@@ -13,6 +17,18 @@ alwaysApply: false
 # MCP
 
 Внешние JSON-RPC 2.0 серверы (MCP, HTTP/SSE), чьи tools вызывают `llm_node` и MCP-нода. Конфигурация — в БД компании; runtime ходит на `upstream_url` напрямую.
+Контракт действий платформы → `main.mdc` § Единый контракт действия.
+
+Распространение плагинов и MCP Registry → `agent_distribution.mdc` § Инварианты.
+
+### Свой агент пользователя
+
+- Вход `POST /flows/api/v1/mcp` — `apps/flows/src/api/v1/agent_mcp.py`. Каталог, вызов и `linnex_help` используют одну выборку `PlatformDomains.connected` после проверки членства и ограничений разрешения. Объявляй метод один раз через `CapabilityDomain.declare`. Внешнее чтение требует `connected=True`, `effects=("read",)`, модели выдачи и отсутствия побочных эффектов.
+- Согласие фиксирует отпечатки контрактов. Для чтения с OAuth формируй `DelegatedRead` и используй `SandboxClient.read_connected`. Подпись охватывает имя, аргументы, получателя через отпечаток контракта, пользователя, компанию, пространство, срок и одноразовый ID. Изменение контракта закрывает метод до нового согласия.
+- Разрешения, регистрация локального клиента и отзыв — `apps/frontend/api/mcp_oauth.py` и `core/identity/mcp_access.py`. Принадлежность компании, пространства и право на объект проверяются при исполнении. Секрет внешнего клиента не передавай соседним сервисам. Закрытые методы не должны находиться через поиск или справку.
+- Для записи задавай `review_payload`, `describe` и `commit` в той же декларации с `confirmation_floor="preview"`. Владелец проверяет права и версию. Предыдущий текст из поля `previous` видит только пользователь на карточке решения. Ответ агенту содержит квитанцию. Для фоновой работы `observe` получает сохранённый результат только после проверки прав. Запрещено выбирать задачу по переданным клиентом ID. После чтения снова проверь доступ.
+- Снимки и SDK собирает `uv run python -m scripts.build.capabilities`. Проверки — `scripts.gates.flows.tool_contracts` и `tests/sdk/test_agent_access.py`. Входящий протокол отделён от Store и вызова внешних серверов ниже.
+- Streamable HTTP без SSE. Auth middleware проверяет единственный `Origin` при его наличии на точное совпадение с проверенным адресом компании. Для GET и DELETE возвращает 405 с `Allow: POST` до обработки токена, иначе клиенты непрерывно обновляют токен. Для POST обязательны Bearer и действующее разрешение. Предложение записи требует `review_payload`, `describe` и `commit`. Одобрение доступно только в сессии владельца.
 
 ## Модель
 

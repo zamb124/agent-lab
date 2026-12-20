@@ -1,0 +1,35 @@
+iOS 26.3 Simulator · Preview.swift · 1
+JPEG 2048x2048 691667 bytes, rejected both cuts and wrong type
+full 1.539640584 seconds
+full 26402 encrypted bytes
+cached 0.007325125 seconds
+cached 0 encrypted bytes
+slow 3.027388458 seconds
+slow 2048 encrypted bytes
+interrupt 1.645033375 seconds
+interrupt 12288 encrypted bytes
+full 2.191882916 seconds
+full 26402 encrypted bytes
+cached 0.009914958 seconds
+cached 0 encrypted bytes
+
+iOS 26.3 Simulator · Preview.swift · 2
+JPEG 2048x2048 691667 bytes, rejected both cuts and wrong type
+full 3.027420375 seconds
+full 26424 encrypted bytes
+cached 0.007122125 seconds
+cached 0 encrypted bytes
+slow 3.026912625 seconds
+slow 4096 encrypted bytes
+interrupt 1.257120667 seconds
+interrupt 12288 encrypted bytes
+full 1.451104417 seconds
+full 26402 encrypted bytes
+cached 0.007956125 seconds
+cached 0 encrypted bytes
+
+Android 15 Emulator · FCM · Open with timer
+io.linnex.app interrupt 12288 encrypted bytes
+io.linnex.agents.app interrupt 12288 encrypted bytes
+io.linnex.app slow 4794 encrypted bytes
+io.linnex.agents.app slow 4794 encrypted bytes

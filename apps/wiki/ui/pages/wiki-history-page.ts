@@ -214,12 +214,7 @@ export class WikiHistoryPage extends PlatformPage {
                 line-height: 1.35;
             }
 
-            .state {
-                padding: var(--space-8);
-                text-align: center;
-                color: var(--text-tertiary);
-                font-size: var(--text-sm);
-            }
+            :host > platform-empty-state { flex: 1; }
         `,
     ];
 
@@ -235,8 +230,8 @@ export class WikiHistoryPage extends PlatformPage {
         this._locale = this.select((state) => state.i18n.locale);
     }
 
-    override updated(changed: PropertyValues<this>) {
-        super.updated(changed);
+    override willUpdate(changed: PropertyValues<this>) {
+        super.willUpdate(changed);
         if (changed.has('pageId') && this.pageId !== '') {
             void this._revisions.run({ wiki_page_id: this.pageId });
             void this._markdown.run({ wiki_page_id: this.pageId });
@@ -316,15 +311,17 @@ export class WikiHistoryPage extends PlatformPage {
         const revisions = this._revisionItems();
         return html`
             <page-header title=${this.t('history.title')}>
-                <platform-button slot="actions" variant="ghost" density="compact" data-wiki-history-back
-                    @click=${() => this.navigate('wiki_page', { pageId: this.pageId })}
-                >${this.t('history.back_to_page')}</platform-button>
+                <platform-button slot="leading" icon-only icon="arrow-left"
+                    aria-label=${this.t('history.back_to_page')}
+                    variant="ghost" density="compact" data-wiki-history-back @click=${() => this.navigate('wiki_page', { pageId: this.pageId })}></platform-button>
             </page-header>
+            ${revisions.length === 0 ? html`
+                <platform-empty-state .loading=${this._revisions.busy} icon="history"
+                    title=${this.t('history.empty')}></platform-empty-state>
+            ` : html`
             <div class="layout">
                 <div class="list">
-                    ${revisions.length === 0
-                        ? html`<platform-empty-state icon="history" title=${this.t('history.empty')}></platform-empty-state>`
-                        : revisions.map((revision) => html`
+                    ${revisions.map((revision) => html`
                               <button
                                   class="revision ${revision.wiki_revision_id === this._selectedRevisionId ? 'is-selected' : ''}"
                                   type="button"
@@ -335,13 +332,13 @@ export class WikiHistoryPage extends PlatformPage {
                                       ${revision.title === '' ? this.t('page.untitled') : revision.title}
                                   </div>
                                   <div class="revision-meta">
-                                      ${formatPlatformDateTime(new Date(revision.created_at === undefined || revision.created_at === null ? '' : revision.created_at), missingAsEmpty(this._locale.value))}
+                                      ${formatPlatformDateTime(revision.created_at, missingAsEmpty(this._locale.value))}
                                   </div>
                               </button>
                           `)}
                 </div>
                 <div class="diff">${this._renderDiff()}</div>
-            </div>
+            </div>`}
         `;
     }
 

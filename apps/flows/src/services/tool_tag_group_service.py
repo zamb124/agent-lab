@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-import importlib
 from collections import defaultdict
-from datetime import datetime, timezone
 
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.models.tool_tag_group import (
@@ -13,13 +11,13 @@ from apps.flows.src.models.tool_tag_group import (
     ToolTagGroupDescribeResult,
     ToolTagGroupTickStats,
 )
-from apps.flows.src.tools.base import BaseTool
-from apps.flows.tools.builtin_specs import BUILTIN_TOOL_SPECS
+from apps.flows.tools.builtin_catalog import builtin_tools
 from core.ai.providers import AICapability
 from core.ai.resolver import resolve_ai_model
 from core.ai.runtime import LLMRuntime
 from core.logging import get_logger
 from core.types import JsonObject, JsonValue
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -56,7 +54,7 @@ class ToolTagGroupService:
                 description_ru=described.description_ru[:_DESCRIPTION_MAX_LEN],
                 description_en=described.description_en[:_DESCRIPTION_MAX_LEN],
                 content_hash=content_hash,
-                updated_at=datetime.now(timezone.utc),
+                updated_at=utcnow(),
             )
             _ = await ToolTagGroup.set(record)
             updated += 1
@@ -73,16 +71,7 @@ class ToolTagGroupService:
 
     def _collect_builtin_tools_by_tag(self) -> dict[str, list[tuple[str, str]]]:
         by_tag: dict[str, list[tuple[str, str]]] = defaultdict(list)
-        for module_name, attr_name in BUILTIN_TOOL_SPECS:
-            module = importlib.import_module(module_name)
-            raw_tool = module.__dict__.get(attr_name)
-            if not isinstance(raw_tool, BaseTool):
-                raise TypeError(
-                    f"builtin tool {module_name}.{attr_name} must be BaseTool, got {type(raw_tool)!r}"
-                )
-            tool_id = raw_tool.name
-            if tool_id.strip() == "":
-                raise ValueError(f"builtin tool {module_name}.{attr_name} has empty name")
+        for tool_id, raw_tool in builtin_tools().items():
             description = raw_tool.description
             for tag in raw_tool.get_tags():
                 if tag.strip() == "":

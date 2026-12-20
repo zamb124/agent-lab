@@ -3,6 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 platform=$1
+shift
+(( $# > 0 )) || exit 1
 dir=${LINNEX_SIM_DIR:?}
 device=$(cat "$dir/udid")
 "$(brew --prefix openssl@3)/bin/openssl" req -x509 -newkey rsa:2048 -nodes -keyout "$dir/key.pem" \
@@ -11,7 +13,7 @@ device=$(cat "$dir/udid")
 if [[ $platform == ios ]]; then
     xcrun simctl keychain "$device" add-root-cert "$dir/cert.pem"
 fi
-for product in linnex agents; do
+for product in "$@"; do
     work=$(TMPDIR="$dir" node mobile/scripts/prepare.ts "$product" "$platform")
     ln -s "$PWD/mobile/node_modules" "$work/node_modules"
     (
@@ -32,12 +34,17 @@ if (process.argv[2] === 'android') {
 }
 const local = text => text.replaceAll(shell.origin, origin.origin)
     .replaceAll(encodeURIComponent(shell.origin), encodeURIComponent(origin.origin));
-fs.writeFileSync('www/index.html', local(fs.readFileSync('www/index.html', 'utf8')));
+// Transport acceptance runs only the native bridge, without a gateway or a user session.
+fs.writeFileSync('www/index.html', process.env.LINNEX_SIM_DELIVERY === '1'
+    ? '<!doctype html><meta charset="utf-8"><title>Push delivery</title>'
+    : local(fs.readFileSync('www/index.html', 'utf8')));
 shell.entry = local(shell.entry);
 shell.origin = origin.origin;
 fs.writeFileSync('capacitor.config.json', JSON.stringify(config));
 JS
         if [[ $platform == ios ]]; then
+            # The disposable simulator uses the local gateway instead of a production host.
+            /usr/libexec/PlistBuddy -c 'Add :WKAppBoundDomains: string lvh.me' ios/App/App/Info.plist
             if [[ ${LINNEX_SIM_FILES:-0} == 1 ]]; then
                 for key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
                     plutil -replace "$key" -bool YES ios/App/App/Info.plist

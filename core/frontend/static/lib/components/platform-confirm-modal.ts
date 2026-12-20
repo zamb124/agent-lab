@@ -1,10 +1,8 @@
 /**
  * PlatformConfirmModal — диалог подтверждения (glass-стек платформы).
  *
- * Кнопки футера — одна строка; ширина панели `fit-content` до `min(96vw, 720px)`,
- * чтобы длинные подписи не обрезались. Перекрывает `width: 90%` и `max-width` sm
- * у `glass-modal`. Если после этого ряд не влезает во вьюпорт — горизонтальный
- * скролл у `.modal-actions`.
+ * Короткие действия помещаются в один ряд. Длинные подписи и идентификаторы
+ * переносятся внутри панели, чтобы все варианты были видны без прокрутки по горизонтали.
  *
  * Режимы:
  * - Две кнопки: Promise<boolean>
@@ -25,17 +23,12 @@ export class PlatformConfirmModal extends PlatformModal {
         PlatformModal.styles,
         buttonStyles,
         css`
-            :host .fullscreen-btn {
-                display: none !important;
-            }
-
-            .modal.platform-confirm-panel.modal.sm,
-            .modal.platform-confirm-panel.modal.md,
-            .modal.platform-confirm-panel.modal.lg,
-            .modal.platform-confirm-panel.modal.xl {
-                width: var(--confirm-width, fit-content);
-                max-width: min(96vw, 720px);
-                min-width: 0;
+            @media (min-width: 481px) {
+                .modal.platform-confirm-panel {
+                    width: var(--confirm-width, fit-content);
+                    min-width: min(360px, 96vw);
+                    max-width: min(96vw, 720px);
+                }
             }
 
             .platform-confirm-panel.with-input {
@@ -110,15 +103,6 @@ export class PlatformConfirmModal extends PlatformModal {
             .platform-confirm-panel.with-review {
                 --confirm-width: min(560px, calc(100vw - 2 * var(--space-4)));
             }
-            .with-review .confirm-actions {
-                flex-wrap: wrap;
-                min-width: 0;
-            }
-            .with-review .confirm-actions .btn {
-                white-space: normal;
-                height: auto;
-                min-height: var(--control-height);
-            }
             .review {
                 margin-block-start: var(--space-4);
                 overflow-wrap: anywhere;
@@ -151,31 +135,27 @@ export class PlatformConfirmModal extends PlatformModal {
             }
             .review .before { border-color: var(--error); }
 
-            .modal-actions,
-            .modal.fullscreen .modal-actions {
-                flex-direction: row;
-                flex-wrap: nowrap;
-                overflow-x: auto;
-                -webkit-overflow-scrolling: touch;
+            .confirm-title-block, .modal-message, .confirm-actions {
+                overflow-wrap: anywhere;
             }
 
             .confirm-actions {
                 display: flex;
-                flex-direction: row;
-                flex-wrap: nowrap;
-                gap: var(--space-3);
+                flex-wrap: wrap;
+                gap: var(--space-2);
                 justify-content: flex-end;
-                align-items: center;
                 width: 100%;
-                min-width: min-content;
+                min-width: 0;
             }
 
             .confirm-actions .btn {
-                flex-shrink: 0;
+                max-width: 100%;
+                min-width: 0;
+                white-space: normal;
             }
 
-            .modal-actions .confirm-actions {
-                margin: 0;
+            @media (max-width: 480px) {
+                .confirm-actions .btn { flex: 1 1 auto; }
             }
         `,
     ];
@@ -283,11 +263,16 @@ export class PlatformConfirmModal extends PlatformModal {
         // или inputLabel не наследуют ничего от предыдущего вызова.
         const { signal, ...presentation } = options;
         if (signal?.aborted || (this._resolvePromise && options.changes?.length)) return undefined;
-        this._settle(undefined);
+        this._resolvePromise?.(undefined);
+        this._resolvePromise = null;
         this._resetDefaults();
         Object.assign(this, presentation);
         this.closing = false;
         this.open = true;
+        return this.waitForConfirm(signal);
+    }
+
+    waitForConfirm(signal?: AbortSignal): Promise<boolean | string | undefined> {
         return new Promise((resolve) => {
             const cancel = () => this.close();
             signal?.addEventListener('abort', cancel, { once: true });
@@ -298,114 +283,38 @@ export class PlatformConfirmModal extends PlatformModal {
         });
     }
 
-    /** Модалка без стека (`getOrCreatePlatformConfirmModal`): только `open`, без `UI_MODAL_CLOSE`. */
-    _closeDetached(): void {
-        void this.requestPlatformClose().then(() => {
-            if (!this.open) this.changes = [];
-            this.closing = false;
-            this.requestUpdate();
-        });
-    }
-
-    _settle(value: boolean | string | undefined): void {
-        if (!this._resolvePromise) {
-            return;
-        }
-        const fn = this._resolvePromise;
+    // Отдаём управление вызвавшему редактору после снятия inert и возврата фокуса.
+    // Новый запрос может занять тот же экземпляр до завершения выхода.
+    private async _finish(action: 'confirm' | 'extra' | 'cancel', value: boolean | string | undefined): Promise<void> {
+        if (this.closing) return;
+        const resolve = this._resolvePromise;
         this._resolvePromise = null;
-        fn(value);
+        if (resolve) this.emit(action);
+        if (this._modalId) {
+            super.close();
+        } else {
+            await this.requestPlatformClose();
+            if (!this.open) {
+                this.changes = [];
+                this.closing = false;
+                await this.updateComplete;
+            }
+        }
+        resolve?.(value);
     }
 
     override close(): void {
-        if (this.open && this._resolvePromise) {
-            this.emit('cancel');
-            if (this.inputLabel || this.hideCancel) {
-                this._settle(undefined);
-            } else if (this.extraText) {
-                this._settle('cancel');
-            } else {
-                this._settle(false);
-            }
-        }
-        if (this._modalId) {
-            super.close();
-        } else {
-            this._closeDetached();
-        }
-    }
-
-    waitForConfirm(): Promise<boolean | string | undefined> {
-        return new Promise((resolve) => {
-            this._resolvePromise = resolve;
-        });
+        const value = this.inputLabel || this.hideCancel ? undefined : this.extraText ? 'cancel' : false;
+        void this._finish('cancel', value);
     }
 
     _onConfirm(): void {
-        if (!this._resolvePromise) {
-            if (this._modalId) {
-                super.close();
-            } else {
-                this._closeDetached();
-            }
-            return;
-        }
-        this.emit('confirm');
-        if (this.inputLabel) {
-            this._settle(this.inputValue);
-        } else if (this.extraText) {
-            this._settle('confirm');
-        } else if (this.hideCancel) {
-            this._settle(undefined);
-        } else {
-            this._settle(true);
-        }
-        if (this._modalId) {
-            super.close();
-        } else {
-            this._closeDetached();
-        }
-    }
-
-    _onCancel(): void {
-        if (!this._resolvePromise) {
-            if (this._modalId) {
-                super.close();
-            } else {
-                this._closeDetached();
-            }
-            return;
-        }
-        this.emit('cancel');
-        if (this.inputLabel) {
-            this._settle(undefined);
-        } else if (this.extraText) {
-            this._settle('cancel');
-        } else {
-            this._settle(false);
-        }
-        if (this._modalId) {
-            super.close();
-        } else {
-            this._closeDetached();
-        }
+        const value = this.inputLabel ? this.inputValue : this.extraText ? 'confirm' : this.hideCancel ? undefined : true;
+        void this._finish('confirm', value);
     }
 
     _onExtra(): void {
-        if (!this._resolvePromise) {
-            if (this._modalId) {
-                super.close();
-            } else {
-                this._closeDetached();
-            }
-            return;
-        }
-        this.emit('extra');
-        this._settle('extra');
-        if (this._modalId) {
-            super.close();
-        } else {
-            this._closeDetached();
-        }
+        void this._finish('extra', 'extra');
     }
 
     override render(): TemplateResult {
@@ -417,7 +326,6 @@ export class PlatformConfirmModal extends PlatformModal {
             this.size,
             this._isFullscreen ? 'fullscreen' : '',
             this._isDragging ? 'dragging' : '',
-            this.open && !this.closing && this._panelEnterActive ? 'panel-enter-active' : '',
         ]
             .filter(Boolean)
             .join(' ');
@@ -428,13 +336,13 @@ export class PlatformConfirmModal extends PlatformModal {
 
         return html`
             <div class="modal-overlay" @click=${this._handleOverlayClick}>
-                <div class="modal-scrim" aria-hidden="true" @click=${() => this.close()}></div>
+                <div class="modal-scrim" aria-hidden="true" @click=${this._handleOverlayClick}></div>
                 <div
                     class="${modalClasses}"
                     style="${this._getModalStyle()}"
-                    @animationend=${this._handlePanelEnterAnimationEnd}
                     @click=${(e: Event) => e.stopPropagation()}
                     role="dialog"
+                    tabindex="-1"
                     aria-modal="true"
                     aria-labelledby="confirm-modal-title"
                 >
@@ -451,19 +359,8 @@ export class PlatformConfirmModal extends PlatformModal {
                             </div>
                         </div>
                         <div class="header-buttons">
-                            <button
-                                class="header-btn fullscreen-btn"
-                                @click=${this.toggleFullscreen}
-                                title="${this._isFullscreen ? 'Свернуть' : 'На весь экран'}"
-                                tabindex="-1"
-                                aria-hidden="true"
-                            >
-                                <platform-icon
-                                    name="${this._isFullscreen ? 'minimize' : 'maximize'}"
-                                    size="16"
-                                ></platform-icon>
-                            </button>
-                            <button class="header-btn" @click=${() => this.close()} title="Закрыть" type="button">
+                            <button class="header-btn" @click=${() => this.close()} type="button"
+                                title=${this.t('close', {}, 'common')} aria-label=${this.t('close', {}, 'common')}>
                                 <platform-icon name="close" size="16"></platform-icon>
                             </button>
                         </div>
@@ -525,7 +422,7 @@ export class PlatformConfirmModal extends PlatformModal {
                                       <button
                                           type="button"
                                           class="btn btn-secondary"
-                                          @click=${this._onCancel}
+                                          @click=${this.close}
                                       >
                                           ${this._effectiveCancelText()}
                                       </button>

@@ -10,10 +10,11 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from apps.geo.config import GeoSettings
 from apps.geo.models.geo_enrich_item import GeoEnrichItem
+from core.utils.time import utcnow
 
 EnrichHandler = Callable[[GeoEnrichItem], Awaitable[None]]
 
@@ -64,7 +65,7 @@ class GeoEnrichService:
                 await GeoEnrichItem.defer(
                     item,
                     run_after=(
-                        datetime.now(UTC)
+                        utcnow()
                         + timedelta(seconds=defer_exc.defer_seconds)
                     ),
                 )
@@ -75,7 +76,7 @@ class GeoEnrichService:
                     item,
                     error=f"{type(exc).__name__}: {exc}"[:2000],
                     retry_after=(
-                        datetime.now(UTC)
+                        utcnow()
                         + timedelta(
                             seconds=self._settings.enrich_retry_pause_seconds
                             * item.attempts

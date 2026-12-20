@@ -41,6 +41,7 @@ from apps.flows.src.durable_execution import (
 )
 from apps.flows.src.durable_execution.hashing import projection_json
 from apps.flows.src.mapping import MappingResolver
+from apps.flows.src.models import ResourceMapInput
 from apps.flows.src.models.execution_limits import get_graph_max_iterations
 from apps.flows.src.models.flow_config import (
     CodeEdgeCondition,
@@ -94,7 +95,7 @@ from core.types import (
 )
 from core.ui_document.document import FlowUIDocument
 
-from .nodes import BaseNode, NodeConstructor, create_node
+from .nodes import BaseNode, LlmNode, NodeConstructor, create_node
 
 logger = get_logger(__name__)
 
@@ -1044,6 +1045,7 @@ class Flow:
         node_constructor: NodeConstructor,
         tool_registry: ToolRegistryProtocol,
         flow_factory: FlowFactoryProtocol,
+        resource_maps: tuple[ResourceMapInput, ResourceMapInput | None] | None = None,
     ) -> "Flow":
         """
         Создаёт flow из FlowConfig.
@@ -1069,13 +1071,16 @@ class Flow:
             else {}
         )
         for node_id, node_config in nodes_config.items():
-            nodes[node_id] = await create_node(
+            node = await create_node(
                 node_id,
                 require_json_object(node_config, f"flow_config.nodes.{node_id}"),
                 node_constructor=node_constructor,
                 tool_registry=tool_registry,
                 flow_factory=flow_factory,
             )
+            if isinstance(node, LlmNode):
+                node.resource_maps = resource_maps
+            nodes[node_id] = node
 
         # variables: pre-resolved runtime payload > persisted resolved_variables > authored variables из конфига (по приоритету).
         raw_variables = variables

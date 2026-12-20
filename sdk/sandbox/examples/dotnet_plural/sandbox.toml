@@ -1,0 +1,18 @@
+language = "dotnet"
+
+[build.dependencies."humanizer.nupkg"]
+url = "https://api.nuget.org/v3-flatcontainer/humanizer.core/2.14.1/humanizer.core.2.14.1.nupkg"
+sha256 = "117be88dd74fbbef492a0386f4d4908144df5aad51a4e630eda7710cf28327aa"
+size = 538179
+
+[build]
+steps = [
+  ["dotnet", "/opt/roslyn/Compiler.dll", "Extract.cs", "extract.dll"],
+  ["dotnet", "exec", "--runtimeconfig", "program.runtimeconfig.json", "extract.dll"],
+  ["dotnet", "/opt/roslyn/Compiler.dll", "Main.cs", "program.dll"],
+]
+outputs = ["program.dll", "program.runtimeconfig.json", "Humanizer.dll"]
+
+[invoke]
+kind = "cli"
+argv = ["dotnet", "program.dll"]

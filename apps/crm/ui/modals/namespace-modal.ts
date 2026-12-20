@@ -20,7 +20,8 @@
  */
 
 import '@platform/lib/components/platform-modal-search-field.js';
-import { clearSelection, emptyHint, grantIcon, metaRow, metadataPanel } from '../styles/crm-shared.styles.js';
+import { accessGrantStyles, renderAccessGrantRow } from '../components/access-grant-row.js';
+import { clearSelection, emptyBlock, emptyHint, metaRow, metadataPanel } from '../styles/crm-shared.styles.js';
 import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
@@ -133,6 +134,7 @@ export class CRMNamespaceModal extends PlatformFormModal {
 
     static override styles: CSSResultGroup = [
         ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
+        accessGrantStyles,
         css`
             .form-grid { display: grid; gap: var(--space-4); }
 
@@ -165,12 +167,12 @@ export class CRMNamespaceModal extends PlatformFormModal {
                             transform var(--motion-duration-micro);
             }
             .template-card:hover {
-                border-color: var(--crm-selected-stroke);
+                border-color: var(--selection-stroke);
                 transform: translateY(-1px);
             }
             .template-card.active {
-                border-color: var(--crm-selected-stroke);
-                background: var(--crm-selected-bg);
+                border-color: var(--selection-stroke);
+                background: var(--selection-bg);
             }
             .template-title {
                 display: inline-flex;
@@ -266,60 +268,7 @@ export class CRMNamespaceModal extends PlatformFormModal {
                 border-bottom-color: var(--accent);
             }
 
-            .grants-list {
-                display: grid;
-                gap: var(--space-2);
-            }
-            .grant-item {
-                display: grid;
-                grid-template-columns: auto 1fr auto auto;
-                gap: var(--space-2);
-                align-items: center;
-                padding: var(--space-2) var(--space-3);
-                border: 1px solid var(--crm-stroke);
-                border-radius: var(--radius-md);
-                background: var(--crm-surface);
-            }
-            .grant-icon { ${grantIcon} }
-            .grant-content { display: grid; gap: 2px; min-width: 0; }
-            .grant-target {
-                font-size: var(--text-sm);
-                color: var(--text-primary);
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
-            .grant-meta {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-            }
-            .grant-role {
-                padding: 2px 8px;
-                border-radius: var(--radius-full);
-                background: var(--crm-selected-bg);
-                color: var(--text-secondary);
-                font-size: var(--text-xs);
-            }
-            .revoke-btn {
-                background: transparent;
-                border: none;
-                color: var(--error);
-                cursor: pointer;
-                padding: var(--space-1) var(--space-2);
-                border-radius: var(--radius-sm);
-                font-size: var(--text-xs);
-            }
-            .revoke-btn:hover:not(:disabled) {
-                background: color-mix(in srgb, var(--error) 10%, transparent);
-            }
-            .empty-block {
-                padding: var(--space-3);
-                text-align: center;
-                color: var(--text-tertiary);
-                border: 1px dashed var(--crm-stroke);
-                border-radius: var(--radius-md);
-                font-size: var(--text-sm);
-            }
+            .empty-block { ${emptyBlock} }
 
             .grant-form {
                 display: grid;
@@ -348,7 +297,7 @@ export class CRMNamespaceModal extends PlatformFormModal {
             }
             .subject-chip.picked {
                 border-color: var(--accent);
-                background: var(--crm-selected-bg);
+                background: var(--selection-bg);
             }
             .subject-chip:disabled {
                 opacity: 0.5;
@@ -393,7 +342,7 @@ export class CRMNamespaceModal extends PlatformFormModal {
                 align-items: center;
                 gap: var(--space-1);
                 padding: 4px var(--space-2);
-                background: var(--crm-selected-bg);
+                background: var(--selection-bg);
                 border: 1px solid var(--accent);
                 border-radius: var(--radius-full);
                 color: var(--text-primary);
@@ -422,7 +371,7 @@ export class CRMNamespaceModal extends PlatformFormModal {
                 text-align: left;
                 font-size: var(--text-sm);
             }
-            .result-row:hover { background: var(--crm-selected-bg); }
+            .result-row:hover { background: var(--selection-bg); }
             .result-row .email {
                 margin-left: auto;
                 font-size: var(--text-xs);
@@ -1174,31 +1123,20 @@ export class CRMNamespaceModal extends PlatformFormModal {
 
     _renderGrantItem(grant: Record<string, unknown>): TemplateResult {
         const target = this._formatGrantTarget(grant);
-        return html`
-            <div class="grant-item">
-                <div class="grant-icon">
-                    <platform-icon name=${this._iconForSubject(typeof grant.grant_type === 'string' ? grant.grant_type : '')} size="14"></platform-icon>
-                </div>
-                <div class="grant-content">
-                    <div class="grant-target">${target}</div>
-                </div>
-                <span class="grant-role">${this.t(`namespace_modal.grants_role_${typeof grant.role === 'string' ? grant.role : ''}`)}</span>
-                <button
-                    type="button"
-                    class="revoke-btn"
-                    ?disabled=${this._grantRevokeOp.busy}
-                    @click=${() => {
-                        const grantId = grant.grant_id;
-                        if (typeof grantId !== 'string' || grantId.length === 0) {
-                            throw new Error('namespace-modal: grant_id required');
-                        }
-                        this._onRevokeGrant(grantId);
-                    }}
-                >
-                    ${this.t('namespace_modal.grants_revoke')}
-                </button>
-            </div>
-        `;
+        return renderAccessGrantRow({
+            icon: this._iconForSubject(typeof grant.grant_type === 'string' ? grant.grant_type : ''),
+            target,
+            role: this.t(`namespace_modal.grants_role_${typeof grant.role === 'string' ? grant.role : ''}`),
+            revokeLabel: this.t('namespace_modal.grants_revoke'),
+            busy: this._grantRevokeOp.busy,
+            onRevoke: () => {
+                const grantId = grant.grant_id;
+                if (typeof grantId !== 'string' || grantId.length === 0) {
+                    throw new Error('namespace-modal: grant_id required');
+                }
+                this._onRevokeGrant(grantId);
+            },
+        });
     }
 
     _renderGrantForm() {

@@ -7,7 +7,7 @@ from base64 import b64decode, b64encode
 
 import pytest
 
-from apps.sandbox.di import SandboxDi
+from core.clients.sandbox_client import SandboxClient
 from core.files.file_ref import FileRef
 from core.files.operations import GrepFilesArgs, GrepResult, MarkdownSearch
 from core.files.reader.engine import read_files_to_envelope
@@ -145,11 +145,11 @@ async def test_live_page_summary_respects_instruction(frontend_di, unique_id: st
 
 
 async def test_live_definition_change_references_dependent_clause(
-    sandbox_di: SandboxDi, system_user_id: str, unique_id: str
+    sandbox_client: SandboxClient, system_user_id: str, unique_id: str
 ) -> None:
     req = capability_files_read_request(user_id=system_user_id, file_ids=["template"])
 
-    call = file_caller(sandbox_di, req)
+    call = file_caller(sandbox_client.call, req)
     versions: list[JsonObject] = []
     for days in [17, 23]:
         content = (
@@ -211,9 +211,9 @@ async def test_live_search_across_scanned_lines(frontend_di, unique_id: str) -> 
 
 @pytest.mark.timeout(240)
 async def test_live_replaced_scan_invalidates_cursor_and_search(
-    frontend_di, sandbox_di: SandboxDi, system_user_id: str, unique_id: str,
+    frontend_di, sandbox_client: SandboxClient, system_user_id: str, unique_id: str,
 ) -> None:
-    call = file_caller(sandbox_di, capability_files_read_request(
+    call = file_caller(sandbox_client.call, capability_files_read_request(
         user_id=system_user_id, file_ids=["template"], context_id=unique_id,
     ))
     initial = png_with_text("INVOICE ALPHA PAYMENT 314", width=1200, height=400)

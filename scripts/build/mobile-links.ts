@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 export type Product = {
     name: string; entry: string; ios: string; android: string;
-    icon: string; domains: string[]; appStoreId: string; landing: string[]; services: string[]; stores: string[];
+    icon: string; domains: string[]; appStoreId: string; ruStoreId?: string; landing: string[]; services: string[]; stores: string[];
     links: string[]; appleTeam: string; playSha256: string;
     push: { routes: string[]; provider: string };
 };
@@ -11,10 +11,15 @@ export function validateLinks(products: Record<string, Product>): void {
     const pages = new Set<string>();
     const owners = new Set<string>();
     for (const [key, profile] of Object.entries(products)) {
+        const appId = key === 'linnex' ? 'io.linnex.app' : `io.linnex.${key}.app`;
+        if (key === 'web' || !/^[a-z][a-z0-9]*$/.test(key) || profile.ios !== appId || profile.android !== appId) {
+            throw new Error('Expected the same iOS and Android ID: ' + appId);
+        }
         if (!/^[A-Z0-9]{10}$/.test(profile.appleTeam) || !/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(profile.playSha256)) {
             throw new Error('Invalid signing identity for ' + key);
         }
         if (!/^[1-9]\d{5,15}$/.test(profile.appStoreId)
+            || (profile.ruStoreId !== undefined && !/^[1-9]\d*$/.test(profile.ruStoreId))
             || !/^[a-z0-9_]+$/.test(profile.icon)
             || !profile.domains.length || profile.domains.some(host => !/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(host))
             || profile.stores.some(store => !['apple', 'play', 'rustore'].includes(store))
@@ -40,10 +45,10 @@ export function validateLinks(products: Record<string, Product>): void {
         }
         if (!profile.links.includes('/' + profile.entry.split('/')[1])) throw new Error('Unowned entry: ' + key);
     }
-    for (const os of ['ios', 'android', 'appStoreId'] as const) {
-        const ids = Object.values(products).map(profile => profile[os]);
-        if (new Set(ids).size !== ids.length) throw new Error('Duplicate app ID for ' + os);
-    }
+    const ids = Object.values(products).map(profile => profile.appStoreId);
+    if (new Set(ids).size !== ids.length) throw new Error('Duplicate app ID for appStoreId');
+    const ruIds = Object.values(products).map(profile => profile.ruStoreId).filter(Boolean);
+    if (new Set(ruIds).size !== ruIds.length) throw new Error('Duplicate app ID for ruStoreId');
 }
 
 export function mobileProducts(): Record<string, Product> {

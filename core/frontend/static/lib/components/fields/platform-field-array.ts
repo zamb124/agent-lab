@@ -1,7 +1,8 @@
+import { fieldFeedback, type FieldFeedback } from '../../platform-element/field-feedback.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
-import '../tag-input.js';
+import { renderTag, tagStyles } from '../tag-input.js';
 
 /**
  * type="array": свободный ввод через tag-input или ограничение `config.allowed_values`.
@@ -10,7 +11,10 @@ import '../tag-input.js';
 export class PlatformFieldArray extends PlatformElement {
     static i18nNamespace = 'platform';
 
+    declare fieldFeedback: FieldFeedback | undefined;
+
     static override properties: PropertyDeclarations = {
+        fieldFeedback: { attribute: false },
         value: { type: Array },
         mode: { type: String },
         disabled: { type: Boolean },
@@ -26,6 +30,7 @@ export class PlatformFieldArray extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        tagStyles,
         css`
             :host {
                 display: block;
@@ -66,28 +71,6 @@ export class PlatformFieldArray extends PlatformElement {
             .allowed-wrap:focus-within {
                 border-color: var(--accent);
                 box-shadow: 0 0 0 3px var(--accent-subtle);
-            }
-
-            .enum-chip {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                padding: 2px var(--space-2);
-                font-size: var(--text-sm);
-                background: var(--accent-subtle);
-                color: var(--accent);
-                border-radius: var(--radius-full);
-            }
-
-            .enum-chip button {
-                background: none;
-                border: none;
-                padding: 0;
-                margin: 0;
-                color: var(--accent);
-                cursor: pointer;
-                font-size: var(--text-base);
-                line-height: 1;
             }
 
             .add-select {
@@ -148,6 +131,7 @@ export class PlatformFieldArray extends PlatformElement {
     }
 
     _emitValue(next: string[]): void {
+        if (this.disabled || this.mode !== 'edit') return;
         this.value = Array.isArray(next) ? [...next] : [];
         this.dispatchEvent(new CustomEvent('change', {
             detail: { value: next },
@@ -209,33 +193,17 @@ export class PlatformFieldArray extends PlatformElement {
             `;
         }
 
-        if (this.disabled) {
-            return html`
-                <div class="view-chips">
-                    ${items.map((item) => html`<span class="chip">${item}</span>`)}
-                </div>
-            `;
-        }
-
         if (enumMode) {
             const available = allowed.filter((x) => !items.includes(x));
             return html`
                 <div class="allowed-wrap">
-                    ${items.map((tag, i) => html`
-                        <span class="enum-chip">
-                            ${tag}
-                            <button
-                                type="button"
-                                ?disabled=${this.disabled}
-                                aria-label=${this.t('platform_field.array_remove_value')}
-                                @click=${() => this._removeAllowedAt(i)}
-                            >×</button>
-                        </span>
-                    `)}
+                    ${items.map((tag, i) => renderTag(tag, this.t('platform_field.array_remove_value'),
+                        this.disabled, () => this._removeAllowedAt(i)))}
                     <select
                         class="add-select"
                         data-canon="combobox"
                         aria-label=${this.ariaLabel ? this.ariaLabel : placeholder}
+                        ${fieldFeedback(this.fieldFeedback)}
                         ?disabled=${this.disabled}
                         @change=${this._onSelectAdd}
                     >
@@ -249,10 +217,11 @@ export class PlatformFieldArray extends PlatformElement {
         return html`
             <tag-input
                 .ariaLabel=${this.ariaLabel}
+                .fieldFeedback=${this.fieldFeedback}
                 .tags=${items}
                 placeholder=${typeof this.placeholder === 'string' ? this.placeholder : ''}
                 ?preserve-case=${this._preserveCase()}
-                ?readonly=${this.disabled}
+                ?disabled=${this.disabled}
                 @change=${this._onTagInputChange}
             ></tag-input>
         `;

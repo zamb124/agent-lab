@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from croniter import croniter
@@ -20,6 +20,7 @@ from core.context.job_context import build_job_context
 from core.models.identity_models import Company
 from core.tasks import platform_task
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 _CRON_TRIGGER_RUN_NAMESPACE = uuid.UUID("d393a0cf-51c7-4f35-b24f-56319b1b8db3")
 
@@ -62,7 +63,7 @@ async def dispatch_cron_trigger(
         raise ValueError(f"cron trigger is missing, wrong type, or disabled: {trigger_id}")
     config = CronTriggerConfig.model_validate(trigger.config)
 
-    now_in_tz = datetime.now(timezone.utc).astimezone(ZoneInfo(config.timezone))
+    now_in_tz = utcnow().astimezone(ZoneInfo(config.timezone))
     logical_tick = croniter(config.cron, now_in_tz).get_prev(datetime)
     logical_tick_at = logical_tick.isoformat()
     run_id = cron_trigger_run_id(

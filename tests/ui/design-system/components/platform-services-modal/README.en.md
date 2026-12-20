@@ -29,7 +29,7 @@ The component provides the shared platform interface for services modal. The imp
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Switching companies removes system tools. Escape restores focus to the logo.
 
 ## Keyboard and accessibility
 

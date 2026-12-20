@@ -1,4 +1,5 @@
 import { html, css } from 'lit';
+import { instantMilliseconds } from '@platform/lib/utils/instant.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-mini-bar-chart.js';
 import '@platform/lib/components/platform-sparkline.js';
@@ -176,11 +177,11 @@ export class CrawlReportChartsPanel extends PlatformElement {
     _jobSparklinePoints() {
         const sorted = [...this.jobs]
             .filter((job) => job && job.started_at)
-            .sort((a, b) => new Date(a.started_at).getTime() - new Date(b.started_at).getTime())
+            .sort((a, b) => instantMilliseconds(a.started_at) - instantMilliseconds(b.started_at))
             .slice(-24);
         return sorted.map((job) => ({
             label: job.started_at,
-            value: job.urls_indexed ?? 0,
+            value: job.urls_indexed ?? null,
         }));
     }
 
@@ -213,7 +214,7 @@ export class CrawlReportChartsPanel extends PlatformElement {
             <section class="panel">
                 <div class="panel-header">
                     <div class="panel-title">${this.t('crawl_report_page.charts_title')}</div>
-                    <button type="button" class="toggle-btn" @click=${() => { this.collapsed = !this.collapsed; }}>
+                    <button type="button" class="toggle-btn" aria-expanded=${String(!this.collapsed)} @click=${() => { this.collapsed = !this.collapsed; }}>
                         ${this.collapsed
                             ? this.t('crawl_report_page.charts_expand')
                             : this.t('crawl_report_page.charts_collapse')}
@@ -241,6 +242,7 @@ export class CrawlReportChartsPanel extends PlatformElement {
                             <div class="chart-title">${this.t('crawl_report_page.chart_job_throughput')}</div>
                             <platform-sparkline
                                 .points=${this._jobSparklinePoints()}
+                                .locale=${this.locale}
                                 emptyLabel=${this.t('crawl_report_page.chart_empty')}
                             ></platform-sparkline>
                         </div>

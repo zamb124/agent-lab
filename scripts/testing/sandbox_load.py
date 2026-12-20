@@ -29,7 +29,8 @@ from core.capabilities.models import (
     CodeValidationResponse,
 )
 from scripts.testing.load_metrics import elapsed, timings
-from scripts.testing.stack import bootstrap_test_environment
+from scripts.testing.stack import TEST_SANDBOX_PORT, bootstrap_test_environment
+from scripts.testing.stack_lock import acquire_stack
 
 
 def programs(*, markers: bool = False) -> tuple[tuple[CapabilityLanguage, str], ...]:
@@ -78,7 +79,7 @@ $leave    return Task.FromResult<object?>(new Dictionary<string, object?> { ["ok
 def request(language: CapabilityLanguage, code: str) -> CodeValidationRequest:
     key = uuid.uuid4().hex
     claims = CapabilityExecutionTokenClaims(
-        company_id="system", user_id=f"probe-{key}", flow_id=f"load-{key}",
+        company_id="system", user_id="system", flow_id=f"load-{key}",
         branch_id="main", session_id=f"load-{key}:{key}", task_id=key, context_id=key,
         channel="a2a", request_id=key, exp=execution_token_exp(300),
     )
@@ -99,7 +100,7 @@ def request(language: CapabilityLanguage, code: str) -> CodeValidationRequest:
     )
 
 
-async def run(client: AsyncClient, body: CodeValidationRequest, expected: int, program: CodeValidationResponse) -> str:
+async def run(client: AsyncClient, body: CodeValidationRequest, expected: int, program: CodeValidationResponse) -> tuple[str, str | None]:
     if not body.context.request_id or not body.context.trace_id:
         raise ValueError("missing execution identity")
     invocation = program.invocation(args={"x": expected-1}, state={}, context=body.context, timeout_seconds=120)
@@ -108,15 +109,18 @@ async def run(client: AsyncClient, body: CodeValidationRequest, expected: int, p
         headers={"X-Request-Id": body.context.request_id, "X-Trace-Id": body.context.trace_id},
     )
     if response.status_code != 200:
-        return f"http_{response.status_code}"
+        return f"http_{response.status_code}", None
+    mode = response.headers.get("x-sandbox-vm")
     execution = CodeExecutionResponse.model_validate_json(response.content)
     if execution.error is not None:
-        return f"{execution.error.stage}.{execution.error.exception_type}"
+        return f"{execution.error.stage}.{execution.error.exception_type}", mode
     if execution.status != "completed":
-        return execution.status
+        return execution.status, mode
     if execution.result != {"ok": expected} or execution.state != {"x": expected}:
-        return "invalid_output"
-    return "completed"
+        return "invalid_output", mode
+    if mode not in {"hot", "cold"}:
+        return "invalid_vm_mode", None
+    return "completed", mode
 
 
 async def series(
@@ -124,7 +128,7 @@ async def series(
     programs: tuple[tuple[CapabilityLanguage, str, CodeValidationResponse], ...],
 ) -> bool:
     work = iter(range(count))
-    rows: list[tuple[CapabilityLanguage, str, float]] = []
+    rows: list[tuple[CapabilityLanguage, str, float, str | None]] = []
     start = time.monotonic()
 
     async def consume() -> None:
@@ -134,30 +138,34 @@ async def series(
             begin = time.monotonic()
             try:
                 async with asyncio.timeout(125):
-                    status = await run(client, body, index + 1, publication)
+                    status, mode = await run(client, body, index + 1, publication)
             except Exception as exc:
-                status = type(exc).__name__
+                status, mode = type(exc).__name__, None
             duration = elapsed(begin)
-            rows.append((language, status, duration))
+            rows.append((language, status, duration, mode))
             print(json.dumps({
                 "parallel": parallel, "index": index, "language": language,
-                "status": status, "duration_ms": duration,
+                "status": status, "duration_ms": duration, "vm": mode,
             }), flush=True)
 
     async with asyncio.TaskGroup() as group:
         for _ in range(parallel):
             _ = group.create_task(consume())
     elapsed_ms = elapsed(start)
-    completed = sum(status == "completed" for _, status, _ in rows)
+    completed = sum(status == "completed" for _, status, _, _ in rows)
     print(json.dumps({
         "summary": True, "parallel": parallel, "count": count, "elapsed_ms": elapsed_ms,
         "success_per_second": round(completed * 1000 / elapsed_ms, 3),
-        "status": Counter(status for _, status, _ in rows),
-        "all_ms": timings([duration for _, _, duration in rows]),
+        "status": Counter(status for _, status, _, _ in rows),
+        "all_ms": timings([duration for _, _, duration, _ in rows]),
         "languages": {
             name: {
-                "status": Counter(status for lang, status, _ in rows if lang == name),
-                "all_ms": timings([duration for lang, _, duration in rows if lang == name]),
+                "status": Counter(status for lang, status, _, _ in rows if lang == name),
+                "all_ms": timings([duration for lang, _, duration, _ in rows if lang == name]),
+                "completed_ms": {
+                    mode: timings([ms for lang, status, ms, vm in rows if lang == name and status == "completed" and vm == mode])
+                    for mode in ("hot", "cold")
+                },
             } for name, _, _ in programs
         },
     }), flush=True)
@@ -176,28 +184,29 @@ async def main() -> None:
     _ = parser.add_argument("--clients", type=int, nargs="+", required=True)
     _ = parser.add_argument("--language", choices=CAPABILITY_LANGUAGES)
     args = parser.parse_args(namespace=_Args())
-    bootstrap_test_environment()
-    selected = tuple(p for p in programs() if args.language is None or args.language == p[0])
-    if not selected or args.count < len(selected) or not all(
-        1 <= size <= min(args.count, 64) for size in args.clients
-    ):
-        parser.error("invalid count or concurrency")
-    ok = True
-    async with AsyncClient(base_url="http://127.0.0.1:9029", timeout=250, trust_env=False) as client:
-        prepared: list[tuple[CapabilityLanguage, str, CodeValidationResponse]] = []
-        for language, code in selected:
-            source = request(language, code)
-            response = await client.post(SANDBOX_VALIDATE_PATH, json=source.model_dump(mode="json"))
-            response.raise_for_status()
-            publication = CodeValidationResponse.model_validate_json(response.content)
-            if not publication.valid:
-                raise RuntimeError(f"publication failed: {publication.error}")
-            prepared.append((language, code, publication))
-        for size in args.clients:
-            passed = await series(client, count=args.count, parallel=size, programs=tuple(prepared))
-            ok = ok and passed
-    if not ok:
-        raise SystemExit(1)
+    with acquire_stack():
+        bootstrap_test_environment()
+        selected = tuple(p for p in programs() if args.language is None or args.language == p[0])
+        if not selected or args.count < len(selected) or not all(
+            1 <= size <= min(args.count, 64) for size in args.clients
+        ):
+            parser.error("invalid count or concurrency")
+        ok = True
+        async with AsyncClient(base_url=f"http://127.0.0.1:{TEST_SANDBOX_PORT}", timeout=250, trust_env=False) as client:
+            prepared: list[tuple[CapabilityLanguage, str, CodeValidationResponse]] = []
+            for language, code in selected:
+                source = request(language, code)
+                response = await client.post(SANDBOX_VALIDATE_PATH, json=source.model_dump(mode="json"))
+                response.raise_for_status()
+                publication = CodeValidationResponse.model_validate_json(response.content)
+                if not publication.valid:
+                    raise RuntimeError(f"publication failed: {publication.error}")
+                prepared.append((language, code, publication))
+            for size in args.clients:
+                passed = await series(client, count=args.count, parallel=size, programs=tuple(prepared))
+                ok = ok and passed
+        if not ok:
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":

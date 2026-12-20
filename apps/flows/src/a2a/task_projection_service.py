@@ -14,6 +14,7 @@ from a2a.types import (
 from apps.flows.src.models.a2a_projection import A2ATaskEvent, A2ATaskProjection
 from core.a2a import mapping_from_struct, stream_response_from_event, struct_from_mapping
 from core.a2a.codec import stream_response_to_json_dict
+from core.a2a.task_stream import task_stream_channel
 from core.clients.redis_client import RedisClient
 from core.logging import get_logger
 from core.types import JsonObject, require_json_object
@@ -85,7 +86,7 @@ class A2ATaskProjectionService:
     async def _publish_stored(self, event: StreamEvent) -> None:
         stream = stream_response_from_event(event)
         event_dict = stream_response_to_json_dict(stream)
-        channel = f"stream:{event.task_id}"
+        channel = task_stream_channel(event.task_id)
         event_kind = (
             "artifactUpdate"
             if isinstance(event, TaskArtifactUpdateEvent)

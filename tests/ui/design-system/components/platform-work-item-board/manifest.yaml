@@ -13,7 +13,7 @@ variants:
         state: "in_progress"
       - work_item_id: "wi-2"
         title: "Согласовать счёт с бухгалтерией"
-        state: "new"
+        state: "open"
       - work_item_id: "wi-3"
         title: "Отправить акты клиенту"
         state: "done"

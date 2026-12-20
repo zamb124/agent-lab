@@ -14,7 +14,6 @@ import { bindInputVisibleInVisualViewport } from '@platform/lib/utils/ensure-inp
 import { getPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js';
 import { cosmicTypeStyles } from '@platform/lib/styles/shared/cosmic-marketing.styles.js';
 import '@platform/lib/components/platform-icon.js';
-import '../cosmic/scramble-text.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 
 export class LandingHero extends PlatformElement {
@@ -552,7 +551,7 @@ export class LandingHero extends PlatformElement {
         const heroWordmark = (brand === undefined || brand === null || typeof brand.platformName !== 'string' ? '' : brand.platformName).toUpperCase();
         return html`
             <div class="hero-container">
-                <h1 class="hero-title"><scramble-text .text=${heroWordmark}></scramble-text></h1>
+                <h1 class="hero-title motion-fade-in">${heroWordmark}</h1>
 
                 ${this._renderSearch()}
 

@@ -9,40 +9,28 @@
  *   cron:           str (при type=cron)
  *   interval_seconds: int (при type=interval)
  *   run_at:         ISO datetime (при type=one_time)
- *   timezone:       str (default UTC)
+ *   timezone:       IANA time zone
  *   payload:        Dict[str, Any] (kwargs для taskiq task)
  */
 import { html, css } from 'lit';
+import { browserTimeZone } from '@platform/lib/utils/format-platform-date.js';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/platform-cron-field.js';
+import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-timezone-picker.js';
 import '@platform/lib/components/fields/platform-field.js';
+import { InstantFields } from '@platform/lib/components/fields/platform-field-date.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
 
 export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
+    private readonly times = new InstantFields(this);
     static modalKind = 'frontend.scheduler_task_create';
 
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
         css`
-            .type-row { display: flex; gap: var(--space-2); }
-            .type-btn {
-                flex: 1;
-                padding: var(--space-2) var(--space-3);
-                border: 1px solid var(--glass-border-subtle);
-                background: transparent;
-                color: var(--text-secondary);
-                border-radius: var(--radius-md);
-                cursor: pointer;
-                font-size: var(--text-sm);
-            }
-            .type-btn[data-active="true"] {
-                border-color: var(--accent);
-                background: var(--accent-subtle);
-                color: var(--text-primary);
-            }
             .json-textarea {
                 font-family: var(--font-mono);
                 font-size: var(--text-xs);
@@ -88,7 +76,7 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
         this._cron = '';
         this._intervalSeconds = '';
         this._runAt = '';
-        this._timezone = 'UTC';
+        this._timezone = browserTimeZone();
         this._payloadJson = '{}';
         this.size = 'lg';
         this._tasks = this.useResource('scheduler/schedule_tasks');
@@ -112,7 +100,7 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
             const sec = Number(this._intervalSeconds);
             if (!sec || sec < 1) errors.interval_seconds = this.t('scheduler_modal.err_task');
         }
-        if (this._scheduleType === 'one_time' && !this._runAt) {
+        if (this._scheduleType === 'one_time' && (!this._runAt || this.times.invalid)) {
             errors.run_at = this.t('scheduler_modal.err_run_at');
         }
         const trimmed = this._payloadJson.trim();
@@ -144,13 +132,13 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
             target_service: this._targetService.trim(),
             task_name: this._taskName.trim(),
             schedule_type: this._scheduleType,
-            timezone: this._timezone.trim() === '' ? 'UTC' : this._timezone.trim(),
+            timezone: this._timezone.trim(),
             payload,
         };
         if (this._queueName.trim()) body.queue_name = this._queueName.trim();
         if (this._scheduleType === 'cron') body.cron = this._cron.trim();
         if (this._scheduleType === 'interval') body.interval_seconds = Number(this._intervalSeconds);
-        if (this._scheduleType === 'one_time') body.run_at = new Date(this._runAt).toISOString();
+        if (this._scheduleType === 'one_time') body.run_at = this._runAt;
         this._tasks.create(body);
         this.closeAfterSave();
     }
@@ -162,21 +150,20 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
 
     _renderTypeSelector() {
         const types = [
-            { id: 'cron', label: this.t('scheduler_modal.type_cron') },
-            { id: 'interval', label: this.t('scheduler_modal.type_interval') },
-            { id: 'one_time', label: this.t('scheduler_modal.type_one_time') },
+            { value: 'cron', label: this.t('scheduler_modal.type_cron') },
+            { value: 'interval', label: this.t('scheduler_modal.type_interval') },
+            { value: 'one_time', label: this.t('scheduler_modal.type_one_time') },
         ];
         return html`
             <div class="form-group">
                 <label class="form-label">${this.t('scheduler_modal.label_type')}</label>
-                <div class="type-row">
-                    ${types.map((t) => html`
-                        <button type="button" class="type-btn"
-                            data-active=${this._scheduleType === t.id ? 'true' : 'false'}
-                            @click=${() => this._setType(t.id)}
-                        >${t.label}</button>
-                    `)}
-                </div>
+                <platform-segmented-control
+                    full-width density="compact"
+                    aria-label=${this.t('scheduler_modal.label_type')}
+                    .items=${types}
+                    .value=${this._scheduleType}
+                    @change=${(event: CustomEvent<{ value: string }>) => this._setType(event.detail.value)}
+                ></platform-segmented-control>
             </div>
         `;
     }
@@ -220,16 +207,17 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
         return html`
             <div class="form-group">
                 <platform-field
-                    type="datetime"
+                    type="datetime" @instant-validity=${this.times.onValidity}
+                    .config=${{ timezone: this._timezone }}
                     mode="edit"
                     label=${this.t('scheduler_modal.label_run_at')}
                     .value=${this._runAt.length === 0 ? null : this._runAt}
                     .error=${this.fieldError('run_at')}
                     @change=${(e: CustomEvent) => {
-                        if (!e.detail || typeof e.detail.value !== 'string') {
+                        if (!e.detail || (e.detail.value !== null && typeof e.detail.value !== 'string')) {
                             throw new Error('scheduler modal: run_at expects detail.value string');
                         }
-                        this._runAt = e.detail.value;
+                        this._runAt = e.detail.value ?? '';
                     }}
                 ></platform-field>
             </div>
@@ -248,7 +236,7 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
                         .value=${this._targetService}
                         .error=${this.fieldError('target_service')}
                         @change=${(e: CustomEvent) => {
-                            if (!e.detail || typeof e.detail.value !== 'string') {
+                            if (!e.detail || (e.detail.value !== null && typeof e.detail.value !== 'string')) {
                                 throw new Error('scheduler modal: target_service expects detail.value string');
                             }
                             this._targetService = e.detail.value;
@@ -265,7 +253,7 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
                         .value=${this._taskName}
                         .error=${this.fieldError('task_name')}
                         @change=${(e: CustomEvent) => {
-                            if (!e.detail || typeof e.detail.value !== 'string') {
+                            if (!e.detail || (e.detail.value !== null && typeof e.detail.value !== 'string')) {
                                 throw new Error('scheduler modal: task_name expects detail.value string');
                             }
                             this._taskName = e.detail.value;
@@ -280,7 +268,7 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
                         label="queue_name"
                         .value=${this._queueName}
                         @change=${(e: CustomEvent) => {
-                            if (!e.detail || typeof e.detail.value !== 'string') {
+                            if (!e.detail || (e.detail.value !== null && typeof e.detail.value !== 'string')) {
                                 throw new Error('scheduler modal: queue_name expects detail.value string');
                             }
                             this._queueName = e.detail.value;
@@ -311,7 +299,7 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
                         .value=${this._payloadJson}
                         .error=${this.fieldError('payload')}
                         @change=${(e: CustomEvent) => {
-                            if (!e.detail || typeof e.detail.value !== 'string') {
+                            if (!e.detail || (e.detail.value !== null && typeof e.detail.value !== 'string')) {
                                 throw new Error('scheduler modal: payload expects detail.value string');
                             }
                             this._payloadJson = e.detail.value;
@@ -323,23 +311,11 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
         `;
     }
 
-    override renderFooter() {
-        const canSubmit = this._targetService.trim() && this._taskName.trim() && !this.loading;
-        return html`
-            <div class="form-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('scheduler_modal.cancel')}
-                </button>
-                <button type="button" class="btn btn-primary"
-                    ?disabled=${!canSubmit}
-                    @click=${() => this._performSave()}
-                >
-                    ${this.loading
-                        ? this.t('scheduler_modal.creating')
-                        : this.t('scheduler_modal.submit')}
-                </button>
-            </div>
-        `;
+    protected override footerSubmit() {
+        return {
+            label: this.t('scheduler_modal.submit'),
+            disabled: !this._targetService.trim() || !this._taskName.trim(),
+        };
     }
 }
 

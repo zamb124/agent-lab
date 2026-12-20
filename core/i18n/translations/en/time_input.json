@@ -1,0 +1,9 @@
+{
+    "fold": "The clocks go back. Which time do you mean?",
+    "first": "First time",
+    "second": "Second time",
+    "gap": "The clocks skip this time.",
+    "choose": "Use",
+    "invalid": "Check the date and time zone.",
+    "local": "Your time"
+}

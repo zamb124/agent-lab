@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import ClassVar, Literal, Self, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -10,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from core.capabilities.debug import DebugSession
 from core.types import JsonObject, JsonValue
 from core.ui_document.protocol import FlowUIEvent
+from core.utils.time import Instant
 
 CapabilityLanguage: TypeAlias = Literal[
     "python",
@@ -199,6 +199,12 @@ class CapabilityDefinition(BaseModel):
     tags: list[str] = Field(default_factory=list)
     sdk_namespace: str | None = Field(default=None, min_length=1)
     sdk_method: str | None = Field(default=None, min_length=1)
+    tool_id: str | None = Field(default=None, min_length=1)
+
+    def require_tool_id(self) -> str:
+        if self.tool_id is None:
+            raise ValueError(f"Missing tool binding for {self.name}")
+        return self.tool_id
 
 
 class CapabilityManifest(BaseModel):
@@ -225,20 +231,25 @@ class CapabilitySchemaFieldDocumentation(BaseModel):
     enum_values: list[JsonValue] | None = None
 
 
-class CapabilitySdkMethodDocumentation(BaseModel):
-    """Языковой SDK method, построенный из capability manifest."""
+class CapabilitySdkUsage(BaseModel):
+    """Общий фрагмент справки для редактора и Codegen."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    label: str = Field(..., min_length=1)
+    signature: str = Field(..., min_length=1)
+    insert_text: str = Field(..., min_length=1)
+    documentation: str = Field(..., min_length=1)
+
+
+class CapabilitySdkMethodDocumentation(CapabilitySdkUsage):
+    """Языковой SDK method, построенный из capability manifest."""
 
     capability_name: str = Field(..., min_length=1)
     namespace: str = Field(..., min_length=1)
     method: str = Field(..., min_length=1)
-    label: str = Field(..., min_length=1)
     title: str = Field(..., min_length=1)
     description: str = Field(..., min_length=1)
-    signature: str = Field(..., min_length=1)
-    insert_text: str = Field(..., min_length=1)
-    documentation: str = Field(..., min_length=1)
     tags: list[str] = Field(default_factory=list)
     input_schema: JsonObject = Field(default_factory=dict)
     output_schema: JsonObject = Field(default_factory=dict)
@@ -308,6 +319,35 @@ class CapabilityInvocation(BaseModel):
     state: JsonObject = Field(default_factory=dict)
 
 
+class ReadRoute(BaseModel, extra="forbid", frozen=True):
+    owner: str
+    fingerprint: str = Field(pattern="^[a-f0-9]{64}$")
+    target: str | None = None
+
+
+class ToolRoutes(BaseModel, extra="forbid"):
+    flows: list[str]
+    platform: list[str]
+    reads: dict[str, ReadRoute]
+    aliases: dict[str, str]
+    standalone: list[CapabilityDefinition]
+
+
+class DelegatedRead(BaseModel, extra="forbid", frozen=True):
+    """One signed OAuth read. No execution token, graph state or client bearer."""
+    operation: str
+    fingerprint: str = Field(pattern="^[a-f0-9]{64}$")
+    request_id: str = Field(pattern="^[a-f0-9]{32}$")
+    grant_key: str = Field(pattern="^mcp:oauth:grant:[a-f0-9]{64}$")
+    issuer: str
+    company_id: str
+    user_id: str
+    namespace: str
+    trace_id: str
+    expires: int
+    kwargs: JsonObject
+
+
 class CapabilityCallRequest(CapabilityInvocation):
     """Контекст добавляет доверенная сторона исполнения."""
 
@@ -352,7 +392,7 @@ class PlatformEffectEnvelope(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     effect_id: str = Field(..., min_length=1)
-    issued_at: datetime
+    issued_at: Instant
     origin: PlatformEffectOrigin
     effect: PlatformEffect
 

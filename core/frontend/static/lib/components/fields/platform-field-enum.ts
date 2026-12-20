@@ -1,3 +1,4 @@
+import { fieldFeedback, type FieldFeedback } from '../../platform-element/field-feedback.js';
 import { isOptionKey, nextOption } from '../combobox-navigation.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
@@ -70,7 +71,10 @@ function normalizedQuery(raw: unknown): string {
 export class PlatformFieldEnum extends PlatformElement {
     static i18nNamespace = 'platform';
 
+    declare fieldFeedback: FieldFeedback | undefined;
+
     static override properties: PropertyDeclarations = {
+        fieldFeedback: { attribute: false },
         value: { type: String },
         mode: { type: String },
         disabled: { type: Boolean },
@@ -413,10 +417,8 @@ export class PlatformFieldEnum extends PlatformElement {
                 this.requestUpdate();
                 return;
             }
-            const popover = this.renderRoot?.querySelector('platform-popover');
-            if (popover && document.activeElement && popover.contains(document.activeElement)) {
-                return;
-            }
+            // New focus can arrive during the deferred option click, including inside the popover.
+            if (!this.isConnected || this.matches(':focus-within')) return;
             this._deferOptionFilter = false;
             this._listOpen = false;
             const q = normalizedQuery(this._filterQuery);
@@ -506,6 +508,7 @@ export class PlatformFieldEnum extends PlatformElement {
                     data-canon="search-as-you-type"
                     role="combobox"
                     aria-label=${this.ariaLabel ? this.ariaLabel : ariaList}
+                    ${fieldFeedback(this.fieldFeedback)}
                     aria-activedescendant=${this._listOpen && this._filteredDisplayOptions[this._cursor]
                         ? `${this._listDomId}-${this._cursor}` : nothing}
                     aria-expanded=${this._listOpen && !this.disabled ? 'true' : 'false'}
@@ -529,7 +532,7 @@ export class PlatformFieldEnum extends PlatformElement {
                     ?disabled=${this.disabled}
                     @mousedown=${this._onChevronMouseDown}
                     @click=${this._onChevronClick}
-                ></button>
+                ><platform-icon name="chevron-down" size="18"></platform-icon></button>
             </div>
             <platform-popover
                 trigger="manual"

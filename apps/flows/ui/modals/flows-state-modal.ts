@@ -53,8 +53,8 @@ export class FlowsStateModal extends PlatformModal {
         this._stateOp = this.useOp('flows/session_state');
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (changed.has('sessionId') && this.sessionId) {
             this._loadState();
         }

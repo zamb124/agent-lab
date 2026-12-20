@@ -1,0 +1,33 @@
+Oxyde {'id': {'kind': 'big_integer'}, 'legacy': {'kind': 'date_time'}, 'instant': {'kind': 'date_time_utc'}}
+2026-10-25T02:30:00.123456+02:00 ORM 2026-10-25T00:30:00.123456 2026-10-25T00:30:00.123456+00:00 raw {'id': 1, 'legacy': '2026-10-25T00:30:00.123456', 'instant': '2026-10-25T00:30:00.123456+00:00'}
+stored legacy equals historical UTC? True
+2026-10-25T02:30:00.123456+01:00 ORM 2026-10-25T01:30:00.123456 2026-10-25T01:30:00.123456+00:00 raw {'id': 2, 'legacy': '2026-10-25T01:30:00.123456', 'instant': '2026-10-25T01:30:00.123456+00:00'}
+stored legacy equals historical UTC? True
+2026-12-20T00:10:00+05:45 ORM 2026-12-19T18:25:00 2026-12-19T18:25:00+00:00 raw {'id': 3, 'legacy': '2026-12-19T18:25:00', 'instant': '2026-12-19T18:25:00+00:00'}
+stored legacy equals historical UTC? True
+distinct <Record count=3 count=3>
+Asia/Kathmandu 2026-10-25 06:15:00.123456+05:45
+America/New_York 2026-10-24 20:30:00.123456-04
+UTC 2026-10-25 00:30:00.123456+00
+AwareDatetime 2026-10-25T02:30:00 rejected
+AwareDatetime 2026-10-25 rejected
+AwareDatetime 2026-10-25T02:30:00+01:00 2026-10-25 02:30:00+01:00
+AwareDatetime 1700000000 2023-11-14 22:13:20+00:00
+lock_timeout 55P03
+proof: 3/3 migration matches instant to microseconds under Asia/Kathmandu
+proof: 3/3 America/New_York
+platform_agents 76 37 433
+platform_crm 26 14 265
+platform_geo 0 0 7
+platform_office 4 3 113
+platform_rag 5 2 100
+platform_realtime 3 1 83
+platform_search 16 5 128
+platform_secrets 3 2 98
+platform_shared 98 44 779
+platform_shop 14 6 164
+platform_stock 51 22 428
+platform_sync 23 12 216
+platform_tracing 2 1 76
+platform_wiki 9 4 68
+platform_worktracker 8 4 140

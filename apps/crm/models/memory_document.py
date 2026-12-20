@@ -13,9 +13,9 @@ from apps.crm.models.memory_feed import MemoryFeed
 from apps.crm.models.memory_release import MemoryRelease
 from core.errors.boundary import PlatformConflictError
 from core.models.identity_models import SYSTEM_COMPANY_ID
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import require_json_object
-from core.utils.time import utcnow
+from core.utils.time import Instant, utcnow
 
 
 class DocumentHit(BaseModel):
@@ -24,7 +24,7 @@ class DocumentHit(BaseModel):
     summary: str
     source_url: str
     state: str
-    inspected_at: datetime
+    inspected_at: Instant
     excerpt: str
     edition: date | None
     score: float
@@ -51,8 +51,8 @@ class MemoryDocument(PlatformModel):
     state: str = DbField(max_length=160)
     active: bool
     issued: date
-    inspected_at: datetime = DbField(default_factory=utcnow)
-    attempted_at: datetime | None = None
+    inspected_at: datetime = instant_field(default_factory=utcnow)
+    attempted_at: datetime | None = instant_field(default=None)
     edition: date | None = None
     body_sha256: str | None = DbField(default=None, max_length=64)
     trusted: bool = False

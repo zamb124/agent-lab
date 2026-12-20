@@ -3,6 +3,7 @@ import { mobileChatFor, mobileResumeHash, forgetMobileChat } from '@platform/lib
 import { chatSessionRoute } from '../_helpers/chat-route.js';
 import { mobileShell } from '@platform/lib/utils/mobile-shell.js';
 import { routeModule } from '@platform/lib/utils/route-module.js';
+const skillsPage = routeModule(() => import('../pages/flows-agent-skills-page.js'));
 const editorPage = routeModule(() => import('../pages/flow-editor-page.js'));
 const evaluationPage = routeModule(() => import('../pages/flows-evaluation-page.js'));
 /**
@@ -91,7 +92,7 @@ import {
 import { modelsListOp } from '../events/resources/models.resource.js';
 import { providersListOp } from '../events/resources/providers.resource.js';
 import { codeLspSessionOp, codeDocumentationOp, codeTemplatesOp,
-         codeEditorStateOp, codeSourceOp, codeFlowFunctionsOp,
+         codeAllowanceOp, codeEditorStateOp, codeSourceOp, codeFlowFunctionsOp,
          codeToolSourceOp, codeParseSignatureOp, codeValidateOp,
          codeDebugOp, codeExecuteOp } from '../events/resources/code.resource.js';
 import { promptRenderOp } from '../events/resources/prompts.resource.js';
@@ -177,7 +178,7 @@ import {
 } from '../events/resources/evaluation.resource.js';
 import { createInterfaceClientTools } from '../components/interface-editor/interface-editor-client-tools.js';
 import { interfaceDocumentKey, interfaceDraftDirty, resolvedInterfaceConfig } from '../components/interface-editor/interface-editor-drafts.js';
-import { activeNodePanelId, asString, executionBranchId } from '../_helpers/flows-resolvers.js';
+import { asString, executionBranchId } from '../_helpers/flows-resolvers.js';
 import {
     LARA_FLOWS_BRANCH_ID,
     type LaraFlowsOptions,
@@ -233,11 +234,11 @@ const FLOW_CHAT_ROUTES = [
 
 const FLOW_EDITOR_ROUTES = ['flow_canvas', 'flow_editor', 'flow_editor_branch'];
 
+const FLOW_HEADER_ASSISTANT_ROUTES = [...FLOW_EDITOR_ROUTES, 'flow_evaluation', 'flow_evaluation_branch'];
+
 const FLOWS_BOTTOM_NAV_HIDE_ON_ROUTES = [
     ...FLOW_CHAT_ROUTES,
-    ...FLOW_EDITOR_ROUTES,
-    'flow_evaluation',
-    'flow_evaluation_branch',
+    ...FLOW_HEADER_ASSISTANT_ROUTES,
 ];
 
 export class FlowsApp extends PlatformApp {
@@ -347,6 +348,7 @@ export class FlowsApp extends PlatformApp {
         codeLspSessionOp,
         codeDocumentationOp,
         codeTemplatesOp,
+        codeAllowanceOp,
         codeEditorStateOp,
         codeSourceOp,
         codeFlowFunctionsOp,
@@ -482,8 +484,8 @@ export class FlowsApp extends PlatformApp {
         sync();
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
+    protected override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (!this._bootstrapped) {
             return;
         }
@@ -583,7 +585,7 @@ export class FlowsApp extends PlatformApp {
                     ></flows-evaluation-page>
                 `);
             case 'agent_skills':
-                return this.renderIsland(html`<flows-agent-skills-page></flows-agent-skills-page>`, {
+                return this.renderIsland(skillsPage(html`<flows-agent-skills-page></flows-agent-skills-page>`), {
                     sidebar, contentNoScroll: true,
                 });
             case 'list':
@@ -594,14 +596,8 @@ export class FlowsApp extends PlatformApp {
         }
     }
 
-    override _platformAssistantConfig() {
-        const config = super._platformAssistantConfig();
-        const route = this._routerSelect.value.routeKey;
-        if (route && FLOW_EDITOR_ROUTES.includes(route)
-            && activeNodePanelId(this._editor.state) !== null) {
-            config.showLauncher = false;
-        }
-        return config;
+    override shouldShowAssistantLauncher(routeKey: string | null) {
+        return !routeKey || !FLOW_HEADER_ASSISTANT_ROUTES.includes(routeKey);
     }
 
     override shouldRenderPlatformAssistant(routeKey: string | null) {

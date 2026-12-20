@@ -34,6 +34,8 @@ import {
     type ApprovalRequest,
     type Credentials,
     type FlowSummary,
+    type McpClient,
+    type McpNext,
     type PermissionMode,
     type WorkspaceInfo,
     type RepositoryAction,
@@ -42,6 +44,14 @@ import desktopEn from '../../../../core/i18n/translations/en/desktop.json' with 
 import desktopRu from '../../../../core/i18n/translations/ru/desktop.json' with { type: 'json' };
 
 type DesktopTextKey = keyof typeof desktopRu;
+
+const MCP_NEXT: Readonly<Record<McpNext, DesktopTextKey>> = {
+    CatalogRead: 'mcp_catalog_read',
+    CheckCatalog: 'mcp_check',
+    ConfirmInEditor: 'mcp_editor',
+    ClaudeLogin: 'mcp_claude',
+    OpenCodeLogin: 'mcp_opencode',
+};
 
 /** Строки окна — бандл `desktop`, вшитый в сборку: окно работает до входа и без сети. */
 const DESKTOP_TEXT: Readonly<Record<'ru' | 'en', Readonly<Record<DesktopTextKey, string>>>> = {
@@ -90,6 +100,8 @@ export class CompanionShell extends PlatformElement {
         _loginBusy: { state: true },
         _credentials: { state: true },
         _agents: { state: true },
+        _mcpClients: { state: true },
+        _connecting: { state: true },
         _agentFilter: { state: true },
         _activeFlowId: { state: true },
         _contextId: { state: true },
@@ -102,9 +114,11 @@ export class CompanionShell extends PlatformElement {
 
     declare private _phase: ShellPhase;
     declare private _fatal: string;
-    declare private _notice: string;
+    declare private _notice: { role: 'alert' | 'status'; text: string } | null;
     declare private _sessionExpired: boolean;
     declare private _loginBusy: boolean;
+    declare private _mcpClients: McpClient[];
+    declare private _connecting: McpClient | null;
     declare private _credentials: Credentials | null;
     declare private _agents: FlowSummary[];
     declare private _agentFilter: string;
@@ -127,8 +141,10 @@ export class CompanionShell extends PlatformElement {
         super();
         this._phase = 'loading';
         this._fatal = '';
-        this._notice = '';
+        this._notice = null;
         this._loginBusy = false;
+        this._mcpClients = [];
+        this._connecting = null;
         this._credentials = null;
         this._agents = [];
         this._agentFilter = '';
@@ -202,7 +218,8 @@ export class CompanionShell extends PlatformElement {
         }
         .banner span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
         .banner.mode { background: var(--success-bg); color: var(--success); cursor: pointer; border: none; width: 100%; text-align: left; }
-        .banner.notice { background: var(--error-bg); color: var(--error); }
+        .banner.notice[role=alert] { background: var(--error-bg); color: var(--error); }
+        .banner.notice[role=status] { background: var(--success-bg); color: var(--success); }
         .banner.update { background: var(--accent-subtle); }
         .body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
         .center {
@@ -219,6 +236,22 @@ export class CompanionShell extends PlatformElement {
         .cta:hover:not(:disabled) { background: var(--accent-hover); }
         .cta:disabled { opacity: 0.6; cursor: default; }
         .error { color: var(--error); font-size: var(--text-sm); max-width: 420px; overflow-wrap: anywhere; }
+        .connections {
+            display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
+            gap: var(--space-2); padding: var(--space-2) var(--space-3);
+            color: var(--text-secondary); font-size: var(--text-sm);
+            border-bottom: 1px solid var(--border-subtle);
+        }
+        .connections .chip { min-height: 32px; }
+        .connections .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .connections .chip:disabled { opacity: .65; cursor: wait; }
+        .connections .chip[aria-busy=true] {
+            opacity: 1; background: var(--accent-subtle); border-color: var(--accent);
+        }
+        .connections [role=status] { flex-basis: 100%; text-align: center; line-height: 1.5; }
+        @media (pointer: coarse) {
+            .connections .chip { min-height: 44px; }
+        }
         .pickerhead { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-4) var(--space-2); }
         .assistant-editor { overflow-y: auto; padding: var(--space-5); }
         .pickerrow { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
@@ -348,6 +381,12 @@ export class CompanionShell extends PlatformElement {
     private async _enter() {
         this._workspace = null;
         this._projectId = undefined;
+        const session = this._credentials;
+        void desktopIpc.mcpClients().then(clients => {
+            if (session === this._credentials) this._mcpClients = clients;
+        }).catch(() => {
+            if (session === this._credentials) this._notice = { role: 'alert', text: this._text('mcp_detection_failed') };
+        });
         const agents = await desktopIpc.listAgents();
         this._agents = agents
             .filter((agent) => !agent.hidden)
@@ -361,7 +400,7 @@ export class CompanionShell extends PlatformElement {
 
     /** Ошибка действия пользователя — баннер над текущим экраном. */
     private async _act(action: () => Promise<void>) {
-        this._notice = '';
+        this._notice = null;
         try {
             await action();
         } catch (error) {
@@ -369,13 +408,16 @@ export class CompanionShell extends PlatformElement {
                 this._expelToLogin();
                 return;
             }
-            this._notice = desktopErrorKind(error) === 'login' ? this._text('login_retry') : desktopErrorText(error);
+            if (desktopErrorKind(error) === 'login_cancelled') return;
+            this._notice = { role: 'alert', text: desktopErrorKind(error) === 'login' ? this._text('login_retry') : desktopErrorText(error) };
         }
     }
 
     /** При смене профиля закрываем и ожидающие подтверждения, и текущий чат. */
     private _clearProfile(): void {
         this._workspaceRequest++;
+        this._mcpClients = [];
+        this._connecting = null;
         this._credentials = null;
         this._approvals = [];
         this._permissionMode = 'ask';
@@ -390,7 +432,7 @@ export class CompanionShell extends PlatformElement {
     private _expelToLogin(): void {
         this._clearProfile();
         this._sessionExpired = true;
-        this._notice = '';
+        this._notice = null;
         this._loginBusy = false;
         this._phase = 'login';
     }
@@ -402,6 +444,7 @@ export class CompanionShell extends PlatformElement {
     }
 
     private async _login() {
+        if (this._loginBusy) return;
         this._loginBusy = true;
         await this._act(async () => {
             this._credentials = await desktopIpc.login();
@@ -588,6 +631,44 @@ export class CompanionShell extends PlatformElement {
         </div>`;
     }
 
+    private async _connectClient(client: McpClient): Promise<void> {
+        if (this._connecting !== null) return;
+        const session = this._credentials;
+        this._connecting = client;
+        this._notice = null;
+        try {
+            const next = await desktopIpc.connectMcp(client);
+            if (session === this._credentials) {
+                const role = next === 'ClaudeLogin' || next === 'OpenCodeLogin' ? 'alert' : 'status';
+                this._notice = { role, text: this._text(MCP_NEXT[next], { client }) };
+            }
+        } catch {
+            if (session === this._credentials) this._notice = { role: 'alert', text: this._text('mcp_failed', { client }) };
+        } finally {
+            if (session === this._credentials) this._connecting = null;
+        }
+    }
+
+    private _renderConnections() {
+        if (this._phase !== 'picker' && this._phase !== 'chat') return nothing;
+        return html`<div class="connections" role="group" aria-label=${this._text('mcp_group')}>
+            <span>${this._text('mcp_group')}</span>
+            ${this._mcpClients.map(client => html`<button class="chip" data-mcp-client=${client}
+                ?disabled=${this._connecting !== null}
+                aria-busy=${String(this._connecting === client)}
+                aria-label=${this._text('mcp_connect', { client })}
+                @click=${() => void this._connectClient(client)}>
+                ${client}
+            </button>`)}
+            <button class="chip" data-action="manage-mcp" @click=${() => void this._act(() => desktopIpc.manageMcp())}>
+                ${this._text(this._mcpClients.length ? 'mcp_manage' : 'mcp_other')}
+            </button>
+            ${this._connecting === null ? nothing : html`<span role="status">
+                ${this._text('mcp_connecting', { client: this._connecting })}
+            </span>`}
+        </div>`;
+    }
+
     private _renderPicker(): TemplateResult {
         const credentials = this._credentials;
         if (credentials === null) throw new Error('companion: picker requires a session');
@@ -730,10 +811,11 @@ export class CompanionShell extends PlatformElement {
             </div>` : nothing}
             ${this._permissionMode === 'allow_all' ? html`<button class="banner mode" title=${this._text('mode_reset')}
                 @click=${() => void this._setPermissionMode('ask')}><span>${this._text('mode_allow_all_badge')}</span></button>` : nothing}
-            ${this._notice !== '' ? html`<div class="banner notice" role="alert">
-                <span>${this._notice}</span>
-                <button class="chip" @click=${() => { this._notice = ''; }}>${this._text('notice_dismiss')}</button>
+            ${this._notice !== null ? html`<div class="banner notice" role=${this._notice.role}>
+                <span>${this._notice.text}</span>
+                <button class="chip" @click=${() => { this._notice = null; }}>${this._text('notice_dismiss')}</button>
             </div>` : nothing}
+            ${this._renderConnections()}
             <div class="body">
                 ${this._phase === 'loading' ? html`<div class="center"><p class="sub">${this._text('loading')}</p></div>` : nothing}
                 ${this._phase === 'error' ? this._renderError() : nothing}

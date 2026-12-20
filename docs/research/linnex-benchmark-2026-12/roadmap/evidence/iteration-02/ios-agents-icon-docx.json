@@ -1,0 +1,115 @@
+{
+  "streaming_at_result": 1,
+  "result_to_verified_ms": 806,
+  "launch_return": 1275,
+  "/login": 2778,
+  "/static/frontend/index.js": 4142,
+  "/frontend/api/auth/me": 4765,
+  "/frontend/api/companies/me": 5034,
+  "/flows/": 5160,
+  "/flows/static/index.js": 5371,
+  "/flows/api/auth/me": 6479,
+  "/flows/api/companies/me": 6690,
+  "interactive": 10226,
+  "switch": 11979,
+  "requests": [
+    {
+      "route": "/login",
+      "start_ms": 2778,
+      "status": 200,
+      "headers_ms": 1002,
+      "body_ms": 1005
+    },
+    {
+      "route": "/static/frontend/index.js",
+      "start_ms": 4142,
+      "status": 200,
+      "headers_ms": 15,
+      "body_ms": 32
+    },
+    {
+      "route": "/frontend/api/auth/me",
+      "start_ms": 4765,
+      "status": 200,
+      "headers_ms": 220,
+      "body_ms": 220
+    },
+    {
+      "route": "/frontend/api/companies/me",
+      "start_ms": 5034,
+      "status": 200,
+      "headers_ms": 48,
+      "body_ms": 48
+    },
+    {
+      "route": "/flows/",
+      "start_ms": 5160,
+      "status": 200,
+      "headers_ms": 113,
+      "body_ms": 117
+    },
+    {
+      "route": "/flows/static/index.js",
+      "start_ms": 5371,
+      "status": 304,
+      "headers_ms": 325,
+      "body_ms": 328
+    },
+    {
+      "route": "/flows/api/auth/me",
+      "start_ms": 6479,
+      "status": 200,
+      "headers_ms": 192,
+      "body_ms": 193
+    },
+    {
+      "route": "/flows/api/companies/me",
+      "start_ms": 6690,
+      "status": 200,
+      "headers_ms": 149,
+      "body_ms": 149
+    },
+    {
+      "route": "/flows/api/companies/me",
+      "start_ms": 11884,
+      "status": 200,
+      "headers_ms": 270,
+      "body_ms": 270
+    },
+    {
+      "route": "switch",
+      "start_ms": 11979,
+      "status": 200,
+      "headers_ms": 272,
+      "body_ms": 272
+    },
+    {
+      "route": "/flows/",
+      "start_ms": 12292,
+      "status": 200,
+      "headers_ms": 27,
+      "body_ms": 27
+    },
+    {
+      "route": "/flows/static/index.js",
+      "start_ms": 12398,
+      "status": 200,
+      "headers_ms": 28,
+      "body_ms": 34
+    },
+    {
+      "route": "/flows/api/auth/me",
+      "start_ms": 12725,
+      "status": 200,
+      "headers_ms": 276,
+      "body_ms": 283
+    },
+    {
+      "route": "/flows/api/companies/me",
+      "start_ms": 13037,
+      "status": 200,
+      "headers_ms": 162,
+      "body_ms": 162
+    }
+  ]
+}

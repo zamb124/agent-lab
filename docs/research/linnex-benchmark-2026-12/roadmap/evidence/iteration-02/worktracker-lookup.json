@@ -1,0 +1,16 @@
+{
+  "start_utc": "2026-12-19T11:13:00Z",
+  "end_utc_exclusive": "2026-12-19T11:19:39Z",
+  "http_route": "/events/{event_id}/terminal",
+  "404_by_os": {
+    "iOS": 75,
+    "Android": 40
+  },
+  "commands": [
+    {
+      "command": "worktracker/work_items/mine_summary_requested",
+      "terminal": "worktracker/work_items/mine_summary_failed",
+      "count": 11
+    }
+  ]
+}

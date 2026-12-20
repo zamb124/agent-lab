@@ -29,7 +29,7 @@ The component provides the shared platform interface for services launcher. The 
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The suite checks links, press cancellation, keyboard activation, disabled tiles and stable icon geometry.
 
 ## Keyboard and accessibility
 

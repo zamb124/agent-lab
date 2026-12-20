@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import ClassVar, Self, override
 
 from oxyde import Field as DbField
@@ -22,8 +22,9 @@ from core.mail.models.contracts import (
 from core.mail.models.mailbox_sync_cursor import MailboxSyncCursor
 from core.models.base import StrictBaseModel
 from core.models.calendar_models import CalendarAutolinkStatus
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, require_json_object, require_serializer_json_object
+from core.utils.time import utcnow
 
 
 class MailboxBinding(PlatformModel):
@@ -94,8 +95,8 @@ class MailboxBinding(PlatformModel):
         exclude=True,
         db_reverse_fk="company_mail_connection_id",
     )
-    created_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
 
     @model_serializer(mode="wrap", when_used="json")
     def _json_without_password(self, handler: SerializerFunctionWrapHandler) -> JsonObject:
@@ -126,7 +127,7 @@ class MailboxBinding(PlatformModel):
             )
         if self.kind == MailboxBindingKind.USER and (self.user_id is None or self.user_id == ""):
             raise ValueError("user mailbox binding requires user_id")
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = utcnow()
 
     @property
     def has_password(self) -> bool:
@@ -206,7 +207,7 @@ class MailboxBinding(PlatformModel):
             raise ValueError("limit must be >= 1")
         if auth_error_cooldown_seconds < 0:
             raise ValueError("auth_error_cooldown_seconds must be >= 0")
-        cooldown_cutoff = datetime.now(timezone.utc) - timedelta(
+        cooldown_cutoff = utcnow() - timedelta(
             seconds=auth_error_cooldown_seconds
         )
         rows = await execute_raw(
@@ -265,7 +266,7 @@ class MailboxBinding(PlatformModel):
         """Число готовых к синхронизации привязок. Тот же отбор, что у list_sync_ready_by_last_synced_at_asc. Порядка нет."""
         if auth_error_cooldown_seconds < 0:
             raise ValueError("auth_error_cooldown_seconds must be >= 0")
-        cooldown_cutoff = datetime.now(timezone.utc) - timedelta(
+        cooldown_cutoff = utcnow() - timedelta(
             seconds=auth_error_cooldown_seconds
         )
         rows = await execute_raw(
@@ -319,7 +320,7 @@ class MailboxBinding(PlatformModel):
             auth_error_cooldown_seconds=auth_error_cooldown_seconds,
             folder=folder,
         )
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         max_lag_seconds = 0
         for binding in candidates:
             cursor = await MailboxSyncCursor.objects.filter(
@@ -390,7 +391,7 @@ class MailboxBinding(PlatformModel):
             calendar_autolink_status=binding.calendar_autolink_status,
             calendar_autolink_detail=binding.calendar_autolink_detail,
             password_encrypted=binding.password_encrypted,
-            updated_at=datetime.now(timezone.utc),
+            updated_at=utcnow(),
         )
         stored = await cls.by_mailbox_binding_id(binding.company_id, binding.mailbox_binding_id)
         if stored is None:

@@ -1,0 +1,3 @@
+OK 1000000 calendar events before 0031, 100000 receipts
+OK lock timeout and rollback in 2.712s
+OK 0031 36.842s, cluster WAL delta 468139984 bytes, 0 differences, second run empty

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import tempfile
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from math import asin, cos, radians, sin, sqrt
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -38,6 +39,7 @@ from core.http import get_httpx_client
 from core.logging import get_logger
 from core.tasks import enqueue
 from core.types import SqlParameterValue
+from core.utils.time import parse_instant, utcnow
 
 if TYPE_CHECKING:
     from osmium.osm import NodeRef, TagList
@@ -582,14 +584,14 @@ class OsmImportService:
         state = await self._ensure_state()
 
         state.status = GeoImportStatus.DOWNLOADING
-        state.started_at = datetime.now(UTC)
-        state.updated_at = datetime.now(UTC)
+        state.started_at = utcnow()
+        state.updated_at = utcnow()
         _ = await state.save()
 
         regions = await GeoRegion.list_enabled_by_name_asc()
         if not regions:
             state.status = GeoImportStatus.IDLE
-            state.updated_at = datetime.now(UTC)
+            state.updated_at = utcnow()
             _ = await state.save()
             return {"skipped": True, "reason": "no_regions"}
 
@@ -597,7 +599,7 @@ class OsmImportService:
             downloaded = await self._download_if_newer(state, regions)
             if downloaded is None:
                 state.status = GeoImportStatus.IDLE
-                state.updated_at = datetime.now(UTC)
+                state.updated_at = utcnow()
                 _ = await state.save()
                 return {"skipped": True, "reason": "not_modified"}
             bundles, cleanup_paths, source_modified = downloaded
@@ -622,7 +624,7 @@ class OsmImportService:
         except Exception as exc:
             state.status = GeoImportStatus.FAILED
             state.last_error = f"{type(exc).__name__}: {exc}"[:2000]
-            state.updated_at = datetime.now(UTC)
+            state.updated_at = utcnow()
             _ = await state.save()
             raise
 
@@ -674,11 +676,9 @@ class OsmImportService:
                         _ = head.raise_for_status()
                         lm = head.headers.get("last-modified")
                         modified = (
-                            datetime.strptime(
-                                lm, "%a, %d %b %Y %H:%M:%S %Z"
-                            ).replace(tzinfo=UTC)
+                            parse_instant(parsedate_to_datetime(lm))
                             if lm
-                            else datetime.now(UTC)
+                            else utcnow()
                         )
                     if newest is None or modified > newest:
                         newest = modified
@@ -730,7 +730,7 @@ class OsmImportService:
         state = await GeoImportState.get_state()
         assert state is not None
         state.status = GeoImportStatus.IMPORTING
-        state.updated_at = datetime.now(UTC)
+        state.updated_at = utcnow()
         _ = await state.save()
 
         bs = self._settings.import_batch_size
@@ -907,7 +907,7 @@ class OsmImportService:
         state.rows_barriers = totals.get("barriers", 0)
         state.rows_signals = totals.get("signals", 0)
         state.last_error = ""
-        now = datetime.now(UTC)
+        now = utcnow()
         state.finished_at = now
         state.updated_at = now
         _ = await state.save()

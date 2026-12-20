@@ -16,7 +16,7 @@ import '@platform/lib/components/platform-user-chip.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '../components/worktracker-work-item-card.js';
 import '../components/worktracker-list-section.js';
-import '../components/worktracker-page-header.js';
+import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
@@ -266,11 +266,10 @@ export class WorktrackerQueueDetailPage extends PlatformPage {
         const items = this._workItems.items;
         const queueLabel = queue && typeof queue.name === 'string' ? queue.name : this.workQueueId;
         return html`
-            <worktracker-page-header
-                title=${this.t('queue_detail_page.title', { name: queueLabel })}
-                show-breadcrumbs
-                breadcrumb-label=${queueLabel}
-            ></worktracker-page-header>
+            <page-header
+                .title=${this.t('queue_detail_page.title', { name: queueLabel })}
+                .breadcrumbLabel=${queueLabel}
+            ></page-header>
             <div class="wt-page sections">
                 ${this._workItems.loading && items.length === 0
                     ? html`<platform-empty-state loading></platform-empty-state>`

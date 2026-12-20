@@ -2,6 +2,7 @@
  * Static vs expression value editor for PlatformVariable payload.base.
  */
 
+import { surfaceActionStyles } from '../../styles/shared/button.styles.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
@@ -28,10 +29,11 @@ export class PlatformVariableValueEditor extends PlatformElement {
     declare expression: string;
     declare readonly: boolean;
 
-    static override styles: CSSResultGroup = css`
+    static override styles: CSSResultGroup = [PlatformElement.styles, surfaceActionStyles, css`
         :host { display: block; }
         .tabs {
             display: flex;
+            flex-wrap: wrap;
             gap: var(--space-2);
             margin-bottom: var(--space-3);
         }
@@ -44,13 +46,16 @@ export class PlatformVariableValueEditor extends PlatformElement {
             cursor: pointer;
             font-size: var(--text-sm);
         }
-        .tab.active {
+        .tab:disabled { cursor: default; opacity: 0.6; }
+        .tab[aria-pressed="true"] {
+            --_surface-hover: var(--accent-subtle);
+            --_surface-hover-border: var(--accent);
             border-color: var(--accent);
             color: var(--accent);
             background: var(--accent-subtle);
         }
         .field { margin-bottom: var(--space-3); }
-    `;
+    `];
 
     constructor() {
         super();
@@ -61,6 +66,7 @@ export class PlatformVariableValueEditor extends PlatformElement {
     }
 
     _emitChange(next: VariableValueChangeDetail): void {
+        if (this.readonly) return;
         this.dispatchEvent(new CustomEvent('change', {
             bubbles: true,
             composed: true,
@@ -69,7 +75,7 @@ export class PlatformVariableValueEditor extends PlatformElement {
     }
 
     _setKind(kind: string): void {
-        if (this.readonly) {
+        if (this.readonly || kind === this.valueKind) {
             return;
         }
         if (kind !== 'static' && kind !== 'expression') {
@@ -86,50 +92,31 @@ export class PlatformVariableValueEditor extends PlatformElement {
         const kind = this.valueKind === 'expression' ? 'expression' : 'static';
         return html`
             <div class="tabs">
-                <button type="button" class="tab ${kind === 'static' ? 'active' : ''}" ?disabled=${this.readonly} @click=${() => this._setKind('static')}>
-                    ${this.t('editor.value_kind_static')}
-                </button>
-                <button type="button" class="tab ${kind === 'expression' ? 'active' : ''}" ?disabled=${this.readonly} @click=${() => this._setKind('expression')}>
-                    ${this.t('editor.value_kind_expression')}
-                </button>
+                ${(['static', 'expression'] as const).map(option => html`
+                    <button type="button" class="tab surface-action" aria-pressed=${String(kind === option)}
+                        ?disabled=${this.readonly} @click=${() => this._setKind(option)}>
+                        ${this.t(option === 'static' ? 'editor.value_kind_static' : 'editor.value_kind_expression')}
+                    </button>
+                `)}
             </div>
-            ${kind === 'static'
-                ? html`
-                    <div class="field">
-                        <platform-field
-                            type="text"
-                            mode="edit"
-                            .label=${this.t('editor.field_static_value')}
-                            .value=${this.value}
-                            ?disabled=${this.readonly}
-                            @change=${(e: CustomEvent<{ value?: unknown }>) => {
-                                this._emitChange({
-                                    value_kind: 'static',
-                                    value: typeof e.detail.value === 'string' ? e.detail.value : '',
-                                    expression: this.expression,
-                                });
-                            }}
-                        ></platform-field>
-                    </div>
-                `
-                : html`
-                    <div class="field">
-                        <platform-field
-                            type="text"
-                            mode="edit"
-                            .label=${this.t('editor.field_expression')}
-                            .value=${this.expression}
-                            ?disabled=${this.readonly}
-                            @change=${(e: CustomEvent<{ value?: unknown }>) => {
-                                this._emitChange({
-                                    value_kind: 'expression',
-                                    value: this.value,
-                                    expression: typeof e.detail.value === 'string' ? e.detail.value : '',
-                                });
-                            }}
-                        ></platform-field>
-                    </div>
-                `}
+            <div class="field">
+                <platform-field
+                    type="string"
+                    mode="edit"
+                    .label=${this.t(kind === 'static' ? 'editor.field_static_value' : 'editor.field_expression')}
+                    .value=${kind === 'static' ? this.value : this.expression}
+                    ?disabled=${this.readonly}
+                    @change=${(e: CustomEvent<{ value?: unknown }>) => {
+                        e.stopPropagation();
+                        const text = typeof e.detail.value === 'string' ? e.detail.value : '';
+                        this._emitChange({
+                            value_kind: kind,
+                            value: kind === 'static' ? text : this.value,
+                            expression: kind === 'expression' ? text : this.expression,
+                        });
+                    }}
+                ></platform-field>
+            </div>
         `;
     }
 }

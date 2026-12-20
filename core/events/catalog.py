@@ -9,6 +9,8 @@ Redis HASH `platform:event_catalog`; полный каталог платфор�
 
 from __future__ import annotations
 
+from redis.exceptions import TimeoutError as RedisTimeoutError
+
 from core.events.redis_client import require_platform_events_redis
 from core.events.registry import (
     PlatformEventCatalogEntry,
@@ -33,7 +35,13 @@ async def store_registered_platform_events() -> None:
         return
     mapping = {entry.event_type: entry.model_dump_json() for entry in entries}
     client = require_platform_events_redis()
-    _ = await client.hset(PLATFORM_EVENT_CATALOG_KEY, mapping=mapping)
+    # HSET of the same snapshot is idempotent even if only the acknowledgement timed out.
+    # Keep this retry local: a replayed XADD could dispatch work twice.
+    try:
+        _ = await client.hset(PLATFORM_EVENT_CATALOG_KEY, mapping=mapping)
+    except RedisTimeoutError:
+        logger.warning("platform_event.catalog_store_timeout", entries=len(mapping))
+        _ = await client.hset(PLATFORM_EVENT_CATALOG_KEY, mapping=mapping)
     logger.info("platform_event.catalog_stored", entries=len(mapping))
 
 

@@ -14,6 +14,10 @@ on:
         description: New build number
         type: string
         required: true
+      draft_listing:
+        description: Fill an existing Apple draft without submitting it (build mode only)
+        type: boolean
+        default: false
       mode:
         description: Choose internal to upload to TestFlight
         type: choice
@@ -35,12 +39,15 @@ jobs:
         with:
           node-version: '26'
       - run: make mobile-test
+      - run: npm ci
       - name: Archive with automatic signing
+        id: archive
         env:
           PRODUCT: ${{ inputs.product }}
           VERSION: ${{ inputs.version }}
           BUILD: ${{ inputs.build }}
           MODE: ${{ inputs.mode }}
+          ASO_DRAFT: ${{ inputs.draft_listing && 'apple' || '' }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_P8_BASE64: ${{ secrets.ASC_P8_BASE64 }}
@@ -51,3 +58,11 @@ jobs:
           printf '%s' "$ASC_P8_BASE64" | base64 -D > "$ASC_P8"
           unset ASC_P8_BASE64
           bash mobile/scripts/internal.sh "$PRODUCT" ios "$VERSION" "$BUILD" "$MODE"
+      - name: Store listing and screenshots
+        if: steps.archive.outputs.aso != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.product }}-ios-${{ inputs.build }}-aso
+          path: ${{ steps.archive.outputs.aso }}
+          if-no-files-found: error
+          retention-days: 14

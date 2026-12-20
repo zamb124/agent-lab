@@ -12,8 +12,12 @@ import pytest
 from httpx2 import AsyncClient
 
 from apps.flows.src.models.code_api import CodeDocumentationResponse
-from core.capabilities.models import CAPABILITY_LANGUAGES, CapabilityDocumentation, CapabilityLanguage
-from core.capabilities.sandbox_libraries import sandbox_modules_for_language
+from core.capabilities.models import (
+    CAPABILITY_LANGUAGES,
+    CapabilityDocumentation,
+    CapabilityLanguage,
+)
+from tests.capabilities.capability_language_helpers import SDK_POLICY
 
 pytestmark = pytest.mark.timeout(120)
 
@@ -117,8 +121,18 @@ async def test_documentation_namespaces_list_every_method(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.parametrize(
+    "language, policy_key",
+    [
+        ("python", "PYTHON_ALLOWED_IMPORT_ROOTS"),
+        ("javascript", "NODE_ALLOWED_PACKAGES"),
+        ("typescript", "NODE_ALLOWED_PACKAGES"),
+        ("go", "GO_ALLOWED_STDLIB_MODULES"),
+        ("csharp", "CSHARP_ALLOWED_USINGS"),
+    ],
+)
 async def test_documentation_imports_cover_sandbox_allowlist(
+    policy_key: str,
     sandbox_services: dict[str, str],
     flows_client_http: AsyncClient,
     auth_headers_system: dict[str, str],
@@ -130,7 +144,7 @@ async def test_documentation_imports_cover_sandbox_allowlist(
     imports = _imports_section(markdown)
     missing = [
         f"{language}: module `{module}` missing in Imports"
-        for module in sandbox_modules_for_language(language)
+        for module in SDK_POLICY[policy_key]
         if f"`{module}`" not in imports
     ]
     assert not missing, "imports gaps:\n" + "\n".join(missing[:10])

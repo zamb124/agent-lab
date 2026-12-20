@@ -1,6 +1,5 @@
 """Модели flow-расписаний: представление платформенного расписания для ExecutionState."""
 
-from datetime import UTC, datetime
 from enum import Enum
 
 from pydantic import Field
@@ -8,6 +7,7 @@ from pydantic import Field
 from core.models import FlexibleBaseModel
 from core.scheduler.models import PlatformScheduleType, ScheduledTaskStatus
 from core.types import JsonObject
+from core.utils.time import Instant, TimeZoneName, utcnow
 
 
 class ContentType(str, Enum):
@@ -29,10 +29,10 @@ class ScheduledTaskInfo(FlexibleBaseModel):
     content_type: ContentType = Field(..., description="Тип контента")
 
     # Конфигурация расписания
-    timezone: str = Field(description="Часовой пояс IANA в планировщике")
+    timezone: TimeZoneName = Field(description="Часовой пояс IANA в планировщике")
     cron: str | None = Field(default=None, description="Cron выражение")
     interval_minutes: int | None = Field(default=None, description="Интервал в минутах")
-    run_at: datetime | None = Field(default=None, description="Время запуска (one_time)")
+    run_at: Instant | None = Field(default=None, description="Время запуска (one_time)")
 
     # Контент
     content: str = Field(..., description="Сообщение или имя tool")
@@ -40,9 +40,9 @@ class ScheduledTaskInfo(FlexibleBaseModel):
     description: str | None = Field(default=None, description="Описание задачи")
 
     status: ScheduledTaskStatus = Field(default=ScheduledTaskStatus.PENDING)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
-    executed_at: datetime | None = Field(default=None)
-    next_run: datetime | None = Field(default=None, description="Следующий запуск")
+    created_at: Instant = Field(default_factory=utcnow)
+    executed_at: Instant | None = Field(default=None)
+    next_run: Instant | None = Field(default=None, description="Следующий запуск")
     error_message: str | None = Field(default=None, description="Сообщение об ошибке при FAILED")
 
 

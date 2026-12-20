@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from core.context.context import require_active_company
 from core.integrations.mcp import MCPDiscoveredTool, MCPInitializeResult, MCPToolDefinition
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 from core.types import JsonObject
 
 __all__ = [
@@ -86,14 +86,14 @@ class MCPServerConfig(CompanyScopedModel):
         default_factory=list,
         description="Закэшированные tool_id после синхронизации",
     )
-    last_sync_at: datetime | None = DbField(default=None)
+    last_sync_at: datetime | None = instant_field(default=None)
     description: str | None = DbField(default=None, description="Описание сервера")
     source: MCPServerSource = DbField(default=MCPServerSource.MANUAL)
     catalog_id: str | None = DbField(default=None)
     catalog_snapshot_hash: str | None = DbField(default=None)
     catalog_auto_provisioned: bool = DbField(default=False)
     override_locked: bool = DbField(default=False)
-    override_locked_at: datetime | None = DbField(default=None)
+    override_locked_at: datetime | None = instant_field(default=None)
     override_locked_by_user_id: str | None = DbField(default=None)
     # Вычисляется при ответе API. db_reverse_fk не создаёт колонку.
     icon_url: str | None = DbField(default=None, db_reverse_fk="mcp_server_id")

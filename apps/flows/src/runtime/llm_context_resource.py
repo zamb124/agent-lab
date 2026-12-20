@@ -15,6 +15,8 @@ from apps.flows.src.resources.merge import (
     merge_shared_definition_config_with_patch,
 )
 from core.config import get_settings
+from core.identity.employee_turn import EMPLOYEE_CALL_PREFIX
+from core.identity.flow_employee import is_flow_employee_user_id
 from core.llm_context import (
     LLMContextConfig,
     LLMContextPatch,
@@ -121,6 +123,10 @@ async def resolve_llm_context_resource_patch(
     return LLMContextPatch.model_validate(merged_config)
 
 
+def is_employee_meeting(context_id: str, actor_id: str) -> bool:
+    return context_id.startswith(EMPLOYEE_CALL_PREFIX) and is_flow_employee_user_id(actor_id)
+
+
 async def resolve_llm_context_policy_for_runtime(
     *,
     llm_context_resource_key: str | None,
@@ -131,6 +137,7 @@ async def resolve_llm_context_policy_for_runtime(
     call: LLMContextPatch | JsonObject | None = None,
     company: LLMContextPatch | JsonObject | None = None,
     config: LLMContextConfig | None = None,
+    employee_meeting: bool = False,
 ) -> LLMContextProfile:
     """Разрешает platform -> company -> resource -> node -> inline call для flow runtime."""
     resource = await resolve_llm_context_resource_patch(
@@ -140,8 +147,14 @@ async def resolve_llm_context_policy_for_runtime(
         node_resources_raw=node_resources_raw,
     )
     company_patch = company if company is not None else resolve_company_llm_context_patch()
+    effective = config or get_settings().llm_context
+    # Change only the default. Explicit company/resource/node policy always wins.
+    if employee_meeting and effective.default_profile == "off" and not _has_agent_memory_resource(
+        flow_resources, skill_resources, node_resources_raw
+    ):
+        effective = effective.model_copy(update={"default_profile": "compact"})
     policy = resolve_llm_context_policy(
-        config=config,
+        config=effective,
         company=company_patch,
         resource=resource,
         node=node,
@@ -159,7 +172,6 @@ async def resolve_llm_context_policy_for_runtime(
                 "agent_memory resource contradicts explicit llm_context mode=off: " +
                 "remove the memory resource or drop mode=off"
             )
-        effective = config or get_settings().llm_context
         elevated = effective.model_copy(update={"default_profile": "standard"})
         policy = resolve_llm_context_policy(
             config=elevated,

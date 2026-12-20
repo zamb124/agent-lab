@@ -16,7 +16,6 @@
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime
 from difflib import SequenceMatcher
 
 from pydantic import BaseModel
@@ -35,6 +34,7 @@ from core.http import get_httpx_client
 from core.http.client import SmartProxyClient
 from core.logging import get_logger
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 _SOURCE = "data_mos_ru"
 _LOCK_KEY = "geo.datamos_sync"
@@ -235,7 +235,7 @@ class DataMosImportService:
                     if cells.get("CAD_NUM")
                     else ""
                 ),
-                updated_at=datetime.now(UTC),
+                updated_at=utcnow(),
             )
         )
         return 1

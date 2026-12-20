@@ -12,15 +12,16 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar
 
 from oxyde import Field as DbField
 from oxyde import execute_raw
 
 from apps.geo.models.sql_row import counts_by_region, insert_values_sql, sql_count
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, SqlParameterValue, require_json_object
+from core.utils.time import utcnow
 
 
 class GeoTurnRestriction(PlatformModel):
@@ -44,7 +45,7 @@ class GeoTurnRestriction(PlatformModel):
     via_way: int | None = DbField(default=None)
     via_lat: float | None = DbField(default=None)
     via_lng: float | None = DbField(default=None)
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
 
     @classmethod
     async def delete_in_generation(cls, *, generation: int, osm_id: int) -> None:
@@ -89,7 +90,7 @@ class GeoTurnRestriction(PlatformModel):
         for offset in range(0, len(rows), step):
             chunk = rows[offset : offset + step]
             params: list[SqlParameterValue] = []
-            created_at = datetime.now(UTC)
+            created_at = utcnow()
             for row in chunk:
                 params.extend([row[key] for key in keys])
                 params.extend([generation, created_at])

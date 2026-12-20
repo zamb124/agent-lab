@@ -10,11 +10,16 @@
  *   - кнопка «Top up» открывает FrontendTopupModal
  *   - кнопки «Change plan» (free/basic/premium/enterprise) — billingPlanChangeOp
  */
+import { formatPlatformDate, formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
+import { renderSandboxTime, sandboxTimeStyles } from '@platform/lib/components/sandbox-time.js';
+import { renderProgress } from '@platform/lib/components/progress.js';
 import { statusTagStyles } from '../../styles/frontend-shared.styles.js';
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
+import { billingReadOnly } from '../../app/billing-access.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/glass-card.js';
+import '@platform/lib/components/platform-metric-card.js';
+import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-user-chip.js';
 import { isI18nBundleReady } from '@platform/lib/events/effects/i18n.effect.js';
@@ -53,14 +58,6 @@ function usageRows(value: unknown): Array<[string, Record<string, unknown>]> {
     return rows;
 }
 
-function historyCreatedAt(value: unknown): string {
-    if (value == null || value === '') return '—';
-    if (typeof value !== 'string' && typeof value !== 'number') {
-        throw new Error('billing-page: history created_at must be a string or number');
-    }
-    return new Date(value).toLocaleString();
-}
-
 function historyItems(value: unknown): Record<string, unknown>[] {
     if (value == null) return [];
     if (!isPlainRecord(value) || !Array.isArray(value.items)) {
@@ -91,16 +88,8 @@ function moneyField(value: unknown): number | string | null | undefined {
     throw new Error('billing-page: amount must be a number or string');
 }
 
-function periodLabel(value: unknown): string {
-    if (value === undefined || value === null || value === '') return '—';
-    if (typeof value !== 'string' && typeof value !== 'number') {
-        throw new Error('billing-page: billing_period_start must be a string or number');
-    }
-    return new Date(value).toLocaleDateString();
-}
-
 function _percent(spent: number | string | null | undefined, budget: number | string | null | undefined): number | null {
-    if (!budget || Number(budget) <= 0) return null;
+    if (spent == null || !budget || Number(budget) <= 0) return null;
     return Math.min(100, Math.round((Number(spent) / Number(budget)) * 100));
 }
 
@@ -111,61 +100,51 @@ export class FrontendBillingPage extends PlatformPage {
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
         statusTagStyles,
+        sandboxTimeStyles,
+        responsiveTableStyles,
         css`
             :host { display: block; }
             .grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-                gap: var(--space-4);
-                margin: var(--space-4) 0;
+                grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+                gap: var(--page-card-gap);
+                margin-block: var(--space-3);
             }
-            .stat { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); }
-            .stat-label { font-size: var(--text-xs); color: var(--text-tertiary); text-transform: uppercase; letter-spacing: var(--tracking-wide); }
-            .stat-value { font-size: var(--text-2xl); color: var(--text-primary); font-weight: var(--font-semibold); }
+            @media (min-width: 320px) and (max-width: 599px) {
+                .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            }
             .stat-meta { font-size: var(--text-xs); color: var(--text-tertiary); }
 
-            .progress {
-                width: 100%; height: 6px;
-                background: var(--glass-solid-medium);
-                border-radius: var(--radius-full);
-                overflow: hidden;
-            }
-            .progress > div {
-                height: 100%;
-                background: var(--accent);
-                transition: width 0.3s ease;
-            }
-            .progress.over > div { background: var(--error); }
-
-            .btn-ghost[data-active="true"] {
-                color: var(--text-on-accent); background: var(--accent); border-color: var(--accent);
+            .plan-row .btn[aria-current="true"] {
+                color: var(--selection-text);
+                background: var(--selection-bg);
+                border-color: var(--selection-stroke);
+                opacity: 1;
             }
 
-            .plan-row { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+            .plan-row {
+                display: grid;
+                gap: var(--space-1);
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+            }
+            .plan-row .btn { padding-inline: var(--space-1); white-space: normal; overflow-wrap: anywhere; }
+            @media (max-width: 640px) {
+                .plan-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+                .plan-row .btn { font-size: var(--text-sm); }
+            }
 
-            section { margin-top: var(--space-6); }
+            section:has(> h3) { margin-top: var(--page-section-gap); }
+            .sandbox-time { margin-block-end: var(--space-3); }
             section h3 {
                 color: var(--text-primary);
                 font-size: var(--text-lg);
                 margin: 0 0 var(--space-3) 0;
             }
 
-            table { width: 100%; border-collapse: collapse; }
-            th, td {
-                padding: var(--space-3);
-                border-bottom: 1px solid var(--glass-border-subtle);
-                text-align: left;
-                font-size: var(--text-sm);
+            .records-table .num { font-variant-numeric: tabular-nums; }
+            @media (min-width: 768px) {
+                .records-table .num { text-align: end; }
             }
-            th {
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                text-transform: uppercase; letter-spacing: var(--tracking-wide);
-            }
-            td { color: var(--text-primary); }
-            td.num { text-align: right; font-variant-numeric: tabular-nums; }
-
-
         `,
     ];
 
@@ -174,7 +153,7 @@ export class FrontendBillingPage extends PlatformPage {
         this._subscription = this.useOp('frontend/billing_subscription');
         this._usage = this.useOp('frontend/billing_usage');
         this._history = this.useOp('frontend/billing_history');
-        this._planChange = this.useOp('frontend/billing_plan_change');
+        this._planChange = billingReadOnly ? null : this.useOp('frontend/billing_plan_change');
         this._locale = this.select((s) => {
             const locale = s.i18n.locale;
             if (locale.length === 0) {
@@ -189,12 +168,17 @@ export class FrontendBillingPage extends PlatformPage {
     private _subscription: OpController;
     private _usage: OpController;
     private _history: OpController;
-    private _planChange: OpController;
+    private readonly _planChange: OpController | null;
     private _locale: SelectController<string>;
     private _routerSearch: SelectController<string>;
     private _i18nReady: SelectController<boolean>;
     private _loaded: boolean;
 
+
+    private _amountLabel(value: unknown): string {
+        if (value == null) return '—';
+        return `${this._formatCurrency(value)} ${this.t('frontend_console.currency_rub')}`;
+    }
 
     _formatCurrency(value: unknown) {
         if (value === undefined || value === null) {
@@ -204,7 +188,7 @@ export class FrontendBillingPage extends PlatformPage {
         if (!Number.isFinite(n)) {
             return String(value);
         }
-        return formatPlatformNumber(n, this._locale.value, { maximumFractionDigits: 2 });
+        return formatPlatformNumber(n, this._locale.value, { maximumFractionDigits: Math.abs(n) < 0.01 ? 5 : 2 });
     }
 
     override updated() {
@@ -249,11 +233,11 @@ export class FrontendBillingPage extends PlatformPage {
     }
 
     _topup() {
-        this.openModal(FrontendTopupModal);
+        if (!billingReadOnly) this.openModal(FrontendTopupModal);
     }
 
     _changePlan(plan: string) {
-        this._planChange.run({ plan });
+        this._planChange?.run({ plan });
     }
 
     _renderSubscription(subscription: unknown) {
@@ -263,53 +247,49 @@ export class FrontendBillingPage extends PlatformPage {
         const budget = moneyField(record === null ? undefined : record.monthly_budget);
         const spent = moneyField(record === null ? undefined : record.current_month_spent);
         const periodStart = record === null ? undefined : record.billing_period_start;
-        const rawPct = _percent(spent, budget);
-        const pct = rawPct === null ? 0 : rawPct;
+        const pct = _percent(spent, budget);
         const planName = typeof plan === 'string' && plan !== '' ? this.t(_planTranslationKey(plan)) : '—';
         return html`
             <div class="grid">
-                <glass-card><div class="stat">
-                    <div class="stat-label">${this.t('current_plan.title')}</div>
-                    <div class="stat-value">${planName}</div>
-                </div></glass-card>
-
-                <glass-card><div class="stat">
-                    <div class="stat-label">${this.t('current_plan.balance')}</div>
-                    <div class="stat-value">${this._formatCurrency(balance)} ${this.t('frontend_console.currency_rub')}</div>
-                </div></glass-card>
-
-                <glass-card><div class="stat">
-                    <div class="stat-label">${this.t('budget_usage.spent_this_month')}</div>
-                    <div class="stat-value">${this._formatCurrency(spent)} ${this.t('frontend_console.currency_rub')}</div>
-                    ${positiveAmount(budget)
+                <platform-metric-card .label=${this.t('current_plan.title')} .displayValue=${planName}></platform-metric-card>
+                <platform-metric-card .label=${this.t('current_plan.balance')}
+                    .displayValue=${this._amountLabel(balance)}></platform-metric-card>
+                <platform-metric-card .label=${this.t('budget_usage.spent_this_month')}
+                    .displayValue=${this._amountLabel(spent)}>
+                    ${pct !== null
                         ? html`
-                            <div class="progress ${pct >= 100 ? 'over' : ''}">
-                                <div style="width: ${pct}%"></div>
-                            </div>
+                            ${renderProgress(this.t('budget_usage.spent_this_month'), pct, pct >= 100 ? 'error' : undefined)}
                             <div class="stat-meta">
                                 ${pct}% ${this.t('budget_usage.used')} · ${this.t('current_plan.monthly_limit')}: ${this._formatCurrency(budget)}
                             </div>
                         `
-                        : html`<div class="stat-meta">${this.t('current_plan.no_limit')}</div>`
+                        : html`<div class="stat-meta">${positiveAmount(budget)
+                            ? this.t('current_plan.monthly_limit') + ' ' + this._formatCurrency(budget)
+                            : this.t('current_plan.no_limit')}</div>`
                     }
-                </div></glass-card>
-
-                <glass-card><div class="stat">
-                    <div class="stat-label">${this.t('budget_usage.billing_period')}</div>
-                    <div class="stat-value">${periodLabel(periodStart)}</div>
-                </div></glass-card>
+                </platform-metric-card>
+                <platform-metric-card .label=${this.t('budget_usage.billing_period')}
+                    .displayValue=${formatPlatformDate(periodStart, this._locale.value)}></platform-metric-card>
             </div>
 
+            ${renderSandboxTime(this, record?.sandbox)}
+            ${this._renderPlans(plan)}
+        `;
+    }
+
+    private _renderPlans(plan: unknown) {
+        if (!this._planChange) return nothing;
+        const busy = this._planChange.busy;
+        const current = typeof plan === 'string' ? plan.toLowerCase() : '';
+        return html`
             <div class="plan-row">
-                ${PLAN_KEYS.map((p) => {
-                    const planLower = typeof plan === 'string' ? plan.toLowerCase() : '';
-                    return html`
+                ${PLAN_KEYS.map(p => html`
                     <button class="btn btn-ghost"
-                        data-active=${planLower === p ? 'true' : 'false'}
-                        ?disabled=${planLower === p || this._planChange.busy}
+                        aria-current=${current === p ? 'true' : 'false'}
+                        ?disabled=${current === p || busy}
                         @click=${() => this._changePlan(p)}
                     >${this.t(`tariff_plans.${p}.name`)}</button>
-                `;})}
+                `)}
             </div>
         `;
     }
@@ -322,14 +302,10 @@ export class FrontendBillingPage extends PlatformPage {
             <section>
                 <h3>${this.t('usage_stats.title')}</h3>
                 <div class="grid">
-                    <glass-card><div class="stat">
-                        <div class="stat-label">${this.t('usage_stats.total_cost')}</div>
-                        <div class="stat-value">${this._formatCurrency(usage.total_cost)} ${this.t('frontend_console.currency_rub')}</div>
-                    </div></glass-card>
-                    <glass-card><div class="stat">
-                        <div class="stat-label">${this.t('usage_stats.total_calls')}</div>
-                        <div class="stat-value">${shownCount(usage.total_calls)}</div>
-                    </div></glass-card>
+                    <platform-metric-card .label=${this.t('usage_stats.total_cost')}
+                        .displayValue=${this._amountLabel(usage.total_cost)}></platform-metric-card>
+                    <platform-metric-card .label=${this.t('usage_stats.total_calls')}
+                        .displayValue=${String(shownCount(usage.total_calls))}></platform-metric-card>
                 </div>
             </section>
 
@@ -338,7 +314,7 @@ export class FrontendBillingPage extends PlatformPage {
                 ${resourceRows.length === 0
                     ? html`<platform-empty-state icon="database" title=${this.t('resources.no_data')}></platform-empty-state>`
                     : html`
-                        <table>
+                        <div class="records-table-scroll"><table class="records-table">
                             <thead><tr>
                                 <th>${this.t('resources.resource')}</th>
                                 <th class="num">${this.t('resources.calls')}</th>
@@ -347,13 +323,13 @@ export class FrontendBillingPage extends PlatformPage {
                             <tbody>
                                 ${resourceRows.map(([resource, info]) => html`
                                     <tr>
-                                        <td>${resource}</td>
-                                        <td class="num">${shownCount(info.calls)}</td>
-                                        <td class="num">${this._formatCurrency(info.cost)}</td>
+                                        <td data-label=${this.t('resources.resource')}>${resource === 'sandbox:millisecond' ? this.t('sandbox_time.resource', null, 'platform') : resource}</td>
+                                        <td class="num" data-label=${this.t('resources.calls')}>${shownCount(info.calls)}</td>
+                                        <td class="num" data-label=${this.t('resources.cost')}>${this._formatCurrency(info.cost)}</td>
                                     </tr>
                                 `)}
                             </tbody>
-                        </table>
+                        </table></div>
                     `
                 }
             </section>
@@ -363,7 +339,7 @@ export class FrontendBillingPage extends PlatformPage {
                 ${userRows.length === 0
                     ? html`<platform-empty-state icon="users" title=${this.t('users.no_data')}></platform-empty-state>`
                     : html`
-                        <table>
+                        <div class="records-table-scroll"><table class="records-table">
                             <thead><tr>
                                 <th>${this.t('users.user')}</th>
                                 <th class="num">${this.t('users.calls')}</th>
@@ -372,13 +348,13 @@ export class FrontendBillingPage extends PlatformPage {
                             <tbody>
                                 ${userRows.map(([user, info]) => html`
                                     <tr>
-                                        <td><platform-user-chip user-id=${user}></platform-user-chip></td>
-                                        <td class="num">${shownCount(info.calls)}</td>
-                                        <td class="num">${this._formatCurrency(info.cost)}</td>
+                                        <td data-label=${this.t('users.user')}><platform-user-chip user-id=${user}></platform-user-chip></td>
+                                        <td class="num" data-label=${this.t('users.calls')}>${shownCount(info.calls)}</td>
+                                        <td class="num" data-label=${this.t('users.cost')}>${this._formatCurrency(info.cost)}</td>
                                     </tr>
                                 `)}
                             </tbody>
-                        </table>
+                        </table></div>
                     `
                 }
             </section>
@@ -430,7 +406,7 @@ export class FrontendBillingPage extends PlatformPage {
         return html`
             <section>
                 <h3>${this.t('payment_history.title')}</h3>
-                <table>
+                <div class="records-table-scroll"><table class="records-table">
                     <thead><tr>
                         <th>${this.t('history_table.date')}</th>
                         <th class="num">${this.t('history_table.amount')}</th>
@@ -446,16 +422,16 @@ export class FrontendBillingPage extends PlatformPage {
                             const note = this._historyNote(p);
                             return html`
                                 <tr>
-                                    <td>${historyCreatedAt(p.created_at)}</td>
-                                    <td class="num">${this._formatCurrency(p.amount)}</td>
-                                    <td>${this._historyProviderLabel(p)}</td>
-                                    <td>${note === '' ? '—' : note}</td>
-                                    <td><span class="status-tag ${status}">${statusLabel}</span></td>
+                                    <td data-label=${this.t('history_table.date')}>${formatPlatformDateTime(p.created_at, this._locale.value)}</td>
+                                    <td class="num" data-label=${this.t('history_table.amount')}>${this._formatCurrency(p.amount)}</td>
+                                    <td data-label=${this.t('history_table.provider')}>${this._historyProviderLabel(p)}</td>
+                                    <td data-label=${this.t('history_table.comment')}>${note === '' ? '—' : note}</td>
+                                    <td data-label=${this.t('history_table.status')}><span class="status-tag ${status}">${statusLabel}</span></td>
                                 </tr>
                             `;
                         })}
                     </tbody>
-                </table>
+                </table></div>
             </section>
         `;
     }
@@ -471,9 +447,9 @@ export class FrontendBillingPage extends PlatformPage {
                 title=${this.t('frontend_console.page_title')}
                 subtitle=${this.t('frontend_console.balance_available')}
             >
-                <button slot="actions" class="btn btn-primary" @click=${this._topup}>
+                ${billingReadOnly ? nothing : html`<button slot="actions" class="btn btn-primary" @click=${this._topup}>
                     ${this.t('frontend_console.top_up')}
-                </button>
+                </button>`}
             </page-header>
             ${loading
                 ? html`<platform-empty-state loading></platform-empty-state>`

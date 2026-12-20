@@ -1,6 +1,6 @@
 # Файлы платформы. Маршруты, настройки и границы проверки
 
-Аудит 15 декабря 2026 · [План завершения от 17 декабря](files-completion-plan.md) · [Архитектура и условия приёмки](files-architecture-plan.md) · [Аргументы чтения](../../core/files/reader/models.py) · [Операции](../../core/files/operations.py) · [Обработчики Sandbox](../../apps/sandbox/capability/services/registry.py)
+Аудит 15 декабря 2026 · [План завершения от 17 декабря](files-completion-plan.md) · [Архитектура и условия приёмки](files-architecture-plan.md) · [Аргументы чтения](../../core/files/reader/models.py) · [Операции](../../core/files/operations.py) · [Обработчики Sandbox](../../apps/sandbox/capabilities.json)
 
 ## Как выбрать операцию
 

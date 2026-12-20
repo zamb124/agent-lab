@@ -15,6 +15,7 @@ import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
+import { notificationMotionStyles } from '@platform/lib/styles/shared/motion.styles.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
@@ -26,6 +27,7 @@ export class SyncCallIncomingModal extends PlatformElement {
 
     static override properties: PropertyDeclarations = {
         open: { type: Boolean, reflect: true },
+        closing: { type: Boolean, reflect: true },
         callId: { type: String },
         callType: { type: String },
         channelId: { type: String },
@@ -34,6 +36,7 @@ export class SyncCallIncomingModal extends PlatformElement {
         channelDisplayName: { type: String },
     };
     declare open: boolean;
+    declare closing: boolean;
     declare callId: string;
     declare callType: string;
     declare channelId: string;
@@ -41,34 +44,38 @@ export class SyncCallIncomingModal extends PlatformElement {
     declare callerDisplayName: string;
     declare channelDisplayName: string;
 
-    static override styles: CSSResultGroup = css`
+    static override styles: CSSResultGroup = [PlatformElement.styles, notificationMotionStyles, css`
         :host {
             position: fixed;
-            top: var(--space-4);
-            right: var(--space-4);
+            top: max(var(--space-3), var(--platform-safe-top));
+            right: max(var(--space-3), var(--platform-safe-right));
             z-index: var(--z-max);
-            width: min(22rem, calc(100% - 2 * var(--space-4)));
+            width: min(22rem, calc(100% - 2 * var(--space-3) - var(--platform-safe-left) - var(--platform-safe-right)));
             display: none;
         }
-        :host([open]) { display: block; }
+        :host([open]), :host([closing]) { display: block; }
         .card {
+            display: flex;
+            align-items: center;
+            gap: var(--space-2);
             background: var(--glass-solid-medium);
             border: 1px solid var(--glass-border-medium);
-            border-radius: var(--radius-md);
-            padding: var(--space-4);
+            border-radius: var(--radius-xl);
+            padding: var(--space-3);
             overflow-wrap: anywhere;
             box-shadow: var(--glass-shadow-medium);
         }
-        .head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
-        .meta { color: var(--text-secondary); font-size: var(--text-xs); margin-bottom: var(--space-3); }
+        .head { flex: 1; min-width: 0; }
+        .meta, .caller { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .meta { color: var(--text-secondary); font-size: var(--text-xs); }
         .caller { font-weight: var(--font-semibold); }
-        .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
-    `;
+        .actions { display: flex; gap: var(--space-2); }
+    `];
     private _accept: OpController;
     private _decline: OpController;
     private _modalId: string;
     private _modalKind: string;
-    private _ringtone: any;
+    private _ringtone: HTMLAudioElement | null = null;
 
     constructor() {
         super();
@@ -109,25 +116,18 @@ export class SyncCallIncomingModal extends PlatformElement {
     async _onAccept() {
         if (!this.callId) return;
         await this._accept.run({ call_id: this.callId });
-        this.dispatch('sync/call_ui/incoming_dismissed', null);
-        this.dispatch('sync/call_ui/overlay_opened', {
-            call_id: this.callId,
-            call_type: this.callType,
-            channel_id: this.channelId,
-        });
-        this.close();
     }
 
     async _onDecline() {
         if (!this.callId) return;
         await this._decline.run({ call_id: this.callId });
+        if (this._decline.error || !this.isConnected) return;
         this.dispatch('sync/call_ui/incoming_dismissed', null);
         this.close();
     }
 
     _resolveCallerName() {
         if (typeof this.callerDisplayName === 'string' && this.callerDisplayName !== '') return this.callerDisplayName;
-        if (typeof this.callerUserId === 'string' && this.callerUserId !== '') return this.callerUserId;
         return this.t('call_incoming.unknown_caller');
     }
 
@@ -136,23 +136,19 @@ export class SyncCallIncomingModal extends PlatformElement {
         const channelLabel = typeof this.channelDisplayName === 'string' ? this.channelDisplayName : '';
         return html`
             <div class="card">
-                <div class="head">
-                    ${this.callerUserId ? html`
-                        <platform-user-chip user-id=${this.callerUserId} size="md" ?interactive=${false}></platform-user-chip>
-                    ` : html`<platform-icon name="user" size="32"></platform-icon>`}
-                    <div>
-                        <div class="caller">${callerName}</div>
-                        <div class="meta">${channelLabel}</div>
-                    </div>
+                <div class="head" role="status">
+                    <div class="meta">${this.t('call_incoming.subtitle')}</div>
+                    ${this.callerUserId && !this.callerDisplayName ? html`
+                        <platform-user-chip user-id=${this.callerUserId} size="md" .interactive=${false}></platform-user-chip>
+                    ` : html`<div class="caller" title=${callerName}>${callerName}</div>`}
+                    <div class="meta" title=${channelLabel}>${channelLabel}</div>
                 </div>
-                <div class="meta">${this.t('call_incoming.subtitle')}</div>
                 <div class="actions">
-                    <platform-button variant="ghost" danger @click=${this._onDecline}>
-                        ${this.t('call_incoming.action_decline')}
-                    </platform-button>
-                    <platform-button variant="primary" @click=${this._onAccept}>
-                        ${this.t('call_incoming.action_accept')}
-                    </platform-button>
+                    <platform-button danger density="touch" icon-only icon="phone-ended" title=${this.t('call_incoming.action_decline')}
+                        ?disabled=${this._accept.busy || this._decline.busy} @click=${this._onDecline}></platform-button>
+                    <platform-button density="touch" icon-only icon=${this.callType === 'audio' ? 'phone' : 'videocam'}
+                        title=${this.t('call_incoming.action_accept')}
+                        ?disabled=${this._accept.busy || this._decline.busy} @click=${this._onAccept}></platform-button>
                 </div>
             </div>
         `;

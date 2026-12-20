@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
 from operator import not_
 from typing import Literal, TypeAlias
 
@@ -18,6 +17,7 @@ from core.files.models import FileRecord
 from core.files.urls import files_download_url
 from core.models import StrictBaseModel
 from core.types import JsonObject, JsonValue, require_json_object
+from core.utils.time import Instant
 
 DOWNLOAD_FILE_ID_RE = re.compile(r"/files/download/([^/?#]+)")
 
@@ -56,7 +56,7 @@ class FileRef(StrictBaseModel):
     file_size: int = Field(ge=0)
     checksum: str | None = Field(default=None, min_length=1)
     is_public: bool | None = None
-    created_at: datetime | None = None
+    created_at: Instant | None = None
     capabilities: FileCapabilities = Field(default_factory=FileCapabilities)
     warnings: list[str] = Field(default_factory=list, exclude_if=not_)
 

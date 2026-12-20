@@ -4,11 +4,11 @@
 """
 
 import html
-from datetime import datetime, timezone
 
 from fastapi.responses import HTMLResponse
 
 from core.types import JsonValue
+from core.utils.time import utcnow
 
 
 def build_company_access_error_html(
@@ -19,7 +19,7 @@ def build_company_access_error_html(
     """message — отображаемый текст, уже безопасно не считаем (экранируем)."""
     safe_message = html.escape(message, quote=True)
     safe_platform_name = html.escape(platform_name, quote=True)
-    year = datetime.now(timezone.utc).year
+    year = utcnow().year
     return f"""<!DOCTYPE html>
 <html lang="ru">
 <head>

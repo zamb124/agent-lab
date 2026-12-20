@@ -30,7 +30,7 @@ The component provides the shared platform interface for timezone picker. The im
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The contract runs the browser scenarios in [`platform-timezone-picker.spec.ts`](../../../../frontend_core/browser/components/platform-timezone-picker.spec.ts).
 
 ## Keyboard and accessibility
 

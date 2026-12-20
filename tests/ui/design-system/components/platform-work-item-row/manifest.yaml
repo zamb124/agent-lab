@@ -7,13 +7,12 @@ import: "@platform/lib/components/platform-work-item-row.js"
 variants:
   - id: default
     props:
-      work-item-id: "demo-1"
       selected: true
-      show-preview: true
       item:
-      id: "1"
-      label: "Договор поставки"
-      title: "Договор поставки"
+        work_item_id: "demo-1"
+        title: "Договор поставки"
+        state: "open"
+        kind: "generic"
     scenarios: [render]
 playwright:
   min_steps: 2

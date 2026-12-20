@@ -5,21 +5,11 @@
 
 import { searchControl } from '../helpers/dom.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
-import { resetPlatformState } from '../helpers/reset.js';
-import { bootstrapPlatformBus, collectFactories, getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
-import { registerFactory } from '@platform/lib/events/factory-registry.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
+import { bootstrapChatList, seedSyncTranslations } from './chat-list-fixture.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { channelsResource } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
 import { companyMembersResource } from '../../../../apps/sync/ui/events/resources/members.resource.js';
-import { chatUiResource } from '../../../../apps/sync/ui/events/resources/chat-ui.resource.js';
-import {
-    callUiResource,
-    channelCreateAdhocCallOp,
-    callInviteOp,
-} from '../../../../apps/sync/ui/events/resources/calls.resource.js';
-import { presenceResource } from '../../../../apps/sync/ui/events/resources/presence.resource.js';
-import syncEn from '../../../../core/i18n/translations/en/sync.json' with { type: 'json' };
 import '../../../../apps/sync/ui/components/sync-chat-list.js';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
@@ -29,33 +19,8 @@ const SHOT_SEARCH = '/tmp/sync-chat-list-empty-search.png';
 const SHOT_PAGE = '/tmp/sync-chat-list-page.png';
 const SHOT_EMPTY = '/tmp/sync-chat-list-empty.png';
 
-const FACTORIES = [
-    channelsResource,
-    companyMembersResource,
-    chatUiResource,
-    callUiResource,
-    channelCreateAdhocCallOp,
-    callInviteOp,
-    presenceResource,
-];
-
 const LONG_CHANNEL = 'Ночная смена поддержки клиентов и выездных бригад на этих выходных';
 const LONG_MEMBER = 'Очень длинное имя участника которое не помещается в строку';
-
-function seedSyncTranslations() {
-    const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.en;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, sync: syncEn } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'en', default_namespace: 'sync' },
-        { source: 'system' },
-    );
-}
 
 function channel(fields: {
     channel_id: string;
@@ -203,17 +168,7 @@ describe('sync chat list section tracking', function () {
     this.timeout(30_000);
 
     beforeEach(async () => {
-        resetPlatformState();
-        setDefaultI18nNamespace('sync');
-        for (const factory of FACTORIES) registerFactory(factory);
-        const collected = collectFactories(FACTORIES);
-        bootstrapPlatformBus({
-            baseUrl: '',
-            routes: [],
-            slices: collected.slices,
-            effects: [],
-        });
-        seedSyncTranslations();
+        bootstrapChatList();
         await ensureTokensLoaded();
         await setViewport({ width: 1100, height: 900 });
         document.body.style.margin = '0';
@@ -339,11 +294,11 @@ describe('sync chat list section tracking', function () {
         input.value = 'zzzz';
         input.dispatchEvent(new Event('input', { bubbles: true }));
         await elementUpdated(list());
-        await waitUntil(() => text().includes('No chats yet.') && subheader() === null, 'empty search', { timeout: 4000 });
+        await waitUntil(() => text().includes('No results') && subheader() === null, 'empty search', { timeout: 4000 });
         expect(list().shadowRoot?.querySelector('sync-channel-row')).to.equal(null);
         const emptySearch = list().shadowRoot?.querySelector('platform-empty-state');
         if (!(emptySearch instanceof HTMLElement)) throw new Error('empty search state required');
-        expect(emptySearch.getAttribute('title')).to.equal('No chats yet.');
+        expect(emptySearch.getAttribute('title')).to.equal('No results');
         const idleGroups = scopeButton('Search in groups and channels');
         const idleDirect = scopeButton('Search in direct messages');
         expect(idleGroups.getAttribute('aria-pressed')).to.equal('false');

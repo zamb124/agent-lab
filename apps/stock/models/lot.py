@@ -20,7 +20,7 @@ from oxyde import Field as DbField
 from oxyde import Index
 
 from apps.stock.models.common import STOCK_DB
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class StockLot(PlatformModel):
@@ -52,12 +52,12 @@ class StockLot(PlatformModel):
     company_id: str = DbField(max_length=100)
     product_id: str = DbField(max_length=64)
     name: str = DbField(max_length=128)
-    expiration_at: datetime | None = DbField(default=None)
-    best_before_at: datetime | None = DbField(default=None)
-    removal_at: datetime | None = DbField(default=None)
+    expiration_at: datetime | None = instant_field(default=None)
+    best_before_at: datetime | None = instant_field(default=None)
+    removal_at: datetime | None = instant_field(default=None)
     """Не позже этой даты отбирать (FEFO денормализуется на `StockQuant`)."""
-    alert_at: datetime | None = DbField(default=None)
-    created_at: datetime = DbField()
+    alert_at: datetime | None = instant_field(default=None)
+    created_at: datetime = instant_field()
 
     @classmethod
     async def create(cls, row: Self) -> Self:

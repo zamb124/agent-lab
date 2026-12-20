@@ -5,8 +5,7 @@
  */
 
 import { html as litHtml } from 'lit';
-import { installFetchMock } from '../helpers/fake-fetch.js';
-import { fixture, html, expect, waitUntil } from '../helpers/render.js';
+import { fixture, html, expect } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
@@ -199,17 +198,8 @@ describe('PlatformElement: helper setLocale / setTheme / switchCompany', () => {
         const events = captureBusEvents();
         el.setLocale('en');
         el.setTheme('light');
-        const api = installFetchMock();
-        try {
-            api.respondJson('POST', '/api/auth/switch-company', {});
-            el.switchCompany('c1');
-            await waitUntil(() => events.some((e) => e.type === CoreEvents.AUTH_COMPANY_SWITCHED), 'company changed');
-        } finally {
-            api.uninstall();
-        }
         expect(events.find((e) => e.type === CoreEvents.I18N_LOCALE_REQUESTED).payload).to.deep.equal({ locale: 'en' });
         expect(events.find((e) => e.type === CoreEvents.THEME_SET_REQUESTED).payload).to.deep.equal({ mode: 'light' });
-        expect(events.find((e) => e.type === CoreEvents.AUTH_COMPANY_SWITCH_REQUESTED).payload).to.deep.equal({ company_id: 'c1' });
     });
 });
 

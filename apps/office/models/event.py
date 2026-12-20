@@ -2,13 +2,14 @@
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 
 class OfficeDocumentEvent(CompanyScopedModel):
@@ -25,7 +26,7 @@ class OfficeDocumentEvent(CompanyScopedModel):
     event_type: str = DbField(max_length=64)
     user_id: str = DbField(max_length=100)
     payload_json: str = DbField(db_type="TEXT")
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
 
     @classmethod
     async def list_by_created_at_desc_for_file(cls, file_id: str, *, limit: int) -> list[Self]:
@@ -56,6 +57,6 @@ class OfficeDocumentEvent(CompanyScopedModel):
                 event_type=event_type,
                 user_id=user_id,
                 payload_json=json.dumps(payload, ensure_ascii=False),
-                created_at=datetime.now(timezone.utc),
+                created_at=utcnow(),
             )
         )

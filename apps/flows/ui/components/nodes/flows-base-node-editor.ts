@@ -1754,7 +1754,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
         return html`
             <div class="section">
                 <div class="section-title">${this.t('base_node_editor.section_input_state')}</div>
-                <platform-json-editor validate-json show-toolbar="false"
+                <platform-json-editor validate-json .showToolbar=${false}
                     .value=${value}
                     @change=${this._onStateChange}
                 ></platform-json-editor>

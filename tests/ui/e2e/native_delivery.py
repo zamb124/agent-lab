@@ -1,0 +1,331 @@
+"""Transport acceptance on a disposable installation without a shared stack or stored device token."""
+
+import asyncio
+import json
+import os
+from collections.abc import Awaitable, Callable
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from uuid import uuid4
+
+from aiohttp import ClientConnectionError
+
+from core.calendar.reminders import (
+    SYNC_MEETING_FLAG_META,
+    meeting_change,
+    meeting_reminder,
+)
+from core.config import get_settings
+from core.models.calendar_models import CalendarEvent, CalendarEventSource
+from core.push.channels import build_push_channels
+from core.push.fcm_credentials import resolve_fcm_credentials
+from core.push.message import PushMessage, PushOutcome
+from core.push.models import PushSubscription
+from core.push.presentation import PushPresentation
+from core.push.products import product_catalog
+from core.push.schemas import SubscribeRequest
+from core.types import require_json_array, require_json_object
+from core.websocket.publisher import Notification, NotificationType
+from mobile.scripts.firebase_profile import android_settings, firebase_status
+from tests.ui.e2e.android_webview import AndroidDevice, AndroidView
+from tests.ui.e2e.ios_webview import IOSDevice
+from tests.ui.e2e.native_device import PageView
+
+
+async def registration_token(view: PageView) -> str:
+    source = (Path(os.environ["LINNEX_SIM_DIR"]) / "registration.js").read_text()
+    expression = ("(() => {" + source + "\nreturn registration.nativePushToken("
+                  + "window.Capacitor.Plugins.PushNotifications, window.Capacitor.getPlatform())"
+                  + ".catch(e => ({failure: e.message}));})()")
+    if isinstance(view, AndroidView):
+        token = await view.evaluate(expression, await_promise=True, timeout=65)
+    else:
+        token = await view.evaluate(expression, await_promise=True)
+    if isinstance(token, dict):
+        for reason in ("push service unavailable", "push registration timeout", "push registration failed"):
+            if token == {"failure": reason}:
+                raise AssertionError(reason)
+    if not isinstance(token, str) or not token:
+        raise AssertionError("Push registration failed")
+    return token
+
+
+async def send_native_test(
+    device: IOSDevice | AndroidDevice, subscription: PushSubscription, message: PushMessage,
+) -> None:
+    # Only one test installation. Never install the isolated sender in the shared realtime process.
+    scheme = "fcm" if isinstance(device, AndroidDevice) else "apns"
+    if (subscription.keys.get("app_id") != device.bundle or not subscription.user_id.startswith("member_")
+            or subscription.user_id != message.recipient_id
+            or subscription.endpoint != scheme + ":" + subscription.keys["device_token"]):
+        raise ValueError("Expected the installation of the temporary member")
+    if isinstance(device, AndroidDevice):
+        if os.environ["LINNEX_SIM_PUSH"] != "fcm" or device.serial != "emulator-5586":
+            raise ValueError("Expected the disposable Android emulator")
+        settings, clients = android_settings()
+        credentials = resolve_fcm_credentials(settings.push)
+        if not credentials or firebase_status(device.bundle, credentials.project_id, False, clients) != "OK":
+            raise ValueError("Firebase project mismatch")
+    else:
+        settings = get_settings()
+        if not settings.push.apns_use_sandbox:
+            raise ValueError("Expected APNs Sandbox")
+    channels = build_push_channels(settings)
+    try:
+        channel = channels.channel_for(subscription)
+        if channel is None or await channel.send(subscription, message) != PushOutcome.ACCEPTED:
+            raise AssertionError("Provider did not accept the notification")
+    finally:
+        await channels.aclose()
+
+
+async def _connect(device: IOSDevice | AndroidDevice) -> PageView:
+    pid = await device.launch_shell() if isinstance(device, AndroidDevice) else await device.launch()
+    async with asyncio.timeout(75):
+        while True:
+            try:
+                view = await device.attach(pid)
+            except (ClientConnectionError, asyncio.IncompleteReadError, ValueError, ConnectionError, TimeoutError):
+                await asyncio.sleep(.5)
+                continue
+            if await view.evaluate("typeof window.Capacitor?.Plugins?.PushNotifications?.register === 'function'"):
+                return view
+            await view.close()
+            await asyncio.sleep(.5)
+
+
+async def _assert_open(view: PageView, action: str, *messages: PushMessage) -> None:
+    # The transport run has no account. Inspect only what the real native plugin
+    # delivered to the WebView, without navigating on behalf of a test user.
+    entries = "performance.getEntriesByName('timer-open').map(entry => entry.detail)"
+    async with asyncio.timeout(12):
+        while not await view.evaluate(entries + f".length >= {len(messages)}"):
+            await asyncio.sleep(.2)
+    await asyncio.sleep(.5)
+    assert await view.evaluate(entries) == [
+        [action, message.event_id, message.recipient_id, message.company_id, message.url]
+        for message in messages
+    ]
+
+
+def timer_meeting(event: str, user: str, company: str, path: str) -> CalendarEvent:
+    now = datetime.now(timezone.utc)
+    start = now + timedelta(minutes=15)
+    return CalendarEvent(
+        event_id=uuid4().hex, source_id=event, company_id=company, created_by_user_id=user,
+        source=CalendarEventSource.PLATFORM, kind="meeting", title="План на день", timezone="UTC",
+        start_at=start, end_at=start + timedelta(minutes=30), deep_link=path,
+        metadata={SYNC_MEETING_FLAG_META: "1"},
+        sync_join_reminder_sent_at=now,
+    )
+
+
+async def verify_remote_timer(
+    device: IOSDevice | AndroidDevice, view: PageView, message: PushMessage, screenshot: Path,
+    meeting: CalendarEvent, send: Callable[[PushMessage], Awaitable[None]],
+) -> None:
+    assert message.recipient_id and message.timer_thread()
+    user = message.recipient_id
+    deadline = datetime.now(timezone.utc) + timedelta(minutes=37)
+    moved = meeting.model_copy(update={"start_at": deadline, "end_at": deadline + timedelta(minutes=30)})
+    opened = [message]
+
+    async def check_open() -> None:
+        await _assert_open(view, "tap", *opened)
+
+    async def change(end: bool) -> tuple[str, int]:
+        now = datetime.now(timezone.utc)
+        notification = meeting_change(moved, None, now) if end else meeting_change(meeting, moved, now)
+        assert notification is not None
+        update = PushMessage.from_notification(
+            uuid4().hex, notification, company_id=meeting.company_id, recipient_id=user,
+        )
+        assert update.timer_thread() == message.timer_thread()
+        await send(update)
+        if not end:
+            opened.append(update)
+        assert update.created_ms is not None
+        return update.event_id, update.created_ms
+
+    if isinstance(device, AndroidDevice):
+        await device.verify_timer(message.event_id, screenshot, remote=change,
+                                  on_open=check_open if os.environ.get("LINNEX_SIM_OPEN_TIMER") == "1" else None)
+    else:
+        await device.verify_timer(screenshot, remote=change, expected=deadline.astimezone().strftime("%H:%M"))
+        await device.foreground()
+
+
+async def _remote_timer(
+    device: IOSDevice | AndroidDevice, view: PageView, subscription: PushSubscription, message: PushMessage, screenshot: Path,
+    meeting: CalendarEvent,
+) -> None:
+    states = "performance.getEntriesByName('timer-registration').map(mark => mark.detail)"
+    if isinstance(device, IOSDevice):
+        async with asyncio.timeout(45):
+            while True:
+                data = await view.evaluate("window.Capacitor.Plugins.LinnexShell.timerRegistration()", await_promise=True)
+                keys = require_json_object(data)
+                if keys:
+                    break
+                await asyncio.sleep(.5)
+        assert keys.get("timer_thread") == message.timer_thread() and keys.get("activity_token")
+        request = SubscribeRequest.model_validate({"transport": "ios_apns", "keys": {**subscription.keys, **keys}})
+        subscription.keys = request.keys
+        async with asyncio.timeout(12):
+            while not await view.evaluate(states + ".length"):
+                await asyncio.sleep(.25)
+        await device.foreground(from_app=True)
+        await asyncio.sleep(1)
+        assert await view.evaluate(states) == [True]
+        if await view.evaluate("window.Capacitor.Plugins.LinnexShell.timerRegistration()", await_promise=True) != keys:
+            raise AssertionError("The same timer changed registration on resume")
+
+    async def deliver(update: PushMessage) -> None:
+        await send_native_test(device, subscription, update)
+
+    await verify_remote_timer(device, view, message, screenshot, meeting, deliver)
+    if isinstance(device, IOSDevice):
+        async with asyncio.timeout(15):
+            while not await view.evaluate(states + ".includes(false)"):
+                await asyncio.sleep(.25)
+        await asyncio.sleep(.5)
+        assert await view.evaluate(states) == [True, False]
+        assert await view.evaluate("window.Capacitor.Plugins.LinnexShell.timerRegistration()", await_promise=True) == {}
+        print(device.bundle, "timer registration active → cleared")
+
+
+async def _verify(device: IOSDevice | AndroidDevice, view: PageView, screenshot: Path) -> None:
+    ios = isinstance(device, IOSDevice)
+    push = "window.Capacitor.Plugins.PushNotifications"
+    permissions = push + ".checkPermissions().then(result => result.receive)"
+    if await view.evaluate(permissions, await_promise=True) != "granted":
+        # Wait for the OS callback before querying the bridge again. Tapping
+        # the permission sheet does not mean the WebView has resumed yet.
+        request = push + ".requestPermissions().then(result => result.receive)"
+        async with asyncio.TaskGroup() as group:
+            if isinstance(device, AndroidDevice) and isinstance(view, AndroidView):
+                decision = group.create_task(view.evaluate(request, await_promise=True, timeout=60))
+                await device.allow_notifications()
+            elif isinstance(device, IOSDevice):
+                decision = group.create_task(view.evaluate(request, await_promise=True))
+                await device.tap("Allow", "Разрешить")
+            else:
+                raise AssertionError("Unexpected device bridge")
+        assert decision.result() == "granted"
+        assert await view.evaluate(permissions, await_promise=True) == "granted"
+    token = await registration_token(view)
+    agent = await view.evaluate("navigator.userAgent")
+    assert isinstance(agent, str) and (ios or "LinnexRichPush/1" in agent.split())
+    request = SubscribeRequest(
+        transport="ios_apns" if ios else "android_fcm",
+        keys={"app_id": device.bundle, "device_token": token},
+    )
+    user = "member_" + uuid4().hex
+    subscription = PushSubscription(
+        push_subscription_id=str(uuid4()), user_id=user, endpoint=request.endpoint,
+        keys=request.keys, platform=request.platform, user_agent=agent,
+    )
+    event = uuid4().hex
+    remote = os.environ.get("LINNEX_SIM_ACTIVITY") == "1"
+    image = "https://linnex.io/static/core/pwa/icons/icon-192x192.png"
+    meeting = timer_meeting(event, user, "system", "/calendar/")
+    cache = os.environ.get("LINNEX_SIM_CACHE") == "1"
+    if remote or cache:
+        meeting.metadata["reminder_image_url"] = image
+        notification = meeting_reminder(meeting, "/calendar/")
+        assert notification.presentation and notification.presentation.image_url == image
+    else:
+        notification = Notification(
+            title="Задача выполнена", message="Открыть диалог", type=NotificationType.TASK_COMPLETED,
+            service="flows", action_url="/flows/",
+            presentation=PushPresentation(image_url=image, countdown_until=meeting.start_at),
+        )
+    message = PushMessage.from_notification(event, notification, company_id=meeting.company_id, recipient_id=user)
+    if cache:
+        assert isinstance(device, AndroidDevice) and not remote, "Run Android cache and remote timer separately"
+        await view.close()
+
+        async def deliver(event_id: str) -> None:
+            notification.created_at = datetime.now(timezone.utc)
+            update = PushMessage.from_notification(
+                event_id, notification, company_id=meeting.company_id, recipient_id=user,
+            )
+            await send_native_test(device, subscription, update)
+
+        await device.verify_preview_recovery(deliver, title=message.title, body=message.message)
+        return
+    timer = remote or os.environ.get("LINNEX_SIM_TIMER") == "1"
+    if ios and remote:
+        assert await view.evaluate("""(async () => {
+            const shell = window.Capacitor.Plugins.LinnexShell;
+            await shell.addListener('timerChanged', async () => {
+                const {activity_token, timer_thread} = await shell.timerRegistration();
+                performance.mark('timer-registration', {detail: !!(activity_token && timer_thread)});
+            });
+            return true;
+        })()""", await_promise=True) is True
+    open_timer = os.environ.get("LINNEX_SIM_OPEN_TIMER") == "1"
+    if open_timer:
+        assert remote
+        assert await view.evaluate("(async () => {await " + push + """.addListener('pushNotificationActionPerformed',
+            ({actionId, notification: {data}}) => performance.mark('timer-open', {
+                detail: [actionId, data.event_id, data.recipient_id, data.company_id, data.url]
+            })); return true; })()""", await_promise=True) is True
+    banner = (device.rich_banner(screenshot, event, title=message.title, body=message.message,
+                                 slow=timer or os.environ.get("LINNEX_SIM_SLOW") == "1", timer=timer)
+              if isinstance(device, AndroidDevice) else device.banner(screenshot, tap=False, timer=timer))
+    async with banner:
+        await send_native_test(device, subscription, message)
+    if timer:
+        if ios and open_timer:
+            await _assert_open(view, "LINNEX_OPEN_TRACK", message)
+        if remote:
+            await _remote_timer(device, view, subscription, message, screenshot, meeting)
+        elif isinstance(device, IOSDevice):
+            await device.verify_timer(screenshot)
+        else:
+            await device.verify_timer(event, screenshot)
+        print(device.bundle, "· таймер запущен и остановлен", screenshot)
+        return
+    result = await view.evaluate(push + """.getDeliveredNotifications().then(({notifications}) =>
+        notifications.filter(n => (n.data.event_id ?? n.tag) === """ + json.dumps(event) + """)
+            .map(n => [n.title, n.body, n.subtitle ?? '']))""", await_promise=True)
+    entry, = require_json_array(result)
+    row = require_json_array(entry)
+    assert row[:2] == [message.title, message.message]
+    assert not ios or row[2]
+    print(device.bundle, "· один баннер с проверенным event_id", screenshot)
+
+
+async def main() -> None:
+    directory = Path(os.environ["LINNEX_SIM_DIR"])
+    serial = (directory / "udid").read_text().strip()
+    android = os.environ["LINNEX_SIM_PUSH"] == "fcm"
+    output = Path(os.environ.get("LINNEX_PUSH_EVIDENCE", str(directory)))
+    products = product_catalog().products
+    first = os.environ.get("LINNEX_SIM_FIRST")
+    if first and first not in products:
+        raise ValueError("Unknown first product")
+    failures: list[Exception] = []
+    # Keep every installation in the run, including when diagnosing order dependence.
+    for name in sorted(products, key=lambda item: item != first):
+        product = products[name]
+        device = (AndroidDevice(serial, product.android, "https://localhost") if android
+                  else IOSDevice(serial, product.ios))
+        view = await _connect(device)
+        try:
+            await _verify(device, view, output / f"{name}-{'android' if android else 'ios'}-push.png")
+        except (AssertionError, TimeoutError) as error:
+            if os.environ.get("LINNEX_SIM_CACHE") != "1":
+                raise
+            error.add_note(f"Preview check for {name}")
+            failures.append(error)
+        finally:
+            await view.close()
+            await device.terminate()
+    if failures:
+        raise ExceptionGroup("Native preview checks failed", failures)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

@@ -21,7 +21,8 @@ import { PlatformBottomSheet } from '../layout/platform-bottom-sheet.js';
 import { registerBottomSheetKind } from '../../utils/bottom-sheet-registry.js';
 import { CoreEvents } from '../../events/contract.js';
 import { COMPANIES_EVENTS } from '../../events/reducers/companies.js';
-import { buildServiceEntryUrl, isStandalonePwaMode } from '../../utils/build-service-entry-url.js';
+import { openUrlSameWindowOrTab } from '../../utils/native-app-shell.js';
+import { buildServiceEntryUrl } from '../../utils/build-service-entry-url.js';
 import { buildScenarioDocumentationUrl } from '../../utils/documentation-url.js';
 import '../platform-icon.js';
 import '../platform-services-launcher.js';
@@ -371,11 +372,7 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
         }
         const url = buildServiceEntryUrl(d.serviceId);
         this._requestClose();
-        if (isStandalonePwaMode()) {
-            window.location.href = url;
-        } else {
-            window.open(url, '_blank', 'noopener,noreferrer');
-        }
+        openUrlSameWindowOrTab(url);
     }
 
     _onConsoleLink(routeKey: string): void {

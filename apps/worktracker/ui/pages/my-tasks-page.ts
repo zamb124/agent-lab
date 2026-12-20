@@ -8,9 +8,9 @@ import type { SelectController } from '@platform/lib/events/select-controller.js
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 import { worktrackerSurfacesStyles } from '../styles/worktracker-surfaces.styles.js';
-import '../components/worktracker-icon-action.js';
+import '@platform/lib/components/platform-button.js';
 import '../components/worktracker-list-section.js';
-import '../components/worktracker-page-header.js';
+import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-work-item-row.js';
 import '@platform/lib/components/platform-empty-state.js';
@@ -57,25 +57,21 @@ export class WorktrackerMyTasksPage extends PlatformPage {
     override render() {
         const items = this._workItems.items;
         return html`
-            <worktracker-page-header
-                title=${this.t('my_page.title')}
-                show-breadcrumbs
-                breadcrumb-label=${this.t('my_page.title')}
+            <page-header
+                .title=${this.t('my_page.title')}
+                .breadcrumbLabel=${this.t('my_page.title')}
             >
-                <worktracker-icon-action
-                    slot="actions"
-                    icon="plus"
-                    .title=${this.t('my_page.create_task')}
-                    @action=${() => this._openCreateTask()}
-                ></worktracker-icon-action>
-            </worktracker-page-header>
+                <platform-button slot="actions" icon="plus" variant="primary"
+                    aria-label=${this.t('my_page.create_task')}
+                    @click=${() => this._openCreateTask()}
+                ></platform-button>
+            </page-header>
             ${items.length > 0 ? html`
                 <worktracker-list-section title=${this.t('my_page.title')} .count=${items.length}>
                     ${items.map((item: Record<string, unknown>) => html`
                         <div class="wt-list-row">
                             <platform-work-item-row
                                 .item=${item}
-                                ?show-preview=${false}
                             ></platform-work-item-row>
                         </div>
                     `)}

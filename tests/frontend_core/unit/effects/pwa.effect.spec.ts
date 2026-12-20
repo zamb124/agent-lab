@@ -80,6 +80,31 @@ describe('pwaEffect: bootstrap', () => {
         expect(register).toHaveBeenCalledWith('/sw.js', { scope: '/' });
     });
 
+    it('Capacitor готовит новую версию в фоне без перезагрузки документа', async () => {
+        const register = vi.fn(async () => ({}));
+        const postMessage = vi.fn();
+        const reload = vi.fn();
+        Object.assign(dom.window.location, { protocol: 'https:', reload });
+        Object.assign(dom.window, { Capacitor: { isNativePlatform: () => true } });
+        Object.assign(dom.window.navigator, {
+            serviceWorker: { register, ready: Promise.resolve({ active: { postMessage } }) },
+            connection: { saveData: true },
+        });
+        Object.assign(dom.window.document, { querySelector: () => ({
+            content: '/flows/static/ui-release.json', dataset: { release: 'a'.repeat(64) },
+        }) });
+        installLocalStorage({ [DEPLOYMENT_VERSION_STORAGE_KEY]: 'v1' });
+        fetchMock.respondJson('GET', '/svc/health', { deployment_version: 'v2' });
+        const effect = createPwaEffect({ baseUrl: '/svc' });
+        const ctx = buildCtx(() => ({ pwa: { deploymentVersion: 'v1' } }), []);
+        await effect(ev(CoreEvents.APP_BOOTSTRAP_STARTED), ctx);
+        await effect(ev(PWA_EVENTS.DEPLOYMENT_VERSION_CHECK_REQUESTED), ctx);
+        expect(register).toHaveBeenCalledWith('/sw.js?native=1', { scope: '/' });
+        const data = { type: 'linnex-ui-warm', path: '/flows/static/ui-release.json', prefetch: false };
+        expect(postMessage.mock.calls).toEqual([[{ ...data, revision: 'a'.repeat(64) }], [{ ...data, revision: '' }]]);
+        expect(reload).not.toHaveBeenCalled();
+    });
+
     it('ошибка регистрации SW попадает в журнал событий и не мешает проверке версии', async () => {
         const register = vi.fn().mockRejectedValue(new Error('sw.js: 404'));
         Object.assign(dom.window.navigator, { serviceWorker: { register } });

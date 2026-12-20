@@ -11,7 +11,7 @@ from typing import ClassVar, Literal, Self
 from oxyde import Field as DbField
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonValue
 
 __all__ = [
@@ -97,8 +97,8 @@ class MCPCatalogEntry(PlatformModel):
     tool_count_snapshot: int = DbField(default=0, ge=0)
     platform_approved: bool = DbField(default=False)
     is_deprecated: bool = DbField(default=False)
-    last_crawled_at: datetime | None = DbField(default=None)
-    last_verified_at: datetime | None = DbField(default=None)
+    last_crawled_at: datetime | None = instant_field(default=None)
+    last_verified_at: datetime | None = instant_field(default=None)
 
     def recompute_snapshot_hash(self) -> str:
         return compute_catalog_snapshot_hash(

@@ -30,6 +30,7 @@ import '@platform/lib/components/platform-modal-search-field.js';
 import '@platform/lib/components/platform-button.js';
 import { crmPageHeaderStyles, scoreBadge, scoreBar } from '../styles/crm-shared.styles.js';
 import { html, css, nothing } from 'lit';
+import { styleMap } from 'lit/directives/style-map.js';
 import { CRMNamespacePage } from './crm-namespace-page.js';
 import { crmNamespaceForOptionalQuery } from '../_helpers/crm-namespace-select.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
@@ -60,7 +61,6 @@ import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
-import { cssVar } from '@platform/lib/utils/css-var.js';
 const MERGE_DRAG_MIME = 'application/x-crm-entity-merge';
 const SEARCH_MODES = ['text', 'semantic', 'hybrid'];
 const STATUS_FILTERS = ['active', 'archived'];
@@ -233,9 +233,9 @@ export class CRMEntitiesPage extends CRMNamespacePage {
             }
             .filter-chip:hover { background: var(--crm-surface); color: var(--text-primary); }
             .filter-chip.active {
-                background: var(--crm-selected-bg);
-                border-color: var(--crm-selected-stroke);
-                color: var(--crm-selected-text);
+                background: var(--selection-bg);
+                border-color: var(--selection-stroke);
+                color: var(--selection-text);
             }
 
             .filter-chip-group {
@@ -295,8 +295,8 @@ export class CRMEntitiesPage extends CRMNamespacePage {
             }
 
             .view-toggle-btn.active {
-                color: var(--crm-selected-text);
-                background: var(--crm-selected-bg);
+                color: var(--selection-text);
+                background: var(--selection-bg);
             }
 
             .clear-filters-btn {
@@ -367,8 +367,8 @@ export class CRMEntitiesPage extends CRMNamespacePage {
             }
             .search-mode-btn:not(:last-child) { border-right: 1px solid var(--glass-border-subtle); }
             .search-mode-btn.active {
-                background: var(--crm-selected-bg);
-                color: var(--crm-selected-text);
+                background: var(--selection-bg);
+                color: var(--selection-text);
                 font-weight: 500;
             }
             .search-mode-btn:hover:not(.active) { background: var(--glass-bg-subtle); }
@@ -394,7 +394,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 outline: none;
                 min-width: 100px;
             }
-            .tag-filter-input:focus { border-color: var(--crm-selected-stroke); }
+            .tag-filter-input:focus { border-color: var(--selection-stroke); }
             .tag-add-btn {
                 padding: 4px 8px;
                 border: 1px solid var(--glass-border-subtle);
@@ -416,10 +416,10 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 align-items: center;
                 gap: 3px;
                 padding: 2px 8px;
-                background: var(--crm-selected-bg);
-                border: 1px solid var(--crm-selected-stroke);
+                background: var(--selection-bg);
+                border: 1px solid var(--selection-stroke);
                 border-radius: var(--radius-full);
-                color: var(--crm-selected-text);
+                color: var(--selection-text);
                 font-size: 11px;
             }
             .tag-chip-remove {
@@ -682,6 +682,11 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 min-width: 0;
             }
 
+            .card-type-icon, .table-type-icon, .card-type-badge, .table-type-badge {
+                background: color-mix(in srgb, var(--entity-type-color) 14%, transparent);
+                color: color-mix(in srgb, var(--entity-type-color) 28%, var(--text-primary));
+            }
+
             .table-type-icon {
                 width: 44px;
                 height: 44px;
@@ -693,7 +698,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
             }
 
             .table-name {
-                color: var(--crm-selected-text);
+                color: var(--selection-text);
                 font-weight: 500;
                 overflow: hidden;
                 text-overflow: ellipsis;
@@ -779,8 +784,8 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 background: var(--crm-list-card-bg-hover);
             }
             .entity-card-item.active {
-                border-color: var(--crm-selected-stroke);
-                background: color-mix(in srgb, var(--crm-selected-bg) 82%, var(--crm-list-card-bg));
+                border-color: var(--selection-stroke);
+                background: color-mix(in srgb, var(--selection-bg) 82%, var(--crm-list-card-bg));
             }
             .entity-card-item.selected {
                 border-color: var(--accent);
@@ -1101,8 +1106,8 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                     cursor: pointer;
                 }
                 .mobile-tab.active {
-                    background: var(--crm-selected-bg);
-                    border-color: var(--crm-selected-stroke);
+                    background: var(--selection-bg);
+                    border-color: var(--selection-stroke);
                     color: var(--text-primary);
                 }
                 .mobile-tab:disabled { opacity: 0.4; cursor: default; }
@@ -1543,31 +1548,19 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 const label = nm.length > 0 ? nm : typeId;
                 return {
                     icon: this._resolveIconName(match.icon),
-                    color: typeof match.color === 'string' && match.color.length > 0 ? match.color : cssVar('--text-tertiary', 'rgba(255, 255, 255, 0.45)'),
+                    color: typeof match.color === 'string' && match.color.length > 0 ? match.color : 'var(--text-tertiary)',
                     label,
                 };
             }
         }
         const et = typeof entity.entity_type === 'string' ? entity.entity_type : '';
-        return { icon: 'folder', color: cssVar('--text-tertiary', 'rgba(255, 255, 255, 0.45)'), label: et.length > 0 ? et : 'entity' };
+        return { icon: 'folder', color: 'var(--text-tertiary)', label: et.length > 0 ? et : 'entity' };
     }
 
     _resolveIconName(iconName: unknown): string {
         if (iconName === 'file') return 'folder';
         if (typeof iconName === 'string' && /^[a-z0-9-]+$/i.test(iconName)) return iconName;
         return 'folder';
-    }
-
-    _hexToRgba(hex: unknown, alpha: number): string {
-        if (typeof hex !== 'string' || hex.length === 0 || hex.startsWith('var(')) {
-            return `color-mix(in srgb, var(--text-tertiary) calc(alpha * 100%), transparent)`;
-        }
-        const clean = hex.replace('#', '');
-        if (clean.length !== 6) return `color-mix(in srgb, var(--text-tertiary) calc(alpha * 100%), transparent)`;
-        const r = parseInt(clean.substring(0, 2), 16);
-        const g = parseInt(clean.substring(2, 4), 16);
-        const b = parseInt(clean.substring(4, 6), 16);
-        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
     }
 
     _formatDate(dateString: unknown): string {
@@ -2019,7 +2012,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
 
     _renderEntityCard(entity: Record<string, unknown>): TemplateResult {
         const typeConfig = this._entityTypeConfig(entity);
-        const bgColor = this._hexToRgba(typeConfig.color, 0.15);
         const eid = requireEntityId(entity);
         const isActive = eid === this._currentEntityId;
         const isSelected = this._selectedIds.has(eid);
@@ -2034,6 +2026,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
 
         return html`
             <article
+                style=${styleMap({ '--entity-type-color': typeConfig.color })}
                 class="entity-card-item
                     ${isActive ? 'active' : ''}
                     ${isSelected ? 'selected' : ''}
@@ -2045,7 +2038,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 @click=${(e: MouseEvent) => this._onEntityListClick(eid, e)}
             >
                 <div class="card-header">
-                    <div class="card-type-icon" style="background: ${bgColor}; color: ${typeConfig.color};">
+                    <div class="card-type-icon">
                         <platform-icon name="${typeConfig.icon}" size="18"></platform-icon>
                     </div>
                     <div class="card-header-main">
@@ -2114,7 +2107,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                     : nothing}
 
                 <div class="card-footer">
-                    <span class="card-type-badge" style="background: ${bgColor}; color: ${typeConfig.color};">
+                    <span class="card-type-badge">
                         ${typeConfig.label}
                     </span>
                     <div class="card-footer-end">
@@ -2141,7 +2134,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
 
     _renderEntityTableRow(entity: Record<string, unknown>) {
         const typeConfig = this._entityTypeConfig(entity);
-        const bgColor = this._hexToRgba(typeConfig.color, 0.15);
         const eid = requireEntityId(entity);
         const isActive = eid === this._currentEntityId;
         const isSelected = this._selectedIds.has(eid);
@@ -2151,6 +2143,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
             && this._mergeDragSourceId !== eid;
         return html`
             <tr
+                style=${styleMap({ '--entity-type-color': typeConfig.color })}
                 class="${isActive ? 'active' : ''} ${isSelected ? 'selected' : ''} ${mergeHover ? 'merge-drop-hover' : ''}"
                 @dragover=${(e: DragEvent) => this._onMergeCardDragOver(e, eid)}
                 @dragleave=${(e: DragEvent) => this._onMergeCardDragLeave(e, eid)}
@@ -2178,7 +2171,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 </td>
                 <td>
                     <div class="table-name-cell">
-                        <span class="table-type-icon" style="background: ${bgColor}; color: ${typeConfig.color};">
+                        <span class="table-type-icon">
                             <platform-icon name="${typeConfig.icon}" size="20"></platform-icon>
                         </span>
                         <span class="table-name">${entity.name}</span>
@@ -2189,7 +2182,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                     <div class="table-description">${entity.description ? this._getLimitedText(entity.description, 120) : ''}</div>
                 </td>
                 <td>
-                    <span class="table-type-badge" style="background: ${bgColor}; color: ${typeConfig.color};">
+                    <span class="table-type-badge">
                         ${typeConfig.label}
                     </span>
                 </td>

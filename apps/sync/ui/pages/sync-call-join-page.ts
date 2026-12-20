@@ -135,7 +135,7 @@ export class SyncCallJoinPage extends PlatformPage {
     private _acceptOp: OpController;
     private _authSel: SelectController<AuthState>;
     private _alignCompanyDispatched: boolean;
-    private _alignTimerId: any;
+    private _alignTimerId: number | null;
 
     constructor() {
         super();
@@ -157,8 +157,8 @@ export class SyncCallJoinPage extends PlatformPage {
         super.disconnectedCallback?.();
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (changed.has('linkToken')) {
             this._alignCompanyDispatched = false;
             this._alignCompanySkipped = false;

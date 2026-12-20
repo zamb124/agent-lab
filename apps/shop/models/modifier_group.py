@@ -19,7 +19,7 @@ from apps.shop.models.enums import (
     ModifierPriceMode,
     ModifierSelectionMode,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class ShopModifierGroup(PlatformModel):
@@ -46,8 +46,8 @@ class ShopModifierGroup(PlatformModel):
     price_mode: ModifierPriceMode = DbField(default=ModifierPriceMode.DELTA)
     is_active: bool = DbField(default=True)
     sort: int = DbField(default=0)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def get_by_id(cls, group_id: str) -> Self | None:

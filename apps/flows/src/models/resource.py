@@ -5,7 +5,7 @@ Resource = переиспользуемый компонент доступны�
 Поддерживает inline определение и ссылку на shared ресурс из БД.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import Enum
 from typing import ClassVar, Literal, Self, TypeAlias, assert_never, override
 
@@ -22,8 +22,9 @@ from core.clients.crm_models import MemoryQueryBudget, MemoryReadScope
 from core.context.context import get_context
 from core.llm_context.models import LLMContextPatch
 from core.models import StrictBaseModel
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 from core.types import JsonObject, JsonValue, require_json_object
+from core.utils.time import utcnow
 
 
 class ResourceType(str, Enum):
@@ -247,8 +248,8 @@ class ResourceDefinition(CompanyScopedModel):
         default_factory=list,
         description="Группы с доступом. Пустой список = company-visible (member компании)",
     )
-    created_at: datetime | None = DbField(default=None)
-    updated_at: datetime | None = DbField(default=None)
+    created_at: datetime | None = instant_field(default=None)
+    updated_at: datetime | None = instant_field(default=None)
 
     @classmethod
     def resource_row_id_for_active_company(cls, resource_id: str) -> str:
@@ -284,7 +285,7 @@ class ResourceDefinition(CompanyScopedModel):
         expected = type(self).resource_row_id_for_active_company(self.resource_id)
         if self.company_id == "" or self.resource_row_id != expected:
             raise ValueError("resource_row_id does not match the active company")
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         if is_create and self.created_at is None:
             self.created_at = now
         self.updated_at = now

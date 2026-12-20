@@ -7,15 +7,13 @@
     "allowNavigation": [
       "linnex.io",
       "*.linnex.io",
-      "humanetic.ru",
-      "*.humanetic.ru",
       "agents-lab.ru",
       "*.agents-lab.ru"
     ]
   },
   "ios": {
     "contentInset": "never",
-    "limitsNavigationsToAppBoundDomains": false,
+    "limitsNavigationsToAppBoundDomains": true,
     "appendUserAgent": "Linnex/1"
   },
   "android": {
@@ -38,6 +36,12 @@
     },
     "LinnexShell": {
       "origin": "https://linnex.io",
+      "retryTitle": "Повторить",
+      "loadingTitle": "Подключаемся…",
+      "slowTitle": "Загрузка затянулась",
+      "slowHint": "Можно подождать или попробовать снова.",
+      "failedTitle": "Не удалось подключиться",
+      "connectionHint": "Проверьте подключение к интернету и попробуйте снова.",
       "progressMs": 2000,
       "retryMs": 8000,
       "timeoutMs": 30000

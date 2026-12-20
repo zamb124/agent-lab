@@ -41,9 +41,9 @@ import { companyMembersResource, sharedChannelsOp } from '../events/resources/me
 import { presenceResource } from '../events/resources/presence.resource.js';
 import { callTokenOp, callStatusOp, callTurnOp, callRecordingsListOp,
          callInviteOp, callAcceptOp, callDeclineOp, callHangupOp,
-         callRecordingStartOp, callRecordingStopOp, callAdminTransferOp,
-         callSignalOp, callLinksScheduledOp, callLinkCreateOp,
-         callLinkUpdateOp, callLinkRemoveOp, callJoinInfoOp,
+         callRecordingStartOp, callRecordingStopOp, callAdminTransferOp, callEmployeeInviteOp,
+         callSignalOp, callLinkCreateOp,
+         callJoinInfoOp,
          callJoinAcceptOp, callUiResource,
          channelCreateAdhocCallOp } from '../events/resources/calls.resource.js';
 import { callPrefsSlice } from '../events/resources/call-prefs.resource.js';
@@ -85,6 +85,7 @@ function requireRecord(value: unknown, label: string): Record<string, unknown> {
 }
 import { COMPANIES_EVENTS } from '@platform/lib/events/reducers/companies.js';
 import { TEAM_EVENTS } from '@platform/lib/events/reducers/team.js';
+import { openPlatformLaraAssistant } from '@platform/lib/flow-ui/shell/preferences.js';
 import { buildSyncAssistantContext } from '../_helpers/platform-assistant-context.js';
 import { SYNC_CALL_INCOMING, SYNC_CALL_ENDED } from '../events/types.js';
 
@@ -143,14 +144,13 @@ export class SyncApp extends PlatformApp {
     private _companiesLoadingSel: SelectController<boolean>;
     private _teamSel: SelectController<{ loading?: boolean; members?: unknown[] } | undefined>;
     private _incomingCallDispatched: Set<string>;
-    private _wsEverConnected: boolean;
-    private _typingPruneTimer: number | null;
+    private readonly _typingDeadline: SelectController<number | null>;
+    private _typingPruneTimer: number | null = null;
 
     constructor() {
         super();
         this._incomingCallDispatched = new Set<string>();
-        this._wsEverConnected = false;
-        this._typingPruneTimer = null;
+        this._typingDeadline = this.select((s) => presenceResource.selectors.slice(s).nextPruneAt);
         this._authUserSel = this.select((s) => s.auth.user);
         this._channelsSliceSel = this.select((s) => isSyncChannelsSlice(s.syncChannels) ? s.syncChannels : undefined);
         this._threadsSliceSel = this.select((s) => isSyncThreadsSlice(s.syncThreads) ? s.syncThreads : undefined);
@@ -172,6 +172,7 @@ export class SyncApp extends PlatformApp {
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
+        this._scheduleTypingPrune();
         const callUi = this._callUiSel.value;
         const callActive = callUi !== undefined && callUi.activeCall != null;
         const overlayExpanded = callActive && callUi.overlayMinimized !== true;
@@ -215,18 +216,28 @@ export class SyncApp extends PlatformApp {
         this.dispatch(TEAM_EVENTS.MEMBERS_LOAD_REQUESTED, null);
     }
 
-    override async connectedCallback(): Promise<void> {
-        await super.connectedCallback();
-        this._typingPruneTimer = window.setInterval(() => {
-            this.dispatch('sync/presence/typing_prune', null);
-        }, 1500);
+    private _scheduleTypingPrune(): void {
+        const deadline = this._typingDeadline.value;
+        if (deadline === null || !this.isConnected) {
+            this._cancelTypingPrune();
+            return;
+        }
+        if (this._typingPruneTimer !== null) return;
+        this._typingPruneTimer = window.setTimeout(() => {
+            this._typingPruneTimer = null;
+            this.dispatch(presenceResource.actions.pruneTyping, null);
+            this._scheduleTypingPrune();
+        }, Math.max(0, deadline - Date.now()));
+    }
+
+    private _cancelTypingPrune(): void {
+        if (this._typingPruneTimer === null) return;
+        window.clearTimeout(this._typingPruneTimer);
+        this._typingPruneTimer = null;
     }
 
     override disconnectedCallback(): void {
-        if (this._typingPruneTimer !== null) {
-            window.clearInterval(this._typingPruneTimer);
-            this._typingPruneTimer = null;
-        }
+        this._cancelTypingPrune();
         super.disconnectedCallback();
     }
 
@@ -256,7 +267,6 @@ export class SyncApp extends PlatformApp {
         if (selectedChannelId !== '') {
             this.dispatch(messagesResource.events.REQUESTED, { channel_id: selectedChannelId, limit: 50 });
         }
-        this._wsEverConnected = true;
     }
 
     _onIncomingCall(event: PlatformEvent) {
@@ -333,11 +343,9 @@ export class SyncApp extends PlatformApp {
         callRecordingStartOp,
         callRecordingStopOp,
         callAdminTransferOp,
+        callEmployeeInviteOp,
         callSignalOp,
-        callLinksScheduledOp,
         callLinkCreateOp,
-        callLinkUpdateOp,
-        callLinkRemoveOp,
         callJoinInfoOp,
         callJoinAcceptOp,
         callUiResource,
@@ -384,6 +392,10 @@ export class SyncApp extends PlatformApp {
         return routeKey !== 'call_join';
     }
 
+    override shouldShowAssistantLauncher(routeKey: string | null) {
+        return routeKey !== 'channel' && routeKey !== 'calls_scheduled';
+    }
+
     override async getPlatformAssistantContextVariables(routeKey: string, params: Record<string, string>) {
         return buildSyncAssistantContext(
             routeKey,
@@ -421,10 +433,11 @@ export class SyncApp extends PlatformApp {
                 </div>
             `;
         }
+        const fullHeight = routeKey === 'channel' || routeKey === 'calls_scheduled';
         return this.renderIsland(this._renderInner(routeKey, params), {
             sidebar: html`<sync-sidebar></sync-sidebar>`,
-            padding: routeKey === 'channel' ? 'none' : routeKey === 'shell' ? 'desktop' : 'md',
-            contentNoScroll: routeKey === 'channel' || routeKey === 'calls_scheduled',
+            padding: fullHeight ? 'none' : routeKey === 'shell' ? 'desktop' : 'md',
+            contentNoScroll: fullHeight,
             safeBottom: routeKey === 'channel',
         });
     }
@@ -438,7 +451,14 @@ export class SyncApp extends PlatformApp {
             case 'channel':
                 return html`<sync-channel-page .channelId=${params.channelId}></sync-channel-page>`;
             case 'calls_scheduled':
-                return html`<sync-calls-scheduled-page></sync-calls-scheduled-page>`;
+                return html`
+                    <platform-calendar meetings-only>
+                        <platform-button slot="actions" variant="ghost" icon="sparkle" icon-only
+                            title=${this.t('chat_header.action_assistant')}
+                            aria-label=${this.t('chat_header.action_assistant')}
+                            @click=${openPlatformLaraAssistant}></platform-button>
+                    </platform-calendar>
+                `;
             default:
                 return html`<sync-shell-page></sync-shell-page>`;
         }

@@ -24,6 +24,7 @@ from core.models.provider_litserve_model import (
 )
 from core.request_scope import require_system_admin
 from core.types import JsonObject
+from core.utils.time import InstantText, format_instant
 from core.websocket import raise_invalid, raise_not_found
 
 router = APIRouter(prefix="/api", tags=["litserve-models"])
@@ -55,8 +56,8 @@ class ProviderLitserveModelItem(BaseModel):
     status: str
     error: str | None
     params: JsonObject
-    created_at: str
-    updated_at: str
+    created_at: InstantText
+    updated_at: InstantText
 
 
 class ProviderLitserveModelListResponse(BaseModel):
@@ -76,8 +77,8 @@ def _row_to_item(row: ProviderLitserveModel) -> ProviderLitserveModelItem:
         status=row.status,
         error=row.error,
         params=row.params,
-        created_at=row.created_at.isoformat(),
-        updated_at=row.updated_at.isoformat(),
+        created_at=format_instant(row.created_at),
+        updated_at=format_instant(row.updated_at),
     )
 
 

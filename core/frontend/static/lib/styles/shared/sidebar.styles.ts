@@ -3,7 +3,9 @@
  * Стили для элементов sidebar - классы, без :host
  * :host стили находятся в platform-sidebar.js
  */
+import { MOBILE_MAX_WIDTH_PX } from '../../utils/viewport-breakpoints.js';
 import { css } from 'lit';
+import { surfacePressStyles } from './button.styles.js';
 
 /**
  * Стили для platform-sidebar компонента (с :host)
@@ -17,8 +19,6 @@ export const sidebarHostStyles = css`
         min-width: var(--service-sidebar-width);
         height: 100%;
         background: transparent;
-        transition: width var(--motion-duration-layout) ease,
-                    min-width var(--motion-duration-layout) ease;
         /* iOS Safe Area - учитываем notch и статус-бар */
         padding-top: var(--platform-safe-top);
     }
@@ -37,7 +37,7 @@ export const sidebarHostStyles = css`
 
     :host([collapsed]) .sidebar-nav {
         margin-inline: 0;
-        padding-inline: var(--space-2);
+        padding-inline: 0;
     }
 
     /*
@@ -51,13 +51,8 @@ export const sidebarHostStyles = css`
         gap: 0;
     }
 
-    :host([collapsed]) .nav-item:hover,
-    :host([collapsed]) ::slotted(.nav-item:hover) {
-        transform: none;
-    }
-
     :host([collapsed]) .sidebar-logo {
-        flex-direction: row;
+        flex-direction: column;
         justify-content: center;
         align-items: center;
         gap: var(--space-2);
@@ -68,8 +63,35 @@ export const sidebarHostStyles = css`
         flex: 0 1 auto;
     }
 
-    :host([collapsed]) .sidebar-collapse-row {
-        justify-content: center;
+    :host([collapsed]) .sidebar-logo > .collapse-btn {
+        margin-left: 0;
+    }
+
+    :host([collapsed]) .collapse-btn platform-icon {
+        transform: rotate(180deg);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .collapse-btn platform-icon {
+            transition: transform var(--motion-duration-enter) var(--motion-ease-decelerate);
+        }
+
+        /* Меняем ширину за один layout, проявляем только содержимое навигации. */
+        :host([collapsed]) .sidebar-nav {
+            animation: rail-in var(--motion-duration-enter) var(--motion-ease-decelerate);
+        }
+
+        :host(:not([collapsed])) .sidebar-nav {
+            animation: menu-in var(--motion-duration-enter) var(--motion-ease-decelerate);
+        }
+
+        @keyframes rail-in {
+            from { opacity: .55; transform: translateX(var(--space-2)); }
+        }
+
+        @keyframes menu-in {
+            from { opacity: .55; transform: translateX(calc(-1 * var(--space-2))); }
+        }
     }
 
     :host(:not([collapsed])) .sidebar-logo {
@@ -97,17 +119,7 @@ export const sidebarHostStyles = css`
 
     /* ========== MOBILE MODE ========== */
 
-    .mobile-backdrop {
-        display: none;
-    }
-
-    /*
-     * Mobile shell 2026: сайдбар-drawer удалён на мобиле. Первичная навигация —
-     * <platform-bottom-nav> + <platform-top-bar> + <platform-bottom-sheet>.
-     * Сайдбар-сервиса полностью скрыт на ширине <= 767px; обёртка
-     * platform-service-sidebar не рендерит мобильное переключение.
-     */
-    @media (max-width: 767px) {
+    @media (max-width: ${MOBILE_MAX_WIDTH_PX}px) {
         :host {
             display: none !important;
         }
@@ -159,16 +171,8 @@ export const sidebarStyles = css`
         text-align: left;
         cursor: pointer;
         border-radius: var(--radius-lg);
-        transition: background var(--motion-duration-micro);
-    }
-
-    .sidebar-logo-hit:hover {
-        background: var(--glass-solid-subtle);
-    }
-
-    .sidebar-logo-hit:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 2px;
+        --_surface-hover: var(--glass-solid-subtle);
+        transition: var(--motion-transition-colors);
     }
 
     .sidebar-logo > .collapse-btn {
@@ -185,24 +189,6 @@ export const sidebarStyles = css`
         min-width: 0;
     }
 
-    .sidebar-collapse-row {
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        flex-shrink: 0;
-        width: 100%;
-        min-width: 0;
-        padding: 0 var(--space-3);
-        margin-bottom: var(--space-3);
-        box-sizing: border-box;
-    }
-
-    @media (max-width: 767px) {
-        .sidebar-collapse-row {
-            display: none;
-        }
-    }
-
     .sidebar-logo-icon {
         width: var(--sidebar-logo-width, 36px);
         height: var(--sidebar-logo-height, 36px);
@@ -211,16 +197,6 @@ export const sidebarStyles = css`
         align-items: center;
         justify-content: center;
         border-radius: var(--radius-lg);
-        transition: var(--motion-transition-interactive);
-    }
-
-    .sidebar-logo-icon.clickable {
-        cursor: pointer;
-    }
-
-    .sidebar-logo-icon.clickable:hover {
-        background: var(--glass-solid-medium);
-        transform: scale(1.05);
     }
 
     .sidebar-logo-icon img {
@@ -308,17 +284,27 @@ export const sidebarStyles = css`
         background: transparent;
         border: 1px solid transparent;
         cursor: pointer;
-        transition: var(--motion-transition-interactive);
-    }
-
-    .collapse-btn:hover {
-        background: var(--glass-solid-medium);
-        border-color: var(--glass-border-subtle);
-        color: var(--text-primary);
+        transition: var(--motion-transition-colors);
     }
 `;
 
 export const sidebarNavItemStyles = css`
+    .nav-label {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    /* У кнопки остаётся доступное имя, даже когда видна только иконка. */
+    :host([collapsed]) .nav-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
     .nav-item {
         display: flex;
         align-items: center;
@@ -335,14 +321,23 @@ export const sidebarNavItemStyles = css`
         font-size: var(--text-sm);
         font-weight: var(--font-medium);
         text-decoration: none;
-        transition: var(--motion-transition-interactive);
+        transition: var(--motion-transition-colors);
         width: 100%;
         text-align: left;
     }
 
-    .nav-item:hover {
-        background: var(--glass-tint-medium);
-        color: var(--text-primary);
+    @media (pointer: coarse), (hover: none) {
+        .nav-item {
+            min-height: var(--control-min-tap-target);
+            min-width: var(--control-min-tap-target);
+        }
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        .nav-item:not(:disabled):hover {
+            background: var(--glass-tint-medium);
+            color: var(--text-primary);
+        }
     }
 
     :host([collapsed]) .nav-item,
@@ -353,22 +348,25 @@ export const sidebarNavItemStyles = css`
         gap: 0;
     }
 
-    :host([collapsed]) .nav-item:hover,
-    :host-context(platform-service-sidebar[collapsed]) .nav-item:hover,
-    :host-context(platform-sidebar[collapsed]) .nav-item:hover {
-        transform: none;
-    }
-
-    .nav-item.active,
-    .nav-item[aria-current="page"] {
-        background: var(--glass-tint-strong);
+    .nav-item:is(.active, [aria-current="page"]) {
+        background: var(--accent-subtle);
+        border-inline-start-color: var(--accent);
         color: var(--text-primary);
         font-weight: var(--font-semibold);
     }
 
+    .nav-item:is(:enabled, a[href]):active {
+        ${surfacePressStyles}
+    }
+
+    @media (forced-colors: active) {
+        .nav-item:is(.active, [aria-current="page"]) { text-decoration: underline; border-color: Highlight; }
+        .nav-item:is(:enabled, a[href]):active { border-style: dashed; }
+    }
+
     .nav-item:focus-visible {
         outline: 2px solid var(--accent);
-        outline-offset: -2px;
+        outline-offset: -4px;
     }
 
     /* Ведущая иконка в одной вертикали: фиксированная полоса, SVG центрируем (разный viewBox у иконок). */
@@ -391,11 +389,6 @@ export const sidebarNavItemStyles = css`
         justify-content: center;
         border-radius: var(--radius-md);
         flex-shrink: 0;
-        transition: transform var(--motion-duration-micro);
-    }
-
-    .nav-item:hover .nav-item-icon {
-        transform: scale(1.05);
     }
 
     .nav-item-label {
@@ -405,14 +398,37 @@ export const sidebarNavItemStyles = css`
         text-overflow: ellipsis;
     }
 
-    .nav-item-badge {
+    .nav-item:disabled {
+        opacity: var(--opacity-disabled);
+        cursor: default;
+    }
+
+    .nav-badge {
+        flex-shrink: 0;
         font-size: var(--text-xs);
         font-weight: var(--font-semibold);
-        color: var(--text-secondary);
-        padding: 3px 8px;
-        background: var(--glass-solid-medium);
+        color: var(--text-on-accent);
+        padding: 0 var(--space-1);
+        line-height: 1.5;
+        min-width: 1.5em;
+        box-sizing: border-box;
+        text-align: center;
+        background: var(--accent);
         border-radius: var(--radius-full);
-        flex-shrink: 0;
+    }
+
+    :host([collapsed]) .nav-item { position: relative; }
+    :host([collapsed]) .nav-badge {
+        position: absolute;
+        inset-block-start: 0;
+        inset-inline-end: 0;
+        min-width: 0;
+        width: var(--space-2);
+        height: var(--space-2);
+        overflow: hidden;
+        padding: 0;
+        text-indent: 100%;
+        border: 1px solid var(--bg-surface);
     }
 
     .nav-item-actions {
@@ -477,15 +493,6 @@ export const sidebarNavItemStyles = css`
         box-shadow: var(--crm-nav-calendar-shadow);
     }
 
-    :host-context([data-theme="light"]) .nav-item.active {
-        background: var(--accent-subtle);
-        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent),
-            0 4px 14px color-mix(in srgb, var(--accent) 14%, transparent);
-    }
-
-    :host-context([data-theme="light"]) .nav-item-badge {
-        background: var(--crm-surface-tint-strong);
-    }
 `;
 
 export const sidebarSectionStyles = css`

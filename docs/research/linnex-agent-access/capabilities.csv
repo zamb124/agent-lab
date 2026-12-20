@@ -1,0 +1,199 @@
+capability,builtin,sdk_namespace,sdk_method,languages,input_required,output_type
+channel.send,,channel,send,python javascript typescript go csharp,content,object
+channel.send_with_buttons,,channel,send_with_buttons,python javascript typescript go csharp,content buttons,object
+crm.analyze_note_text,crm_analyze_note_text,crm,analyze_note_text,python javascript typescript go csharp,note_id,object
+crm.apply_analysis_draft,crm_apply_analysis_draft,crm,apply_analysis_draft,python javascript typescript go csharp,note_id,object
+crm.create_activity_task,crm_create_activity_task,crm,create_activity_task,python javascript typescript go csharp,title,object
+crm.create_entity,crm_create_entity,crm,create_entity,python javascript typescript go csharp,entity_type name,object
+crm.create_note,,crm,create_note,python javascript typescript go csharp,name description,object
+crm.create_note_and_analyze,crm_create_note_and_analyze,crm,create_note_and_analyze,python javascript typescript go csharp,name description,object
+crm.create_relationship,crm_create_relationship,crm,create_relationship,python javascript typescript go csharp,source_entity_id target_entity_id relationship_type,object
+crm.daily_summary,crm_daily_summary,crm,daily_summary,python javascript typescript go csharp,date,object
+crm.delete_entity,crm_delete_entity,crm,delete_entity,python javascript typescript go csharp,entity_id,object
+crm.delete_relationship,crm_delete_relationship,crm,delete_relationship,python javascript typescript go csharp,relationship_id,object
+crm.discard_analysis_draft,crm_discard_analysis_draft,crm,discard_analysis_draft,python javascript typescript go csharp,note_id,object
+crm.dismiss_suggest,crm_dismiss_suggest,crm,dismiss_suggest,python javascript typescript go csharp,suggest_id,object
+crm.entity_related,crm_entity_related,crm,entity_related,python javascript typescript go csharp,entity_id,object
+crm.get_entity,crm_get_entity,crm,get_entity,python javascript typescript go csharp,entity_id,object
+crm.import_memory,crm_memory_import,crm,import_memory,python javascript typescript go csharp,namespace selections,object
+crm.knowledge_import_status,crm_knowledge_import_status,crm,knowledge_import_status,python javascript typescript go csharp,,object
+crm.list_activity_tasks,crm_list_activity_tasks,crm,list_activity_tasks,python javascript typescript go csharp,,object
+crm.list_entity_types,crm_list_entity_types,crm,list_entity_types,python javascript typescript go csharp,,object
+crm.list_notes,crm_list_notes,crm,list_notes,python javascript typescript go csharp,date_from,object
+crm.list_relationship_types,crm_list_relationship_types,crm,list_relationship_types,python javascript typescript go csharp,,object
+crm.list_relationships,crm_list_relationships,crm,list_relationships,python javascript typescript go csharp,,object
+crm.list_suggests,crm_list_suggests,crm,list_suggests,python javascript typescript go csharp,,object
+crm.merge_entities,crm_merge_entities,crm,merge_entities,python javascript typescript go csharp,survivor_entity_id source_entity_id,object
+crm.period_summary,crm_period_summary,crm,period_summary,python javascript typescript go csharp,date_from date_to,object
+crm.recall_memory,crm_memory_recall,crm,recall_memory,python javascript typescript go csharp,namespace query,object
+crm.resolve_suggest,crm_resolve_suggest,crm,resolve_suggest,python javascript typescript go csharp,suggest_id,object
+crm.retain_memory,crm_memory_retain,crm,retain_memory,python javascript typescript go csharp,namespace content idempotency_key,object
+crm.search_entities,crm_search_entities,crm,search_entities,python javascript typescript go csharp,query,object
+crm.shortest_path,crm_shortest_path,crm,shortest_path,python javascript typescript go csharp,from_entity_id to_entity_id,object
+crm.update_entity,crm_update_entity,crm,update_entity,python javascript typescript go csharp,entity_id,object
+db.execute,db_execute,db,execute,python javascript typescript go csharp,sql datasource_id,object
+db.query,db_query,db,query,python javascript typescript go csharp,sql datasource_id,object
+db.schema,db_schema,db,schema,python javascript typescript go csharp,datasource_id,object
+documents.add_catalog_member,documents_add_catalog_member,documents,add_catalog_member,python javascript typescript go csharp,catalog_id user_id,object
+documents.append_text,,documents,append_text,python javascript typescript go csharp,file_id text,object
+documents.catalog_rag_disable,documents_catalog_rag_disable,documents,catalog_rag_disable,python javascript typescript go csharp,catalog_id,object
+documents.catalog_rag_enable,documents_catalog_rag_enable,documents,catalog_rag_enable,python javascript typescript go csharp,catalog_id,object
+documents.catalog_rag_rebuild,documents_catalog_rag_rebuild,documents,catalog_rag_rebuild,python javascript typescript go csharp,catalog_id,object
+documents.catalog_rag_status,documents_catalog_rag_status,documents,catalog_rag_status,python javascript typescript go csharp,catalog_id,object
+documents.copy,documents_copy,documents,copy,python javascript typescript go csharp,file_id catalog_id,object
+documents.create_catalog,documents_create_catalog,documents,create_catalog,python javascript typescript go csharp,title,object
+documents.create_empty,documents_create_empty,documents,create_empty,python javascript typescript go csharp,title catalog_id,object
+documents.delete,documents_delete,documents,delete,python javascript typescript go csharp,file_id,object
+documents.find,documents_find,documents,find,python javascript typescript go csharp,query,object
+documents.from_file,,documents,from_file,python javascript typescript go csharp,file_id,object
+documents.get_access,documents_get_access,documents,get_access,python javascript typescript go csharp,resource_kind resource_id,object
+documents.get_link,documents_get_link,documents,get_link,python javascript typescript go csharp,file_id,object
+documents.list_catalog,documents_list_catalog,documents,list_catalog,python javascript typescript go csharp,,object
+documents.list_catalog_members,documents_list_catalog_members,documents,list_catalog_members,python javascript typescript go csharp,catalog_id,object
+documents.list_deleted,documents_list_deleted,documents,list_deleted,python javascript typescript go csharp,,object
+documents.move,documents_move,documents,move,python javascript typescript go csharp,file_id catalog_id,object
+documents.patch_access,documents_patch_access,documents,patch_access,python javascript typescript go csharp,resource_kind resource_id,object
+documents.permanent_delete,documents_permanent_delete,documents,permanent_delete,python javascript typescript go csharp,file_id,object
+documents.rename,documents_rename,documents,rename,python javascript typescript go csharp,file_id title,object
+documents.replace_text,,documents,replace_text,python javascript typescript go csharp,file_id find,object
+documents.restore,documents_restore,documents,restore,python javascript typescript go csharp,file_id,object
+documents.rotate_public_link,documents_rotate_public_link,documents,rotate_public_link,python javascript typescript go csharp,resource_kind resource_id,object
+documents.update_catalog,documents_update_catalog,documents,update_catalog,python javascript typescript go csharp,catalog_id,object
+documents.update_cells,,documents,update_cells,python javascript typescript go csharp,file_id cells,object
+files.compare,compare_files,files,compare,python javascript typescript go csharp,left right,object
+files.create,create_file,files,create,python javascript typescript go csharp,original_name,object
+files.delete,delete_file,files,delete,python javascript typescript go csharp,file_id,object
+files.edit,edit_file,files,edit,python javascript typescript go csharp,file_id search_text replacement_text,object
+files.fill_docx_template,,files,fill_docx_template,python javascript typescript go csharp,variables output_original_name file_id,object
+files.get_bytes,,files,get_bytes,python javascript typescript go csharp,file_id,object
+files.get_metadata,,files,get_metadata,python javascript typescript go csharp,file_id,object
+files.glob,glob_files,files,glob,python javascript typescript go csharp,pattern,object
+files.grep,grep_files,files,grep,python javascript typescript go csharp,pattern,object
+files.list,list_files,files,list,python javascript typescript go csharp,,object
+files.locate_image_regions,files_locate_image_regions,files,locate_image_regions,python javascript typescript go csharp,sections crop_prompt_template,object
+files.materialize_image_regions,files_materialize_image_regions,files,materialize_image_regions,python javascript typescript go csharp,sections,object
+files.read,,files,read,python javascript typescript go csharp,,object
+files.replace,replace_file,files,replace,python javascript typescript go csharp,file_id content,object
+flow.ask_user,,flow,ask_user,python javascript typescript go csharp,question,object
+http.delete,,http,delete,python javascript typescript go csharp,url,object
+http.get,,http,get,python javascript typescript go csharp,url,object
+http.head,,http,head,python javascript typescript go csharp,url,object
+http.patch,,http,patch,python javascript typescript go csharp,url,object
+http.post,,http,post,python javascript typescript go csharp,url,object
+http.put,,http,put,python javascript typescript go csharp,url,object
+http.request,,http,request,python javascript typescript go csharp,method url,object
+images.edit,images_edit,images,edit,python javascript typescript go csharp,prompt references,object
+images.generate,images_generate,images,generate,python javascript typescript go csharp,prompt,object
+llm.complete,,llm,complete,python javascript typescript go csharp,prompt,object
+log.debug,,log,debug,python javascript typescript go csharp,message,object
+log.error,,log,error,python javascript typescript go csharp,message,object
+log.info,,log,info,python javascript typescript go csharp,message,object
+log.warning,,log,warning,python javascript typescript go csharp,message,object
+platform.request,,platform,request,python javascript typescript go csharp,service method path,
+rag.create_namespace,rag_create_namespace,rag,create_namespace,python javascript typescript go csharp,name,object
+rag.delete_document_index,,rag,delete_document_index,python javascript typescript go csharp,namespace_id document_id,object
+rag.delete_namespace,,rag,delete_namespace,python javascript typescript go csharp,namespace_id,object
+rag.delete_namespace_document,,rag,delete_namespace_document,python javascript typescript go csharp,namespace_id document_id,object
+rag.get_document_processing_status,,rag,get_document_processing_status,python javascript typescript go csharp,namespace_id document_id,object
+rag.get_documents_processing_statuses,,rag,get_documents_processing_statuses,python javascript typescript go csharp,namespace_id document_ids,object
+rag.get_namespace_document_content,,rag,get_namespace_document_content,python javascript typescript go csharp,namespace_id document_id,object
+rag.get_search_defaults,,rag,get_search_defaults,python javascript typescript go csharp,,object
+rag.global_search,,rag,global_search,python javascript typescript go csharp,namespace_ids query,object
+rag.index_file,,rag,index_file,python javascript typescript go csharp,namespace_id file_id metadata,object
+rag.ingest_text,rag_add_text,rag,ingest_text,python javascript typescript go csharp,namespace_id collection_id text,object
+rag.search,rag_search,rag,search,python javascript typescript go csharp,namespace_id query,object
+sandbox.codegen,,sandbox,codegen,python javascript typescript go csharp,,object
+state.add_agent_message,,flow_state,add_agent_message,python javascript typescript go csharp,content,object
+state.add_user_message,,flow_state,add_user_message,python javascript typescript go csharp,content,object
+state.extract_json,,flow_state,extract_json,python javascript typescript go csharp,text,
+state.find_file,,flow_state,find_file,python javascript typescript go csharp,,
+state.get_files,,flow_state,get_files,python javascript typescript go csharp,,array
+state.get_messages,,flow_state,get_messages,python javascript typescript go csharp,,array
+state.get_nested,,flow_state,get_nested,python javascript typescript go csharp,path,
+state.get_tool_result,,flow_state,get_tool_result,python javascript typescript go csharp,tool_name,
+state.get_user,,flow_state,get_user,python javascript typescript go csharp,,object
+state.merge,,flow_state,merge,python javascript typescript go csharp,updates,object
+state.set_nested,,flow_state,set_nested,python javascript typescript go csharp,path value,object
+sync.add_channel_member,sync_add_channel_member,sync,add_channel_member,python javascript typescript go csharp,channel_id user_id,object
+sync.channel_notification_settings,sync_channel_notification_settings,sync,channel_notification_settings,python javascript typescript go csharp,channel_id notifications_muted,object
+sync.create_channel,sync_create_channel,sync,create_channel,python javascript typescript go csharp,type,object
+sync.create_thread,sync_create_thread,sync,create_thread,python javascript typescript go csharp,channel_id root_message_id,object
+sync.delete_message,sync_delete_message,sync,delete_message,python javascript typescript go csharp,channel_id message_id,object
+sync.edit_message,sync_edit_message,sync,edit_message,python javascript typescript go csharp,channel_id message_id text,object
+sync.get_thread,sync_get_thread,sync,get_thread,python javascript typescript go csharp,thread_id,object
+sync.list_channel_members,sync_list_channel_members,sync,list_channel_members,python javascript typescript go csharp,channel_id,object
+sync.list_channels,sync_list_channels,sync,list_channels,python javascript typescript go csharp,,object
+sync.list_messages,sync_list_messages,sync,list_messages,python javascript typescript go csharp,channel_id,object
+sync.list_thread_messages,sync_list_thread_messages,sync,list_thread_messages,python javascript typescript go csharp,channel_id thread_id,object
+sync.list_threads,sync_list_threads,sync,list_threads,python javascript typescript go csharp,channel_id,object
+sync.mark_channel_read,sync_mark_channel_read,sync,mark_channel_read,python javascript typescript go csharp,channel_id,object
+sync.mark_message_read,sync_mark_message_read,sync,mark_message_read,python javascript typescript go csharp,channel_id message_id,object
+sync.react_message,sync_react_message,sync,react_message,python javascript typescript go csharp,channel_id message_id,object
+sync.send_message,sync_send_message,sync,send_message,python javascript typescript go csharp,channel_id text,object
+sync.update_channel,sync_update_channel,sync,update_channel,python javascript typescript go csharp,channel_id,object
+tables.add_column,,tables,add_column,python javascript typescript go csharp,file_id table_name name column_type,object
+tables.create,,tables,create,python javascript typescript go csharp,original_name scope,object
+tables.create_table,,tables,create_table,python javascript typescript go csharp,file_id name columns,object
+tables.delete_rows,tables_delete_rows,tables,delete_rows,python javascript typescript go csharp,file_id table_name row_ids,object
+tables.insert,tables_insert,tables,insert,python javascript typescript go csharp,file_id table_name rows,object
+tables.list,tables_list,tables,list,python javascript typescript go csharp,file_id,object
+tables.query,tables_query,tables,query,python javascript typescript go csharp,file_id sql,object
+tables.schema,,tables,schema,python javascript typescript go csharp,file_id,object
+tables.update,tables_update,tables,update,python javascript typescript go csharp,file_id table_name values row_id,object
+text.format_markdown,format_text_markdown,text,format_markdown,python javascript typescript go csharp,text,object
+text.summarize,summarize_text,text,summarize,python javascript typescript go csharp,text,object
+trace.event,,trace,event,python javascript typescript go csharp,event_type,object
+ui.navigate,,ui,navigate,python javascript typescript go csharp,page_id,object
+ui.render,,ui,render,python javascript typescript go csharp,slot_id blocks,object
+voice.synthesize_speech,,voice,synthesize_speech,python javascript typescript go csharp,text,object
+voice.transcribe_audio,,voice,transcribe_audio,python javascript typescript go csharp,file_id,object
+wiki.create_comment,wiki_create_comment,wiki,create_comment,python javascript typescript go csharp,wiki_page_id body_markdown,object
+wiki.create_page,wiki_create_page,wiki,create_page,python javascript typescript go csharp,,object
+wiki.delete_comment,wiki_delete_comment,wiki,delete_comment,python javascript typescript go csharp,wiki_comment_id,object
+wiki.delete_page,wiki_delete_page,wiki,delete_page,python javascript typescript go csharp,wiki_page_id,object
+wiki.get_access,wiki_get_access,wiki,get_access,python javascript typescript go csharp,wiki_page_id,object
+wiki.get_markdown,wiki_get_markdown,wiki,get_markdown,python javascript typescript go csharp,wiki_page_id,object
+wiki.get_page,wiki_get_page,wiki,get_page,python javascript typescript go csharp,wiki_page_id,object
+wiki.get_revision,wiki_get_revision,wiki,get_revision,python javascript typescript go csharp,wiki_revision_id,object
+wiki.import_markdown,wiki_import_markdown,wiki,import_markdown,python javascript typescript go csharp,markdown,object
+wiki.list_backlinks,wiki_list_backlinks,wiki,list_backlinks,python javascript typescript go csharp,target_kind target_id,object
+wiki.list_comments,wiki_list_comments,wiki,list_comments,python javascript typescript go csharp,wiki_page_id,object
+wiki.list_deleted,wiki_list_deleted,wiki,list_deleted,python javascript typescript go csharp,,object
+wiki.list_namespaces,wiki_list_namespaces,wiki,list_namespaces,python javascript typescript go csharp,,object
+wiki.list_revisions,wiki_list_revisions,wiki,list_revisions,python javascript typescript go csharp,wiki_page_id,object
+wiki.list_tree,wiki_list_tree,wiki,list_tree,python javascript typescript go csharp,,object
+wiki.move_page,wiki_move_page,wiki,move_page,python javascript typescript go csharp,wiki_page_id,object
+wiki.move_to_namespace,wiki_move_page_namespace,wiki,move_to_namespace,python javascript typescript go csharp,wiki_page_id target_namespace,object
+wiki.parse_markdown,wiki_parse_markdown,wiki,parse_markdown,python javascript typescript go csharp,markdown,object
+wiki.remove_member,wiki_remove_member,wiki,remove_member,python javascript typescript go csharp,wiki_page_id user_id,object
+wiki.resolve_comment,wiki_resolve_comment,wiki,resolve_comment,python javascript typescript go csharp,wiki_comment_id,object
+wiki.restore_page,wiki_restore_page,wiki,restore_page,python javascript typescript go csharp,wiki_page_id,object
+wiki.restore_revision,wiki_restore_revision,wiki,restore_revision,python javascript typescript go csharp,wiki_revision_id,object
+wiki.rotate_public_link,wiki_rotate_public_link,wiki,rotate_public_link,python javascript typescript go csharp,wiki_page_id enabled,object
+wiki.search,wiki_search,wiki,search,python javascript typescript go csharp,query,object
+wiki.set_company_visible,wiki_set_company_visible,wiki,set_company_visible,python javascript typescript go csharp,wiki_page_id company_visible,object
+wiki.set_member,wiki_set_member,wiki,set_member,python javascript typescript go csharp,wiki_page_id user_id,object
+wiki.update_markdown,wiki_update_markdown,wiki,update_markdown,python javascript typescript go csharp,wiki_page_id markdown,object
+wiki.update_properties,wiki_update_properties,wiki,update_properties,python javascript typescript go csharp,wiki_page_id,object
+worktracker.add_comment,,worktracker,add_comment,python javascript typescript go csharp,work_item_id,object
+worktracker.add_queue_member,,worktracker,add_queue_member,python javascript typescript go csharp,member work_queue_id,object
+worktracker.cancel,,worktracker,cancel,python javascript typescript go csharp,work_item_id,object
+worktracker.claim,,worktracker,claim,python javascript typescript go csharp,work_item_id,object
+worktracker.complete,,worktracker,complete,python javascript typescript go csharp,work_item_id,object
+worktracker.create_board,,worktracker,create_board,python javascript typescript go csharp,name,object
+worktracker.create_manual_task,,worktracker,create_manual_task,python javascript typescript go csharp,title,object
+worktracker.create_queue,,worktracker,create_queue,python javascript typescript go csharp,name slug,object
+worktracker.get,,worktracker,get,python javascript typescript go csharp,work_item_id,object
+worktracker.get_board,,worktracker,get_board,python javascript typescript go csharp,board_id,object
+worktracker.list,,worktracker,list,python javascript typescript go csharp,,object
+worktracker.list_boards,,worktracker,list_boards,python javascript typescript go csharp,,object
+worktracker.list_comments,,worktracker,list_comments,python javascript typescript go csharp,work_item_id,object
+worktracker.list_queue_members,,worktracker,list_queue_members,python javascript typescript go csharp,work_queue_id,object
+worktracker.list_queues,,worktracker,list_queues,python javascript typescript go csharp,,object
+worktracker.mine_summary,,worktracker,mine_summary,python javascript typescript go csharp,,object
+worktracker.move,,worktracker,move,python javascript typescript go csharp,work_item_id,object
+worktracker.reassign,,worktracker,reassign,python javascript typescript go csharp,assignment work_item_id,object
+worktracker.remove_queue_member,,worktracker,remove_queue_member,python javascript typescript go csharp,member work_queue_id,object
+worktracker.update,,worktracker,update,python javascript typescript go csharp,work_item_id,object
+worktracker.update_board,,worktracker,update_board,python javascript typescript go csharp,board_id,object
+worktracker.update_queue,,worktracker,update_queue,python javascript typescript go csharp,work_queue_id,object

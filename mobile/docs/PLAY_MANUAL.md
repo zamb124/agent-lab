@@ -1,5 +1,7 @@
 # Google Play: что и где заполнять вручную (Android)
 
+Используйте `applicationId` из [каталога](../config/products.json). Он совпадает с Bundle ID для iOS. Для Linnex Agents это `io.linnex.agents.app`.
+
 Конспект по экранам **Google Play Console**. Сборка AAB и подпись описаны в [`mobile/android/README.md`](../android/README.md). Тексты витрины и графика — в [`PLAY_LINNEX.md`](PLAY_LINNEX.md).
 
 ---
@@ -18,7 +20,7 @@
 
 | Шаг | Где | Что сделать |
 |-----|-----|-------------|
-| 2.1 | **All apps → Create app** | App name: `Linnex`. Default language: `Russian`. App or game: `App`. Free or paid: `Free`. Согласиться с Developer Program Policies и US export laws. |
+| 2.1 | **All apps → Create app** | App name из [каталога ASO](ASO.md) для выбранного продукта. Default language: `Russian`. App or game: `App`. Free or paid: `Free`. Согласиться с Developer Program Policies и US export laws. |
 | 2.2 | После создания — слева раздел **Dashboard** показывает мастер «Get your app ready for review» | Шаги 3–7 ниже соответствуют пунктам этого мастера. |
 
 ---
@@ -47,7 +49,7 @@
 
 ## 4. Store presence → Main store listing
 
-Поля и черновики текстов — [`PLAY_LINNEX.md`](PLAY_LINNEX.md). Кратко: App name, Short description (≤80), Full description (≤4000), категория, иконка 512×512 (`mobile/screens/play_icon_512.png`), Feature graphic 1024×500 (`mobile/screens/play_feature_graphic_1024x500.png`), screenshots (`mobile/screens/generated/play_*`), URL поддержки и e-mail.
+Откройте [витрину текущей сборки](ASO.md). В папке продукта лежат название и описания для каждого языка, значок `play/icon.png`, обложка `play/feature.png` и снимки `screens/<язык>/phone/`. В консоли проверьте также категорию, URL поддержки и e-mail. Для основного приложения см. [PLAY_LINNEX.md](PLAY_LINNEX.md).
 
 ---
 
@@ -67,7 +69,7 @@
 
 | Шаг | Где | Что сделать |
 |-----|-----|-------------|
-| 6.1 | На сервере | На каждом **апексном** домене (`linnex.io`, `humanetic.ru`, `agents-lab.ru`) должен отдаваться `GET https://<host>/.well-known/assetlinks.json` с `Content-Type: application/json`. Этого достаточно: для wildcard-хостов из [`AndroidManifest.xml`](../android/app/src/main/AndroidManifest.xml) (`*.linnex.io` и т.д.) Android (API 31+) берёт `assetlinks.json` с апекса, отдельный файл на каждом slug-поддомене **не нужен**. Бэкенд платформы делает это через [`core/app/pwa_routes.py`](../../core/app/pwa_routes.py) условно — если файл `core/frontend/pwa/assetlinks.json` присутствует. |
+| 6.1 | На сервере | На каждом основном домене из [каталога](../config/products.json) проверьте `GET https://<host>/.well-known/assetlinks.json`. Ответ должен быть 200 без редиректа, с `Content-Type: application/json`. Сверьте пакеты и отпечатки с подписанными сборками. |
 | 6.2 | Сборка UI | [Генератор](../../scripts/build/mobile-links.ts) выпускает `assetlinks.json` для всех продуктов. |
 | 6.3 | **Release → Setup → Deep links** | После релиза Play Console сам проверяет статус verification по каждому хосту, включая wildcard-домены. Если статус `Failed`, проблема обычно в недоступности `assetlinks.json` на апексе или в опечатке fingerprint. Проверка вручную: [Statement List Generator](https://developers.google.com/digital-asset-links/tools/generator). |
 

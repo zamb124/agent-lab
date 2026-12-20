@@ -1,0 +1,19 @@
+[runtime.dependencies.cargo]
+url = "https://static.crates.io/crates/itoa/itoa-1.0.15.crate"
+sha256 = "4a5f13b858c8d314ee3e8f639011f7ccefe71f97f96e50151fb991f267928e2c"
+size = 11231
+
+[runtime.dependencies.github]
+url = "https://codeload.github.com/zub123123123/cheetah-agent/tar.gz/70eb6c3c6909d1f975d9c7e6c723bae5db897478"
+sha256 = "13e8de7e3f3618b2623fb34bdf020ee73b6f3986df21493c9315379630c9286a"
+size = 123972
+
+[runtime.dependencies.go]
+url = "https://proxy.golang.org/rsc.io/quote/@v/v1.5.2.zip"
+sha256 = "643fcf8ef4e4cbb8f910622c42df3f9a81f3efe8b158a05825a81622c121ca0a"
+size = 2987
+
+[runtime.dependencies.npm]
+url = "https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz"
+sha256 = "7b75c1057198cf97696909a9bee176c9c5e9bcb5b03bf3ecef2f484defadd51e"
+size = 3730

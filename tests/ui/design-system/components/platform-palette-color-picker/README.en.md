@@ -29,7 +29,7 @@ The component provides the shared platform interface for palette color picker. T
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The test covers disabled controls, active swatches, color selection and reset.
 
 ## Keyboard and accessibility
 

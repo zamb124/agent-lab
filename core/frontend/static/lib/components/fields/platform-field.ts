@@ -9,6 +9,7 @@
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
+import type { FieldFeedback } from '../../platform-element/field-feedback.js';
 import '../platform-help-hint.js';
 import './platform-field-shell.js';
 
@@ -87,6 +88,7 @@ export class PlatformField extends PlatformElement {
     declare pillDensity: string;
     declare pillEmbed: boolean;
     declare error: string;
+    private feedback: FieldFeedback | undefined;
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         css`
@@ -113,6 +115,7 @@ export class PlatformField extends PlatformElement {
                (ui_fields.mdc: switch-строки shell не использует): label слева,
                hint у label, switch на правом краю. */
             .bool-row {
+                -webkit-tap-highlight-color: transparent;
                 display: flex;
                 align-items: center;
                 gap: var(--space-3);
@@ -124,8 +127,12 @@ export class PlatformField extends PlatformElement {
                 border-radius: var(--radius-md);
                 transition: background var(--motion-duration-micro) var(--motion-ease-standard);
             }
-            .bool-row:hover:not(.bool-row--disabled) {
-                background: var(--glass-tint-medium);
+            @media (hover: hover) and (pointer: fine) {
+                .bool-row:hover:not(.bool-row--disabled) { background: var(--glass-tint-medium); }
+            }
+            .bool-row:active:not(.bool-row--disabled) {
+                transition: none;
+                background: var(--glass-tint-strong);
             }
             .bool-row--disabled {
                 cursor: default;
@@ -179,6 +186,10 @@ export class PlatformField extends PlatformElement {
 
     override willUpdate(changedProps: PropertyValues<this>): void {
         super.willUpdate(changedProps);
+        const hint = this.hintSummary || this.hint || this.hintDetails;
+        if (this.feedback?.error !== this.error || this.feedback?.hint !== hint) {
+            this.feedback = this.error || hint ? { error: this.error, hint } : undefined;
+        }
         if (!Object.hasOwn(FIELD_TYPE_MAP, this.type)) {
             throw new TypeError(`platform-field: unknown type "${this.type}"`);
         }
@@ -216,6 +227,7 @@ export class PlatformField extends PlatformElement {
                     .value=${presentValue(this.value)}
                     .mode=${this.mode}
                     .ariaLabel=${name}
+                    .fieldFeedback=${this.feedback}
                     .placeholder=${ph}
                     .inputType=${this.inputType}
                     .suggestions=${this.suggestions}
@@ -223,7 +235,6 @@ export class PlatformField extends PlatformElement {
                     .pattern=${this.pattern}
                     .minLength=${this.minLength}
                     .maxLength=${this.maxLength}
-                    ?invalid=${Boolean(this.error)}
                     ?disabled=${this.disabled}
                     @change=${this._onChange}
                 ></platform-field-string>`;
@@ -233,35 +244,29 @@ export class PlatformField extends PlatformElement {
                     .value=${presentValue(this.value)}
                     .mode=${this.mode}
                     .ariaLabel=${name}
+                    .fieldFeedback=${this.feedback}
                     .placeholder=${ph}
                     ?disabled=${this.disabled}
                     @change=${this._onChange}
                 ></platform-field-text>`;
 
             case 'number':
-                return html`<platform-field-number
-                    .value=${this.value}
-                    .mode=${this.mode}
-                    .ariaLabel=${name}
-                    .placeholder=${ph}
-                    ?disabled=${this.disabled}
-                    @change=${this._onChange}
-                ></platform-field-number>`;
-
             case 'integer':
                 return html`<platform-field-number
                     .value=${this.value}
                     .mode=${this.mode}
                     .ariaLabel=${name}
+                    .fieldFeedback=${this.feedback}
                     .placeholder=${ph}
                     ?disabled=${this.disabled}
-                    ?integer=${true}
+                    ?integer=${this.type === 'integer'}
                     @change=${this._onChange}
                 ></platform-field-number>`;
 
             case 'boolean':
                 return html`<platform-field-boolean
                     .ariaLabel=${name}
+                    .fieldFeedback=${this.feedback}
                     .value=${this.value}
                     .mode=${this.mode}
                     ?disabled=${this.disabled}
@@ -269,23 +274,16 @@ export class PlatformField extends PlatformElement {
                 ></platform-field-boolean>`;
 
             case 'date':
-                return html`<platform-field-date
-                    .value=${this.value}
-                    .mode=${this.mode}
-                    .ariaLabel=${name}
-                    .placeholder=${ph}
-                    ?disabled=${this.disabled}
-                    @change=${this._onChange}
-                ></platform-field-date>`;
-
             case 'datetime':
                 return html`<platform-field-date
+                    .zone=${this.config.timezone}
                     .value=${this.value}
                     .mode=${this.mode}
                     .ariaLabel=${name}
+                    .fieldFeedback=${this.feedback}
                     .placeholder=${ph}
                     ?disabled=${this.disabled}
-                    ?datetime=${true}
+                    ?datetime=${this.type === 'datetime'}
                     @change=${this._onChange}
                 ></platform-field-date>`;
 
@@ -295,6 +293,7 @@ export class PlatformField extends PlatformElement {
                     .mode=${this.mode}
                     .config=${this.config}
                     .ariaLabel=${name}
+                    .fieldFeedback=${this.feedback}
                     .placeholder=${ph}
                     ?disabled=${this.disabled}
                     @change=${this._onChange}
@@ -306,6 +305,7 @@ export class PlatformField extends PlatformElement {
                     .mode=${this.mode}
                     .config=${this.config}
                     .ariaLabel=${name}
+                    .fieldFeedback=${this.feedback}
                     .placeholder=${ph}
                     ?disabled=${this.disabled}
                     @change=${this._onChange}
@@ -314,6 +314,7 @@ export class PlatformField extends PlatformElement {
             case 'object':
                 return html`<platform-field-object
                     .ariaLabel=${name}
+                    .fieldFeedback=${this.feedback}
                     .value=${this.value}
                     .mode=${this.mode}
                     ?disabled=${this.disabled}

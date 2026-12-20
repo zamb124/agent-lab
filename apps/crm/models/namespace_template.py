@@ -8,7 +8,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.types import JsonObject
 from core.utils.time import utcnow
@@ -32,8 +32,8 @@ class NamespaceTemplate(PlatformModel):
     company_id: str = DbField(max_length=100, db_index=True)
     template_id: str = DbField(max_length=100, db_index=True)
     name: str = DbField(max_length=200)
-    created_at: datetime = DbField(default_factory=utcnow)
-    updated_at: datetime = DbField(default_factory=utcnow)
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
     description: str | None = DbField(default=None, db_type="TEXT")
     icon: str | None = DbField(default=None, max_length=50)
     is_system: bool = DbField(default=False)

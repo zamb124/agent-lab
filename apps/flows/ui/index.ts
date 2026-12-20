@@ -7,7 +7,6 @@
 
 import '@platform/lib/utils/viewport-app-vh.js';
 import '@platform/lib/utils/platform-deeplink-init.js';
-import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/glass-card.js';
 import '@platform/lib/components/glass-modal.js';
 import '@platform/lib/components/glass-form-modal.js';
@@ -26,7 +25,6 @@ import './app/flows-app.js';
 // Shell pages
 import './pages/flows-home-page.js';
 import './pages/chat-page.js';
-import './pages/flows-agent-skills-page.js';
 
 // Shell components
 import './components/flows-sidebar.js';
@@ -43,15 +41,7 @@ import './modals/flows-sessions-modal.js';
 import './modals/flows-mcp-servers-modal.js';
 import './modals/flows-variable-editor-modal.js';
 import './modals/flows-variables-modal.js';
-import './modals/flows-trigger-editor-modal.js';
-import './modals/flows-triggers-modal.js';
 import './modals/flows-integrations-modal.js';
-import './modals/flows-agent-skill-create-modal.js';
-import './modals/flows-agent-skill-edit-modal.js';
-import './modals/flows-agent-skill-import-modal.js';
-import './modals/flows-agent-skill-picker-modal.js';
-import './modals/flows-embedded-tool-config-modal.js';
-import './modals/flows-library-picker-modal.js';
 
 // Observability modals (chat + editor header)
 import './modals/flows-browser-preview-modal.js';

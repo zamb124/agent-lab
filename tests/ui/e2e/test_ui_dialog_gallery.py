@@ -179,7 +179,6 @@ _DIALOGS = {
     "stock.valuation_correction": "stock-valuation-correction-modal",
     "stock.valuation_revalue": "stock-valuation-revalue-modal",
     "sync.call_incoming": "sync-call-incoming-modal",
-    "sync.call_link_create": "sync-call-link-create-modal",
     "sync.channel_create": "sync-channel-create-modal",
     "sync.channel_edit": "sync-channel-edit-modal",
     "sync.channel_members_add": "sync-channel-members-add-modal",
@@ -434,6 +433,19 @@ async def test_dialog(ui_page_system: Page, kind: str, auth_token_system: str, u
             rect = await action.bounding_box()
             assert rect and 0 <= rect["x"] and rect["x"] + rect["width"] <= 320, (selector, rect)
     else:
+        if kind in {"platform.calendar", "flows.code_docs"}:
+            await page.set_viewport_size({"width": 320, "height": 640})
+            selectors = (
+                (".calendar-main .toolbar", ".day-timeline-scroll")
+                if kind == "platform.calendar"
+                else (".docs-main", ".docs-md")
+            )
+            for selector in selectors:
+                area = panel.locator(selector)
+                await expect(area).to_be_visible()
+                assert await area.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), selector
+            if kind == "flows.code_docs":
+                assert await panel.locator(".docs-toc").evaluate("el => el.clientHeight >= 72")
         if kind == "platform.calendar":
             close = panel.locator(".toolbar-right button:has(platform-icon[name=close])")
         elif kind == "platform.mail":

@@ -50,6 +50,7 @@ class CapabilityExecutionTokenClaims(BaseModel):
     source_tool_call_id: str | None = Field(default=None, min_length=1)
     namespace: str | None = Field(default=None, min_length=1)
     allowed_capabilities: list[str] = Field(default_factory=list)
+    restrict_capabilities: bool = False
     max_calls: int = Field(default=0, ge=0)
     approved_argument_hash: str | None = Field(default=None, min_length=1)
     audience: str = Field(default=SANDBOX_CAPABILITY_TOKEN_AUDIENCE, min_length=1)
@@ -85,11 +86,19 @@ def active_execution_token_public_key_b64() -> str:
     return _b64url_encode(public_bytes)
 
 
+def sign_sandbox_request(scope: str, payload: str) -> dict[str, str]:
+    """Bind the exact serialized request to its endpoint and a short validity window."""
+    message = f"{scope}\n{int(time.time()) + 120}\n{payload}"
+    return {"message": message, "signature": _b64url_encode(_signing_key().sign(message.encode()))}
+
+
 def issue_execution_token(
     claims: CapabilityExecutionTokenClaims,
 ) -> str:
     payload = claims.model_dump(mode="json", exclude_none=True)
-    if not payload.get("allowed_capabilities"):
+    if not claims.restrict_capabilities:
+        payload.pop("restrict_capabilities", None)
+    if not claims.restrict_capabilities and not claims.allowed_capabilities:
         payload.pop("allowed_capabilities", None)
     if payload.get("max_calls", 0) == 0:
         payload.pop("max_calls", None)
@@ -125,7 +134,7 @@ def assert_capability_allowed(
     claims: CapabilityExecutionTokenClaims,
     capability_name: str,
 ) -> None:
-    if not claims.allowed_capabilities:
+    if not claims.allowed_capabilities and not claims.restrict_capabilities:
         return
     if capability_name not in claims.allowed_capabilities:
         raise ValueError(

@@ -133,15 +133,16 @@ export class CRMNamespaceIntegrationsPage extends PlatformPage {
             }
             .actions-row-main {
                 display: flex;
-                flex-direction: row;
-                flex-wrap: nowrap;
+                flex-wrap: wrap;
                 align-items: stretch;
                 gap: var(--space-2);
                 margin-top: var(--space-3);
             }
             .actions-row-main .btn {
-                flex: 1;
+                flex: 1 1 auto;
                 min-width: 0;
+                white-space: normal;
+                overflow-wrap: anywhere;
             }
             .center {
                 display: flex;
@@ -162,7 +163,7 @@ export class CRMNamespaceIntegrationsPage extends PlatformPage {
                 margin-top: var(--space-2);
             }
             .callback-url {
-                flex: 1;
+                flex: 1 1 16rem;
                 min-width: 0;
                 font-family: var(--font-mono);
                 font-size: var(--text-xs);

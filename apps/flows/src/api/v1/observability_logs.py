@@ -1,6 +1,5 @@
 """REST-зеркало Loki logs: path/query → тот же `op_*`, что и WS."""
 
-from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Query
@@ -18,6 +17,7 @@ from apps.flows.src.models.observability_api import (
     ObservabilityLogsResponse,
 )
 from core.context import require_context
+from core.utils.time import UTCInput
 
 router = APIRouter(tags=["ObservabilityLogs"])
 
@@ -30,8 +30,8 @@ async def get_logs_by_trace_id(
     trace_id: str,
     di: Di,
     limit: Annotated[int, Query(ge=1, le=_MAX_LIMIT)] = _DEFAULT_LIMIT,
-    time_from: Annotated[datetime | None, Query()] = None,
-    time_to: Annotated[datetime | None, Query()] = None,
+    time_from: Annotated[UTCInput | None, Query()] = None,
+    time_to: Annotated[UTCInput | None, Query()] = None,
 ) -> ObservabilityLogsResponse:
     return await op_flows_logs_by_trace(
         ObservabilityLogsQueryPayload(
@@ -50,8 +50,8 @@ async def get_logs_by_session_id(
     session_id: str,
     di: Di,
     limit: Annotated[int, Query(ge=1, le=_MAX_LIMIT)] = _DEFAULT_LIMIT,
-    time_from: Annotated[datetime | None, Query()] = None,
-    time_to: Annotated[datetime | None, Query()] = None,
+    time_from: Annotated[UTCInput | None, Query()] = None,
+    time_to: Annotated[UTCInput | None, Query()] = None,
 ) -> ObservabilityLogsResponse:
     return await op_flows_logs_by_session(
         ObservabilityLogsQueryPayload(
@@ -70,8 +70,8 @@ async def get_logs_by_request_id(
     request_id: str,
     di: Di,
     limit: Annotated[int, Query(ge=1, le=_MAX_LIMIT)] = _DEFAULT_LIMIT,
-    time_from: Annotated[datetime | None, Query()] = None,
-    time_to: Annotated[datetime | None, Query()] = None,
+    time_from: Annotated[UTCInput | None, Query()] = None,
+    time_to: Annotated[UTCInput | None, Query()] = None,
 ) -> ObservabilityLogsResponse:
     return await op_flows_logs_by_request(
         ObservabilityLogsQueryPayload(
@@ -90,8 +90,8 @@ async def get_logs_by_span_id(
     span_id: str,
     di: Di,
     limit: Annotated[int, Query(ge=1, le=_MAX_LIMIT)] = _DEFAULT_LIMIT,
-    time_from: Annotated[datetime | None, Query()] = None,
-    time_to: Annotated[datetime | None, Query()] = None,
+    time_from: Annotated[UTCInput | None, Query()] = None,
+    time_to: Annotated[UTCInput | None, Query()] = None,
 ) -> ObservabilityLogsResponse:
     return await op_flows_logs_by_span(
         ObservabilityLogsQueryPayload(
@@ -110,8 +110,8 @@ async def get_logs_by_user_id(
     user_id: str,
     di: Di,
     limit: Annotated[int, Query(ge=1, le=_MAX_LIMIT)] = _DEFAULT_LIMIT,
-    time_from: Annotated[datetime | None, Query()] = None,
-    time_to: Annotated[datetime | None, Query()] = None,
+    time_from: Annotated[UTCInput | None, Query()] = None,
+    time_to: Annotated[UTCInput | None, Query()] = None,
 ) -> ObservabilityLogsResponse:
     return await op_flows_logs_by_user(
         ObservabilityLogsQueryPayload(

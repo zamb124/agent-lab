@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 
 from apps.sync.models.messages import (
     CallBoundaryContent,
@@ -11,6 +10,7 @@ from apps.sync.models.messages import (
     MessageContentType,
     TextPlainContent,
 )
+from core.utils.time import Instant
 
 
 @dataclass(frozen=True)
@@ -19,7 +19,7 @@ class ChannelLaneSummary:
 
     unread_count: int
     last_message_preview: str | None
-    last_message_at: datetime | None
+    last_message_at: Instant | None
     mention_unread_count: int = 0
 
 

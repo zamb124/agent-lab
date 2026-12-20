@@ -144,5 +144,5 @@ async def test_mobile_suggestions_workspace(ui_mobile_page: Page) -> None:
     await picker.locator(".ws-item").nth(1).tap()
     await expect(picker).to_be_hidden()
     await expect(queue.locator(".namespace-line")).to_be_visible()
-    await expect(queue.locator("page-header .reload-btn")).to_be_enabled()
+    await expect(queue.locator("page-header platform-button[icon=refresh] button")).to_be_enabled()
     await capture_screen(page, OUT / "crm" / "crm_suggests_selected_mobile.png")

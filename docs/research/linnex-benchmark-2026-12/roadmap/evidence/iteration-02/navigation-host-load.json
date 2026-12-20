@@ -1,0 +1,28 @@
+{
+  "ios-ordered": {
+    "start_utc": "2026-12-19T12:05:52+00:00",
+    "end_utc": "2026-12-19T12:12:21+00:00",
+    "samples": 78,
+    "load_average_1m_min_max": [
+      238.88,
+      428.43
+    ],
+    "swap_used_mb_min_max": [
+      12879.69,
+      13784.5
+    ]
+  },
+  "android16-ordered": {
+    "start_utc": "2026-12-19T12:12:56+00:00",
+    "end_utc": "2026-12-19T12:19:49+00:00",
+    "samples": 82,
+    "load_average_1m_min_max": [
+      109.56,
+      234.44
+    ],
+    "swap_used_mb_min_max": [
+      11927.56,
+      13122.75
+    ]
+  }
+}

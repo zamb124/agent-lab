@@ -30,7 +30,7 @@ The component provides the shared platform interface for schema editor. The impl
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- [Adding parameters and handling complex schemas in JSON mode](../../../../frontend_core/browser/components/platform-schema-editor.spec.ts).
 
 ## Keyboard and accessibility
 

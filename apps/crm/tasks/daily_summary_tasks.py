@@ -5,7 +5,7 @@ TaskIQ задачи пересчета Daily Summary для CRM.
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import timedelta
 
 import core.tracing.attributes as trace_attributes
 from apps.crm.di import Di
@@ -31,6 +31,7 @@ from core.logging import get_logger
 from core.tasks import platform_task
 from core.tracing.operation_span import traced_operation
 from core.types import JsonObject
+from core.utils.time import utcnow
 from core.websocket.publisher import Notification, NotificationType, notify_company
 
 logger = get_logger(__name__)
@@ -160,7 +161,7 @@ async def rebuild_daily_summary_task(
             status="running",
             stage="summarizing_day",
             progress_pct=50,
-            started_at=datetime.now(timezone.utc),
+            started_at=utcnow(),
         )
         await _snapshot_crm_task_if_present(
             task_id=task_id, company_id=company_id
@@ -209,7 +210,7 @@ async def rebuild_daily_summary_task(
                 stage="failed",
                 progress_pct=100,
                 error_message=str(exc),
-                completed_at=datetime.now(timezone.utc),
+                completed_at=utcnow(),
             )
             await _snapshot_crm_task_if_present(
                 task_id=task_id, company_id=company_id
@@ -223,7 +224,7 @@ async def rebuild_daily_summary_task(
             status="completed",
             stage="completed",
             progress_pct=100,
-            completed_at=datetime.now(timezone.utc),
+            completed_at=utcnow(),
         )
         await _snapshot_crm_task_if_present(
             task_id=task_id, company_id=company_id
@@ -302,7 +303,7 @@ async def rebuild_period_summary_task(
             status="running",
             stage="summarizing_day",
             progress_pct=50,
-            started_at=datetime.now(timezone.utc),
+            started_at=utcnow(),
         )
         await _snapshot_crm_task_if_present(
             task_id=task_id, company_id=company_id
@@ -351,7 +352,7 @@ async def rebuild_period_summary_task(
                 stage="failed",
                 progress_pct=100,
                 error_message=str(exc),
-                completed_at=datetime.now(timezone.utc),
+                completed_at=utcnow(),
             )
             await _snapshot_crm_task_if_present(
                 task_id=task_id, company_id=company_id
@@ -365,7 +366,7 @@ async def rebuild_period_summary_task(
             status="completed",
             stage="completed",
             progress_pct=100,
-            completed_at=datetime.now(timezone.utc),
+            completed_at=utcnow(),
         )
         await _snapshot_crm_task_if_present(
             task_id=task_id, company_id=company_id
@@ -405,7 +406,7 @@ async def reconcile_daily_summary_task(
     и ставит пересчет по event-driven пути с дедупликацией.
     """
     _ = company_id
-    since_date = date.today() - timedelta(days=days_back)
+    since_date = utcnow().date() - timedelta(days=days_back)
 
     company_ids = await CRMEntity.list_note_company_ids_since_by_company_id_asc(since_date)
 
@@ -416,7 +417,7 @@ async def reconcile_daily_summary_task(
 
         total_rows_processed += len(company_rows)
         tick_id = str(uuid.uuid4())
-        tick_started = datetime.now(timezone.utc)
+        tick_started = utcnow()
         _ = await CRMTask.create(
             CRMTask(
                 task_id=tick_id,
@@ -445,7 +446,7 @@ async def reconcile_daily_summary_task(
             )
             if queued:
                 enqueued_company += 1
-        tick_done = datetime.now(timezone.utc)
+        tick_done = utcnow()
         await CRMTask.patch_progress(
             tick_id,
             cid,

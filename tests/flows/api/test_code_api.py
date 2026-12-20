@@ -57,8 +57,9 @@ class TestCodeTemplates:
         templates = response.json()["templates"]
         by_id = {item["id"]: item for item in templates}
         template = by_id["javascript-tool-browser_page_markdown"]
+        assert template["tool_id"] == "browser_page_markdown"
         assert template["language"] == "javascript"
-        assert "await tools.browser_page_markdown" in template["code"]
+        assert 'await tools.call("browser_page_markdown", args)' in template["code"]
         assert "url" in template["parameters_schema"]["required"]
         assert template["parameters_schema"]["properties"]["url"]["type"] == "string"
 
@@ -85,9 +86,9 @@ class TestCodeDocumentation:
         assert "### Parameters" in text
         assert "`content_mode`" in text
         assert "Input JSON Schema" in text
-        r_node = await client.get("/flows/api/v1/code/documentation?perspective=node")
-        assert r_node.status_code == 200
-        assert "Capability API" in r_node.json()["markdown"]
+        explicit = await client.get("/flows/api/v1/code/documentation?language=python")
+        assert explicit.status_code == 200
+        assert explicit.json() == body
 
 
 class TestCodeValidate:
@@ -392,7 +393,7 @@ class TestCodeToolSource:
     @pytest.mark.asyncio
     async def test_get_tool_source_requires_tool_path(self, client, app):
         """Пустой tool_path — 400 от handler."""
-        response = await client.get("/flows/api/v1/code/tool-source", params={"tool_path": ""})
+        response = await client.get("/flows/api/v1/code/tool-source", params={"language": "python", "tool_path": ""})
         assert response.status_code == 400
         detail = response.json().get("detail", "")
         assert "tool_path" in str(detail).lower() or "required" in str(detail).lower()
@@ -401,14 +402,14 @@ class TestCodeToolSource:
     async def test_get_tool_source_json_loads(self, client, app):
         """Arbitrary module paths больше не принимаются — только builtin tool_id."""
         response = await client.get(
-            "/flows/api/v1/code/tool-source", params={"tool_path": "json.loads"}
+            "/flows/api/v1/code/tool-source", params={"language": "python", "tool_path": "json.loads"}
         )
         assert response.status_code == 404
 
     @pytest.mark.asyncio
     async def test_get_tool_source_arbitrary_module_path_rejected(self, client, app):
         response = await client.get(
-            "/flows/api/v1/code/tool-source", params={"tool_path": "core.config"}
+            "/flows/api/v1/code/tool-source", params={"language": "python", "tool_path": "core.config"}
         )
         assert response.status_code == 404
         assert "Unknown builtin tool_id" in response.json()["detail"]
@@ -416,13 +417,13 @@ class TestCodeToolSource:
     @pytest.mark.asyncio
     async def test_get_tool_source_builtin_tool_id(self, client, app):
         response = await client.get(
-            "/flows/api/v1/code/tool-source", params={"tool_path": "calculator"}
+            "/flows/api/v1/code/tool-source", params={"language": "python", "tool_path": "calculator"}
         )
         assert response.status_code == 200
         data = response.json()
         assert data["path"] == "calculator"
         assert data["source"] is not None
-        assert "async def calculator" in data["source"]
+        assert 'await tools.call("calculator", **args)' in data["source"]
 
 
 class TestFlowWithInlineCodeAPI:

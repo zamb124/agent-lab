@@ -15,9 +15,9 @@ import { WorktrackerUiEvents } from '../events/types.js';
 import { worktrackerSurfacesStyles } from '../styles/worktracker-surfaces.styles.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
 import '../components/worktracker-work-item-card.js';
-import '../components/worktracker-icon-action.js';
+import '@platform/lib/components/platform-button.js';
 import '../components/worktracker-list-section.js';
-import '../components/worktracker-page-header.js';
+import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-empty-state.js';
 
@@ -362,14 +362,12 @@ export class WorktrackerInboxPage extends PlatformPage {
 
     override render() {
         return html`
-            <worktracker-page-header title=${this.t('inbox_page.title')}>
-                <worktracker-icon-action
-                    slot="actions"
-                    icon="plus"
-                    .title=${this.t('inbox_page.create_task')}
-                    @action=${() => this._openCreateTask()}
-                ></worktracker-icon-action>
-            </worktracker-page-header>
+            <page-header .title=${this.t('inbox_page.title')}>
+                <platform-button slot="actions" icon="plus" variant="primary"
+                    aria-label=${this.t('inbox_page.create_task')}
+                    @click=${() => this._openCreateTask()}
+                ></platform-button>
+            </page-header>
             <div class="wt-page">
                 ${this._renderBody()}
             </div>

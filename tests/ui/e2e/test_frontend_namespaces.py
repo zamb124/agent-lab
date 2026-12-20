@@ -83,11 +83,7 @@ async def test_console_namespaces_list_filter_and_create(
         details_en="Click the All filter to show company workspaces and personal catalogs again. Do this before creating a new workspace — otherwise the new card may stay hidden behind the personal-only filter.",
         focus=all_filter,
     )
-    create_btn = (
-        page_root.locator("page-header button, button.btn-primary")
-        .filter(has_text=re.compile("Create workspace|Создать", re.I))
-        .first
-    )
+    create_btn = page_root.locator("page-header platform-button[icon=plus]")
     await create_btn.click()
     create_modal = ui_page_system.locator("frontend-namespace-create-modal")
     await expect(create_modal).to_be_visible(timeout=15000)

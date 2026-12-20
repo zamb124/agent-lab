@@ -29,7 +29,7 @@ The component provides the shared platform interface for variable value editor. 
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Switching between literal and expression preserves both drafts. One edit emits one event.
 
 ## Keyboard and accessibility
 

@@ -1,3 +1,4 @@
+import { readInstantMilliseconds } from '../../utils/instant.js';
 import { isPlainRecord } from '../../events/payload.js';
 import type { ChangeChatProjectPayload, ChatProjectInfo, ChatSessionRow } from '../../events/wire/flows.gen.js';
 
@@ -48,7 +49,7 @@ export function readSessionPage(body: unknown, scope: SessionScope) {
             || (item.match_task_id !== null && typeof item.match_task_id !== 'string')
             || (item.snippet !== null && typeof item.snippet !== 'string')
             || (item.first_message !== null && typeof item.first_message !== 'string')
-            || typeof item.last_activity !== 'string' || !Number.isFinite(Date.parse(item.last_activity))) {
+            || typeof item.last_activity !== 'string' || readInstantMilliseconds(item.last_activity) === null) {
             throw new Error('flow-ui: invalid session for current scope');
         }
         return {

@@ -1,0 +1,12 @@
+language = "python"
+
+[runtime.dependencies."vendor/boltons-25.0.0-py3-none-any.whl"]
+url = "https://files.pythonhosted.org/packages/45/7f/0e961cf3908bc4c1c3e027de2794f867c6c89fb4916fc7dba295a0e80a2d/boltons-25.0.0-py3-none-any.whl"
+size = 194210
+sha256 = "dc9fb38bf28985715497d1b54d00b62ea866eca3938938ea9043e254a3a6ca62"
+
+[invoke]
+kind = "cli"
+argv = ["python3", "main.py"]
+input = "stdin_json"
+output = "json"

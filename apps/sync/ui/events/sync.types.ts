@@ -96,6 +96,7 @@ export interface SyncCallUiSlice extends Record<string, unknown> {
 // ============================================================================
 
 export interface SyncPresenceSlice extends Record<string, unknown> {
+    nextPruneAt: number | null;
     typingByChannel: Readonly<Record<string, Readonly<Record<string, { thread_id: string | null; ts: number }>>>>;
 }
 
@@ -134,7 +135,6 @@ export interface SyncThreadsSlice extends ResourceCollectionSlice {
 export interface SyncChannelsSlice extends ResourceCollectionSlice<ChannelRead> {
     selectedChannelId: string | null;
     readByChannelUser: Readonly<Record<string, Readonly<Record<string, string>>>>;
-    typingByChannel: Readonly<Record<string, Readonly<Record<string, { thread_id: string | null; ts: number }>>>>;
     membersByChannel: Readonly<Record<string, readonly SyncItem[]>>;
 }
 

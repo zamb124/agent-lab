@@ -3,7 +3,6 @@
 """
 
 import asyncio
-from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
@@ -30,6 +29,7 @@ from apps.frontend.api.desktop_auth import router as desktop_auth_router
 from apps.frontend.api.embed_configs import router as embed_configs_router
 from apps.frontend.api.invites import router as invites_router
 from apps.frontend.api.leads import lead_requests_router, leads_router
+from apps.frontend.api.mcp_oauth import router as mcp_oauth_router
 from apps.frontend.api.namespaces import router as namespaces_router
 from apps.frontend.api.payments_webhook import router as payments_webhook_router
 from apps.frontend.api.platform_billing import router as platform_billing_router
@@ -72,6 +72,10 @@ from core.app.spa import mount_core_frontend, resolve_ui_static_dir
 from core.app_state import get_request_correlation_ids
 from core.authz.service import AuthzService
 from core.billing.service import BillingService
+from core.capabilities import CapabilityCallResponse
+from core.capabilities.catalog import invoke_connected
+from core.capabilities.models import DelegatedRead
+from core.capabilities.operations import admitted_action
 from core.clients.payment import PaymentProviderFactory
 from core.clients.rag_client import RagClient
 from core.clients.redis_client import RedisClient
@@ -103,6 +107,7 @@ from core.short_links.models import PlatformShortLink
 from core.short_links.payloads import FlowPreviewEmbedPayload
 from core.types import JsonObject, parse_json_object
 from core.utils.background import run_with_log_context
+from core.utils.time import utcnow
 from core.websocket import WsCommandError
 
 logger = get_logger(__name__)
@@ -324,7 +329,17 @@ app = create_service_app(
 
 # Т-Банк шлёт уведомления на URL без префикса сервиса (`/api/v1/payments/...`).
 # Иначе POST попадает на SPA `GET /{full_path:path}` и даёт 405.
+@app.post("/frontend/api/internal/capabilities", include_in_schema=False)
+async def perform_operation(body: Request, di: Di) -> CapabilityCallResponse:
+    command = await admitted_action(body, di.redis_client, di.authz_service, "frontend")
+    if isinstance(command, DelegatedRead):
+        method = di.platform_domains.connected[command.operation.replace(".", "_")]
+        return await invoke_connected(command, "frontend", di.mcp_access, method)
+    return await di.platform_operations.invoke(command.target())
+
+
 app.include_router(payments_webhook_router, tags=["payments-webhook-root"])
+app.include_router(mcp_oauth_router)
 app.include_router(public_site_router)
 app.include_router(public_desktop_downloads_router)
 
@@ -383,7 +398,7 @@ async def resolve_short_link(request: Request, di: Di, code: str):
     if request.method.upper() == "HEAD":
         row_head = await PlatformShortLink.get(trimmed)
         if row_head is not None and row_head.kind == SHORT_LINK_KIND_FLOW_PREVIEW_EMBED:
-            now = datetime.now(UTC)
+            now = utcnow()
             if row_head.expires_at <= now:
                 raise WsCommandError(
                     "not_found", "Link not found or expired", error_code="not_found"
@@ -398,7 +413,7 @@ async def resolve_short_link(request: Request, di: Di, code: str):
         trimmed, SHORT_LINK_KIND_FLOW_PREVIEW_EMBED
     )
     if row is not None:
-        now = datetime.now(UTC)
+        now = utcnow()
         if row.expires_at <= now:
             raise WsCommandError("not_found", "Link not found or expired", error_code="not_found")
         payload = FlowPreviewEmbedPayload.model_validate(row.payload)

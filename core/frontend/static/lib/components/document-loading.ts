@@ -3,10 +3,10 @@ import { css, html } from 'lit';
 /** Одна заглушка на время загрузки конфигурации документа и запуска редактора. */
 export const documentLoading = html`
     <div class="loading-shell" role="status" aria-live="polite">
-        <div class="skeleton-line"></div>
-        <div class="skeleton-line"></div>
-        <div class="skeleton-line"></div>
-        <div class="skeleton-page"></div>
+        <div class="motion-skeleton skeleton-line"></div>
+        <div class="motion-skeleton skeleton-line"></div>
+        <div class="motion-skeleton skeleton-line"></div>
+        <div class="motion-skeleton skeleton-page"></div>
     </div>
 `;
 
@@ -22,10 +22,6 @@ export const documentLoadingStyles = css`
         background: var(--documents-stage-host-bg);
         box-shadow: var(--documents-stage-host-shadow);
     }
-    .skeleton-line, .skeleton-page {
-        background: var(--shimmer-gradient) var(--glass-tint-medium);
-        background-size: 200% 100%;
-    }
     .skeleton-line {
         height: var(--space-3);
         border-radius: var(--radius-full);
@@ -39,12 +35,5 @@ export const documentLoadingStyles = css`
         border-radius: var(--radius-sm);
         background-color: var(--island-bg);
         box-shadow: var(--glass-shadow-medium);
-    }
-    @media (prefers-reduced-motion: no-preference) {
-        .skeleton-line, .skeleton-page { animation: document-shimmer 1.2s ease-in-out infinite; }
-    }
-    @keyframes document-shimmer {
-        from { background-position: 100% 0; }
-        to { background-position: -100% 0; }
     }
 `;

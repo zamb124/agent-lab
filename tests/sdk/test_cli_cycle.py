@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from platform_sdk.actions import AgentClient
 from platform_sdk.commands import cmd_push, cmd_run, cmd_schema_pull, cmd_validate
 from platform_sdk.context_store import PlatformContext
 from platform_sdk.errors import PlatformCliError
@@ -57,6 +58,16 @@ async def test_push_is_idempotent_until_the_graph_changes(
     assert await cmd_validate(sdk, tmp_path) == 0
     assert await cmd_push(sdk, tmp_path, force_base=False) == 0
     first = read_lock(tmp_path)["base_version"]
+    external = AgentClient(sdk)
+    structure = await external.flows.inspect(flow_id=flow_id, version=first, node_id="main")
+    assert structure == {
+        "flow_id": flow_id,
+        "version": first,
+        "entry": "main",
+        "nodes": [{"node_id": "main", "node_type": "code"}],
+    }
+    with pytest.raises(PlatformCliError):
+        await external.flows.inspect(flow_id=flow_id, version="different")
     assert await cmd_push(sdk, tmp_path, force_base=False) == 0
     assert read_lock(tmp_path)["base_version"] == first
     prompt = tmp_path / "prompts" / "main.md"
@@ -112,3 +123,28 @@ async def test_push_reports_conflict_when_lock_is_stale(
     assert caught.value.exit_code == 6
     assert caught.value.error_code == "flow_version_conflict"
     await client.delete(f"/flows/api/v1/flows/{flow_id}")
+
+
+async def test_no_lock_never_overwrites_an_existing_agent(
+    client, unique_id: str, tmp_path: Path
+) -> None:
+    flow_id = f"cli_create_{unique_id}"
+    sdk = _client(client)
+    first = tmp_path / "new"
+    second = tmp_path / "other"
+    for directory, title in ((first, "Original"), (second, "Changed")):
+        (directory / "prompts").mkdir(parents=True)
+        (directory / "prompts" / "main.md").write_text("prompt", encoding="utf-8")
+        (directory / "flow.yaml").write_text(
+            _FLOW.format(flow_id=flow_id).replace("CLI cycle", title), encoding="utf-8"
+        )
+    assert await cmd_push(sdk, first, force_base=False) == 0
+    try:
+        with pytest.raises(PlatformCliError) as conflict:
+            await cmd_push(sdk, second, force_base=False)
+        assert conflict.value.http_status == 409
+        detail = await client.get(f"/flows/api/v1/flows/{flow_id}")
+        assert detail.json()["version"] == read_lock(first)["base_version"]
+        assert not (second / ".platform" / "lock.json").exists()
+    finally:
+        await client.delete(f"/flows/api/v1/flows/{flow_id}")

@@ -5,7 +5,6 @@ Tools для управления scheduled tasks.
 Работают через ScheduleService.
 """
 
-from datetime import datetime
 from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -13,8 +12,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from apps.flows.src.models.scheduled_task import ContentType, ScheduledTaskInfo
 from apps.flows.src.services.schedule_service import ScheduleService
 from apps.flows.src.state import ExecutionState
-from apps.flows.src.tools.decorator import tool
+from apps.flows.src.tools.sandbox_tool import SandboxTool
 from core.types import JsonObject, require_json_object
+from core.utils.time import InstantText, TimeZoneName, parse_instant
 
 
 def _task_json(task: ScheduledTaskInfo) -> JsonObject:
@@ -46,7 +46,7 @@ class _ScheduledTaskContentArgs(BaseModel):
 
 
 class ScheduleCronArgs(_ScheduledTaskContentArgs):
-    timezone: str = Field(..., min_length=1, description="Часовой пояс IANA, например Europe/Moscow. Уточни зону у пользователя, если она неизвестна.")
+    timezone: TimeZoneName = Field(..., min_length=1, description="Часовой пояс IANA, например Europe/Moscow. Уточни зону у пользователя, если она неизвестна.")
     cron: str = Field(
         ...,
         min_length=1,
@@ -63,10 +63,10 @@ class ScheduleIntervalArgs(_ScheduledTaskContentArgs):
 
 
 class ScheduleOneTimeArgs(_ScheduledTaskContentArgs):
-    run_at: str = Field(
+    run_at: InstantText = Field(
         ...,
         min_length=1,
-        description="Момент запуска в ISO 8601, например 2026-01-15T10:00:00.",
+        description="Момент запуска с часовым поясом, например 2026-01-15T10:00:00+03:00.",
     )
 
 
@@ -86,7 +86,7 @@ class ListScheduledTasksArgs(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
 
-@tool(
+@SandboxTool.declare(
     name="schedule_cron_task",
     description="Создает периодическую задачу по cron расписанию. Примеры cron: '0 10 * * *' (каждый день в 10:00), '*/5 * * * *' (каждые 5 минут), '0 9 * * 1' (каждый понедельник в 9:00)",
     tags=["scheduling"],
@@ -124,7 +124,7 @@ async def schedule_cron_task(
     return payload
 
 
-@tool(
+@SandboxTool.declare(
     name="schedule_interval_task",
     description="Создает периодическую задачу с интервалом в минутах",
     tags=["scheduling"],
@@ -160,7 +160,7 @@ async def schedule_interval_task(
     return payload
 
 
-@tool(
+@SandboxTool.declare(
     name="schedule_one_time_task",
     description="Создает одноразовую задачу на конкретное время. Формат времени: ISO 8601 (например '2025-01-15T10:00:00')",
     tags=["scheduling"],
@@ -179,7 +179,7 @@ async def schedule_one_time_task(
     schedule_service: ScheduleService,
 ) -> JsonObject:
     ct = ContentType(content_type)
-    run_at_dt = datetime.fromisoformat(run_at)
+    run_at_dt = parse_instant(run_at)
 
     task = await schedule_service.schedule_one_time_task(
         flow_id=state.session_flow_id,
@@ -197,7 +197,7 @@ async def schedule_one_time_task(
     return payload
 
 
-@tool(
+@SandboxTool.declare(
     name="list_scheduled_tasks",
     description="Показывает список запланированных задач текущей сессии",
     tags=["scheduling"],
@@ -215,7 +215,7 @@ async def list_scheduled_tasks(
     }
 
 
-@tool(
+@SandboxTool.declare(
     name="cancel_scheduled_task",
     description="Отменяет запланированную задачу по её ID",
     tags=["scheduling"],

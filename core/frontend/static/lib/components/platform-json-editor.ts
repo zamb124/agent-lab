@@ -4,10 +4,10 @@
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
+import { EditorFullscreenController, editorFullscreenStyles } from '../codemirror/editor-fullscreen.js';
 import { EditorThemeController } from '../codemirror/editor-theme.js';
 import type { CmCompartmentLike, CmEditorViewLike, CmModule } from '../codemirror/variable-extensions.js';
 import { loadCodeMirror } from '../codemirror/load.js';
-import './platform-icon.js';
 
 export class PlatformJsonEditor extends PlatformElement {
     static i18nNamespace = 'platform';
@@ -37,8 +37,9 @@ export class PlatformJsonEditor extends PlatformElement {
     private _editorView: CmEditorViewLike | null;
     private _readonlyCompartment: CmCompartmentLike | null;
     private _initInFlight: Promise<void> | null;
+    private readonly _fullscreen = new EditorFullscreenController(this);
     private readonly _editorTheme = new EditorThemeController(this, () => this._editorView);
-    private _onWindowKeydown: (e: KeyboardEvent) => void;
+
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -50,15 +51,6 @@ export class PlatformJsonEditor extends PlatformElement {
                 border-radius: var(--radius-md);
                 overflow: hidden;
                 background: var(--glass-solid-subtle);
-            }
-            :host([fullscreen]) {
-                position: fixed;
-                inset: var(--space-3);
-                z-index: 10000;
-                display: flex;
-                flex-direction: column;
-                background: var(--bg-primary);
-                box-shadow: var(--glass-shadow-strong);
             }
             :host([fill-parent]) {
                 display: flex;
@@ -74,10 +66,6 @@ export class PlatformJsonEditor extends PlatformElement {
                 flex: 1;
                 min-height: 0;
             }
-            :host([fullscreen]) .editor-root {
-                flex: 1 1 auto;
-                min-height: 0;
-            }
             .editor-root {
                 display: flex;
                 flex-direction: column;
@@ -88,7 +76,7 @@ export class PlatformJsonEditor extends PlatformElement {
                 align-items: center;
                 justify-content: space-between;
                 gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
+                padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
                 border-bottom: 1px solid var(--glass-border-subtle);
                 background: var(--glass-solid-medium);
             }
@@ -98,29 +86,6 @@ export class PlatformJsonEditor extends PlatformElement {
                 font-weight: var(--font-semibold);
                 text-transform: uppercase;
                 letter-spacing: 0.04em;
-            }
-            .toolbar-actions {
-                display: flex;
-                align-items: center;
-                gap: var(--space-1);
-            }
-            .icon-btn {
-                width: 30px;
-                height: 30px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                color: var(--text-secondary);
-                background: transparent;
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-sm);
-                cursor: pointer;
-            }
-            .icon-btn:hover,
-            .icon-btn:focus-visible {
-                color: var(--text-primary);
-                border-color: var(--accent);
-                outline: none;
             }
             #cm-wrap {
                 flex: 1 1 auto;
@@ -159,6 +124,7 @@ export class PlatformJsonEditor extends PlatformElement {
                 padding: var(--space-1) var(--space-3) var(--space-2);
             }
         `,
+        editorFullscreenStyles,
     ];
 
     constructor() {
@@ -176,16 +142,10 @@ export class PlatformJsonEditor extends PlatformElement {
         this._editorView = null;
         this._readonlyCompartment = null;
         this._initInFlight = null;
-        this._onWindowKeydown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape' && this.fullscreen) {
-                this.fullscreen = false;
-            }
-        };
     }
 
     override connectedCallback(): void {
         super.connectedCallback();
-        this.useDomEvent(window, 'keydown', this._onWindowKeydown, true);
         this.updateComplete.then(() => {
             if (this.isConnected) {
                 void this._ensureEditorMounted();
@@ -211,6 +171,7 @@ export class PlatformJsonEditor extends PlatformElement {
         if (!this._editorView || !this._cm) {
             return;
         }
+        if (changed.has('fullscreen')) this._editorView.requestMeasure();
         if (changed.has('value')) {
             const current = this._editorView.state.doc.toString();
             if (current !== this.value) {
@@ -312,30 +273,13 @@ export class PlatformJsonEditor extends PlatformElement {
         });
     }
 
-    _toggleFullscreen() {
-        this.fullscreen = !this.fullscreen;
-        queueMicrotask(() => {
-            if (this._editorView) this._editorView.requestMeasure();
-        });
-    }
-
     override render(): TemplateResult {
         return html`
             <div class="editor-root">
                 ${this.showToolbar ? html`
                     <div class="editor-toolbar">
                         <div class="editor-title">JSON</div>
-                        <div class="toolbar-actions">
-                            <button
-                                class="icon-btn"
-                                type="button"
-                                title=${this.fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-                                aria-label=${this.fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-                                @click=${() => this._toggleFullscreen()}
-                            >
-                                <platform-icon name=${this.fullscreen ? 'minimize' : 'fullscreen'} size="16"></platform-icon>
-                            </button>
-                        </div>
+                        ${this._fullscreen.renderButton()}
                     </div>
                 ` : null}
                 <div id="cm-wrap"><div id="cm-host"></div></div>

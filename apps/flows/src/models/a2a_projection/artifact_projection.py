@@ -8,7 +8,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
 
 
@@ -37,8 +37,8 @@ class A2AArtifactProjection(PlatformModel):
     artifact_json: JsonObject = DbField(db_type="JSONB")
     latest_sequence: int = DbField(ge=0)
     payload_hash: str = DbField()
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     revision: int = DbField(default=1, ge=1)
     is_closed: bool = DbField(default=False)
 

@@ -58,15 +58,15 @@ export class PlatformCatalogProductPicker extends PlatformModal {
                 border: none; background: transparent; text-align: start;
                 border-radius: var(--radius-md); cursor: pointer; padding: 0;
             }
-            .row:hover { background: var(--surface-2); }
+            .row:hover { background: var(--bg-tertiary); }
             .create-row {
                 display: flex; align-items: center; gap: var(--space-2);
                 padding: var(--space-2) var(--space-3); margin-bottom: var(--space-2);
                 border: 1px dashed var(--glass-border-subtle); border-radius: var(--radius-md);
                 background: transparent; cursor: pointer; width: 100%;
-                color: var(--accent-primary); font-size: var(--text-sm);
+                color: var(--accent); font-size: var(--text-sm);
             }
-            .create-row:hover { border-color: var(--accent-primary); }
+            .create-row:hover { border-color: var(--accent); }
             .empty { color: var(--text-tertiary); font-size: var(--text-sm); padding: var(--space-3); }
         `,
     ];

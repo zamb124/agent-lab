@@ -5,6 +5,8 @@
 
 import '../../components/platform-work-item-picker.js';
 import { isPlainRecord } from '../../events/payload.js';
+import { keyed } from 'lit/directives/keyed.js';
+import { repeat } from 'lit/directives/repeat.js';
 import { html, nothing } from 'lit';
 import { flowUIMediaSrc, resolveAgentIdentityImageSrc } from '../runtime/agent-identity-image.js';
 import { memoryBanksOfInterface } from '../runtime/memory-activity.js';
@@ -36,9 +38,26 @@ const MEMORY_BRAIN_ICON = html`<svg class="brain-icon" viewBox="0 0 16 16" width
     <path d="M9.8 2.6c1.5 0 2.7 1.2 2.7 2.7 0 .4-.1.8-.2 1.1.9.6 1.5 1.6 1.5 2.8 0 1.1-.5 2-1.3 2.6-.1 1.4-1.3 2.6-2.8 2.6-.6 0-1.2-.2-1.7-.6V2.9c.5-.2 1.1-.3 1.8-.3z" fill="currentColor" opacity=".55"/>
 </svg>`;
 
-export function activityChips(items: readonly FlowUiActivityItem[], locale: string = 'ru', iface?: unknown) {
+export function activityChips(items: readonly FlowUiActivityItem[], locale = 'ru', iface?: unknown, phase = '') {
     const banks = memoryBanksOfInterface(iface);
-    return html`<div class="fu-chips">${items.map((item) => {
+    const running = items.filter(item => item.status === 'running').at(-1);
+    const failed = items.find(item => item.status === 'error');
+    const captionFor = (item: FlowUiActivityItem) => {
+        if (item.kind === 'skill') return flowUIText(locale, 'assistant_skill', { name: item.label });
+        if (item.kind !== 'tool') return item.label;
+        if (item.label === 'search' || item.label === 'web_search') return flowUIText(locale, 'assistant_search');
+        if (item.label === 'agent_plan_write') return flowUIText(locale, 'assistant_plan');
+        return flowUIText(locale, 'assistant_tool', { name: item.label.replaceAll('_', ' ') });
+    };
+    const label = running ? captionFor(running) : phase;
+    const wave = html`<span class="wave" aria-hidden="true"><i></i><i></i><i></i></span>`;
+    const signal = label ? html`<span class="typing" role="status">
+        ${wave}${keyed(label, html`<span class="phase">${label}</span>`)}</span>` : nothing;
+    if (!items.length) return signal;
+    const mark = (item: FlowUiActivityItem) => item.status === 'running' ? wave : item.memory || item.kind === 'memory' ? MEMORY_BRAIN_ICON
+        : item.kind === 'local_tool' ? LOCAL_DEVICE_ICON : flowUIGlyph(item.kind === 'reasoning' ? 'git-branch'
+            : item.kind === 'skill' ? 'list' : item.kind === 'error' ? 'close' : 'check', 14);
+    const row = (item: FlowUiActivityItem) => {
         const isLocal = item.kind === 'local_tool';
         const isMemory = item.kind === 'memory' || item.kind === 'memory_retain';
         const title = isLocal
@@ -65,17 +84,34 @@ export function activityChips(items: readonly FlowUiActivityItem[], locale: stri
                             <span class="meta-row">${flowUIText(locale, 'memory_detail_preview')
                                 .replace('{shown}', String(memory.entities.length))
                                 .replace('{total}', String(memory.hitCount))}</span>` : nothing}
-                        ${memory.durationMs > 0 ? html`<span class="meta-row">${flowUIText(locale, 'memory_detail_duration')}: ${memory.durationMs} ${flowUIText(locale, 'memory_detail_ms')}</span>` : nothing}
+                        ${memory.durationMs > 0 ? html`<span class="meta-row">${flowUIText(locale, 'memory_detail_duration')} ${memory.durationMs} ${flowUIText(locale, 'memory_detail_ms')}</span>` : nothing}
                         ${memory.writtenCount > 0 ? html`<span class="meta-row">${flowUIText(locale, 'memory_detail_written')}: ${memory.writtenCount}</span>` : nothing}
-                        ${memory.namespace !== '' ? html`<span class="meta-row meta-ns">${banks.find(bank => bank.namespace === memory.namespace)?.name ?? memory.namespace}</span>` : nothing}
+                        ${memory.namespace !== '' ? html`<span class="meta-row">${banks.find(bank => bank.namespace === memory.namespace)?.name ?? memory.namespace}</span>` : nothing}
                     </div>
                 </div>
             </details>`;
         }
-        return html`<span class="fu-chip" data-status=${item.status} data-kind=${item.kind} title=${title}>
-        ${isLocal ? LOCAL_DEVICE_ICON : ''}${isMemory ? MEMORY_BRAIN_ICON : ''}${item.label}${item.detail !== '' && !isLocal ? html`<span class="detail">${item.detail}</span>` : ''}
-    </span>`;
-    })}</div>`;
+        const caption = item === running ? signal : html`${mark(item)}${captionFor(item)}`;
+        if (item.detail && item.kind !== 'error') {
+            return html`<details class="fu-chip" data-status=${item.status} data-kind=${item.kind} ?open=${item === running}>
+                <summary title=${isLocal ? flowUIText(locale, 'local_tool_hint') : nothing}>${caption}</summary>
+                <pre>${item.detail}</pre></details>`;
+        }
+        return html`<span class="fu-chip" data-status=${item.status} data-kind=${item.kind} title=${title}>${caption}</span>`;
+    };
+    // Keep the current tool visible without opening all previously completed steps.
+    const current = running ? html`<div class="fu-chips">${keyed(running.id, row(running))}</div>` : nothing;
+    const history = running ? items.filter(item => item !== running) : items;
+    if (!history.length) return current;
+    const rows = repeat(history, item => `${item.kind}:${String(item.id)}`, row);
+    if (!label && history.length === 1) return html`<div class="fu-chips">${rows}</div>`;
+    return html`<details class="fu-activity" ?data-error=${!!failed}>
+        <summary>${!running && phase ? signal : html`<span aria-hidden="true" class="step-marks">
+            ${history.slice(-3).map(item => html`<span>${mark(item)}</span>`)}</span>
+            ${failed ? failed.label : flowUIText(locale, 'assistant_activity')}`}
+            <span class="step-count">${history.length}</span></summary>
+        <div class="fu-chips">${rows}</div>
+    </details>${current}`;
 }
 
 function statusTone(status: unknown): 'danger' | 'success' | 'info' {

@@ -9,13 +9,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
 from pydantic import Field
 
 from apps.wiki.base_model import WikiBaseModel
+from core.utils.time import Instant
 
 WikiAccessMemberRelation = Literal["viewer", "editor"]
 
@@ -54,7 +54,7 @@ class WikiPageMember(WikiBaseModel):
     wiki_page_id: str = Field(..., min_length=1)
     user_id: str = Field(..., min_length=1)
     relation: WikiAccessMemberRelation = "viewer"
-    created_at: datetime
+    created_at: Instant
 
 
 class WikiPageSummary(WikiBaseModel):
@@ -73,7 +73,7 @@ class WikiPageSummary(WikiBaseModel):
     is_template: bool = False
     is_start_page: bool = False
     has_children: bool = False
-    updated_at: datetime
+    updated_at: Instant
     last_edited_by_user_id: str = Field(..., min_length=1)
 
     @property
@@ -90,7 +90,7 @@ class WikiRevisionSummary(WikiBaseModel):
     wiki_page_id: str = Field(..., min_length=1)
     title: str = ""
     author_user_id: str = Field(..., min_length=1)
-    created_at: datetime
+    created_at: Instant
 
 
 class WikiPageAccess(WikiBaseModel):
@@ -116,7 +116,7 @@ class WikiSearchHit(WikiBaseModel):
     heading_path: str = ""
     score: float = 0.0
     channel: str = "lexical"
-    updated_at: datetime
+    updated_at: Instant
 
 
 class WikiBacklink(WikiBaseModel):
@@ -128,7 +128,7 @@ class WikiBacklink(WikiBaseModel):
     icon: str = ""
     target_kind: WikiLinkTargetKind
     target_id: str = Field(..., min_length=1)
-    updated_at: datetime
+    updated_at: Instant
 
 
 __all__ = [

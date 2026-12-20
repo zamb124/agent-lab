@@ -11,10 +11,12 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 import urllib.request
+from http.client import HTTPResponse
 from pathlib import Path
+from typing import cast
 
-from apps.sandbox.services.syntax import install_grammars
 from core.capabilities.runtime_executables import platform_runtime_dir
 
 RUNTIME_ROOT = platform_runtime_dir()
@@ -27,13 +29,17 @@ PNPM_VERSION = os.environ.get("PNPM_VERSION", "10.30.0")
 
 def _run(command: list[str], *, env: dict[str, str] | None = None) -> None:
     print(f"runtime-bootstrap: {' '.join(command)}", flush=True)
-    subprocess.run(command, check=True, env=env)
+    _ = subprocess.run(command, check=True, env=env)
+
+
+def _open_archive(url: str) -> HTTPResponse:
+    return cast(HTTPResponse, urllib.request.urlopen(url, timeout=180))
 
 
 def _download(url: str, destination: Path) -> None:
     print(f"runtime-bootstrap: download {url}", flush=True)
-    with urllib.request.urlopen(url, timeout=180) as response:
-        destination.write_bytes(response.read())
+    with _open_archive(url) as response:
+        _ = destination.write_bytes(response.read())
 
 
 def _runtime_os() -> str:
@@ -141,10 +147,6 @@ def _pnpm_ready() -> bool:
     return _command_output(["pnpm", "--version"]) is not None
 
 
-def _cargo_ready() -> bool:
-    return _command_output(["cargo", "--version"]) is not None
-
-
 def _mprocs_ready() -> bool:
     return shutil.which("mprocs", path=_runtime_path_env()["PATH"]) is not None
 
@@ -168,7 +170,7 @@ def _install_node() -> None:
     node_arch = _node_arch()
     platform_id = f"{node_os}-{node_arch}"
     latest_root = f"https://nodejs.org/dist/latest-v{NODE_MAJOR}.x"
-    with urllib.request.urlopen(f"{latest_root}/SHASUMS256.txt", timeout=180) as response:
+    with _open_archive(f"{latest_root}/SHASUMS256.txt") as response:
         shasums = response.read().decode("utf-8")
     archive_name = ""
     for line in shasums.splitlines():
@@ -189,7 +191,7 @@ def _install_node() -> None:
         extracted = workdir / archive_name.removesuffix(".tar.xz")
         if install_dir.exists():
             shutil.rmtree(install_dir)
-        shutil.move(str(extracted), install_dir)
+        _ = shutil.move(str(extracted), install_dir)
     _symlink(install_dir / "bin" / "node", "node")
     _symlink(install_dir / "bin" / "npm", "npm")
     _symlink(install_dir / "bin" / "npx", "npx")
@@ -209,7 +211,7 @@ def _install_go() -> None:
         extracted = workdir / "go"
         if install_dir.exists():
             shutil.rmtree(install_dir)
-        shutil.move(str(extracted), install_dir)
+        _ = shutil.move(str(extracted), install_dir)
     _symlink(install_dir / "bin" / "go", "go")
     _symlink(install_dir / "bin" / "gofmt", "gofmt")
 
@@ -249,7 +251,7 @@ def _install_pnpm() -> None:
     _symlink(pnpm_bin, "pnpm")
 
 
-def _install_rust() -> None:
+def _install_rustup() -> None:
     cargo_home = RUNTIME_ROOT / "cargo"
     rustup_home = RUNTIME_ROOT / "rustup"
     cargo_home.mkdir(parents=True, exist_ok=True)
@@ -271,14 +273,28 @@ def _install_rust() -> None:
             "-y",
             "--no-modify-path",
             "--default-toolchain",
-            "stable",
+            "none",
             "--profile",
             "minimal",
         ],
         env=env,
     )
-    _symlink(cargo_home / "bin" / "cargo", "cargo")
-    _symlink(cargo_home / "bin" / "rustc", "rustc")
+
+def _ensure_rust() -> None:
+    # rustup selects each workspace's pinned toolchain for cargo, rustc and clippy.
+    tools = RUNTIME_ROOT / "cargo" / "bin"
+    if not (tools / "rustup").is_file():
+        _install_rustup()
+    for name in ("cargo", "rustc", "rustup", "cargo-clippy", "clippy-driver", "rustfmt", "cargo-fmt"):
+        _symlink(tools / name, name)
+    config = Path(__file__).resolve().parents[2] / "apps/sandbox/rust-toolchain.toml"
+    with config.open("rb") as file:
+        channel = cast(object, tomllib.load(file)["toolchain"]["channel"])
+    if not isinstance(channel, str) or not re.fullmatch(r"\d+\.\d+\.\d+", channel):
+        raise ValueError(f"Expected pinned Rust toolchain in {config}")
+    env = _runtime_path_env()
+    _run([str(tools / "rustup"), "default", channel], env=env)
+    _ = subprocess.run([str(tools / "cargo"), "--version"], cwd=config.parent, env=env, check=True)
 
 
 def _install_mprocs() -> None:
@@ -303,7 +319,6 @@ def _print_versions() -> None:
 
 
 def main() -> None:
-    install_grammars()
     _ensure_dirs()
     if _node_ready():
         print("runtime-bootstrap: node is ready", flush=True)
@@ -328,12 +343,7 @@ def main() -> None:
         _symlink_existing_command("pnpm")
     else:
         _install_pnpm()
-    if _cargo_ready():
-        print("runtime-bootstrap: cargo is ready", flush=True)
-        _symlink_existing_command("cargo")
-        _symlink_existing_command("rustc")
-    else:
-        _install_rust()
+    _ensure_rust()
     if _mprocs_ready():
         print("runtime-bootstrap: mprocs is ready", flush=True)
         _symlink_existing_command("mprocs")

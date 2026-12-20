@@ -32,8 +32,9 @@ from core.authz.service import AuthzService
 from core.clients.redis_client import RedisClient
 from core.events import PlatformEvent, PlatformEventGroupConsumer
 from core.files.file_ref import FileRef
+from core.identity.employee_turn import EMPLOYEE_ADDRESSED, EmployeeTurnRef
 from core.identity.flow_employee import is_flow_employee_user_id
-from core.logging import get_logger
+from core.logging import get_log_context, get_logger, restore_log_context
 from core.types import JsonObject, require_json_object
 from core.worktracker.events import (
     WORK_ITEM_ASSIGNED,
@@ -157,6 +158,19 @@ class PlatformEventConsumerService:
         )
 
     async def handle_event(self, event: PlatformEvent) -> None:
+        if event.type == EMPLOYEE_ADDRESSED:
+            # Session ingress may bind log fields. Do not leak them to the next event.
+            previous = get_log_context()
+            try:
+                _ = await self._employee_inbox.dispatch_call_turn(
+                    company_id=event.company_id,
+                    actor=event.meta.actor_user_id,
+                    ref=EmployeeTurnRef.model_validate(event.payload),
+                    redis=self._redis_client,
+                )
+            finally:
+                restore_log_context(previous)
+            return
         if event.type == WORK_ITEM_ASSIGNED:
             await self._route_work_item_assigned(event)
         elif event.type == SYNC_MESSAGE_CREATED:
@@ -210,6 +224,21 @@ class PlatformEventConsumerService:
     async def _route_sync_message_created(self, event: PlatformEvent) -> None:
         """DM или @mention flow-сотрудника в sync → employee inbox."""
         payload = require_json_object(event.payload, "sync/message/created payload")
+        # Call artifacts are never an implicit request, even in a DM.
+        contents = payload.get("contents")
+        if isinstance(contents, list):
+            for block in contents:
+                if not isinstance(block, dict):
+                    continue
+                data = block.get("data")
+                if block.get("type") == "call/boundary" or (
+                    isinstance(data, dict)
+                    and (
+                        data.get("source_speech_to_chat") is True
+                        or (data.get("origin") == "speech" and payload.get("call_id"))
+                    )
+                ):
+                    return
         recipient_user_ids_raw = payload.get("recipient_user_ids")
         if not isinstance(recipient_user_ids_raw, list):
             return

@@ -1,17 +1,8 @@
-"""Живые тесты curated-примеров библиотеки «Примеры» на всех пяти языках.
+"""Примеры редактора без изменений проходят через Flows и одноразовую VM Sandbox.
 
-Каждый пример, который пользователь вставляет в code-ноду одним кликом, обязан
-исполняться на реальном runner без правок — иначе библиотека врёт. Прогон
-полного цикла через тот же endpoint, что дергает UI («Проверка» в workbench):
-REST templates → код примера → /flows/api/v1/code/execute → реальный runner
-языка → живые capability (http через SSRF-gateway, files в реальное хранилище,
-text через mock-провайдер LLM тестового контура).
-
-http-post-json целится в testing-only echo endpoint capability-gateway:
-внешний интернет в тестах недоступен, SSRF пропускает только origin gateway —
-echo единственный POST-positive target (см. apps/sandbox/api/v1/
-capabilities.py::post_testing_echo). Это одновременно проверяет контракт
-входов: args.url подменяет дефолтный адрес примера.
+Проверяем результат, состояние и вызовы SDK. Тестовый контур использует реальное
+хранилище файлов, тестовый провайдер LLM и маршрут Sandbox
+`/capabilities/testing-echo` для проверки содержимого HTTP POST.
 """
 
 from __future__ import annotations

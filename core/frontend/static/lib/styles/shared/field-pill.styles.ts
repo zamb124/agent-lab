@@ -42,28 +42,41 @@ export const fieldPillStyles = css`
     }
 
     fieldset.field-pill {
+        -webkit-tap-highlight-color: transparent;
         margin: 0;
         min-inline-size: 0;
         justify-content: center;
-        transition: border-color var(--motion-duration-micro) var(--motion-ease-standard);
+        transition: var(--motion-transition-colors);
+    }
+
+    fieldset.field-pill[data-mode='edit']:not(.field-pill--disabled, .field-pill--embed) {
+        --_field-depth: var(--field-pill-inset);
+        box-shadow: var(--_field-depth);
     }
 
     fieldset.field-pill[data-mode='edit']:not(.field-pill--textarea):not(.field-pill--embed) {
         min-height: var(--control-min-height, var(--control-height));
     }
 
-    fieldset.field-pill[data-mode='edit']:hover:not(.field-pill--disabled) {
-        border-color: var(--text-secondary);
+    @media (hover: hover) and (pointer: fine) {
+        fieldset.field-pill[data-mode='edit']:hover:not(.field-pill--disabled, :focus-within, .field-pill--error) {
+            border-color: var(--text-secondary);
+        }
     }
 
     fieldset.field-pill[data-mode='edit']:focus-within {
-        outline: 2px solid var(--accent);
-        outline-offset: 2px;
-        border-color: var(--accent);
+        border-color: var(--border-focus);
+        box-shadow: var(--_field-depth, inset 0 0 transparent), var(--field-focus-ring);
+        transition: none;
     }
 
-    fieldset.field-pill.field-pill--error,
-    fieldset.field-pill.field-pill--error:hover {
+    @media (forced-colors: active) {
+        fieldset.field-pill[data-mode='edit']:focus-within { outline: 2px solid Highlight; }
+    }
+
+    fieldset.field-pill[data-mode='edit'].field-pill--error,
+    fieldset.field-pill.field-pill--error {
+        --field-focus-ring: 0 0 0 2px color-mix(in srgb, var(--error) 30%, transparent);
         border-color: var(--error);
     }
 
@@ -86,6 +99,7 @@ export const fieldPillStyles = css`
         margin-bottom: var(--space-6);
     }
 
+    .form-grid > .form-group,
     .form-group:last-child {
         margin-bottom: 0;
     }
@@ -138,9 +152,9 @@ export const fieldPillStyles = css`
         --field-pill-number-spin-height: var(--field-pill-dense-spin-height);
     }
 
-    @media (pointer: coarse) {
+    @media (pointer: coarse), (hover: none) {
         fieldset.field-pill[data-mode='edit']:not(.field-pill--embed) {
-            min-height: max(var(--control-height), var(--control-min-height, 0px));
+            min-height: max(var(--control-min-tap-target), var(--control-min-height, 0px));
             --field-pill-input-size: max(16px, 1rem);
         }
     }
@@ -277,6 +291,10 @@ export const fieldPillStyles = css`
         box-sizing: border-box;
     }
 
+    .field-pill-input:placeholder-shown {
+        text-overflow: ellipsis;
+    }
+
     .field-pill-input::placeholder,
     .field-pill-textarea::placeholder,
     .form-input::placeholder,
@@ -354,7 +372,7 @@ export const fieldPillStyles = css`
     .field-pill-empty {
         font-size: var(--field-pill-readonly-muted-size);
         font-weight: var(--font-normal);
-        color: var(--text-disabled);
+        color: var(--field-pill-muted-color);
         font-style: italic;
         margin: 0;
     }
@@ -469,6 +487,7 @@ export const fieldPillStyles = css`
     }
 
     .field-pill-number-spin-btn {
+        -webkit-tap-highlight-color: transparent;
         appearance: none;
         display: inline-grid;
         place-items: center;
@@ -487,20 +506,31 @@ export const fieldPillStyles = css`
             color var(--motion-duration-micro) var(--motion-ease-standard);
     }
 
-    .field-pill-number-spin-btn:hover:enabled,
-    .field-pill-number-spin-btn:focus-visible {
-        background: var(--accent-subtle);
-        color: var(--accent);
+    @media (hover: hover) and (pointer: fine) {
+        .field-pill-number-spin-btn:hover:enabled {
+            background: var(--accent-subtle);
+            color: var(--accent);
+        }
+    }
+
+    @media (pointer: coarse), (hover: none) {
+        .field-pill-number-spin-btn {
+            inline-size: var(--control-min-tap-target);
+            block-size: var(--control-min-tap-target);
+            background-clip: content-box;
+            padding: calc((var(--control-min-tap-target) - var(--field-pill-number-spin-width)) / 2);
+            box-sizing: border-box;
+        }
     }
 
     .field-pill-number-spin-btn:active:enabled {
-        background: var(--accent);
+        transition: none;
+        background-color: var(--accent);
         color: var(--text-on-accent);
     }
 
     .field-pill-number-spin-btn:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 1px;
+        outline: var(--focus-outline);
     }
 
     .field-pill-number-spin-btn:disabled { cursor: not-allowed; color: var(--text-disabled); }
@@ -523,32 +553,23 @@ export const fieldPillStyles = css`
         min-width: 0;
         min-height: 0;
         align-self: stretch;
-        padding-right: 28px;
+        padding-inline-end: var(--control-height-dense);
         cursor: text;
-    }
-
-    .field-pill--compact .field-pill-enum-input {
-        padding-right: 24px;
     }
 
     .field-pill-enum-chevron {
         position: absolute;
-        pointer-events: auto;
-        top: 50%;
-        transform: translateY(-50%);
-        right: var(--space-2);
-        width: 12px;
-        height: 12px;
+        inset-block: 0;
+        inset-inline-end: 0;
+        width: var(--control-height-dense);
         display: inline-flex;
         align-items: center;
         justify-content: center;
         padding: 0;
         border: 0;
         border-radius: var(--radius-sm);
-        background-color: transparent;
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2371717a' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
-        background-repeat: no-repeat;
-        background-position: center;
+        background: transparent;
+        color: var(--text-secondary);
         cursor: pointer;
     }
 
@@ -557,12 +578,16 @@ export const fieldPillStyles = css`
     }
 
     .field-pill-enum-chevron:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 2px;
+        outline: var(--focus-outline);
     }
 
-    :host-context([data-theme='light']) .field-pill-enum-chevron {
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2352525b' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+    .field-pill-enum-chevron[aria-expanded="true"] platform-icon {
+        transform: rotate(180deg);
     }
 
+    @media (prefers-reduced-motion: no-preference) {
+        .field-pill-enum-chevron platform-icon {
+            transition: transform var(--motion-duration-micro) var(--motion-ease-standard);
+        }
+    }
 `;

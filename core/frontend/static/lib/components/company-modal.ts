@@ -8,7 +8,7 @@
  *   - проверка slug — dispatch COMPANIES_EVENTS.SLUG_CHECK_REQUESTED, ответ берётся
  *     селектором из state.companies.slugChecks[slug];
  *   - создание компании — dispatch COMPANIES_EVENTS.CREATE_REQUESTED, по CREATED
- *     модалка закрывается и происходит навигация по redirect_url из payload.
+ *     модалка закрывается, затем переход в компанию или обновление сессии на месте.
  */
 import './fields/platform-field.js';
 import { html, css } from 'lit';
@@ -53,18 +53,21 @@ export class CompanyModal extends PlatformFormModal {
 
     static override properties: PropertyDeclarations = {
         ...PlatformFormModal.properties,
+        resumeOnCreate: { type: Boolean, attribute: false },
         companyName: { state: true },
         companySlug: { state: true },
         slugTouched: { state: true },
         slugChecking: { state: true },
         error: { state: true },
     };
+    declare resumeOnCreate: boolean;
     declare companyName: string;
     declare companySlug: string;
     declare slugTouched: boolean;
     declare slugChecking: boolean;
     declare error: string;
 
+    private _finishCreate: (() => void) | null = null;
     private _debounceTimer: ReturnType<typeof setTimeout> | null = null;
     private _slugChecksSel: SelectController<CompaniesState['slugChecks']>;
 
@@ -89,6 +92,7 @@ export class CompanyModal extends PlatformFormModal {
 
     constructor() {
         super();
+        this.resumeOnCreate = false;
         this.companyName = '';
         this.companySlug = '';
         this.slugTouched = false;
@@ -114,8 +118,11 @@ export class CompanyModal extends PlatformFormModal {
             }
         });
         this.useEvent(COMPANIES_EVENTS.CREATED, (e) => {
-            this.loading = false;
+            if (!this._finishCreate) return;
+            this._finishCreate();
+            this._finishCreate = null;
             this.closeAfterSave();
+            if (this.resumeOnCreate) return;
             const url = payloadString(e.payload, 'redirect_url');
             if (url) {
                 window.location.href = url;
@@ -124,7 +131,9 @@ export class CompanyModal extends PlatformFormModal {
             }
         });
         this.useEvent(COMPANIES_EVENTS.CREATE_FAILED, (e) => {
-            this.loading = false;
+            if (!this._finishCreate) return;
+            this._finishCreate();
+            this._finishCreate = null;
             this.error = payloadString(e.payload, 'message')
                 || (this.t('company.error_create') || 'company.error_create');
         });
@@ -132,6 +141,8 @@ export class CompanyModal extends PlatformFormModal {
 
     override disconnectedCallback(): void {
         super.disconnectedCallback();
+        this._finishCreate?.();
+        this._finishCreate = null;
         if (this._debounceTimer) {
             clearTimeout(this._debounceTimer);
             this._debounceTimer = null;
@@ -207,9 +218,13 @@ export class CompanyModal extends PlatformFormModal {
 
     override async handleSubmit(): Promise<void> {
         this.error = '';
-        this.dispatch(COMPANIES_EVENTS.CREATE_REQUESTED, {
-            name: this.companyName,
-            slug: this.companySlug,
+        // PlatformFormModal keeps the controls busy until the effect finishes.
+        await new Promise<void>(resolve => {
+            this._finishCreate = resolve;
+            this.dispatch(COMPANIES_EVENTS.CREATE_REQUESTED, {
+                name: this.companyName,
+                slug: this.companySlug,
+            });
         });
     }
 
@@ -251,6 +266,8 @@ export class CompanyModal extends PlatformFormModal {
             </form>
         `;
     }
+
+    protected override get saveInFooter(): boolean { return true; }
 
     override renderFooter(): TemplateResult {
         const t = (key: string) => this.t(key) || key;

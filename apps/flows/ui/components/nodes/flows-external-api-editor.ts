@@ -249,7 +249,7 @@ export class FlowsExternalApiEditor extends PlatformElement {
                                 <p class="field-hint">${this.t('external_api_editor.body_template_hint')}</p>
                                 <platform-json-editor
                                     validate-json
-                                    show-toolbar="false"
+                                    .showToolbar=${false}
                                     .readonly=${false}
                                     .value=${bodyTemplateStr}
                                     @change=${(e: CustomEvent) => {

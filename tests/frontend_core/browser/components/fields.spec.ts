@@ -521,19 +521,20 @@ describe('platform-field-boolean / date / array / object: smoke', () => {
 
     for (const type of ['date', 'datetime']) {
         it(`${type}: передаёт форме только одно нормализованное значение при выборе и очистке`, async () => {
-            const field = await fixture<TestEl>(html`<platform-field type=${type} mode="edit" label="Дата"></platform-field>`);
+            const field = await fixture<TestEl>(html`<platform-field type=${type} .config=${{ timezone: 'Europe/Moscow' }} mode="edit" label="Дата"></platform-field>`);
             const input = qs(shadow(field), 'platform-field-date');
             const picker = qs(shadow(input), 'platform-date-picker');
             const changes: unknown[] = [];
             field.addEventListener('change', event => changes.push((event as CustomEvent).detail));
-            const selected = type === 'date' ? '2026-12-13' : '2026-12-13T14:00:00';
+            const selected = type === 'date' ? '2026-12-13' : '2026-12-13T14:00';
+            const expected = type === 'date' ? selected : '2026-12-13T11:00:00Z';
             for (const value of [selected, null]) {
                 picker.dispatchEvent(new CustomEvent('change', {
                     detail: { value, mode: type, valueFormat: 'iso' }, bubbles: true, composed: true,
                 }));
                 await elementUpdated(field);
             }
-            expect(changes).to.deep.equal([{ value: selected }, { value: null }]);
+            expect(changes).to.deep.equal([{ value: expected }, { value: null }]);
         });
     }
 

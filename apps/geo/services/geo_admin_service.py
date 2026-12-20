@@ -18,8 +18,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 from apps.geo.config import GeoSettings
 from apps.geo.models.api import (
     GeoAddressHit,
@@ -41,6 +39,7 @@ from apps.geo.models.geo_turn_restriction import GeoTurnRestriction
 from apps.geo.services.routing.engine import GeoRoutingEngine
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.types import JsonObject, JsonScalar, JsonValue, SqlParameterValue
+from core.utils.time import format_instant, utcnow
 
 _ADDRESS_PATCH_FIELDS = (
     "display_name",
@@ -108,7 +107,7 @@ class GeoAdminService:
             lat=lat,
             lng=lng,
             region=region,
-            created_at=datetime.now(UTC),
+            created_at=utcnow(),
         )
         await self._bump_manual_stats(region)
         return GeoAddressHit(
@@ -155,8 +154,8 @@ class GeoAdminService:
             reason=payload.reason,
             updated_by=user_id,
             before=self._before_snapshot(row),
-            created_at=datetime.now(UTC),
-            updated_at=datetime.now(UTC),
+            created_at=utcnow(),
+            updated_at=utcnow(),
         )
         _ = await GeoAddressOverride.upsert_by_object(override)
         if patch:
@@ -180,8 +179,8 @@ class GeoAdminService:
             reason=reason,
             updated_by=user_id,
             before=self._before_snapshot(row),
-            created_at=datetime.now(UTC),
-            updated_at=datetime.now(UTC),
+            created_at=utcnow(),
+            updated_at=utcnow(),
         )
         _ = await GeoAddressOverride.upsert_by_object(override)
         await GeoAddress.delete_by_row_id(int(str(row["geo_address_id"])))
@@ -217,7 +216,7 @@ class GeoAdminService:
                 osm_id=osm_id,
                 reason=reason,
                 updated_by=user_id,
-                updated_at=datetime.now(UTC),
+                updated_at=utcnow(),
             )
         )
         await delete_live(generation=generation, osm_id=osm_id)
@@ -250,7 +249,7 @@ class GeoAdminService:
                 cost_masks=masks,
                 reason=reason,
                 updated_by=user_id,
-                updated_at=datetime.now(UTC),
+                updated_at=utcnow(),
             )
         )
         generation = await GeoImportState.active_generation()
@@ -287,7 +286,7 @@ class GeoAdminService:
                     osm_id=override.osm_id,
                     reason=override.reason,
                     updated_by=override.updated_by,
-                    updated_at=override.updated_at.isoformat(),
+                    updated_at=format_instant(override.updated_at),
                     suppressed=override.suppressed,
                 )
             )
@@ -300,7 +299,7 @@ class GeoAdminService:
                     osm_id=sup.osm_id,
                     reason=sup.reason,
                     updated_by=sup.updated_by,
-                    updated_at=sup.updated_at.isoformat(),
+                    updated_at=format_instant(sup.updated_at),
                     suppressed=True,
                 )
             )
@@ -313,7 +312,7 @@ class GeoAdminService:
                     osm_id=edge.osm_way_id,
                     reason=edge.reason,
                     updated_by=edge.updated_by,
-                    updated_at=edge.updated_at.isoformat(),
+                    updated_at=format_instant(edge.updated_at),
                 )
             )
         items.sort(key=lambda item: item.updated_at, reverse=True)
@@ -392,7 +391,7 @@ class GeoAdminService:
                 lng=float(str(values["lng"])),
                 region=str(values["region"]),
                 generation=generation,
-                created_at=datetime.now(UTC),
+                created_at=utcnow(),
             )
         return GeoAddressHit.model_validate(
             {

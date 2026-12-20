@@ -2243,15 +2243,13 @@ class SandboxGuestConfig(BaseModel):
 
 
 class SandboxExecConfig(BaseModel):
-    """Сборка, локальный реестр OCI и команда узла Kata."""
+    """Сборка, локальный реестр OCI и сокет узла Kata."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
-    worker_command: tuple[str, ...] = ()
+    socket: str = ""
     environments_dir: str = ""
     programs_dir: str = ""
-    warm_capacity: int = Field(default=1, ge=1, le=256)
-    warm_idle_seconds: int = Field(default=15, ge=1, le=300)
     max_image_bytes: int = Field(default=1 << 30, gt=0)
     build_concurrency: int = Field(
         default=2, ge=1, description="Общий предел одновременных компиляций на процесс Sandbox.",
@@ -2765,12 +2763,6 @@ def default_billing_resource_base_prices() -> dict[str, dict[str, float]]:
             "room_minute": 0.01,
             "egress_composite_minute": 0.05,
             "egress_segmented_minute": 0.02,
-            "*": 0.0,
-        },
-        "guest": {
-            "start": 0.05,
-            "runtime_second": 0.001,
-            "build_second": 0.002,
             "*": 0.0,
         },
     }

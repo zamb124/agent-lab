@@ -1,0 +1,116 @@
+{
+  "android16-linnex-repeat": [
+    {
+      "native_first_route_ms": 51871,
+      "main_thread_warnings_frames": [
+        591,
+        361,
+        34,
+        35,
+        103,
+        185,
+        102,
+        222,
+        37,
+        63,
+        58,
+        40,
+        37,
+        44,
+        31,
+        34,
+        54,
+        82,
+        156,
+        43,
+        220,
+        211
+      ]
+    },
+    {
+      "native_first_route_ms": 25154,
+      "main_thread_warnings_frames": [
+        333,
+        78,
+        75,
+        32,
+        35,
+        95,
+        136,
+        42,
+        69,
+        32,
+        31,
+        66,
+        57,
+        35
+      ]
+    },
+    {
+      "native_first_route_ms": 14568,
+      "main_thread_warnings_frames": [
+        31,
+        190,
+        51,
+        32,
+        93,
+        49
+      ]
+    },
+    {
+      "native_first_route_ms": 17914,
+      "main_thread_warnings_frames": [
+        102,
+        36,
+        53,
+        31,
+        58,
+        35,
+        184,
+        59,
+        31,
+        33
+      ]
+    },
+    {
+      "native_first_route_ms": 9122,
+      "main_thread_warnings_frames": [
+        33,
+        46,
+        91,
+        39
+      ]
+    }
+  ],
+  "android16-linnex-unified": [
+    {
+      "native_first_route_ms": 8187,
+      "main_thread_warnings_frames": [
+        32,
+        36,
+        36,
+        55,
+        41
+      ]
+    },
+    {
+      "native_first_route_ms": 2630,
+      "main_thread_warnings_frames": []
+    }
+  ],
+  "android16-agents-unified": [
+    {
+      "native_first_route_ms": 3901,
+      "main_thread_warnings_frames": []
+    },
+    {
+      "native_first_route_ms": 8515,
+      "main_thread_warnings_frames": [
+        100,
+        39,
+        124,
+        38
+      ]
+    }
+  ]
+}

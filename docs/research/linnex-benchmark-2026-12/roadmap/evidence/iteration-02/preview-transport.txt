@@ -1,0 +1,49 @@
+Android 15 API 35 · FCM · LINNEX_SIM_CACHE=1
+slow 4096 encrypted bytes
+io.linnex.app slow 0 cache bytes
+full 25350 encrypted bytes
+io.linnex.app full 20279 cache bytes
+cached 0 encrypted bytes
+io.linnex.app cached 20279 cache bytes
+interrupt 12288 encrypted bytes
+io.linnex.app interrupt 4 cache bytes
+full 25350 encrypted bytes
+io.linnex.app full 20279 cache bytes
+slow 4794 encrypted bytes
+io.linnex.agents.app slow 0 cache bytes
+full 25350 encrypted bytes
+io.linnex.agents.app full 20279 cache bytes
+cached 0 encrypted bytes
+io.linnex.agents.app cached 20279 cache bytes
+interrupt 12288 encrypted bytes
+io.linnex.agents.app interrupt 4 cache bytes
+full 25350 encrypted bytes
+io.linnex.agents.app full 20279 cache bytes
+
+iOS Simulator 26.3 · Preview.swift · 1
+full 1.751846833 seconds
+full 26424 encrypted bytes
+cached 0.00928775 seconds
+cached 0 encrypted bytes
+slow 3.026204917 seconds
+slow 4096 encrypted bytes
+interrupt 1.122009375 seconds
+interrupt 12288 encrypted bytes
+full 1.7520775 seconds
+full 26402 encrypted bytes
+cached 0.006685042 seconds
+cached 0 encrypted bytes
+
+iOS Simulator 26.3 · Preview.swift · 2
+full 2.149691708 seconds
+full 26424 encrypted bytes
+cached 0.011748167 seconds
+cached 0 encrypted bytes
+slow 3.020715459 seconds
+slow 4096 encrypted bytes
+interrupt 1.07761775 seconds
+interrupt 12288 encrypted bytes
+full 1.903717542 seconds
+full 26424 encrypted bytes
+cached 0.012139083 seconds
+cached 0 encrypted bytes

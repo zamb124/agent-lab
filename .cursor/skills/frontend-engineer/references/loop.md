@@ -4,9 +4,11 @@
 
 ## Preflight
 
+Сначала повтори непроверенные и упавшие сценарии предыдущего цикла. `ui_audit.py` даёт кандидатов. Проследи вызовы сборки через стек, различай GET-инвалидацию и запись. Для ошибочного срабатывания исправь детектор с парой фикстур. Нулевой отчёт не заменяет поведенческую проверку.
+
 ```bash
 git status --porcelain > /tmp/ui_preflight_status.txt
-uv run python .cursor/skills/frontend-engineer/scripts/ui_audit.py --json /tmp/ui_audit_before.json
+uv run python -m scripts.tools.ui_audit --json /tmp/ui_audit_before.json
 uv run python .cursor/skills/refactor-engineer/scripts/gates_report.py /tmp/ui_gates_before
 uv run python -m scripts.gates.repo.rules_drift
 ```

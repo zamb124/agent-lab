@@ -2,11 +2,12 @@
  * platform-picker-card — selectable glass card smoke tests.
  */
 
+import { sendKeys } from '@web/test-runner-commands';
 import { fixture, html, expect, oneEvent } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { pickerGridStyles } from '@platform/lib/components/platform-picker-card.js';
 import '@platform/lib/components/platform-button.js';
-import { qs, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 describe('platform-picker-card', () => {
     beforeEach(() => {
@@ -28,10 +29,15 @@ describe('platform-picker-card', () => {
         const card = qs(shadow(el), '.picker-card');
         const icon = qs(shadow(el), '.picker-icon');
         expect(icon.offsetWidth).to.equal(icon.offsetHeight);
-        for (const key of ['Enter', ' ']) {
-            card.dispatchEvent(new KeyboardEvent('keydown', { key }));
-            card.dispatchEvent(new KeyboardEvent('keydown', { key, repeat: true }));
+        card.focus();
+        try {
+            await sendKeys({down:'Space'});
+            expect(selections).to.equal(0);
+        } finally {
+            await sendKeys({up:'Space'});
         }
+        expect(selections).to.equal(1);
+        await sendKeys({press:'Enter'});
         expect(selections).to.equal(2);
         expect(qs(shadow(el), 'slot[name="action"]').assignedElements()).to.deep.equal([action]);
         qs(shadow(action), 'button').click();
@@ -40,7 +46,10 @@ describe('platform-picker-card', () => {
         el.disabled = true;
         await el.updateComplete;
         expect(shadow(el).querySelector('slot[name="action"]')).to.equal(null);
-        expect(card.tabIndex).to.equal(-1);
+        expect(card.matches('button:disabled')).to.be.true;
+        card.blur();
+        card.focus();
+        expect(shadow(el).activeElement).not.to.equal(card);
     });
 
     it('keeps long names inside a narrow panel for all grid densities', async () => {
@@ -96,7 +105,7 @@ describe('platform-picker-card', () => {
         const preview = qs(card, '[slot="preview"]');
         expect(preview.assignedSlot?.name).to.equal('preview');
         expect(qs(shadow(card), '.picker-icon').getClientRects()).to.have.length(0);
-        expect(qs(shadow(card), 'article').tabIndex).to.equal(0);
+        expect(qs(shadow(card), 'button.picker-card').tabIndex).to.equal(0);
     });
 
     it('does not emit select when disabled', async () => {
@@ -115,5 +124,32 @@ describe('platform-picker-card', () => {
         (card as TestEl).click();
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect(fired).to.equal(false);
+    });
+
+    it('keeps the row action outside the hit area and text of a long entry', async () => {
+        await ensureTokensLoaded();
+        let selections = 0;
+        let settings = 0;
+        const el = await fixture<TestEl>(html`
+            <platform-picker-card row style="width:280px" icon="folder"
+                title="long_workspace_name_without_breaks" subtitle="Описание"
+                @select=${() => selections++}>
+                <platform-button slot="action" icon-only icon="settings" aria-label="Настройки"
+                    @click=${() => settings++}></platform-button>
+            </platform-picker-card>
+        `);
+        const root = shadow(el);
+        const card = qs(root, '.picker-card');
+        const action = qs(el, 'platform-button');
+        expect(card.hasAttribute('aria-pressed')).to.be.false;
+        expect(el.scrollWidth).to.be.at.most(el.clientWidth);
+        expect(qs(root, '.picker-title').getBoundingClientRect().right)
+            .to.be.at.most(action.getBoundingClientRect().left);
+        qs(shadow(action), 'button').click();
+        expect(settings).to.equal(1);
+        expect(selections).to.equal(0);
+        card.focus();
+        await sendKeys({press:'Enter'});
+        expect(selections).to.equal(1);
     });
 });

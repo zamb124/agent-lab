@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
@@ -36,6 +36,7 @@ from core.identity.embed_guest_turns import EMBED_SESSION_ID_METADATA_KEY
 from core.middleware.auth.company_resolver import build_service_base_url
 from core.models.embed_models import EmbedConfig, EmbedStatus
 from core.pagination import OffsetPage
+from core.utils.time import Instant, utcnow
 from core.utils.tokens import get_token_service
 from core.websocket import WsCommandError
 
@@ -50,7 +51,7 @@ class EmbedSessionTokenRequest(BaseModel):
 class EmbedSessionTokenResponse(BaseModel):
     token: str
     token_type: str
-    expires_at: datetime
+    expires_at: Instant
     flow_id: str
     branch_id: str
 
@@ -128,7 +129,7 @@ async def issue_embed_session_token(
             raise WsCommandError("ws_invalid_payload", "origin is required for a restricted embed", error_code="ws_invalid_payload")
         if origin not in config.allowed_origins:
             raise WsCommandError("forbidden", "origin is not allowed for this configuration", error_code="forbidden")
-    expires_at = datetime.now(timezone.utc) + timedelta(seconds=request_data.expires_in_seconds)
+    expires_at = utcnow() + timedelta(seconds=request_data.expires_in_seconds)
     token = get_token_service().create_embed_session_token(
         user_id=user.user_id,
         company_id=company.company_id,

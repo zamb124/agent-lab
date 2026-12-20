@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from apps.office.models.api import OfficeDocumentItem, OfficeDocumentRagIndexStatus
@@ -12,6 +12,7 @@ from core.documents.catalog import DocumentCatalog
 from core.files.models import FileRecord
 from core.models.identity_models import User
 from core.rag.indexable import effective_rag_file_category, is_rag_indexable_file_category
+from core.utils.time import utcnow
 
 if TYPE_CHECKING:
     from apps.office.services.catalog_rag_index_service import OfficeCatalogRagIndexService
@@ -122,4 +123,4 @@ async def records_to_items(
 def share_expires_at(expires_in_hours: int | None) -> datetime | None:
     if expires_in_hours is None:
         return None
-    return datetime.now(timezone.utc) + timedelta(hours=expires_in_hours)
+    return utcnow() + timedelta(hours=expires_in_hours)

@@ -36,6 +36,9 @@ pub struct Prefs {
     pub project_folders: BTreeMap<String, PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub llm_selection: Option<LLMSelection>,
+    /// Last grant reference per local client. Never a token or a disconnect handle.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) mcp_references: BTreeMap<String, String>,
 }
 
 fn prefs_path() -> Result<PathBuf, PrefsError> {

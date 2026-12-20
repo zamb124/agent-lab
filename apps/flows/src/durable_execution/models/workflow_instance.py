@@ -39,10 +39,10 @@ from apps.flows.src.durable_execution.models.workflow_event import WorkflowEvent
 from apps.flows.src.durable_execution.models.workflow_snapshot import WorkflowSnapshot
 from apps.flows.src.state.cancellation import FlowCancelled
 from apps.flows.src.state.execution_state import ExecutionState
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.types import JsonObject, JsonValue, require_json_object
-from core.utils.time import utcnow
+from core.utils.time import format_instant, utcnow
 
 
 class WorkflowInstance(PlatformModel):
@@ -68,8 +68,8 @@ class WorkflowInstance(PlatformModel):
     company_id: str = DbField()
     session_id: str = DbField()
     active_execution_branch_id: str = DbField()
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     head_sequence: int = DbField(default=0, ge=0)
     status: WorkflowStatus = DbField(default=WorkflowStatus.running)
     flow_id: str | None = DbField(default=None)
@@ -79,7 +79,7 @@ class WorkflowInstance(PlatformModel):
     flow_branch_id: str | None = DbField(default=None)
     head_state_hash: str | None = DbField(default=None)
     latest_snapshot_id: str | None = DbField(default=None)
-    last_event_at: datetime | None = DbField(default=None)
+    last_event_at: datetime | None = instant_field(default=None)
 
     @staticmethod
     def _workflow_event_record(row: WorkflowEvent) -> WorkflowEventRecord:
@@ -97,7 +97,7 @@ class WorkflowInstance(PlatformModel):
             state_delta=ExecutionStateDelta.model_validate_json(row.state_delta),
             prev_state_hash=row.prev_state_hash,
             next_state_hash=row.next_state_hash,
-            created_at=row.created_at.isoformat(),
+            created_at=format_instant(row.created_at),
         )
 
     @classmethod
@@ -273,7 +273,7 @@ class WorkflowInstance(PlatformModel):
                 base_sequence=row.base_sequence,
                 base_state_hash=row.base_state_hash,
                 reason=row.reason,
-                created_at=row.created_at.isoformat(),
+                created_at=format_instant(row.created_at),
                 is_active=row.execution_branch_id == active_branch_id,
             )
             for row in rows

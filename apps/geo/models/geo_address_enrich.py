@@ -9,14 +9,15 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import execute_raw
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import SqlParameterValue
+from core.utils.time import utcnow
 
 
 class GeoAddressEnrich(PlatformModel):
@@ -36,7 +37,7 @@ class GeoAddressEnrich(PlatformModel):
     gar_guid: str = DbField(default="", db_type="TEXT")
     canonical_name: str = DbField(default="", db_type="TEXT")
     cadastral_number: str = DbField(default="", db_type="TEXT")
-    updated_at: datetime = DbField()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def by_object(cls, *, osm_type: str, osm_id: int) -> Self | None:
@@ -48,7 +49,7 @@ class GeoAddressEnrich(PlatformModel):
         """Merge по (osm_type, osm_id): обновляет только непустые атрибуты."""
         existing = await cls.by_object(osm_type=item.osm_type, osm_id=item.osm_id)
         if existing is None:
-            item.updated_at = datetime.now(UTC)
+            item.updated_at = utcnow()
             return await cls.objects.create(instance=item)
         if item.gar_guid:
             existing.gar_guid = item.gar_guid
@@ -56,7 +57,7 @@ class GeoAddressEnrich(PlatformModel):
             existing.canonical_name = item.canonical_name
         if item.cadastral_number:
             existing.cadastral_number = item.cadastral_number
-        existing.updated_at = datetime.now(UTC)
+        existing.updated_at = utcnow()
         _ = await existing.save()
         return existing
 
@@ -108,7 +109,7 @@ class GeoAddressEnrich(PlatformModel):
                 for j in range(len(deduped))
             )
             params: list[SqlParameterValue] = []
-            now = datetime.now(UTC)
+            now = utcnow()
             for row in deduped.values():
                 params.extend([row[0], row[1], row[2], row[3], now])
             _ = await execute_raw(
@@ -152,7 +153,7 @@ class GeoAddressEnrich(PlatformModel):
                 for j in range(len(deduped))
             )
             params: list[SqlParameterValue] = []
-            now = datetime.now(UTC)
+            now = utcnow()
             for row in deduped.values():
                 params.extend([row[0], row[1], row[2], now])
             _ = await execute_raw(

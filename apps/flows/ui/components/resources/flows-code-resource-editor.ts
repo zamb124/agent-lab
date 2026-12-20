@@ -92,7 +92,6 @@ export class FlowsCodeResourceEditor extends PlatformElement {
                     <flows-code-workbench
                         variant="resource"
                         .scopeKey=${this.resourceId}
-                        documentation-perspective="editor"
                         .code=${code}
                         .language=${language}
                         @code-workbench-change=${this._onWorkbenchChange}

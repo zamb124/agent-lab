@@ -770,7 +770,11 @@ def main() -> int:
                 # ищем у владельца из имени фабрики.
                 route_owner = owner if (APPS / owner).is_dir() else svc
                 routes = _routes_of(route_owner)
-                if (
+                if name == "frontend/desktop_auth_approve":
+                    # Sign-in must work before a company WebSocket is available.
+                    if transport != "http" or rest_entries.get("_single") != ("POST", "/frontend/api/desktop-auth/approve"):
+                        errors.append(f"{prefix}: Desktop sign-in requires HTTP POST /frontend/api/desktop-auth/approve")
+                elif (
                     owner in COMMAND_WS_SERVICES
                     and kind in {"createAsyncOp", "createResourceCollection", "createCursorList"}
                     and transport != "ws"

@@ -98,8 +98,8 @@ export class FlowsAgentSkillPickerModal extends PlatformModal {
         this._ensureSeed = this.useOp('flows/agent_skills_ensure_seed');
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (changed.has('open') && this.open) {
             this._query = '';
             this._selected = [];

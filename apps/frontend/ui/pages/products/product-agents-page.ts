@@ -55,51 +55,26 @@ export class ProductAgentsPage extends ProductLandingPage {
 
             /* ---------- hero ---------- */
 
-            .agents-hero {
-                max-width: var(--marketing-content-max-width);
-                margin: 0 auto;
-                padding: calc(var(--space-16) + var(--space-8)) var(--marketing-section-padding-x) var(--space-12);
-                text-align: center;
-            }
-
-            .agents-hero-badge {
-                display: inline-block;
-                padding: var(--space-2) var(--space-5);
-                background: var(--marketing-product-accent-subtle);
-                border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-full);
+            .marketing-hero-badge {
                 font-family: var(--font-mono);
                 font-size: var(--text-xs);
-                font-weight: 600;
+                font-weight: var(--font-semibold);
                 letter-spacing: 0.12em;
                 text-transform: uppercase;
-                color: var(--marketing-product-accent);
-                margin-bottom: var(--space-8);
+                text-wrap: balance;
             }
 
-            .agents-hero-title {
+            .marketing-hero-title {
                 font-family: var(--font-display);
                 font-size: var(--marketing-cosmic-headline-size);
                 font-weight: 400;
-                line-height: 1.02;
+                line-height: 1.1;
                 letter-spacing: -0.01em;
                 text-transform: uppercase;
-                margin: 0 0 var(--space-6);
-                background: var(--marketing-hero-title-gradient);
-                -webkit-background-clip: text;
-                -webkit-text-fill-color: transparent;
-                background-clip: text;
+                text-wrap: balance;
             }
 
-            .agents-hero-description {
-                font-size: var(--text-lg);
-                line-height: var(--leading-relaxed);
-                color: var(--text-secondary);
-                max-width: 46rem;
-                margin: 0 auto var(--space-10);
-            }
-
-            .agents-hero-cta {
+            .marketing-hero-cta {
                 display: flex;
                 justify-content: center;
                 align-items: center;
@@ -108,21 +83,12 @@ export class ProductAgentsPage extends ProductLandingPage {
                 margin-bottom: var(--space-12);
             }
 
-            .agents-hero-shot {
+            .marketing-hero-shot {
                 max-width: 68rem;
-                margin: 0 auto;
-                border-radius: var(--marketing-shot-radius);
-                overflow: hidden;
-                border: 1px solid var(--marketing-shot-border);
+                margin-bottom: 0;
                 box-shadow:
                     var(--marketing-shot-shadow),
                     0 0 6rem color-mix(in srgb, var(--marketing-cosmic-cyan) 14%, transparent);
-            }
-
-            .agents-hero-shot img {
-                width: 100%;
-                height: auto;
-                display: block;
             }
 
             /* ---------- showcase ---------- */
@@ -563,32 +529,28 @@ export class ProductAgentsPage extends ProductLandingPage {
                     grid-template-columns: 1fr;
                 }
 
-                .agents-hero {
-                    padding: var(--space-8) var(--island-page-inset);
+                .marketing-hero {
+                    padding-inline: var(--island-page-inset);
                     background: linear-gradient(transparent, color-mix(in srgb, var(--marketing-cosmic-bg) 78%, transparent) 30%, transparent);
                 }
-                .agents-hero-badge {
+                .marketing-hero-badge {
                     margin-bottom: var(--space-5);
                     padding-inline: var(--space-3);
-                    text-wrap: balance;
                 }
-                .agents-hero-title {
+                .marketing-hero-title {
                     font-size: clamp(1.75rem, 8vw, 2.75rem);
-                    text-wrap: balance;
-                    line-height: 1.1;
                     margin-bottom: var(--space-4);
                 }
-                .agents-hero-description {
+                .marketing-hero-description {
                     font-size: var(--text-base);
                     line-height: var(--leading-normal);
                     text-wrap: pretty;
                     color: var(--marketing-cosmic-text);
                     margin-bottom: var(--space-5);
                 }
-                .agents-hero-cta {
+                .marketing-hero-cta {
                     gap: var(--space-2);
                     flex-direction: column;
-                    align-items: center;
                 }
             }
         `,
@@ -650,11 +612,11 @@ export class ProductAgentsPage extends ProductLandingPage {
 
     private _renderAgentsHero(): TemplateResult {
         return html`
-            <section class="agents-hero" data-cosmic-chapter data-cosmic-hue="196" data-cosmic-label=${this._t('hero_badge')}>
-                <span class="agents-hero-badge">${this._t('hero_badge')}</span>
-                <h1 class="agents-hero-title"><scramble-text .text=${this._t('hero_title')}></scramble-text></h1>
-                <p class="agents-hero-description">${this._t('hero_description')}</p>
-                <div class="agents-hero-cta">
+            <section class="marketing-hero" data-cosmic-chapter data-cosmic-hue="196" data-cosmic-label=${this._t('hero_badge')}>
+                <span class="marketing-hero-badge">${this._t('hero_badge')}</span>
+                <h1 class="marketing-hero-title motion-fade-in">${this._t('hero_title')}</h1>
+                <p class="marketing-hero-description">${this._t('hero_description')}</p>
+                <div class="marketing-hero-cta">
                     <platform-button variant="primary" @click=${this._handleProductCtaClick}>
                         ${this._t('cta_try')}
                     </platform-button>
@@ -662,7 +624,7 @@ export class ProductAgentsPage extends ProductLandingPage {
                         ${this._t('cta_tour')}
                     </platform-button>
                 </div>
-                <div class="agents-hero-shot" data-cosmic-reveal>
+                <div class="marketing-hero-shot" data-cosmic-reveal>
                     <img
                         src=${landFlowsEditorUrl}
                         alt=${this._t('hero_visual_alt')}

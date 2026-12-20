@@ -8,7 +8,7 @@ from apps.flows.di import Di
 from apps.flows.realtime.operations import (
     require_company_member,
 )
-from apps.flows.src.services.lara_action_engine import LaraPendingAction
+from core.capabilities.action_engine import PendingAction
 from core.models.base import StrictBaseModel
 from core.models.identity_models import User
 from core.websocket import (
@@ -31,7 +31,7 @@ async def op_flows_lara_pending_actions_apply(
     *,
     user: User,
     di: Di,
-) -> LaraPendingAction:
+) -> PendingAction:
     _ = user
     _ = await require_company_member(di)
     try:
@@ -48,7 +48,7 @@ async def op_flows_lara_pending_actions_apply(
 
 async def op_flows_lara_pending_actions_reject(
     payload: LaraDecisionPayload, *, user: User, di: Di,
-) -> LaraPendingAction:
+) -> PendingAction:
     _ = user
     _ = await require_company_member(di)
     try:

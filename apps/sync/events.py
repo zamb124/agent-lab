@@ -16,7 +16,9 @@ from apps.sync.models.messages import MessageRead, MessageStatus, ReactionEntry
 from apps.sync.models.threads import ThreadRead
 from core.events import register_platform_event
 from core.events.contract import EventDelivery, PlatformEvent
+from core.identity.employee_turn import EMPLOYEE_ADDRESSED, EmployeeTurnRef
 from core.types import JsonArray, JsonObject, parse_json_object
+from core.utils.time import InstantText, format_instant
 
 EventType = Literal[
     "sync/channel/created",
@@ -137,7 +139,7 @@ def event_channel_read_updated(
         payload={
             "channel_id": channel_id,
             "reader_user_id": reader_user_id,
-            "read_at": read_at.isoformat(),
+            "read_at": format_instant(read_at),
         },
         company_id=company_id,
         recipient_user_ids=recipient_user_ids,
@@ -510,7 +512,7 @@ class SyncChannelMemberAddedPayload(BaseModel):
 class SyncChannelReadUpdatedPayload(BaseModel):
     channel_id: str
     reader_user_id: str
-    read_at: str
+    read_at: InstantText
 
 
 class SyncChannelTypingPayload(BaseModel):
@@ -653,4 +655,9 @@ register_platform_event(
     "sync/call/recording_failed",
     CallRecordingRead,
     description="Ошибка записи звонка Sync.",
+)
+register_platform_event(
+    EMPLOYEE_ADDRESSED,
+    EmployeeTurnRef,
+    description="Адресованный голосовой вопрос сотруднику на встрече.",
 )

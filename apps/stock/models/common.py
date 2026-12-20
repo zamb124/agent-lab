@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from decimal import Decimal
 
 from pydantic import Field
@@ -10,6 +9,7 @@ from pydantic import Field
 from core.errors.boundary import PlatformConflictError
 from core.lanes import lane_id_for
 from core.models import StrictBaseModel
+from core.utils.time import Instant
 
 STOCK_DB = "stock"
 QTY_DB = "NUMERIC(20,6)"
@@ -63,7 +63,7 @@ class StockMoveSpec(StrictBaseModel):
     route_id: str | None = None
     """Маршрут цепочки: спека разворачивается в плечи по шагам маршрута."""
     priority: int | None = None
-    date_deadline: datetime | None = None
+    date_deadline: Instant | None = None
 
 
 def require_stock(condition: bool, message: str, *, error_code: str) -> None:

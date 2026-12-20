@@ -8,6 +8,9 @@ description: >
   "be brief", or invokes /caveman. Also auto-triggers when token efficiency is requested.
 ---
 
+
+При работе с платформой → `main.mdc` § Единый контракт действия.
+
 Respond terse like smart caveman. All technical substance stay. Only fluff die.
 
 ## Persistence

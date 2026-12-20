@@ -1,7 +1,7 @@
 """Официальное опубликование. Карточка публикации не определяет действие нормы."""
 
 import hashlib
-from datetime import date, datetime
+from datetime import date
 
 from pydantic import BaseModel, Field
 
@@ -10,6 +10,7 @@ from core.http import get_httpx_client
 from core.http.client import ProxyStrategy
 from core.models import StrictBaseModel
 from core.platform_brand.resolver import BrandResolver
+from core.utils.time import Instant
 
 _ORIGIN = "http://publication.pravo.gov.ru"
 _PAGE_SIZE = 200
@@ -21,8 +22,8 @@ class PravoCard(BaseModel):
 
     identifier: str = Field(alias="id", min_length=1)
     eo_number: str = Field(alias="eoNumber", pattern=r"^[0-9]{16}$")
-    published: datetime = Field(alias="publishDateShort")
-    issued: datetime = Field(alias="documentDate")
+    published: Instant = Field(alias="publishDateShort")
+    issued: Instant = Field(alias="documentDate")
     number: str | None
     kind: str = Field(alias="documentTypeId", min_length=1)
     authority: str = Field(alias="signatoryAuthorityId", min_length=1)

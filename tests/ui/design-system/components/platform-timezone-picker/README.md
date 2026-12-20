@@ -30,7 +30,7 @@
 
 Контрактные проверки:
 
-- Контрактный тест проверяет регистрацию custom element; отдельное интерактивное поведение тестом не закреплено.
+- Контракт запускает браузерные сценарии из [`platform-timezone-picker.spec.ts`](../../../../frontend_core/browser/components/platform-timezone-picker.spec.ts).
 
 ## Клавиатура и доступность
 

@@ -24,6 +24,27 @@ export interface RouterRoute {
     itemTitle?: (params: Record<string, string>) => string;
 }
 
+// Route registration replaces the array. Share its index between all navigation views.
+const routeIndexes = new WeakMap<readonly RouterRoute[], ReadonlyMap<string, RouterRoute>>();
+
+export function routeChain(routes: readonly RouterRoute[], key: string | null): RouterRoute[] {
+    if (!key) return [];
+    let index = routeIndexes.get(routes);
+    if (!index) {
+        index = new Map(routes.map(route => [route.key, route]));
+        routeIndexes.set(routes, index);
+    }
+    const chain: RouterRoute[] = [];
+    const visited = new Set<string>();
+    let route = index.get(key);
+    while (route && !visited.has(route.key)) {
+        visited.add(route.key);
+        chain.push(route);
+        route = route.parent ? index.get(route.parent) : undefined;
+    }
+    return chain.reverse();
+}
+
 export interface RouterState {
     routeKey: string | null;
     params: Record<string, string>;

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Literal
 
 from apps.crm.constants_graph import NOTE_ROOT_ENTITY_TYPE_ID
@@ -17,6 +16,7 @@ from core.a2a.submit import A2ACallPending, set_a2a_resume_context
 from core.logging import get_logger
 from core.tasks import platform_task
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -60,7 +60,7 @@ async def _journal_failed(
 ) -> None:
     if not task_id:
         return
-    now = datetime.now(timezone.utc)
+    now = utcnow()
     await CRMTask.patch_progress(
         task_id,
         company_id,
@@ -85,7 +85,7 @@ async def _journal_completed(
 ) -> None:
     if not task_id:
         return
-    now = datetime.now(timezone.utc)
+    now = utcnow()
     await CRMTask.patch_progress(
         task_id,
         company_id,
@@ -158,7 +158,7 @@ async def repair_note_analysis_draft_task(
             status="running",
             stage="draft_repair",
             progress_pct=50,
-            started_at=datetime.now(timezone.utc),
+            started_at=utcnow(),
         )
         await publish_crm_task_snapshot_for_user(
             user_id=snapshot_user_id,
