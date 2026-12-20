@@ -57,11 +57,12 @@ describe('calendar instants', () => {
 
 describe('calendar date ranges', () => {
     const berlin = 'Europe/Berlin';
-    it.each(days)('uses the first instant of $day in $zone', ({ day, zone, start, end }) => {
+    it.each(days)('uses the first instant of $day in $zone', ({ day, zone, start, end, offsets }) => {
         expect(dayBoundary(day, zone, false).value).toBe(start);
         expect(dayBoundary(day, zone, true).value).toBe(end);
         if (start === null) return;
         if (!end) throw new Error('Missing exclusive end');
+        expect(calendarInterval(start, end, zone).zone_offsets_seconds).toEqual(offsets);
         expect(lastCalendarDay(end, zone)).toBe(day);
         expect(dayLimitUTC(day, zone, 'first')).toBe(start);
         expect(moveInterval(start, end, zone, true, day)).toEqual({ start, end });

@@ -151,11 +151,13 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 describe('crm entities list — agent memory namespace', function () {
     this.timeout(20_000);
+    let rows: Record<string, unknown>[];
 
     beforeEach(async () => {
         resetPlatformState();
         setDefaultI18nNamespace('crm');
         queryBodies.length = 0;
+        rows = MEMORY_ROWS;
 
         // HTTP cursor-лента entities: POST /crm/api/v1/entities/query
         window.fetch = (input, init) => {
@@ -171,12 +173,12 @@ describe('crm entities list — agent memory namespace', function () {
                 // именно те факты памяти, что отвечают его словам, — не весь банк скопом
                 const lastBody = queryBodies[queryBodies.length - 1] ?? {};
                 const q = typeof lastBody.query === 'string' ? lastBody.query.trim().toLowerCase() : '';
-                const rows = q.length === 0
-                    ? MEMORY_ROWS
-                    : MEMORY_ROWS.filter((row) => q.split(/\s+/).some((word) =>
+                const matches = q.length === 0
+                    ? rows
+                    : rows.filter((row) => q.split(/\s+/).some((word) =>
                         `${row.name} ${row.description}`.toLowerCase().includes(word)));
                 return Promise.resolve(
-                    jsonResponse({ items: rows, next_cursor: null, has_more: false }),
+                    jsonResponse({ items: matches, next_cursor: null, has_more: false }),
                 );
             }
             if (url.includes('/crm/api/v1/entities/aggregate')) {
@@ -216,13 +218,7 @@ describe('crm entities list — agent memory namespace', function () {
 
     it('preserves tag filters and focus through task inspection, then resets one pending query', async () => {
         await setViewport({ width: 320, height: 640 });
-        const fetchList = window.fetch;
-        const linked = { ...MEMORY_ROWS[0], entity_type: 'task', work_item_id: 'task-1', tags: ['Q4-Plan'] };
-        window.fetch = async (input, init) => {
-            const response = await fetchList(input, init);
-            return response.url === '' && String(input).includes('/crm/api/v1/entities/query')
-                ? jsonResponse({ items: [linked], next_cursor: null, has_more: false }) : response;
-        };
+        rows = [{ ...MEMORY_ROWS[0], entity_type: 'task', work_item_id: 'task-1', tags: ['Q4-Plan'] }];
         const request = platformWs.request;
         platformWs.request = opts => opts.type === 'worktracker/work_items/item_requested'
             ? Promise.resolve({ ...workItem('task-1', 'Review contract'), state: 'open', kind: 'generic', priority: 'normal' })
@@ -257,15 +253,20 @@ describe('crm entities list — agent memory namespace', function () {
         expect(bar.activeCount).to.equal(1);
         toggle.click();
         await waitUntil(() => field.offsetHeight === 0);
+        const list = qs(root, '.cards-scroll');
+        const listTags = qs(root, '.cards-grid platform-field[type="array"]');
+        expect(shadow(qs(shadow(listTags), 'platform-field-array')).textContent).to.include('Q4-Plan');
         const badge = qs(root, 'platform-work-item-badge');
         const trigger = qs(shadow(badge), 'button');
         trigger.focus();
+        const scroll = list.scrollTop;
         trigger.click();
         const dialog = () => document.querySelector('crm-linked-task-modal');
         await waitUntil(() => dialog()?.shadowRoot?.querySelector('platform-work-item-detail')?.shadowRoot?.querySelector('.title-block platform-field'));
         await sendKeys({ press: 'Escape' });
         await waitUntil(() => !dialog() && shadow(badge).activeElement === trigger);
         expect(root.querySelector('crm-entity-detail-page')).to.equal(null);
+        expect(list.scrollTop).to.equal(scroll);
         expect(bar.activeCount).to.equal(1);
         const search = searchControl(qs(bar, '.search-box'))!;
         search.value = 'pending query';

@@ -5,11 +5,12 @@ import json
 import os
 import sys
 from datetime import UTC, timedelta
+from urllib.parse import urlsplit
 
 import httpx2
 from oxyde import db
 from oxyde.migrations import apply_migrations
-from recovery import docker, port
+from pydantic import ValidationError
 from redis.asyncio import Redis
 from redis.exceptions import ConnectionError as RedisConnectionError
 
@@ -54,9 +55,12 @@ from core.push.channels import build_push_channels, install_push_channels
 from core.push.message import PushMessage
 from core.realtime.submit import bind_local_event_ingest
 from core.short_links.service import ShortLinkService
+from core.types import parse_json_object, require_json_array, require_json_object
 from core.utils.background import finish_background_task
 from core.utils.time import epoch_seconds, format_instant, utcnow
 from core.websocket.publisher import Notification, notify_users
+
+from .recovery import docker, port
 
 COMPANY = "utc-company"
 MEETING = "utc-meeting"
@@ -75,7 +79,7 @@ async def connect_databases(first: bool) -> None:
                 print("OK migrations", name, chain[-1])
             finally:
                 await db.close()
-    await db.init(default=urls["shared"], **urls)
+    await db.init(default=urls["shared"], shared=urls["shared"], sync=urls["sync"], realtime=urls["realtime"])
 
 
 async def create_meeting(redis: RedisClient) -> CalendarEvent:
@@ -299,6 +303,7 @@ async def verify_restart(
     assert notice.presentation and notice.presentation.countdown_until == event.start_at
     assert notice.presentation.image_url == IMAGE
     assert notice.action_url == event.deep_link and notice.created_at.tzinfo == UTC
+    assert snapshot.delivery and snapshot.delivery.user_ids
     messages = [
         PushMessage.from_notification(key, notice, company_id=COMPANY, recipient_id=user)
         for user in snapshot.delivery.user_ids
@@ -329,8 +334,14 @@ async def verify_restart(
         await channels.aclose()
 
 
+def stream_reader(url: str) -> Redis:
+    address = urlsplit(url)
+    assert address.hostname == "127.0.0.1" and address.port and address.path == "/0"
+    return Redis(host=address.hostname, port=address.port, decode_responses=True)
+
+
 async def check_group(url: str, count: int) -> None:
-    async with Redis.from_url(url, decode_responses=True) as client, asyncio.timeout(30):
+    async with stream_reader(url) as client, asyncio.timeout(30):
         while True:
             (group,) = await client.xinfo_groups(PLATFORM_EVENTS_STREAM)
             if group["lag"] == 0 and group["pending"] == 0:
@@ -345,11 +356,15 @@ async def verify_transports(
     url: str, events: list[PlatformEvent], *, visible: dict[str, list[PlatformEvent]] | None = None
 ) -> None:
     config = get_settings()
-    async with Redis.from_url(url, decode_responses=True) as client:
+    async with stream_reader(url) as client:
         entries = await client.xrange(PLATFORM_EVENTS_STREAM)
-        assert [
-            PlatformEvent.model_validate_json(fields["event"]) for _, fields in entries
-        ] == events
+        assert entries
+        records: list[PlatformEvent] = []
+        for _, fields in entries:
+            assert fields
+            records.append(PlatformEvent.model_validate_json(fields["event"]))
+        assert records == events
+    assert config.realtime.centrifugo_api_key
     async with httpx2.AsyncClient() as client:
         for user in ("owner", "reader", "outsider"):
             result = await client.post(
@@ -358,12 +373,13 @@ async def verify_transports(
                 json={"channel": "user:" + user, "limit": 100},
             )
             _ = result.raise_for_status()
-            history = result.json()["result"].get("publications", [])
+            response = require_json_object(parse_json_object(result.content)["result"])
+            history = require_json_array(response.get("publications", []))
             frames = (
                 (visible[user] if visible is not None else events) if user != "outsider" else []
             )
             expected = [json.loads(e.ws_frame_json()) for e in frames]
-            assert [p["data"] for p in history] == expected, (user, len(history))
+            assert [require_json_object(p)["data"] for p in history] == expected, (user, len(history))
 
 
 async def verify_delayed(
@@ -378,6 +394,23 @@ async def verify_delayed(
         return await current_recipients(event, notice)
 
     start, move, cancel = history
+    # Проверяем границу шины, а не только конструктор уведомления у отправителя.
+    assert isinstance(move.payload, dict)
+    visual = move.payload["presentation"]
+    assert isinstance(visual, dict)
+    for value in (None, "2026-10-25T01:30:00", "2026-10-25T02:30:00+01:00", 1792891800):
+        bad = move.model_copy(update={
+            "event_id": "invalid-revision",
+            "payload": {**move.payload, "presentation": {**visual, "timer_revision": value}},
+        })
+        try:
+            _ = await bus.ingest(bad)
+        except ValidationError as exc:
+            assert any("presentation" in error["loc"] for error in exc.errors())
+        else:
+            raise AssertionError("invalid timer accepted")
+        assert await PlatformEventLog.get(bad.event_id) is None
+    print("OK missing, naive, non-UTC and numeric timer revisions rejected before journal insert")
     assert await recipients(start) == await recipients(move) == set()
     both = {"owner", "reader"}
     assert await recipients(cancel) == both
@@ -457,7 +490,7 @@ async def verify_reschedule(
                 company_id=COMPANY, event_id=saved.event_id
             )
         _ = await asyncio.gather(
-            *(calendar._notify_reminder_change(previous, current, notice) for _ in range(8))
+            *(calendar.send_sync_meeting_reminder_change(previous, current, notice) for _ in range(8))
         )
         key = calendar_notification_id(stored, "cancel" if current is None else "change")
         published = await bus.get_event(key)

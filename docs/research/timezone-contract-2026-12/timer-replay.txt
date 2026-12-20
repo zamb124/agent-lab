@@ -12,5 +12,6 @@ OK PushConsumer, APNs/Android countdown, scoped timers and exact expiry. No devi
 OK PushConsumer Redis group read 1, pending 0, DLQ 0
 OK start, move, cancel with 8 concurrent attempts each: 3 facts, stable timer, private details removed
 OK PushConsumer Redis group read 3, pending 0, DLQ 0
+OK missing, naive, non-UTC and numeric timer revisions rejected before journal insert
 OK PushConsumer Redis group read 8, pending 0, DLQ 0
 OK delayed move suppressed, cancel wins ties, new revision +1us, recipients, companies and services isolated

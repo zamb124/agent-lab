@@ -10,7 +10,7 @@
 
 [Realtime](../../../apps/realtime/services/notifications.py) проверяет персональный контракт перед записью. При публикации в приватный канал и при обработке Redis он выбирает актуальных адресатов [по журналу](../../../apps/realtime/models/platform_event_log.py). Ключ состоит из компании, сервиса, таймера и пользователя. При равной ревизии приоритет у отмены. Неполучившие права на обновление не меняют нумерацию каналов для восстановления. Исходные факты сохраняются в журнале и потоке. Отдельной таблицы текущих таймеров нет.
 
-[Опыт](timer-replay.txt) на PostgreSQL, Redis, OpenFGA и Centrifugo включает обрывы и два принудительных завершения процесса. После восстановления проверены исходный показ, перенос и отмена, поздний перенос, отдельная отмена участнику, изменение через 1 мкс, другая компания и другой сервис. Прочитаны все 8 записей, очередь повторов и DLQ пусты. История приватных каналов сверена по каждому кадру. Сторонний пользователь не получил ни одного. Воспроизведение из корня проекта — `PYTHONPATH=. uv run python docs/research/timezone-contract-2026-12/recovery.py`.
+[Опыт](timer-replay.txt) на PostgreSQL, Redis, OpenFGA и Centrifugo включает обрывы и два принудительных завершения процесса. После восстановления проверены исходный показ, перенос и отмена, поздний перенос, отдельная отмена участнику, изменение через 1 мкс, другая компания и другой сервис. Прочитаны все 8 записей, очередь повторов и DLQ пусты. История приватных каналов сверена по каждому кадру. Сторонний пользователь не получил ни одного. Воспроизведение из корня проекта — `uv run python -m docs.research.timezone-contract-2026-12.recovery`.
 
 Граница результата — сверка журнала непосредственно перед публикацией. Уже отправленный пакет может прийти позже. Опыт не подтверждает доставку через APNs или FCM. Требуются [согласованное переключение](migration.md#журнал-realtime), проверка времени построения индекса на копии целевого объёма и нативная приёмка.
 
@@ -164,8 +164,8 @@ uv run python .cursor/skills/refactor-engineer/scripts/gates_report.py "$(mktemp
 uv run python -m unittest discover -s tests/core/db -p 'test_instant*.py' -v
 uv run python -m unittest discover -s tests/core/data_tables -p test_instant_storage.py -v
 PYTHONPATH=. uv run python "$r/rehearse.py"
-PYTHONPATH=. uv run python "$r/receipt_volume.py"
-PYTHONPATH=. uv run python "$r/recovery.py"
+uv run python -m docs.research.timezone-contract-2026-12.receipt_volume
+uv run python -m docs.research.timezone-contract-2026-12.recovery
 uv run python -m scripts.testing.instant_schema
 TZ=America/New_York npm run test:core-unit:fast -- tests/frontend_core/unit/utils/instant.spec.ts tests/frontend_core/unit/utils/instant-sync.spec.ts tests/frontend_core/unit/utils/format-platform-date.spec.ts tests/frontend_core/unit/utils/format-file-retention.spec.ts tests/frontend_core/unit/utils/mail-threads.spec.ts
 TZ=Asia/Kathmandu npm run test:core-unit:fast -- tests/frontend_core/unit/utils/instant.spec.ts tests/frontend_core/unit/utils/instant-sync.spec.ts tests/frontend_core/unit/utils/format-platform-date.spec.ts tests/frontend_core/unit/utils/format-file-retention.spec.ts tests/frontend_core/unit/utils/mail-threads.spec.ts

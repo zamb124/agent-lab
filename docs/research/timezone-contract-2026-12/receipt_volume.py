@@ -7,8 +7,9 @@ from time import monotonic
 
 from oxyde import db
 from oxyde.migrations import apply_migrations
-from recovery import port, postgres
-from rehearse import connect
+
+from .recovery import port, postgres
+from .rehearse import connect
 
 DIRECTORY = "migrations/shared"
 TARGET = "0031_calendar_receipt"
@@ -61,17 +62,17 @@ async def measure(url: str) -> None:
         )
         counts = await c.fetchrow(
             """
-            SELECT count(*),count(sync_join_reminder_sent_at),count(*) FILTER (WHERE
+            SELECT count(*) AS total, count(sync_join_reminder_sent_at) AS sent, count(*) FILTER (WHERE
                 metadata <> jsonb_build_object('keep',event_id::int) OR created_at<>updated_at OR
                 sync_join_reminder_sent_at IS DISTINCT FROM CASE event_id::int%20
                     WHEN 0 THEN '2026-10-25T00:30:00.123456Z'::timestamptz
                     WHEN 1 THEN '2026-10-24T23:30:00.123456Z'::timestamptz
-                END)
+                END) AS differences
             FROM calendar_events
         """,
             timeout=300,
         )
-        assert counts and tuple(counts) == (1_000_000, 100_000, 0), counts
+        assert counts and (counts['total'], counts['sent'], counts['differences']) == (1_000_000, 100_000, 0), counts
         # Oxyde допускает target только для ещё не применённой миграции.
         following = await apply_migrations(DIRECTORY)
         assert TARGET not in following and await apply_migrations(DIRECTORY) == []

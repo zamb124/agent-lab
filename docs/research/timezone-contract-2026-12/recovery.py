@@ -9,11 +9,10 @@ import subprocess
 import sys
 import time
 from contextlib import ExitStack
-from pathlib import Path
 
-from rehearse import connect
+from .rehearse import connect
 
-ROOT = Path(__file__).parent
+CASE = (sys.executable, "-m", f"{__package__}.recovery_case")
 
 
 def docker(*args: str, **env: str) -> str:
@@ -52,7 +51,7 @@ def start(stack: ExitStack, image: str, internal: int, *args: str, **env: str) -
         *args,
         **env,
     )
-    stack.callback(docker, "rm", "-f", "-v", cid)
+    _ = stack.callback(docker, "rm", "-f", "-v", cid)
     ready(port(cid, internal))
     return cid
 
@@ -66,7 +65,7 @@ async def interrupt(env: dict[str, str], cursor: int) -> None:
         async with guard.transaction():
             _ = await guard.execute("LOCK TABLE platform_event_log IN SHARE MODE")
             child = await asyncio.create_subprocess_exec(
-                sys.executable, str(ROOT / "recovery_case.py"), "publish", env=env
+                *CASE, "publish", env=env
             )
             try:
                 async with asyncio.timeout(90):
@@ -159,20 +158,20 @@ def launch() -> None:
             "SERVER__PLATFORM_PUBLIC_BASE_URL": "https://calendar.example.test",
         }
         _ = subprocess.run(
-            [sys.executable, str(ROOT / "recovery_case.py"), "exercise"], check=True, env=env
+            [*CASE, "exercise"], check=True, env=env
         )
         _ = docker("start", redis)
         ready(port(redis, 6379))
         asyncio.run(interrupt(env, 0))
         _ = subprocess.run(
-            [sys.executable, str(ROOT / "recovery_case.py"), "outage"], check=True, env=env
+            [*CASE, "outage"], check=True, env=env
         )
         _ = docker("start", centrifugo)
         ready(port(centrifugo, 8000))
         env["REALTIME__CENTRIFUGO_API_URL"] = f"http://127.0.0.1:{port(centrifugo, 8000)}/api"
         asyncio.run(interrupt(env, 1))
         _ = subprocess.run(
-            [sys.executable, str(ROOT / "recovery_case.py"), "restart"], check=True, env=env
+            [*CASE, "restart"], check=True, env=env
         )
 
 

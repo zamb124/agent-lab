@@ -1,4 +1,4 @@
-import { statusChip } from '../../styles/frontend-shared.styles.js';
+import '@platform/lib/components/fields/platform-field.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
@@ -48,13 +48,6 @@ export class CrawlReportStructuralPanel extends PlatformElement {
                 color: var(--text-primary);
                 word-break: break-word;
             }
-            .chip-row {
-                display: flex;
-                flex-wrap: wrap;
-                gap: var(--space-1);
-                margin-top: var(--space-1);
-            }
-            .chip { ${statusChip} }
         `,
     ];
 
@@ -78,16 +71,14 @@ export class CrawlReportStructuralPanel extends PlatformElement {
         `;
     }
 
-    _chips(labelKey: string, values: any) {
+    _chips(labelKey: string, values: unknown) {
         if (!Array.isArray(values) || values.length === 0) {
             return this._item(labelKey, '—');
         }
         return html`
             <div class="meta-item">
                 <div class="meta-label">${this.t(labelKey)}</div>
-                <div class="chip-row">
-                    ${values.map((value) => html`<span class="chip">${value}</span>`)}
-                </div>
+                <platform-field type="array" mode="view" pill-embed .value=${values}></platform-field>
             </div>
         `;
     }
@@ -213,9 +204,8 @@ export class CrawlReportFilterMetadataPanel extends PlatformElement {
                 </div>
                 <div class="meta-item">
                     <div class="meta-label">${this.t('crawl_report_page.col_topic_tags')}</div>
-                    <div class="chip-row">
-                        ${topicTags.map((tag: string) => html`<span class="chip">${this._label('topic', tag)}</span>`)}
-                    </div>
+                    <platform-field type="array" mode="view" pill-embed
+                        .value=${topicTags.map(tag => this._label('topic', tag))}></platform-field>
                 </div>
                 ${snapshot?.page_summary ? html`
                     <div class="meta-item" style="grid-column: 1 / -1;">

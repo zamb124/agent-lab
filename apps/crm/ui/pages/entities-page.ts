@@ -210,7 +210,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 gap: var(--space-2);
                 padding-bottom: var(--space-2);
                 min-width: 0;
-                max-block-size: 50%;
+                max-block-size: max(60%, calc(100% - 12rem));
                 overflow: auto;
                 overscroll-behavior: contain;
             }
@@ -223,6 +223,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 min-width: 0;
             }
             .quick-filters {
+                margin-bottom: var(--space-2);
                 display: flex;
                 align-items: center;
                 gap: var(--space-2);
@@ -411,22 +412,12 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 position: relative;
                 transition: opacity 0.28s ease;
             }
-            .list-panel.busy .cards-scroll {
-                filter: saturate(0.92);
-                opacity: 0.6;
-                pointer-events: none;
-            }
-
+            .list-results[aria-busy="true"] { opacity: var(--opacity-disabled); }
             .list-overlay {
-                position: absolute;
-                inset: 0;
-                z-index: 6;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                pointer-events: none;
+                display: grid;
+                place-items: center;
+                padding: var(--space-2);
             }
-
             .cards-scroll {
                 flex: 1;
                 overflow-y: auto;
@@ -434,7 +425,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 min-height: 0;
                 min-width: 0;
                 padding: var(--space-1);
-                transition: filter 0.2s ease, opacity 0.2s ease;
                 box-sizing: border-box;
             }
 
@@ -912,7 +902,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                     box-sizing: border-box;
                 }
                 .page-toolbar {
-                    padding: var(--space-2) var(--platform-mobile-sticky-header-padding-right) var(--space-2) var(--platform-mobile-sticky-header-padding-left);
+                    padding: var(--space-2) 0 0;
                     box-sizing: border-box;
                 }
                 .filter-chip-group { display: contents; }
@@ -1066,9 +1056,11 @@ export class CRMEntitiesPage extends CRMNamespacePage {
     }
 
     _setupScrollObserver() {
-        this._disconnectScrollObserver();
         const sentinel = this.renderRoot.querySelector('.scroll-sentinel');
+        if (sentinel === this._observedSentinel) return;
+        this._disconnectScrollObserver();
         if (!sentinel) return;
+        this._observedSentinel = sentinel;
         const scrollContainer = this.renderRoot.querySelector('.cards-scroll');
         this._scrollObserver = new IntersectionObserver(
             (entries: IntersectionObserverEntry[]) => {
@@ -1082,7 +1074,10 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         this._scrollObserver.observe(sentinel);
     }
 
+    private _observedSentinel: Element | null = null;
+
     _disconnectScrollObserver() {
+        this._observedSentinel = null;
         if (this._scrollObserver) {
             this._scrollObserver.disconnect();
             this._scrollObserver = null;
@@ -1133,6 +1128,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
     }
 
     _reloadList() {
+        this.renderRoot?.querySelector('.cards-scroll')?.scrollTo({ top: 0 });
         if (this._debounceTimer) clearTimeout(this._debounceTimer);
         this._debounceTimer = null;
         this._entities.load(this._buildFilters());
@@ -1549,7 +1545,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
     }
 
     _renderToolbar() {
-        const chipGroups = this._entityTypeChipGroups();
         return html`
             <div class="page-toolbar">
                 <platform-filter-bar .activeCount=${this._filterCount()}>
@@ -1574,6 +1569,13 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                         @change=${this._onDateRangeChange}
                     ></platform-date-picker>
                 </platform-filter-bar>
+            </div>
+        `;
+    }
+
+    _renderQuickFilters() {
+        const chipGroups = this._entityTypeChipGroups();
+        return html`
                 <div class="quick-filters">
                     <div class="filters-row">
                     ${chipGroups.map((group) => html`
@@ -1610,7 +1612,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                         >${this._isMobile ? nothing : this.t('entity_filters.reset')}</platform-button>
                     ` : nothing}
                 </div>
-            </div>
             ${this._renderBulkActions()}
         `;
     }
@@ -1930,25 +1931,20 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                     ></platform-segmented-control>
                 </div>
             ` : nothing}
-            ${listActive ? this._renderToolbar() : nothing}
-
-            ${listActive && this._currentNamespace() !== null
-                ? html`
-                    <crm-reflect-ask
-                        class="reflect-ask-panel"
-                        namespace=${this._currentNamespace() ?? ''}
-                    ></crm-reflect-ask>
-                `
-                : nothing}
-
             <div
                 class="layout ${this._isWideDesktopSplit ? 'layout--wide-split' : ''} ${this._isMobile && cardActive ? 'layout--mobile-entity-detail' : ''}"
             >
-                <section class="list-panel ${listActive ? 'mobile-active' : ''} ${loading ? 'busy' : ''}">
-                    ${loading
-                        ? html`<div class="list-overlay"><platform-spinner size="lg"></platform-spinner></div>`
-                        : nothing}
+                <section class="list-panel ${listActive ? 'mobile-active' : ''}">
+                    ${this._renderToolbar()}
                     <div class="cards-scroll">
+                        ${this._renderQuickFilters()}
+                        ${this._currentNamespace() !== null ? html`
+                            <crm-reflect-ask class="reflect-ask-panel"
+                                namespace=${this._currentNamespace() ?? ''}
+                            ></crm-reflect-ask>
+                        ` : nothing}
+                        ${loading ? html`<div class="list-overlay"><platform-spinner size="lg"></platform-spinner></div>` : nothing}
+                        <div class="list-results" aria-busy=${String(loading)} ?inert=${loading}>
                         ${items.length === 0 && !loading
                             ? this._renderEmpty()
                             : html`
@@ -1964,6 +1960,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                                     : nothing}
                                 <div class="scroll-sentinel"></div>
                             `}
+                        </div>
                     </div>
                 </section>
 

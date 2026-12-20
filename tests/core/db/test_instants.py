@@ -42,6 +42,7 @@ from core.utils.time import (
 from core.websocket.publisher import Notification, NotificationType
 from core.worktracker.requests import WorkItemUpdateRequest
 from scripts.gates.backend.instants import violations
+from tests.fixtures.calendar_days import CALENDAR_DAYS
 
 FOLD = "2026-10-25T02:30:00.123456"
 FIRST = FOLD + "+02:00"
@@ -57,14 +58,6 @@ class LocalMinute:
 
 
 @dataclass(frozen=True)
-class CalendarDay:
-    zone: str
-    day: date
-    start: str | None
-    end: str | None
-
-
-@dataclass(frozen=True)
 class WireExamples:
     valid: list[tuple[str, str]]
     invalid: list[str]
@@ -72,8 +65,7 @@ class WireExamples:
 
 class TestInstants(unittest.TestCase):
     def test_shared_day_start(self) -> None:
-        path = Path(__file__).parents[2] / "fixtures/calendar_days.json"
-        for case in TypeAdapter(list[CalendarDay]).validate_json(path.read_bytes()):
+        for case in CALENDAR_DAYS:
             with self.subTest(day=case.day, zone=case.zone):
                 if case.start is None:
                     with self.assertRaises(ValueError):
@@ -82,7 +74,7 @@ class TestInstants(unittest.TestCase):
                     self.assertEqual(format_instant(day_start(case.day, case.zone)), case.start)
                     payload = dict(
                         title="Holiday", timezone=case.zone, all_day=True,
-                        start_at=case.start, end_at=case.end,
+                        start_at=case.start, end_at=case.end, zone_offsets_seconds=case.offsets,
                     )
                     request = CalendarUpsertRequest.model_validate(payload)
                     # В Гаване прибавление часа снова даёт полночь, но день уже начался.

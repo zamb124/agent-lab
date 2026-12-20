@@ -10,7 +10,6 @@ import '../fields/platform-field.js';
 import '../platform-button.js';
 import '../platform-icon.js';
 import '../platform-switch.js';
-import '../tag-input.js';
 import { SCHEMA_UI_TYPES, createEmptyParameterRow } from './schema-model.js';
 import type { NestedParameterRow, NestedSchemaUiType, ParameterRow, SchemaUiType } from './schema-model.js';
 
@@ -107,7 +106,6 @@ export class PlatformSchemaParameterCard extends PlatformElement {
                 text-transform: uppercase;
                 letter-spacing: 0.04em;
             }
-            .enum-wrap,
             .items-wrap {
                 display: flex;
                 flex-direction: column;
@@ -232,22 +230,12 @@ export class PlatformSchemaParameterCard extends PlatformElement {
         this._emitPatch({ required: Boolean(e.detail?.value) });
     }
 
-    _onEnumTagsChange(e: CustomEvent<{ tags?: unknown }>): void {
-        const tags = Array.isArray(e.detail?.tags) ? e.detail.tags : [];
-        this._emitPatch({ enumValues: tags });
-    }
-
     _onItemsTypeChange(e: CustomEvent<{ value?: unknown }>): void {
         const value = typeof e.detail?.value === 'string' ? e.detail.value : 'string';
         if (!isItemsUiType(value)) {
             throw new Error(`platform-schema-parameter-card: unknown itemsUiType ${value}`);
         }
         this._emitPatch({ itemsUiType: value });
-    }
-
-    _onItemsEnumChange(e: CustomEvent<{ tags?: unknown }>): void {
-        const tags = Array.isArray(e.detail?.tags) ? e.detail.tags : [];
-        this._emitPatch({ itemsEnumValues: tags });
     }
 
     _addNested() {
@@ -280,21 +268,15 @@ export class PlatformSchemaParameterCard extends PlatformElement {
         this._emitPatch({ nestedRows });
     }
 
-    _renderEnumEditor(
-        tags: string[],
-        onChange: (e: CustomEvent<{ tags?: unknown }>) => void,
-    ): TemplateResult {
+    _renderEnumEditor(values: string[], update: (values: string[]) => void): TemplateResult {
         return html`
-            <div class="enum-wrap">
-                <span class="section-label">${this.t('schema_editor.enum_values')}</span>
-                <tag-input
-                    preserve-case
-                    .tags=${tags}
-                    .placeholder=${this.t('schema_editor.enum_placeholder')}
-                    ?readonly=${this.readonly}
-                    @change=${onChange}
-                ></tag-input>
-            </div>
+            <platform-field type="array" mode=${this.readonly ? 'view' : 'edit'}
+                .label=${this.t('schema_editor.enum_values')}
+                .placeholder=${this.t('schema_editor.enum_placeholder')}
+                .config=${{ preserve_case: true }}
+                .value=${values}
+                @change=${(event: CustomEvent<{ value: string[] }>) => update(event.detail.value)}
+            ></platform-field>
         `;
     }
 
@@ -311,7 +293,7 @@ export class PlatformSchemaParameterCard extends PlatformElement {
                     @change=${this._onItemsTypeChange}
                 ></platform-field>
                 ${row.itemsUiType === 'enum'
-                    ? this._renderEnumEditor(row.itemsEnumValues, this._onItemsEnumChange)
+                    ? this._renderEnumEditor(row.itemsEnumValues, itemsEnumValues => this._emitPatch({ itemsEnumValues }))
                     : nothing}
             </div>
         `;
@@ -406,10 +388,7 @@ export class PlatformSchemaParameterCard extends PlatformElement {
                             ${nested.uiType === 'enum'
                                 ? this._renderEnumEditor(
                                     Array.isArray(nested.enumValues) ? nested.enumValues : [],
-                                    (e: CustomEvent<{ tags?: unknown }>) => {
-                                        const tags = Array.isArray(e.detail?.tags) ? e.detail.tags : [];
-                                        this._patchNested(nestedIndex, { enumValues: tags });
-                                    },
+                                    enumValues => this._patchNested(nestedIndex, { enumValues }),
                                 )
                                 : nothing}
                         </div>
@@ -477,7 +456,7 @@ export class PlatformSchemaParameterCard extends PlatformElement {
                         ${row.uiType === 'enum'
                             ? this._renderEnumEditor(
                                 Array.isArray(row.enumValues) ? row.enumValues : [],
-                                this._onEnumTagsChange,
+                                enumValues => this._emitPatch({ enumValues }),
                             )
                             : nothing}
                         ${row.uiType === 'array' ? this._renderItemsEditor(row) : nothing}
