@@ -46,18 +46,25 @@ jobs:
             if ($script:quiet -and $done) { return }
             Write-Host "[$name] exited=$done code=$($p.ExitCode) ms=$($sw.ElapsedMilliseconds) out=[$($p.StandardOutput.ReadToEnd().Trim())] err=[$($p.StandardError.ReadToEnd().Trim())]"
           }
-          $script:quiet = $true
-          $names = [Environment]::GetEnvironmentVariables().Keys | Sort-Object
-          Write-Host "ENV NAMES: $($names -join ',')"
-          foreach ($drop in $names) {
+          function Works($set) {
             $psi = New-Object System.Diagnostics.ProcessStartInfo
             $psi.FileName = $ps; $psi.UseShellExecute=$false; $psi.RedirectStandardInput=$true; $psi.RedirectStandardOutput=$true; $psi.RedirectStandardError=$true; $psi.CreateNoWindow=$true
             $psi.WorkingDirectory = $env:RUNNER_TEMP
             $psi.Arguments = '-NoLogo -NoProfile -NonInteractive -Command "' + ($stub -replace '"','\"') + '"'
-            $psi.Environment.Remove($drop) | Out-Null
+            $psi.Environment.Clear()
+            foreach ($k in $set.Keys) { $psi.Environment[$k] = $set[$k] }
             $psi.Environment['LINNEX_SHELL_SCRIPT'] = 'echo hello-jail'
             $p = [System.Diagnostics.Process]::Start($psi)
             $p.StandardInput.BaseStream.WriteByte(1); $p.StandardInput.BaseStream.Flush(); $p.StandardInput.Close()
-            if (-not $p.WaitForExit(8000)) { $p.Kill(); Write-Host "BREAKS when dropped: $drop" }
+            if (-not $p.WaitForExit(8000)) { $p.Kill(); return $false }
+            return ($p.ExitCode -eq 0)
           }
+          $set = @{}
+          foreach ($e in [Environment]::GetEnvironmentVariables().GetEnumerator()) { $set[$e.Key] = $e.Value }
+          Write-Host "FULL works: $(Works $set)"
+          foreach ($k in @($set.Keys | Sort-Object)) {
+            $v = $set[$k]; $set.Remove($k)
+            if (-not (Works $set)) { $set[$k] = $v }
+          }
+          Write-Host "MINIMAL REQUIRED SET: $($set.Keys -join ',')"
           Write-Host "BISECT-DONE"

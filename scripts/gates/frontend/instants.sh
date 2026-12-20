@@ -4,7 +4,7 @@ set -eu
 check() {
     local pattern="$1"
     shift
-    if rg -nUP -g '*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}' -g '!**/vendor/**' "$pattern" "$@" >&2; then
+    if rg -nUP -g '*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,html}' -g '!**/vendor/**' "$pattern" "$@" >&2; then
         exit 1
     else
         local status=$?

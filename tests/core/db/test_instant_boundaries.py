@@ -111,7 +111,7 @@ class TestInstantBoundaries(unittest.TestCase):
             core = Path(root, "core/frontend")
             app.mkdir(parents=True)
             core.mkdir(parents=True)
-            for ext in ("ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs"):
+            for ext in ("ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs", "html"):
                 for directory, source in (
                     (app, "const value = new Date(\n input);"),
                     (app, "const value = Date['parse'](input);"),

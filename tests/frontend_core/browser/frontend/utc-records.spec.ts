@@ -1,3 +1,4 @@
+import { PlatformLogViewer } from '@platform/lib/components/platform-log-viewer.js';
 import { createEvent } from '@platform/lib/events/contract.js';
 import { expect } from '../helpers/render.js';
 import { apiKeysResource } from '../../../../apps/frontend/ui/events/resources/api-keys.resource.js';
@@ -9,6 +10,24 @@ const key = { key_id: 'one', name: 'Key', key_prefix: 'hum_prefix', scopes: ['ag
 
 describe('UTC records from server events', () => {
     const { events, slice } = apiKeysResource;
+
+    it('shows precise UTC in the log and never guesses a missing zone', async () => {
+        const viewer = new PlatformLogViewer();
+        viewer.entries = [
+            { timestamp: '2026-10-25T02:30:00.123451+01:00', message: 'Valid' },
+            { timestamp: '2026-10-25T02:30:00', message: 'No zone' },
+        ];
+        document.body.append(viewer);
+        try {
+            await viewer.updateComplete;
+            const labels = viewer.shadowRoot?.querySelectorAll('.log-ts');
+            expect(Array.from(labels ?? [], node => node.textContent)).to.deep.equal([
+                '2026-10-25 01:30:00.123451 UTC', '—',
+            ]);
+        } finally {
+            viewer.remove();
+        }
+    });
 
     it('keeps the exact persisted time through create, rename and reload, excluding the secret from rows', () => {
         const issued = slice.reducer(slice.initial, createEvent(events.CREATED, { item: { ...key, secret: 'once' } }));

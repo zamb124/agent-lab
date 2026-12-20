@@ -201,7 +201,12 @@ export class PlatformLogViewer extends PlatformElement {
         if (typeof ts !== 'string' || ts.length === 0) {
             return '';
         }
-        return utcInstant(ts).replace('T', ' ').replace('Z', ' UTC');
+        try {
+            return utcInstant(ts).replace('T', ' ').replace('Z', ' UTC');
+        } catch (error) {
+            if (error instanceof RangeError) return '—';
+            throw error;
+        }
     }
 
     _messageLine(entry: LogEntry): string {

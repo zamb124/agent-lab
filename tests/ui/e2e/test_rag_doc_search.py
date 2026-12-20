@@ -120,18 +120,22 @@ async def test_rag_upload_and_index(
         focus=None,
     )
     remove_btn = page.locator("rag-namespace-page platform-file-card platform-button[icon='trash']")
+    await expect(remove_btn).to_be_visible(timeout=10000)
+    await expect(doc_status).to_have_attribute("data-status", "completed")
     await scenario.step(
         "При необходимости удалите документ",
         page,
         screenshot_name="document-card-actions",
         label_en="Delete the document if needed",
         details=(
+            "**Демонстрация результата.** Статус «Проиндексирован» означает, что файл доступен для поиска. "
             "Корзина справа открывает подтверждение удаления. После подтверждения документ исчезнет "
             "из поиска вместе с загруженным в эту базу файлом. Для этого примера сохраните документ.\n\n"
             "**Итог.** Вы умеете загружать файлы и понимать по статусу «Проиндексирован», что документ "
             "готов к поиску."
         ),
         details_en=(
+            "**Result demonstration.** The «Indexed» status means the document is searchable. "
             "The trash button on the right opens a confirmation dialog. Confirming removes the document "
             "from search and deletes the file uploaded to this knowledge base. Keep the document for this example.\n\n"
             "**Summary.** You can upload files and tell from the «Indexed» status that a document is "
@@ -139,7 +143,6 @@ async def test_rag_upload_and_index(
         ),
         focus=None,
     )
-    await expect(remove_btn).to_be_visible(timeout=10000)
 
 
 @pytest.mark.scenario(
