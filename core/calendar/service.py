@@ -1047,7 +1047,8 @@ class CalendarService:
         if retained and change is not None:
             await notify_users(
                 sorted(retained), change, company_id=previous.company_id,
-                event_id=calendar_notification_id(revision, "change"),
+                # При удалении новой версии строки нет. Ключ отмены отличен от последнего переноса.
+                event_id=calendar_notification_id(revision, "cancel" if current is None else "change"),
             )
         removed = sorted(set(recipients) - retained)
         if removed:

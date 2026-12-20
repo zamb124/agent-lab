@@ -2,10 +2,16 @@ import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { fixture, html, expect, elementUpdated, waitUntil } from '../browser/helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../browser/helpers/reset.js';
 import { ensureTokensLoaded, qs, settleAnimations, shadow, type TestEl } from '../browser/helpers/dom.js';
+import { CoreEvents, getPlatformBus, platformFileCreateOp } from '@platform/lib/events/index.js';
+import { documentUploadOp } from '../../../apps/office/ui/events/resources/documents.resource.js';
+import documents from '../../../core/i18n/translations/ru/documents.json' with { type: 'json' };
+import form_modal from '../../../core/i18n/translations/ru/form_modal.json' with { type: 'json' };
+import '../../../apps/office/ui/modals/document-upload-modal.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-file-row.js';
 import '@platform/lib/components/platform-file-card.js';
 import '../../../apps/office/ui/components/office-file-details-panel.js';
+import '../../../apps/office/ui/components/office-file-toolbar.js';
 import '@platform/lib/components/layout/platform-sidebar-nav-tree.js';
 import '@platform/lib/components/platform-services-launcher.js';
 import '@platform/lib/components/platform-mail-calendar-rail.js';
@@ -38,10 +44,50 @@ function checkTargets(container: HTMLElement, ...targets: HTMLElement[]): void {
 describe('Touch controls', () => {
     beforeEach(async () => {
         resetPlatformState();
-        bootstrapTestBus();
+        bootstrapTestBus({ factories: [platformFileCreateOp, documentUploadOp] });
         await ensureTokensLoaded();
         document.body.style.margin = '0';
         expect(matchMedia('(pointer: coarse)').matches).to.be.true;
+    });
+
+    it('keeps picking, removing and submitting a file separate on a narrow sheet', async function () {
+        this.timeout(20000);
+        await setViewport({ width: 320, height: 568 });
+        const bus = getPlatformBus();
+        bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale: 'ru', bundle: { documents, form_modal } });
+        bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale: 'ru', default_namespace: 'documents' });
+        const modal = await fixture<TestEl>(html`<office-document-upload-modal open catalogId="team"></office-document-upload-modal>`);
+        try {
+            const root = shadow(modal);
+            const input = qs(root, 'input[type="file"]');
+            const trigger = qs(root, '.drop-zone');
+            let picks = 0;
+            input.addEventListener('click', (event: Event) => {
+                event.preventDefault();
+                picks++;
+                const data = new DataTransfer();
+                data.items.add(new File(['abc'], 'Документ с длинным именем.pdf'));
+                input.files = data.files;
+                input.dispatchEvent(new Event('change'));
+            });
+            await document.fonts.ready;
+            await settleAnimations(qs(root, '.modal'));
+            await tap(trigger);
+            await waitUntil(() => root.querySelector('.remove'), 'selected file');
+            const remove = qs(root, '.remove');
+            const save = qs(shadow(qs(root, 'platform-button[variant="primary"]')), 'button');
+            const cancel = qs(shadow(qs(root, 'platform-button[variant="ghost"]')), 'button');
+            await document.fonts.ready;
+            await settleAnimations(qs(root, '.modal'));
+            checkTargets(qs(root, '.form-grid'), trigger, remove, cancel, save);
+            expect(save.disabled).to.be.false;
+            expect(save.getBoundingClientRect().bottom).to.be.at.most(innerHeight);
+            await tap(remove);
+            await waitUntil(() => !root.querySelector('.remove') && save.disabled, 'queue empty');
+            expect(picks).to.equal(1);
+        } finally {
+            modal.remove();
+        }
     });
 
     it('uses separate touch targets for a document, checkbox and menu at the bottom edge', async function () {
@@ -85,6 +131,32 @@ describe('Touch controls', () => {
         }
     });
 
+    it('keeps both file views tappable and exposes overflow labels at 320px', async function () {
+        this.timeout(15000);
+        await setViewport({ width: 320, height: 568 });
+        const toolbar = await fixture<TestEl>(html`<office-file-toolbar page-title="Documents"
+            style="width:304px" content-search-available></office-file-toolbar>`);
+        const root = shadow(toolbar);
+        const header = shadow(qs(root, 'page-header'));
+        const more = qs(header, '.more');
+        const views = qs(root, '.view-toggle');
+        await waitUntil(() => !more.hidden && qs(root, '.command').slot === 'overflow', 'compact toolbar');
+        expect(views.slot).to.equal('actions');
+        const list = qs(shadow(views), 'button[aria-pressed=true]');
+        const grid = qs(shadow(views), 'button[aria-pressed=false]');
+        checkTargets(toolbar, list, grid, more);
+        const events: string[] = [];
+        toolbar.addEventListener('view-change', e => events.push((e as CustomEvent).detail.viewMode));
+        await tap(grid);
+        await tap(more);
+        await waitUntil(() => more.getAttribute('aria-expanded') === 'true', 'more actions');
+        await settleAnimations(qs(shadow(qs(header, 'platform-popover')), '.surface'));
+        const upload = qs(root, '.btn-primary');
+        expect(qs(upload, 'span').getBoundingClientRect().width).to.be.greaterThan(0);
+        checkTargets(toolbar, upload, qs(root, '.btn-secondary'), qs(root, '.overflow-item'));
+        expect(events).to.deep.equal(['grid']);
+    });
+
     it('keeps inspector commands independent on a narrow screen', async function () {
         this.timeout(15000);
         await setViewport({ width: 320, height: 568 });
@@ -101,7 +173,10 @@ describe('Touch controls', () => {
         checkTargets(panel, close, qs(root, '.btn-primary'), qs(root, '.btn-secondary:not(.favorite)'), star, trigger);
         const actions: string[] = [];
         panel.addEventListener('action', e => actions.push((e as CustomEvent).detail.action));
+        await document.fonts.ready;
+        await settleAnimations(star);
         await tap(star);
+        await waitUntil(() => actions.includes('toggle-starred'), 'favorite tap');
         await tap(trigger);
         await elementUpdated(more);
         const menu = shadow(qs(shadow(more), 'platform-menu'));

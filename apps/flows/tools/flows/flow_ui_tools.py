@@ -13,15 +13,8 @@ from typing import TYPE_CHECKING, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from apps.flows.src.flow_ui.runtime import (
-    apply_ui_navigate,
-    apply_ui_render,
-    assert_known_page,
-    assert_known_slot,
-)
-from apps.flows.src.runtime.flow_interface_context import current_flow_interface
 from apps.flows.src.state.state_path import assign_state_path
-from apps.flows.src.tools.sandbox_tool import SandboxTool
+from apps.flows.src.tools.sandbox_tool import SandboxTool, sandbox_tool
 from core.types import JsonObject, JsonValue
 from core.ui_document.document import FlowUIBlock, FlowUIBlockId, FlowUIPageId
 from core.ui_document.protocol import FlowUINavigate, FlowUIRender
@@ -67,7 +60,7 @@ class StateSetArgs(BaseModel):
     value: JsonValue = Field(..., description="Новое значение (любой JSON).")
 
 
-@SandboxTool.declare(
+ui_render = sandbox_tool(
     name="ui_render",
     description=(
         "Показывает блоки интерфейса пользователю: в slot страницы (заменяя его содержимое) "
@@ -76,33 +69,17 @@ class StateSetArgs(BaseModel):
     ),
     tags=["flows"],
     parameters_model=UIRenderArgs,
+    ui_effect=FlowUIRender,
 )
-async def ui_render(
-    slot_id: str,
-    blocks: list[JsonValue],
-    *,
-    state: "ExecutionState",
-) -> JsonObject:
-    render = FlowUIRender.model_validate({"slot_id": slot_id, "blocks": blocks})
-    assert_known_slot(current_flow_interface(), render.slot_id)
-    apply_ui_render(state, render)
-    return {
-        "slot_id": render.slot_id,
-        "block_ids": [block.block_id for block in render.blocks],
-    }
 
 
-@SandboxTool.declare(
+ui_navigate = sandbox_tool(
     name="ui_navigate",
     description="Переключает пользователя на другую страницу интерфейса flow.",
     tags=["flows"],
     parameters_model=UINavigateArgs,
+    ui_effect=FlowUINavigate,
 )
-async def ui_navigate(page_id: str, *, state: "ExecutionState") -> JsonObject:
-    navigate = FlowUINavigate(page_id=page_id)
-    assert_known_page(current_flow_interface(), navigate.page_id)
-    apply_ui_navigate(state, navigate)
-    return {"page_id": navigate.page_id}
 
 
 @SandboxTool.declare(

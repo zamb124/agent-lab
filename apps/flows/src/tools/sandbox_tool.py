@@ -10,12 +10,14 @@ from pydantic import BaseModel, ValidationError
 
 from apps.flows.config import get_settings as get_flows_settings
 from apps.flows.src.files.state_file_refs import upsert_state_file
+from apps.flows.src.flow_ui.effects import apply_ui_effect
 from apps.flows.src.models.enums import ReactToolRole
 from apps.flows.src.runners.capability_context import (
     capability_execution_context,
     check_execution_identity,
 )
 from apps.flows.src.runtime.exceptions import FlowInterrupt
+from apps.flows.src.runtime.flow_interface_context import current_flow_interface
 from apps.flows.src.services.flow_ui_cards import show_files
 from apps.flows.src.state import ExecutionState, parse_interrupt_body_from_external_dict
 from apps.flows.src.tools.base import Permission
@@ -24,6 +26,7 @@ from core.capabilities import CapabilityCallRequest
 from core.clients.sandbox_client import FlowCommand, SandboxClient
 from core.files.file_ref import FileRef
 from core.types import JsonObject, JsonValue
+from core.ui_document.protocol import FlowUIEvent, FlowUINavigate, FlowUIRender
 
 
 def _request(
@@ -35,6 +38,7 @@ def _request(
     return CapabilityCallRequest(name=capability, context=context, kwargs=arguments)
 
 
+type UIEffect = type[FlowUIRender] | type[FlowUINavigate]
 BindFiles = Callable[[JsonObject, list[FileRef]], JsonObject]
 
 
@@ -46,12 +50,22 @@ class SandboxTool(FunctionTool):
     present_files: bool = False
     timeout_seconds: int | None = None
 
+    ui_effect: UIEffect | None = None
+
     @property
     def has_flow_operation(self) -> bool:
-        return self._func is not None
+        return self._func is not None or self.ui_effect is not None
 
-    async def apply_operation(self, arguments: JsonObject, state: ExecutionState) -> JsonValue:
+    async def apply_operation(
+        self, arguments: JsonObject, state: ExecutionState, emit_ui: Callable[[FlowUIEvent], None],
+    ) -> JsonValue:
         """Apply the signed command to the graph that owns the state."""
+        if self.ui_effect is not None:
+            effect = self.ui_effect.model_validate(arguments)
+            emit_ui(effect)
+            if isinstance(effect, FlowUIRender):
+                return {"slot_id": effect.slot_id, "block_ids": [block.block_id for block in effect.blocks]}
+            return {"page_id": effect.page_id}
         return await self._invoke_validated(arguments, state)
 
     def bind_arguments(self, arguments: JsonObject, files: list[FileRef]) -> JsonObject:
@@ -91,7 +105,9 @@ class SandboxTool(FunctionTool):
             if remaining <= 0:
                 raise TimeoutError("Flow command expired")
             async with asyncio.timeout(remaining):
-                return await self.apply_operation(arguments, state)
+                return await self.apply_operation(
+                    arguments, state, lambda effect: apply_ui_effect(state, current_flow_interface(), effect)
+                )
         if result.status == "interrupt":
             interrupt = result.interrupt
             if interrupt is None:
@@ -119,7 +135,7 @@ def sandbox_tool(
     permission: Permission = None, effects: list[str] | None = None,
     confirmation_floor: str = "none", codegen_capability: str | None = None,
     file_ids_argument: str | None = None, timeout_seconds: int | None = 120,
-    bind_files: BindFiles | None = None, present_files: bool = False,
+    bind_files: BindFiles | None = None, present_files: bool = False, ui_effect: UIEffect | None = None,
 ) -> SandboxTool:
     tool = SandboxTool(
         func=None, name=name, description=description, tags=tags, parameters_model=parameters_model,
@@ -127,6 +143,7 @@ def sandbox_tool(
         effects=effects, confirmation_floor=confirmation_floor,
         codegen_capability=codegen_capability,
     )
+    tool.ui_effect = ui_effect
     tool.bind_files = bind_files
     tool.file_ids_argument = file_ids_argument
     tool.present_files = present_files

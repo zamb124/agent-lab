@@ -11,7 +11,7 @@ import { executeServerCommand, sendKeys, setViewport } from '@web/test-runner-co
 import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
 import documentsRu from '../../../../core/i18n/translations/ru/documents.json' with { type: 'json' };
 import '@platform/lib/components/layout/platform-island.js';
-import '../../../../apps/office/ui/components/office-entry-actions-menu.js';
+import '../../../../apps/office/ui/components/office-explorer-tree.js';
 
 const SHOT = '/tmp/office-catalog-menu-opacity.png';
 
@@ -99,6 +99,38 @@ describe('office catalog menu disabled opacity', function () {
 
     afterEach(() => {
         fixtureCleanup();
+    });
+
+    it('uses one menu for right click and keyboard commands on the same tree node', async () => {
+        const catalogs = [
+            { catalog_id: 'team', title: 'Team', file_count: 0, is_owner: true },
+            { catalog_id: 'shared', title: 'Shared', file_count: 0, is_owner: false },
+        ];
+        const tree = await fixture<TestEl>(html`<office-explorer-tree .catalogs=${catalogs}></office-explorer-tree>`);
+        const root = shadow(tree);
+        const target = root.querySelector('.treeitem');
+        const owner = root.querySelector('office-entry-actions-menu');
+        if (!target || !owner || !isMenu(owner)) throw new Error('catalog tree required');
+        expect(root.querySelectorAll('office-entry-actions-menu').length).to.equal(1);
+        const trigger = shadow(owner).querySelector('button');
+        if (!trigger) throw new Error('catalog trigger required');
+        const picks: string[] = [];
+        tree.addEventListener('catalog-action', event => {
+            const { catalog, action } = (event as CustomEvent).detail;
+            picks.push(catalog.catalog_id + '/' + action);
+        });
+        target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 310, clientY: 150 }));
+        await elementUpdated(owner);
+        await waitUntil(() => menuItems(owner).activeElement?.getAttribute('data-menu-item') === 'edit');
+        await sendKeys({ press: 'Escape' });
+        await elementUpdated(owner);
+        expect(shadow(owner).activeElement === trigger).to.be.true;
+        await sendKeys({ press: 'Enter' });
+        await elementUpdated(owner);
+        await waitUntil(() => menuItems(owner).activeElement?.getAttribute('data-menu-item') === 'edit');
+        await sendKeys({ press: 'Enter' });
+        expect(picks).to.deep.equal(['team/edit']);
+        expect(owner.menuOpen).to.be.false;
     });
 
     it('restores focus on Escape and only offers deletion for missing content', async () => {

@@ -22,7 +22,7 @@ SYNC_METADATA = {SYNC_LINK_TOKEN_META, SYNC_CHANNEL_ID_META, SYNC_MEETING_FLAG_M
 
 
 def calendar_notification_id(
-    event: CalendarEvent, action: Literal["invite", "start", "change", "remove"],
+    event: CalendarEvent, action: Literal["invite", "start", "change", "remove", "cancel"],
 ) -> str:
     """Стабильная версия факта для повторной отправки, независимо от запуска планировщика."""
     key = f"calendar/{action}/{len(event.company_id)}:{event.company_id}/{event.event_id}/{format_instant(event.updated_at)}"

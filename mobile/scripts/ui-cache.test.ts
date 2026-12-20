@@ -190,7 +190,11 @@ for (const engine of [chromium, webkit]) {
         const dir = mkdtempSync(join(tmpdir(), 'linnex-launch-'));
         t.after(() => rmSync(dir, { recursive: true, force: true }));
         const result = await build({
-            entryPoints: { launch: 'apps/frontend/ui/launch.ts', index: 'core/frontend/static/lib/events/effects/auth-session.ts' },
+            entryPoints: {
+                launch: 'apps/frontend/ui/launch.ts',
+                index: 'core/frontend/static/lib/events/effects/auth-session.ts',
+                auth: 'core/frontend/static/lib/events/effects/auth.effect.ts',
+            },
             bundle: true, format: 'esm', splitting: true, write: false, outdir: dir,
             alias: { '@platform/lib': join(process.cwd(), 'core/frontend/static/lib') },
         });
@@ -202,6 +206,9 @@ for (const engine of [chromium, webkit]) {
         const tenant = 'https://team.lvh.me:19483';
         const login = apex + '/login#linnex-resume';
         const dashboard = tenant + '/dashboard#linnex-resume';
+        const agents = apex + '/login?redirect_uri=' + encodeURIComponent(apex + '/flows/') + '#linnex-resume';
+        const demo = 'https://demo.lvh.me:19483';
+        const demoLogin = '/frontend/api/auth/login/demo';
         let status = 200;
         let company: string | null = 'team';
         const calls: string[] = [];
@@ -217,11 +224,15 @@ for (const engine of [chromium, webkit]) {
                     document.title = String(state.user?.user_id ?? state);
                 ` : '') });
             }
+            if (url.pathname === demoLogin) {
+                calls.push(route.request().method() + ' ' + demoLogin);
+                return route.fulfill({ json: { success: true, redirect_url: demo + '/dashboard' } });
+            }
             if (url.pathname === '/frontend/api/auth/me') {
                 calls.push(url.pathname + url.search);
                 return route.fulfill({ status, json: { user_id: 'alice', company_id: company, subdomain: company, can_admin: true } });
             }
-            if (url.pathname === '/flows/' || url.pathname === '/select-company') {
+            if (url.origin === demo || url.pathname === '/flows/' || url.pathname === '/select-company') {
                 return route.fulfill({ contentType: 'text/html', body: '<title>arrived</title>' });
             }
             return route.fulfill({ contentType: 'text/html', body: `
@@ -245,7 +256,7 @@ for (const engine of [chromium, webkit]) {
         const app = '/index.js?lx=sample';
         await run(login, 'arrived', [launch, me]);
         assert.equal(page.url(), tenant + '/flows/#linnex-resume');
-        await run(apex + '/login?redirect_uri=' + encodeURIComponent(apex + '/flows/') + '#linnex-resume', 'arrived', [launch]);
+        await run(agents, 'arrived', [launch]);
         assert.equal(page.url(), tenant + '/flows/#linnex-resume');
         company = 'another';
         await run(dashboard, 'alice', [me, app]);
@@ -254,7 +265,20 @@ for (const engine of [chromium, webkit]) {
         await run(login, 'arrived', [launch]);
         assert.equal(page.url(), apex + '/select-company');
         status = 401;
-        await run(login, '401', [launch, app]);
+        for (const [entry, target] of [[login, '/dashboard'], [agents, '/flows/#linnex-resume']] as const) {
+            await run(entry, '401', [launch, app]);
+            await page.evaluate(async () => {
+                const modulePath = '/auth.js';
+                const { createAuthEffect, CoreAuthEvents } = await import(modulePath);
+                const effect = createAuthEffect({ baseUrl: '/frontend' });
+                await effect({
+                    id: 'test', type: CoreAuthEvents.DEMO_LOGIN_REQUESTED,
+                    payload: { email: 'demo@example.test', password: 'fixture' },
+                }, { dispatch() {} });
+            });
+            await page.waitForURL(demo + target, { timeout: 8000 });
+            assert.deepEqual(calls, [launch, app, 'POST ' + demoLogin]);
+        }
         status = 503;
         await run(login, '503', [launch, app]);
     });

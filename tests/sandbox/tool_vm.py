@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from uuid import uuid4
 
 from core.capabilities import (
@@ -44,8 +45,8 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
 }
 
 
-async def assert_vm_execution(flow_id: str, node_id: str) -> None:
-    spans = await Span.list_by_flow_id_desc(flow_id, limit=30)
+async def assert_vm_execution(trace_id: str, flow_id: str, node_id: str) -> None:
+    spans = await Span.list_for_trace_by_start_time_asc(trace_id)
     runs = [
         s
         for s in spans
@@ -53,9 +54,12 @@ async def assert_vm_execution(flow_id: str, node_id: str) -> None:
         and s.attributes["sandbox.activity"] == "run"
         and s.attributes["sandbox.node_id"] == node_id
     ]
-    assert len(runs) == 1
-    duration = runs[0].attributes["sandbox.elapsed_us"]
+    assert len(runs) == 1, (trace_id, node_id, len(runs))
+    run = runs[0]
+    assert run.attributes["platform.flow_id"] == flow_id
+    duration = run.attributes["sandbox.elapsed_us"]
     assert isinstance(duration, int) and duration > 0
+    assert run.end_time is not None and run.end_time - run.start_time == timedelta(microseconds=duration)
 
 
 class ToolVm:
@@ -105,6 +109,8 @@ class ToolVm:
         key = execution_id or uuid4().hex
         grant = [f"tools.{tool}"]
         _, context = signed_invocation(user, key, grant, tool_call_id=key, session_key=session_key)
+        trace_id = uuid4().hex
+        context.trace_id = trace_id
         identity = (context.company_id, language, source)
         if identity not in self._programs:
             request = CodeValidationRequest(
@@ -137,7 +143,7 @@ class ToolVm:
             },
         )
         reply = await client.execute(invocation, timeout=130)
-        await assert_vm_execution(context.flow_id, key)
+        await assert_vm_execution(trace_id, context.flow_id, key)
         outcome = reply.interrupt.kind if reply.interrupt else reply.status
         self.observed.add((language, tool, outcome))
         return reply

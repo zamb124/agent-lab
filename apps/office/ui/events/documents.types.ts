@@ -6,7 +6,6 @@
 
 import { isJsonObject } from '@platform/lib/utils/json-object.js';
 import type { AsyncOpSlice } from '@platform/lib/events/factories/async-op.js';
-import type { OpController } from '@platform/lib/base/use-resource.js';
 import type { OfficeDocumentItem } from '@platform/lib/events/wire/office.gen.js';
 
 export type { OfficeDocumentItem };
@@ -18,6 +17,16 @@ export function isOfficeDocumentItem(value: unknown): value is OfficeDocumentIte
         && typeof value.title === 'string';
 }
 
+/** Transient view state. Never persist it with the recent file IDs. */
+export interface EditorOrigin {
+    fileId: string;
+    companyId: string;
+    namespace: string;
+    catalogId: string | null;
+    routeKey: 'documents_list' | 'documents_recent';
+    offset: number;
+}
+
 export interface DocumentsSlice extends AsyncOpSlice {
     items?: OfficeDocumentItem[] | undefined;
     loadedCatalogIds?: string[] | undefined;
@@ -26,7 +35,7 @@ export interface DocumentsSlice extends AsyncOpSlice {
     selectedFileId?: string | null | undefined;
     selectedCatalogId?: string | null | undefined;
     selectedFileIds: string[];
-    uploadJobs?: { localId?: unknown; [key: string]: unknown }[] | undefined;
+    editorOrigin: EditorOrigin | null;
     expandedCatalogIds?: string[] | undefined;
     recentFileIds?: string[] | undefined;
     starredFileIds?: string[] | undefined;
@@ -37,6 +46,32 @@ export interface DocumentsSlice extends AsyncOpSlice {
     [key: string]: unknown;
 }
 
-export type DocumentsAction = (payload?: unknown) => void;
+export function normalizeCatalogIds(raw: unknown): string[] {
+    if (!Array.isArray(raw)) {
+        throw new Error('documents: payload.catalog_ids (array) required');
+    }
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    for (const id of raw) {
+        const v = typeof id === 'string' ? id.trim() : '';
+        if (v.length === 0) continue;
+        if (seen.has(v)) continue;
+        seen.add(v);
+        ids.push(v);
+    }
+    if (ids.length === 0) {
+        throw new Error('documents: payload.catalog_ids must contain at least one non-empty id');
+    }
+    return ids;
+}
 
-/** Динамические actions `documentsOp` (см. `actions:` в documents.resource). */
+export function buildDocumentsListPayload(docState: DocumentsSlice, catalogIds: unknown) {
+    const ids = normalizeCatalogIds(catalogIds);
+    const query = typeof docState.searchQuery === 'string' ? docState.searchQuery.trim() : '';
+    return {
+        catalog_ids: ids,
+        q: query.length > 0 ? query : null,
+        sort: docState.sortKey,
+        order: docState.sortDir,
+    };
+}

@@ -705,7 +705,7 @@ async def restart_from_banner(
 
 async def revoked_banner(
     device: IOSDevice | AndroidDevice, view: PageView, traffic: CompanyTraffic, out: Path, subscription: PushSubscription,
-    message: PushMessage, di: FrontendDi,
+    message: PushMessage, frontend_di: FrontendDi,
 ) -> PageView:
     view = await switch(device, device.foreground_pid, view, SECOND_ORIGIN)
     user = await User.get(subscription.user_id)
@@ -717,7 +717,7 @@ async def revoked_banner(
 
     async def revoke() -> None:
         # The OS has already presented this exact test notification.
-        await remove_company_membership(authz=di.authz_service, company=company, user=user)
+        await remove_company_membership(authz=frontend_di.authz_service, company=company, user=user)
 
     view = await restart_from_banner(device, view, traffic, out, subscription, message, revoke=revoke)
     stored = await User.get(user.user_id)
@@ -761,7 +761,7 @@ async def check_ignored_tap(
 
 async def check_account_change(
     device: IOSDevice | AndroidDevice, view: PageView, traffic: CompanyTraffic, out: Path, subscription: PushSubscription,
-    message: PushMessage, di: FrontendDi,
+    message: PushMessage, frontend_di: FrontendDi,
 ) -> PageView:
     pid = device.foreground_pid
     await check_ignored_tap(device, view, traffic, out.with_name(out.stem + "-repeat.png"), subscription, message)
@@ -773,7 +773,7 @@ async def check_account_change(
     assert not await PushSubscription.list_by_last_used_at_desc(subscription.user_id)
     assert await view.evaluate("!document.cookie.split('; ').some(c=>c.startsWith(" + json.dumps(AUTH_TOKEN_COOKIE + "=") + "))")
     unique = uuid4().hex[:10]
-    async with member(di, unique, SECONDARY) as token:
+    async with member(frontend_di, unique, SECONDARY) as token:
         await sign_in(view, SHELL_ORIGIN, token, SECOND_ORIGIN + "/flows/")
         view = await open_view(device, pid, READY, view, origin=SECOND_ORIGIN)
         second = await chat(view)

@@ -8,7 +8,6 @@ import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { menuTrigger } from '@platform/lib/styles/shared/action-menu.styles.js';
 import { buttonStyles, surfaceActionStyles } from '@platform/lib/styles/shared/button.styles.js';
-import { documentsPanelActionStyles } from '../styles/documents-controls.styles.js';
 import { resolveFileIconKey } from '@platform/lib/utils/file-icons.js';
 import { formatFileSize } from '@platform/lib/utils/format-file-size.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
@@ -45,7 +44,6 @@ export class OfficeFileDetailsPanel extends PlatformElement {
         PlatformElement.styles,
         buttonStyles,
         surfaceActionStyles,
-        documentsPanelActionStyles,
         css`
             :host {
                 display: flex;
@@ -72,6 +70,22 @@ export class OfficeFileDetailsPanel extends PlatformElement {
                 letter-spacing: 0.04em;
             }
             .close-btn { ${menuTrigger} }
+            .actions {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: var(--space-2);
+                padding-block-end: var(--space-3);
+                border-bottom: 1px solid var(--documents-explorer-divider);
+            }
+            .actions .btn:not(.favorite) {
+                flex: 1 1 auto;
+                padding-inline: var(--space-3);
+            }
+            .actions .favorite {
+                width: var(--control-height);
+                padding-inline: var(--space-2);
+            }
             .body {
                 flex: 1;
                 min-height: 0;
@@ -196,7 +210,7 @@ export class OfficeFileDetailsPanel extends PlatformElement {
                         ${this.t('access.menuShare')}
                     </button>
                 ` : ''}
-                <office-entry-actions-menu details .catalog=${catalog} ?has-child-catalogs=${this.subcatalogCount > 0}
+                <office-entry-actions-menu surface="details" .catalog=${catalog} ?has-child-catalogs=${this.subcatalogCount > 0}
                     entry-label=${catalog.title}></office-entry-actions-menu>
             </div>
         `;
@@ -298,7 +312,7 @@ export class OfficeFileDetailsPanel extends PlatformElement {
                         @click=${() => this._action('toggle-starred')}>
                         <platform-icon name="star" size="18"></platform-icon>
                     </button>
-                    <office-entry-actions-menu details entry-label=${doc.title}></office-entry-actions-menu>
+                    <office-entry-actions-menu surface="details" entry-label=${doc.title}></office-entry-actions-menu>
                 `}
             </div>
         `;

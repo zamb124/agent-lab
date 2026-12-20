@@ -33,5 +33,5 @@ async def test_switch_returns_the_authorized_company_on_both_services(
         }
         issued = tokens.validate_token(response.cookies["auth_token"])
         assert issued and issued.user_id == identity.user_id and issued.company_id == company.company_id
-        assert issued.roles == company.members[identity.user_id] == ["owner", "admin"]
+        assert issued.roles == ["owner", "admin"] == company.members[identity.user_id]
         assert issued.session_id == identity.session_id

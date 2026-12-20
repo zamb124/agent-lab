@@ -7,6 +7,8 @@
  */
 
 import { html, css, nothing } from 'lit';
+import { DocumentViewMode } from '@platform/lib/components/document-view-mode.js';
+import { platformNamespaceHeader } from '@platform/lib/utils/platform-namespace-header.js';
 import { documentLoading, documentLoadingStyles } from '@platform/lib/components/document-loading.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
@@ -14,6 +16,7 @@ import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import '@platform/lib/components/platform-document-viewer-host.js';
 import '@platform/lib/components/platform-icon.js';
+import '@platform/lib/components/platform-button.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 
 const BAD_FILE_ID_PATTERNS = [/\//, /\.\./, /\.html?$/i, /^\s*$/];
@@ -35,15 +38,14 @@ export class OfficeDocumentEditorPage extends PlatformPage {
         embedded: { type: Boolean },
         _editorError: { state: true },
         _dirty: { state: true },
-        _viewMode: { state: true },
-        _viewModeFileId: { state: true },
     }
     declare fileId: string;
     declare embedded: boolean;
     declare _editorError: string;
     declare _dirty: boolean;
-    declare _viewMode: '' | 'preview' | 'source';
-    declare _viewModeFileId: string;
+    private readonly mode = new DocumentViewMode(this);
+    private readonly documents = this.useOp('office/documents');
+    private readonly companyId = this.select(state => state.auth.activeCompanyId);
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
@@ -60,11 +62,6 @@ export class OfficeDocumentEditorPage extends PlatformPage {
             }
             @media (prefers-reduced-motion: no-preference) {
                 :host { animation: platformMotionEnterUp var(--motion-duration-enter) var(--motion-ease-decelerate); }
-                .stage-back, .stage-chip, .stage-view-btn {
-                    transition-property: background-color, color;
-                    transition-duration: var(--motion-duration-micro);
-                    transition-timing-function: var(--motion-ease-standard);
-                }
             }
             .stage-bar {
                 display: flex;
@@ -78,23 +75,7 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                 min-width: 0;
                 z-index: 2;
             }
-            .stage-back {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: var(--space-8);
-                height: var(--space-8);
-                border: none;
-                border-radius: var(--radius-full);
-                background: transparent;
-                color: var(--text-secondary);
-                cursor: pointer;
-                flex-shrink: 0;
-            }
-            .stage-back:hover {
-                background: var(--documents-stage-chip-bg);
-                color: var(--text-primary);
-            }
+            .stage-back { flex: none; }
             .stage-title {
                 flex: 1;
                 min-width: 0;
@@ -112,54 +93,17 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                 border-radius: var(--radius-full);
                 font-size: var(--text-xs);
                 font-weight: var(--font-medium);
-                background: var(--documents-stage-chip-bg);
-                color: var(--text-secondary);
-            }
-            .stage-chip[data-dirty='true'] {
                 background: var(--documents-stage-chip-dirty);
                 color: var(--documents-stage-chip-dirty-text);
             }
-            .stage-type-actions {
-                display: inline-flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: var(--space-1);
-                margin-right: var(--space-1);
-                padding-right: var(--space-3);
-                border-right: 1px solid var(--documents-stage-bar-border);
-                flex: 1 1 auto;
-                min-width: 0;
-                max-width: 100%;
-            }
-            .stage-view-btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                min-width: var(--space-8);
-                height: var(--space-8);
-                padding: 0 var(--space-3);
-                border: none;
-                border-radius: var(--radius-full);
-                background: transparent;
-                color: var(--text-secondary);
-                cursor: pointer;
-                font: inherit;
-                font-size: var(--text-xs);
-                font-weight: var(--font-semibold);
-            }
-            .stage-view-btn:hover {
-                background: var(--documents-stage-chip-bg);
-                color: var(--text-primary);
-            }
-            .stage-view-btn[aria-pressed='true'] {
-                background: var(--documents-stage-chip-bg);
-                color: var(--text-primary);
-            }
+            .stage-bar platform-segmented-control { flex: 0 1 13rem; min-width: 0; max-width: 100%; }
             @media (max-width: 767px), (max-height: 480px) {
-                .stage-bar { gap: var(--space-2); padding: 0 var(--space-2); }
-                .stage-back, .stage-view-btn { min-width: var(--control-height); height: var(--control-height); }
+                .stage-bar { gap: var(--space-2); padding: var(--space-1) var(--space-2); }
                 :host .editor-area { padding: 0; }
                 :host .editor-area platform-document-viewer-host { border-radius: 0; box-shadow: none; }
+            }
+            @media (max-width: 34rem) {
+                .stage-bar platform-segmented-control { flex-basis: 100%; }
             }
             .editor-area {
                 flex: 1;
@@ -183,6 +127,9 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                 background: var(--documents-stage-host-bg);
             }
             .error {
+                display: grid;
+                justify-items: start;
+                gap: var(--space-3);
                 color: var(--text-secondary);
                 padding: var(--space-3);
                 font-size: var(--text-sm);
@@ -197,8 +144,6 @@ export class OfficeDocumentEditorPage extends PlatformPage {
         this._editorError = '';
         this._dirty = false;
         this.protectPendingChanges(() => this._dirty);
-        this._viewMode = '';
-        this._viewModeFileId = '';
         this._editor = this.useOp('office/document_editor_config');
         this._routerSearchSel = this.select((s) => s.router.search);
         this._accessModalOpened = false;
@@ -212,19 +157,11 @@ export class OfficeDocumentEditorPage extends PlatformPage {
         super.willUpdate(changed);
         if (changed.has('fileId')) {
             this._accessModalOpened = false;
-            this._editorError = '';
             this._dirty = false;
-            this._viewMode = '';
-            this._viewModeFileId = '';
-            const id = this.fileId.trim();
-            if (!_isPlausibleFileId(id)) {
-                this._editorError = this.t('editor.errInvalidFileId');
-                return;
-            }
-            this._editor.run({ fileId: id, namespace: this._namespaceFromLocation() });
+            this._load();
         }
-        this._syncViewModeFromOpenConfig();
-        this._maybeOpenAccessModal();
+        this.mode.sync(this.fileId, this._config);
+        if (this._config) this._maybeOpenAccessModal();
     }
 
     private _maybeOpenAccessModal() {
@@ -249,68 +186,45 @@ export class OfficeDocumentEditorPage extends PlatformPage {
         });
     }
 
-    private _openConfig(): Record<string, unknown> | null {
-        const result = this._editor.lastResult;
-        return isPlainRecord(result) ? result : null;
+    private get _config(): Record<string, unknown> | null {
+        const config = this._editor.lastResult;
+        if (this._editor.busy || !isPlainRecord(config) || config.file_id !== this.fileId.trim()) return null;
+        return typeof config.handler === 'string' ? config : null;
     }
 
-    private _textPresentation(openConfig: Record<string, unknown> | null) {
-        if (!isPlainRecord(openConfig) || openConfig.handler !== 'text') {
-            return '';
-        }
-        const text = openConfig.text;
-        if (!isPlainRecord(text)) {
-            return '';
-        }
-        const presentation = text.presentation;
-        if (presentation === 'html' || presentation === 'markdown') {
-            return presentation;
-        }
-        return '';
+    private get openError(): string {
+        if (this._editorError) return this._editorError;
+        if (this._editor.busy) return '';
+        if (this._editor.error) return this.t('editor.loadFailed');
+        return this._config ? '' : this.t('editor.errBadConfig');
     }
 
-    private _defaultViewMode(openConfig: Record<string, unknown> | null): 'preview' | 'source' {
-        if (!isPlainRecord(openConfig)) {
-            return 'source';
-        }
-        const text = openConfig.text;
-        if (!isPlainRecord(text)) {
-            return 'source';
-        }
-        const mode = text.default_view_mode;
-        if (mode === 'preview' || mode === 'source') {
-            return mode;
-        }
-        return 'source';
-    }
-
-    private _syncViewModeFromOpenConfig() {
-        const openConfig = this._openConfig();
-        const presentation = this._textPresentation(openConfig);
+    private _load() {
         const fileId = this.fileId.trim();
-        if (!presentation) {
-            if (this._viewMode.length > 0) {
-                this._viewMode = '';
-            }
+        if (!_isPlausibleFileId(fileId)) {
+            this._editorError = this.t('editor.errInvalidFileId');
             return;
         }
-        if (fileId !== this._viewModeFileId || this._viewMode.length === 0) {
-            this._viewMode = this._defaultViewMode(openConfig);
-            this._viewModeFileId = fileId;
-        }
+        this._editorError = '';
+        void this._editor.run({ fileId, namespace: this._namespaceFromLocation() });
     }
 
-    private _setViewMode(mode: string) {
-        if (mode !== 'preview' && mode !== 'source') {
-            throw new Error(`office-document-editor-page: invalid viewMode ${mode}`);
-        }
-        if (!this._textPresentation(this._openConfig())) {
-            throw new Error('office-document-editor-page: viewMode unavailable for this file');
-        }
-        this._viewMode = mode;
+    private _retry() {
+        if (!this.openError || this._dirty) return;
+        this._load();
     }
 
-    private _back() { this.navigate('documents_list'); }
+    private _back() {
+        const origin = this.documents.state.editorOrigin;
+        if (!origin || origin.fileId !== this.fileId || origin.companyId !== this.companyId.value
+            || origin.namespace !== platformNamespaceHeader(this.bus)['X-Platform-Namespace']) {
+            this.navigate('documents_list', {}, { replace: true });
+            return;
+        }
+        const query = new URLSearchParams({ namespace: origin.namespace });
+        if (origin.catalogId) query.set('catalog_id', origin.catalogId);
+        this.navigate(origin.routeKey, {}, { search: '?' + query, replace: true });
+    }
 
     private _namespaceFromLocation() {
         if (typeof window === 'undefined') return '';
@@ -328,7 +242,6 @@ export class OfficeDocumentEditorPage extends PlatformPage {
             open_timeout:  this.t('editor.errOpenTimeout'),
         };
         this._editorError = (code in messageMap ? messageMap[code as keyof typeof messageMap] : this.t('editor.eventError'));
-        this.toast('editor.eventError', { type: 'error' });
     }
 
     private _onDocumentState(e: CustomEvent<{ dirty?: unknown }>) {
@@ -336,97 +249,51 @@ export class OfficeDocumentEditorPage extends PlatformPage {
     }
 
     private _docTitle() {
-        const openConfig = this._openConfig();
+        const openConfig = this._config;
         if (!openConfig || typeof openConfig.title !== 'string' || openConfig.title.length === 0) {
             return this.t('editor.stage.untitled');
         }
         return openConfig.title;
     }
 
-    private _renderStageTypeActions(openConfig: Record<string, unknown> | null) {
-        const presentation = this._textPresentation(openConfig);
-        if (!presentation) {
-            return nothing;
-        }
-        const viewMode = this._viewMode.length > 0 ? this._viewMode : this._defaultViewMode(openConfig);
-        const previewLabel = this.t('editor.stage.view_preview');
-        const rawLabel = this.t('editor.stage.view_raw');
-        return html`
-            <div class="stage-type-actions" role="group" aria-label=${this.t('editor.stage.view_mode_group')}>
-                <button
-                    type="button"
-                    class="stage-view-btn"
-                    title=${previewLabel}
-                    aria-label=${previewLabel}
-                    aria-pressed=${viewMode === 'preview' ? 'true' : 'false'}
-                    @click=${() => this._setViewMode('preview')}
-                >${previewLabel}</button>
-                <button
-                    type="button"
-                    class="stage-view-btn"
-                    title=${rawLabel}
-                    aria-label=${rawLabel}
-                    aria-pressed=${viewMode === 'source' ? 'true' : 'false'}
-                    @click=${() => this._setViewMode('source')}
-                >${rawLabel}</button>
-            </div>
-        `;
-    }
-
     private _renderStageBar() {
-        const openConfig = this._openConfig();
+        const title = this._config || this.openError ? this._docTitle() : this.t('editor.loading');
         return html`
             <div class="stage-bar">
-                <button
-                    class="stage-back"
-                    type="button"
-                    aria-label=${this.t('editor.stage.backAria')}
-                    title=${this.t('editor.back')}
-                    @click=${this._back}
-                >
+                <platform-button class="stage-back" icon-only variant="secondary"
+                    aria-label=${this.t('editor.stage.backAria')} title=${this.t('editor.back')} @click=${this._back}>
                     <platform-icon name="chevron-left" size="18"></platform-icon>
-                </button>
-                <div class="stage-title">${this._docTitle()}</div>
-                ${this._renderStageTypeActions(openConfig)}
-                <span
-                    class="stage-chip"
-                    data-dirty=${this._dirty ? 'true' : 'false'}
-                    role="status"
-                >${this._dirty ? this.t('editor.stage.saving') : this.t('editor.stage.saved')}</span>
+                </platform-button>
+                <div class="stage-title" title=${title}>${title}</div>
+                ${this._dirty ? html`<span class="stage-chip" role="status">${this.t('editor.stage.changed')}</span>` : nothing}
+                ${this.openError ? nothing : this.mode.render({ fullWidth: true })}
             </div>
         `;
     }
 
     override render(): TemplateResult {
-        if (!this.fileId) {
-            return html`<div class="error">${this.t('editor.errNoId')}</div>`;
-        }
-        if (this._editorError) {
-            return html`
-                ${this.embedded ? nothing : this._renderStageBar()}
-                <div class="error">${this._editorError}</div>
-            `;
-        }
-        const openConfig = this._openConfig();
-        const showLoading = this._editor.busy && !openConfig;
-        const presentation = this._textPresentation(openConfig);
-        const viewMode = presentation
-            ? (this._viewMode.length > 0 ? this._viewMode : this._defaultViewMode(openConfig))
-            : '';
+        const error = this.openError;
         return html`
             ${this.embedded ? nothing : this._renderStageBar()}
-            <div class="editor-area">
-                ${showLoading
-                    ? documentLoading
-                    : (openConfig
-                        ? html`<platform-document-viewer-host
-                                .fileId=${this.fileId}
-                                .openConfig=${openConfig}
-                                .viewMode=${viewMode}
-                                @editor-error=${this._onEditorError}
-                                @document-state=${this._onDocumentState}
-                            ></platform-document-viewer-host>`
-                        : nothing)}
+            <div class="editor-area" aria-busy=${!this._config && !error ? 'true' : 'false'}>
+                ${error ? html`
+                    <div class="error">
+                        <span role="alert">${error}</span>
+                        ${!this._dirty && _isPlausibleFileId(this.fileId.trim()) ? html`
+                            <platform-button variant="secondary" @click=${this._retry}>
+                                ${this.t('editor.retry')}
+                            </platform-button>
+                        ` : nothing}
+                    </div>
+                ` : this._config ? html`
+                    <platform-document-viewer-host
+                        .fileId=${this.fileId}
+                        .openConfig=${this._config}
+                        .viewMode=${this.mode.value}
+                        @editor-error=${this._onEditorError}
+                        @document-state=${this._onDocumentState}
+                    ></platform-document-viewer-host>
+                ` : documentLoading}
             </div>
         `;
     }

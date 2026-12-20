@@ -1,7 +1,6 @@
 """Операции платформы для SDK через API сервиса."""
 from __future__ import annotations
 
-import uuid
 from typing import Literal
 
 from core.ai.runtime import LLMRuntime
@@ -9,8 +8,6 @@ from core.capabilities import (
     CapabilityCallRequest,
     CapabilityManifest,
     PlatformEffect,
-    PlatformEffectEnvelope,
-    PlatformEffectOrigin,
     verify_execution_token,
 )
 from core.capabilities.cancellation import TaskCancellation
@@ -25,6 +22,7 @@ from core.capabilities.operations import (
     CapabilityHandler,
     OperationResult,
     Operations,
+    issue_platform_effect,
     optional_array,
     optional_int,
     optional_object,
@@ -32,7 +30,6 @@ from core.capabilities.operations import (
     required_string,
 )
 from core.capabilities.sandbox_codegen import invoke_sandbox_codegen
-from core.capabilities.tokens import execution_identity_digest
 from core.clients.redis_client import RedisClient
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
@@ -55,7 +52,6 @@ from core.types import (
 )
 from core.ui_document.document import FlowUISuggestedPrompts
 from core.ui_document.protocol import CONVERSATION_SLOT_ID, FlowUINavigate, FlowUIRender
-from core.utils.time import utcnow
 
 HTTP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD")
 LogLevel = Literal["debug", "info", "warning", "error"]
@@ -302,34 +298,12 @@ class PlatformOperations(Operations):
         request: CapabilityCallRequest,
         effect: PlatformEffect,
     ) -> OperationResult:
-        effect_id = str(uuid.uuid4())
-        call_id = str(uuid.uuid4())
-        context = request.context
-        causation_id = context.source_tool_call_id or call_id
-        envelope = PlatformEffectEnvelope(
-            effect_id=effect_id,
-            issued_at=utcnow(),
-            origin=PlatformEffectOrigin(
-                capability_call_id=call_id,
-                causation_id=causation_id,
-                capability_name=request.name,
-                execution_identity_sha256=execution_identity_digest(context),
-                company_id=context.company_id,
-                flow_id=context.flow_id,
-                branch_id=context.branch_id,
-                session_id=context.session_id,
-                task_id=context.task_id,
-                context_id=context.context_id,
-                source_node_id=context.source_node_id,
-                source_tool_call_id=context.source_tool_call_id,
-            ),
-            effect=effect,
-        )
+        envelope = issue_platform_effect(request, effect)
         result: JsonObject = {
             "issued": True,
-            "effect_id": effect_id,
+            "effect_id": envelope.effect_id,
             "kind": effect.kind,
-            "capability_call_id": call_id,
+            "capability_call_id": envelope.origin.capability_call_id,
         }
         return OperationResult(result=result, platform_effects=[envelope])
 

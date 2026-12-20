@@ -92,7 +92,7 @@ async def test_office_edit_in_onlyoffice(
         details_en="A full office editor is open in the browser: styles, tables, pictures, headers — like Word on a computer. Real-time collaborative editing works.",
         focus=None,
     )
-    await ui_page_system.locator("office-document-editor-page button.stage-back").click()
+    await ui_page_system.locator("office-document-editor-page platform-button.stage-back button").click()
     await expect(office_e2e_explorer(ui_page_system)).to_be_visible(timeout=30000)
     await scenario.step(
         "Возврат к списку документов",
@@ -209,7 +209,7 @@ async def test_office_view_other_file_types(
         details_en="Review the heading and action items in the formatted preview. Click the back arrow to return to your files.",
         focus=viewer,
     )
-    await ui_page_system.locator("office-document-editor-page button.stage-back").click()
+    await ui_page_system.locator("office-document-editor-page platform-button.stage-back button").click()
     await expect(office_e2e_explorer(ui_page_system)).to_be_visible(timeout=30000)
     await scenario.step(
         "Возврат к проводнику",

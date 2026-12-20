@@ -30,9 +30,11 @@ from core.capabilities import (
     CapabilityExecutionContext,
     CapabilityInterruptEnvelope,
     CapabilityManifest,
+    PlatformEffectEnvelope,
     verify_execution_context,
 )
 from core.capabilities.cancellation import ExecutionCancelled, TaskCancellation
+from core.capabilities.operations import issue_platform_effect
 from core.capabilities.tokens import assert_capability_allowed
 from core.context.capability import capability_context
 from core.files.file_ref import FileRef
@@ -125,6 +127,7 @@ async def execute_graph_tool(
                 raise_not_found(LookupError(f"Unknown tool {payload.tool_id!r}"))
             if payload.tool_id in builtin_tool_ids() and not tool.listed_in_platform_tool_docs:
                 raise PermissionError("Tool is not published")
+            effects: list[PlatformEffectEnvelope] = []
             state: ExecutionState | None = None
             try:
                 if apply != (isinstance(tool, SandboxTool) and tool.has_flow_operation):
@@ -148,7 +151,10 @@ async def execute_graph_tool(
                 _attach_durable_context(state, payload.context)
                 with inherit_execution_context(payload.context), _active_tool_runtime_context(payload, state):
                     if isinstance(tool, SandboxTool):
-                        result = await tool.apply_operation(tool.validated_arguments(payload.arguments), state)
+                        result = await tool.apply_operation(
+                            tool.validated_arguments(payload.arguments), state,
+                            lambda effect: effects.append(issue_platform_effect(request, effect)),
+                        )
                     else:
                         result = await tool.run(payload.arguments, state)
             except FlowInterrupt as exc:
@@ -180,6 +186,7 @@ async def execute_graph_tool(
             return CapabilityCallResponse(
                 status="ok",
                 result=result,
+                platform_effects=effects,
                 state=build_tool_context_view(state),
             )
     except ExecutionCancelled as exc:

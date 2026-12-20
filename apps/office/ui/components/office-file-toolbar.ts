@@ -5,7 +5,7 @@
 import { menuItem } from '@platform/lib/styles/shared/action-menu.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { buttonStyles, surfaceActionStyles } from '@platform/lib/styles/shared/button.styles.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-icon.js';
@@ -42,6 +42,7 @@ export class OfficeFileToolbar extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         buttonStyles,
+        surfaceActionStyles,
         css`
             .toolbar { margin-bottom: 0; }
             :host {
@@ -83,9 +84,7 @@ export class OfficeFileToolbar extends PlatformElement {
                 gap: var(--space-2);
             }
             .overflow-item { ${menuItem} }
-            .command { --button-height: var(--control-height-dense); font-size: var(--text-sm); }
             .command platform-icon { display: none; }
-            .view-toggle { --control-height: var(--page-header-action-size); }
             .view-toggle::part(group) {
                 padding: 0;
                 gap: 0;
@@ -116,9 +115,9 @@ export class OfficeFileToolbar extends PlatformElement {
             }
             @container (max-width: 767px) {
                 .search-wrap { max-width: none; }
-                .command span { display: none; }
+                .command[slot="actions"] span { display: none; }
                 .command platform-icon { display: inline-flex; }
-                .toolbar .command {
+                .toolbar .command[slot="actions"] {
                     width: var(--page-header-action-size);
                     padding: 0;
                 }
@@ -227,19 +226,19 @@ export class OfficeFileToolbar extends PlatformElement {
                         @change=${(e: CustomEvent<{ value: string }>) => this._setView(e.detail.value)}
                     ></platform-segmented-control>
                 ` : nothing}
-                <button slot="actions" class="btn btn-primary command" type="button"
+                <button slot="actions" class="btn btn-primary sm command" type="button"
                     title=${this.t('list.upload')} aria-label=${this.t('list.upload')}
                     ?disabled=${this.actionsDisabled} @click=${this._upload}>
                     <platform-icon name="upload" size="16"></platform-icon>
                     <span>${this.t('list.upload')}</span>
                 </button>
-                <button slot="actions" class="btn btn-secondary command" type="button"
+                <button slot="actions" class="btn btn-secondary sm command" type="button"
                     title=${this.t('list.newEmpty')} aria-label=${this.t('list.newEmpty')}
                     ?disabled=${this.actionsDisabled} @click=${this._createEmpty}>
                     <platform-icon name="plus" size="16"></platform-icon>
                     <span>${this.t('list.newEmpty')}</span>
                 </button>
-                <button slot="more" class="overflow-item" type="button" @click=${this._refresh}>
+                <button slot="more" class="overflow-item surface-action" type="button" @click=${this._refresh}>
                     <platform-icon name="refresh" size="16"></platform-icon>
                     ${this.t('toolbar.refresh')}
                 </button>

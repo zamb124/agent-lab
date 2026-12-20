@@ -37,7 +37,7 @@
  */
 
 import { CoreEvents, assertEventType } from '../contract.js';
-import { isPlainRecord } from '../payload.js';
+import { isPlainRecord, isStaleOpResult } from '../payload.js';
 import { HttpError } from '../http.js';
 import {
     assertResourceName,
@@ -136,6 +136,8 @@ export interface AsyncOpOptions<
     commandType?: string | null;
     request?: AsyncOpRequest<TResult>;
     silent?: boolean;
+    /** Single current read. Only the latest request updates the slice. Each run still receives its own result. */
+    latestResultOnly?: boolean;
     successToastKey?: string | null;
     errorToastKey?: string | null;
     onSuccess?: (ctx: EffectCtx, result: TResult, event: PlatformEvent) => void;
@@ -319,6 +321,8 @@ export function createAsyncOp<
     const initialSlice = freeze(mergedSlice);
 
     function reducer(state: S = initialSlice, event: PlatformEvent): S {
+        if (options.latestResultOnly && (event.type === events.SUCCEEDED || event.type === events.FAILED)
+            && isStaleOpResult(event, state.lastRequestId)) return state;
         const next = _baseReducer(state, event);
         if (extraReducer) {
             const extended = extraReducer(next, event, events);

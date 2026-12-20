@@ -1,0 +1,8 @@
+platform_shared|0031_calendar_receipt
+calendar_events|sync_join_reminder_sent_at|timestamp with time zone
+calendar_receipt_column_only|t
+duplicate_receipt_keys|0
+platform_realtime|0004_publication_cursor
+platform_event_log|publication_cursor|bigint
+platform_event_log_pending_publication_idx|t
+databases=15 columns=390 models=389 naive_db=0 naive_models=0 only_model=0 only_sql=1 errors=0

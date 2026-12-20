@@ -40,7 +40,7 @@ fastlane supply --package_name "$package" --json_key "$PLAY_JSON" --track "$SOUR
 
 ## RuStore
 
-Для текущего пакета открой [версии RuStore](SKILL.md) и следуй [проверке APK](rustore.md). В Android workflow выбор `draft_listing=rustore` требует отключённого `upload_to_play`. [Доступ и ограничения](../../../mobile/docs/ASO.md#доступ-к-rustore) действуют и локально. Отдельный ключ доступа к RuStore не заменяет подпись APK.
+Для текущего пакета открой [версии RuStore](SKILL.md) и следуй [проверке APK](rustore.md). В Android workflow режим `release_track=rustore` с `upload_to_play=true` получает подпись для APK без выпуска в трек. Отдельный режим правки карточки `draft_listing=rustore` требует `upload_to_play=false` и трека Play (`internal`, `alpha`, `beta`, `production`). [Доступ и ограничения](../../../mobile/docs/ASO.md#доступ-к-rustore) действуют и локально. Отдельный ключ доступа к RuStore не заменяет подпись APK.
 
 ## iOS
 

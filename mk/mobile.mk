@@ -19,12 +19,13 @@ mobile:
 	@echo "  make mobile-check   — проверить инструменты, подпись и номера в Play internal [PLATFORM=ios|android]"
 	@echo "  make mobile-build PRODUCT=agents PLATFORM=ios VERSION=1.0.1 BUILD=3"
 	@echo "  make mobile-internal PRODUCT=agents PLATFORM=android VERSION=1.0.1 BUILD=3"
-	@echo "  make mobile-rustore-apk PRODUCT=agents VERSION=1.1.2 BUILD=13 UPLOAD_TO_PLAY=1"
+	@echo "  make mobile-rustore-apk PRODUCT=agents VERSION=1.1.2 BUILD=<номер> UPLOAD_TO_PLAY=1"
 	@echo "PRODUCT=$$(node -p 'Object.keys(require("./mobile/config/products.json")).join("|")')   PLATFORM=ios|android   Номера в примерах замени на актуальные."
 	@echo "Обе сборки готовят витрину и снимки. Только mobile-internal отправляет бинарник тестировщикам."
 	@echo "RuStore: с UPLOAD_TO_PLAY=1 загрузить AAB только для подписи. Без флага скачать APK по BUILD."
 
 mobile-test:
+	@python3 -m unittest discover -s mobile/scripts -p test_play_apk.py
 	@node --test mobile/scripts/prepare.test.ts mobile/scripts/discovery.test.ts mobile/scripts/aso.test.ts
 
 mobile-ios-resume mobile-android-resume mobile-ios-files mobile-android-files mobile-ios-company mobile-android-company:

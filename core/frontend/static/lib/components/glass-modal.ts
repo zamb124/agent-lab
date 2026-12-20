@@ -4,6 +4,7 @@
  */
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import { surfacePressStyles } from '../styles/shared/button.styles.js';
 import { PlatformElement } from '../platform-element/index.js';
 import { nextModalLayerZIndex, ownsModalDismiss, trackModalLayer } from '../utils/modal-z-stack.js';
 import { CoreEvents } from '../events/contract.js';
@@ -234,6 +235,7 @@ export class GlassModal extends PlatformElement {
             }
 
             .header-btn {
+                -webkit-tap-highlight-color: transparent;
                 width: var(--control-height-compact);
                 height: var(--control-height-compact);
                 display: flex;
@@ -256,29 +258,36 @@ export class GlassModal extends PlatformElement {
                 }
             }
 
-            .header-btn:hover {
-                background: var(--glass-tint-strong);
-                color: var(--text-primary);
+            @media (pointer: coarse), (hover: none) {
+                .header-btn {
+                    min-width: var(--control-min-tap-target);
+                    min-height: var(--control-min-tap-target);
+                }
             }
-
-            .header-btn platform-icon {
-                display: flex;
-            }
-
+            .header-btn platform-icon { display: flex; }
             .header-btn.header-save-btn--primary {
                 background: var(--platform-btn-primary-bg);
                 color: var(--platform-btn-primary-text);
+                box-shadow: var(--platform-btn-edge);
             }
-
-            .header-btn.header-save-btn--primary:hover:not(:disabled) {
-                background: var(--platform-btn-primary-bg-hover);
-                color: var(--platform-btn-primary-text);
+            @media (hover: hover) and (pointer: fine) {
+                .header-btn:enabled:hover {
+                    background-color: var(--glass-tint-strong);
+                    color: var(--text-primary);
+                }
+                .header-btn.header-save-btn--primary:enabled:hover {
+                    background-color: var(--platform-btn-primary-bg-hover);
+                    color: var(--platform-btn-primary-text);
+                }
             }
-
-            .header-btn.header-save-btn--primary:disabled {
-                opacity: 0.55;
+            .header-btn:enabled:active { ${surfacePressStyles} }
+            .header-btn:focus-visible { outline: var(--focus-outline); outline-offset: -2px; }
+            @media (forced-colors: active) {
+                .header-btn:enabled:active { outline: 2px solid Highlight; }
+            }
+            .header-btn:disabled {
+                opacity: var(--opacity-disabled);
                 cursor: not-allowed;
-                transform: none;
             }
 
             .modal-content {

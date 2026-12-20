@@ -1,5 +1,7 @@
 """Obtain a single Play-signed APK for RuStore without changing Play tracks."""
 
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json
@@ -9,10 +11,11 @@ import subprocess
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
 from urllib.parse import quote
 
-from google.auth.transport.requests import AuthorizedSession
-from google.oauth2.service_account import Credentials
+if TYPE_CHECKING:
+    from google.auth.transport.requests import AuthorizedSession
 
 
 def sign_bundle(session: AuthorizedSession, app: str, build: int, path: Path) -> None:
@@ -22,6 +25,7 @@ def sign_bundle(session: AuthorizedSession, app: str, build: int, path: Path) ->
     edit = session.post(f"{app}/edits", json={}, timeout=60)
     edit.raise_for_status()
     url = f"{app}/edits/{edit.json()['id']}"
+    committed = False
     try:
         listing = session.get(f"{url}/bundles", timeout=60)
         listing.raise_for_status()
@@ -45,9 +49,10 @@ def sign_bundle(session: AuthorizedSession, app: str, build: int, path: Path) ->
         session.post(
             f"{url}:commit", params={"changesInReviewBehavior": "ERROR_IF_IN_REVIEW"}, timeout=90
         ).raise_for_status()
-    except BaseException:
-        session.delete(url, timeout=30)
-        raise
+        committed = True
+    finally:
+        if not committed:
+            session.delete(url, timeout=30)
 
 
 def rustore_download(variant: dict, package: str) -> str:
@@ -58,26 +63,43 @@ def rustore_download(variant: dict, package: str) -> str:
         if universal:
             return universal["downloadId"]
         raise SystemExit("No universal APK in Play")
-    info = variant["targetingInfo"]
-    if info["packageName"] != package:
+    info = variant.get("targetingInfo", {})
+    if info.get("packageName") != package:
         raise SystemExit("Unexpected package in Play targeting")
     candidates = {}
-    for target in info["variant"]:
+    for target in info.get("variant", []):
         targeting = target["targeting"]
         if set(targeting) != {"sdkVersionTargeting"}:
             raise SystemExit("RuStore requires an APK for all device configurations")
-        minimum, = targeting["sdkVersionTargeting"]["value"]
+        levels = targeting["sdkVersionTargeting"].get("value", [])
+        if len(levels) != 1 or not isinstance(levels[0].get("min"), int):
+            raise SystemExit("Missing minimum Android SDK")
+        minimum = levels[0]["min"]
+        if minimum in candidates:
+            raise SystemExit("Ambiguous APK for Android SDK")
         files = [a for a in apks if a["variantId"] == target["variantNumber"]]
         if len(files) != 1 or files[0]["moduleName"] != "base" or files[0].get("splitId"):
             raise SystemExit("Missing complete base APK. Build for RuStore without splits.")
-        candidates[minimum["min"]] = files[0]["downloadId"]
-    if not candidates:
+        candidates[minimum] = files[0]["downloadId"]
+    if not candidates or len(candidates) != len(apks):
         raise SystemExit("No complete APK in Play")
     # The lowest SDK variant also runs on newer Android (compressed DEX).
     return candidates[min(candidates)]
 
 
+def verify_rustore_manifest(manifest: str) -> None:
+    if "com.pairip.licensecheck." in manifest:
+        raise SystemExit("APK requires Google Play licensing. Do not submit it to RuStore.")
+    if "com.android.vending.splits.required" in manifest or re.search(
+        r'android:(?:isSplitRequired\(.*?\)=true|requiredSplitTypes\(.*?\)="[^"]+)', manifest
+    ):
+        raise SystemExit("APK requires additional splits")
+
+
 def main() -> None:
+    from google.auth.transport.requests import AuthorizedSession
+    from google.oauth2.service_account import Credentials
+
     profiles = json.loads(
         (Path(__file__).resolve().parents[1] / "config/products.json").read_text()
     )
@@ -154,12 +176,7 @@ def main() -> None:
             [sdk / "aapt2", "dump", "xmltree", path, "--file", "AndroidManifest.xml"],
             text=True,
         )
-        if "com.pairip.licensecheck." in manifest:
-            raise SystemExit("APK requires Google Play licensing. Do not submit it to RuStore.")
-        if "com.android.vending.splits.required" in manifest or re.search(
-            r'android:(?:isSplitRequired\(.*?\)=true|requiredSplitTypes\(.*?\)="[^"]+)', manifest
-        ):
-            raise SystemExit("APK requires additional splits")
+        verify_rustore_manifest(manifest)
         target = args.directory / f"{package}-{version[1]}-{args.build}.apk"
         path.chmod(0o600)
         if target.exists():

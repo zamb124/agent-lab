@@ -351,19 +351,20 @@ async def office_e2e_delete_document(page: Page, title: str) -> None:
     await expect(confirm).to_be_hidden(timeout=30_000)
 
 
-async def office_e2e_open_catalog_context_menu(page: Page, title: str) -> None:
+async def office_e2e_open_catalog_context_menu(page: Page, title: str) -> Locator:
     row = office_e2e_tree(page).locator(".tree-row").filter(has_text=title).first
-    menu_btn = row.locator("button.mini-btn").filter(
-        has=page.locator("platform-icon[name='more-vertical']")
-    ).first
-    await expect(menu_btn).to_be_visible(timeout=15_000)
-    await menu_btn.click()
+    menu = row.locator("office-entry-actions-menu")
+    await expect(menu).to_be_attached(timeout=15_000)
+    await row.hover()
+    await menu.locator("button.trigger").click()
+    await expect(menu.locator("platform-menu")).to_be_visible(timeout=15_000)
+    return menu
 
 
 async def office_e2e_catalog_context_action(page: Page, title: str, *labels: str) -> None:
-    await office_e2e_open_catalog_context_menu(page, title)
+    menu = await office_e2e_open_catalog_context_menu(page, title)
     pattern = re.compile("|".join(re.escape(label) for label in labels))
-    item = page.locator("office-catalog-context-menu button.item").filter(has_text=pattern).first
+    item = menu.locator("button.item").filter(has_text=pattern).first
     await expect(item).to_be_visible(timeout=10_000)
     await item.click()
 

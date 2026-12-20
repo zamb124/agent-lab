@@ -103,6 +103,7 @@ const RELATIONSHIP_CHANGED_EVENTS = new Set([
  */
 export const entityCardOp = createAsyncOp({
     name: 'crm/entity_card',
+    latestResultOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,

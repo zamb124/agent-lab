@@ -30,7 +30,12 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-from scripts.gates.frontend.ui_canon_rules import RULES, blank_comments, blank_string_literals, iter_findings
+from scripts.gates.frontend.ui_canon_rules import (
+    RULES,
+    blank_comments,
+    blank_string_literals,
+    iter_findings,
+)
 from scripts.tools.report_ui_kostyli import scope_of
 
 REPO = Path(__file__).resolve().parents[2]
@@ -136,7 +141,7 @@ DEFAULT_LABEL = re.compile(r"^[ \t]*default\s*:", re.M)
 SPREAD_STATE = re.compile(r"\.\.\.state\b")
 OBJECT_KEY = re.compile(r"([A-Za-z_]\w*)\s*(?=[:,}])")
 FACTORY_CALL = re.compile(r"\bcreate(AsyncOp|CursorList|ResourceCollection|Form|Facets|Slice)\s*(?:<.*?>)?\s*\(")
-USE_OP_FIELD = re.compile(r"\b(_\w+)\s*(?::[^=;(]+)?=\s*this\.useOp\(\s*'([^']+)'")
+USE_OP_FIELD = re.compile(r"""\b([A-Za-z_]\w*)\s*(?::[^=;(]+)?=\s*this\.useOp\(\s*(['"])([^'"]+)\2""")
 # Оптимистичное применение в компоненте: карта намерения в поле и сразу за ней — отправка мутации.
 COMPONENT_INTENT = re.compile(
     r"this\._\w*(?:[Pp]ending|[Oo]ptimistic)\w*\s*=\s*(?:Object\.freeze\()?\{\s*\.\.\.this\._\w*(?:[Pp]ending|[Oo]ptimistic)"
@@ -542,17 +547,23 @@ def intent_reducer_findings() -> list[str]:
     ]
 
 
+def operation_consumers(source: str) -> list[tuple[str, bool]]:
+    """Связываем отказ с контроллером конкретной операции, независимо от имени поля."""
+    text = blank_comments(source)
+    result: list[tuple[str, bool]] = []
+    for match in USE_OP_FIELD.finditer(text):
+        status = rf"this\.{re.escape(match.group(1))}\.(?:error|failureStatus|failureCode)\b"
+        reports = re.search(status, text) is not None or "requireWorkItemMoveRecords" in text
+        result.append((match.group(3), reports))
+    return result
+
+
 def silent_mutation_findings() -> list[str]:
     consumers: dict[str, list[tuple[str, bool]]] = defaultdict(list)
     for root in INTENT_VIEW_ROOTS:
         for path in iter_files(root, (".ts",)):
-            text = path.read_text(encoding="utf-8")
-            for match in USE_OP_FIELD.finditer(text):
-                shows_error = (
-                    re.search(rf"this\.{re.escape(match.group(1))}\.error\b", text) is not None
-                    or "requireWorkItemMoveRecords" in text
-                )
-                consumers[match.group(2)].append((rel(path), shows_error))
+            for name, reports in operation_consumers(path.read_text(encoding="utf-8")):
+                consumers[name].append((rel(path), reports))
     found: list[str] = []
     for root in INTENT_REDUCER_ROOTS:
         for path in iter_files(root, (".ts",)):

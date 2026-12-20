@@ -3,7 +3,7 @@ import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import { mobileStickyHeaderPageHeaderShellStyles } from '../../styles/shared/mobile-sticky-header.styles.js';
-import { iconCommandStyles } from '../../styles/shared/button.styles.js';
+import { iconCommandStyles, surfaceActionStyles } from '../../styles/shared/button.styles.js';
 import { pageTitleStyles } from '../../styles/shared/page-title.styles.js';
 import '../platform-icon.js';
 import '../platform-breadcrumbs.js';
@@ -33,6 +33,7 @@ export class PageHeader extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        surfaceActionStyles,
         mobileStickyHeaderPageHeaderShellStyles,
         pageTitleStyles,
         css`
@@ -134,7 +135,10 @@ export class PageHeader extends PlatformElement {
                 border: 1px solid var(--glass-border-medium);
                 border-radius: var(--radius-md);
             }
-            .more:hover, .more[aria-expanded="true"] { background: var(--glass-solid-medium); }
+            .more[aria-expanded="true"] { background-color: var(--glass-solid-medium); }
+            @media (pointer: coarse), (hover: none) {
+                :host { --page-header-action-size: var(--control-min-tap-target); }
+            }
             .overflow {
                 max-width: calc(100vw - 2 * var(--space-4));
                 display: flex;
@@ -181,7 +185,8 @@ export class PageHeader extends PlatformElement {
                     ${iconCommandStyles}
                 }
                 .actions > slot::slotted(platform-button[icon]),
-                .actions ::slotted([icon-only]), .header-left ::slotted([icon-only]) {
+                .actions ::slotted(:is(button, platform-button)[icon-only]),
+                .header-left ::slotted(:is(button, platform-button)[icon-only]) {
                     width: var(--page-header-action-size) !important;
                     min-width: var(--page-header-action-size) !important;
                     padding: 0 !important;
@@ -359,7 +364,7 @@ export class PageHeader extends PlatformElement {
                     <slot name="tools"></slot>
                     <div class="actions">
                         <slot name="actions"></slot>
-                        <button type="button" class="more" hidden aria-expanded="false"
+                        <button type="button" class="more surface-action" hidden aria-expanded="false"
                             aria-label=${this.t('menu.more_actions', {}, 'platform')}
                             @click=${this.toggleActions}>
                             <platform-icon name="more-vertical" size="16"></platform-icon>

@@ -8,6 +8,8 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from httpx2 import AsyncClient
 
+from apps.flows.src.flow_ui.effects import apply_capability_platform_effects
+from apps.flows.src.state import ExecutionState
 from apps.flows.tools.builtin_specs import builtin_tool_ids
 from core.capabilities import CAPABILITY_LANGUAGES, CapabilityLanguage
 from core.clients.google_workspace_scopes import GOOGLE_OAUTH_SERVICE_CANONICAL
@@ -16,7 +18,10 @@ from core.context.context import require_active_company
 from core.integrations.constants import COMPANY_INTEGRATION_USER_ID
 from core.integrations.models import IntegrationCredential, IntegrationProvider
 from core.types import JsonObject, JsonValue, parse_json_object
+from core.ui_document.document import FlowUIDocument
+from core.ui_document.protocol import FlowUINavigate, FlowUIRender
 from tests.sandbox.guest.http_helpers import code_agent_headers, create_code_agent_flow
+from tests.sandbox.publication import signed_invocation
 from tests.sandbox.tool_cases import CLIENT_CALLS, GOOGLE_CALLS, GRAPH_ONLY, MAIL_CALLS
 from tests.sandbox.tool_vm import PROGRAMS, ToolVm
 
@@ -171,13 +176,8 @@ async def test_guest_workspace_auth(
 @pytest.mark.parametrize(
     "tool,arguments,expected",
     [
-        ("calculator", {"expression": "7 * 6"}, "42"),
+        ("calculator", {"expression": "7 * 6"}, "Результат: 42"),
         ("state_set", {"path": "order.total", "value": 42}, {"path": "order.total", "value": 42}),
-        (
-            "ui_render",
-            {"slot_id": "conversation", "blocks": [{"type": "text", "block_id": "card", "markdown": "Hi"}]},
-            {"slot_id": "conversation", "block_ids": ["card"]},
-        ),
         ("finish", {"answer": "  Done  "}, "Done"),
         (
             "final_answer",
@@ -207,6 +207,54 @@ async def test_guest_result(
     )
     assert reply.status == "completed" and reply.error is None, reply.error
     assert reply.result == expected
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.parametrize(
+    "tool,arguments,expected,kind",
+    [
+        (
+            "ui_render",
+            {"slot_id": "conversation", "blocks": [{"type": "text", "block_id": "card", "markdown": "Hi"}]},
+            {"slot_id": "conversation", "block_ids": ["card"]},
+            "render",
+        ),
+        ("ui_navigate", {"page_id": "details"}, {"page_id": "details"}, "navigate"),
+    ],
+)
+async def test_guest_ui_effect(
+    language: CapabilityLanguage, tool: str, arguments: JsonObject, expected: JsonObject, kind: str,
+    sandbox_client: SandboxClient, system_user_id: str, unique_id: str, vm: ToolVm,
+) -> None:
+    reply = await vm.invoke(
+        sandbox_client, language, system_user_id, tool, arguments, execution_id=unique_id
+    )
+    assert reply.status == "completed" and reply.error is None, reply.error
+    assert reply.result == expected
+    [envelope] = reply.platform_effects
+    assert envelope.origin.capability_name == f"tools.{tool}"
+    assert envelope.origin.source_tool_call_id == unique_id
+    assert envelope.origin.flow_id == unique_id
+    assert envelope.effect.kind == kind
+    event_type = FlowUIRender if kind == "render" else FlowUINavigate
+    assert envelope.effect == event_type.model_validate(arguments)
+    _, context = signed_invocation(
+        system_user_id, unique_id, [f"tools.{tool}"], tool_call_id=unique_id
+    )
+    state = ExecutionState(
+        task_id=context.task_id, context_id=context.context_id, user_id=system_user_id, session_id=context.session_id,
+    )
+    interface = FlowUIDocument.model_validate({
+        "start_page_id": "main",
+        "pages": [
+            {"page_id": "main", "blocks": [{"type": "conversation", "block_id": "chat"}]},
+            {"page_id": "details", "blocks": []},
+        ],
+    })
+    apply_capability_platform_effects(
+        state, reply.platform_effects, context=context, manifest=await sandbox_client.manifest(), interface=interface,
+    )
+    assert state.drain_ui_events() == [envelope.effect]
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
@@ -487,10 +535,12 @@ async def test_guest_visualization(call: ToolSession) -> None:
     try:
         first = track(created)
         title = f"Paid {call.key}"
-        updated = await call("update_viz", {"file_id": first, "title": title})
+        updated = await call(
+            "update_viz", {"file_id": first, "title": title}, state={"files": created["files"]}
+        )
         current = track(updated)
         assert updated["previous_file_id"] == first
-        opened = await call("viz_open_file", {"file_id": current})
+        opened = await call("viz_open_file", {"file_id": current}, state={"files": updated["files"]})
         blocks = opened["blocks"]
         assert isinstance(blocks, list) and len(blocks) == 1
         block = blocks[0]
@@ -615,13 +665,15 @@ async def test_guest_catalog_access(call: ToolSession, system_user2_id: str) -> 
     assert isinstance(members, list)
     assert any(isinstance(row, dict) and row["user_id"] == system_user2_id for row in members)
     assert (await call("documents_catalog_rag_status", folder))["enabled"] is False
-    _ = await call("documents_patch_access", {**access, "link_enabled": True, "link_permission": "viewer"})
+    enabled = await call("documents_patch_access", {**access, "link_enabled": True, "link_permission": "viewer"})
     try:
-        original = (await call("documents_get_access", access))["public_url"]
+        original = enabled["public_url"]
         assert isinstance(original, str) and "/documents/p/" in original
         rotated = (await call("documents_rotate_public_link", access))["public_url"]
         assert isinstance(rotated, str) and "/documents/p/" in rotated and rotated != original
-        assert (await call("documents_get_access", access))["public_url"] == rotated
+        permissions = await call("documents_get_access", access)
+        assert permissions["link_enabled"] is True and permissions["link_permission"] == "viewer"
+        assert permissions.get("public_url") is None
     finally:
         _ = await call("documents_patch_access", {**access, "link_enabled": False})
     assert (await call("documents_get_access", access))["link_enabled"] is False

@@ -635,9 +635,9 @@ describe('platform-file-viewer-modal global viewer', () => {
             'html open config assigned',
         );
 
-        const typeActions = qs(shadow(modal!), '.header-type-actions');
-        expect(typeActions).to.exist;
-        const modeButtons = [...qsa(typeActions!, '.header-btn-label')];
+        const mode = qs(shadow(modal!), 'platform-segmented-control');
+        await elementUpdated(mode);
+        const modeButtons = qsa(shadow(mode), 'button');
         expect(modeButtons).to.have.length(2);
         expect(modeButtons[0]!.getAttribute('aria-pressed')).to.equal('true');
         expect(modeButtons[1]!.getAttribute('aria-pressed')).to.equal('false');

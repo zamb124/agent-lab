@@ -14,6 +14,7 @@
  */
 
 import { html } from 'lit';
+import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 import { PlatformApp } from '@platform/lib/base/PlatformApp.js';
 import { createRouterEffect } from '@platform/lib/events/effects/router.effect.js';
 
@@ -44,7 +45,6 @@ import { catalogRagSearchOp } from '../events/resources/catalog-rag-search.resou
 import { companyMembersOp } from '../events/resources/company-members.resource.js';
 import {
     documentsOp,
-    buildDocumentsListPayload,
     documentCreateEmptyOp,
     documentUploadOp,
     documentRenameOp,
@@ -160,6 +160,7 @@ export class OfficeApp extends PlatformApp {
         companyMembersOp,
         documentsOp,
         documentCreateEmptyOp,
+        platformFileCreateOp,
         documentUploadOp,
         documentRenameOp,
         documentRemoveOp,

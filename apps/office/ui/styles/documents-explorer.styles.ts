@@ -158,24 +158,6 @@ export const documentsExplorerStyles = css`
         color: var(--text-primary);
         font-weight: 600;
     }
-    .upload-jobs {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-2);
-        margin-bottom: var(--space-3);
-        flex-shrink: 0;
-    }
-    .upload-job {
-        display: flex;
-        align-items: center;
-        gap: var(--space-2);
-        padding: var(--space-2) var(--space-3);
-        border-radius: var(--radius-md);
-        background: var(--glass-solid-medium);
-        font-size: var(--text-sm);
-    }
-    .upload-job.failed { color: var(--error); }
-    .upload-job.done { color: var(--success); }
     .bulk-bar {
         display: flex;
         flex-wrap: wrap;

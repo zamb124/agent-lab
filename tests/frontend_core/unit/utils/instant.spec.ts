@@ -1,6 +1,7 @@
+import examples from '../../../fixtures/instant_wire.json';
 import samples from '../../../fixtures/local_minutes.json';
 import { describe, expect, it } from 'vitest';
-import { before, calendarDay, dayBoundary, dayLimitUTC, lastCalendarDay, localMinute, moveInterval, parseDateInputLocal, readInstantMilliseconds, resolveMinute } from '../../../../core/frontend/static/lib/utils/instant.js';
+import { before, calendarDay, dayBoundary, dayLimitUTC, lastCalendarDay, localMinute, moveInterval, parseDateInputLocal, readInstantMilliseconds, resolveMinute, utcInstant } from '../../../../core/frontend/static/lib/utils/instant.js';
 
 describe('calendar instants', () => {
     const zone = 'Europe/Berlin';
@@ -37,9 +38,11 @@ describe('calendar instants', () => {
         expect(resolveMinute(fold, 'Mars/Base').value).toBeNull();
         expect(resolveMinute('2026-02-29T10:15', zone).value).toBeNull();
     });
-    it.each(['', fold, fold + ':00', fold + ':00-00:00', fold + ':00.1234567Z', fold + ':60Z',
-        fold + ':00+25:00', '1700000000', '0001-01-01T00:00:00+01:00',
-        '9999-12-31T23:59:59-01:00'])('rejects invalid wire value %s', (wire) => {
+    it.each(examples.valid)('normalizes %s for the API', (wire, expected) => {
+        expect(utcInstant(wire)).toBe(expected);
+    });
+    it.each(examples.invalid)('rejects invalid wire value %s', (wire) => {
+        expect(() => utcInstant(wire)).toThrow(RangeError);
         expect(() => localMinute(wire, zone)).toThrow(RangeError);
     });
 });

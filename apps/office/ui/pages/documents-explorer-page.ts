@@ -8,8 +8,8 @@ import { deepFindFocusable } from '@platform/lib/components/fields/platform-fiel
 import { html, nothing } from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
-import type { OfficeDocumentItem } from '../events/documents.types.js';
-import { isOfficeDocumentItem } from '../events/documents.types.js';
+import type { EditorOrigin, OfficeDocumentItem } from '../events/documents.types.js';
+import { buildDocumentsListPayload, isOfficeDocumentItem } from '../events/documents.types.js';
 
 function documentFileId(doc: OfficeDocumentItem): string {
     const fileId = doc.file_id;
@@ -17,14 +17,6 @@ function documentFileId(doc: OfficeDocumentItem): string {
         throw new Error('documents explorer: file_id required');
     }
     return fileId;
-}
-
-function uploadJobEvent(events: Readonly<Record<string, string>>, name: string): string {
-    const eventName = events[name];
-    if (eventName === undefined || eventName.length === 0) {
-        throw new Error(`documents explorer: ${name} missing`);
-    }
-    return eventName;
 }
 
 function recentOrderIndex(order: ReadonlyMap<string, number>, fileId: string): number {
@@ -117,7 +109,6 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         this._catalogs = this.useResource('office/catalogs', { autoload: true });
         this._documents = this.useOp('office/documents');
         this._deleted = this.useOp('office/documents_deleted');
-        this._upload = this.useOp('office/document_upload');
         this._remove = this.useOp('office/document_remove');
         this._restore = this.useOp('office/document_restore');
         this._permanentDelete = this.useOp('office/document_permanent_delete');
@@ -137,7 +128,6 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
     private _catalogs: ResourceController;
     private _documents: ControllerFor<'office/documents'>;
     private _deleted: OpController;
-    private _upload: OpController;
     private _remove: OpController;
     private _restore: OpController;
     private _permanentDelete: OpController;
@@ -153,12 +143,23 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
     private _deepLinkApplied: string;
     private _deepLinkMissing: string;
     private _searchTimer: number | undefined;
+    private origin: EditorOrigin | null = null;
+    private area: HTMLElement | null = null;
+    private anchor: { id: string; offset: number } | null = null;
+    private readonly resize = new ResizeObserver(() => this.alignEntry());
+    private frame = 0;
 
 
     override connectedCallback(): void {
         super.connectedCallback();
         if (!this._integration.lastResult && !this._integration.busy) {
             this._integration.run(null);
+        }
+        const origin = this._documents.state.editorOrigin;
+        if (origin) {
+            if (origin.companyId === this._companyId() && origin.namespace === getActivePlatformNamespaceName(origin.companyId)
+                && origin.routeKey === this.getCurrentRouteKey()) this.origin = origin;
+            this._documents.consumeEditorOrigin(null);
         }
         this._restoreViewMode();
         if (this.initialExplorerView === 'recent') {
@@ -170,7 +171,71 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
     override disconnectedCallback(): void {
         window.clearTimeout(this._searchTimer);
         this._searchTimer = undefined;
+        this.resize.disconnect();
+        this.area = null;
+        this.anchor = null;
+        this.origin = null;
+        cancelAnimationFrame(this.frame);
         super.disconnectedCallback();
+    }
+
+    protected override updated(changed: PropertyValues<this>) {
+        super.updated(changed);
+        const area = this.renderRoot.querySelector<HTMLElement>('.files-area');
+        if (area !== this.area) {
+            this.resize.disconnect();
+            this.area = area;
+            if (area) this.resize.observe(area);
+        }
+        cancelAnimationFrame(this.frame);
+        this.frame = requestAnimationFrame(() => this.alignEntry());
+    }
+
+    private fileEntry(id: string) {
+        return this.area?.querySelector<HTMLElement>(`[item-key="${CSS.escape(id)}"]`);
+    }
+
+    private readonly rememberScroll = () => {
+        const id = this._documents.state.selectedFileId;
+        const entry = id && this.fileEntry(id);
+        if (!this.area || !entry) {
+            this.anchor = null;
+            return;
+        }
+        const offset = entry.getBoundingClientRect().top - this.area.getBoundingClientRect().top;
+        this.anchor = offset >= 0 && offset < this.area.clientHeight ? { id, offset } : null;
+    };
+
+    /** Keep the same file in view across list refresh, column changes and rotation. */
+    private alignEntry() {
+        const area = this.area;
+        if (!area || !area.isConnected) return;
+        const state = this._documents.state;
+        const id = state.selectedFileId;
+        if (this.origin && (this.origin.fileId !== id || this.origin.companyId !== this._companyId()
+            || this.origin.namespace !== getActivePlatformNamespaceName(this.origin.companyId))) this.origin = null;
+        if (!id || this.anchor?.id !== id) this.anchor = null;
+        if (!id || (this.origin && state.busy)) return;
+        const entry = this.fileEntry(id);
+        if (!entry) {
+            this.origin = null;
+            this.anchor = null;
+            return;
+        }
+        const point = this.origin ?? this.anchor;
+        if (!point) {
+            this.rememberScroll();
+            return;
+        }
+        const rect = entry.getBoundingClientRect();
+        const offset = Math.max(0, Math.min(point.offset, area.clientHeight - rect.height));
+        const delta = rect.top - area.getBoundingClientRect().top - offset;
+        if (Math.abs(delta) > 1) area.scrollTop += delta;
+        if (this.origin && document.activeElement === document.body) {
+            entry.shadowRoot?.querySelector<HTMLElement>('.file-name')?.focus({ preventScroll: true });
+        }
+        this.origin = null;
+        this.anchor = { id, offset };
     }
 
     private _restoreViewMode() {
@@ -262,7 +327,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         for (const ancestor of this._catalogAncestorChain(query.catalogId)) {
             this._documents.setCatalogExpanded({ catalogId: ancestor.catalog_id, expanded: true });
         }
-        this._documents.clearFileSelection(null);
+        if (this.origin?.catalogId !== query.catalogId) this._documents.clearFileSelection(null);
         this._lastLoadKey = '';
     }
 
@@ -404,25 +469,6 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         this._documents.setFilterCatalogs({ catalogIds: [] });
     }
 
-    private _listPayloadFor(catalogIds: string[]) {
-        const state = this._documents.state;
-        const query = typeof state.searchQuery === 'string' ? state.searchQuery.trim() : '';
-        return {
-            catalog_ids: catalogIds,
-            q: query.length > 0 ? query : null,
-            sort: state.sortKey,
-            order: state.sortDir,
-        };
-    }
-
-    private _listPayload() {
-        const catalogId = this._activeCatalogId();
-        if (!catalogId) {
-            throw new Error('OfficeDocumentsExplorerPage: active catalog required');
-        }
-        return this._listPayloadFor([catalogId]);
-    }
-
     private _childCatalogsAtCurrentLevel() {
         if (this._documents.state.explorerView !== 'catalog') return [];
         const catalogId = this._activeCatalogId();
@@ -554,7 +600,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
             if (key === this._lastLoadKey) return;
             this._lastLoadKey = key;
             if (catalogIds.length === 0) return;
-            this._documents.run(this._listPayloadFor(catalogIds));
+            this._documents.run(buildDocumentsListPayload(state, catalogIds));
             return;
         }
         const catalogId = this._activeCatalogId();
@@ -579,7 +625,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         ].join('|');
         if (key === this._lastLoadKey) return;
         this._lastLoadKey = key;
-        this._documents.run(this._listPayload());
+        this._documents.run(buildDocumentsListPayload(state, [catalogId]));
     }
 
     private _visibleDocuments(): OfficeDocumentItem[] {
@@ -755,31 +801,11 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         });
     }
 
-    private _openUploadModal() {
+    private _openUploadModal(files: File[] = []) {
+        if (this._actionsDisabled()) return;
         const catalogId = this._activeCatalogId();
-        if (!catalogId) {
-            throw new Error('OfficeDocumentsExplorerPage: catalog required to upload a file');
-        }
-        this.openModal('office.document_upload', {
-            catalogId,
-            openAfterUpload: false,
-        });
-    }
-
-    private _uploadFile(file: unknown, openAfterUpload: boolean) {
-        const catalogId = this._activeCatalogId();
-        if (!catalogId) {
-            throw new Error('OfficeDocumentsExplorerPage: catalog required to upload a file');
-        }
-        if (!(file instanceof File)) {
-            throw new Error('OfficeDocumentsExplorerPage: File required to upload');
-        }
-        const localId = `upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        this.dispatch(
-            uploadJobEvent(this._documents.op.events, 'UPLOAD_JOB_ADD'),
-            { job: { localId, fileName: file.name, status: 'uploading', progress: 0 } },
-        );
-        this._upload.run({ file, catalog_id: catalogId, openAfterUpload, localId });
+        if (!catalogId) throw new Error('OfficeDocumentsExplorerPage: catalog required to upload a file');
+        this.openModal('office.document_upload', { catalogId, initialFiles: files });
     }
 
     private _onFileDragStart(e: DragEvent, doc: OfficeDocumentItem) {
@@ -817,12 +843,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         if (this._isOfficeFileDrag(e.dataTransfer)) {
             return;
         }
-        const files = e.dataTransfer && e.dataTransfer.files
-            ? Array.from(e.dataTransfer.files)
-            : [];
-        for (const file of files) {
-            this._uploadFile(file, false);
-        }
+        if (e.dataTransfer?.files.length) this._openUploadModal(Array.from(e.dataTransfer.files));
     }
 
     private _onCatalogDrop(e: CustomEvent<{ nativeEvent?: DragEvent }>, catalog: Record<string, unknown>) {
@@ -847,7 +868,13 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
             this.toast(this.t('list.fileMissingOpenBlocked'), { type: 'warning' });
             return;
         }
-        this._documents.recordRecentOpen({ fileId });
+        const entry = this.fileEntry(fileId);
+        const companyId = this._companyId();
+        const offset = entry && this.area ? entry.getBoundingClientRect().top - this.area.getBoundingClientRect().top : 0;
+        this._documents.recordRecentOpen({
+            fileId, offset, companyId, namespace: getActivePlatformNamespaceName(companyId),
+            routeKey: this.getCurrentRouteKey() === 'documents_recent' ? 'documents_recent' : 'documents_list',
+        });
         this.navigate('document_editor', { fileId });
     }
 
@@ -974,11 +1001,6 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         if (action === 'delete') void this._onCatalogDelete(catalog);
     }
 
-    private _onCatalogRowAction(e: CustomEvent<{ action?: unknown }>, catalog: Record<string, unknown>) {
-        const action = e.detail && e.detail.action;
-        this._handleCatalogAction(action, catalog);
-    }
-
     private _onFileAction(e: CustomEvent<{ action?: unknown }>, doc: OfficeDocumentItem) {
         const action = e.detail && e.detail.action;
         if (action === 'delete') {
@@ -1038,28 +1060,12 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         this.openBottomSheet('office.catalog_picker');
     }
 
-    private _renderUploadJobs() {
-        const jobs = this._documents.state.uploadJobs;
-        if (!Array.isArray(jobs) || jobs.length === 0) return '';
-        return html`
-            <div class="upload-jobs">
-                ${jobs.map((job: Record<string, unknown>) => html`
-                    <div class="upload-job ${job.status}">
-                        <platform-icon name="paperclip" size="16"></platform-icon>
-                        <span>${job.fileName}</span>
-                        <span>${this.t(`explorer.upload.${job.status}`)}</span>
-                    </div>
-                `)}
-            </div>
-        `;
-    }
-
     private _renderCatalogKebab(catalog: Record<string, unknown>) {
         return html`
             <office-entry-actions-menu slot="actions" .catalog=${catalog}
                 entry-label=${catalog.title}
                 ?has-child-catalogs=${this._subcatalogCount(catalog.catalog_id as string) > 0}
-                @action=${(e: CustomEvent<{ action?: unknown }>) => this._onCatalogRowAction(e, catalog)}
+                @action=${(e: CustomEvent<{ action?: unknown }>) => this._handleCatalogAction(e.detail.action, catalog)}
             ></office-entry-actions-menu>
         `;
     }
@@ -1229,7 +1235,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                 <div class="dropzone-actions">
                     <button class="btn btn-primary" type="button"
                             ?disabled=${this._actionsDisabled()}
-                            @click=${this._openUploadModal}>
+                            @click=${() => this._openUploadModal()}>
                         ${this.t('list.upload')}
                     </button>
                     <button class="btn" type="button"
@@ -1245,7 +1251,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
     private _actionsDisabled() {
         const status = this._integration.lastResult;
         const integrationConfigured = isPlainRecord(status) ? status.configured === true : status == null;
-        return !integrationConfigured || !this._activeCatalogId();
+        return !integrationConfigured || this._documents.state.explorerView !== 'catalog' || !this._activeCatalogId();
     }
 
     private _renderEmptyNoCatalogs() {
@@ -1376,7 +1382,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                                 @search-change=${this._onSearchChange}
                                 @search-mode-change=${this._onSearchModeChange}
                                 @view-change=${this._onViewChange}
-                                @upload=${this._openUploadModal}
+                                @upload=${() => this._openUploadModal()}
                                 @create-empty=${this._openCreateEmpty}
                                 @refresh=${() => {
                                     this._lastLoadKey = '';
@@ -1394,10 +1400,9 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                             </office-file-toolbar>
                         </div>
                         <div class="main-content">
-                            ${this._renderUploadJobs()}
                             ${this._renderBulkBar(selectedCount)}
                             <div class="content-row">
-                                <div class="files-area ${showEmpty ? 'dropzone-empty' : ''}">
+                                <div @scroll=${this.rememberScroll} class="files-area ${showEmpty ? 'dropzone-empty' : ''}">
                                     ${showContentResults ? html`
                                         <office-catalog-semantic-search-results
                                             .items=${this._contentSearchItems()}

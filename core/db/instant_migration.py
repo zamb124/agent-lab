@@ -1,5 +1,6 @@
 """Однократное приведение исторических времён PostgreSQL к timestamptz."""
 
+from collections.abc import Iterator
 from typing import LiteralString
 
 from oxyde.migrations import MigrationContext
@@ -28,6 +29,16 @@ def text_instant(expression: LiteralString) -> tuple[str, str]:
 
 def migrate_instants(ctx: MigrationContext, *, utc: Columns, unzoned: Columns | None = None) -> None:
     """UTC по контракту записи и локальные даты без известного пояса. Один ALTER на таблицу."""
+    if ctx.dialect == "postgres":
+        for statement in postgres_instant_sql(utc=utc, unzoned=unzoned):
+            ctx.execute(statement)
+        return
+    for table, fields in _origins(utc, unzoned).items():
+        for column in fields:
+            ctx.alter_column(table, column, column_type={"kind": "date_time_utc"}, db_type="TIMESTAMPTZ")
+
+
+def _origins(utc: Columns, unzoned: Columns | None) -> dict[str, dict[str, str]]:
     tables: dict[str, dict[str, str]] = {}
     for group, offset in ((utc, "+00:00"), (unzoned or {}, UNZONED_OFFSET)):
         for table, columns in group.items():
@@ -38,19 +49,17 @@ def migrate_instants(ctx: MigrationContext, *, utc: Columns, unzoned: Columns | 
                 if column in fields:
                     raise ValueError(f"Duplicate time origin for {table}.{column}")
                 fields[column] = offset
+    return tables
 
-    if ctx.dialect != "postgres":
-        for table, fields in tables.items():
-            for column in fields:
-                ctx.alter_column(table, column, column_type={"kind": "date_time_utc"}, db_type="TIMESTAMPTZ")
-        return
 
-    ctx.execute("SET LOCAL lock_timeout = '2s'")
+def postgres_instant_sql(*, utc: Columns, unzoned: Columns | None = None) -> Iterator[str]:
+    tables = _origins(utc, unzoned)
+    yield "SET LOCAL lock_timeout = '2s'"
     # Прямое приведение в UTC сохраняет физическую таблицу, включая большие векторные данные.
-    ctx.execute("SET LOCAL TIME ZONE 'UTC'")
+    yield "SET LOCAL TIME ZONE 'UTC'"
     for table, fields in tables.items():
         values = ", ".join(f"('{column}', '{offset}')" for column, offset in fields.items())
-        ctx.execute(f"""
+        yield f"""
             DO $migration$
             DECLARE
                 col text;
@@ -78,4 +87,4 @@ def migrate_instants(ctx: MigrationContext, *, utc: Columns, unzoned: Columns | 
                     EXECUTE 'ALTER TABLE public."{table}" ' || array_to_string(clauses, ', ');
                 END IF;
             END $migration$
-        """)
+        """

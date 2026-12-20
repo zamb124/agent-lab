@@ -1,5 +1,6 @@
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import { DocumentViewMode } from './document-view-mode.js';
 import { PlatformModal } from './glass-modal.js';
 import { registerModalKind } from '../utils/modal-registry.js';
 import { FILES_EVENTS } from '../events/reducers/files.js';
@@ -31,8 +32,6 @@ export class PlatformFileViewerModal extends PlatformModal {
         _error: { state: true },
         _closeSyncComplete: { state: true },
         _headerDragging: { state: true },
-        _viewMode: { state: true },
-        _viewModeFileId: { state: true },
     };
     declare fileId: string;
     declare file: Record<string, unknown> | null;
@@ -47,8 +46,12 @@ export class PlatformFileViewerModal extends PlatformModal {
     declare _error: string;
     declare _closeSyncComplete: boolean;
     declare _headerDragging: boolean;
-    declare _viewMode: string;
-    declare _viewModeFileId: string;
+    private readonly mode = new DocumentViewMode(this);
+    private readonly headerSize = new ResizeObserver(([entry]) => {
+        if (!entry || this.minimized || !this.isConnected) return;
+        const height = entry.borderBoxSize[0]?.blockSize;
+        if (height) this.style.setProperty('--viewer-header-height', `${height}px`);
+    });
 
     private _headerDragState: { dx: number; dy: number; width: number; height: number } | null;
     private _headerDragUnsubs: Array<() => void> = [];
@@ -192,49 +195,8 @@ export class PlatformFileViewerModal extends PlatformModal {
                 gap: 4px;
             }
 
-            .header-type-actions {
-                display: inline-flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: 4px;
-                min-width: 0;
-                max-width: 100%;
-                margin-right: 2px;
-                padding-right: 8px;
-                border-right: 1px solid var(--border-default);
-            }
-
-            .header-btn {
-                width: 30px;
-                height: 30px;
-                color: var(--text-secondary);
-                background: var(--glass-tint-medium);
-            }
-
-            .header-btn.header-btn-label {
-                width: auto;
-                min-width: 30px;
-                padding: 0 10px;
-                font-size: 11px;
-                font-weight: 600;
-                letter-spacing: 0.01em;
-            }
-
-            .header-btn.header-btn-active {
-                color: var(--text-primary);
-                background: var(--accent-subtle);
-            }
-
-            .header-btn:hover {
-                color: var(--text-primary);
-                background: var(--glass-tint-strong);
-            }
-
-            .header-btn:disabled {
-                opacity: 0.5;
-                cursor: default;
-                transform: none;
-            }
+            :host([minimized]) platform-segmented-control { display: none; }
+            .header-buttons platform-segmented-control { max-width: 100%; }
 
             .fullscreen-btn,
             .modal-actions {
@@ -258,12 +220,9 @@ export class PlatformFileViewerModal extends PlatformModal {
                 background: var(--documents-stage-ambient);
                 overflow: hidden;
                 z-index: 1;
-                padding: 0.5rem;
+                padding: var(--space-2);
+                padding-top: calc(var(--viewer-header-height, 0px) + max(12px, env(safe-area-inset-top, 0px)) + var(--space-2));
                 box-sizing: border-box;
-            }
-
-            .viewer-shell-data-table {
-                padding-top: 3.25rem;
             }
 
             platform-onlyoffice-host,
@@ -331,6 +290,8 @@ export class PlatformFileViewerModal extends PlatformModal {
             }
 
             :host([minimized]) .modal-header {
+                flex-wrap: nowrap;
+                padding-block: 0;
                 position: relative;
                 inset: auto;
                 width: auto;
@@ -344,6 +305,7 @@ export class PlatformFileViewerModal extends PlatformModal {
                 -webkit-backdrop-filter: none;
             }
 
+            :host([minimized]) .header-buttons { flex: none; flex-wrap: nowrap; }
             :host([minimized]) .modal-title {
                 font-size: 12px;
             }
@@ -377,9 +339,21 @@ export class PlatformFileViewerModal extends PlatformModal {
                     right: max(8px, env(safe-area-inset-right, 0px));
                 }
 
-                .file-name {
-                    max-width: 12rem;
+                :host(:not([minimized])) .modal-header {
+                    border-radius: var(--radius-xl);
+                    gap: var(--space-1);
                 }
+                :host(:not([minimized])) .modal-title {
+                    flex: 1 1 0;
+                    max-width: 100%;
+                }
+                :host(:not([minimized])) .header-buttons { flex: 0 0 auto; }
+                :host(:not([minimized])) .header-buttons:has(platform-segmented-control) {
+                    flex-basis: 100%;
+                    max-width: 100%;
+                }
+                .header-buttons platform-segmented-control { margin-inline-end: auto; }
+                .file-name { max-width: 100%; }
             }
         `,
     ];
@@ -397,8 +371,6 @@ export class PlatformFileViewerModal extends PlatformModal {
         this._closeSyncComplete = false;
         this._headerDragging = false;
         this._headerDragState = null;
-        this._viewMode = '';
-        this._viewModeFileId = '';
         this._boundHeaderMouseMove = this._handleHeaderMouseMove.bind(this);
         this._boundHeaderMouseUp = this._handleHeaderMouseUp.bind(this);
     }
@@ -406,11 +378,10 @@ export class PlatformFileViewerModal extends PlatformModal {
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate?.(changed);
         if (changed.has('config') || changed.has('fileId') || changed.has('file')) {
-            if (this._resolvedFileId() !== this._viewModeFileId) {
+            if (this.mode.sync(this._resolvedFileId(), this.config)) {
                 this._dirty = null;
                 this._closeSyncComplete = false;
             }
-            this._syncViewModeFromConfig();
         }
     }
 
@@ -419,57 +390,15 @@ export class PlatformFileViewerModal extends PlatformModal {
         return Boolean(config && config.handler === 'data_table' && config.data_table);
     }
 
-    _textPresentation(): string {
-        const config = this.config;
-        const text = config !== null && isPlainRecord(config.text) ? config.text : null;
-        if (!config || config.handler !== 'text' || !text) {
-            return '';
-        }
-        const presentation = text.presentation;
-        if (presentation === 'html' || presentation === 'markdown') {
-            return presentation;
-        }
-        return '';
-    }
-
-    _defaultViewModeFromConfig(): 'preview' | 'source' {
-        const config = this.config;
-        const text = config !== null && isPlainRecord(config.text) ? config.text : null;
-        if (!text) {
-            return 'source';
-        }
-        const mode = text.default_view_mode;
-        if (mode === 'preview' || mode === 'source') {
-            return mode;
-        }
-        return 'source';
-    }
-
-    _syncViewModeFromConfig(): void {
-        const fileId = this._resolvedFileId();
-        const presentation = this._textPresentation();
-        if (!presentation) {
-            this._viewMode = '';
-            this._viewModeFileId = fileId;
-            return;
-        }
-        if (fileId !== this._viewModeFileId || this._viewMode.length === 0) {
-            this._viewMode = this._defaultViewModeFromConfig();
-            this._viewModeFileId = fileId;
-        }
-    }
-
-    _setViewMode(mode: string): void {
-        if (mode !== 'preview' && mode !== 'source') {
-            throw new Error(`platform-file-viewer-modal: invalid viewMode ${mode}`);
-        }
-        if (!this._textPresentation()) {
-            throw new Error('platform-file-viewer-modal: viewMode unavailable for this file');
-        }
-        this._viewMode = mode;
+    override updated(changed: PropertyValues<this>): void {
+        super.updated(changed);
+        if (this.minimized || !this.isConnected) return;
+        const header = this.renderRoot.querySelector('.modal-header');
+        if (header) this.headerSize.observe(header, { box: 'border-box' });
     }
 
     override disconnectedCallback(): void {
+        this.headerSize.disconnect();
         this._endHeaderDrag();
         super.disconnectedCallback();
     }
@@ -721,46 +650,11 @@ export class PlatformFileViewerModal extends PlatformModal {
         window.open(downloadUrl, '_blank', 'noopener,noreferrer');
     }
 
-    _renderTypeHeaderActions(): unknown {
-        if (this._isDataTable()) {
-            return nothing;
-        }
-        const presentation = this._textPresentation();
-        if (!presentation) {
-            return nothing;
-        }
-        const viewMode = this._viewMode.length > 0 ? this._viewMode : this._defaultViewModeFromConfig();
-        const previewLabel = this.t('file_viewer.view_preview');
-        const rawLabel = this.t('file_viewer.view_raw');
-        return html`
-            <div class="header-type-actions" role="group" aria-label=${this.t('file_viewer.view_mode_group')}>
-                <button
-                    type="button"
-                    class="header-btn header-btn-label ${viewMode === 'preview' ? 'header-btn-active' : ''}"
-                    title=${previewLabel}
-                    aria-label=${previewLabel}
-                    aria-pressed=${viewMode === 'preview' ? 'true' : 'false'}
-                    ?disabled=${this._syncing}
-                    @click=${() => this._setViewMode('preview')}
-                >${previewLabel}</button>
-                <button
-                    type="button"
-                    class="header-btn header-btn-label ${viewMode === 'source' ? 'header-btn-active' : ''}"
-                    title=${rawLabel}
-                    aria-label=${rawLabel}
-                    aria-pressed=${viewMode === 'source' ? 'true' : 'false'}
-                    ?disabled=${this._syncing}
-                    @click=${() => this._setViewMode('source')}
-                >${rawLabel}</button>
-            </div>
-        `;
-    }
-
     override renderHeaderActions(): TemplateResult {
         const title = this.minimized ? this.t('file_viewer.restore') : this.t('file_viewer.minimize');
         const downloadUrl = this._resolveDownloadUrl();
         return html`
-            ${this._renderTypeHeaderActions()}
+            ${this.mode.render({ disabled: this._syncing })}
             ${downloadUrl.length > 0 && !this._isDataTable() ? html`
                 <button
                     type="button"
@@ -788,18 +682,14 @@ export class PlatformFileViewerModal extends PlatformModal {
 
     override renderBody(): TemplateResult {
         const fileId = this._resolvedFileId();
-        const presentation = this._textPresentation();
-        const viewMode = presentation
-            ? (this._viewMode.length > 0 ? this._viewMode : this._defaultViewModeFromConfig())
-            : '';
         return html`
-            <div class="viewer-shell ${this._isDataTable() ? 'viewer-shell-data-table' : ''}">
+            <div class="viewer-shell">
                 ${this.config
                     ? html`
                         <platform-document-viewer-host
                             .fileId=${fileId}
                             .openConfig=${this.config}
-                            .viewMode=${viewMode}
+                            .viewMode=${this.mode.value}
                             .suspended=${this.minimized}
                             @editor-error=${this._onEditorError}
                             @document-state=${this._onDocumentState}

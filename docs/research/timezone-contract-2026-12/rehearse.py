@@ -12,16 +12,18 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import asyncpg
-from asyncpg.exceptions import PostgresError
+from asyncpg.exceptions import CheckViolationError, PostgresError
 from oxyde import Field, Model, db, execute_raw
-from oxyde.migrations import MigrationContext, apply_migrations
+from oxyde.migrations import apply_migrations
 from pydantic import AwareDatetime, TypeAdapter, ValidationError
 
 from core.calendar.reminders import meeting_reminder
-from core.db.instant_migration import migrate_instants
+from core.db.instant_migration import postgres_instant_sql
 from core.db.instant_reconciliation import RowEvidence, TableEvidence, TimeEvidence, reconcile_table
 from core.db.migration_manifest import load_migration_manifest
 from core.models.calendar_models import CalendarEvent, CalendarEventSource
+from core.types import parse_json_object
+from core.utils.time import format_instant
 from scripts.testing.instant_schema import QUERY
 
 ROOT = Path(__file__).parent
@@ -139,9 +141,10 @@ async def check_time_origins(c: asyncpg.Connection) -> None:
         INSERT INTO public.origin_probe VALUES (1, '2012-06-01 00:15:00.123456',
             '2012-06-01 00:15:00.123456', '2012-06-01 00:15:00.123456+05:45', NULL);
     """)
-    ctx = MigrationContext(dialect="postgres")
-    migrate_instants(ctx, utc={"clock_probe": ("stamp",), "origin_probe": ("clock", "precise")},
-                     unzoned={"origin_probe": ("local_value", "absent")})
+    statements = tuple(postgres_instant_sql(
+        utc={"clock_probe": ("stamp",), "origin_probe": ("clock", "precise")},
+        unzoned={"origin_probe": ("local_value", "absent")},
+    ))
     for zone in ("America/New_York", "Asia/Kathmandu", "UTC"):
         transaction = c.transaction()
         await transaction.start()
@@ -149,7 +152,7 @@ async def check_time_origins(c: asyncpg.Connection) -> None:
             physical = "SELECT pg_relation_filenode('public.clock_probe')"
             before = await c.fetchval(physical)
             _ = await c.fetchval("SELECT set_config('TimeZone', $1, true)", zone)
-            for query in ctx._sql_statements:
+            for query in statements:
                 _ = await c.execute(query)
             assert before and await c.fetchval(physical) == before
             assert await c.fetchval("""
@@ -163,7 +166,7 @@ async def check_time_origins(c: asyncpg.Connection) -> None:
                     AND absent IS NULL AND pg_typeof(absent) = 'timestamptz'::regtype
                 FROM origin_probe WHERE id = 1
             """)
-            for query in ctx._sql_statements:
+            for query in statements:
                 _ = await c.execute(query)
             assert await c.fetchval(physical) == before
         finally:
@@ -295,7 +298,7 @@ async def check_receipt_migration(c: asyncpg.Connection, directory: str) -> None
     ]
     try:
         _ = await c.execute(change, '"2026-10-25T02:30:00Z"')
-    except asyncpg.CheckViolationError as exc:
+    except CheckViolationError as exc:
         assert exc.constraint_name == "calendar_receipt_column_only"
     else:
         raise AssertionError("Duplicate receipt in metadata accepted")
@@ -360,7 +363,8 @@ async def check_calendar() -> None:
     assert confirmed and confirmed.metadata["revision"] == "two"
     assert confirmed.sync_join_reminder_sent_at == confirmed.updated_at
     assert "sync_join_reminder_sent_at" not in confirmed.metadata
-    assert confirmed.model_dump(mode="json")["sync_join_reminder_sent_at"].endswith("Z")
+    wire = parse_json_object(confirmed.model_dump_json())
+    assert wire["sync_join_reminder_sent_at"] == format_instant(confirmed.updated_at)
     assert not await confirmed.reminder_pending()
     assert not await confirmed.mark_reminder_sent_if_unchanged()
     assert not await CalendarEvent.list_unsent_platform_meeting_reminders_by_start_at_asc(
@@ -371,6 +375,32 @@ async def check_calendar() -> None:
     assert await CalendarEvent.by_event_id("company", event.event_id) is None
     print("calendar: merge, ORM, raw tick, reminder, JSON, invalid update + bulk blocked")
     print("receipt: UTC, 1/8 concurrent writes, same revision, metadata intact, stale/repeated/deleted writes blocked")
+
+
+async def check_sandbox_clock(c: asyncpg.Connection, service: str) -> None:
+    """Запросы, которые компилирует Rust. В одной транзакции now() неизменен."""
+    sql = ROOT.parents[2] / "apps/sandbox/src"
+    for zone in ("Asia/Kathmandu", "America/New_York", "Europe/Berlin", "UTC"):
+        async with c.transaction():
+            _ = await c.fetchval("SELECT set_config('TimeZone', $1, true)", zone)
+            if service == "shared":
+                guest = """{"sandbox_guest_id":"clock","company_id":"c","branch_id":"b","flow_id":"f",
+                    "node_id":"n","catalog_id":"cat","language":"python","invoke_kind":"cli",
+                    "invoke_argv":["python"],"build_status":"ready"}"""
+                assert await c.execute((sql / "publish_guest.sql").read_text(), guest) == "INSERT 0 1"
+                assert await c.fetchval(
+                    "SELECT updated_at = now() FROM sandbox_guests WHERE sandbox_guest_id='clock'"
+                )
+            else:
+                _ = await c.execute(
+                    (sql / "record_compute.sql").read_text(),
+                    zone, "trace", "OK", "company", "user", "default", 1234567, "{}",
+                )
+                assert await c.fetchval("""
+                    SELECT end_time = now() AND end_time - start_time = interval '1.234567 s'
+                    FROM spans WHERE span_id = $1
+                """, zone)
+    print(service, "Sandbox SQL: 4 session zones, original instants preserved")
 
 
 async def check_chain(
@@ -416,6 +446,8 @@ async def check_chain(
         assert {(r["table_name"], r["column_name"]) for r in after} == expected, database
         assert all(r["sql_type"] == "timestamp with time zone" for r in after)
         assert await apply_migrations(directory) == []
+        if service in {"tracing", "shared"}:
+            await check_sandbox_clock(c, service)
         if service == "shared":
             await check_calendar()
         print(database, len(chain), "migrations,", len(after), "columns, second run empty")

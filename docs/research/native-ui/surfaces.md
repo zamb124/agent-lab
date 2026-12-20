@@ -195,10 +195,10 @@
 | Modal | `office-catalog-rag-modal` | `OfficeCatalogRagModal.modalKind` | [catalog-rag-modal.ts · 364](../../../apps/office/ui/modals/catalog-rag-modal.ts#L364) |
 | Modal | `office-document-create-empty-modal` | `OfficeDocumentCreateEmptyModal.modalKind` | [document-create-empty-modal.ts · 197](../../../apps/office/ui/modals/document-create-empty-modal.ts#L197) |
 | Modal | `office-document-rename-modal` | `OfficeDocumentRenameModal.modalKind` | [document-rename-modal.ts · 147](../../../apps/office/ui/modals/document-rename-modal.ts#L147) |
-| Modal | `office-document-upload-modal` | `OfficeDocumentUploadModal.modalKind` | [document-upload-modal.ts · 380](../../../apps/office/ui/modals/document-upload-modal.ts#L380) |
+| Modal | `office-document-upload-modal` | `OfficeDocumentUploadModal.modalKind` | [document-upload-modal.ts · 345](../../../apps/office/ui/modals/document-upload-modal.ts#L345) |
 | Modal | `office-namespace-create-modal` | `OfficeNamespaceCreateModal.modalKind` | [namespace-create-modal.ts · 31](../../../apps/office/ui/modals/namespace-create-modal.ts#L31) |
 | Page | `office-document-editor-page` | — | [document-editor-page.ts · 435](../../../apps/office/ui/pages/document-editor-page.ts#L435) |
-| Page | `office-documents-explorer-page` | — | [documents-explorer-page.ts · 1475](../../../apps/office/ui/pages/documents-explorer-page.ts#L1475) |
+| Page | `office-documents-explorer-page` | — | [documents-explorer-page.ts · 1376](../../../apps/office/ui/pages/documents-explorer-page.ts#L1376) |
 | Page | `office-public-preview-page` | — | [office-public-preview-page.ts · 264](../../../apps/office/ui/pages/office-public-preview-page.ts#L264) |
 
 ## provider_litserve

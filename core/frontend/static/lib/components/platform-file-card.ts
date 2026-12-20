@@ -119,6 +119,28 @@ export class PlatformFileCard extends PlatformElement {
             }
             .actions { display: flex; }
             .meta { overflow-wrap: anywhere; }
+            :host([action='preview']) .card {
+                display: grid;
+                min-height: 0;
+                grid-template-columns: auto minmax(0, 1fr) auto;
+                align-items: center;
+                column-gap: var(--space-3);
+                row-gap: var(--space-1);
+                padding: var(--space-3);
+            }
+            :host([action='preview']) .card-head { display: contents; }
+            :host([action='preview']) .checkbox-wrap { display: none; }
+            :host([action='preview']) .icon-wrap { grid-area: 1 / 1 / 3; }
+            :host([action='preview']) .actions { grid-area: 1 / 3 / 3; }
+            :host([action='preview']) :is(.title, .meta) { grid-column: 2; }
+            ::slotted([slot='status']) { grid-column: 1 / -1; }
+            :host([action='preview']) .title {
+                white-space: normal;
+                overflow-wrap: anywhere;
+                display: -webkit-box;
+                -webkit-box-orient: vertical;
+                -webkit-line-clamp: 2;
+            }
         `,
     ];
 
@@ -147,6 +169,7 @@ export class PlatformFileCard extends PlatformElement {
     override render(): TemplateResult {
         const iconKey = this.entry.icon;
         const catalog = this.entry.catalog;
+        const meta = catalog ? this.typeLabel : this.dateLabel;
         return html`
             <div
                 class="card file-entry"
@@ -165,10 +188,11 @@ export class PlatformFileCard extends PlatformElement {
                     <div class="actions"><slot name="actions"></slot></div>
                 </div>
                 ${this.entry.title('title')}
-                <div class="meta">${this.entry.size} · ${catalog ? this.typeLabel : this.dateLabel}</div>
+                <div class="meta">${this.entry.size}${meta ? ` · ${meta}` : nothing}</div>
                 ${!catalog && this.retentionLabel
                     ? html`<div class="meta">${this.retentionLabel}</div>`
                     : nothing}
+                ${this.action === 'preview' ? html`<slot name="status"></slot>` : nothing}
                 ${!catalog && this.typeLabel
                     ? html`<div class="meta">${this.typeLabel}</div>`
                     : nothing}

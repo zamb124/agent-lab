@@ -8,7 +8,7 @@ import { PlatformPopover } from '@platform/lib/components/platform-popover.js';
 import '@platform/lib/components/platform-icon.js';
 
 /** The tree offers management commands only. The explorer also navigates and creates folders. */
-export function catalogActions(
+function catalogActions(
     catalog: Record<string, unknown>,
     hasChildren: boolean,
     t: (key: string) => string,
@@ -43,7 +43,7 @@ export class OfficeEntryActionsMenu extends PlatformElement {
 
     static override properties = {
         menuOpen: { type: Boolean, attribute: 'menu-open', reflect: true },
-        details: { type: Boolean },
+        surface: { type: String },
         deleted: { type: Boolean },
         fileMissing: { type: Boolean, attribute: 'file-missing' },
         catalog: { attribute: false },
@@ -52,7 +52,8 @@ export class OfficeEntryActionsMenu extends PlatformElement {
     };
 
     declare menuOpen: boolean;
-    declare details: boolean;
+    declare surface: 'tree' | 'explorer' | 'details';
+    private point?: { x: number; y: number } | undefined;
     declare deleted: boolean;
     declare fileMissing: boolean;
     declare catalog: Record<string, unknown> | null;
@@ -75,7 +76,7 @@ export class OfficeEntryActionsMenu extends PlatformElement {
     constructor() {
         super();
         this.menuOpen = false;
-        this.details = false;
+        this.surface = 'explorer';
         this.deleted = false;
         this.fileMissing = false;
         this.catalog = null;
@@ -83,31 +84,39 @@ export class OfficeEntryActionsMenu extends PlatformElement {
         this.entryLabel = '';
     }
 
+    openAt(x: number, y: number): void {
+        this.point = { x, y };
+        this.menuOpen = true;
+        const popover = this.renderRoot.querySelector('platform-popover');
+        if (popover instanceof PlatformPopover) popover.show(this.point);
+    }
+
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
         if (!changed.has('menuOpen') || !this.menuOpen) return;
         const anchor = this.renderRoot.querySelector('button.trigger');
         const popover = this.renderRoot.querySelector('platform-popover');
-        if (anchor instanceof HTMLButtonElement && popover instanceof PlatformPopover) popover.show(anchor);
+        if (anchor instanceof HTMLButtonElement && popover instanceof PlatformPopover) popover.show(this.point ?? anchor);
     }
 
     private items(): PlatformMenuItem[] {
-        if (this.catalog) return catalogActions(this.catalog, this.hasChildCatalogs, key => this.t(key), this.details ? 'details' : 'explorer');
+        if (this.catalog) return catalogActions(this.catalog, this.hasChildCatalogs, key => this.t(key), this.surface);
         if (this.deleted) return [
             { id: 'restore', label: this.t('trash.restore') },
             { id: 'delete', label: this.t('trash.deletePermanent'), icon: 'trash', danger: true },
         ];
         const actions: PlatformMenuItem[] = [];
         if (!this.fileMissing) {
-            if (!this.details) actions.push({ id: 'open', label: this.t('list.open'), icon: 'external-link' });
+            if (this.surface !== 'details') actions.push({ id: 'open', label: this.t('list.open'), icon: 'external-link' });
             actions.push({ id: 'rename', label: this.t('list.rename'), icon: 'edit' });
-            if (!this.details) actions.push({ id: 'share', label: this.t('access.menuShare'), icon: 'link' });
+            if (this.surface !== 'details') actions.push({ id: 'share', label: this.t('access.menuShare'), icon: 'link' });
         }
         actions.push({ id: 'delete', label: this.t('list.delete'), icon: 'trash', danger: true });
         return actions;
     }
 
     private close(restore: boolean) {
+        this.point = undefined;
         this.menuOpen = false;
         if (restore) this.renderRoot.querySelector<HTMLButtonElement>('button.trigger')?.focus({ preventScroll: true });
     }
@@ -121,12 +130,13 @@ export class OfficeEntryActionsMenu extends PlatformElement {
     }
 
     override render() {
-        const title = this.details ? this.t('toolbar.moreActions') : this.t('list.colActions');
+        const title = this.surface === 'tree' ? this.t('tree.catalogMenu')
+            : this.surface === 'details' ? this.t('toolbar.moreActions') : this.t('list.colActions');
         const label = this.entryLabel ? `${title} · ${this.entryLabel}` : title;
         return html`
             <button class="trigger surface-action" type="button" title=${title} aria-label=${label}
                 aria-haspopup="menu" aria-expanded=${String(this.menuOpen)}
-                @click=${() => { this.menuOpen = !this.menuOpen; }}
+                @click=${() => { if (this.menuOpen) this.close(false); else this.menuOpen = true; }}
                 @keydown=${(event: KeyboardEvent) => {
                     if (event.key !== 'ArrowDown') return;
                     event.preventDefault();

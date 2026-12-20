@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from hashlib import sha256
 from hmac import compare_digest
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException, Request
 from pydantic import TypeAdapter, ValidationError
@@ -15,15 +15,19 @@ from core.authz.service import AuthzService
 from core.capabilities import (
     CapabilityCallRequest,
     CapabilityCallResponse,
+    PlatformEffect,
     PlatformEffectEnvelope,
+    PlatformEffectOrigin,
     verify_execution_context,
 )
 from core.capabilities.cancellation import TaskCancellation
 from core.capabilities.models import DelegatedRead
-from core.capabilities.tokens import assert_capability_allowed
+from core.capabilities.tokens import assert_capability_allowed, execution_identity_digest
 from core.clients.redis_client import RedisClient
 from core.clients.service_client import ServiceClientError
 from core.errors.boundary import InvalidOperationArguments, PlatformUnavailableError
+from core.mail.exceptions import MailError
+from core.mail.http_errors import raise_http_for_mail_error
 from core.models import StrictBaseModel
 from core.tracing import attributes as tracing_attr
 from core.tracing.context import (
@@ -36,6 +40,33 @@ from core.types import (
     JsonObject,
     JsonValue,
 )
+from core.utils.time import utcnow
+
+
+def issue_platform_effect(request: CapabilityCallRequest, effect: PlatformEffect) -> PlatformEffectEnvelope:
+    effect_id = str(uuid4())
+    call_id = str(uuid4())
+    context = request.context
+    causation_id = context.source_tool_call_id or call_id
+    return PlatformEffectEnvelope(
+        effect_id=effect_id,
+        issued_at=utcnow(),
+        origin=PlatformEffectOrigin(
+            capability_call_id=call_id,
+            causation_id=causation_id,
+            capability_name=request.name,
+            execution_identity_sha256=execution_identity_digest(context),
+            company_id=context.company_id,
+            flow_id=context.flow_id,
+            branch_id=context.branch_id,
+            session_id=context.session_id,
+            task_id=context.task_id,
+            context_id=context.context_id,
+            source_node_id=context.source_node_id,
+            source_tool_call_id=context.source_tool_call_id,
+        ),
+        effect=effect,
+    )
 
 
 class DomainOperation(StrictBaseModel):
@@ -152,6 +183,8 @@ async def invoke_operation(
         if exc.status_code is not None and 400 <= exc.status_code < 500:
             raise HTTPException(status_code=exc.status_code, detail=exc.http_detail()) from exc
         raise PlatformUnavailableError("Capability service unavailable") from exc
+    except MailError as exc:
+        raise_http_for_mail_error(exc)
     except InvalidOperationArguments as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ValidationError as exc:

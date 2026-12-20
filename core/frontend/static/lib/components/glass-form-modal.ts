@@ -10,6 +10,12 @@ import { formStyles } from '../styles/shared/form.styles.js';
 import './platform-button.js';
 import { platformConfirm } from './platform-confirm-modal.js';
 
+interface BusyCancel {
+    label: string;
+    disabled: boolean;
+    run: () => void;
+}
+
 export class PlatformFormModal extends PlatformModal {
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
@@ -69,7 +75,7 @@ export class PlatformFormModal extends PlatformModal {
     }
 
     /** Named actions stay in the footer at every width, including after a resize. */
-    protected footerSubmit?(): { label: string; disabled?: boolean; busy?: boolean };
+    protected footerSubmit?(): { label: string; disabled?: boolean; busy?: boolean; busyCancel?: BusyCancel };
 
     protected override get saveInFooter(): boolean {
         return this.footerSubmit !== undefined || this._compact.matches;
@@ -198,18 +204,21 @@ export class PlatformFormModal extends PlatformModal {
     protected renderSubmitFooter(options: {
         label: string;
         cancelLabel: string;
+        busyCancel?: BusyCancel;
         busy: boolean;
         disabled?: boolean;
         error?: string;
         extra?: TemplateResult;
         submit: () => void | Promise<void>;
     }): TemplateResult {
+        const stop = options.busy ? options.busyCancel : undefined;
         return html`
             <div class="form-footer">
                 ${options.error ? html`<div role="alert">${options.error}</div>` : nothing}
                 ${options.extra}
-                <platform-button variant="ghost" ?disabled=${options.busy} @click=${this.close}>
-                    ${options.cancelLabel}
+                <platform-button variant="ghost" ?disabled=${stop ? stop.disabled : options.busy}
+                    @click=${stop ? stop.run : this.close}>
+                    ${stop ? stop.label : options.cancelLabel}
                 </platform-button>
                 <platform-button variant="primary" ?disabled=${options.busy || options.disabled}
                     ?loading=${options.busy} @click=${options.submit}>

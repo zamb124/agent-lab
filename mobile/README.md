@@ -13,7 +13,7 @@
 | **Android** — Capacitor, AndroidManifest, App Links, FCM | [`android/README.md`](android/README.md) |
 | **App Store** — где кликать в Apple | [`docs/APPLE_MANUAL.md`](docs/APPLE_MANUAL.md) |
 | **App Store** — поля и тексты Linnex | [`docs/APP_STORE_LINNEX.md`](docs/APP_STORE_LINNEX.md) |
-| **RuStore** — подписанный APK, проверка и обновление черновика | [Инструкция выпуска](../.cursor/skills/mobile-engineer/rustore.md) · [Доступ к API](docs/ASO.md#доступ-к-rustore) |
+| **RuStore** — отдельный APK с подписью Play для устройств без Google Play, проверка и обновление черновика | [Инструкция выпуска](../.cursor/skills/mobile-engineer/rustore.md) · [Доступ к API](docs/ASO.md#доступ-к-rustore) |
 | **Google Play** — где кликать в Console | [`docs/PLAY_MANUAL.md`](docs/PLAY_MANUAL.md) |
 | **Google Play** — поля и тексты Linnex | [`docs/PLAY_LINNEX.md`](docs/PLAY_LINNEX.md) |
 | **Push** — паритет Web / APNs / FCM | [`docs/PUSH_PARITY.md`](docs/PUSH_PARITY.md) |

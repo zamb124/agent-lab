@@ -70,7 +70,7 @@ npm ci && npm run "cap:${os}:sync" && npm run "cap:${os}:open"
 
 1. Из корня выполни `make mobile` и `make mobile-check`. После перерыва пройди [проверку доступов и требований](release.md). Карточки уже созданы, ссылки в таблице выше.
 2. Для каждой пары выбери `PRODUCT=linnex|agents` и `PLATFORM=ios|android`. `VERSION` — версия для пользователя. `BUILD` — целое выше всех загруженных для этой пары. В примере замени оба значения.
-3. `mobile-build` проверяет сборку локально. `mobile-internal` сам собирает заново и отправляет тестировщикам. На Android отправка через эту команду идёт только в Google Play internal. Для RuStore проверь [существующую версию и подписанный APK](rustore.md).
+3. `mobile-build` проверяет сборку локально. `mobile-internal` сам собирает заново и отправляет тестировщикам. На Android отправка через эту команду идёт только в Google Play internal. Для RuStore используй [режим сборки без разбиения APK](rustore.md) с тем же сертификатом. Проверь обновление на Android без Google Play и вход через «Демо» в оба продукта.
 
 ```bash
 make mobile-build PRODUCT=agents PLATFORM=ios VERSION=1.0.1 BUILD=3

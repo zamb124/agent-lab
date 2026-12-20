@@ -3,12 +3,27 @@
 from pathlib import Path
 from unittest import TestCase
 
-from scripts.tools.ui_audit import reducer_findings, section_pipeline, stack_builds_ui
+from scripts.tools.ui_audit import (
+    operation_consumers,
+    reducer_findings,
+    section_pipeline,
+    stack_builds_ui,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 
 
 class TestUiAudit(TestCase):
+    def test_silent_operations_track_their_own_failure(self) -> None:
+        source = """
+            private readonly register = this.useOp('office/document_upload');
+            this._other = this.useOp("office/edit");
+            // this._other.error
+            if (this.register.failureStatus === 403) showDenied();
+        """
+        self.assertEqual(operation_consumers(source), [("office/document_upload", True), ("office/edit", False)])
+        self.assertEqual(operation_consumers("this._save = this.useOp('x/save'); show(this._save.error)"), [("x/save", True)])
+
     def test_stack_builds_ui(self) -> None:
         checks = section_pipeline()
         self.assertTrue(checks["make test-up собирает UI (mk/test.mk)"])

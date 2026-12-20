@@ -5,7 +5,9 @@
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
-import './office-catalog-context-menu.js';
+import { repeat } from 'lit/directives/repeat.js';
+import { surfaceActionStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { OfficeEntryActionsMenu } from './office-entry-actions-menu.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 import '@platform/lib/components/platform-empty-state.js';
 
@@ -50,6 +52,7 @@ export class OfficeExplorerTree extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        surfaceActionStyles,
         css`
             :host {
                 display: flex;
@@ -75,7 +78,7 @@ export class OfficeExplorerTree extends PlatformElement {
                 display: inline-flex;
                 gap: var(--space-1);
             }
-            .head-btn {
+            .head-btn, .mini-btn {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
@@ -86,10 +89,6 @@ export class OfficeExplorerTree extends PlatformElement {
                 background: var(--glass-solid-subtle);
                 color: var(--text-secondary);
                 cursor: pointer;
-            }
-            .head-btn:hover {
-                color: var(--accent);
-                border-color: var(--accent);
             }
             .list {
                 flex: 1;
@@ -137,9 +136,6 @@ export class OfficeExplorerTree extends PlatformElement {
                 font-size: var(--text-sm);
                 font-weight: var(--font-medium);
                 transition: var(--motion-transition-interactive);
-            }
-            .treeitem:hover {
-                background: var(--glass-solid-subtle);
             }
             .treeitem.active {
                 background: var(--documents-selected-bg);
@@ -190,28 +186,10 @@ export class OfficeExplorerTree extends PlatformElement {
             .row-actions {
                 display: inline-flex;
                 gap: var(--space-1);
-                opacity: 0;
                 flex-shrink: 0;
             }
-            .treeitem:hover .row-actions,
-            .treeitem:focus-within .row-actions {
-                opacity: 1;
-            }
-            .mini-btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: var(--space-8);
-                height: var(--space-8);
-                border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-md);
-                background: var(--glass-solid-subtle);
-                color: var(--text-secondary);
-                cursor: pointer;
-            }
-            .mini-btn:hover {
-                color: var(--accent);
-                border-color: var(--accent);
+            @media (pointer: fine) and (hover: hover) {
+                .treeitem:not(:hover, :focus-within) .row-actions { opacity: 0; }
             }
             .children {
                 margin-left: var(--space-3);
@@ -226,23 +204,8 @@ export class OfficeExplorerTree extends PlatformElement {
         this.activeCatalogId = '';
         this.expandedCatalogIds = [];
         this._dropTargetCatalogId = '';
-        this._contextMenu = null;
-        this._onDocumentClick = () => this._hideContextMenu();
     }
     private _dropTargetCatalogId: string;
-    private _contextMenu: { x: number; y: number; catalog: CatalogRecord; hasChildCatalogs: boolean } | null;
-    private _onDocumentClick: () => void;
-
-
-    override connectedCallback(): void {
-        super.connectedCallback();
-        this.useDomEvent(document, 'click', this._onDocumentClick);
-    }
-
-
-    private _onDocumentClickHandler() {
-        this._hideContextMenu();
-    }
 
     private _catalogExpanded(catalogId: string) {
         return Array.isArray(this.expandedCatalogIds) && this.expandedCatalogIds.includes(catalogId);
@@ -266,43 +229,13 @@ export class OfficeExplorerTree extends PlatformElement {
         this.emit('create-catalog', { parentCatalogId: parentId });
     }
 
-    private _showContextMenu(clientX: number, clientY: number, catalog: CatalogRecord, hasChildCatalogs: boolean) {
-        this._contextMenu = { x: clientX, y: clientY, catalog, hasChildCatalogs };
-        this.requestUpdate();
-    }
-
-    private _hideContextMenu() {
-        if (this._contextMenu !== null) {
-            this._contextMenu = null;
-            this.requestUpdate();
-        }
-    }
-
-    private _openContextMenuFromEvent(e: MouseEvent, catalog: CatalogRecord, hasChildCatalogs: boolean) {
-        e.preventDefault();
-        e.stopPropagation();
-        this._showContextMenu(e.clientX, e.clientY, catalog, hasChildCatalogs);
-    }
-
-    private _openContextMenuFromButton(e: MouseEvent, catalog: CatalogRecord, hasChildCatalogs: boolean) {
-        e.preventDefault();
-        e.stopPropagation();
-        const target = e.currentTarget;
-        if (!(target instanceof HTMLElement)) {
-            throw new Error('office-explorer-tree: context menu target required');
-        }
-        const rect = target.getBoundingClientRect();
-        this._showContextMenu(rect.right, rect.bottom, catalog, hasChildCatalogs);
-    }
-
-    private _onContextAction(e: CustomEvent<{ action?: unknown; catalog?: unknown }>) {
-        const action = e.detail && e.detail.action;
-        const catalog = e.detail && e.detail.catalog;
-        this._hideContextMenu();
-        if (typeof action !== 'string' || !catalog) {
-            return;
-        }
-        this.emit('catalog-action', { action, catalog });
+    private _openContextMenu(event: MouseEvent) {
+        const row = event.currentTarget;
+        if (!(row instanceof HTMLElement)) return;
+        const menu = row.querySelector('office-entry-actions-menu');
+        if (!(menu instanceof OfficeEntryActionsMenu)) return;
+        event.preventDefault();
+        menu.openAt(event.clientX, event.clientY);
     }
 
     private _onCatalogDragOver(e: DragEvent, catalogId: string) {
@@ -342,7 +275,7 @@ export class OfficeExplorerTree extends PlatformElement {
         return html`
             <div class="tree-row">
                 <button
-                    class="toggle ${expanded ? 'expanded' : ''}"
+                    class="toggle surface-action ${expanded ? 'expanded' : ''}"
                     type="button"
                     aria-label=${catalog.title}
                     aria-expanded=${hasChildren ? String(expanded) : nothing}
@@ -354,13 +287,13 @@ export class OfficeExplorerTree extends PlatformElement {
                 <div
                     class="treeitem ${active ? 'active' : ''} ${dropTarget ? 'drop-target' : ''}"
                     role="treeitem"
-                    @contextmenu=${(e: MouseEvent) => this._openContextMenuFromEvent(e, catalog, hasChildren)}
+                    @contextmenu=${this._openContextMenu}
                     @dragover=${(e: DragEvent) => this._onCatalogDragOver(e, catalog.catalog_id)}
                     @dragleave=${(e: DragEvent) => this._onCatalogDragLeave(e, catalog.catalog_id)}
                     @drop=${(e: DragEvent) => this._onCatalogDrop(e, catalog)}
                 >
                     <button
-                        class="item-main"
+                        class="item-main surface-action"
                         type="button"
                         @click=${() => this._selectCatalog(catalog.catalog_id)}
                     >
@@ -375,7 +308,7 @@ export class OfficeExplorerTree extends PlatformElement {
                     </button>
                     <div class="row-actions">
                         <button
-                            class="mini-btn"
+                            class="mini-btn surface-action"
                             type="button"
                             title=${this.t('tree.newSubcatalog')}
                             @click=${(e: MouseEvent) => { e.stopPropagation(); this._createCatalog(catalog.catalog_id); }}
@@ -383,21 +316,20 @@ export class OfficeExplorerTree extends PlatformElement {
                             <platform-icon name="plus" size="14"></platform-icon>
                         </button>
                         ${catalog.is_owner === true ? html`
-                            <button
-                                class="mini-btn"
-                                type="button"
-                                title=${this.t('tree.catalogMenu')}
-                                @click=${(e: MouseEvent) => this._openContextMenuFromButton(e, catalog, hasChildren)}
-                            >
-                                <platform-icon name="more-vertical" size="14"></platform-icon>
-                            </button>
+                            <office-entry-actions-menu surface="tree" .catalog=${catalog} entry-label=${catalog.title}
+                                ?has-child-catalogs=${hasChildren}
+                                @action=${(event: CustomEvent<{ action: string }>) => {
+                                    event.stopPropagation();
+                                    this.emit('catalog-action', { action: event.detail.action, catalog });
+                                }}
+                            ></office-entry-actions-menu>
                         ` : null}
                     </div>
                 </div>
             </div>
             ${expanded ? html`
                 <div class="children">
-                    ${childCatalogs.map((child: CatalogRecord) => this._renderCatalogNode(child, catalogChildrenMap))}
+                    ${repeat(childCatalogs, child => child.catalog_id, (child: CatalogRecord) => this._renderCatalogNode(child, catalogChildrenMap))}
                 </div>
             ` : null}
         `;
@@ -408,12 +340,11 @@ export class OfficeExplorerTree extends PlatformElement {
         const catalogChildrenMap = _groupByParent(items, 'parent_catalog_id', 'catalog_id');
         const storedRoots = catalogChildrenMap.get('');
         const roots = storedRoots === undefined ? [] : storedRoots;
-        const menu = this._contextMenu;
         return html`
             <div class="head">
                 <span class="head-title">${this.t('explorer.catalogsTitle')}</span>
                 <div class="head-actions">
-                    <button class="head-btn" type="button" title=${this.t('catalogs.create')} @click=${() => this._createCatalog(null)}>
+                    <button class="head-btn surface-action" type="button" title=${this.t('catalogs.create')} @click=${() => this._createCatalog(null)}>
                         <platform-icon name="plus" size="14"></platform-icon>
                     </button>
                 </div>
@@ -421,17 +352,8 @@ export class OfficeExplorerTree extends PlatformElement {
             <div class="list" role="tree">
                 ${roots.length === 0 ? html`
                     <platform-empty-state icon="folder" title=${this.t('explorer.noCatalogsInline')}></platform-empty-state>
-                ` : roots.map((catalog: CatalogRecord) => this._renderCatalogNode(catalog, catalogChildrenMap))}
+                ` : repeat(roots, catalog => catalog.catalog_id, (catalog: CatalogRecord) => this._renderCatalogNode(catalog, catalogChildrenMap))}
             </div>
-            <office-catalog-context-menu
-                .x=${menu ? menu.x : 0}
-                .y=${menu ? menu.y : 0}
-                .catalog=${menu ? menu.catalog : null}
-                ?has-child-catalogs=${menu ? menu.hasChildCatalogs : false}
-                .visible=${menu !== null}
-                @ctx-action=${this._onContextAction}
-                @ctx-dismiss=${() => this._hideContextMenu()}
-            ></office-catalog-context-menu>
         `;
     }
 }

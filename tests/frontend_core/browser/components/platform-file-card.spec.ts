@@ -7,7 +7,7 @@ import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/platform-file-card.js';
 import { qs, shadow, type TestEl } from '../helpers/dom.js';
 
-describe('platform-file-card catalog', () => {
+describe('platform-file-card', () => {
     beforeEach(() => {
         resetPlatformState();
         bootstrapTestBus();
@@ -29,6 +29,26 @@ describe('platform-file-card catalog', () => {
         expect(icon.getAttribute('size')).to.equal('32');
         expect(qs(shadow(el), '.title').textContent).to.equal('Inbox');
         expect(qs(shadow(el), '.meta').textContent).to.equal('3 files · Catalog');
+    });
+
+    it('keeps preview status and removal independent of the file name', async () => {
+        const card = await fixture<TestEl>(html`
+            <platform-file-card action="preview" selectable file-name="Plan.pdf" file-size="12">
+                <button slot="actions" type="button">Remove</button>
+                <span slot="status">Uploading</span>
+            </platform-file-card>
+        `);
+        const root = shadow(card);
+        expect(qs(root, '.meta').textContent).to.equal('12 B');
+        expect(root.querySelector('button, input')).to.equal(null);
+        expect(qs(root, 'slot[name="status"]').assignedElements()).to.deep.equal([qs(card, '[slot="status"]')]);
+        const events: string[] = [];
+        for (const name of ['open', 'activate', 'select-toggle']) card.addEventListener(name, () => events.push(name));
+        const remove = qs(card, 'button');
+        remove.addEventListener('click', () => events.push('remove'));
+        qs(root, '.title').click();
+        remove.click();
+        expect(events).to.deep.equal(['remove']);
     });
 
     it('throws when catalog has no sizeLabel', async () => {

@@ -5,6 +5,12 @@
 import type { PlatformEvent } from './contract.js';
 import type { PlatformEventMap } from './wire/index.js';
 
+/** External updates without a request ID are independent of the in-flight operation. */
+export function isStaleOpResult(event: PlatformEvent, lastRequestId: string | null): boolean {
+    const source = event.meta.causation_id;
+    return typeof source === 'string' && lastRequestId !== null && source !== lastRequestId;
+}
+
 export function isPlainRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

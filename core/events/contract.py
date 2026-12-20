@@ -113,14 +113,14 @@ class EventDelivery(BaseModel):
             raise ValueError("EventDelivery.user_ids must be non-empty when set")
 
 
-def new_event_id() -> str:
+def generate_event_id() -> str:
     return f"e_{uuid.uuid4().hex}"
 
 
 class PlatformEvent(BaseModel):
     """Универсальная модель события платформы (Redis Stream `platform:events`)."""
 
-    event_id: str = Field(default_factory=new_event_id)
+    event_id: str = Field(default_factory=generate_event_id)
     type: str = Field(description="scope/entity/verb")
     company_id: str = Field(
         default=SYSTEM_COMPANY_ID,

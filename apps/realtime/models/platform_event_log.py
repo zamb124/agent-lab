@@ -163,6 +163,10 @@ class PlatformEventLog(PlatformModel):
             Index(["causation_id"]),
             Index(["deadline_at", "processing_state"]),
             Index(["company_id", "created_at"]),
+            Index(
+                ["updated_at", "event_id"], name="platform_event_log_pending_publication_idx",
+                where="publication_cursor IS NOT NULL",
+            ),
         ]
 
     def platform_event(self) -> PlatformEvent:

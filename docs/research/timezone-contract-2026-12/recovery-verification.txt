@@ -1,0 +1,14 @@
+OK migrations shared 0031_calendar_receipt
+OK migrations sync 0006_instants
+OK migrations realtime 0004_publication_cursor
+OK Calendar UTC -> Sync link + OpenFGA + short link
+OK PostgreSQL committed before real Redis outage, no false receipt
+OK SIGKILL before PostgreSQL acknowledgement, cursor 0
+OK Redis confirmed, Centrifugo stopped, no false receipt
+OK SIGKILL before PostgreSQL acknowledgement, cursor 1
+OK restart, 8 concurrent recoveries, 8 scheduler retries, one event, one receipt
+OK one stream entry, one private publication per recipient, outsider excluded
+OK PushConsumer, APNs/Android countdown, scoped timers and exact expiry. No device delivery.
+OK PushConsumer Redis group read 1, pending 0, DLQ 0
+OK start, move, cancel with 8 concurrent attempts each: 3 facts, stable timer, private details removed
+OK PushConsumer Redis group read 3, pending 0, DLQ 0

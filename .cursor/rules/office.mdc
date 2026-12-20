@@ -45,7 +45,7 @@ Documents (`apps/office`) — каталог файлов компании по�
 ## Контракты
 
 - Команды — `OFFICE_OPERATIONS` (`apps/office/realtime/`), REST — `apps/office/api/commands.py`; namespace на WS — `PlatformEvent.meta.namespace` → `require_namespace`; списки — `ListResponse[T]`/`OffsetPage[T]`.
-- HTTP без команды (`COMMAND_WS_HTTP_ALLOWLIST`, `PROTOCOL_HANDLERS`): `office/document_upload` (chunked Files), `office/document_editor_config`, `office/public_*`, callback OnlyOffice, `office-download`, `viewer-stream`/`viewer-frame`/`viewer-save`, export/import DataTable.
+- HTTP без команды (`COMMAND_WS_HTTP_ALLOWLIST`, `PROTOCOL_HANDLERS`): `office/document_upload` (подтверждение документа по `file_id` после передачи через `platform/file_create`), `office/document_editor_config`, `office/public_*`, callback OnlyOffice, `office-download`, `viewer-stream`/`viewer-frame`/`viewer-save`, export/import DataTable.
 - Anonymous маршруты (`route_config`): `/documents/api/v1/office-download`, `/onlyoffice/callback`, `/public/*`, `/viewer-stream|viewer-frame|viewer-save`; остальной `/documents/api/v1/*` — сессия.
 - Общие фабрики для других сервисов: `office-catalog-items.resource.ts` (`office/catalog_items`), `office-documents-browse.resource.ts` (browse для `platform.file_picker`); BFF-клонов во flows и wiki нет.
 - Tools flows и Lara — `ServiceClient("office")` → `/documents/api/v1/...` + `X-Platform-Namespace` (`apps/flows/tools/documents/`) → `tools.mdc`, `agent_skills.mdc`.
@@ -57,6 +57,8 @@ Documents (`apps/office`) — каталог файлов компании по�
 - Образ — `onlyoffice/documentserver` CE; slug компании `onlyoffice` зарезервирован (`validate_slug`).
 
 ## UI
+
+Выбор файлов и внешний drop в открытый каталог ведут в одну очередь `office.document_upload`. Передачей частей, прогрессом и очисткой управляет Files через `platform/file_create`. Office хранит подтверждённый `file_id` до закрытия окна и при отказе регистрации повторяет только привязку к исходному каталогу. При потере ответа после передачи всех частей исключить автоматическую повторную отправку. При смене компании, пользователя или пространства прекратить очередь. Полная выдача открытого каталога снимает отметки исчезнувших файлов. Отфильтрованная выдача сохраняет их.
 
 1. `apps/office/ui/` по канону фабрик (`frontend.mdc`, `ui_factories.mdc`); i18n-бандл `documents`, `this.t(...)` без кросс-сервисных префиксов.
 2. Проводник `office-documents-explorer-page`: в каталоге — сначала дочерние каталоги, затем файлы в тех же `platform-file-row`/`platform-file-card`; клик — выбор, двойной клик — открыть; дерево каталогов и nav-rail — в `<office-sidebar>`; стили — токены `--documents-*` и `documents-explorer.styles.ts`.
