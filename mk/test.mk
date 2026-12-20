@@ -63,7 +63,7 @@ AGENT_ACCESS_TESTS := \
     tests/capabilities/test_sandbox_exec_services.py::test_builtin_ids_match_the_executable_catalog \
     tests/capabilities/test_sandbox_exec_services.py::test_capability_manifest_and_docs_are_served_by_gateway \
     tests/capabilities/test_sandbox_exec_services.py::test_all_manifest_capabilities_have_sdk_methods_in_every_language \
-    tests/capabilities/test_codegen.py tests/capabilities/test_worktracker_capabilities.py \
+    tests/capabilities/test_codegen.py tests/capabilities/test_worktracker_capabilities.py tests/realtime/test_worktracker_commands.py \
     tests/flows/tools/test_capability_routed_tools.py::test_codegen_only_delegates_reviewed_wave_tools \
     tests/realtime/test_flows_commands.py::test_every_flows_operation_has_live_case \
     'tests/realtime/test_flows_commands.py::test_flows_op_ws_rest_identical[flows/flows/create_assistant_requested]' \

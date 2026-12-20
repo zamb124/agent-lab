@@ -18,8 +18,7 @@ interface SessionScope {
 export function readProject(body: unknown): ChatProject {
     if (!isPlainRecord(body) || typeof body.project_id !== 'string' || !body.project_id
         || typeof body.name !== 'string' || !body.name.trim()) throw new Error('flow-ui: invalid project');
-    const revision = body.revision;
-    const archived = body.archived;
+    const { revision, archived } = body;
     if ((revision !== undefined && (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1))
         || (archived !== undefined && typeof archived !== 'boolean')) throw new Error('flow-ui: invalid project state');
     return { project_id: body.project_id, name: body.name, revision, archived };
@@ -31,9 +30,8 @@ export function readSessionPage(body: unknown, scope: SessionScope) {
     }
     const projects = body.projects.map(readProject);
     const valid = (id: unknown): id is string | null => id === null || projects.some(p => p.project_id === id);
-    const active = body.active_project_id;
+    const { active_project_id: active, sessions: page } = body;
     const selected = scope.browse === undefined ? active : scope.browse;
-    const page = body.sessions;
     if (!valid(active) || !valid(selected) || !Array.isArray(page.items) || page.offset !== scope.offset
         || typeof page.limit !== 'number' || !Number.isInteger(page.limit) || page.limit < 1
         || typeof page.total !== 'number' || !Number.isInteger(page.total) || page.total < 0) {

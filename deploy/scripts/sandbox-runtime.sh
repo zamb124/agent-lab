@@ -11,7 +11,7 @@ if [[ -n "$workers" ]]; then
 fi
 src=$PWD
 controller=$(realpath "${1:?path to the Linux amd64 sandbox-controller binary}")
-printf '%s  %s\n' 9b820d8de45a48060f44146793b8610cb0173fe32d029c5de100cbb1e2cbe7c3 "$controller" | sha256sum -c -
+printf '%s  %s\n' 218f266b8c801b089061ad00714733fbae95122bc94374f65cd8396d792c8af6 "$controller" | sha256sum -c -
 root=/var/cache/linnex/sandbox
 install -d -m 0700 "$root"
 cd "$root"
