@@ -40,15 +40,11 @@ RUN --mount=type=bind,source=pyproject.toml,target=/app/pyproject.toml \
     --mount=type=bind,source=sdk,target=/app/sdk \
     --mount=type=cache,target=/root/.cache/uv \
     set -eu; \
-    uv export --frozen --only-group sync --no-emit-project -o /tmp/sync-requirements.txt; \
-    n=0; until uv pip install --python /opt/venv/bin/python --index-url "${PIP_INDEX_URL}" \
-      -r /tmp/sync-requirements.txt "silero-vad==6.2.3"; do \
-      n=$((n + 1)); \
-      if [ "$n" -ge 5 ]; then exit 1; fi; \
-      sleep $((n * 15)); \
-    done; \
+    uv export --frozen --only-group sync --no-emit-project -o /tmp/sync-requirements.txt >/dev/null; \
+    UV_HTTP_RETRIES=5 uv pip install --python /opt/venv/bin/python --index-url https://pypi.org/simple \
+      --require-hashes -r /tmp/sync-requirements.txt; \
     rm /tmp/sync-requirements.txt; \
-    /opt/venv/bin/python -B -c 'from livekit import rtc; print(rtc.Room)'
+    /opt/venv/bin/python -B -c 'from importlib.metadata import version; from livekit import rtc; print(rtc.Room, version("silero-vad"))'
 
 # Предсобранные библиотеки sandbox: под с readOnlyRootFilesystem не качает колёса на старте.
 # Каталоги читает uid 10001 (securityContext пода sandbox).
