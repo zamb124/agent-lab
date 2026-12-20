@@ -42,6 +42,15 @@ trap cleanup_pod EXIT
 
 log_section "Pre-pull ${IMAGE_REF} → ${MASTER_NODE_NAME}"
 
+# A cached or independently built app image must also pass the runtime check.
+# Old release images without the room service remain usable for rollback.
+pull_command='["true"]'
+pull_memory=64Mi
+if [[ "$IMAGE_REF" == linnex.cr.cloud.ru/agent-lab:* ]]; then
+  pull_command='["/bin/sh", "-ec", "if test -f /app/apps/sync/services/employee_room.py; then exec /opt/venv/bin/python -B -c \"from livekit import rtc; print(rtc.Room)\"; fi"]'
+  pull_memory=256Mi
+fi
+
 # Повторный запуск с тем же тегом: completed/failed pod может уже существовать.
 $K delete pod "$POD_NAME" -n "$NS" --ignore-not-found --wait=true >/dev/null
 
@@ -52,6 +61,7 @@ metadata:
   name: ${POD_NAME}
   namespace: ${NS}
 spec:
+  automountServiceAccountToken: false
   restartPolicy: Never
   nodeName: ${MASTER_NODE_NAME}
   imagePullSecrets:
@@ -60,13 +70,13 @@ spec:
     - name: pull
       image: ${IMAGE_REF}
       imagePullPolicy: ${PULL_POLICY}
-      command: ["true"]
+      command: ${pull_command}
       resources:
         requests:
           cpu: 10m
           memory: 16Mi
         limits:
-          memory: 64Mi
+          memory: ${pull_memory}
 EOF
 
 # kubectl wait --for=condition=Succeeded на Pod не работает: Succeeded — phase,
@@ -86,6 +96,7 @@ fi
 
 if [ "$(pod_phase)" != "Succeeded" ]; then
   log_error "Pre-pull pod ${POD_NAME}: phase=$(pod_phase)"
+  $K logs "$POD_NAME" -n "$NS" --tail=15 >&2 || true
   $K describe pod "$POD_NAME" -n "$NS" | tail -30 >&2 || true
   exit 1
 fi
