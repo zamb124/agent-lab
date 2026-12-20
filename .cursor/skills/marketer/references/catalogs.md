@@ -10,7 +10,7 @@
 
 ## Плагины и MCP
 
-Проверено 20.12.2026. Для подключения Linnex из чужого агента используй [карту каналов](../../agent-distribution/channels.md) с условиями приёма. [MCP Registry](https://modelcontextprotocol.io/registry/quickstart) принимает удалённый сервер. [GitHub](https://github.com/modelcontextprotocol/servers/blob/main/CONTRIBUTING.md) направляет авторов серверов в реестр MCP. Для [Gemini CLI](https://geminicli.com/docs/extensions/releasing/) нужны тема GitHub и манифест в корне. Подача в ACP Registry относится к отдельному продукту Linnex Agent. Во всех публичных материалах используй https://linnex.io и один проверенный сценарий. Фиксируй отдельно установку, первое чтение, модерацию и доступность в поиске.
+Проверено 20.12.2026. Для подключения Linnex из чужого агента используй [карту каналов](../../agent-distribution/channels.md) с условиями приёма. [MCP Registry](https://modelcontextprotocol.io/registry/quickstart) принимает удалённый сервер. [GitHub](https://github.com/modelcontextprotocol/servers/blob/main/CONTRIBUTING.md) направляет авторов серверов в реестр MCP. Для [Gemini CLI](https://geminicli.com/docs/extensions/releasing/) нужны тема GitHub и манифест в корне. В [Kiro Registry](https://kiro.dev/registry/submit/?type=mcp) подавай публичный GitHub после проверки входа и согласования условий с издателем. Подача в ACP Registry относится к отдельному продукту Linnex Agent. Во всех публичных материалах используй https://linnex.io и один проверенный сценарий. Фиксируй отдельно установку, первое чтение, модерацию и доступность в поиске.
 
 ## Каталоги B2B-софта
 

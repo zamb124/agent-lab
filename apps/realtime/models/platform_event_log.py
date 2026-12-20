@@ -15,6 +15,22 @@ from core.realtime.models import BusProcessingState
 from core.types import JsonObject, JsonValue, require_json_object
 from core.utils.time import utcnow
 
+TIMER_RECIPIENTS_SQL = """
+SELECT recipient FROM (
+    SELECT DISTINCT ON (recipient) recipient, event_id
+    FROM platform_event_log
+    CROSS JOIN LATERAL jsonb_array_elements_text(delivery->'user_ids') AS members(recipient)
+    WHERE type LIKE 'notify/%' AND company_id = $1
+      AND jsonb_typeof(delivery->'user_ids') = 'array'
+      AND payload->>'service' = $2
+      AND payload#>>'{presentation,timer_id}' = $3
+      AND payload#>>'{presentation,timer_revision}' IS NOT NULL
+    ORDER BY recipient, (payload#>>'{presentation,timer_revision}')::timestamptz DESC,
+             (payload#>>'{presentation,end_timer}')::boolean DESC NULLS LAST,
+             created_at, event_id
+) AS latest WHERE event_id = $4
+"""
+
 
 class PlatformEventLog(PlatformModel):
     """Durable-лог шины. Алиас ``realtime``, модель глобальная: событие читается по ``event_id``."""
@@ -49,21 +65,7 @@ class PlatformEventLog(PlatformModel):
     ) -> set[str]:
         """Последняя версия по адресу. При равенстве отмена побеждает перенос."""
         rows = await execute_raw(
-            """
-            SELECT recipient FROM (
-                SELECT DISTINCT ON (recipient) recipient, event_id
-                FROM platform_event_log
-                CROSS JOIN LATERAL jsonb_array_elements_text(delivery->'user_ids') AS members(recipient)
-                WHERE type LIKE 'notify/%' AND company_id = $1
-                  AND jsonb_typeof(delivery->'user_ids') = 'array'
-                  AND payload->>'service' = $2
-                  AND payload#>>'{presentation,timer_id}' = $3
-                  AND payload#>>'{presentation,timer_revision}' IS NOT NULL
-                ORDER BY recipient, (payload#>>'{presentation,timer_revision}')::timestamptz DESC,
-                         (payload#>>'{presentation,end_timer}')::boolean DESC NULLS LAST,
-                         created_at, event_id
-            ) AS latest WHERE event_id = $4
-            """,
+            TIMER_RECIPIENTS_SQL,
             [company_id, service, timer_id, event_id], using="realtime",
         )
         recipients: set[str] = set()

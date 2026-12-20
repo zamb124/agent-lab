@@ -189,6 +189,8 @@ pub fn manage(connection: &PlatformConnection) -> CoreResult<()> {
 #[serde(deny_unknown_fields)]
 struct Editor<'a> {
     binary: &'a str,
+    #[serde(rename = "web_install")]
+    _web_install: Option<&'a str>,
     prefix: &'a str,
     base64: bool,
     fields: BTreeMap<String, String>,

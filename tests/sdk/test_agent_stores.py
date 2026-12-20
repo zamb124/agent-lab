@@ -51,6 +51,17 @@ def test_store_release(tmp_path: Path) -> None:
     (first,) = (root / ".cache/agent-stores").iterdir()
     assert run(*script, "release") == initial
     readme = (first / "marketplace/README.md").read_text()
+    for name, install in (
+        ("Cursor", "https://cursor.com/install-mcp"),
+        ("Kiro", "https://kiro.dev/launch/mcp/add"),
+    ):
+        (query,) = re.findall(rf"\[{name}\]\({re.escape(install)}\?([^)]+)\)", readme)
+        parameters = parse_qs(query)
+        assert set(parameters) == {"name", "config"}
+        assert parameters["name"] == ["linnex"]
+        (encoded,) = parameters["config"]
+        payload = base64.b64decode(encoded, validate=True) if name == "Cursor" else encoded
+        assert json.loads(payload) == {"url": stores.RESOURCE}
     links = re.findall(r"\((https://vscode\.dev/redirect\?[^)]+)\)", readme)
     assert len(links) == 2
     for scheme, link in zip(("vscode", "vscode-insiders"), links, strict=True):

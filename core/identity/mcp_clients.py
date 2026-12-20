@@ -26,6 +26,7 @@ class ClientCommand(BaseModel, extra="forbid", frozen=True):
 
 class Editor(BaseModel, extra="forbid", frozen=True):
     binary: _Word
+    web_install: Literal["https://cursor.com/install-mcp", "https://kiro.dev/launch/mcp/add"] | None = None
     prefix: str = Field(
         pattern=r"^(?:(?:cursor://anysphere\.cursor-deeplink/mcp/install|kiro://kiro\.mcp/add)"
         r"\?name=linnex&config=|vscode:mcp/install\?)$"

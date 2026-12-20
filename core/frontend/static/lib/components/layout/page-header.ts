@@ -57,28 +57,7 @@ export class PageHeader extends PlatformElement {
                 min-width: 0;
             }
 
-            ::slotted(.page-header-leading-btn) {
-                flex-shrink: 0;
-                width: 40px;
-                height: 40px;
-                margin-top: 2px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-lg);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--border-subtle);
-                color: var(--text-secondary);
-                cursor: pointer;
-                box-sizing: border-box;
-                padding: 0;
-            }
-            @media (hover: hover) and (pointer: fine) {
-                ::slotted(.page-header-leading-btn):hover {
-                    background: var(--glass-solid-medium);
-                    color: var(--text-primary);
-                }
-            }
+            ::slotted([slot="leading"]) { flex: none; }
 
             .title-section {
                 flex: 1;
@@ -201,11 +180,6 @@ export class PageHeader extends PlatformElement {
                     -webkit-box-orient: vertical;
                     -webkit-line-clamp: 3;
                     overflow: hidden;
-                }
-                ::slotted(.page-header-leading-btn) {
-                    margin-top: 0;
-                    width: var(--control-height-compact);
-                    height: var(--control-height-compact);
                 }
                 ::slotted([slot="tools"]) {
                     grid-area: 2 / 1 / 3 / -1;

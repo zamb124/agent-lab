@@ -3,6 +3,7 @@
 import asyncio
 from collections import Counter
 from dataclasses import dataclass
+from uuid import uuid4
 
 from core.clients.redis_client import RedisClient
 from core.logging import get_logger
@@ -46,8 +47,40 @@ async def _send(
         return PushOutcome.FAILED
 
 
-def delivery_receipt_key(event_id: str, subscription_id: str) -> str:
-    return f"push:delivery:{event_id}:{subscription_id}"
+@dataclass(frozen=True, slots=True)
+class PushReceipt:
+    """Одна установка и одно событие. Только владелец аренды завершает попытку."""
+
+    event_id: str
+    subscription_id: str
+
+    @property
+    def key(self) -> str:
+        return f"push:delivery:{self.event_id}:{self.subscription_id}"
+
+    async def claim(self, redis: RedisClient) -> str | None:
+        lease = uuid4().hex
+        return lease if await redis.set_nx(self.key, f"sending:{lease}", ttl_seconds=60) else None
+
+    async def outcome(self, redis: RedisClient) -> PushOutcome | None:
+        value = await redis.get(self.key)
+        if value is None or value.startswith("sending:"):
+            return None
+        return PushOutcome(value)
+
+    async def finish(self, redis: RedisClient, lease: str, result: PushOutcome) -> None:
+        # После истечения аренды поздний ответ не вправе стереть результат нового владельца.
+        changed = await redis.eval(
+            """
+            if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+            if ARGV[2] == ARGV[3] then return redis.call('DEL', KEYS[1]) end
+            redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[4])
+            return 1
+            """,
+            1, self.key, f"sending:{lease}", result.value, PushOutcome.FAILED.value, PUSH_LIFETIME_SECONDS,
+        )
+        if changed != 1:
+            raise RuntimeError("push delivery lease lost")
 
 
 async def _deliver_once(
@@ -61,14 +94,12 @@ async def _deliver_once(
 
     # Короткая аренда переживает одновременный XAUTOCLAIM, но не блокирует
     # повтор после падения процесса. Подтверждение хранится весь срок события.
-    key = delivery_receipt_key(message.event_id, subscription.push_subscription_id)
-    if not await redis.set_nx(key, "sending", ttl_seconds=60):
-        return PushOutcome.SKIPPED if await redis.get(key) == "done" else PushOutcome.FAILED
+    receipt = PushReceipt(message.event_id, subscription.push_subscription_id)
+    lease = await receipt.claim(redis)
+    if lease is None:
+        return PushOutcome.SKIPPED if await receipt.outcome(redis) is not None else PushOutcome.FAILED
     result = await _send(channels, subscription, message)
-    if result == PushOutcome.FAILED:
-        _ = await redis.delete(key)
-    elif not await redis.set(key, "done", ttl=PUSH_LIFETIME_SECONDS):
-        raise RuntimeError("push delivery receipt unavailable")
+    await receipt.finish(redis, lease, result)
     return result
 
 

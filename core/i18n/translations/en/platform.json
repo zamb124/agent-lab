@@ -626,7 +626,7 @@
         "cancel": "Cancel",
         "catalogs": "Folders",
         "drop_hint": "You can paste a screenshot from the clipboard. New files are saved in Documents.",
-        "error_single_file": "Choose one file at a time. Reopen this window to add another.",
+        "error_single_file": "Choose one file at a time.",
         "drop_title": "Drop a file here or click to upload",
         "empty": "No files in this folder",
         "error_not_data_table": "Only SQLite table files (.sqlite) can be used here",

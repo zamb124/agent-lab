@@ -28,9 +28,10 @@ from core.models.identity_models import User
 from core.sandbox.guest.models import GuestInvokeKind, GuestLanguage, GuestRebuildRequest
 from core.sandbox.guest.providers.toml import parse_sandbox_toml
 from core.tracing.models import Span
-from core.types import JsonObject
+from core.types import JsonObject, parse_json_object, require_json_object
 from scripts.testing.sandbox_kata import LocalReplica, read_project
 from tests.capabilities.capability_language_helpers import interrupt_capability_code
+from tests.flows._flow_ui_session import a2a_send, text_message
 from tests.sandbox.guest.http_helpers import (
     EXAMPLES_ROOT,
     code_agent_headers,
@@ -44,6 +45,52 @@ from tests.sandbox.publication import signed_invocation
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(420, func_only=True)]
 _EXAMPLES = Path("docs/research/sandbox")
+
+
+@pytest.mark.no_test_doubles
+async def test_node_and_edge_share_publication(
+    flows_client_http: AsyncClient, auth_headers_system: dict[str, str], unique_id: str,
+) -> None:
+    flow_id = f"published_{unique_id}"
+    path = "/flows/api/v1/flows/"
+    function = {
+        "language": "python",
+        "code": (
+            "def run(args, state):\n"
+            "    state['visits'] = state.get('visits', 0) + 1\n"
+            "    state['response'] = state['content']\n"
+            "    return True\n"
+        ),
+    }
+    created = await flows_client_http.post(path, headers=auth_headers_system, json={
+        "flow_id": flow_id, "name": flow_id, "entry": "start",
+        "nodes": {"start": {"node_type": "code", **function}},
+        "edges": [{"from_node": "start", "to_node": None, "condition": {"type": "code", **function}}],
+    })
+    assert created.status_code == 200, created.text
+    saved = await flows_client_http.get(path + flow_id, headers=auth_headers_system)
+    assert saved.status_code == 200, saved.text
+    graph = parse_json_object(saved.content)
+    nodes = require_json_object(graph["nodes"], "nodes")
+    program_id = require_json_object(nodes["start"], "start")["program_id"]
+    assert isinstance(program_id, str) and len(program_id) == 64
+    edges = graph["edges"]
+    assert isinstance(edges, list) and len(edges) == 1 and isinstance(edges[0], dict)
+    assert require_json_object(edges[0]["condition"], "condition")["program_id"] == program_id
+    for message in ("first", "second"):
+        context_id = f"{message}-{unique_id}"
+        task = await a2a_send(
+            flows_client_http, flow_id=flow_id, auth_headers=auth_headers_system,
+            message=text_message(context_id=context_id, text=message),
+        )
+        assert require_json_object(task["status"], "status")["state"] == "TASK_STATE_COMPLETED"
+        response = await flows_client_http.get(
+            "/flows/api/v1/tasks/state", headers=auth_headers_system,
+            params={"session_id": f"{flow_id}:{context_id}"},
+        )
+        assert response.status_code == 200, response.text
+        state = parse_json_object(response.content)
+        assert state["response"] == message and state["visits"] == 1
 
 
 def project(

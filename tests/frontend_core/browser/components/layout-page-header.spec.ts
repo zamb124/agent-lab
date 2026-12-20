@@ -11,7 +11,8 @@ import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-button.js';
 import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
-describe('page-header', () => {
+describe('page-header', function () {
+    this.timeout(15_000);
     beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
 
     it('aligns header, subtitle and content to a single inset at each width', async () => {

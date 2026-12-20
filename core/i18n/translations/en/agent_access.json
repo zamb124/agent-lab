@@ -1,6 +1,6 @@
 {
   "title": "Workspace access",
-  "client_copied": "Command for {client} copied. Run it in a terminal and follow the client’s prompts to sign in to Linnex.",
+  "client_copied": "Command for {client} copied. Run it in a terminal and follow the client’s prompts to sign in.",
   "last_action": "Last successful call {method} · {time}",
   "seen": "Catalog requested",
   "waiting": "Waiting for the first catalog request",

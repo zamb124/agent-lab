@@ -9,6 +9,7 @@
  */
 
 import { html, css, nothing } from 'lit';
+import { fileDropZoneStyles, FileDropZone } from './file-drop-zone.js';
 import { preserveFileEntryFocus } from './file-entry.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { PlatformModal } from './glass-modal.js';
@@ -195,7 +196,6 @@ export class PlatformFilePickerModal extends PlatformModal {
         _searchQuery: { state: true },
         _searchResults: { state: true },
         _transfer: { state: true },
-        _dragOver: { state: true },
         _error: { state: true },
     }
     declare acceptMimePrefix: string;
@@ -211,7 +211,10 @@ export class PlatformFilePickerModal extends PlatformModal {
     declare _searchQuery: string;
     declare _searchResults: FilePickerItem[] | null;
     declare _transfer: AbortController | null;
-    declare _dragOver: boolean;
+    private readonly files = new FileDropZone({
+        onFile: file => this._uploadFile(file),
+        onMultiple: () => { this._error = this.t('file_picker.error_single_file'); },
+    });
     declare _error: string;
 
     private _catalogsOp: OpController | null;
@@ -222,6 +225,7 @@ export class PlatformFilePickerModal extends PlatformModal {
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
+        fileDropZoneStyles,
         css`
             .layout {
                 display: grid;
@@ -298,33 +302,6 @@ export class PlatformFilePickerModal extends PlatformModal {
                 );
                 --platform-button-icon-radius: var(--field-pill-radius);
             }
-            .drop-zone {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                justify-content: center;
-                gap: var(--space-2);
-                padding: var(--space-5);
-                border: 2px dashed var(--glass-border-medium);
-                border-radius: var(--radius-xl);
-                background: var(--glass-solid-subtle);
-                cursor: pointer;
-                transition: var(--motion-transition-interactive);
-            }
-            .drop-zone:hover,
-            .drop-zone[data-drag='true'] {
-                border-color: var(--accent);
-                background: var(--glass-solid-medium);
-            }
-            .drop-title {
-                font-size: var(--text-sm);
-                font-weight: 600;
-                color: var(--text-primary);
-            }
-            .drop-hint {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-            }
             .grid {
                 display: grid;
                 grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
@@ -342,9 +319,6 @@ export class PlatformFilePickerModal extends PlatformModal {
             }
             .error {
                 color: var(--error);
-            }
-            input[type='file'] {
-                display: none;
             }
         `,
     ];
@@ -365,7 +339,6 @@ export class PlatformFilePickerModal extends PlatformModal {
         this._searchQuery = '';
         this._searchResults = null;
         this._transfer = null;
-        this._dragOver = false;
         this._error = '';
         this._catalogsOp = null;
         this._documentsOp = null;
@@ -543,14 +516,6 @@ export class PlatformFilePickerModal extends PlatformModal {
         return '*/*';
     }
 
-    _pickLocalFile(): void {
-        const input = this.renderRoot.querySelector('input[type="file"]');
-        if (!(input instanceof HTMLInputElement)) {
-            throw new Error('platform-file-picker: file input missing');
-        }
-        input.click();
-    }
-
     async _uploadFile(file: unknown): Promise<void> {
         if (this._transfer !== null || !this.open) return;
         if (!(file instanceof File)) {
@@ -597,33 +562,6 @@ export class PlatformFilePickerModal extends PlatformModal {
         }
     }
 
-    async _onLocalFileSelected(event: Event): Promise<void> {
-        const input = event.target;
-        if (!(input instanceof HTMLInputElement)) {
-            throw new Error('platform-file-picker: file input required');
-        }
-        const file = input.files && input.files[0];
-        input.value = '';
-        if (!file) {
-            return;
-        }
-        await this._uploadFile(file);
-    }
-
-    _onTransfer(event: DragEvent | ClipboardEvent): void {
-        const transfer = event instanceof DragEvent ? event.dataTransfer : event.clipboardData;
-        if (event instanceof DragEvent) this._dragOver = false;
-        if (!transfer || !transfer.files.length) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const [file] = Array.from(transfer.files);
-        if (!file || transfer.files.length !== 1) {
-            this._error = this.t('file_picker.error_single_file');
-            return;
-        }
-        void this._uploadFile(file);
-    }
-
     _selectDocument(item: FilePickerItem): void {
         if (this._transfer !== null) return;
         if (!_fileMatchesAccept(item, this.acceptMimePrefix)) {
@@ -645,7 +583,7 @@ export class PlatformFilePickerModal extends PlatformModal {
         const searching = typeof this._searchQuery === 'string' && this._searchQuery.trim() !== '';
 
         return html`
-            <div class="layout" @paste=${(event: ClipboardEvent) => this._onTransfer(event)}>
+            <div class="layout" @paste=${this.files.paste}>
                 <aside class="catalogs" aria-label=${this.t('file_picker.catalogs')}>
                     ${catalogs.length === 0
                         ? html`<div class="empty">${this.t('file_picker.no_catalogs')}</div>`
@@ -679,31 +617,17 @@ export class PlatformFilePickerModal extends PlatformModal {
                             ?disabled=${this._transfer !== null}
                             title=${this.t('file_picker.upload')}
                             aria-label=${this.t('file_picker.upload')}
-                            @click=${this._pickLocalFile}
+                            @click=${this.files.open}
                         >
                             <platform-icon name="upload" size="22"></platform-icon>
                         </platform-button>
                     </div>
 
-                    <div
-                        class="drop-zone"
-                        data-drag=${this._dragOver ? 'true' : 'false'}
-                        @click=${this._pickLocalFile}
-                        @dragover=${(event: DragEvent) => {
-                            event.preventDefault();
-                            this._dragOver = true;
-                        }}
-                        @dragleave=${() => { this._dragOver = false; }}
-                        @drop=${(event: DragEvent) => this._onTransfer(event)}
-                    >
-                        <platform-icon name="upload" size="28"></platform-icon>
-                        <div class="drop-title">
-                            ${this._transfer !== null
-                                ? this.t('file_picker.uploading')
-                                : this.t('file_picker.drop_title')}
-                        </div>
-                        <div class="drop-hint">${this.t('file_picker.drop_hint')}</div>
-                    </div>
+                    ${this.files.renderButton({
+                        label: this._transfer ? this.t('file_picker.uploading') : this.t('file_picker.drop_title'),
+                        hint: this._transfer ? undefined : this.t('file_picker.drop_hint'),
+                        disabled: this._transfer !== null,
+                    })}
 
                     ${this._error
                         ? html`<div class="error" role="alert">${this._error}</div>`
@@ -733,14 +657,7 @@ export class PlatformFilePickerModal extends PlatformModal {
                         `}
                 </div>
             </div>
-            <input
-                type="file"
-                accept=${this._acceptAttr()}
-                @change=${(event: Event) => {
-                    event.stopPropagation();
-                    void this._onLocalFileSelected(event);
-                }}
-            />
+            ${this.files.renderInput(this._transfer !== null, this._acceptAttr())}
         `;
     }
 

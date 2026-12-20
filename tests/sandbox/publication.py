@@ -25,11 +25,13 @@ def signed_invocation(
     company_id: str | None = None,
     tool_call_id: str | None = None,
     session_key: str | None = None,
+    namespace: str | None = None,
 ) -> tuple[CapabilityExecutionTokenClaims, CapabilityExecutionContext]:
     flow_id = session_key or unique_id
     claims = CapabilityExecutionTokenClaims(
         company_id=company_id if company_id is not None else require_active_company().company_id,
         user_id=system_user_id,
+        namespace=namespace,
         source_node_id=unique_id,
         source_tool_call_id=tool_call_id,
         flow_id=flow_id,
@@ -44,6 +46,7 @@ def signed_invocation(
     context = CapabilityExecutionContext(
         execution_token=issue_execution_token(claims),
         company_id=claims.company_id,
+        namespace=claims.namespace,
         user_id=claims.user_id,
         source_node_id=claims.source_node_id,
         source_tool_call_id=claims.source_tool_call_id,

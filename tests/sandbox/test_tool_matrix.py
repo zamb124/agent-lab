@@ -1,7 +1,8 @@
 """Exercise the registered tools through the guest SDK and the signed Sandbox gateway."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from decimal import Decimal
 from typing import Protocol
 from urllib.parse import parse_qs, urlparse
 
@@ -11,19 +12,25 @@ from httpx2 import AsyncClient
 from apps.flows.src.flow_ui.effects import apply_capability_platform_effects
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.builtin_specs import builtin_tool_ids
+from apps.stock.di import StockDi
+from apps.stock.models import StockLayoutPreset, StockOperationCode, StockRemovalStrategy
 from core.capabilities import CAPABILITY_LANGUAGES, CapabilityLanguage
+from core.catalog.models import CatalogUom
 from core.clients.google_workspace_scopes import GOOGLE_OAUTH_SERVICE_CANONICAL
 from core.clients.sandbox_client import SandboxClient
 from core.context.context import require_active_company
+from core.di.platform import PlatformDi
 from core.integrations.constants import COMPANY_INTEGRATION_USER_ID
 from core.integrations.models import IntegrationCredential, IntegrationProvider
 from core.types import JsonObject, JsonValue, parse_json_object
 from core.ui_document.document import FlowUIDocument
 from core.ui_document.protocol import FlowUINavigate, FlowUIRender
+from core.utils.time import utcnow
 from tests.sandbox.guest.http_helpers import code_agent_headers, create_code_agent_flow
 from tests.sandbox.publication import signed_invocation
 from tests.sandbox.tool_cases import CLIENT_CALLS, GOOGLE_CALLS, GRAPH_ONLY, MAIL_CALLS
 from tests.sandbox.tool_vm import PROGRAMS, ToolVm
+from tests.sync.api._helpers import seed_namespace_via_repo
 
 pytestmark = [
     pytest.mark.asyncio,
@@ -281,7 +288,6 @@ async def test_guest_ask_user(
 @pytest.mark.parametrize(
     "tool,field",
     [
-        ("team_list_members", "items"),
         ("flows_list", "items"),
         ("work_queue_list", "items"),
         ("work_board_list", "items"),
@@ -337,12 +343,14 @@ class ToolSession:
     language: CapabilityLanguage
     user_id: str
     key: str
+    namespace: str | None = None
 
     async def result(
         self, tool: str, args: JsonObject, *, state: JsonObject | None = None
     ) -> JsonValue:
         reply = await self.vm.invoke(
-            self.client, self.language, self.user_id, tool, args, state=state, session_key=self.key
+            self.client, self.language, self.user_id, tool, args, state=state, session_key=self.key,
+            namespace=self.namespace,
         )
         assert reply.status == "completed" and reply.error is None, (tool, reply.error)
         return reply.result
@@ -364,6 +372,40 @@ def call(
     vm: ToolVm,
 ) -> ToolSession:
     return ToolSession(vm, sandbox_client, language, system_user_id, unique_id)
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_team_lookup(call: ToolSession) -> None:
+    members = (await call("team_list_members", {}))["items"]
+    assert isinstance(members, list)
+    (member,) = [
+        row for row in members if isinstance(row, dict) and row["user_id"] == call.user_id
+    ]
+    query = member.get("email") or member["name"]
+    assert isinstance(query, str) and query
+    result = await call("team_resolve_user", {"query": query, "limit": 10})
+    matches = result["matches"]
+    assert isinstance(matches, list) and result["match_count"] == len(matches)
+    assert any(isinstance(row, dict) and row["user_id"] == call.user_id for row in matches)
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_knowledge_search(call: ToolSession) -> None:
+    name = f"sdk_{call.key}"
+    namespace = await call("rag_create_namespace", {"name": name, "description": "Guest SDK"})
+    assert namespace["name"] == name
+    scope: JsonObject = {"namespace_id": name, "collection_id": "guest"}
+    marker = f"shipment {call.key}"
+    stored = await call("rag_add_text", {
+        **scope, "document_name": "shipment.txt", "text": f"Tracking reference for {marker}.",
+    })
+    assert stored["document_id"]
+    found = await call("rag_search", {**scope, "query": marker, "limit": 5})
+    rows = found["results"]
+    assert isinstance(rows, list) and rows and isinstance(rows[0], dict)
+    assert marker in str(rows[0]["content"])
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
@@ -547,7 +589,7 @@ async def test_guest_comparison(call: ToolSession) -> None:
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
-async def test_guest_wiki_lifecycle(call: ToolSession, unique_id: str) -> None:
+async def test_guest_wiki_lifecycle(call: ToolSession, unique_id: str, frontend_di: PlatformDi) -> None:
     """Each read observes the previous VM's write through the Wiki service."""
     title = f"Sandbox {unique_id}"
     created = await call("wiki_create_page", {"title": title, "markdown": "Initial text"})
@@ -589,6 +631,14 @@ async def test_guest_wiki_lifecycle(call: ToolSession, unique_id: str) -> None:
             assert resolved["wiki_comment_id"] == comment_id
         finally:
             assert (await call("wiki_delete_comment", reference))["deleted"] is True
+        target = await seed_namespace_via_repo(
+            frontend_di, require_active_company().company_id, f"wiki_guest_{unique_id}",
+        )
+        moved = await call("wiki_move_page_namespace", {**page, "target_namespace": target})
+        call = replace(call, namespace=target)
+        assert moved["wiki_page_id"] == page_id
+        after = (await call("wiki_get_page", page))["page"]
+        assert isinstance(after, dict) and after["namespace"] == target
     finally:
         assert (await call("wiki_delete_page", page))["deleted"] is True
 
@@ -834,6 +884,89 @@ async def test_guest_sync_thread(call: ToolSession, system_user2_id: str) -> Non
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
+async def test_guest_stock_receipt(call: ToolSession, stock_di: StockDi) -> None:
+    company = require_active_company().company_id
+    _ = await stock_di.company_init_service.init_company_stock(company_id=company)
+    warehouse = await stock_di.warehouse_service.create_warehouse(
+        company_id=company, code=f"WH{call.key[:8]}", name=f"Guest {call.key}",
+        owner_user_id=call.user_id, layout_preset=StockLayoutPreset.SIMPLE,
+        removal_strategy=StockRemovalStrategy.FIFO,
+    )
+    units = await CatalogUom.objects.filter(company_id=company, name="Units").first()
+    assert units is not None
+    operations = await stock_di.warehouse_service.list_operation_types(
+        company_id=company, warehouse_id=warehouse.warehouse_id,
+    )
+    incoming = next(op for op in operations if op.code == StockOperationCode.INCOMING)
+    barcode = f"SDK{call.key}"
+    product = await call("stock_products_create", {
+        "name": f"Part {call.key}", "sku": barcode, "barcodes": [barcode],
+        "uom_id": units.uom_id, "valuation_method": "average",
+    })
+    product_id = product["product_id"]
+    assert isinstance(product_id, str) and product_id
+    resolved = await call("stock_barcode_resolve", {"barcode": barcode})
+    assert resolved["entity_id"] == product_id
+    receipt: JsonObject = {
+        "warehouse_id": warehouse.warehouse_id, "operation_type_id": incoming.operation_type_id,
+        "moves": [{"product_id": product_id, "product_qty": "3", "uom_id": units.uom_id, "unit_price": "7"}],
+    }
+    cancelled = await call("stock_transfers_create", receipt)
+    cancelled_ref: JsonObject = {"transfer_id": cancelled["transfer_id"]}
+    assert (await call("stock_transfers_cancel", cancelled_ref))["state"] == "cancel"
+    transfer = await call("stock_transfers_create", receipt)
+    assert transfer["transfer_id"] != cancelled["transfer_id"]
+    ref: JsonObject = {"transfer_id": transfer["transfer_id"]}
+    for step in ("stock_transfers_confirm", "stock_transfers_assign"):
+        assert (await call(step, ref))["transfer_id"] == transfer["transfer_id"]
+    assert (await call("stock_transfers_validate", ref))["state"] == "done"
+    location: JsonObject = {"warehouse_id": warehouse.warehouse_id}
+    valuation = await call("stock_valuation_product_value", {**location, "product_id": product_id})
+    assert Decimal(str(valuation["quantity"])) == 3
+    assert Decimal(str(valuation["value"])) == 21
+    quants = (await call("stock_warehouse_pulse", location))["quants"]
+    assert isinstance(quants, list)
+    assert any(isinstance(q, dict) and q["product_id"] == product_id for q in quants)
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_crm_note(call: ToolSession) -> None:
+    day = utcnow().date().isoformat()
+    title = f"Note {call.key}"
+    fields: JsonObject = {"name": title, "description": f"Body {call.key}"}
+    preview = await call("crm_create_note", {**fields, "note_date": day, "mode": "propose"})
+    assert preview["mode"] == "propose" and preview["pending_action_id"]
+    dates: JsonObject = {"date_from": day, "date_to": day}
+    assert title not in str((await call("crm_list_notes", dates))["items"])
+    created = (await call("crm_create_entity", {**fields, "entity_type": "note"}))["entity"]
+    assert isinstance(created, dict) and isinstance(created["entity_id"], str)
+    note_id = created["entity_id"]
+    try:
+        notes = (await call("crm_list_notes", {**dates, "date_to": utcnow().date().isoformat()}))["items"]
+        assert isinstance(notes, list)
+        assert any(isinstance(n, dict) and n["entity_id"] == note_id for n in notes)
+    finally:
+        assert (await call("crm_delete_entity", {"entity_id": note_id}))["entity_id"] == note_id
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_crm_activity(call: ToolSession) -> None:
+    title = f"Activity {call.key}"
+    created = await call("crm_create_activity_task", {"title": title, "description": call.key})
+    item: JsonObject = {"work_item_id": created["work_item_id"]}
+    try:
+        assert title in str(await call("work_item_get", item))
+        entity = (await call("crm_get_entity", {"entity_id": created["entity_id"]}))["entity"]
+        assert isinstance(entity, dict) and entity["entity_id"] == created["entity_id"]
+    finally:
+        closed = await call("work_item_complete", {**item, "resolution_text": title})
+        assert closed["newly_terminal"] is True
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
 async def test_guest_crm_graph(call: ToolSession) -> None:
     kinds = (await call("crm_list_relationship_types", {}))["items"]
     assert isinstance(kinds, list) and kinds and isinstance(kinds[0], dict)
@@ -866,6 +999,12 @@ async def test_guest_crm_graph(call: ToolSession) -> None:
         finally:
             removed = await call("crm_delete_relationship", {"relationship_id": key})
             assert removed["status"] == "deleted" and removed["relationship_id"] == key
+        merged = await call("crm_merge_entities", {"survivor_entity_id": left, "source_entity_id": right})
+        _ = ids.pop()
+        details = merged["merge"]
+        assert isinstance(details, dict) and details["merged_from_entity_id"] == right
+        survivor = details["entity"]
+        assert isinstance(survivor, dict) and survivor["entity_id"] == left
     finally:
         for entity_id in reversed(ids):
             deleted = await call("crm_delete_entity", {"entity_id": entity_id})

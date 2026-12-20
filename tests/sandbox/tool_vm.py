@@ -80,6 +80,7 @@ class ToolVm:
         state: JsonObject | None = None,
         execution_id: str | None = None,
         session_key: str | None = None,
+        namespace: str | None = None,
     ) -> CodeExecutionResponse:
         return await self.run(
             client,
@@ -91,6 +92,7 @@ class ToolVm:
             state=state,
             execution_id=execution_id,
             session_key=session_key,
+            namespace=namespace,
         )
 
     async def run(
@@ -105,10 +107,13 @@ class ToolVm:
         state: JsonObject | None = None,
         execution_id: str | None = None,
         session_key: str | None = None,
+        namespace: str | None = None,
     ) -> CodeExecutionResponse:
         key = execution_id or uuid4().hex
         grant = [f"tools.{tool}"]
-        _, context = signed_invocation(user, key, grant, tool_call_id=key, session_key=session_key)
+        _, context = signed_invocation(
+            user, key, grant, tool_call_id=key, session_key=session_key, namespace=namespace,
+        )
         identity = (context.company_id, language, source)
         if identity not in self._programs:
             request = CodeValidationRequest(
@@ -124,7 +129,7 @@ class ToolVm:
             assert publication.valid and publication.program_id, publication.error
             self._programs[identity] = publication
             _, context = signed_invocation(
-                user, key, grant, tool_call_id=key, session_key=session_key
+                user, key, grant, tool_call_id=key, session_key=session_key, namespace=namespace,
             )
         trace_id = uuid4().hex
         context.trace_id = trace_id

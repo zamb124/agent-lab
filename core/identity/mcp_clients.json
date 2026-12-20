@@ -4,12 +4,14 @@
   "editors": {
     "Cursor": {
       "binary": "cursor",
+      "web_install": "https://cursor.com/install-mcp",
       "prefix": "cursor://anysphere.cursor-deeplink/mcp/install?name=linnex&config=",
       "base64": true,
       "fields": {}
     },
     "Kiro": {
       "binary": "kiro",
+      "web_install": "https://kiro.dev/launch/mcp/add",
       "prefix": "kiro://kiro.mcp/add?name=linnex&config=",
       "base64": false,
       "fields": {}

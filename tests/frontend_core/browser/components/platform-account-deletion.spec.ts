@@ -1,5 +1,6 @@
 import { fixture, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { getPlatformBus } from '@platform/lib/events/index.js';
 import { qs, shadow, type TestEl } from '../helpers/dom.js';
 import { accountDeletionOp } from '@platform/lib/events/resources/account-deletion.resource.js';
 import '@platform/lib/components/platform-account-deletion.js';
@@ -37,8 +38,15 @@ describe('platform-account-deletion', function () {
         await waitUntil(() => calls === 1 && button.loading);
         host.email = 'next@example.org';
         await elementUpdated(host);
+        const delivered = new Promise<void>(resolve => {
+            const stop = getPlatformBus().subscribeType(accountDeletionOp.events.SUCCEEDED, () => {
+                stop();
+                resolve();
+            });
+        });
         release(Response.json({ accepted: true }, { status: 202 }));
-        await waitUntil(() => !button.loading || !button.isConnected);
+        await delivered;
+        await elementUpdated(host);
         expect(calls).to.equal(1);
         expect(root.querySelector('[role="status"]')).to.equal(null);
         expect(consent.value).to.equal(false);
@@ -88,11 +96,16 @@ describe('platform-account-deletion', function () {
             await elementUpdated(host);
             expect(button.disabled).to.equal(false);
             button.click();
-            await waitUntil(() => root.querySelector('[role="alert"]') !== null);
             if (!email) {
+                const field = shadow(qs(root, 'platform-field[type="string"]'));
+                const input = qs(shadow(qs(field, 'platform-field-string')), 'input');
+                await waitUntil(() => input.getAttribute('aria-invalid') === 'true');
+                expect(qs(shadow(qs(field, 'platform-field-shell')), '[role="alert"]').textContent)
+                    .to.equal(host.t('account_deletion.invalid'));
                 expect(requests).to.have.length(0);
                 return;
             }
+            await waitUntil(() => root.querySelector('[role="alert"]') !== null);
             expect(requests).to.deep.equal([{ email, confirm: true }]);
             button.click();
             await waitUntil(() => root.querySelector('[role="status"]') !== null);
