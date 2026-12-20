@@ -98,7 +98,7 @@ Sandbox полностью автономен. Все инфраструктур
 
 ## Гейты
 
-- `make lint-sandbox` проверяет формат и Clippy для workspace. `make test-sandbox-rust` проверяет OCI, гостевой процесс, протокол, сборку и loopback A2A. Команды `sandbox release` и `sandbox audit` используют один валидатор графа OCI.
+- `make lint-sandbox` проверяет формат и Clippy для workspace. `make test-sandbox-rust` проверяет OCI, гостевой процесс, протокол, сборку и loopback A2A. Dev, тестовый стек и нагрузочные пробы используют профиль Cargo `release`. Команды `sandbox release` и `sandbox audit` используют один валидатор графа OCI.
 - `scripts/gates/backend/sandbox_exec_isolation.py` фиксирует контракт исполнения и границы приложения.
 - `tests/sandbox/test_kata_publication.py` проверяет публикацию, восстановление, повторное назначение, отмену, CLI, A2A и инструменты на KVM.
 - `tests/sandbox/test_tool_matrix.py` разворачивает `builtin_tool_ids() × CAPABILITY_LANGUAGES` на Kata. Каждый вызов получает новый подписанный контекст и подтверждается span `sandbox.compute/run`. Сверяй JUnit командой `uv run python -m scripts.testing.sandbox_coverage отчет.xml`. Отказ схемы, запрос авторизации, передача клиенту и успешный результат учитываются раздельно.

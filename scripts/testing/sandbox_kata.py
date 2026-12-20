@@ -250,7 +250,7 @@ def node_probe(plan: dict[str, object]) -> None:
 
 def sandbox_binary() -> Path:
     """Сборка того же бинарника для dev и локального стека."""
-    return _cargo("build") / "debug/sandbox"
+    return _cargo("build", "--release") / "release/sandbox"
 
 
 def local_sandbox_env(*, testing: bool) -> dict[str, str]:

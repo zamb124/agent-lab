@@ -68,12 +68,19 @@ COPY mobile/config/products.json ./mobile/config/products.json
 COPY apps/ ./apps/
 COPY scripts/ ./scripts/
 COPY apps/sandbox/lsp/package*.json /opt/sandbox/sandbox-node-lsp-modules/
-RUN npm ci --ignore-scripts --omit=dev --prefix /opt/sandbox/sandbox-node-lsp-modules --no-audit --no-fund \
-    && uv venv /opt/sandbox/sandbox-python-lsp-venv --python /opt/venv/bin/python \
-    && uv pip install --python /opt/sandbox/sandbox-python-lsp-venv/bin/python basedpyright==1.39.4 \
-    && GOBIN=/opt/sandbox/sandbox-go-lsp/bin go install golang.org/x/tools/gopls@v0.24.0 \
-    && dotnet tool install csharp-ls --version 0.28.0 --tool-path /opt/sandbox/sandbox-csharp-lsp \
-    && chmod -R a+rX /opt/sandbox
+RUN n=0; until ( \
+      npm ci --ignore-scripts --omit=dev --prefix /opt/sandbox/sandbox-node-lsp-modules --no-audit --no-fund \
+      && rm -rf /opt/sandbox/sandbox-python-lsp-venv /opt/sandbox/sandbox-csharp-lsp \
+      && uv venv /opt/sandbox/sandbox-python-lsp-venv --python /opt/venv/bin/python \
+      && uv pip install --python /opt/sandbox/sandbox-python-lsp-venv/bin/python basedpyright==1.39.4 \
+      && GOBIN=/opt/sandbox/sandbox-go-lsp/bin go install golang.org/x/tools/gopls@v0.24.0 \
+      && dotnet tool install csharp-ls --version 0.28.0 --tool-path /opt/sandbox/sandbox-csharp-lsp \
+      && chmod -R a+rX /opt/sandbox \
+    ); do \
+      n=$((n + 1)); \
+      if [ "$n" -ge 5 ]; then exit 1; fi; \
+      sleep $((n * 15)); \
+    done
 COPY migrations/ ./migrations/
 COPY conf/ ./conf/
 COPY tests/ui/design-system/catalog.yaml ./tests/ui/design-system/catalog.yaml
