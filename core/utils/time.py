@@ -122,6 +122,15 @@ def parse_calendar_day(value: date | JsonValue) -> date:
     return date.fromisoformat(value)
 
 
+def _calendar_day_text(value: str) -> str:
+    _ = parse_calendar_day(value)
+    return value
+
+
+CalendarDay = Annotated[date, BeforeValidator(parse_calendar_day)]
+CalendarDayText = Annotated[StrictStr, AfterValidator(_calendar_day_text)]
+
+
 def parse_calendar_instant(value: str, zone: str | None) -> datetime:
     """Протокол календаря задаёт либо явное смещение, либо локальное время и TZID."""
     if zone and re.fullmatch(_STAMP, value):

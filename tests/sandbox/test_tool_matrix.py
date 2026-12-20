@@ -29,8 +29,10 @@ from core.types import JsonObject, JsonValue, parse_json_object
 from core.ui_document.document import FlowUIDocument
 from core.ui_document.protocol import FlowUINavigate, FlowUIRender
 from core.utils.time import utcnow
+from tests.crm.memory_test_helpers import SUBJECT, ensure_memory_namespace, upload_evidence
 from tests.fixtures.datasources import CustomerDatasource
 from tests.fixtures.office_files import docx_bytes, docx_text, download_flow_file, xlsx_bytes
+from tests.office.access_helpers import create_private_catalog
 from tests.sandbox.guest.http_helpers import code_agent_headers, create_code_agent_flow
 from tests.sandbox.publication import signed_invocation
 from tests.sandbox.tool_cases import CLIENT_CALLS, GOOGLE_CALLS, GRAPH_ONLY, MAIL_CALLS
@@ -1077,6 +1079,48 @@ async def test_guest_stock_receipt(call: ToolSession, stock_di: StockDi) -> None
     quants = (await call("stock_warehouse_pulse", location))["quants"]
     assert isinstance(quants, list)
     assert any(isinstance(q, dict) and q["product_id"] == product_id for q in quants)
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_crm_memory(
+    call: ToolSession, crm_client_http: AsyncClient, office_client_http: AsyncClient,
+    auth_headers_system: dict[str, str],
+) -> None:
+    ns = f"memsdk-{call.key}"
+    await ensure_memory_namespace(crm_client_http, auth_headers_system, ns)
+    catalog = await create_private_catalog(office_client_http, auth_headers_system, call.key)
+    text = f"Payment for order {call.key} is due in ten days."
+    source = await upload_evidence(office_client_http, auth_headers_system, catalog, "terms", text)
+    args: JsonObject = {"namespace": ns, "selections": [source]}
+    preview = await call("crm_memory_import", args)
+    assert preview["committed"] is False and preview["preview_digest"]
+    saved = await call("crm_memory_import", {**args, "preview_digest": preview["preview_digest"]})
+    assert saved["committed"] is True
+    items = saved["items"]
+    assert isinstance(items, list) and len(items) == 1 and isinstance(items[0], dict)
+    assert items[0]["excerpt"] == text
+    recalled = await call("crm_memory_recall", {
+        "namespace": ns, "read_scope": "bank", "query": SUBJECT, "include_source": True,
+    })
+    facts = recalled["items"]
+    assert isinstance(facts, list) and facts and isinstance(facts[0], dict)
+    assert facts[0]["file_evidence"] == [items[0]["evidence"]]
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_crm_retain(
+    call: ToolSession, crm_client_http: AsyncClient, auth_headers_system: dict[str, str],
+) -> None:
+    ns = f"memsdk-{call.key}"
+    await ensure_memory_namespace(crm_client_http, auth_headers_system, ns)
+    args: JsonObject = {"namespace": ns, "content": f"Order {call.key} confirmed", "idempotency_key": call.key}
+    first = await call("crm_memory_retain", args)
+    again = await call("crm_memory_retain", args)
+    assert first["created"] is True and again["created"] is False
+    for key in ("note_id", "task_id"):
+        assert first[key] and first[key] == again[key]
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)

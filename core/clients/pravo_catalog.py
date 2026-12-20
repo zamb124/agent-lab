@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from core.clients.pravo import PravoClientError
 from core.types import JsonObject
+from core.utils.time import CalendarDay
 
 
 class PravoRecord(BaseModel):
@@ -84,7 +85,7 @@ def extract_edition(raw: bytes, identity: str, issued: date, today: date) -> tup
 class RegisterCard(BaseModel):
     number: str = Field(pattern=r"^[0-9]{1,32}$")
     title: str
-    issued: date
+    issued: CalendarDay
     state: str
     summary: str
 

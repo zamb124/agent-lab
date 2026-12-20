@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from core.files.selection import FileSelection
 from core.types import JsonObject, JsonValue
+from core.utils.time import CalendarDayText
 
 
 class CrmSearchEntitiesArgs(BaseModel):
@@ -51,7 +52,7 @@ class CrmCapabilityCreateNoteArgs(BaseModel):
 
     name: str = Field(..., min_length=1, description="Note title.")
     description: str = Field(..., min_length=1, description="Note body.")
-    note_date: str | None = Field(None, description="YYYY-MM-DD; optional.")
+    note_date: CalendarDayText | None = Field(None, description="YYYY-MM-DD; optional.")
     namespace: str | None = Field(None, description="Namespace; null — from context.")
 
 
@@ -64,7 +65,7 @@ class CrmCreateNoteArgs(BaseModel):
     )
     name: str | None = Field(None, description="Note title (required for mode=propose).")
     description: str | None = Field(None, description="Note body (required for mode=propose).")
-    note_date: str | None = Field(
+    note_date: CalendarDayText | None = Field(
         None,
         description="Note date YYYY-MM-DD when meaningful.",
     )
@@ -152,7 +153,7 @@ class CrmCreateNoteAndAnalyzeArgs(BaseModel):
         min_length=1,
         description="Note body; the same text is analyzed.",
     )
-    note_date: str | None = Field(None, description="Date YYYY-MM-DD; optional.")
+    note_date: CalendarDayText | None = Field(None, description="Date YYYY-MM-DD; optional.")
     extract_entity_types: list[str] | None = Field(
         None,
         description="Entity types to extract during analysis; optional.",
@@ -211,7 +212,7 @@ class CrmListEntityTypesArgs(BaseModel):
 class CrmDailySummaryArgs(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    date: str = Field(..., min_length=10, max_length=10, description="YYYY-MM-DD.")
+    date: CalendarDayText = Field(..., min_length=10, max_length=10, description="YYYY-MM-DD.")
     namespace: str | None = Field(None, description="Namespace; null — session.")
     force_rebuild: bool = Field(False, description="Force rebuild of cached summary.")
 
@@ -226,7 +227,7 @@ class CrmUpdateEntityArgs(BaseModel):
     entity_type: str | None = Field(default=None, description="Change type only if user asked.")
     entity_subtype: str | None = Field(default=None, description="Change subtype only if user asked.")
     tags: list[str] | None = Field(default=None, description="Replace tags list when provided.")
-    note_date: str | None = Field(
+    note_date: CalendarDayText | None = Field(
         default=None,
         description="For notes: YYYY-MM-DD note_date; omit to keep.",
     )
@@ -245,13 +246,13 @@ class CrmDeleteEntityArgs(BaseModel):
 class CrmListNotesArgs(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    date_from: str = Field(
+    date_from: CalendarDayText = Field(
         ...,
         min_length=10,
         max_length=10,
         description="Inclusive note_date start YYYY-MM-DD.",
     )
-    date_to: str | None = Field(
+    date_to: CalendarDayText | None = Field(
         default=None,
         description="Inclusive note_date end YYYY-MM-DD; omit — same as date_from.",
     )
@@ -305,8 +306,8 @@ class CrmMergeEntitiesArgs(BaseModel):
 class CrmPeriodSummaryArgs(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    date_from: str = Field(..., min_length=10, max_length=10, description="Period start YYYY-MM-DD.")
-    date_to: str = Field(..., min_length=10, max_length=10, description="Period end YYYY-MM-DD.")
+    date_from: CalendarDayText = Field(..., min_length=10, max_length=10, description="Period start YYYY-MM-DD.")
+    date_to: CalendarDayText = Field(..., min_length=10, max_length=10, description="Period end YYYY-MM-DD.")
     namespace: str | None = Field(default=None, description="Namespace; null — session.")
     force_rebuild: bool = Field(False, description="Force rebuild of cached summary.")
 
@@ -325,7 +326,7 @@ class CrmCreateActivityTaskArgs(BaseModel):
         default=None,
         description="WorkItem priority (low/normal/high/urgent) when creating the pair.",
     )
-    due_date: str | None = Field(default=None, description="Optional due_date YYYY-MM-DD.")
+    due_date: CalendarDayText | None = Field(default=None, description="Optional due_date YYYY-MM-DD.")
     assignees: list[str] | None = Field(
         default=None,
         description="user_id assignees from team_resolve_user / team_list_members. Never invent.",

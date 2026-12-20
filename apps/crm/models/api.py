@@ -2,7 +2,6 @@
 Pydantic модели для API endpoints.
 """
 
-from datetime import date
 from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -11,7 +10,7 @@ from apps.crm.models.crm_entity import client_attributes
 from core.clients.crm_models import CrmMemoryRecallArgs, MemoryPassage
 from core.models.identity_models import NamespaceCRMSettings, NamespaceKind
 from core.types import JsonObject, JsonValue
-from core.utils.time import Instant, InstantText, TimeZoneName, UTCInput
+from core.utils.time import CalendarDay, CalendarDayText, Instant, InstantText, TimeZoneName, UTCInput
 from core.worktracker.models import WorkItem, WorkItemPriority
 
 SemanticTextIndexStatus = Literal["absent", "pending_embedding", "ready"]
@@ -39,7 +38,7 @@ class EntityCreate(BaseModel):
         description="Якорь контекста; null — без привязки",
     )
 
-    note_date: date | None = None
+    note_date: CalendarDay | None = None
     occurred_start: UTCInput | None = None
     occurred_end: UTCInput | None = None
 
@@ -60,7 +59,7 @@ class EntityUpdate(BaseModel):
     entity_type: str | None = None
     entity_subtype: str | None = None
 
-    note_date: date | None = None
+    note_date: CalendarDay | None = None
     occurred_start: UTCInput | None = None
     occurred_end: UTCInput | None = None
 
@@ -87,7 +86,7 @@ class EntityResponse(BaseModel):
     tags: list[str]
     attachment_ids: list[str]
 
-    note_date: date | None
+    note_date: CalendarDay | None
     occurred_start: Instant | None
     occurred_end: Instant | None
 
@@ -581,10 +580,10 @@ class AIExtractedEntity(BaseModel):
     entity_subtype: str | None = None
     description: str | None = None
     attributes: JsonObject | None = None
-    note_date: str | None = None
+    note_date: CalendarDayText | None = None
     confidence: float | None = None
     # Поля для tasks
-    due_date: str | None = None
+    due_date: CalendarDayText | None = None
     priority: str | None = None
     assignees: list[str] | None = None
 
@@ -671,8 +670,8 @@ class DraftEntityPatch(BaseModel):
     description: str | None = None
     attributes: JsonObject | None = None
     entity_subtype: str | None = None
-    note_date: str | None = None
-    due_date: str | None = None
+    note_date: CalendarDayText | None = None
+    due_date: CalendarDayText | None = None
     priority: str | None = None
     assignees: list[str] | None = None
 
@@ -910,14 +909,14 @@ class StartDailySummaryRequest(BaseModel):
     """Запуск пересчёта дневной сводки через /tasks/daily-summary."""
 
     namespace: str = Field(..., description="Пространство назначения")
-    date_str: str = Field(..., description="Дата в формате YYYY-MM-DD")
+    date_str: CalendarDayText = Field(..., description="Дата в формате YYYY-MM-DD")
     reason: str = Field(default="manual")
 
 
 class DailySummaryRequest(BaseModel):
     """Получение cached/SWR дневной сводки через /entities/daily-summary."""
 
-    date: str = Field(..., min_length=1, description="Дата в формате YYYY-MM-DD")
+    date: CalendarDayText = Field(..., min_length=1, description="Дата в формате YYYY-MM-DD")
     namespace: str | None = Field(default=None, description="Пространство назначения")
     force_rebuild: bool = Field(default=False)
 
@@ -926,16 +925,16 @@ class StartPeriodSummaryRequest(BaseModel):
     """Запуск пересчёта сводки за период через /tasks/period-summary."""
 
     namespace: str = Field(..., description="Пространство назначения")
-    date_from: str = Field(..., description="Начало периода YYYY-MM-DD")
-    date_to: str = Field(..., description="Конец периода YYYY-MM-DD")
+    date_from: CalendarDayText = Field(..., description="Начало периода YYYY-MM-DD")
+    date_to: CalendarDayText = Field(..., description="Конец периода YYYY-MM-DD")
     reason: str = Field(default="manual")
 
 
 class PeriodSummaryRequest(BaseModel):
     """Получение cached/SWR сводки за период через /entities/period-summary."""
 
-    date_from: str = Field(..., min_length=1, description="Начало периода YYYY-MM-DD")
-    date_to: str = Field(..., min_length=1, description="Конец периода YYYY-MM-DD")
+    date_from: CalendarDayText = Field(..., min_length=1, description="Начало периода YYYY-MM-DD")
+    date_to: CalendarDayText = Field(..., min_length=1, description="Конец периода YYYY-MM-DD")
     namespace: str | None = Field(default=None, description="Пространство назначения")
     force_rebuild: bool = Field(default=False)
 
@@ -1074,7 +1073,7 @@ class ActivityTaskCreateRequest(BaseModel):
     namespace: str = Field(..., min_length=1)
     entity_subtype: str | None = None
     priority: WorkItemPriority | None = None
-    due_date: date | None = None
+    due_date: CalendarDay | None = None
     assignees: list[str] | None = None
     tags: list[str] | None = None
 

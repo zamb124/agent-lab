@@ -105,12 +105,15 @@ fn dispatch(handle: &tauri::AppHandle, input: Input) -> Result<(), &'static str>
         _ => Err("test window must have foreground focus"),
     };
     let input_device = || {
+        if focused().is_err() {
+            claim_foreground(handle);
+        }
         focused()?;
         Enigo::new(&Settings::default()).map_err(|_| "input device unavailable")
     };
     match input {
         Input::Focus {} => {
-            crate::lifecycle::show_main_window(handle);
+            claim_foreground(handle);
             Ok(())
         }
         Input::Click { x, y } => {
@@ -145,4 +148,18 @@ fn dispatch(handle: &tauri::AppHandle, input: Input) -> Result<(), &'static str>
             driver.key(key, Direction::Click).map_err(|_| "key failed")
         }
     }
+}
+
+/// Windows не отдаёт foreground процессу без недавнего ввода: SetForegroundWindow
+/// молча отказывает. Один физический клик Alt разрешает смену окна на переднее.
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn claim_foreground(handle: &tauri::AppHandle) {
+    use enigo::{Direction, Enigo, Key, Keyboard, Settings};
+
+    if cfg!(windows) {
+        if let Ok(mut driver) = Enigo::new(&Settings::default()) {
+            let _pressed = driver.key(Key::Alt, Direction::Click);
+        }
+    }
+    crate::lifecycle::show_main_window(handle);
 }

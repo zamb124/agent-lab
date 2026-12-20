@@ -6,7 +6,6 @@ Oxyde напрямую либо композитные `*Detail`/`*Response` и�
 
 from __future__ import annotations
 
-from datetime import date
 from decimal import Decimal
 from typing import Generic, Literal, TypeVar
 
@@ -44,7 +43,7 @@ from apps.stock.models.transfer import StockTransfer
 from apps.stock.models.value_layer import StockValueLayer
 from core.catalog.contracts import CatalogOverlay
 from core.models import StrictBaseModel
-from core.utils.time import Instant, InstantText, UTCInput
+from core.utils.time import CalendarDay, CalendarDayText, Instant, InstantText, UTCInput
 
 ItemT = TypeVar("ItemT")
 
@@ -704,7 +703,7 @@ class StockBarcodeResolveResponse(StrictBaseModel):
     serial: str | None = None
     quantity: Decimal | None = None
     weight_kg: Decimal | None = None
-    expiration_date: str | None = None
+    expiration_date: CalendarDayText | None = None
 
 
 class StockCompanyInitResponse(StrictBaseModel):
@@ -747,7 +746,7 @@ class StockScanLotPayload(StrictBaseModel):
     context: ScanContext
     lot_name: str | None = Field(default=None, max_length=128)
     serial: str | None = Field(default=None, max_length=128)
-    expiration_date: date | None = None
+    expiration_date: CalendarDay | None = None
     move_id: str | None = None
 
 
