@@ -95,6 +95,7 @@ export class StockTsdRun extends PlatformElement {
 
     static override styles = [
         PlatformElement.styles,
+        buttonStyles,
         css`
             :host {
                 display: flex;
@@ -133,24 +134,18 @@ export class StockTsdRun extends PlatformElement {
                 margin-left: auto;
                 flex-shrink: 0;
             }
-            .run-close {
-                display: flex;
-                align-items: center;
-                justify-content: center;
+            .run-close, .line-del {
+                flex: none;
                 width: var(--tsd-touch-min);
                 height: var(--tsd-touch-min);
-                border: 1px solid var(--border-default);
+                padding: 0;
                 border-radius: 50%;
-                background: var(--bg-surface);
-                color: var(--text-secondary);
-                cursor: pointer;
             }
             .run-close.problem {
                 border-color: var(--tsd-warn);
                 background: var(--tsd-warn-subtle);
                 color: var(--tsd-warn);
             }
-            .run-close[disabled] { opacity: var(--opacity-disabled); cursor: not-allowed; }
             .release-status {
                 margin: 0;
                 color: var(--text-secondary);
@@ -312,65 +307,57 @@ export class StockTsdRun extends PlatformElement {
             .qty-panel {
                 display: flex;
                 flex-direction: column;
-                gap: var(--space-3);
-                padding: var(--space-4);
+                gap: var(--space-2);
+                padding: var(--space-3);
                 border: 1px solid var(--border-default);
                 border-radius: var(--radius-2xl);
                 background: var(--bg-surface);
+                --button-height: var(--tsd-touch-min);
+                --btn-radius: var(--radius-xl);
             }
+            .qty-step {
+                display: grid;
+                grid-template-columns: var(--tsd-touch-min) minmax(0, 1fr) var(--tsd-touch-min);
+                align-items: center;
+                gap: var(--space-2);
+            }
+            .qty-step .btn { padding: 0; }
             .qty-display {
-                display: flex;
-                align-items: baseline;
-                justify-content: center;
-                min-height: 72px;
-                font-size: 56px;
+                text-align: center;
+                font-size: var(--tsd-text-hero);
                 font-weight: var(--font-bold);
                 color: var(--text-primary);
                 font-variant-numeric: tabular-nums;
+                overflow-wrap: anywhere;
+                line-height: var(--leading-tight);
             }
-            .qty-display .empty { color: var(--text-tertiary); font-size: var(--text-2xl); font-weight: var(--font-medium); }
-            .qty-fill {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                gap: var(--space-2);
-                min-height: 48px;
-                border: 1px dashed var(--accent);
-                border-radius: var(--radius-xl);
-                background: var(--accent-subtle);
-                color: var(--accent);
-                font-size: var(--text-base);
-                font-weight: var(--font-semibold);
-                cursor: pointer;
+            .qty-display .empty { color: var(--text-tertiary); font-weight: var(--font-medium); }
+            .qty-panel .btn {
+                min-height: var(--tsd-touch-min);
+                white-space: normal;
+                font-size: var(--tsd-text-body);
             }
             .numpad {
                 display: grid;
-                grid-template-columns: repeat(3, 1fr);
+                grid-template-columns: repeat(3, minmax(0, 1fr));
                 gap: var(--space-2);
             }
-            .numpad button {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                min-height: 64px;
-                border: 1px solid var(--border-default);
-                border-radius: var(--radius-xl);
-                background: var(--bg-surface);
-                font-size: var(--text-2xl);
-                font-weight: var(--font-semibold);
-                color: var(--text-primary);
-                cursor: pointer;
-                -webkit-tap-highlight-color: transparent;
-            }
-            .numpad button:active { background: var(--bg-secondary); }
-            .numpad button.ok {
-                grid-column: span 3;
-                min-height: 64px;
-                border: none;
-                background: var(--accent);
-                color: var(--text-on-accent);
+            .numpad .btn:not(.ok) {
                 font-size: var(--tsd-text-title);
+                font-variant-numeric: tabular-nums;
+                padding: 0;
             }
+            .numpad .ok { grid-column: 1 / -1; }
+            .run.quantity { gap: var(--space-2); }
+            .run.quantity .step-banner {
+                border: none;
+                background: transparent;
+                padding: 0;
+                gap: var(--space-1);
+            }
+            .run.quantity .step-banner.error { color: var(--tsd-error); }
+            .run.quantity .step-icon { display: none; }
+            .run.quantity .step-title { font-size: var(--tsd-text-body); color: inherit; }
             .lot-title {
                 display: flex;
                 align-items: center;
@@ -379,17 +366,6 @@ export class StockTsdRun extends PlatformElement {
                 font-weight: var(--font-semibold);
                 color: var(--text-primary);
             }
-            .lot-ok {
-                min-height: 64px;
-                border: none;
-                border-radius: var(--radius-xl);
-                background: var(--accent);
-                color: var(--text-on-accent);
-                font-size: var(--tsd-text-title);
-                font-weight: var(--font-semibold);
-                cursor: pointer;
-            }
-            .lot-ok:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
             .lines {
                 display: flex;
                 flex-direction: column;
@@ -444,22 +420,7 @@ export class StockTsdRun extends PlatformElement {
                 color: var(--text-primary);
                 font-variant-numeric: tabular-nums;
             }
-            .line-del {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                width: 36px;
-                height: 36px;
-                border: none;
-                border-radius: var(--radius-md);
-                background: transparent;
-                color: var(--text-tertiary);
-                cursor: pointer;
-            }
-            .line-del:active {
-                background: var(--tsd-error-subtle);
-                color: var(--tsd-error);
-            }
+            .line-del { border-radius: var(--radius-lg); }
             /* Slide-to-commit: свайп бегунка вправо вместо тапа —
                защита от случайной проводки перчаткой на ходу. Док
                прибит к нижней кромке scrollport над bottom-nav: кнопка
@@ -673,34 +634,48 @@ export class StockTsdRun extends PlatformElement {
         return html`<div class="slots">${slots}</div>`;
     }
 
-    private _qtyConfirm(): void {
-        const input = this._qtyInput;
-        const value = Number(input);
-        const session = this._sessionSel.value;
-        if (input === '' || !Number.isFinite(value) || session.context === null || this._quantity.busy) return;
+    private _validQty(context: ScanContext): boolean {
+        const value = Number(this._qtyInput);
+        return this._qtyInput !== '' && Number.isFinite(value)
+            && (value > 0 || (value === 0 && context.flow === 'count'));
+    }
+
+    private async _applyDraft(
+        session: StockTsdSessionState,
+        op: TsdOperation<StockScanStepResponse>,
+        fields: Record<string, unknown>,
+    ): Promise<boolean> {
         const context = session.context;
-        // «Посчитал — пусто»: ноль — валидный факт только в пересчёте.
-        if (value < 0 || (value === 0 && context.flow !== 'count')) return;
-        // Установка количества — драфтовая мутация: повтор ставит то же
-        // значение в тот же шаг, двойного эффекта нет.
-        void tsdOpRetry(this._quantity, {
-            warehouse_id: this._warehouseId(),
+        if (context?.step !== 'quantity') return false;
+        const warehouseId = this._warehouseId();
+        const response = await tsdOpRetry(op, {
+            warehouse_id: warehouseId,
             context,
-            quantity: value,
             move_id: session.move_id === '' ? null : session.move_id,
-        }).then((response) => {
-            if (response === null) throw new Error('stock/scan_quantity: empty response');
-            this._session.stepApplied({
-                context: response.context,
-                resolution: null,
-                barcode: '',
-                error: response.error ?? null,
-                hint: response.hint ?? '',
-                expected: response.expected ?? null,
-            });
-            // Сброс только если за время запроса не ввели новое число.
-            if (this._qtyInput === input) this._qtyInput = '';
+            ...fields,
         });
+        if (!this._current(context, warehouseId)) return false;
+        if (response === null) {
+            this._failure = { context, message: this.t('run.input_failed') };
+            return false;
+        }
+        this._session.stepApplied({
+            context: response.context,
+            resolution: null,
+            barcode: '',
+            error: response.error ?? null,
+            hint: response.hint ?? '',
+            expected: response.expected ?? null,
+        });
+        return response.error == null;
+    }
+
+    private async _qtyConfirm(): Promise<void> {
+        const session = this._sessionSel.value;
+        if (!session.context || !this._validQty(session.context)) return;
+        if (await this._applyDraft(session, this._quantity, { quantity: Number(this._qtyInput) })) {
+            this._qtyInput = '';
+        }
     }
 
     private _warehouseId(): string {
@@ -729,24 +704,45 @@ export class StockTsdRun extends PlatformElement {
             && (context.lot_name === null || context.lot_name === undefined)
             && (context.serial === null || context.serial === undefined);
         if (lotPending) return this._renderLotPanel(session, tracking);
-        const expectedQty = session.expected !== null ? session.expected.quantity : null;
+        const expectedQty = session.expected?.quantity;
+        const busy = this._busy();
+        const value = Number(this._qtyInput);
+        const next = String(stepNumber(value, 1, 1));
+        const prev = String(Math.max(0, stepNumber(value, 1, -1)));
         return html`
             <div class="qty-panel">
-                <div class="qty-display">
-                    ${this._qtyInput === '' ? html`<span class="empty">${this.t('run.qty_empty')}</span>` : this._qtyInput}
+                <div class="qty-step">
+                    <button class="btn secondary" ?disabled=${busy || value <= 0}
+                        aria-label=${this.t('platform_field.number_decrement', null, 'platform')}
+                        @click=${() => this._setQty(prev)}>
+                        <platform-icon name="minus" size="24"></platform-icon>
+                    </button>
+                    <output class="qty-display" aria-label=${this.t('run.step_quantity')}>
+                        ${this._qtyInput === '' ? html`<span class="empty">${this.t('run.qty_empty')}</span>` : this._qtyInput}
+                    </output>
+                    <button class="btn secondary" ?disabled=${busy || next.length > 12}
+                        aria-label=${this.t('platform_field.number_increment', null, 'platform')}
+                        @click=${() => this._setQty(next)}>
+                        <platform-icon name="plus" size="24"></platform-icon>
+                    </button>
                 </div>
-                ${expectedQty !== null && expectedQty !== undefined ? html`
-                    <button class="qty-fill" @click=${() => { this._qtyInput = tsdFormatQty(expectedQty); }}>
-                        <platform-icon name="zap" size="16"></platform-icon>
+                ${expectedQty != null ? html`
+                    <button class="qty-fill btn accent-secondary" ?disabled=${busy}
+                        @click=${() => this._setQty(tsdFormatQty(expectedQty))}>
+                        <platform-icon name="zap" size="18"></platform-icon>
                         ${this.t('run.qty_fill', { qty: tsdFormatQty(expectedQty) })}
                     </button>
                 ` : ''}
                 <div class="numpad">
                     ${['7', '8', '9', '4', '5', '6', '1', '2', '3', '0', '.', '⌫'].map((key) => html`
-                        <button @click=${() => this._qtyKey(key)}>${key}</button>
+                        <button class="btn secondary" ?disabled=${busy || (key === '.' && this._qtyInput.includes('.'))}
+                            aria-label=${key === '⌫' ? this.t('run.qty_erase') : key}
+                            @click=${() => this._qtyKey(key)}>${key}</button>
                     `)}
-                    <button class="ok" ?disabled=${this._quantity.busy || this._qtyInput === ''} @click=${() => this._qtyConfirm()}>
-                        ${this._quantity.busy ? html`<platform-spinner size="20"></platform-spinner>` : this.t('run.qty_ok')}
+                    <button class="ok btn primary" ?disabled=${busy || !this._validQty(context)}
+                        aria-busy=${String(this._quantity.busy)} @click=${() => this._transition(() => this._qtyConfirm())}>
+                        ${this._quantity.busy ? html`<platform-spinner size="20"></platform-spinner>` : ''}
+                        ${this.t('run.qty_ok')}
                     </button>
                 </div>
             </div>
@@ -764,19 +760,19 @@ export class StockTsdRun extends PlatformElement {
                     <platform-icon name=${isSerial ? 'hash' : 'tag'} size="18"></platform-icon>
                     ${this.t(isSerial ? 'run.serial_title' : 'run.lot_title')}
                 </div>
-                <platform-field touch class="lot-input" type="string" mode="edit"
+                <platform-field touch ?disabled=${this._busy()} class="lot-input" type="string" mode="edit"
                     .placeholder=${this.t(isSerial ? 'run.serial_placeholder' : 'run.lot_placeholder')}
                     .value=${this._lotName}
                     @change=${(e: CustomEvent) => { this._lotName = String(e.detail.value ?? ''); this.requestUpdate(); }}
                 ></platform-field>
                 ${isSerial ? '' : html`
-                    <platform-field touch class="lot-input lot-date" type="date" mode="edit"
+                    <platform-field touch ?disabled=${this._busy()} class="lot-input lot-date" type="date" mode="edit"
                         .placeholder=${this.t('run.lot_expiry')}
                         .value=${this._lotExp}
                         @change=${(e: CustomEvent) => { this._lotExp = String(e.detail.value ?? ''); this.requestUpdate(); }}
                     ></platform-field>
                 `}
-                <button class="lot-ok" ?disabled=${this._lotOp.busy || this._lotName.trim() === ''}
+                <button class="lot-ok btn primary" ?disabled=${this._busy() || this._lotName.trim() === ''}
                     @click=${() => this._lotConfirm(session, isSerial)}>
                     ${this._lotOp.busy ? html`<platform-spinner size="20"></platform-spinner>` : this.t('run.lot_ok')}
                 </button>
@@ -785,54 +781,37 @@ export class StockTsdRun extends PlatformElement {
     }
 
     private _lotConfirm(session: StockTsdSessionState, isSerial: boolean): void {
-        const context = session.context;
         const name = this._lotName.trim();
-        // Re-entry под ретрай-кликом/двойным тапом: REQUESTED уже в
-        // полёте — второй создаст лишнюю команду и уйдёт в очередь
-        // без терминала, оставив op висеть в busy.
-        if (context === null || name === '' || this._lotOp.busy) return;
-        // Драфтовая мутация контекста: повтор ставит те же значения.
-        void tsdOpRetry(this._lotOp, {
-            warehouse_id: this._warehouseId(),
-            context,
-            lot_name: isSerial ? null : name,
-            serial: isSerial ? name : null,
-            expiration_date: !isSerial && this._lotExp !== '' ? this._lotExp : null,
-            move_id: session.move_id === '' ? null : session.move_id,
-        }).then((response) => {
-            if (response === null) throw new Error('stock/scan_lot: empty response');
-            this._session.stepApplied({
-                context: response.context,
-                resolution: null,
-                barcode: '',
-                error: response.error ?? null,
-                hint: response.hint ?? '',
-                expected: response.expected ?? null,
+        if (name === '') return;
+        this._transition(async () => {
+            const applied = await this._applyDraft(session, this._lotOp, {
+                lot_name: isSerial ? null : name,
+                serial: isSerial ? name : null,
+                expiration_date: !isSerial && this._lotExp !== '' ? this._lotExp : null,
             });
-            // Поле сбрасываем только если оператор не ввёл следующий
-            // номер, пока летел ответ — иначе затираем его ввод.
-            if (this._lotName.trim() === name) {
-                this._lotName = '';
-                this._lotExp = '';
-            }
-            // Серийник — это физически одна штука: количество не
-            // спрашиваем, сразу фиксируем единицу на том же экране.
-            if (isSerial && response.error == null) {
+            if (!applied) return;
+            this._lotName = '';
+            this._lotExp = '';
+            if (isSerial) {
                 this._qtyInput = '1';
-                this._qtyConfirm();
+                await this._qtyConfirm();
             }
         });
     }
 
+    private _setQty(input: string): void {
+        if (this._busy()) return;
+        this._qtyInput = input;
+        this._failure = null;
+        this.requestUpdate();
+    }
+
     private _qtyKey(key: string): void {
         if (key === '⌫') {
-            this._qtyInput = this._qtyInput.slice(0, -1);
-        } else if (key === '.' && this._qtyInput.includes('.')) {
-            return;
-        } else if (this._qtyInput.length < 12) {
-            this._qtyInput += key;
+            this._setQty(this._qtyInput.slice(0, -1));
+        } else if (this._qtyInput.length < 12 && !(key === '.' && this._qtyInput.includes('.'))) {
+            this._setQty(this._qtyInput + key);
         }
-        this.requestUpdate();
     }
 
     private _renderLine(line: ScanLineDraft, index: number): TemplateResult {
@@ -857,7 +836,7 @@ export class StockTsdRun extends PlatformElement {
                     ${dest !== '' ? html`<span class="line-loc">${dest}</span>` : ''}
                 </span>
                 <span class="line-qty">×${tsdFormatQty(line.quantity)}</span>
-                <button class="line-del" ?disabled=${this._busy()}
+                <button class="line-del btn ghost-danger" ?disabled=${this._busy()}
                     @click=${() => { if (!this._busy()) this._session.lineRemoved({ index }); }}
                     aria-label=${this.t('run.line_remove')}>
                     <platform-icon name="trash" size="17"></platform-icon>
@@ -1244,7 +1223,7 @@ export class StockTsdRun extends PlatformElement {
         const errored = session.outcome === 'error';
         const review = step === 'review';
         return html`
-            <div class="run">
+            <div class="run ${step === 'quantity' ? 'quantity' : ''}">
                 <div class="run-head">
                     <div class="run-icon"><platform-icon name="qr-code" size="26"></platform-icon></div>
                     <div>
@@ -1254,13 +1233,13 @@ export class StockTsdRun extends PlatformElement {
                     <div class="run-actions">
                         ${session.expected !== null && session.expected.move_line_id !== null && session.expected.move_line_id !== undefined && flow !== 'count'
                             ? html`
-                                <button class="run-close problem" data-action="report-problem" ?disabled=${this._busy()}
+                                <button class="run-close problem btn secondary" data-action="report-problem" ?disabled=${this._busy()}
                                     @click=${() => this._reportProblem(session)}
                                     aria-label=${this.t('run.problem')}>
                                     <platform-icon name="alert-triangle" size="22"></platform-icon>
                                 </button>
                             ` : ''}
-                        <button class="run-close" ?disabled=${this._busy()} @click=${() => this._transition(() => this._exitRun())}
+                        <button class="run-close btn secondary" ?disabled=${this._busy()} @click=${() => this._transition(() => this._exitRun())}
                             aria-label=${this.t('run.exit')}
                             aria-busy=${this._release.busy ? 'true' : 'false'}>
                             ${this._release.busy
