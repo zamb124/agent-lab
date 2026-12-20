@@ -54,7 +54,7 @@ export const fieldPillStyles = css`
         box-shadow: var(--_field-depth);
     }
 
-    fieldset.field-pill[data-mode='edit']:not(.field-pill--textarea):not(.field-pill--embed) {
+    fieldset.field-pill[data-mode='edit']:not(.field-pill--textarea, .field-pill--embed) {
         min-height: var(--control-min-height, var(--control-height));
     }
 

@@ -1,0 +1,19 @@
+pytest --reruns 0 · instants, presentation, calendar reminders (database case separate), WebView time zones
+============ 31 passed, 1 deselected, 133 subtests passed in 14.73s ============
+PostgreSQL · test_reminder_selection_and_concurrent_change
+0032_account_deletion_requests
+OK selection and concurrent change, actual shared PostgreSQL
+pytest --reruns 0 · product selection and subscription schemas
+============================= 23 passed in 13.31s ==============================
+make mobile-test
+Ran 7 tests in 0.004s
+OK
+ℹ tests 22
+ℹ pass 22
+ℹ fail 0
+ℹ skipped 0
+python -m unittest tests.frontend.test_mobile_discovery
+Ran 6 tests in 0.494s
+OK
+backend.instants: 0 violations
+rules_drift: OK

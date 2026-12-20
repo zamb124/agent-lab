@@ -116,6 +116,13 @@ def test_timer_updates_are_scoped_and_never_send_notification_text_to_the_widget
                 replace(message, service="calendar").timer_thread(),
                 _project(PushPresentation(timer_id="meeting-2", timer_revision=revision, countdown_until=end)).timer_thread()}) == 5
     assert replace(message, url="/new-route").timer_thread() == thread
+    for missing in (None, ""):
+        with pytest.raises(ValueError, match="recipient, company and service"):
+            _ = replace(message, recipient_id=missing)
+        with pytest.raises(ValueError, match="recipient, company and service"):
+            _ = replace(message, company_id=missing)
+    with pytest.raises(ValueError, match="recipient, company and service"):
+        _ = replace(message, service="")
     for invalid in (None, datetime(2026, 10, 25), revision.astimezone(timezone(timedelta(hours=1)))):
         with pytest.raises(ValueError):
             _ = replace(message, created_at=invalid)

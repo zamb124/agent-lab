@@ -21,7 +21,7 @@ use tokio::{
     sync::{Mutex, Semaphore},
     time::timeout,
 };
-use tokio_postgres::{Client, NoTls};
+use tokio_postgres::{Client, NoTls, types::Type};
 
 pub struct Settings {
     pub environments: PathBuf,
@@ -57,7 +57,13 @@ pub(crate) async fn connect(url: &str) -> Result<Client> {
 }
 async fn get(client: &Client, company: &str, program: &str) -> Result<Option<Program>> {
     ensure!(hex(program), "invalid program_id");
-    let row=client.query_opt("SELECT to_jsonb(p) - 'created_at' FROM sandbox_programs p WHERE company_id=$1 AND program_id=$2",&[&company,&program]).await?;
+    let row = client
+        .query_typed_opt(
+            "SELECT to_jsonb(p) - 'created_at' FROM sandbox_programs p
+             WHERE company_id=$1 AND program_id=$2",
+            &[(&company, Type::TEXT), (&program, Type::TEXT)],
+        )
+        .await?;
     let Some(row) = row else { return Ok(None) };
     let record: Program = serde_json::from_value(row.try_get(0)?)?;
     ensure!(
@@ -227,7 +233,6 @@ impl Engine {
     }
     pub(crate) async fn require_member(&self, actor: &Value) -> Result<()> {
         use crate::gateway::{Rejection, field};
-        use tokio_postgres::types::Type;
         let company = field(actor, "company_id")?;
         let user = field(actor, "user_id")?;
         let member = self
@@ -275,7 +280,7 @@ impl Engine {
         Ok(Worker {
             socket: self.settings.socket.clone(),
             seconds,
-            store: Store::open(&self.settings.programs, company, self.settings.limit)?,
+            store: Store::new(&self.settings.programs, company, self.settings.limit)?,
         })
     }
     pub(crate) async fn validate(&self, source: Validation) -> Result<Program> {

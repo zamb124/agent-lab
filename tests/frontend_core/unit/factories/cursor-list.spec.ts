@@ -69,6 +69,41 @@ describe('createCursorList: contract', () => {
 });
 
 describe('createCursorList: reducer', () => {
+    it('binds each cursor to the submitted filters and ignores results from the previous query', () => {
+        const c = createCursorList(opts({ statusMap: { 403: 'forbidden' } }));
+        const meta = { ts: 0, source: 'local', causation_id: null, correlation_id: null, trace_id: null } as const;
+        const filters = { namespace: 'sales', status: 'active' };
+        const first = c.reducer(c.slice.initial, {
+            type: c.events.LOAD_REQUESTED, id: 'query', payload: { filters }, meta,
+        });
+        expect(first.filters).toEqual(filters);
+        expect(Object.isFrozen(first.filters)).toBe(true);
+        const page = { items: [1], next_cursor: 'next', has_more: true };
+        const ready = c.reducer(first, {
+            type: c.events.LOADED, id: 'loaded', payload: page, meta: { ...meta, causation_id: 'query' },
+        });
+        const appending = c.reducer(ready, {
+            type: c.events.LOAD_REQUESTED, id: 'append', payload: { append: true, cursor: 'next', filters }, meta,
+        });
+        expect(appending.filters).toBe(ready.filters);
+        const changed = c.reducer(appending, {
+            type: c.events.LOAD_REQUESTED, id: 'new', payload: { filters: { namespace: 'support' } }, meta,
+        });
+        expect(changed.filters).toEqual({ namespace: 'support' });
+        expect(changed.nextCursor).toBeNull();
+        expect(changed.hasMore).toBe(false);
+        const latest = c.reducer(changed, {
+            type: c.events.LOADED, id: 'fresh', payload: { items: [2], next_cursor: null, has_more: false },
+            meta: { ...meta, causation_id: 'new' },
+        });
+        for (const type of [c.events.LOADED, c.events.PAGE_LOADED, c.events.FAILED, c.events.FORBIDDEN!]) {
+            expect(c.reducer(latest, {
+                type, id: 'late', payload: { ...page, message: 'old response' }, meta: { ...meta, causation_id: 'append' },
+            })).toBe(latest);
+        }
+        expect(latest.items).toEqual([2]);
+    });
+
     it('LOAD_REQUESTED (append=false) ставит loading=true', () => {
         const c = createCursorList(opts());
         const next = c.reducer(c.slice.initial, { type: c.events.LOAD_REQUESTED, payload: {}, id: 'r1', meta: { ts: 0, source: 'local', causation_id: null, correlation_id: null, trace_id: null } });
@@ -186,6 +221,18 @@ describe('createCursorList: effect', () => {
         expect(failed).toBeTruthy();
         const toast = dispatched.find((d) => d.type === CoreEvents.UI_TOAST_SHOW);
         expect(toast?.payload).toMatchObject({ type: 'error', i18n_key: 'svc:spans.error' });
+    });
+
+    it('does not report a previous query failure over the current results', async () => {
+        const c = createCursorList(opts({ errorToastKey: 'svc:spans.error' }));
+        fetchMock.respondStatus('GET', '/api/spans?q=old&limit=50', 500);
+        const dispatched: DispatchedRecord[] = [];
+        const current = { ...c.slice.initial, lastRequestId: 'new' };
+        await c.effect({
+            type: c.events.LOAD_REQUESTED, payload: { filters: { q: 'old' } }, id: 'old',
+            meta: { ts: 0, source: 'local', causation_id: null, correlation_id: null, trace_id: null },
+        }, buildCtx(() => ({ [c.sliceKey]: current }), dispatched));
+        expect(dispatched).toEqual([]);
     });
 
     it('некорректный response (без items) → throw (не глотаем)', async () => {

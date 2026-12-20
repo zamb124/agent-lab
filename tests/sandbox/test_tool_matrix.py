@@ -338,15 +338,21 @@ class ToolSession:
     user_id: str
     key: str
 
-    async def __call__(
+    async def result(
         self, tool: str, args: JsonObject, *, state: JsonObject | None = None
-    ) -> JsonObject:
+    ) -> JsonValue:
         reply = await self.vm.invoke(
             self.client, self.language, self.user_id, tool, args, state=state, session_key=self.key
         )
         assert reply.status == "completed" and reply.error is None, (tool, reply.error)
-        assert isinstance(reply.result, dict)
         return reply.result
+
+    async def __call__(
+        self, tool: str, args: JsonObject, *, state: JsonObject | None = None
+    ) -> JsonObject:
+        value = await self.result(tool, args, state=state)
+        assert isinstance(value, dict), tool
+        return value
 
 
 @pytest.fixture
@@ -361,6 +367,7 @@ def call(
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
 async def test_guest_flow_inspection(
     call: ToolSession, flows_client_http: AsyncClient, auth_headers_system: dict[str, str]
 ) -> None:
@@ -379,6 +386,36 @@ async def test_guest_flow_inspection(
         "entry": "agent",
         "nodes": [{"node_id": "agent", "node_type": "code_agent"}],
     }
+
+    async def editor(tool: str, **arguments: JsonValue) -> JsonObject:
+        value = await call.result(tool, {"flow_id": flow_id, **arguments})
+        assert isinstance(value, str), tool
+        data = parse_json_object(value, tool)
+        assert data["success"] is True
+        return data
+
+    index = await editor("flows_list_nodes")
+    assert index["entry"] == "agent"
+    nodes = index["nodes"]
+    assert isinstance(nodes, list) and len(nodes) == 1 and isinstance(nodes[0], dict)
+    assert nodes[0]["node_id"] == "agent" and "invoke_argv" not in nodes[0]
+    detail = await editor("flows_get_node", node_id="agent")
+    node = detail["node"]
+    assert isinstance(node, dict) and node["invoke_argv"] == ["python3", "main.py"]
+    context = await editor("flows_read_context", node_id="agent")
+    assert context["node"] == node and context["nodes_index"] == nodes
+    proposed_node = await editor(
+        "flows_patch_node", node_id="agent", patch_json='{"description":"Review this node"}',
+    )
+    proposed_flow = await editor("flows_patch_flow", patch_json='{"name":"Review this flow"}')
+    assert proposed_node["changed_fields"] == ["description"]
+    assert proposed_flow["changed_fields"] == ["name"]
+    for proposal in (proposed_node, proposed_flow):
+        assert isinstance(proposal["pending_action_id"], str) and proposal["pending_action_id"]
+    assert proposed_node["pending_action_id"] != proposed_flow["pending_action_id"]
+    unchanged = await flows_client_http.get(f"/flows/api/v1/flows/{flow_id}", headers=headers)
+    assert unchanged.status_code == 200
+    assert parse_json_object(unchanged.content)["version"] == version
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
@@ -436,7 +473,7 @@ async def test_guest_calendar_window(call: ToolSession) -> None:
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
-@pytest.mark.timeout(950, func_only=True)
+@lifecycle_timeout
 async def test_guest_file_lifecycle(call: ToolSession, unique_id: str) -> None:
     """Check persisted bytes across different VMs. Each VM can call only its own tool."""
     name = f"vm_{unique_id}.txt"
@@ -461,9 +498,51 @@ async def test_guest_file_lifecycle(call: ToolSession, unique_id: str) -> None:
         results = files[0]["results"]
         assert isinstance(results, list) and len(results) == 1 and isinstance(results[0], dict)
         assert f"{unique_id} after" in str(results[0]["result"])
+        found = await call("glob_files", {"pattern": f"vm_{unique_id}.*"})
+        items = found["items"]
+        assert isinstance(items, list) and len(items) == 1 and isinstance(items[0], dict)
+        assert items[0]["file_id"] == file_id and items[0]["original_name"] == name
+        for text, expected in (("before", False), ("after", True)):
+            search = await call(
+                "grep_files",
+                {"refs": [{"file_id": file_id}], "pattern": f"{unique_id} {text}", "output": "exists"},
+            )
+            assert search["exists"] is expected and not search["skipped"]
     finally:
         deleted = await call("delete_file", {"file_id": file_id})
         assert deleted["deleted"] is True
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_comparison(call: ToolSession) -> None:
+    ids: list[str] = []
+    try:
+        for side in ("left", "right"):
+            source = await call("create_file", {
+                "original_name": f"{call.key}_{side}.txt", "content_mode": "raw",
+                "content": f"shared line\n{side} line",
+            })
+            file_id = source["file_id"]
+            assert isinstance(file_id, str) and file_id
+            ids.append(file_id)
+        comparison = await call("compare_files", {
+            "left": {"file_id": ids[0]}, "right": {"file_id": ids[1]},
+            "mode": "exact", "original_name": f"{call.key}_report.txt",
+        })
+        report = comparison["file"]
+        assert isinstance(report, dict) and isinstance(report["file_id"], str)
+        assert report["file_id"] not in ids
+        ids.append(report["file_id"])
+        assert comparison["changed"] is True and comparison["complete"] is True
+        search = await call("grep_files", {
+            "refs": [{"file_id": ids[2]}], "pattern": ["left line", "right line"],
+        })
+        matches = search["matches"]
+        assert isinstance(matches, list) and len(matches) == 2 and not search["skipped"]
+    finally:
+        for file_id in reversed(ids):
+            assert (await call("delete_file", {"file_id": file_id}))["deleted"] is True
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)

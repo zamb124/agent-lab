@@ -893,7 +893,9 @@ async def notification_switch(
             assert isinstance(device, IOSDevice) and message and message.timer_thread()
             await verify_registered_timer(view, subscription, traffic, message.timer_thread())
             since = len(traffic.requests)
-            await verify_remote_timer(device, view, message, out, meeting, lambda update: probe.deliver_timer(traffic.product, update))
+            _ = await verify_remote_timer(
+                device, view, message, out, meeting, lambda update: probe.deliver_timer(traffic.product, update)
+            )
             await verify_registered_timer(view, subscription, traffic, None, since=since)
             assert traffic.sessions == [path] and traffic.switches == [SECONDARY, PRIMARY]
             assert not traffic.leaks and not traffic.sends and await chat(view) == first

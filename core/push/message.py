@@ -39,8 +39,11 @@ class PushMessage:
     def __post_init__(self) -> None:
         if self.created_at is not None:
             _ = parse_utc_input(self.created_at)
-        elif self.presentation and self.presentation.timer_id:
-            raise ValueError("A timer requires its original creation time")
+        if self.presentation and self.presentation.timer_id:
+            if self.created_at is None:
+                raise ValueError("A timer requires its original creation time")
+            if not (self.recipient_id and self.company_id and self.service):
+                raise ValueError("A timer requires a recipient, company and service")
 
     def ttl(self) -> int:
         if self.expires_at is None:
@@ -113,7 +116,7 @@ class PushMessage:
         return 2 * epoch_microseconds(visual.timer_revision) + int(visual.end_timer)
 
     def timer_thread(self) -> str | None:
-        if not self.presentation or not self.presentation.timer_id or not self.recipient_id or not self.company_id:
+        if not self.presentation or not self.presentation.timer_id:
             return None
         scope = (self.recipient_id, self.company_id, self.service, self.presentation.timer_id)
         return hashlib.sha256(json.dumps(scope, separators=(",", ":")).encode()).hexdigest()

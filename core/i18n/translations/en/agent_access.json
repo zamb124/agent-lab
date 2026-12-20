@@ -1,6 +1,6 @@
 {
   "title": "Workspace access",
-  "client_copied": "Command for {client} copied. Run it in a terminal and approve access in your browser.",
+  "client_copied": "Command for {client} copied. Run it in a terminal and follow the client’s prompts to sign in to Linnex.",
   "last_action": "Last successful call {method} · {time}",
   "seen": "Catalog requested",
   "waiting": "Waiting for the first catalog request",
@@ -12,7 +12,7 @@
   "copy": "Copy command",
   "url_copied": "MCP URL copied",
   "other": "URL for other clients",
-  "terminal": "Check whether the name linnex is already in use before running the command. OpenCode may overwrite the current URL.",
+  "terminal": "Check the name linnex first. OpenCode, Gemini CLI and Antigravity may overwrite an existing URL.",
   "grants": "Active permissions",
   "empty": "You have no active connections.",
   "only": "Allow only this",
@@ -109,5 +109,7 @@
   "review_flow_id": "Assistant ID",
   "review_version": "Version",
   "previous": "Current instructions",
-  "replacement": "New instructions"
+  "replacement": "New instructions",
+  "settings": "Copy MCP settings",
+  "settings_copied": "JSON for {client} copied. Add the linnex entry to your MCP settings and keep your existing servers."
 }

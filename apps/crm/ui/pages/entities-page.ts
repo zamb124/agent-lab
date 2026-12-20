@@ -746,7 +746,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                     box-sizing: border-box;
                 }
                 .page-toolbar {
-                    padding: var(--space-2) 0 0;
+                    padding: var(--space-2) 0 var(--space-1);
                     box-sizing: border-box;
                 }
                 .filter-divider { display: none; }
@@ -767,7 +767,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 .detail-backdrop {
                     display: none;
                 }
-                .cards-scroll { padding: var(--space-2) 0; }
+                .cards-scroll { padding: var(--space-1) 0 var(--space-2); }
                 .cards-grid { grid-template-columns: 1fr; gap: var(--space-2); }
                 .entities-table { min-width: 760px; }
                 .entity-card-item { padding: 14px; min-height: 0; gap: 8px; border-radius: 12px; }
@@ -781,7 +781,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
     private _bulkUpdate: ControllerFor<'crm/entity_bulk_update'>;
     private _authSel: SelectController<AuthUser | null>;
     private _routeKeySel: SelectController<string | null>;
-    private _localeSel: SelectController<string>;
     declare _entitiesMergeFirstId: string;
     private _debounceTimer: ReturnType<typeof setTimeout> | null;
     private _scrollObserver: IntersectionObserver | null;
@@ -820,11 +819,6 @@ export class CRMEntitiesPage extends CRMNamespacePage {
 
         this._authSel = this.select((state) => state.auth.user);
         this._routeKeySel = this.select((state) => state.router.routeKey);
-        this._localeSel = this.select((state) => {
-            const loc = state.i18n.locale.trim();
-            if (loc.length > 0) return loc;
-            return 'en';
-        });
         this._onEmbeddedDetailLeftGraphTab = () => {
             const ns = this._currentNamespace();
             this._entityTypes.load({ namespace: crmNamespaceForOptionalQuery(ns) });
@@ -1171,8 +1165,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         if (typeof dateString !== 'string' && typeof dateString !== 'number' && !(dateString instanceof Date)) {
             throw new Error('entities-page: date must be a string, number, or Date');
         }
-        const raw = this._localeSel.value;
-        const locale = raw.length > 0 ? raw : 'en';
+        const locale = this.platformLocale.trim() || 'en';
         return formatPlatformDate(dateString, locale, { day: 'numeric', month: 'short' });
     }
 
@@ -1191,8 +1184,12 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         return entity.user_id === userId;
     }
 
+    private get _bulkBusy() {
+        return this._bulkDelete.busy || this._bulkUpdate.busy;
+    }
+
     _onToggleSelect(entityId: string, checked: boolean): void {
-        if (this._bulkDelete.busy || this._bulkUpdate.busy) return;
+        if (this._bulkBusy) return;
         const ids = new Set(this._selectedIds);
         if (checked) ids.add(entityId);
         else ids.delete(entityId);
@@ -1245,7 +1242,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
     }
 
     async _applyBulkChange(ids: string[], status: string | null) {
-        if (this._bulkUpdate.busy || this._bulkDelete.busy) return;
+        if (this._bulkBusy) return;
         const selection = this._selectedIds;
         const completed = status === null
             ? (await this._bulkDelete.run({ entity_ids: ids }))?.deleted
@@ -1253,7 +1250,9 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                 ?.updated.map(entity => entity.entity_id);
         if (!this.isConnected || selection !== this._selectedIds) return;
         if (!completed?.length) {
-            this.toast(status === null ? 'crm:toast.entity.bulk_delete_failed' : 'crm:toast.entity.bulk_update_failed', { type: 'error' });
+            const code = status === null ? this._bulkDelete.failureCode : this._bulkUpdate.failureCode;
+            const fallback = status === null ? 'crm:toast.entity.bulk_delete_failed' : 'crm:toast.entity.bulk_update_failed';
+            this.toast(code === 'forbidden' ? 'crm:toast.entity.bulk_forbidden' : fallback, { type: 'error' });
             return;
         }
         const confirmed = new Set(completed);
@@ -1466,20 +1465,19 @@ export class CRMEntitiesPage extends CRMNamespacePage {
 
     _renderBulkActions() {
         if (this._selectedIds.size === 0) return nothing;
-        const busy = this._bulkDelete.busy || this._bulkUpdate.busy;
         return html`
             <div class="bulk-actions">
                 <span class="bulk-badge">${this._selectedIds.size}</span>
                 <platform-button class="bulk-status" density="compact" icon-only icon="edit"
-                    aria-label=${this.t('entities.bulk.change_status')}
-                    aria-expanded=${String(this._listMenu?.entityId === null)} ?disabled=${busy}
+                    aria-label=${this.t('entities.bulk.change_status')} .loading=${this._bulkUpdate.busy}
+                    aria-expanded=${String(this._listMenu?.entityId === null)} ?disabled=${this._bulkBusy}
                     @click=${(event: MouseEvent) => this._toggleListMenu(event, null)}
                 ></platform-button>
                 <platform-button density="compact" icon-only ghost danger icon="trash"
-                    ?disabled=${busy} aria-label=${this.t('entities.bulk.delete')}
+                    .loading=${this._bulkDelete.busy} ?disabled=${this._bulkBusy} aria-label=${this.t('entities.bulk.delete')}
                     @click=${this._onBulkDelete}
                 ></platform-button>
-                <platform-button density="compact" icon-only ghost icon="close" ?disabled=${busy}
+                <platform-button density="compact" icon-only ghost icon="close" ?disabled=${this._bulkBusy}
                     aria-label=${this.t('entities.bulk.cancel')} @click=${this._onBulkClear}
                 ></platform-button>
             </div>
@@ -1492,13 +1490,13 @@ export class CRMEntitiesPage extends CRMNamespacePage {
         const mergeLabel = this._entitiesMergeFirstId === id ? 'entities_page.row_merge_cancel'
             : this._entitiesMergeFirstId ? 'entities_page.row_merge_finish' : 'entities_page.row_merge_start';
         const items: PlatformMenuItem[] = [
-            { id: 'select', disabled: this._bulkDelete.busy || this._bulkUpdate.busy, label: this.t(selected ? 'entities_page.row_deselect' : 'entities_page.row_select'), selected },
+            { id: 'select', disabled: this._bulkBusy, label: this.t(selected ? 'entities_page.row_deselect' : 'entities_page.row_select'), selected },
             { id: 'merge', label: this.t(mergeLabel), selected: this._entitiesMergeFirstId === id },
         ];
         if (this._isEntityOwner(entity)) {
             items.push({
                 id: 'delete', label: this.t('entities_page.delete_entity_tooltip'), icon: 'trash',
-                danger: true, disabled: this._bulkDelete.busy || this._bulkUpdate.busy,
+                danger: true, disabled: this._bulkBusy,
             });
         }
         return items;

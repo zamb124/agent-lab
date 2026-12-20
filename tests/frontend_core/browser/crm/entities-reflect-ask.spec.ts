@@ -26,7 +26,7 @@ import {
 import { entityTypesResource } from '../../../../apps/crm/ui/events/resources/entity-types.resource.js';
 import { namespacesReflectOp } from '../../../../apps/crm/ui/events/resources/reflect.resource.js';
 import '../../../../apps/crm/ui/pages/entities-page.js';
-import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, searchControl, shadow, type TestEl } from '../helpers/dom.js';
 
 const SHOT_IDLE = '/tmp/crm-reflect-ask-idle.png';
 const SHOT_ANSWER = '/tmp/crm-reflect-ask-answer.png';
@@ -34,6 +34,7 @@ const realRequest = platformWs.request;
 const realFetch = window.fetch;
 
 const REFLECT_RESPONSE = {
+    namespace: 'agent-brain',
     answer: 'Ivan moved his quarterly target to 420 units after the March review. [1]',
     citations: [
         {
@@ -129,6 +130,54 @@ describe('crm entities — reflect ask panel', function () {
         fixtureCleanup();
     });
 
+    it('ignores composition and discards a late answer after switching away and back', async () => {
+        await setViewport({ width: 320, height: 568 });
+        let release!: (value: typeof REFLECT_RESPONSE) => void;
+        const reply = new Promise<typeof REFLECT_RESPONSE>(resolve => { release = resolve; });
+        const request = platformWs.request;
+        let calls = 0;
+        platformWs.request = opts => {
+            if (opts.type !== 'crm/namespaces/reflect_requested') return request(opts);
+            calls++;
+            return reply;
+        };
+        const panel = await fixture<TestEl>(html`<crm-reflect-ask namespace="agent-brain"></crm-reflect-ask>`);
+        const root = shadow(panel);
+        await waitUntil(() => searchControl(panel));
+        const input = searchControl(panel)!;
+        const button = qs<HTMLButtonElement>(shadow(qs(root, 'platform-button')), 'button');
+        expect(button.disabled).to.be.true;
+        input.value = 'Quarterly target';
+        input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+        await waitUntil(() => !button.disabled);
+        expect(button.getBoundingClientRect().right).to.be.at.most(innerWidth);
+        const enter = (isComposing: boolean) => input.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Enter', isComposing, cancelable: true, bubbles: true, composed: true,
+        }));
+        expect(enter(true)).to.be.true;
+        await panel.updateComplete;
+        expect(root.querySelector('.ask-thinking')).to.equal(null);
+        expect(enter(false)).to.be.false;
+        button.click();
+        await waitUntil(() => button.getAttribute('aria-busy') === 'true' && calls === 1);
+        panel.namespace = 'other';
+        await waitUntil(() => input.value === '' && !input.disabled);
+        panel.namespace = 'agent-brain';
+        await panel.updateComplete;
+        const delivered = new Promise<void>(resolve => {
+            const stop = getPlatformBus().subscribeType(namespacesReflectOp.events.SUCCEEDED, () => {
+                stop();
+                resolve();
+            });
+        });
+        release(REFLECT_RESPONSE);
+        await delivered;
+        await panel.updateComplete;
+        expect(calls).to.equal(1);
+        expect(root.querySelector('.ask-thinking, .ask-error, .ask-answer, .ask-citation')).to.equal(null);
+        expect(input.value).to.equal('');
+    });
+
     it('вопрос в панели возвращает рассуждение с живыми цитатами на сущности графа', async () => {
         const stage = await fixture<TestEl>(html`
             <div style="padding:var(--space-4);">
@@ -149,7 +198,7 @@ describe('crm entities — reflect ask panel', function () {
         }, 'reflect ask panel rendered', { timeout: 8000 });
 
         const panel = page.shadowRoot!.querySelector('crm-reflect-ask') as HTMLElement;
-        await waitUntil(() => panel.shadowRoot?.querySelector('input, textarea') instanceof HTMLElement, 'reflect input rendered', { timeout: 8000 });
+        await waitUntil(() => searchControl(panel), 'reflect input rendered', { timeout: 8000 });
 
         // Кадр 1: панель в исходном состоянии — заголовок, поле, кнопка
         const boxIdle = panel.getBoundingClientRect();
@@ -163,14 +212,11 @@ describe('crm entities — reflect ask panel', function () {
         });
 
         // Пользователь спрашивает своими словами и отправляет
-        const input = panel.shadowRoot!.querySelector('input, textarea') as HTMLInputElement;
+        const input = searchControl(panel)!;
         input.value = 'what changed about Ivan targets?';
         input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-        panel.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-        await new Promise((resolve) => setTimeout(resolve, 50));
-
-        const submitBtn = panel.shadowRoot!.querySelector('button[type="submit"], button.submit, button');
-        if (!(submitBtn instanceof HTMLButtonElement)) throw new Error('reflect submit button required');
+        const submitBtn = qs<HTMLButtonElement>(shadow(qs(shadow(panel), 'platform-button')), 'button');
+        await waitUntil(() => !submitBtn.disabled);
         submitBtn.click();
 
         // Ответ с цитатами отрендерился
@@ -180,7 +226,7 @@ describe('crm entities — reflect ask panel', function () {
         }, 'reflect answer rendered', { timeout: 8000 });
 
         // Строго: вопрос ушёл в op с namespace пространства — никаких подставлений клиента
-        expect(reflectCalls.length).to.be.greaterThan(0);
+        expect(reflectCalls).to.have.length(1);
         expect(reflectCalls[0]!.namespace).to.equal('agent-brain');
         expect(String(reflectCalls[0]!.query)).to.include('Ivan');
 

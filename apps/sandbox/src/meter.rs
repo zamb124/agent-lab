@@ -6,7 +6,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use tokio_postgres::Client;
+use tokio_postgres::{Client, types::Type};
 use uuid::Uuid;
 
 pub struct Meter<'a> {
@@ -49,9 +49,11 @@ impl Meter<'_> {
         let reader = self.engine.database().await?;
         let tracing = self.engine.tracing().await?;
         let row = reader
-            .query_one(
-                "SELECT owner_user_id, balance > 0 FROM companies WHERE company_id=$1",
-                &[&company],
+            .query_typed_one(
+                "SELECT owner_user_id, balance > 0,
+                        to_char(now() AT TIME ZONE 'UTC','YYYY-MM:') || company_id
+                 FROM companies WHERE company_id=$1",
+                &[(&company, Type::TEXT)],
             )
             .await?;
         let user = self.actor["user_id"]
@@ -63,38 +65,40 @@ impl Meter<'_> {
         let restricted = policy.enforce_balance
             && !policy.exempt.contains(company)
             && !row.try_get::<_, bool>(1)?;
-        let database = if restricted {
+        let month: String = row.try_get(2)?;
+        let included = policy.included_us;
+        let (database, limit) = if restricted {
             let session = connect(&policy.database).await?;
             ensure!(
                 session
-                    .query_one(
+                    .query_typed_one(
                         "SELECT pg_try_advisory_lock(hashtext('sandbox.included'),hashtext($1))",
-                        &[&company]
+                        &[(&company, Type::TEXT)]
                     )
                     .await?
                     .try_get::<_, bool>(0)?,
                 Denied::Busy
             );
-            Arc::new(session)
-        } else {
-            reader
-        };
-        let row=database.query_one("WITH period AS (SELECT to_char(now() AT TIME ZONE 'UTC','YYYY-MM:') || $1::text AS id)
-            SELECT id,coalesce(elapsed_us,0) FROM period LEFT JOIN sandbox_months ON sandbox_month_id=id", &[&company]).await?;
-        let included = policy.included_us;
-        let limit = if restricted {
-            let left = included - row.try_get::<_, i64>(1)?;
+            // Read usage in a fresh statement after acquiring the company slot.
+            let usage = session
+                .query_typed_one(
+                    "SELECT coalesce((SELECT elapsed_us FROM sandbox_months
+                                      WHERE sandbox_month_id=$1), 0)",
+                    &[(&month, Type::TEXT)],
+                )
+                .await?;
+            let left = included - usage.try_get::<_, i64>(0)?;
             ensure!(left > 0, Denied::Empty);
-            Some(left as u64)
+            (Arc::new(session), Some(left as u64))
         } else {
-            None
+            (reader, None)
         };
         Ok(Interval {
             database,
             tracing,
             actor: self.actor.clone(),
             user,
-            month: row.try_get(0)?,
+            month,
             activity,
             limit,
             included,

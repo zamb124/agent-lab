@@ -214,7 +214,9 @@ export const entitiesListResource = createCursorList<EntityResponse>({
             for (const entity of bulkUpdate.updated) {
                 byId.set(entity.entity_id, entity);
             }
-            const items = state.items.map((item) => byId.get(item.entity_id) ?? item);
+            const status = state.filters.status;
+            const items = state.items.map(item => byId.get(item.entity_id) ?? item);
+            if (status) return { ...state, items: items.filter(item => item.status === status) };
             return { ...state, items };
         }
         const mergeResult = opSucceededResult(event, entityMergeOp);

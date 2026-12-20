@@ -10,32 +10,18 @@
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/platform-spinner.js';
-import { isPlainRecord } from '@platform/lib/events/payload.js';
+import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/fields/platform-field.js';
+import { surfaceActionStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { CoreEvents } from '@platform/lib/events/contract.js';
+import type { NamespacesReflectResponse } from '@platform/lib/events/wire/crm.gen.js';
 import type {
     CSSResultGroup,
     PropertyDeclarations,
+    PropertyValues,
     TemplateResult,
 } from 'lit';
-import type { OpController } from '@platform/lib/base/use-resource.js';
-
-interface ReflectCitation {
-    entity_id: string;
-    entity_name: string;
-    entity_type: string;
-    quote: string;
-}
-
-interface ReflectResult {
-    answer: string;
-    citations: ReflectCitation[];
-    confidence: number;
-    insufficient_evidence: boolean;
-    layers_used: string[];
-    retrieved_count: number;
-}
-
-type AskPhase = 'idle' | 'thinking' | 'done' | 'error';
+import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 
 const LAYER_LABEL_KEYS: Record<string, string> = {
     mental_models: 'reflect_ask.layer_mental_models',
@@ -48,7 +34,7 @@ export class CRMReflectAsk extends PlatformElement {
     static i18nNamespace = 'crm';
     declare namespace: string;
 
-    static override styles: CSSResultGroup = css`
+    static override styles: CSSResultGroup = [PlatformElement.styles, surfaceActionStyles, css`
         :host {
             display: block;
             width: 100%;
@@ -57,8 +43,8 @@ export class CRMReflectAsk extends PlatformElement {
         }
         .ask-shell {
             border: 1px solid var(--border-default);
-            border-radius: var(--radius-lg, 12px);
-            background: var(--surface-1, var(--bg-secondary));
+            border-radius: var(--radius-lg);
+            background: var(--bg-secondary);
             padding: var(--space-3);
             display: flex;
             flex-direction: column;
@@ -77,39 +63,8 @@ export class CRMReflectAsk extends PlatformElement {
             gap: var(--space-2);
             align-items: center;
         }
-        .ask-input {
-            flex: 1;
-            min-width: 0;
-            border: 1px solid var(--border-default);
-            border-radius: var(--radius-md, 8px);
-            background: var(--surface-2, var(--bg-primary));
-            color: var(--text-primary);
-            padding: var(--space-2) var(--space-3);
-            font-size: var(--text-sm);
-            font-family: inherit;
-        }
-        .ask-input:focus {
-            outline: none;
-            border-color: var(--accent);
-        }
-        .ask-submit {
-            flex-shrink: 0;
-            border: none;
-            border-radius: var(--radius-md, 8px);
-            background: var(--accent);
-            color: var(--text-on-accent);
-            padding: var(--space-2) var(--space-3);
-            font-size: var(--text-sm);
-            font-weight: 600;
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            gap: var(--space-1);
-        }
-        .ask-submit:disabled {
-            opacity: 0.55;
-            cursor: default;
-        }
+        platform-field { flex: 1; min-width: 0; }
+        platform-button { flex: none; }
         .ask-thinking {
             display: flex;
             align-items: center;
@@ -135,7 +90,7 @@ export class CRMReflectAsk extends PlatformElement {
             font-size: var(--text-xs);
             color: var(--text-secondary);
             border: 1px solid var(--border-default);
-            border-radius: 999px;
+            border-radius: var(--radius-full);
             padding: 1px var(--space-2);
         }
         .ask-confidence {
@@ -159,19 +114,27 @@ export class CRMReflectAsk extends PlatformElement {
         }
         .ask-citation {
             display: flex;
-            align-items: baseline;
+            align-items: center;
             gap: var(--space-2);
             min-width: 0;
-            border: none;
-            background: none;
+            min-height: var(--control-height);
+            border: 1px solid transparent;
+            background: transparent;
             padding: var(--space-1) var(--space-2);
-            border-radius: var(--radius-md, 8px);
+            border-radius: var(--radius-md);
             cursor: pointer;
-            text-align: left;
-            font-family: inherit;
+            text-align: start;
+            font: inherit;
+            transition: var(--motion-transition-colors);
         }
-        .ask-citation:hover {
-            background: var(--surface-2, var(--bg-primary));
+        @media (max-width: 767px) {
+            .ask-citation {
+                flex-direction: column;
+                align-items: stretch;
+                gap: var(--space-1);
+            }
+            .ask-citation .ask-citation-name { max-width: 100%; }
+            .ask-citation .ask-citation-quote { flex: auto; }
         }
         .ask-citation-name {
             flex-shrink: 0;
@@ -196,71 +159,55 @@ export class CRMReflectAsk extends PlatformElement {
             color: var(--error);
             font-size: var(--text-sm);
         }
-    `;
+    `];
 
     static override properties: PropertyDeclarations = {
         namespace: { type: String, attribute: 'namespace' },
     };
 
-    private _reflectOp: OpController;
-    private _question: string;
-    private _phase: AskPhase;
-    private _result: ReflectResult | null;
+    private readonly _reflectOp: ControllerFor<'crm/namespaces_reflect'> = this.useOp('crm/namespaces_reflect');
+    private _question = '';
+    private _pending: Promise<NamespacesReflectResponse | null> | null = null;
+    private _result: NamespacesReflectResponse | null = null;
+    private _failed = false;
 
     constructor() {
         super();
         this.namespace = '';
-        this._reflectOp = this.useOp('crm/namespaces_reflect');
+    }
+
+    override connectedCallback(): void {
+        super.connectedCallback();
+        this.useEvent(CoreEvents.AUTH_COMPANY_SWITCHED, () => this._reset());
+    }
+
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        if (changed.has('namespace')) this._reset();
+    }
+
+    private _reset() {
         this._question = '';
-        this._phase = 'idle';
+        this._pending = null;
         this._result = null;
+        this._failed = false;
+        this.requestUpdate();
     }
 
     private async _onSubmit() {
         const query = this._question.trim();
-        if (query.length === 0 || this.namespace.trim().length === 0 || this._phase === 'thinking') {
-            return;
-        }
-        this._phase = 'thinking';
+        const namespace = this.namespace.trim();
+        if (!query || !namespace || this._pending) return;
+        this._failed = false;
         this._result = null;
+        const request = this._reflectOp.run({ namespace, query, budget: 'standard', max_tokens: 4096 });
+        this._pending = request;
         this.requestUpdate();
-        try {
-            const raw = await this._reflectOp.run({
-                namespace: this.namespace,
-                query,
-                budget: 'standard',
-                max_tokens: 4096,
-            });
-            if (!isPlainRecord(raw)) {
-                throw new Error('crm-reflect-ask: reflect response must be an object');
-            }
-            const citationsRaw = Array.isArray(raw.citations) ? raw.citations : [];
-            const citations: ReflectCitation[] = [];
-            for (const item of citationsRaw) {
-                if (!isPlainRecord(item)) continue;
-                if (typeof item.entity_id !== 'string' || item.entity_id.length === 0) continue;
-                citations.push({
-                    entity_id: item.entity_id,
-                    entity_name: typeof item.entity_name === 'string' ? item.entity_name : item.entity_id,
-                    entity_type: typeof item.entity_type === 'string' ? item.entity_type : '',
-                    quote: typeof item.quote === 'string' ? item.quote : '',
-                });
-            }
-            this._result = {
-                answer: typeof raw.answer === 'string' ? raw.answer : '',
-                citations,
-                confidence: typeof raw.confidence === 'number' ? raw.confidence : 0,
-                insufficient_evidence: raw.insufficient_evidence === true,
-                layers_used: Array.isArray(raw.layers_used)
-                    ? raw.layers_used.filter((x): x is string => typeof x === 'string')
-                    : [],
-                retrieved_count: typeof raw.retrieved_count === 'number' ? raw.retrieved_count : 0,
-            };
-            this._phase = 'done';
-        } catch {
-            this._phase = 'error';
-            this._result = null;
-        }
+        const result = await request;
+        if (this._pending !== request) return;
+        this._pending = null;
+        if (result && result.namespace === namespace) this._result = result;
+        else this._failed = true;
         this.requestUpdate();
     }
 
@@ -270,21 +217,15 @@ export class CRMReflectAsk extends PlatformElement {
     }
 
     private _renderResult(): TemplateResult | typeof nothing {
-        if (this._phase === 'thinking') {
-            return html`
-                <div class="ask-thinking">
-                    <platform-spinner size="sm"></platform-spinner>
-                    ${this.t('reflect_ask.thinking')}
-                </div>
-            `;
+        if (this._pending) {
+            return html`<div class="ask-thinking" role="status">${this.t('reflect_ask.thinking')}</div>`;
         }
-        if (this._phase === 'error') {
-            return html`<div class="ask-error">${this.t('reflect_ask.error')}</div>`;
+        if (this._failed) {
+            return html`<div class="ask-error" role="alert">${this.t('reflect_ask.error')}</div>`;
         }
-        if (this._phase !== 'done' || this._result === null) {
-            return nothing;
-        }
+        if (!this._result) return nothing;
         const result = this._result;
+        const citations = result.citations ?? [];
         return html`
             ${result.insufficient_evidence
                 ? html`
@@ -294,26 +235,28 @@ export class CRMReflectAsk extends PlatformElement {
                     </div>
                 `
                 : nothing}
-            <div class="ask-answer">${result.answer}</div>
+            <div class="ask-answer" role="status">${result.answer}</div>
             <div class="ask-meta">
-                ${result.layers_used.map(
+                ${result.layers_used?.map(
                     (layer) => html`
                         <span class="ask-layer">${this.t(LAYER_LABEL_KEYS[layer] ?? 'reflect_ask.layer_other')}</span>
                     `
                 )}
-                <span class="ask-confidence">
+                ${typeof result.confidence === 'number' ? html`<span class="ask-confidence">
                     ${this.t('reflect_ask.confidence')}: ${Math.round(result.confidence * 100)}%
-                    · ${this.t('reflect_ask.retrieved')}: ${result.retrieved_count}
-                </span>
+                </span>` : nothing}
+                ${typeof result.retrieved_count === 'number' ? html`<span class="ask-confidence">
+                    ${this.t('reflect_ask.retrieved')}: ${result.retrieved_count}
+                </span>` : nothing}
             </div>
-            ${result.citations.length > 0
+            ${citations.length > 0
                 ? html`
                     <div class="ask-citations">
-                        ${result.citations.map(
+                        ${citations.map(
                             (citation) => html`
                                 <button
                                     type="button"
-                                    class="ask-citation"
+                                    class="surface-action ask-citation"
                                     title=${citation.quote}
                                     @click=${() => this._onCitation(citation.entity_id)}
                                 >
@@ -329,7 +272,7 @@ export class CRMReflectAsk extends PlatformElement {
     }
 
     override render(): TemplateResult {
-        const disabled = this._phase === 'thinking' || this.namespace.trim().length === 0;
+        const busy = this._pending !== null;
         return html`
             <div class="ask-shell">
                 <div class="ask-header">
@@ -337,30 +280,27 @@ export class CRMReflectAsk extends PlatformElement {
                     ${this.t('reflect_ask.title')}
                 </div>
                 <div class="ask-form">
-                    <input
-                        class="ask-input"
-                        type="text"
-                        data-canon="composer"
-                        aria-label=${this.t('reflect_ask.placeholder')}
+                    <platform-field type="string" mode="edit"
+                        aria-label=${this.t('reflect_ask.title')}
                         .value=${this._question}
                         placeholder=${this.t('reflect_ask.placeholder')}
-                        ?disabled=${this._phase === 'thinking'}
-                        @input=${(event: InputEvent) => {
-                            this._question = (event.target as HTMLInputElement).value;
+                        ?disabled=${busy}
+                        @change=${(event: CustomEvent<{ value: string }>) => {
+                            this._question = event.detail.value;
+                            this._failed = false;
+                            this._result = null;
+                            this.requestUpdate();
                         }}
                         @keydown=${(event: KeyboardEvent) => {
-                            if (event.key === 'Enter') void this._onSubmit();
+                            if (event.key !== 'Enter' || event.isComposing || event.repeat) return;
+                            event.preventDefault();
+                            void this._onSubmit();
                         }}
-                    />
-                    <button
-                        type="button"
-                        class="ask-submit"
-                        ?disabled=${disabled}
-                        @click=${() => void this._onSubmit()}
-                    >
-                        <platform-icon name="search" size="14"></platform-icon>
-                        ${this.t('reflect_ask.submit')}
-                    </button>
+                    ></platform-field>
+                    <platform-button variant="primary" icon="search" aria-label=${this.t('reflect_ask.submit')}
+                        .loading=${busy} ?disabled=${!this._question.trim() || !this.namespace.trim()}
+                        @click=${this._onSubmit}
+                    ></platform-button>
                 </div>
                 ${this._renderResult()}
             </div>

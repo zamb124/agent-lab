@@ -8,12 +8,23 @@
       "base64": true,
       "fields": {}
     },
+    "Kiro": {
+      "binary": "kiro",
+      "prefix": "kiro://kiro.mcp/add?name=linnex&config=",
+      "base64": false,
+      "fields": {}
+    },
     "VS Code": {
       "binary": "code",
       "prefix": "vscode:mcp/install?",
       "base64": false,
       "fields": {"name": "linnex", "type": "http"}
     }
+  },
+  "settings": {
+    "JetBrains AI / Warp": {"section": "mcpServers"},
+    "Zed": {"section": "context_servers"},
+    "Cline": {"section": "mcpServers", "transport": "streamableHttp"}
   },
   "commands": {
     "Codex": {
@@ -32,6 +43,24 @@
       "binary": "opencode",
       "register": ["mcp", "add", "linnex", "--url"],
       "login": ["mcp", "auth", "linnex", "--pure"],
+      "auto_login": false
+    },
+    "GitHub Copilot": {
+      "binary": "copilot",
+      "register": ["mcp", "add", "--transport", "http", "linnex"],
+      "login": [],
+      "auto_login": false
+    },
+    "Gemini CLI": {
+      "binary": "gemini",
+      "register": ["mcp", "add", "--scope", "user", "--transport", "http", "linnex"],
+      "login": [],
+      "auto_login": false
+    },
+    "Antigravity": {
+      "binary": "agy",
+      "register": ["mcp", "add", "--type", "http", "linnex"],
+      "login": [],
       "auto_login": false
     }
   }

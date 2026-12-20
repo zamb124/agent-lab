@@ -335,6 +335,7 @@ class IOSDevice:
 
     async def verify_timer(
         self, screenshot: Path, *, remote: Callable[[bool], Awaitable[tuple[str, int]]] | None = None, expected: str = "",
+        rejected: bool = False,
     ) -> None:
         async with self._session() as (client, root):
             await asyncio.sleep(2)
@@ -350,10 +351,29 @@ class IOSDevice:
             def in_center(tree: _Element) -> bool:
                 return any(c.rawIdentifier == "SBCoverSheetWindow" for c in tree.controls(("Window",)))
 
+            async def confirm_empty() -> None:
+                async with asyncio.timeout(35):
+                    empty_frames = 0
+                    while empty_frames < 2:
+                        await asyncio.sleep(1)
+                        tree = await self._tree(client, root)
+                        if not in_center(tree):
+                            empty_frames = 0
+                            await open_center()
+                        elif any(c.rawIdentifier == "activity-content-view" for c in tree.controls()):
+                            if rejected:
+                                raise AssertionError("An obsolete banner restarted a cancelled activity")
+                            empty_frames = 0
+                        else:
+                            empty_frames += 1
+
             try:
+                await open_center()
+                if rejected:
+                    await confirm_empty()
+                    await self._capture(client, screenshot.with_suffix(".empty.png"))
+                    return
                 async with asyncio.timeout(45):
-                    # Do not snapshot the entire launcher before pulling down Notification Center.
-                    await open_center()
                     while True:
                         tree = await self._tree(client, root)
                         if not in_center(tree):
@@ -394,18 +414,7 @@ class IOSDevice:
                 else:
                     # WidgetKit exposes controls in the card's local coordinate system.
                     await self._press(client, root, stop, card)
-                async with asyncio.timeout(35):
-                    empty_frames = 0
-                    while empty_frames < 2:
-                        await asyncio.sleep(1)
-                        tree = await self._tree(client, root)
-                        if not in_center(tree):
-                            empty_frames = 0
-                            await open_center()
-                        elif any(c.rawIdentifier == "activity-content-view" for c in tree.controls()):
-                            empty_frames = 0
-                        else:
-                            empty_frames += 1
+                await confirm_empty()
             finally:
                 async with client.post("/wda/homescreen", json={}) as home:
                     _ = await home.read()

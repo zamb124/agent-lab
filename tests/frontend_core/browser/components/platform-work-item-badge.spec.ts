@@ -100,6 +100,7 @@ describe('platform-work-item-badge', () => {
         button.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
         await waitUntil(() => preview.previewOpen);
         el.item = { ...item, work_item_id: 'wi-b', title: 'Second' };
+        expect(await el.updateComplete, 'one render for the new item and closing the old preview').to.be.true;
         await waitUntil(() => !preview.previewOpen && button.textContent?.includes('Second'));
     });
 

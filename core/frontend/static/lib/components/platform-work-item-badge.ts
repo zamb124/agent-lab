@@ -10,7 +10,6 @@ import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResu
 import { PlatformElement } from '../platform-element/index.js';
 import { WorkItemLookup } from '../base/work-item-lookup.js';
 import { surfaceActionStyles } from '../styles/shared/button.styles.js';
-import type { SelectController } from '../events/select-controller.js';
 import { openWorkItemDetail } from '../utils/work-item-deeplink.js';
 import { isIsoDateLike, isWorkItemState, workItemAssigneeUserId, type WorkItemLite } from '../utils/work-item-display.js';
 import { formatPlatformDate } from '../utils/format-platform-date.js';
@@ -52,7 +51,6 @@ export class PlatformWorkItemBadge extends PlatformElement {
     private _dismissedFromPreview = false;
     private _previewCloseTimer: number | null;
     private readonly lookup = new WorkItemLookup(this, () => this.item ? '' : this.workItemId);
-    private _locale: SelectController<string>;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -244,13 +242,6 @@ export class PlatformWorkItemBadge extends PlatformElement {
                 gap: var(--space-2);
                 width: 100%;
             }
-            .card-footer {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-2);
-                width: 100%;
-            }
             :host([embedded]) .badge {
                 border: none;
                 background: transparent;
@@ -284,14 +275,10 @@ export class PlatformWorkItemBadge extends PlatformElement {
         this._previewAnchorRect = null;
         this._previewPinned = false;
         this._previewCloseTimer = null;
-        this._locale = this.select((s) => {
-            const locale = s.i18n.locale;
-            return locale.length > 0 ? locale : 'en';
-        });
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (this.size && !ALLOWED_SIZES.has(this.size)) {
             throw new Error(`platform-work-item-badge: invalid size "${this.size}"`);
         }
@@ -301,6 +288,8 @@ export class PlatformWorkItemBadge extends PlatformElement {
         if (changed.has('workItemId') || changed.has('showPreview') ||
             (changed.has('item') && changed.get('item')?.work_item_id !== this.item?.work_item_id)) {
             this._onPreviewLeave();
+            this._dismissedFromPreview = false;
+            this._previewAnchorRect = null;
         }
     }
 
@@ -320,7 +309,7 @@ export class PlatformWorkItemBadge extends PlatformElement {
         if (!isIsoDateLike(value)) {
             return '';
         }
-        return formatPlatformDate(value, this._locale.value, { day: '2-digit', month: 'short' });
+        return formatPlatformDate(value, this.platformLocale.trim() || 'en', { day: '2-digit', month: 'short' });
     }
 
     _onClick() {
@@ -328,14 +317,16 @@ export class PlatformWorkItemBadge extends PlatformElement {
         this._onPreviewOpen();
     }
 
-    _onMouseEnter(event?: PointerEvent) {
+    private _cancelPreviewClose() {
+        if (this._previewCloseTimer !== null) clearTimeout(this._previewCloseTimer);
+        this._previewCloseTimer = null;
+    }
+
+    _showPreview(event?: PointerEvent) {
         if (!this.showPreview || event?.pointerType === 'touch') {
             return;
         }
-        if (this._previewCloseTimer !== null) {
-            clearTimeout(this._previewCloseTimer);
-            this._previewCloseTimer = null;
-        }
+        this._cancelPreviewClose();
         const rect = this.getBoundingClientRect();
         this._previewAnchorRect = {
             top: rect.top,
@@ -348,17 +339,11 @@ export class PlatformWorkItemBadge extends PlatformElement {
         this._previewOpen = true;
     }
 
-    _onMouseLeave() {
-        if (!this.showPreview || this._previewPinned) {
+    _hidePreviewAfterDelay() {
+        if (!this._previewOpen || this._previewPinned) {
             return;
         }
-        this._schedulePreviewClose();
-    }
-
-    _schedulePreviewClose() {
-        if (this._previewCloseTimer !== null) {
-            clearTimeout(this._previewCloseTimer);
-        }
+        this._cancelPreviewClose();
         this._previewCloseTimer = window.setTimeout(() => {
             this._previewCloseTimer = null;
             if (!this._previewPinned) {
@@ -369,15 +354,11 @@ export class PlatformWorkItemBadge extends PlatformElement {
 
     _onPreviewEnter() {
         this._previewPinned = true;
-        if (this._previewCloseTimer !== null) {
-            clearTimeout(this._previewCloseTimer);
-            this._previewCloseTimer = null;
-        }
+        this._cancelPreviewClose();
     }
 
     _onPreviewLeave() {
-        if (this._previewCloseTimer !== null) clearTimeout(this._previewCloseTimer);
-        this._previewCloseTimer = null;
+        this._cancelPreviewClose();
         this._previewPinned = false;
         this._previewOpen = false;
     }
@@ -468,11 +449,11 @@ export class PlatformWorkItemBadge extends PlatformElement {
                         this._dismissedFromPreview = false;
                         return;
                     }
-                    if (event.target instanceof Element && event.target.matches(':focus-visible')) this._onMouseEnter();
+                    if (event.target instanceof Element && event.target.matches(':focus-visible')) this._showPreview();
                 }}
-                @blur=${this._onMouseLeave}
-                @pointerenter=${this._onMouseEnter}
-                @pointerleave=${this._onMouseLeave}
+                @blur=${this._hidePreviewAfterDelay}
+                @pointerenter=${this._showPreview}
+                @pointerleave=${this._hidePreviewAfterDelay}
             >
                 ${body}
             </button>

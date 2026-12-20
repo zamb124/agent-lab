@@ -14,6 +14,7 @@ import zipfile
 from http.client import HTTPSConnection
 from pathlib import Path
 from typing import TypedDict, cast
+from urllib.parse import quote, urlencode
 
 
 class PublicPaths(TypedDict):
@@ -46,6 +47,7 @@ DESCRIPTION = (
 NAME = "linnex"
 MARKET = "linnex-plugins"
 REPOSITORY = "https://github.com/zamb124/linnex-plugins"
+SOURCE = REPOSITORY.removeprefix("https://github.com/")
 OWNER = {"name": "Linnex"}
 CHANNELS = ("portable", "claude", "cursor", "gemini", "registry")
 SCHEMA = "https://agent-plugins.org/schemas/1.0.0"
@@ -55,6 +57,13 @@ DETAIL = (
     "thread. It can check what the team agreed, draft a reply and show you the exact message "
     "for approval in Linnex. You choose what the agent can read."
 )
+
+
+def vscode_install(scheme: str) -> str:
+    query = urlencode({"source": SOURCE, "plugin": NAME})
+    return "https://vscode.dev/redirect?url=" + quote(f"{scheme}://chat-plugin/install?{query}", safe="")
+
+
 README = f"""# [Linnex]({ORIGIN}) · Wiki, Sync & Flows
 
 {DETAIL}
@@ -82,6 +91,17 @@ You can [revoke access]({OAUTH}/connections) whenever you like.
 При входе проверьте компанию и укажите, что разрешаете читать.
 Для помощника во Flows можно предложить правку инструкции и проверить её на одном вопросе.
 Каждое действие, которое меняет данные, вы подтверждаете в Linnex.
+
+## Install · Установка
+
+[VS Code]({vscode_install("vscode")}) · [VS Code Insiders]({vscode_install("vscode-insiders")}) · [Cursor]({OAUTH}/connections)
+
+| Client · Клиент | Terminal · Терминал |
+| --- | --- |
+| Codex | `codex plugin marketplace add {REPOSITORY}.git && codex plugin add {NAME}@{MARKET}` |
+| Claude Code | `claude plugin marketplace add {SOURCE} && claude plugin install {NAME}@{MARKET}` |
+| GitHub Copilot CLI | `copilot plugin marketplace add {SOURCE} && copilot plugin install {NAME}@{MARKET}` |
+| Gemini CLI | `gemini extensions install {REPOSITORY}` |
 
 [Linnex]({ORIGIN}) · [Support]({ORIGIN}/support) · [Privacy]({ORIGIN}/policy) · [Terms]({ORIGIN}/terms)
 """
@@ -320,6 +340,8 @@ def check_endpoints() -> None:
             response = connection.getresponse()
             if response.status != 200:
                 raise SystemExit(f"OAuth discovery failed: HTTP {response.status}")
+            if response.headers.get_content_type() != "application/json":
+                raise SystemExit(f"OAuth discovery requires JSON at /.well-known/{path}")
             data = cast("dict[str, str | list[str]]", json.loads(response.read(65536)))
             return data
         finally:

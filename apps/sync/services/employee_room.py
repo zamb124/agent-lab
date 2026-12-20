@@ -582,6 +582,9 @@ class EmployeeRoom:
                 track,
                 rtc.TrackPublishOptions(
                     source=rtc.TrackSource.SOURCE_MICROPHONE,
+                    # Keep sending Opus packets during the silent lead-in and tail.
+                    # Both are part of this short-lived publication, not idle mic time.
+                    dtx=False,
                 ),
             )
             try:

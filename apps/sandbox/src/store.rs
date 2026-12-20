@@ -8,6 +8,7 @@ use std::{
     fs::{self, File},
     io::{self, Read},
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 pub type Files = BTreeMap<String, Vec<u8>>;
@@ -17,23 +18,37 @@ pub struct Store {
     root: PathBuf,
     scope: String,
     limit: u64,
+    directories: OnceLock<()>,
 }
 pub use sandbox_protocol::valid_path;
 impl Store {
-    pub fn open(root: &Path, company: &str, limit: u64) -> Result<Self> {
+    pub fn new(root: &Path, company: &str, limit: u64) -> Result<Self> {
         ensure!(!company.trim().is_empty(), "missing company");
         let scope = digest_hex(&hash(company.as_bytes()))?.to_string();
         let root = root.join(&scope);
-        for path in [
-            &root,
-            &root.join("blobs"),
-            &root.join("blobs/sha256"),
-            &root.join("published"),
-        ] {
-            fs::create_dir_all(path)?;
-            ensure!(path.symlink_metadata()?.is_dir(), "unsafe store directory");
+        Ok(Self {
+            root,
+            scope,
+            limit,
+            directories: OnceLock::new(),
+        })
+    }
+    // A controller cache hit only needs the image identity. Check each directory
+    // before descending into it on the first actual access to the OCI store.
+    fn directory(&self) -> Result<&Path> {
+        if self.directories.get().is_none() {
+            for path in [
+                &self.root,
+                &self.root.join("blobs"),
+                &self.root.join("blobs/sha256"),
+                &self.root.join("published"),
+            ] {
+                fs::create_dir_all(path)?;
+                ensure!(path.symlink_metadata()?.is_dir(), "unsafe store directory");
+            }
+            let _ = self.directories.set(());
         }
-        Ok(Self { root, scope, limit })
+        Ok(&self.root)
     }
     pub fn image(&self, digest: &str) -> Result<Image> {
         digest_hex(digest)?;
@@ -43,10 +58,12 @@ impl Store {
         })
     }
     pub fn blob(&self, id: &str) -> Result<PathBuf> {
-        Ok(self.root.join("blobs/sha256").join(digest_hex(id)?))
+        let digest = digest_hex(id)?;
+        Ok(self.directory()?.join("blobs/sha256").join(digest))
     }
     pub fn pin(&self, id: &str) -> Result<PathBuf> {
-        Ok(self.root.join("published").join(digest_hex(id)?))
+        let digest = digest_hex(id)?;
+        Ok(self.directory()?.join("published").join(digest))
     }
     fn put(&self, id: &str, size: u64, mut source: impl Read) -> Result<()> {
         let path = self.blob(id)?;
@@ -254,7 +271,7 @@ impl Store {
 
 #[cfg(test)]
 pub(crate) fn fixture(root: &Path) -> Result<(Store, String)> {
-    let store = Store::open(root, "first", 1 << 20)?;
+    let store = Store::new(root, "first", 1 << 20)?;
     let layer = store.bytes(LAYER, b"payload")?;
     let config = store.bytes(
         CONFIG,
@@ -277,12 +294,42 @@ pub(crate) fn fixture(root: &Path) -> Result<(Store, String)> {
 mod tests {
     use super::*;
     #[test]
+    fn resolving_images_never_touches_the_oci_directory() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("programs");
+        let store = Store::new(&path, "company", 1 << 20)?;
+        let id = hash(b"published");
+        for _ in 0..1024 {
+            assert_eq!(store.image(&id)?.digest, id);
+        }
+        assert!(!path.exists());
+        assert!(store.pin("invalid").is_err());
+        assert!(!path.exists());
+        assert!(!store.pin(&id)?.exists());
+        assert!(store.root.join("published").is_dir());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_store_symlink_is_rejected_before_descending() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let outside = tempfile::tempdir()?;
+        let store = Store::new(root.path(), "company", 1 << 20)?;
+        fs::create_dir(&store.root)?;
+        std::os::unix::fs::symlink(outside.path(), store.root.join("blobs"))?;
+        assert!(store.blob(&hash(b"data")).is_err());
+        assert!(!outside.path().join("sha256").exists());
+        Ok(())
+    }
+
+    #[test]
     fn concurrent_ingest_offline_restore_and_tenant_isolation() -> Result<()> {
         let root = tempfile::tempdir()?;
         let (first, id) = fixture(root.path())?;
         let tar = root.path().join("base.tar");
         first.export(&id, "arm64", &tar)?;
-        let second = Store::open(root.path(), "second", 1 << 20)?;
+        let second = Store::new(root.path(), "second", 1 << 20)?;
         assert!(
             second
                 .export(&id, "arm64", &root.path().join("other.tar"))
@@ -294,7 +341,7 @@ mod tests {
             }
         });
         fs::remove_file(&tar)?;
-        let cold = Store::open(root.path(), "second", 1 << 20)?;
+        let cold = Store::new(root.path(), "second", 1 << 20)?;
         cold.export(&id, "arm64", &tar)?;
         assert!(cold.base(&tar, &id, "amd64").is_err());
         assert_eq!(fs::read_dir(cold.root.join("blobs/sha256"))?.count(), 3);

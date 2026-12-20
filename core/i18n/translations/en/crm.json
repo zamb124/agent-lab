@@ -1227,6 +1227,7 @@
       "failed": "Failed"
     },
     "entity": {
+      "bulk_forbidden": "You do not have permission to change these records.",
       "bulk_partial": "{{failed}} of {{count}} records could not be changed and remain selected.",
       "bulk_delete_failed": "Failed to delete records",
       "bulk_deleted": "Records deleted",
@@ -1350,7 +1351,7 @@
   },
   "reflect_ask": {
     "title": "Ask the space",
-    "placeholder": "Question to the space data…",
+    "placeholder": "Ask a question…",
     "submit": "Ask",
     "thinking": "Reasoning over the space graph…",
     "error": "Could not get an answer. Try rephrasing the question.",

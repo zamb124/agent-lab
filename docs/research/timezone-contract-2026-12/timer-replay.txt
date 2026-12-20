@@ -10,7 +10,7 @@ OK restart, 8 concurrent recoveries, 8 scheduler retries, one event, one receipt
 OK one stream entry, one private publication per recipient, outsider excluded
 OK PushConsumer, APNs/Android countdown, scoped timers and exact expiry. No device delivery.
 OK PushConsumer Redis group read 1, pending 0, DLQ 0
-OK start, move, cancel with 8 concurrent attempts each: 3 facts, stable timer, private details removed
+OK Android, APNs and ActivityKit revisions for start, move, cancel with 8 concurrent attempts each: 3 facts, stable timer, private details removed
 OK PushConsumer Redis group read 3, pending 0, DLQ 0
 OK missing, naive, non-UTC and numeric timer revisions rejected before journal insert
 OK PushConsumer Redis group read 8, pending 0, DLQ 0

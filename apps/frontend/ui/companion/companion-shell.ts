@@ -50,6 +50,7 @@ const MCP_NEXT: Readonly<Record<McpNext, DesktopTextKey>> = {
     CatalogRead: 'mcp_catalog_read',
     CheckCatalog: 'mcp_check',
     ConfirmInEditor: 'mcp_editor',
+    CopilotLogin: 'mcp_copilot_login',
     ClaudeLogin: 'mcp_claude',
     OpenCodeLogin: 'mcp_opencode',
 };

@@ -18,11 +18,14 @@ use crate::prefs;
 pub enum McpClient {
     Codex,
     Cursor,
+    Kiro,
     #[serde(rename = "VS Code")]
     VsCode,
     #[serde(rename = "Claude Code")]
     ClaudeCode,
     OpenCode,
+    #[serde(rename = "GitHub Copilot")]
+    Copilot,
 }
 
 /// Only an authenticated tools/list recorded by Linnex proves connectivity.
@@ -34,13 +37,21 @@ pub enum McpNext {
     ConfirmInEditor,
     ClaudeLogin,
     OpenCodeLogin,
+    CopilotLogin,
+}
+
+impl McpClient {
+    fn is_editor(self) -> bool {
+        matches!(self, Self::Cursor | Self::VsCode | Self::Kiro)
+    }
 }
 
 fn binary(client: McpClient) -> Option<PathBuf> {
     let home = crate::paths::home_dir().ok()?;
-    let name = match client {
-        McpClient::Cursor | McpClient::VsCode => editor(client).ok()?.binary,
-        _ => registration(client).ok()?.binary,
+    let name = if client.is_editor() {
+        editor(client).ok()?.binary
+    } else {
+        registration(client).ok()?.binary
     };
     let mut candidates = vec![
         home.join(".local/bin"),
@@ -58,7 +69,7 @@ fn binary(client: McpClient) -> Option<PathBuf> {
     // Cursor can own the global "code" alias. Only the installed app
     // bundle proves the corresponding editor is available on macOS.
     #[cfg(target_os = "macos")]
-    if matches!(client, McpClient::VsCode | McpClient::Cursor) {
+    if client.is_editor() {
         candidates.clear();
     }
     #[cfg(target_os = "macos")]
@@ -68,6 +79,13 @@ fn binary(client: McpClient) -> Option<PathBuf> {
                 apps.join("Codex.app/Contents/Resources"),
                 apps.join("ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS"),
             ]),
+            // The Kiro bundle calls its bundled launcher "code", like VS Code.
+            McpClient::Kiro => {
+                let path = apps.join("Kiro.app/Contents/Resources/app/bin/code");
+                if is_executable(&path) {
+                    return Some(path);
+                }
+            }
             McpClient::Cursor => {
                 candidates.push(apps.join("Cursor.app/Contents/Resources/app/bin"))
             }
@@ -115,8 +133,10 @@ pub fn available() -> Vec<McpClient> {
         McpClient::Codex,
         McpClient::Cursor,
         McpClient::VsCode,
+        McpClient::Kiro,
         McpClient::ClaudeCode,
         McpClient::OpenCode,
+        McpClient::Copilot,
     ]
     .into_iter()
     .filter(|client| binary(*client).is_some())
@@ -222,6 +242,9 @@ struct Registration<'a> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Registry<'a> {
+    // Copy-only JSON snippets are rendered by the web connections page.
+    #[serde(rename = "settings")]
+    _settings: serde::de::IgnoredAny,
     resource_path: &'a str,
     oauth_path: &'a str,
     #[serde(borrow)]
@@ -245,7 +268,7 @@ fn registration(client: McpClient) -> CoreResult<Registration<'static>> {
     if command.binary.is_empty()
         || !command.binary.bytes().all(|c| c.is_ascii_alphanumeric())
         || command.register.is_empty()
-        || command.login.is_empty()
+        || command.login.is_empty() != (client == McpClient::Copilot)
         || command.auto_login != (client == McpClient::Codex)
     {
         return Err(invalid("Invalid client command"));
@@ -363,7 +386,7 @@ async fn register(
     reconnect: bool,
 ) -> CoreResult<Login> {
     let args = match client {
-        McpClient::Cursor | McpClient::VsCode => {
+        McpClient::Cursor | McpClient::VsCode | McpClient::Kiro => {
             let uri = editor(client)?.link(url)?;
             #[cfg(target_os = "macos")]
             {
@@ -388,7 +411,7 @@ async fn register(
                 args
             }
         },
-        McpClient::ClaudeCode | McpClient::OpenCode => {
+        McpClient::ClaudeCode | McpClient::OpenCode | McpClient::Copilot => {
             let mut args = registration(client)?.register;
             if client == McpClient::OpenCode {
                 if opencode_registered(path, url).await? {
@@ -420,6 +443,23 @@ async fn register(
         } else {
             Login::Required
         });
+    }
+    if client == McpClient::Copilot {
+        // Copilot refuses to replace a registration. Reuse only the exact entry
+        // we would create, never a disabled, workspace or header-bearing server.
+        let existing = run(path, &["mcp", "get", "linnex", "--json"]).await?;
+        if existing.status.success() {
+            let config: serde_json::Value = serde_json::from_slice(&existing.stdout)
+                .map_err(|_| invalid("Cannot verify Copilot registration"))?;
+            if config["linnex"]
+                == serde_json::json!({
+                    "url": url, "type": "http", "source": "user", "enabled": true, "tools": ["*"]
+                })
+            {
+                return Ok(Login::Required);
+            }
+        }
+        return Err(invalid("Cannot reuse Copilot registration"));
     }
     if client == McpClient::ClaudeCode
         && [&output.stdout, &output.stderr].iter().any(|stream| {
@@ -528,9 +568,13 @@ async fn opencode_ready(path: &std::path::Path) -> CoreResult<bool> {
 pub async fn install(client: McpClient, connection: &PlatformConnection) -> CoreResult<McpNext> {
     let url = endpoint(connection)?;
     let path = binary(client).ok_or_else(|| invalid("Client is not installed"))?;
-    if matches!(client, McpClient::Cursor | McpClient::VsCode) {
+    if client.is_editor() {
         register(client, &path, &url, false).await?;
         return Ok(McpNext::ConfirmInEditor);
+    }
+    if client == McpClient::Copilot {
+        register(client, &path, &url, false).await?;
+        return Ok(McpNext::CopilotLogin);
     }
     let api = PlatformApi::new(connection.clone())?;
     let status = format!("{}/connections?view=status", registry()?.oauth_path);
@@ -591,6 +635,15 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(&json)?,
             serde_json::json!({"name":"linnex", "type":"http", "url":endpoint})
         );
+        let kiro = editor(McpClient::Kiro)?.link(&endpoint)?;
+        let raw = kiro
+            .strip_prefix("kiro://kiro.mcp/add?name=linnex&config=")
+            .ok_or_else(|| invalid("Missing Kiro link"))?;
+        let json = urlencoding::decode(raw).map_err(|_| invalid("Invalid Kiro config"))?;
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&json)?,
+            serde_json::json!({"url":endpoint})
+        );
         let uri = editor(McpClient::Cursor)?.link(&endpoint)?;
         let url = reqwest::Url::parse(&uri).map_err(|_| invalid("Invalid URI"))?;
         let encoded = url
@@ -622,7 +675,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    #[ignore = "Run with installed Codex, Claude Code and OpenCode CLIs in a disposable profile"]
+    #[ignore = "Run with installed Codex, Claude Code, Copilot and OpenCode CLIs in a disposable profile"]
     async fn native_registration_round_trip() -> CoreResult<()> {
         // Run the real installer only inside a fresh child process. No process-global
         // changes to HOME and no access to the developer's configured clients.
@@ -676,7 +729,11 @@ mod tests {
                     .is_err());
                 assert_eq!(std::fs::read_to_string(&config_file)?, contents);
             }
-            for client in [McpClient::ClaudeCode, McpClient::OpenCode] {
+            for client in [
+                McpClient::ClaudeCode,
+                McpClient::OpenCode,
+                McpClient::Copilot,
+            ] {
                 let path = binary(client).ok_or_else(|| invalid("Missing client"))?;
                 for _ in 0..2 {
                     assert_eq!(
@@ -697,7 +754,7 @@ mod tests {
         let home = temp.path();
         let bin = home.join(".local/bin");
         std::fs::create_dir_all(&bin)?;
-        for cli in ["codex", "claude", "opencode"] {
+        for cli in ["codex", "claude", "opencode", "copilot"] {
             let path = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
                 .map(|folder| folder.join(cli))
                 .find(|file| is_executable(file))

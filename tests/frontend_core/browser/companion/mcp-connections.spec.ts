@@ -7,7 +7,7 @@ import en from '../../../../core/i18n/translations/en/desktop.json' with { type:
 import { ensureTokensLoaded } from '../helpers/dom.js';
 import { expect, fixture, html } from '../helpers/render.js';
 
-const clients: McpClient[] = ['Codex', 'Cursor', 'VS Code', 'Claude Code', 'OpenCode'];
+const clients: McpClient[] = ['Codex', 'Cursor', 'VS Code', 'Kiro', 'Claude Code', 'OpenCode', 'GitHub Copilot'];
 
 describe('Linnex Desktop · MCP', function () {
     this.timeout(60_000);
@@ -33,16 +33,20 @@ describe('Linnex Desktop · MCP', function () {
             expect(new Set(icons.map(icon => icon.src)).size).to.equal(clients.length);
             await Promise.all([...root.querySelectorAll('img')].map(icon => icon.decode()));
             await document.fonts.ready;
-            for (const width of [320, 431, 541, 611, 661, 761, 881, 921, 1100]) {
+            for (const width of [320, 360, 361, 406, 431, 541, 611, 621, 661, 741, 761, 781, 831, 881, 901, 921, 941, 1041, 1061, 1081, 1100, 1161, 1280]) {
                 await setViewport({ width, height: 400 });
-                const buttons = [...root.querySelectorAll('button')];
-                expect(buttons.length).to.equal(clients.length + 1);
-                expect(new Set(buttons.map(b => b.offsetTop)).size, String(width)).to.equal(1);
-                for (const button of buttons) {
-                    expect(button.getAttribute('aria-label')).to.equal(button.title);
-                    expect(button.title.length).to.be.greaterThan(0);
-                    expect(button.offsetHeight).to.be.at.least(36);
-                    expect(button.getBoundingClientRect().right).to.be.at.most(width);
+                // Include small installations with the longest labels as well as the full bar.
+                for (const count of [3, 4, 5, clients.length]) {
+                    draw(clients.slice(-count));
+                    const buttons = [...root.querySelectorAll('button')];
+                    expect(buttons.length).to.equal(count + 1);
+                    expect(new Set(buttons.map(b => b.offsetTop)).size, [width, count].join("/")).to.equal(1);
+                    for (const button of buttons) {
+                        expect(button.getAttribute('aria-label')).to.equal(button.title);
+                        expect(button.title.length).to.be.greaterThan(0);
+                        expect(button.offsetHeight).to.be.at.least(36);
+                        expect(button.getBoundingClientRect().right).to.be.at.most(width);
+                    }
                 }
             }
             draw(clients, 'Cursor');

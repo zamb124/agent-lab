@@ -109,8 +109,6 @@ class ToolVm:
         key = execution_id or uuid4().hex
         grant = [f"tools.{tool}"]
         _, context = signed_invocation(user, key, grant, tool_call_id=key, session_key=session_key)
-        trace_id = uuid4().hex
-        context.trace_id = trace_id
         identity = (context.company_id, language, source)
         if identity not in self._programs:
             request = CodeValidationRequest(
@@ -128,6 +126,8 @@ class ToolVm:
             _, context = signed_invocation(
                 user, key, grant, tool_call_id=key, session_key=session_key
             )
+        trace_id = uuid4().hex
+        context.trace_id = trace_id
         invocation = self._programs[identity].invocation(
             context=context,
             args=arguments,

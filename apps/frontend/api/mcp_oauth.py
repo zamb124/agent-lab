@@ -28,7 +28,7 @@ from core.identity.mcp_access import (
     grant_reference,
     review_path,
 )
-from core.identity.mcp_clients import CLIENTS, EDITORS, OAUTH_PATH, RESOURCE_PATH
+from core.identity.mcp_clients import CLIENTS, EDITORS, OAUTH_PATH, RESOURCE_PATH, SETTINGS
 from core.middleware.auth.company_resolver import mcp_issuer
 from core.platform_brand import resolve_brand, supported_domains
 from core.request_scope import require_company_viewer
@@ -211,9 +211,17 @@ async def connections(request: Request, di: Di) -> Response:
         f'<a href="{escape(editor.link(resource))}">{_label("install", client=name)} ↗</a>'
         for name, editor in EDITORS.items()
     )
+
+    def copy_button(label: str, value: str, message: str) -> str:
+        return f'<button type="button" data-command="{escape(value)}" data-next="{message}">{escape(label)}</button>'
+
     buttons = "".join(
-        f'<button type="button" data-command="{escape(command.command(resource))}" data-next="{_label("client_copied", client=label)}">{escape(label)}</button>'
-        for label, command in CLIENTS.items()
+        copy_button(name, command.command(resource), _label("client_copied", client=name))
+        for name, command in CLIENTS.items()
+    )
+    settings = "".join(
+        copy_button(name, profile.payload(resource), _label("settings_copied", client=name))
+        for name, profile in SETTINGS.items()
     )
     rows: list[str] = []
     for entry in entries:
@@ -238,8 +246,11 @@ async def connections(request: Request, di: Di) -> Response:
 <p>{_label("select")}</p>
 <div class="copy">{links}</div>
 <h2>{_label("copy")}</h2>
-<div class="copy">{buttons}<button type="button" data-command="{escape(resource)}" data-next="{_label("url_copied")}">{_label("other")}</button></div>
-<small>{_label("terminal")}</small><small role="status" id="copy-status"></small>
+<div class="copy">{buttons}</div>
+<small>{_label("terminal")}</small>
+<h2>{_label("settings")}</h2>
+<div class="copy">{settings}{copy_button(_label("other"), resource, _label("url_copied"))}</div>
+<small role="status" id="copy-status"></small>
 <h2>{_label("grants")}</h2>
 {"".join(rows) or _label("empty")}""",
     )

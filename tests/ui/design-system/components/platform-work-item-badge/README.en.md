@@ -1,61 +1,54 @@
-# Work Item Badge
-
-`platform-work-item-badge` is imported from `@platform/lib/components/platform-work-item-badge.js`. Contract sources: `core/frontend/static/lib/components/platform-work-item-badge.ts`, `manifest.yaml`, and `contract.spec.ts`.
+# Task badge
 
 ## Purpose
 
-The component provides the shared platform interface for work item badge. The implementation renders a `platform-work-item-preview` and its related child elements.
+`platform-work-item-badge` identifies a linked Worktracker task by title and status. A CRM row can use it to open a contract review task directly.
 
 ## When to use
 
-- Use `platform-work-item-badge` for the work item badge interface; it is the canonical implementation shared by all SPAs.
-- Import `@platform/lib/components/platform-work-item-badge.js` and select a variant declared in `manifest.yaml`.
+Pass a task object in `.item` to avoid a second request. If only the ID is available, set `work-item-id`. Provide one source before attaching the element to the page.
 
 ## When not to use
 
-- Do not use `platform-work-item-badge` for data that cannot be expressed by the listed public properties.
-- Do not rely on keyboard commands, events, or mobile rearrangement absent from the implementation and contract test.
-- Do not duplicate its template in an application-local component.
+Use a regular tag or status label for data unrelated to a task. In a clickable row, place the badge alongside the main button so each action has its own focus target.
 
 ## Public contract
 
-- Public reactive properties: `workItemId`, `item`, `size`, `variant`, `interactive`, `showPreview`, `embedded`.
-- Internal render state: `_previewOpen`, `_previewAnchorRect`, `_previewPinned`.
-- The implementation emits no component-specific DOM events.
-- Significant rendered elements: `platform-work-item-preview`, `platform-user-chip`, `button`.
+The badge is a label by default. Enable `interactive` to open the task in Worktracker. To handle navigation inside the current service, pass an `.openItem` callback that accepts the task ID.
 
 ## Variants and states
 
-- `default` — the manifest passes no properties; scenarios: `render`.
-
-Contract checks:
-
-- The contract runs the browser scenarios in [`platform-work-item-badge.spec.ts`](../../../../frontend_core/browser/components/platform-work-item-badge.spec.ts).
+- `chip` shows the title and a status indicator. The default size is `md`. Use `sm` for a compact label.
+- `row` and `card` add the task type, known status, due date and assignee when available. Use `embedded` to remove the badge background.
+- The button reports `aria-busy` while loading. It stays disabled if the task is unavailable.
 
 ## Keyboard and accessibility
 
-There is no component-specific `keydown` handler. The template uses a native `<button>`, so the browser provides Enter/Space activation and disabled behavior. The implementation sets no component-specific `role`/`aria-*` attributes.
+Tab to an interactive badge and press Enter or Space to open the task. In `chip` mode, `aria-describedby` associates a known status with the button. Forced colors replace the dot with a text label.
 
 ## Mobile
 
-The implementation has no `@media` branch. It uses the same DOM and property contract on narrow and wide screens; its CSS and container determine width and overflow.
+A single tap opens the task. Mouse hover and keyboard focus can show a preview. To disable previews in a dense list, set `badge.showPreview = false`. The string `"false"` in a Boolean attribute still enables it.
 
 ## Short example
 
 ```js
-const element = document.createElement('platform-work-item-badge');
-container.append(element);
-```
+import '@platform/lib/components/platform-work-item-badge.js';
 
-The example uses only properties of the `default` variant from `manifest.yaml`.
+const badge = document.createElement('platform-work-item-badge');
+badge.item = { work_item_id: 'demo-1', title: 'Review the supply contract', state: 'open' };
+badge.interactive = true;
+container.append(badge);
+```
 
 ## Visual demonstration
 
-`playwright.spec.py` loads the `default` variant through the UIKDS playground, waits for a visible root, and records two named RU/EN steps through `ComponentDocRecorder`.
+The [gallery scenario](playwright.spec.py) shows the [manifest](manifest.yaml) variant `default` on the page and in a close-up. [Browser tests](../../../../frontend_core/browser/components/platform-work-item-badge.spec.ts) cover activation, status and preview behavior.
 
-## Run tests
+## Running tests
 
 ```bash
 npm run test:ui-components -- --files tests/ui/design-system/components/platform-work-item-badge/contract.spec.ts
+make test-up
 uv run pytest tests/ui/design-system/components/platform-work-item-badge/playwright.spec.py -v
 ```

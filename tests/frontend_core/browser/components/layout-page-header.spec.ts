@@ -42,6 +42,33 @@ describe('page-header', () => {
         }
     });
 
+    it('wraps a record title alongside its actions, including in a narrow desktop panel', async () => {
+        await ensureTokensLoaded();
+        const host = await fixture<TestEl>(html`
+            <page-header style="width:358px" title="Quarterly target moved to 420 units">
+                <platform-button slot="actions" icon="check" aria-label="Save"></platform-button>
+                <platform-button slot="actions" icon="close" aria-label="Cancel"></platform-button>
+                <platform-button slot="actions" icon="trash" aria-label="Delete"></platform-button>
+            </page-header>`);
+        const root = shadow(host);
+        const title = qs(root, '.title');
+        const actions = qs(root, '.actions');
+        await document.fonts.ready;
+        await nextFrame();
+        expect(title.scrollWidth).to.be.at.most(title.clientWidth + 1);
+        expect(title.scrollHeight).to.be.at.most(title.clientHeight + 1);
+        expect(title.getBoundingClientRect().right).to.be.at.most(actions.getBoundingClientRect().left);
+        const line = parseFloat(getComputedStyle(title).lineHeight);
+        expect(title.clientHeight).to.be.greaterThan(line * 1.5);
+        host.title = 'Я'.repeat(256);
+        await host.updateComplete;
+        expect(title.clientHeight).to.be.at.most(Math.ceil(line * 3));
+        expect(host.scrollWidth).to.be.at.most(host.clientWidth);
+        host.title = 'Заказ';
+        await host.updateComplete;
+        expect(title.clientHeight).to.be.closeTo(line, 1);
+    });
+
     it('folds long descriptions only on a narrow header and restores the full text on demand', async () => {
         await ensureTokensLoaded();
         const header = await fixture<TestEl>(html`

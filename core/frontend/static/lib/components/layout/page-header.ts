@@ -73,9 +73,11 @@ export class PageHeader extends PlatformElement {
                 box-sizing: border-box;
                 padding: 0;
             }
-            ::slotted(.page-header-leading-btn):hover {
-                background: var(--glass-solid-medium);
-                color: var(--text-primary);
+            @media (hover: hover) and (pointer: fine) {
+                ::slotted(.page-header-leading-btn):hover {
+                    background: var(--glass-solid-medium);
+                    color: var(--text-primary);
+                }
             }
 
             .title-section {
@@ -134,6 +136,8 @@ export class PageHeader extends PlatformElement {
                 background: var(--glass-solid-subtle);
                 border: 1px solid var(--glass-border-medium);
                 border-radius: var(--radius-md);
+                box-shadow: var(--platform-btn-edge);
+                transition: var(--motion-transition-colors);
             }
             .more[aria-expanded="true"] { background-color: var(--glass-solid-medium); }
             @media (pointer: coarse), (hover: none) {
@@ -192,9 +196,11 @@ export class PageHeader extends PlatformElement {
                     padding: 0 !important;
                 }
                 .title {
+                    font-size: var(--text-xl);
+                    display: -webkit-box;
+                    -webkit-box-orient: vertical;
+                    -webkit-line-clamp: 3;
                     overflow: hidden;
-                    text-overflow: ellipsis;
-                    white-space: nowrap;
                 }
                 ::slotted(.page-header-leading-btn) {
                     margin-top: 0;
@@ -225,11 +231,13 @@ export class PageHeader extends PlatformElement {
                 }
                 .subtitle { flex: 1; min-width: 0; }
                 .description[data-foldable] .description-toggle {
+                    --_surface-hover: var(--selection-bg);
+                    transition: var(--motion-transition-colors);
                     display: grid;
                     place-items: center;
                     flex: none;
                     width: var(--page-header-action-size);
-                    height: var(--control-height-compact);
+                    height: var(--page-header-action-size);
                     padding: 0;
                     border: 0;
                     border-radius: var(--radius-md);
@@ -246,7 +254,6 @@ export class PageHeader extends PlatformElement {
                 }
             }
             @media (max-width: ${MOBILE_MAX_WIDTH_PX}px) {
-                .title { font-size: var(--text-xl); }
                 .title-section:has(+ .toolbar-search-host) {
                     display: none;
                 }
@@ -387,7 +394,7 @@ export class PageHeader extends PlatformElement {
                     ${this.subtitle ? html`
                         <div class="description">
                             <p class="subtitle" id="description">${this.subtitle}</p>
-                            <button class="description-toggle" type="button" aria-controls="description"
+                            <button class="description-toggle surface-action" type="button" aria-controls="description"
                                 aria-expanded=${String(this.descriptionOpen)}
                                 aria-label=${this.t(this.descriptionOpen ? 'menu.hide_description' : 'menu.show_description', {}, 'platform')}
                                 @click=${() => { this.descriptionOpen = !this.descriptionOpen; }}>

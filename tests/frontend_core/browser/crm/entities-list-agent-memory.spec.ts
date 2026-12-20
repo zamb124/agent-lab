@@ -231,6 +231,26 @@ describe('crm entities list — agent memory namespace', function () {
         return shadow(qs(root, '.list-panel platform-menu'));
     }
 
+    it('keeps the namespace and status on the next page of a filtered list', async () => {
+        const root = await renderList();
+        const request = window.fetch;
+        const pages: Record<string, unknown>[] = [];
+        window.fetch = (input, init) => {
+            if (typeof init?.body !== 'string' || !String(input).includes('/entities/query')) return request(input, init);
+            const body = JSON.parse(init.body);
+            pages.push(body);
+            const first = pages.length === 1;
+            return Promise.resolve(jsonResponse({
+                items: [MEMORY_ROWS[first ? 0 : 1]], has_more: first, next_cursor: first ? 'more' : null,
+            }));
+        };
+        await setViewport({ width: 1280, height: 1000 });
+        qs(root, '.filters-row > button.filter-chip:nth-last-child(2)').click();
+        await waitUntil(() => pages.length >= 2 && root.querySelectorAll('.row-action').length === 2, 'next page');
+        expect(pages[0]).to.deep.include({ namespace: 'agent-brain', filters: { field: 'status', op: '$eq', value: 'active' } });
+        expect(pages[1]).to.deep.equal({ ...pages[0], cursor: 'more' });
+    });
+
     it('retains only failed IDs and retries a partial status change once', async () => {
         const requests: unknown[] = [];
         const notices: unknown[] = [];
@@ -244,6 +264,8 @@ describe('crm entities list — agent memory namespace', function () {
             });
         };
         const root = await renderList();
+        qs(root, '.filters-row > button.filter-chip:nth-last-child(2)').click();
+        await waitUntil(() => queryBodies.at(-1)?.filters && !root.querySelector('.list-results[inert]'));
         const stop = getPlatformBus().subscribeType(CoreEvents.UI_TOAST_SHOW, event => notices.push(event.payload));
         try {
             for (const row of [...root.querySelectorAll('.entity-card-item')].slice(0, 2)) {
@@ -259,6 +281,7 @@ describe('crm entities list — agent memory namespace', function () {
             };
             await archive();
             await waitUntil(() => root.querySelectorAll('.entity-card-item.selected').length === 1, 'partial selection');
+            expect(root.querySelector('[data-entity-id="fact-target"]')).to.equal(null);
             expect(qs(root, '.selected .row-action').dataset.entityId).to.equal('fact-1');
             expect(notices).to.have.length(1);
             expect(notices[0]).to.include({ type: 'warning', i18n_key: 'crm:toast.entity.bulk_partial' });

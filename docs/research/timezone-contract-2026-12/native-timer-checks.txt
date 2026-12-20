@@ -1,0 +1,21 @@
+2026-12-20 · Android API 35 · Google APIs, temporary AVD, test Firebase
+linnex · default · * · APNs sandbox · Android OK
+default · FCM · Google подтвердил права отправителя (validate_only)
+agents · default · flows/* · APNs sandbox · Android OK
+BUILD SUCCESSFUL in 20s
+BUILD SUCCESSFUL in 9s
+INFO         | Boot completed in 1107745 ms
+Android logcat · before APK installation
+12-20 19:21:33.544   626   673 I watchdog: Blocked in handler on main thread (main) for 72s
+12-20 19:35:25.354  3080  5766 I am_kill : [0,5497,com.google.android.gms.persistent,0,bg anr,209140]
+12-20 19:36:26.765  3080  6676 I am_kill : [0,5967,com.google.android.gms.persistent,0,bg anr,235864]
+12-20 19:37:28.511  3080  6998 I am_kill : [0,6888,com.google.android.gms.persistent,0,bg anr,188048]
+12-20 19:37:44.235  3080  6998 I am_kill : [0,6912,com.google.android.gms,0,bg anr,178732]
+Starting Checkin: Default Task
+Checkin reason type: 5 attempt count: 1
+No successful check-in. Run stopped after repeated Play Services ANRs. No APK installed in this run.
+
+iOS Simulator · replay from the old action after a successful APNs lifecycle run
+240s: WebDriverAgent did not become ready on the temporary simulator
+720s: WebDriverAgent did not become ready on the temporary simulator
+Fresh iPhone 17 simulator: WebDriverAgent endpoint unavailable. Stopped the stuck simctl probe after the readiness deadline. No replay push sent.
