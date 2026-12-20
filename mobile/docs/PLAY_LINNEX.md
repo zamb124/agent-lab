@@ -76,7 +76,7 @@
 - **App info and performance**: crash logs, diagnostics
 - **Device or other IDs**: FCM registration token (для push)
 
-Все категории — **Collected**, **Linked to user**, **Encrypted in transit** (HTTPS), **User can request deletion** (через `info@linnex.io` или `/settings`).
+Перед подачей проверь сбор и передачу каждого типа данных, включая обработку провайдерами ИИ. Входящий трафик приложений использует HTTPS. Для **User can request deletion** сначала проверь раздел «Удалить аккаунт» в профиле и без входа на [странице поддержки](https://linnex.io/support). [Процедура проверки и обработки](../../.cursor/skills/mobile-engineer/release.md).
 
 ---
 

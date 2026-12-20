@@ -8,6 +8,10 @@
 
 Проверено 19.12.2026. [Apple](https://developer.apple.com/app-store/search/) учитывает название, подзаголовок и ключевые слова. [Google Play](https://support.google.com/googleplay/android-developer/answer/13393723) требует точное описание без оценок рейтинга. [RuStore](https://www.rustore.ru/help/developers/advertising-and-promotion/aso/aso-recommendations) рекомендует использовать релевантные запросы в названии и описании. [Каталог и экспорт](../../../../mobile/docs/ASO.md).
 
+## Плагины и MCP
+
+Проверено 20.12.2026. Для подключения Linnex из чужого агента используй [карту каналов](../../agent-distribution/channels.md) с условиями приёма. [MCP Registry](https://modelcontextprotocol.io/registry/quickstart) принимает удалённый сервер. [GitHub](https://github.com/modelcontextprotocol/servers/blob/main/CONTRIBUTING.md) направляет авторов серверов в реестр MCP. Для [Gemini CLI](https://geminicli.com/docs/extensions/releasing/) нужны тема GitHub и манифест в корне. Подача в ACP Registry относится к отдельному продукту Linnex Agent. Во всех публичных материалах используй https://linnex.io и один проверенный сценарий. Фиксируй отдельно установку, первое чтение, модерацию и доступность в поиске.
+
 ## Каталоги B2B-софта
 
 - **Startpack** (https://startpack.ru/feedback/add-new-service). Около 3 983 сервисов, 2 578 управляют страницами. Тарифы — 0 / 3 890 / 48 990 ₽ в месяц (https://startpack.ru/repository/prices.pdf). Карточку подаёт компания формой, публикует редакция; форма просит ООО или ИП и почту на домене сервиса. На бесплатном тарифе кнопки «Веб-сайт» нет, прямая ссылка без `nofollow` — только в Премиум; отвечать на отзывы — только на платной подписке. Отзыв принимают от автора с реальным именем, неподтверждённые показываются серым и не влияют на рейтинг. «Запустились» советует подавать, когда домену 6 месяцев. Около 13,2 тыс. запросов в топ-10 Яндекса.

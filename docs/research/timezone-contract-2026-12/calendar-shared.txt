@@ -1,0 +1,13 @@
+tests/realtime/test_calendar_notifications.py::test_calendar_notification_lifecycle PASSED
+tests/core/api/test_calendar_cross_service_access.py::test_calendar_list_endpoint_available_in_all_services PASSED
+tests/core/api/test_calendar_cross_service_access.py::test_calendar_events_created_in_one_service_visible_in_all_services PASSED
+tests/core/api/test_calendar_backend_api.py::test_calendar_event_crud_and_filters PASSED
+tests/core/api/test_calendar_backend_api.py::test_calendar_rejects_invalid_time_ranges PASSED
+
+Other tests in the same invocation
+12 time tests failed in tests.timing.plugin during subtest reporting. Separate reruns below.
+tests/stock/test_stock_tracking.py::TestLotBasics::test_quants_split_by_lot_on_same_location TIMEOUT
+pytest stopped here. Remaining stock and wiki cases did not run.
+
+Time contracts, schemas and SQLite with timing + profiling plugins, -n0: 18 passed, 172 subtests passed in 30.75s
+Time contracts, schemas and SQLite with timing + profiling plugins, -n2: 18 passed, 172 subtests passed in 47.76s

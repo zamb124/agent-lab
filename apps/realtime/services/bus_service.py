@@ -9,6 +9,7 @@ from oxyde.exceptions import IntegrityError
 
 from apps.realtime.models.platform_event_log import PlatformEventLog
 from apps.realtime.services.command_dispatcher import CommandDispatcher
+from apps.realtime.services.notifications import current_recipients, personal_notification
 from core.capabilities.models import (
     CODE_EXEC_HTTP_TIMEOUT_SLACK_SECONDS,
     CODE_SANDBOX_DEFAULT_WALL_TIME_LIMIT_SECONDS,
@@ -25,7 +26,7 @@ from core.events.redis_client import require_platform_events_redis
 from core.logging import get_logger
 from core.logging.attributes import EVENT_PLATFORM_EVENT_PUBLISHED
 from core.realtime.centrifugo_client import centrifugo_publish
-from core.realtime.channels import centrifugo_channels_for_delivery
+from core.realtime.channels import centrifugo_channels_for_delivery, user_channel
 from core.realtime.command_owners import is_command_event_type, owner_service_for_event_type
 from core.realtime.models import BusProcessingState
 from core.types import JsonObject, require_json_object
@@ -81,6 +82,8 @@ class RealtimeBusService:
                 )
                 return await self._resume(first_terminal)
 
+        # Проверить контракт до попадания версии таймера в журнал.
+        _ = personal_notification(event)
         inserted = await self.insert_if_absent(
             event,
             processing_state=processing_state,
@@ -145,8 +148,14 @@ class RealtimeBusService:
             frame = require_json_object(
                 event.model_dump(mode="json", exclude={"delivery"}), "PlatformEvent.ws_frame",
             )
+            notice = personal_notification(event)
+            active = None
+            if notice and notice.presentation and notice.presentation.timer_id:
+                active = {user_channel(uid) for uid in await current_recipients(event, notice)}
+            # Индексы исходных каналов стабильны, даже если часть адресатов уже отменила таймер.
             for index in range(cursor - 1, len(channels)):
-                await centrifugo_publish(channels[index], frame, event_id=event.event_id)
+                if active is None or channels[index] in active:
+                    await centrifugo_publish(channels[index], frame, event_id=event.event_id)
                 following = index + 2 if index + 1 < len(channels) else None
                 if not await PlatformEventLog.advance_publication(event.event_id, index + 1, following):
                     return False

@@ -40,7 +40,7 @@ import '@platform/lib/components/platform-date-picker.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-work-item-badge.js';
+import { renderLinkedTask } from '../modals/linked-task-modal.js';
 import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
 import { openCrmLaraAssistant } from '../_helpers/open-crm-lara-assistant.js';
 import { readCrmListViewMode, writeCrmListViewMode } from '../_helpers/crm-list-view-mode-preference.js';
@@ -2058,17 +2058,7 @@ export class CRMEntitiesPage extends CRMNamespacePage {
                         })()}
                         <div class="card-title-row">
                             <h3 class="card-title">${entity.name}</h3>
-                            ${entity.entity_type === 'task'
-                                && typeof entity.work_item_id === 'string'
-                                && entity.work_item_id.length > 0
-                                ? html`<platform-work-item-badge
-                                    work-item-id=${entity.work_item_id}
-                                    variant="chip"
-                                    size="sm"
-                                    interactive
-                                    ?show-preview=${false}
-                                ></platform-work-item-badge>`
-                                : nothing}
+                            ${renderLinkedTask(this, entity.entity_type === 'task' ? entity.work_item_id : null)}
                             ${showHeaderEnd ? nothing : this._semanticIndexListIcon(entity)}
                         </div>
                     </div>

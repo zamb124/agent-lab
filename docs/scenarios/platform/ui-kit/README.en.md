@@ -2,6 +2,7 @@
 
 Choose a control to see where it appears and how to read it.
 
+- [Account deletion request](../platform-account-deletion/)
 - [Action menu](../platform-menu/)
 - [Adjustable panes](../platform-resizable-split/)
 - [Agent plan](../platform-agent-plan/)
@@ -12,8 +13,10 @@ Choose a control to see where it appears and how to read it.
 - [Breadcrumbs](../platform-breadcrumbs/)
 - [Button](../platform-button/)
 - [Calendar](../platform-calendar-modal/)
+- [Call duration](../platform-elapsed-time/)
 - [Charts](../platform-echarts-host/)
 - [Choice field](../platform-field-enum/)
+- [Choose your task](../platform-work-item-picker/)
 - [Code editor](../platform-code-editor/)
 - [Color picker](../platform-palette-color-picker/)
 - [Command palette](../platform-command-palette/)
@@ -38,6 +41,7 @@ Choose a control to see where it appears and how to read it.
 - [File preview window](../platform-file-viewer-modal/)
 - [File row](../platform-file-row/)
 - [File table](../platform-file-table/)
+- [Filter bar](../platform-filter-bar/)
 - [Form field](../platform-field/)
 - [HTML email](../platform-mail-html-body/)
 - [Help hint](../platform-help-hint/)
@@ -55,6 +59,7 @@ Choose a control to see where it appears and how to read it.
 - [Map](../platform-map/)
 - [Markdown editor](../platform-markdown-editor/)
 - [Media player](../platform-document-media-viewer/)
+- [Meeting calendar](../platform-calendar/)
 - [Mermaid diagrams](../platform-mermaid-host/)
 - [Metric card](../platform-metric-card/)
 - [Mobile navigation](../platform-bottom-nav/)

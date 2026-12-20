@@ -12,7 +12,7 @@ import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-switch.js';
 import '@platform/lib/components/tag-input.js';
 import '@platform/lib/components/glass-toast.js';
-import {ensureTokensLoaded, q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import {ensureTokensLoaded, q, qs, qsa, settleAnimations, shadow, type TestEl} from '../helpers/dom.js';
 
 describe('platform-button', () => {
     beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
@@ -296,9 +296,31 @@ describe('platform-switch', () => {
 describe('tag-input', () => {
     beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
 
-    it('рендерится без ошибок', async () => {
-        const el = await fixture<TestEl>(html`<tag-input .tags=${['a', 'b']}></tag-input>`);
-        expect(shadow(el)).to.exist;
+    it('distinguishes hover and press without moving the tag or deleting it before release', async function () {
+        this.timeout(15_000);
+        await ensureTokensLoaded();
+        await sendMouse({ type: 'move', position: [0, 0] });
+        const el = await fixture<TestEl>(html`<tag-input .tags=${['q4-plan', 'Mobile']}></tag-input>`);
+        const root = shadow(el);
+        const remove = qs(root, '.tag-remove');
+        const icon = qs(remove, 'platform-icon');
+        const box = remove.getBoundingClientRect();
+        const style = getComputedStyle(icon);
+        const rest = style.backgroundColor;
+        await sendMouse({ type: 'move', position: [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)] });
+        await settleAnimations(icon);
+        expect(style.backgroundColor).not.to.equal(rest);
+        await sendMouse({ type: 'down' });
+        try {
+            expect(style.boxShadow).not.to.equal('none');
+            expect(remove.getBoundingClientRect().toJSON()).to.deep.equal(box.toJSON());
+            expect(el.tags).to.deep.equal(['q4-plan', 'Mobile']);
+        } finally {
+            await sendMouse({ type: 'up' });
+            await sendMouse({ type: 'move', position: [0, 0] });
+        }
+        expect(el.tags).to.deep.equal(['Mobile']);
+        expect(root.activeElement).to.equal(qs(root, 'input'));
     });
 });
 

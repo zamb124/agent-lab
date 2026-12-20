@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from oxyde import Field as DbField
 from oxyde.exceptions import UniqueViolationError
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from core.models import StrictBaseModel
 from core.models.platform_model import PlatformModel, instant_field
@@ -18,6 +18,13 @@ class AccountDeletionBody(StrictBaseModel):
         max_length=320, pattern=r"^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$"
     )
     confirm: Literal[True]
+
+    @field_validator("confirm", mode="before")
+    @classmethod
+    def confirm_intent(cls, value: object) -> Literal[True]:
+        if value is not True:
+            raise ValueError("Explicit confirmation is required")
+        return True
 
 
 class AccountDeletionReceipt(StrictBaseModel):
@@ -49,7 +56,7 @@ class AccountDeletionRequest(PlatformModel):
                 raise
 
     @classmethod
-    async def pending(cls, *, limit: int, offset: int) -> list[Self]:
+    async def pending_by_created_at_and_request_id_asc(cls, *, limit: int, offset: int) -> list[Self]:
         return (
             await cls.objects.order_by("created_at", "request_id").offset(offset).limit(limit).all()
         )

@@ -50,6 +50,25 @@ describe('Touch controls', () => {
         expect(matchMedia('(pointer: coarse)').matches).to.be.true;
     });
 
+    it('removes just the tapped tag and leaves the next entry ready at 320px', async function () {
+        this.timeout(15000);
+        await setViewport({ width: 320, height: 568 });
+        const field = await fixture<TestEl>(html`<platform-field type="array" label="Теги" mode="edit"
+            .value=${['q4-plan', 'Mobile', 'ПроектированиеИнтерфейсовДляМобильныхУстройств']}></platform-field>`);
+        const array = qs(shadow(field), 'platform-field-array');
+        const root = shadow(qs(shadow(array), 'tag-input'));
+        const buttons = qsa(root, '.tag-remove');
+        expect(buttons).to.have.length(3);
+        checkTargets(field, ...buttons);
+        const changes: unknown[] = [];
+        field.addEventListener('change', event => changes.push((event as CustomEvent).detail.value));
+        await tap(buttons[1]!);
+        await elementUpdated(field);
+        expect(changes).to.deep.equal([['q4-plan', 'ПроектированиеИнтерфейсовДляМобильныхУстройств']]);
+        expect(root.activeElement).to.equal(qs(root, 'input'));
+        checkTargets(field, ...qsa(root, '.tag-remove'));
+    });
+
     it('keeps picking, removing and submitting a file separate on a narrow sheet', async function () {
         this.timeout(20000);
         await setViewport({ width: 320, height: 568 });

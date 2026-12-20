@@ -472,9 +472,7 @@
     --field-pill-padding-x: 12px;
     --field-pill-gap: 8px;
     --field-pill-gap-textarea: 10px;
-    --field-pill-gap-tags: 10px;
     --field-pill-textarea-min-height: 120px;
-    --field-pill-tag-input-min-width: 140px;
 
     --field-pill-label-color: var(--text-secondary);
     --field-pill-label-size: 13px;
@@ -492,10 +490,6 @@
     --field-pill-hint-color: var(--text-tertiary);
     --field-pill-hint-size: var(--text-xs);
 
-    --field-pill-tag-chip-bg: var(--glass-tint-strong);
-    --field-pill-tag-count-bg: var(--accent-subtle);
-    --field-pill-tag-count-color: var(--selection-text);
-    --field-pill-tag-count-size: 12px;
 
     /* Компактная плашка (сайдбар namespace, узкие строки) */
     --field-pill-compact-padding-y: 0px;

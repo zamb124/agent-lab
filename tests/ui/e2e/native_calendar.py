@@ -80,8 +80,8 @@ async def test_calendar_on_device(
 
                 async def change(end: bool) -> tuple[str, int]:
                     update = await run.change(end)
-                    assert update.timer_thread() == message.timer_thread() and update.created_ms
-                    return update.event_id, update.created_ms
+                    assert update.timer_thread() == message.timer_thread()
+                    return update.event_id, update.timer_version()
 
                 if isinstance(device, AndroidDevice):
                     await device.verify_timer(message.event_id, out, remote=change)

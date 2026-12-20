@@ -1,5 +1,6 @@
 """Exercise the release CLI and a real, isolated bare Git marketplace."""
 
+import base64
 import json
 import os
 import shutil
@@ -115,12 +116,15 @@ async def test_registry_proof(frontend_client: httpx.AsyncClient) -> None:
     from core.platform_brand import resolve_brand
 
     path = "/.well-known/mcp-registry-auth"
-    key = resolve_brand(stores.HOST).mcp_registry_public_key
-    assert key
+    record = resolve_brand(stores.HOST).mcp_registry_auth
+    assert record
     proof = await frontend_client.get(stores.ORIGIN + path, follow_redirects=False)
     assert proof.status_code == 200
     assert proof.headers["content-type"].startswith("text/plain")
-    assert proof.text == f"v=MCPv1; k=ed25519; p={key}\n"
+    assert proof.text == f"{record}\n"
+    prefix = "v=MCPv1; k=ed25519; p="
+    assert record.startswith(prefix)
+    assert len(base64.b64decode(record.removeprefix(prefix), validate=True)) == 32
     other = await frontend_client.get(
         f"https://company.{stores.HOST}{path}", follow_redirects=False
     )

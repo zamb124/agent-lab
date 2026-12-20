@@ -22,9 +22,12 @@ class CloseDeletionRequest(StrictBaseModel):
 async def op_deletion_requests_list(
     payload: DeletionRequestsListPayload, *, user: User, di: Di
 ) -> OffsetPage[AccountDeletionRequest]:
+    _ = user
     _ = await require_system_admin(di.authz_service)
     return OffsetPage(
-        items=await AccountDeletionRequest.pending(limit=payload.limit, offset=payload.offset),
+        items=await AccountDeletionRequest.pending_by_created_at_and_request_id_asc(
+            limit=payload.limit, offset=payload.offset,
+        ),
         total=await AccountDeletionRequest.count_all(),
         limit=payload.limit,
         offset=payload.offset,
@@ -33,5 +36,6 @@ async def op_deletion_requests_list(
 
 async def op_deletion_requests_close(payload: CloseDeletionRequest, *, user: User, di: Di) -> None:
     """Закрыть обработанное обращение, убрав контакт из очереди. Аккаунт не затрагивается."""
+    _ = user
     _ = await require_system_admin(di.authz_service)
     _ = await AccountDeletionRequest.delete_by_id(payload.request_id)

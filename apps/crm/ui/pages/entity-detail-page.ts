@@ -22,10 +22,11 @@ import { centeredPageState } from '../styles/crm-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-work-item-badge.js';
+import { renderLinkedTask } from '../modals/linked-task-modal.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '../components/crm-mini-graph.js';
@@ -242,26 +243,8 @@ export class CRMEntityDetailPage extends PlatformPage {
                 border-color: var(--info, blue);
             }
             .tabs {
-                display: flex;
-                gap: 2px;
-                padding: 0 var(--space-4);
-                border-bottom: 1px solid var(--crm-stroke);
-                flex-shrink: 0;
-            }
-            .tab {
-                padding: var(--space-2) var(--space-4);
-                background: transparent;
-                border: none;
-                border-bottom: 2px solid transparent;
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                font-weight: 500;
-                cursor: pointer;
-                margin-bottom: -1px;
-            }
-            .tab.active {
-                color: var(--text-primary);
-                border-bottom-color: var(--accent);
+                flex: none;
+                padding: 0 var(--space-4) var(--space-3);
             }
 
             .body {
@@ -396,7 +379,7 @@ export class CRMEntityDetailPage extends PlatformPage {
                 padding: var(--space-4) var(--space-3) var(--space-2);
             }
             :host([embedded]) .tabs {
-                padding: 0 var(--space-3);
+                padding-inline: var(--space-3);
             }
             :host([embedded]) .body {
                 padding: var(--space-3);
@@ -406,25 +389,8 @@ export class CRMEntityDetailPage extends PlatformPage {
                     --platform-mobile-sticky-header-padding-left: max(0px, env(safe-area-inset-left, 0px));
                     --platform-mobile-sticky-header-padding-right: max(0px, env(safe-area-inset-right, 0px));
                 }
-                .header-wrap {
-                    padding-left: 0;
-                    padding-right: 0;
-                    padding-top: var(--space-3);
-                    padding-bottom: var(--space-2);
-                }
-                :host([embedded]) .header-wrap {
-                    padding-left: 0;
-                    padding-right: 0;
-                    padding-top: var(--space-3);
-                    padding-bottom: var(--space-2);
-                }
-                .tabs {
-                    padding-left: 0;
-                    padding-right: 0;
-                }
-                :host([embedded]) .tabs {
-                    padding-left: 0;
-                    padding-right: 0;
+                .header-wrap, :host([embedded]) .header-wrap {
+                    padding: var(--space-3) var(--space-4) var(--space-2);
                 }
                 .body {
                     padding: var(--space-2) 0 var(--space-4);
@@ -447,10 +413,6 @@ export class CRMEntityDetailPage extends PlatformPage {
                 .body.detail-body-muted crm-entity-card {
                     flex: 0 1 auto;
                     min-height: 0;
-                }
-                .page-subtitle-mobile {
-                    margin-left: 0;
-                    margin-right: 0;
                 }
             }
             .embedded-host-filler {
@@ -846,17 +808,8 @@ export class CRMEntityDetailPage extends PlatformPage {
                                     </span>`
                                     : nothing;
                             })()}
-                            ${entity.entity_type === 'task'
-                                && typeof entity.work_item_id === 'string'
-                                && entity.work_item_id.length > 0
-                                ? html`<platform-work-item-badge slot="actions"
-                                    work-item-id=${entity.work_item_id}
-                                    variant="chip"
-                                    size="sm"
-                                    interactive
-                                ></platform-work-item-badge>`
-                                : nothing}
                     </page-header>
+                    ${renderLinkedTask(this, entity.entity_type === 'task' ? entity.work_item_id : null)}
                 </div>
                 ${this._isMobile && !this.embedded
                     ? html`
@@ -864,15 +817,11 @@ export class CRMEntityDetailPage extends PlatformPage {
                     `
                     : nothing}
                 <div class="tabs">
-                    ${ALL_TABS.map((tab) => html`
-                        <button
-                            type="button"
-                            class="tab ${this._activeTab === tab ? 'active' : ''}"
-                            @click=${() => this._onPickTab(tab)}
-                        >
-                            ${this.t(`entity_detail_page.tab_${tab}`)}
-                        </button>
-                    `)}
+                    <platform-segmented-control density="dense" ?full-width=${this._isMobile || this.embedded}
+                        aria-label=${entityLabel} .value=${this._activeTab}
+                        .items=${ALL_TABS.map(value => ({ value, label: this.t(`entity_detail_page.tab_${value}`) }))}
+                        @change=${(event: CustomEvent<{ value: string }>) => this._onPickTab(event.detail.value)}
+                    ></platform-segmented-control>
                 </div>
                 ${this._renderActiveTab(entity)}
             </div>
@@ -1101,34 +1050,24 @@ export class CRMEntityDetailPage extends PlatformPage {
         return parts.join(' · ');
     }
 
-    _renderActiveTab(entity: Record<string, unknown>): TemplateResult {
-        if (this._activeTab === TAB_GRAPH) {
-            const entityNs =
-                entity && typeof entity.namespace === 'string' && entity.namespace.length > 0
-                    ? entity.namespace
-                    : '';
-            const vm = this._graphView.value?.viewMode;
-            return html`
-                <div class="body graph">
-                    <div class="entity-graph-preview-host">
-                        <crm-mini-graph
-                            fill-container
-                            embed-chrome
-                            show-view-mode-toggle
-                            .entityId=${this.itemId}
-                            namespace=${entityNs}
-                            .viewMode=${vm}
-                            @view-mode-request=${this._onMiniGraphViewModeRequest}
-                            @entity-open=${this._onMiniGraphEntityOpen}
-                        ></crm-mini-graph>
-                    </div>
-                </div>
-            `;
-        }
-        const editingCard = this._isEditingCard();
-        const mutedFill = this._activeTab !== TAB_GRAPH;
+    private renderGraph(entity: Record<string, unknown>) {
         return html`
-            <div class="body ${mutedFill ? 'detail-body-muted' : ''}">
+            <div class="entity-graph-preview-host">
+                <crm-mini-graph fill-container embed-chrome show-view-mode-toggle
+                    .entityId=${this.itemId}
+                    namespace=${typeof entity.namespace === 'string' ? entity.namespace : ''}
+                    .viewMode=${this._graphView.value?.viewMode}
+                    @view-mode-request=${this._onMiniGraphViewModeRequest}
+                    @entity-open=${this._onMiniGraphEntityOpen}
+                ></crm-mini-graph>
+            </div>
+        `;
+    }
+
+    _renderActiveTab(entity: Record<string, unknown>): TemplateResult {
+        const editingCard = this._isEditingCard();
+        return html`
+            <div class="body ${this._activeTab === TAB_GRAPH ? 'graph' : 'detail-body-muted'}">
                 ${editingCard
                     ? html`
                         <crm-entity-card
@@ -1159,6 +1098,7 @@ export class CRMEntityDetailPage extends PlatformPage {
                         `
                         : nothing}
                 ${this._activeTab === TAB_RELATIONS ? this._renderRelationsTab(entity) : nothing}
+                ${this._activeTab === TAB_GRAPH ? this.renderGraph(entity) : nothing}
             </div>
         `;
     }

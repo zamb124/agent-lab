@@ -36,7 +36,7 @@ async def test_scheduled_completion_is_private_and_idempotent(
         payload = require_json_object(event.payload)
         assert payload["message"] == "Г" * 100 + "..."
         assert payload["presentation"] == {
-            "image_url": None, "countdown_until": None, "timer_id": None, "end_timer": False,
+            "image_url": None, "countdown_until": None, "timer_id": None, "timer_revision": None, "end_timer": False,
         }
         assert await submit_platform_event(event) == event
         _ = await asyncio.gather(*(

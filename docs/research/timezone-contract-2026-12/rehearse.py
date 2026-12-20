@@ -331,7 +331,8 @@ async def check_calendar() -> None:
     assert pending.start_at == start and pending.start_at.tzinfo is UTC
     notice = meeting_reminder(pending, "/calendar/")
     assert notice.presentation and notice.presentation.countdown_until == start
-    assert notice.data["start_at"] == SAMPLES[0][1]
+    assert "start_at" not in notice.data
+    assert notice.presentation.model_dump(mode="json")["countdown_until"] == SAMPLES[0][1]
     assert CalendarEvent.model_validate_json(pending.model_dump_json()).start_at == start
     naive = datetime(2026, 10, 25, 2, 30)
     for call in (

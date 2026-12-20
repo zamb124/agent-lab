@@ -120,6 +120,7 @@ COMMAND_WS_HTTP_ALLOWLIST: frozenset[str] = frozenset(
 CORE_FACTORY_RESOURCES = ROOT / "core" / "frontend" / "static" / "lib" / "events" / "resources"
 # Фабрики core: файл → сервис, в чьём прогоне он проверяется; REST-зеркало ищется у владельца из имени фабрики.
 CORE_FACTORY_FILE_SERVICE: dict[str, str] = {
+    "account-deletion.resource.ts": "frontend",
     "flows-flows-list.resource.ts": "flows",
     "geo-addresses.resource.ts": "geo",
     "geo-admin.resource.ts": "geo",

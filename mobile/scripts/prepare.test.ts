@@ -116,6 +116,8 @@ for (const [product, { name, ios, android, entry, links }] of Object.entries(pro
                 assert.ok(gradle.includes('versionCode 42'));
                 assert.ok(read('android/app/src/main/res/values/strings.xml').includes('>' + name + '</string>'));
                 const manifest = read('android/app/src/main/AndroidManifest.xml');
+                assert.doesNotMatch(manifest,
+                    /android\.permission\.(?:READ_MEDIA_\w+|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE)/);
                 assert.doesNotMatch(manifest, /pathPrefix="\/"|PRODUCT_LINKS/);
                 assert.deepEqual(Array.from(manifest.matchAll(/android:host="([^"]+)"/g), m => m[1]), hosts);
                 assert.match(manifest, /@string\/asset_statements/);

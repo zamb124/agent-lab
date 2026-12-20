@@ -127,7 +127,7 @@ async def verify_remote_timer(
     assert message.recipient_id and message.timer_thread()
     user = message.recipient_id
     deadline = datetime.now(timezone.utc) + timedelta(minutes=37)
-    moved = meeting.model_copy(update={"start_at": deadline, "end_at": deadline + timedelta(minutes=30)})
+    moved = meeting.model_copy(update={"updated_at": datetime.now(timezone.utc), "start_at": deadline, "end_at": deadline + timedelta(minutes=30)})
     opened = [message]
 
     async def check_open() -> None:
@@ -144,8 +144,7 @@ async def verify_remote_timer(
         await send(update)
         if not end:
             opened.append(update)
-        assert update.created_ms is not None
-        return update.event_id, update.created_ms
+        return update.event_id, update.timer_version()
 
     if isinstance(device, AndroidDevice):
         await device.verify_timer(message.event_id, screenshot, remote=change,

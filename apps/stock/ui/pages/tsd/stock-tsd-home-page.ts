@@ -30,7 +30,7 @@ import { PWA_EVENTS } from '@platform/lib/events/effects/pwa.effect.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { renderManualScan } from './scan/manual-scan.js';
 import { TsdScanInput } from './scan/scan-input.js';
-import { tsdOpRetry, tsdScanIdle, tsdScanTransition } from './scan/tsd-scan-lock.js';
+import { tsdOpRetry, tsdScanIdle, tsdScanTransition, tsdTransportFailure, type TsdOperation } from './scan/tsd-scan-lock.js';
 import { tsdFormatQty, tsdLocationName } from './tsd-format.js';
 import { tsdScanFeedback } from './scan/scan-feedback.js';
 import { tsdCameraScanSupported } from './scan/scan-camera.js';
@@ -100,7 +100,7 @@ export class StockTsdHomePage extends PlatformPage {
     private _loadedFor = '';
     private _hadSession = false;
     private _draining = false;
-    private _drainCooldownUntil = 0;
+    private _drainTimer: ReturnType<typeof setTimeout> | null = null;
     private _outboxOpen = false;
     private _manualOpen = false;
     private readonly _cameraSupported = tsdCameraScanSupported();
@@ -317,28 +317,18 @@ export class StockTsdHomePage extends PlatformPage {
                 text-align: center;
             }
             .outbox-banner {
-                display: flex;
-                align-items: center;
+                white-space: normal;
                 gap: var(--space-3);
                 min-height: var(--tsd-touch-min);
                 padding: var(--space-3) var(--space-4);
-                border: 1px solid var(--border-default);
                 border-radius: var(--radius-2xl);
-                background: var(--bg-surface);
-                color: var(--text-secondary);
-                font: inherit;
                 font-size: var(--text-sm);
-                font-weight: var(--font-medium);
-                cursor: pointer;
-                -webkit-tap-highlight-color: transparent;
             }
             .outbox-banner.offline {
-                border-color: var(--warning);
                 background: var(--warning-bg);
                 color: var(--warning);
             }
             .outbox-banner.syncing {
-                border-color: var(--tsd-info);
                 background: var(--tsd-info-subtle);
                 color: var(--tsd-info);
             }
@@ -351,8 +341,8 @@ export class StockTsdHomePage extends PlatformPage {
                 height: 26px;
                 padding: 0 var(--space-2);
                 border-radius: var(--radius-full);
-                background: currentColor;
-                color: var(--bg-surface);
+                background: var(--bg-surface);
+                color: var(--text-primary);
                 font-size: var(--text-xs);
                 font-weight: var(--font-bold);
             }
@@ -361,13 +351,14 @@ export class StockTsdHomePage extends PlatformPage {
                 flex-direction: column;
                 gap: var(--space-2);
             }
-            .outbox-item { ${scannerRow} }
+            .outbox-item { ${scannerRow} flex-wrap: wrap; }
             .outbox-item-body {
                 display: flex;
                 flex-direction: column;
                 gap: 2px;
                 flex: 1;
-                min-width: 0;
+                min-width: 8em;
+                overflow-wrap: anywhere;
             }
             .outbox-item-op {
                 font-size: var(--text-sm);
@@ -378,19 +369,12 @@ export class StockTsdHomePage extends PlatformPage {
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
             }
-            .outbox-drop {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                width: 40px;
-                height: 40px;
-                border: 1px solid var(--border-default);
-                border-radius: 50%;
-                background: var(--bg-surface);
-                color: var(--text-tertiary);
-                cursor: pointer;
+            .outbox-item .btn {
+                min-width: var(--tsd-touch-min);
+                min-height: var(--tsd-touch-min);
+                padding: var(--space-2);
             }
-            .outbox-drop:active { background: var(--tsd-error-subtle); color: var(--tsd-error); }
+            .outbox-banner.rejected { background: var(--tsd-error-subtle); color: var(--tsd-error); }
             .pulse {
                 display: grid;
                 grid-template-columns: repeat(3, 1fr);
@@ -735,6 +719,9 @@ export class StockTsdHomePage extends PlatformPage {
     override disconnectedCallback(): void {
         this._scanInput?.detach();
         this._scanInput = null;
+        this._scanQueue.length = 0;
+        if (this._drainTimer !== null) clearTimeout(this._drainTimer);
+        this._drainTimer = null;
         if (this._flashTimer !== null) clearTimeout(this._flashTimer);
         super.disconnectedCallback();
     }
@@ -743,6 +730,7 @@ export class StockTsdHomePage extends PlatformPage {
         super.willUpdate(changed);
         const { warehouse_id } = this._contextSel.value;
         const warehouseChanged = warehouse_id !== this._loadedFor;
+        if (warehouseChanged && this._loadedFor !== '') this._scanQueue.length = 0;
         this._loadedFor = warehouse_id;
         const running = this._sessionSel.value.context !== null;
         const finished = this._hadSession && !running;
@@ -760,9 +748,9 @@ export class StockTsdHomePage extends PlatformPage {
         if (chips instanceof HTMLElement) {
             chips.classList.toggle('can-scroll', chips.scrollWidth > chips.clientWidth);
         }
-        if (this._deliverable() && this._outboxSel.value.items.length > 0 && !this._draining
-            && Date.now() >= this._drainCooldownUntil) {
-            void this._drainOutbox();
+        const head = this._outboxSel.value.items[0];
+        if (head && head.last_error !== 'rejected' && this._deliverable() && !this._draining && this._drainTimer === null) {
+            queueMicrotask(() => { if (this.isConnected) void this._drainOutbox(); });
         }
     }
 
@@ -781,7 +769,7 @@ export class StockTsdHomePage extends PlatformPage {
         return net.online && net.ws.status === 'open';
     }
 
-    private _outboxTargets(): Record<string, { run(p?: unknown): Promise<unknown> }> {
+    private _outboxTargets(): Record<string, TsdOperation<unknown>> {
         return {
             'stock/scan_commit': this._scanCommit,
             'stock/scan_count_commit': this._scanCountCommit,
@@ -791,47 +779,44 @@ export class StockTsdHomePage extends PlatformPage {
         };
     }
 
-    /** Дрейн outbox FIFO: успех снимает элемент, отказ останавливает
-     *  очередь — конфликт мог каскадить на следующие команды.
-     *  Брошенная ошибка транспорта — та же неудача попытки: без
-     *  catch элемент завис бы в очереди навсегда. */
-    private async _drainOutbox(): Promise<void> {
+    /** После отказа сервера очередь ждёт решения оператора. Автоповтор разрешён только при потере связи. */
+    private async _drainOutbox(retryId?: string): Promise<void> {
         if (this._draining) return;
         this._draining = true;
+        this.requestUpdate();
         try {
-            for (;;) {
+            while (this.isConnected && this._deliverable()) {
                 const item = this._outboxSel.value.items[0];
-                if (item === undefined || !this._deliverable()) break;
+                if (!item || (item.last_error === 'rejected' && retryId !== item.outbox_id)) break;
                 const target = this._outboxTargets()[item.op];
-                if (target === undefined) {
-                    this._outbox.dropped({ outbox_id: item.outbox_id });
-                    continue;
-                }
-                let result: unknown = null;
+                let result: unknown;
                 try {
+                    if (!target) throw new Error(`Unexpected stock outbox operation: ${item.op}`);
                     result = await target.run(item.payload);
-                } catch {
-                    result = null;
+                } catch (error) {
+                    this._outbox.attemptFailed({ outbox_id: item.outbox_id, error: 'rejected' });
+                    throw error;
                 }
                 if (result !== null) {
                     this._outbox.delivered({ outbox_id: item.outbox_id });
                     this._refreshQueue();
                     continue;
                 }
-                this._outbox.attemptFailed({ outbox_id: item.outbox_id, error: 'delivery_failed' });
-                this._drainCooldownUntil = Date.now() + 30_000;
-                // Повтор по таймеру: следующий updated() может и не
-                // прийти — без будильника элемент висел бы в очереди
-                // до случайного события страницы.
-                setTimeout(() => {
-                    if (this.isConnected && this._outboxSel.value.items.length > 0) {
-                        void this._drainOutbox();
-                    }
-                }, 30_000);
+                const transient = tsdTransportFailure(target);
+                this._outbox.attemptFailed({
+                    outbox_id: item.outbox_id, error: transient ? 'delivery_failed' : 'rejected',
+                });
+                if (transient && this.isConnected) {
+                    this._drainTimer = setTimeout(() => {
+                        this._drainTimer = null;
+                        this.requestUpdate();
+                    }, 30_000);
+                }
                 break;
             }
         } finally {
             this._draining = false;
+            this.requestUpdate();
         }
     }
 
@@ -876,13 +861,13 @@ export class StockTsdHomePage extends PlatformPage {
     private async _giveWork(): Promise<void> {
         const context = this._contextSel.value;
         try {
-            const response = await tsdOpRetry(() => this._next.run({
+            const response = await tsdOpRetry(this._next, {
                 warehouse_id: context.warehouse_id,
                 resource_id: context.resource_id === '' ? undefined : context.resource_id,
                 zone_location_id: context.zone_location_id === '' ? undefined : context.zone_location_id,
                 wave_id: context.wave_id === '' ? undefined : context.wave_id,
                 claim: true,
-            }));
+            });
             if (response === null) {
                 throw new Error('stock/move_lines_next: empty response');
             }
@@ -901,12 +886,12 @@ export class StockTsdHomePage extends PlatformPage {
     private async _openLine(line: StockMoveLine): Promise<void> {
         const context = this._contextSel.value;
         try {
-            const opened = await tsdScanTransition(() => tsdOpRetry(() => this._scanOpen.run({
+            const opened = await tsdScanTransition(() => tsdOpRetry(this._scanOpen, {
                 warehouse_id: context.warehouse_id,
                 move_id: line.move_id,
                 transfer_id: null,
                 move_line_id: line.move_line_id,
-            })));
+            }));
             if (opened === null) {
                 throw new Error('stock/scan_open: empty response');
             }
@@ -953,11 +938,11 @@ export class StockTsdHomePage extends PlatformPage {
 
     private async _releaseLine(line: StockMoveLine): Promise<void> {
         const context = this._contextSel.value;
-        const released = await tsdOpRetry(() => this._release.run({
+        const released = await tsdOpRetry(this._release, {
             warehouse_id: context.warehouse_id,
             move_line_ids: [line.move_line_id],
             idempotency_key: null,
-        }));
+        });
         if (released === null) {
             if (this._releaseError(line.move_line_id) === null) {
                 throw new Error('stock-tsd-home: release failure message required');
@@ -1012,8 +997,9 @@ export class StockTsdHomePage extends PlatformPage {
         // Скан, пришедший посреди коммита/продолжения документа, ждёт
         // конца перехода — иначе уехал бы в scan_step со старым
         // контекстом завершённой сессии.
-        await tsdScanIdle();
         const warehouseId = this._contextSel.value.warehouse_id;
+        await tsdScanIdle();
+        if (!this.isConnected || this._contextSel.value.warehouse_id !== warehouseId) return;
         if (warehouseId === '') {
             // Скан без склада — не «ошибка сканера»: подсказываем
             // оператору первый шаг, иначе терминал просто краснеет.
@@ -1041,12 +1027,14 @@ export class StockTsdHomePage extends PlatformPage {
         try {
             // scan_step — чистая функция контекста без записей на
             // backend: повтор после таймаута даёт тот же исход.
-            const response = await tsdOpRetry(() => this._scanStep.run({
+            const response = await tsdOpRetry(this._scanStep, {
                 warehouse_id: warehouseId,
                 context,
                 barcode: code,
                 move_id: session.move_id === '' ? null : session.move_id,
-            }));
+            });
+            if (!this.isConnected || this._contextSel.value.warehouse_id !== warehouseId
+                || session.context !== this._sessionSel.value.context) return;
             if (response === null) {
                 throw new Error('stock/scan_step: empty response');
             }
@@ -1098,12 +1086,12 @@ export class StockTsdHomePage extends PlatformPage {
 
     private async _bindResource(code: string, warehouseId: string): Promise<void> {
         try {
-            const resource = await tsdOpRetry(() => this._resourceLogin.run({
+            const resource = await tsdOpRetry(this._resourceLogin, {
                 warehouse_id: warehouseId,
                 barcode: code,
                 resource_id: null,
                 idempotency_key: null,
-            }));
+            });
             if (resource === null) {
                 throw new Error('stock/resource_login: empty response');
             }
@@ -1247,10 +1235,10 @@ export class StockTsdHomePage extends PlatformPage {
         // подтверждённого logout: иначе ресурс остался бы занят,
         // а оператор видел бы его свободным.
         try {
-            await tsdOpRetry(() => this._resourceLogout.run({
+            await tsdOpRetry(this._resourceLogout, {
                 warehouse_id: this._contextSel.value.warehouse_id,
                 idempotency_key: null,
-            }));
+            });
             this._context.clearBinding({ kind: 'resource' });
         } catch {
             this._session.scanRejected({ barcode: '', hint: this.t('home.resource_unbind_failed') });
@@ -1288,12 +1276,14 @@ export class StockTsdHomePage extends PlatformPage {
         const items = this._outboxSel.value.items;
         const offline = !net.online;
         if (!offline && items.length === 0) return '';
-        const syncing = items.length > 0 && this._deliverable();
+        const rejected = !this._draining && items[0]?.last_error === 'rejected';
+        const state = offline ? 'offline' : rejected ? 'rejected' : this._draining ? 'syncing' : 'pending';
         return html`
-            <button class="outbox-banner ${offline ? 'offline' : syncing ? 'syncing' : 'pending'}"
+            <button class="outbox-banner btn secondary ${state}" aria-expanded=${String(this._outboxOpen)}
+                ?disabled=${items.length === 0}
                 @click=${() => { this._outboxOpen = !this._outboxOpen; this.requestUpdate(); }}>
-                <platform-icon name=${offline ? 'plug' : syncing ? 'refresh' : 'cloud'} size="20"></platform-icon>
-                <span class="outbox-text">${this.t(offline ? 'outbox.offline' : syncing ? 'outbox.syncing' : 'outbox.pending')}</span>
+                <platform-icon name=${offline ? 'plug' : rejected ? 'alert-triangle' : this._draining ? 'refresh' : 'cloud'} size="20"></platform-icon>
+                <span class="outbox-text" role="status">${this.t(`outbox.${state}`)}</span>
                 ${items.length > 0 ? html`<span class="outbox-count">${items.length}</span>` : ''}
             </button>
             ${this._outboxOpen && items.length > 0 ? html`
@@ -1304,7 +1294,14 @@ export class StockTsdHomePage extends PlatformPage {
                                 <span class="outbox-item-op">${this.t(`outbox.op_${OUTBOX_OP_LABEL[item.op] ?? 'op'}`)}</span>
                                 <span class="outbox-item-time">${this._outboxWhen(item)}${item.attempts > 0 ? ` · ${this.t('outbox.retries', { count: String(item.attempts) })}` : ''}</span>
                             </div>
-                            <button class="outbox-drop" @click=${(e: Event) => { e.stopPropagation(); this._outbox.dropped({ outbox_id: item.outbox_id }); }}
+                            ${item === items[0] && rejected ? html`
+                                <button class="outbox-retry btn primary" ?disabled=${!this._deliverable()}
+                                    @click=${() => void this._drainOutbox(item.outbox_id)}>
+                                    ${this.t('home.retry')}
+                                </button>
+                            ` : ''}
+                            <button class="outbox-drop btn ghost-danger" ?disabled=${this._draining}
+                                @click=${() => { if (!this._draining) this._outbox.dropped({ outbox_id: item.outbox_id }); }}
                                 aria-label=${this.t('outbox.drop')}>
                                 <platform-icon name="trash" size="16"></platform-icon>
                             </button>

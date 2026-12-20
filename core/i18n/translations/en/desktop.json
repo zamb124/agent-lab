@@ -1,5 +1,5 @@
 {
-  "mcp_manage": "Manage access and clients",
+  "mcp_manage": "All connections",
   "mcp_other": "Your agent or IDE",
   "mcp_group": "Connect",
   "mcp_connect": "Connect {client}",

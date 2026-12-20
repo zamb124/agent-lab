@@ -7,6 +7,7 @@ import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { TSD_NATIVE_SCAN_EVENT } from '../../../../apps/stock/ui/pages/tsd/scan/scan-input.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import {
@@ -30,9 +31,13 @@ import {
     stockScanCountCommitOp,
     stockScanOpenOp,
     stockScanStepOp,
+    stockScanQuantityOp,
+    stockScanLotOp,
+    stockPutawaySuggestOp,
     stockTsdContextSlice,
     stockTsdOutboxSlice,
     stockTsdSessionSlice,
+    tsdOutboxItem,
 } from '../../../../apps/stock/ui/events/resources/stock-tsd.resource.js';
 import stockTsdEn from '../../../../core/i18n/translations/en/stock_tsd.json' with { type: 'json' };
 import '../../../../apps/stock/ui/pages/tsd/stock-tsd-home-page.js';
@@ -69,6 +74,9 @@ const FACTORIES = [
     stockTsdSessionSlice,
     stockTsdOutboxSlice,
     stockScanStepOp,
+    stockScanQuantityOp,
+    stockScanLotOp,
+    stockPutawaySuggestOp,
     stockScanOpenOp,
     stockScanCommitOp,
     stockScanCountCommitOp,
@@ -119,7 +127,8 @@ async function shootCard(path: string) {
     });
 }
 
-describe('stock tsd release failure', () => {
+describe('терминал Stock, сканирование и доставка команд', function () {
+    this.timeout(20_000);
     beforeEach(async () => {
         resetPlatformState();
         setDefaultI18nNamespace('stock_tsd');
@@ -178,7 +187,7 @@ describe('stock tsd release failure', () => {
         fixtureCleanup();
     });
 
-    it('отказ отпуска оставляет молоко на карточке и показывает текст транспорта', async () => {
+    async function mountWarehouse(): Promise<void> {
         const page = await fixture<TestEl>(html`
             <div style="width:390px;min-height:720px;background:var(--bg-primary);">
                 <stock-tsd-home-page style="--tsd-touch-lg:72px;"></stock-tsd-home-page>
@@ -194,6 +203,128 @@ describe('stock tsd release failure', () => {
         });
         await waitUntil(() => shadow(pageRoot()).textContent?.includes(PRODUCT) === true);
         seedTsdTranslations();
+    }
+
+    it('два одинаковых скана за время ввода количества получают два последовательных контекста', async () => {
+        await mountWarehouse();
+        const bus = getPlatformBus();
+        const request = platformWs.request;
+        const steps: string[] = [];
+        const extraLoads: string[] = [];
+        let finish: (() => void) | undefined;
+        const quantity = new Promise((resolve) => {
+            finish = () => resolve({ context: { flow: 'receive', step: 'dest' } });
+        });
+        platformWs.request = (opts) => {
+            if (opts.type === 'stock/products/list_requested' || opts.type === 'stock/locations/list_requested') {
+                extraLoads.push(opts.type);
+            }
+            if (opts.type === 'stock/scan/quantity_requested') return quantity;
+            if (opts.type !== 'stock/scan/step_requested') return request(opts);
+            const payload = opts.payload;
+            if (!payload || typeof payload !== 'object' || !('context' in payload) || !('barcode' in payload)) {
+                throw new Error('missing scan');
+            }
+            const context = payload.context;
+            if (!context || typeof context !== 'object' || !('step' in context)) throw new Error('missing step');
+            steps.push(`${String(context.step)}:${String(payload.barcode)}`);
+            return Promise.resolve({ context: { flow: 'receive', step: steps.length === 1 ? 'product' : 'review' } });
+        };
+        bus.dispatch('stock/tsd_session/run_opened', {
+            context: { flow: 'receive', step: 'quantity', product_id: LINE.product_id },
+            move_id: LINE.move_id, expected: LINE,
+        }, { source: 'local' });
+        const root = shadow(pageRoot());
+        await waitUntil(() => root.querySelector('stock-tsd-run') !== null);
+        const run = qs(root, 'stock-tsd-run');
+        await elementUpdated(run);
+        qs(shadow(run), '.qty-fill').click();
+        await elementUpdated(run);
+        qs(shadow(run), '.ok').click();
+        for (let index = 0; index < 2; index++) {
+            window.dispatchEvent(new CustomEvent(TSD_NATIVE_SCAN_EVENT, { detail: { code: '123123' } }));
+        }
+        await elementUpdated(run);
+        expect(steps).to.deep.equal([]);
+        finish?.();
+        await waitUntil(() => shadow(run).querySelector('.commit-btn') !== null, 'оба скана приняты');
+        expect(steps).to.deep.equal(['dest:123123', 'product:123123']);
+        expect(extraLoads).to.deep.equal([]);
+    });
+
+    it('офлайн проводка попадает в очередь один раз и доставляется с исходным ключом', async () => {
+        await mountWarehouse();
+        const bus = getPlatformBus();
+        const request = platformWs.request;
+        const commits: unknown[] = [];
+        platformWs.request = (opts) => {
+            if (opts.type !== 'stock/scan/commit_requested') return request(opts);
+            commits.push(opts.payload);
+            return Promise.resolve({ expected: null });
+        };
+        const root = shadow(pageRoot());
+        const outbox = () => stockTsdOutboxSlice.selectors.slice(bus.getState()).items;
+        bus.dispatch(CoreEvents.NETWORK_OFFLINE, null);
+        bus.dispatch('stock/tsd_session/run_opened', {
+            context: { flow: 'receive', step: 'review', lines: [LINE] },
+            move_id: LINE.move_id, expected: LINE,
+        }, { source: 'local' });
+        await waitUntil(() => root.querySelector('stock-tsd-run') !== null);
+        const run = qs(root, 'stock-tsd-run');
+        await elementUpdated(run);
+        const track = qs(shadow(run), '.commit-btn');
+        Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+        try {
+            for (const key of ['Enter', ' ']) track.dispatchEvent(new KeyboardEvent('keydown', { key }));
+            await elementUpdated(pageRoot());
+            expect(outbox()).to.have.length(1);
+            expect(commits).to.deep.equal([]);
+        } finally {
+            Reflect.deleteProperty(navigator, 'onLine');
+        }
+        const queued = outbox()[0]?.payload;
+        expect(queued?.idempotency_key).to.be.a('string').and.not.equal('');
+        bus.dispatch(CoreEvents.NETWORK_ONLINE, null);
+        bus.dispatch(CoreEvents.WS_CONNECTED, { url: 'ws://localhost' });
+        await waitUntil(() => outbox().length === 0, 'повторная доставка');
+        expect(commits).to.deep.equal([queued]);
+    });
+
+    it('отказ сервера приостанавливает очередь до явного повтора, сохраняя порядок и ключи', async () => {
+        await mountWarehouse();
+        const bus = getPlatformBus();
+        const root = shadow(pageRoot());
+        const request = platformWs.request;
+        const delivered: unknown[] = [];
+        const first = tsdOutboxItem('stock/scan_commit', { move_id: 'move-first' });
+        const second = tsdOutboxItem('stock/scan_commit', { move_id: 'move-second' });
+        platformWs.request = (opts) => {
+            if (opts.type !== 'stock/scan/commit_requested') return request(opts);
+            delivered.push(opts.payload);
+            if (delivered.length === 1) return Promise.reject(new WsTransportError('No access', 'forbidden'));
+            return Promise.resolve({ expected: null });
+        };
+        const enqueue = stockTsdOutboxSlice.events.ENQUEUED;
+        if (!enqueue) throw new Error('missing outbox event');
+        for (const item of [first, second]) bus.dispatch(enqueue, item, { source: 'local' });
+        expect(stockTsdOutboxSlice.selectors.slice(bus.getState()).items).to.have.length(2);
+        bus.dispatch(CoreEvents.WS_CONNECTED, { url: 'ws://localhost' });
+        await waitUntil(() => root.querySelector('.outbox-banner.rejected') !== null, 'явный отказ');
+        const banner = qs(root, '.outbox-banner');
+        banner.click();
+        await elementUpdated(pageRoot());
+        expect(banner.getAttribute('aria-expanded')).to.equal('true');
+        expect(root.querySelectorAll('.outbox-retry')).to.have.length(1);
+        expect(delivered).to.deep.equal([first.payload]);
+        const retry = qs(root, '.outbox-retry');
+        retry.click();
+        retry.click();
+        await waitUntil(() => root.querySelector('.outbox-banner') === null, 'команды доставлены');
+        expect(delivered).to.deep.equal([first.payload, first.payload, second.payload]);
+    });
+
+    it('отказ отпуска оставляет молоко на карточке и показывает текст транспорта', async () => {
+        await mountWarehouse();
         expect(shadow(pageRoot()).textContent).to.include('Склад/Приёмка');
 
         qs(shadow(pageRoot()), '.task-release').click();

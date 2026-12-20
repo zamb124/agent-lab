@@ -267,10 +267,10 @@ async def registry_proof(request: Request) -> Response:
     host = request.headers.get("host", "").lower()
     if host not in supported_domains():
         return Response(status_code=404)
-    key = resolve_brand(host).mcp_registry_public_key
-    if key is None:
+    proof = resolve_brand(host).mcp_registry_auth
+    if proof is None:
         return Response(status_code=404)
-    return Response(f"v=MCPv1; k=ed25519; p={key}\n", media_type="text/plain")
+    return Response(f"{proof}\n", media_type="text/plain")
 
 
 @router.get(PROTECTED_METADATA)

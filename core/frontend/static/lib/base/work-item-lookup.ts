@@ -1,21 +1,47 @@
 import type { PlatformElement } from '../platform-element/index.js';
 import type { OpController } from './use-resource.js';
-import { isLoadedWorkItem, type WorkItemLite } from '../utils/work-item-display.js';
+import { before } from '../utils/instant.js';
+import type { PlatformBusState } from '../events/bus-state.js';
+import { workItemsResource } from '../events/resources/work-items.resource.js';
+import { isLoadedWorkItem, type LoadedWorkItem } from '../utils/work-item-display.js';
+
+export function workItemScope(state: Readonly<PlatformBusState>): string {
+    return JSON.stringify([state.auth.user?.user_id, state.auth.activeCompanyId]);
+}
+
+// Share transport only. A later open must check access again, including after a failure.
+const pending = new WeakMap<object, Map<string, Promise<unknown>>>();
 
 /** The operation slice is shared. Bind only this consumer's own reply to its current ID. */
 export class WorkItemLookup {
     private op?: OpController;
+    private readonly scope;
+    private readonly current;
+    private key = '';
     private revision = 0;
-    private id = '';
-    private item: WorkItemLite | null = null;
+    private item: LoadedWorkItem | null = null;
     busy = false;
 
     constructor(private readonly host: PlatformElement, private readonly requestedId: () => string) {
+        this.scope = host.select(workItemScope);
+        this.current = host.select(state => {
+            const id = this.requestedId();
+            return id ? workItemsResource.selectors.byId(state)[id] : undefined;
+        });
         host.addController(this);
     }
 
-    get value(): WorkItemLite | null {
-        return this.id === this.requestedId() ? this.item : null;
+    private requestKey(id: string): string {
+        return id ? this.scope.value + ':' + id : '';
+    }
+
+    get value(): LoadedWorkItem | null {
+        if (!this.item || this.key !== this.requestKey(this.requestedId())) return null;
+        // An existing list snapshot is never proof of access. Accept only newer updates after GET.
+        const current = this.current.value;
+        if (isLoadedWorkItem(current) && current.work_item_id === this.item.work_item_id && current.company_id === this.item.company_id
+            && this.item.updated_at && before(this.item.updated_at, current.updated_at)) return current;
+        return this.item;
     }
 
     hostDisconnected(): void {
@@ -25,7 +51,7 @@ export class WorkItemLookup {
     private clear(): void {
         this.revision++;
         this.item = null;
-        this.id = '';
+        this.key = '';
         this.busy = false;
     }
 
@@ -35,18 +61,31 @@ export class WorkItemLookup {
 
     hostUpdate(): void {
         const id = this.requestedId();
-        if (id === this.id) return;
+        const key = this.requestKey(id);
+        if (key === this.key) return;
         this.clear();
         if (!id) return;
-        this.id = id;
+        this.key = key;
         this.busy = true;
         void this.load(id, this.revision);
     }
 
     private async load(id: string, revision: number): Promise<void> {
-        this.op ??= this.host.useOp('worktracker/work_item_get');
+        const bus = this.host.bus;
+        let reads = pending.get(bus);
+        if (!reads) {
+            reads = new Map();
+            pending.set(bus, reads);
+        }
+        const key = this.key;
+        let read = reads.get(key);
+        if (!read) {
+            this.op ??= this.host.useOp('worktracker/work_item_get');
+            read = this.op.run({ work_item_id: id }).finally(() => reads.delete(key));
+            reads.set(key, read);
+        }
         try {
-            const result = await this.op.run({ work_item_id: id });
+            const result = await read;
             if (revision === this.revision && isLoadedWorkItem(result) && result.work_item_id === id) {
                 this.item = result;
             }

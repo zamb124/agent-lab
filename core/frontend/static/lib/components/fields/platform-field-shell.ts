@@ -4,10 +4,12 @@ import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResu
 import { PlatformElement } from '../../platform-element/index.js';
 import '../platform-help-hint.js';
 
-const FOCUSABLE = 'input:not([type="hidden"]), textarea, select, button, [tabindex], [contenteditable="true"]';
+const EDITABLE = 'input:not([type="hidden"]), textarea, select, [contenteditable="true"]';
+const FOCUSABLE = `${EDITABLE}, button, [tabindex]`;
 
 export function deepFindFocusable(root: ParentNode): HTMLElement | SVGElement | null {
-    const direct = root.querySelector(FOCUSABLE);
+    // Compound fields may render a remove or clear button before their input.
+    const direct = root.querySelector(EDITABLE) ?? root.querySelector(FOCUSABLE);
     if (direct instanceof HTMLElement || direct instanceof SVGElement) {
         return direct;
     }

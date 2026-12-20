@@ -25,6 +25,8 @@ async def test_account_deletion_details(ui_kit_page, component_doc: ComponentDoc
         "Найдите раздел удаления аккаунта",
         label_en="Find the account deletion section",
         page=ui_kit_page.page,
+        details="В профиле или на странице поддержки откройте «Удалить аккаунт». Можно прочитать условия, не отправляя запрос.",
+        details_en="Open “Delete account” on the support page or in your profile. You can review the terms before submitting a request.",
         screenshot_name="request-section",
         focus=None,
     )
@@ -35,6 +37,8 @@ async def test_account_deletion_details(ui_kit_page, component_doc: ComponentDoc
         "Проверьте адрес и условия подтверждения",
         label_en="Review the email field and confirmation terms",
         page=ui_kit_page.page,
+        details="Укажите почту аккаунта. Чтобы подать заявку, подтвердите выбор и нажмите «Отправить запрос». Поддержка свяжется с вами по почте для проверки.",
+        details_en="Enter your account email. To apply, confirm your choice and select “Send request”. Support will email you to verify ownership.",
         screenshot_name="request-details",
         full_page=False,
         focus=root,

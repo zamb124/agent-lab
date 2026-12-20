@@ -62,6 +62,7 @@ class CalendarRun:
         assert notice.push_products is None and notice.presentation
         assert notice.presentation.end_timer == (deadline is None)
         assert notice.presentation.countdown_until == deadline
+        assert notice.presentation.timer_revision and "start_at" not in notice.data
         if deadline:
             assert notice.message == self.meeting.title and notice.data["event_id"] == self.meeting.event_id
             assert notice.presentation.image_url == IMAGE and notice.action_url and "/l/" in notice.action_url

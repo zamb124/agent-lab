@@ -2,6 +2,7 @@
  * Подписи листа исключения TSD используют общий широкий трекинг.
  */
 
+import { mountTsdTokens, unmountTsdTokens } from './tsd-tokens.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
@@ -17,28 +18,9 @@ import {
 } from '../../../../apps/stock/ui/events/resources/stock-tsd.resource.js';
 import '@platform/lib/components/platform-bottom-sheet-stack.js';
 import '../../../../apps/stock/ui/pages/tsd/tsd-exception-sheet.js';
-import { ensureTokensLoaded, settleAnimations, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, settleAnimations, type TestEl } from '../helpers/dom.js';
 
-const TSD_STYLE_ID = 'tsd-exception-tracking-tokens';
 const SHOT = '/tmp/tsd-exception-label-tracking.png';
-
-function mountTsdTokens() {
-    const style = document.createElement('style');
-    style.id = TSD_STYLE_ID;
-    style.textContent = `
-        :root {
-            --tsd-touch-min: 56px;
-            --tsd-touch-lg: 72px;
-            --tsd-touch-xl: 88px;
-            --tsd-text-body: var(--text-lg);
-            --tsd-text-title: var(--text-2xl);
-            --tsd-text-hero: var(--text-3xl);
-            --tsd-error: #dc2626;
-            --tsd-error-subtle: #fee2e2;
-        }
-    `;
-    document.head.appendChild(style);
-}
 
 function seedTsd() {
     const bus = getPlatformBus();
@@ -89,7 +71,7 @@ describe('tsd exception label tracking', function () {
 
     afterEach(() => {
         document.documentElement.removeAttribute('data-theme');
-        document.getElementById(TSD_STYLE_ID)?.remove();
+        unmountTsdTokens();
         document.querySelectorAll('stock-tsd-exception-sheet, platform-bottom-sheet-stack').forEach((node) => node.remove());
         fixtureCleanup();
     });
@@ -119,6 +101,17 @@ describe('tsd exception label tracking', function () {
                 && text.includes('Send report');
         }, 'exception sheet ready', { timeout: 4000 });
 
+        const sheet = sheetRoot();
+        const root = shadow(sheet);
+        const minus = qs<HTMLButtonElement>(root, '.qty-btn:first-child');
+        const plus = qs<HTMLButtonElement>(root, '.qty-btn:last-child');
+        expect(minus.disabled).to.equal(true);
+        plus.click();
+        await elementUpdated(sheet);
+        expect(qs(root, '.qty-display').textContent?.trim()).to.equal('2');
+        minus.click();
+        await elementUpdated(sheet);
+        expect(qs(root, '.qty-display').textContent?.trim()).to.equal('1');
         const probe = document.querySelector('#section');
         const title = sheetRoot().shadowRoot?.querySelector('.section-title');
         if (!(probe instanceof HTMLElement) || !(title instanceof HTMLElement)) {
@@ -137,5 +130,10 @@ describe('tsd exception label tracking', function () {
             width: box.width,
             height: box.height,
         });
+        sheet.setAttribute('max_qty', '0.25');
+        await elementUpdated(sheet);
+        expect(qs(root, '.qty-display').textContent?.trim()).to.equal('0.25');
+        expect(plus.disabled).to.equal(true);
+        expect(minus.disabled).to.equal(true);
     });
 });

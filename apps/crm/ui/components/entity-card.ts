@@ -47,7 +47,6 @@ import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-help-hint.js';
 import '@platform/lib/components/fields/platform-field.js';
-import '@platform/lib/components/platform-work-item-badge.js';
 import './crm-related-entity-cards.js';
 import './crm-related-neighbor-rows.js';
 import {
@@ -211,17 +210,12 @@ export class CRMEntityCard extends PlatformElement {
 
             .edit-two-col {
                 display: grid;
-                grid-template-columns: minmax(160px, 220px) 1fr;
+                grid-template-columns: clamp(96px, 20cqi, 220px) minmax(0, 1fr);
                 gap: var(--space-6);
                 align-items: start;
             }
-            @container entity-card-sheet (max-width: 480px) {
-                .edit-two-col {
-                    grid-template-columns: 1fr;
-                }
-            }
             .entity-card-layout-container--force-stack .edit-two-col {
-                grid-template-columns: 1fr;
+                grid-template-columns: minmax(0, 1fr);
             }
             .edit-aside {
                 display: flex;
@@ -244,6 +238,16 @@ export class CRMEntityCard extends PlatformElement {
                 );
                 color: color-mix(in srgb, var(--edit-type-color, var(--accent)) 75%, var(--text-primary));
                 box-shadow: var(--glass-shadow-subtle);
+            }
+            @container entity-card-sheet (max-width: 480px) {
+                .edit-two-col {
+                    grid-template-columns: minmax(0, 1fr);
+                    gap: var(--space-3);
+                }
+                .edit-avatar-wrap {
+                    max-width: 72px;
+                    border-radius: var(--radius-xl);
+                }
             }
             .edit-avatar-wrap platform-icon {
                 width: min(140px, 64%);
@@ -690,23 +694,6 @@ export class CRMEntityCard extends PlatformElement {
                 gap: var(--space-1);
             }
 
-            .tags-row {
-                display: flex;
-                flex-wrap: wrap;
-                gap: var(--space-1);
-                align-items: center;
-            }
-            .tag-chip {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-1);
-                padding: 2px var(--space-2);
-                border-radius: var(--radius-full);
-                background: var(--crm-surface-muted);
-                border: 1px solid var(--crm-stroke);
-                font-size: var(--text-xs);
-                color: var(--text-primary);
-            }
             .actions-bar {
                 display: flex;
                 gap: var(--space-2);
@@ -1565,9 +1552,7 @@ export class CRMEntityCard extends PlatformElement {
         `;
     }
 
-    _renderTagsSection(options: { omitLabel?: boolean; pill?: boolean } = {}): unknown {
-        const omitLabel = options.omitLabel === true;
-        const pill = options.pill === true;
+    _renderTagsSection(pill = false): unknown {
         const draft = this.panelMode === MODE_VIEW
             ? null
             : this._activeForm().draft;
@@ -1577,34 +1562,14 @@ export class CRMEntityCard extends PlatformElement {
             : (draft && Array.isArray(draft.tags) ? draft.tags : []);
         const uiMode = this._fieldUiMode();
 
-        if (uiMode === 'view' && !pill) {
-            if (tags.length === 0) return nothing;
-            return html`
-                <div class="tags-row">
-                    ${tags.map((tag) => html`<span class="tag-chip">${tag}</span>`)}
-                </div>
-            `;
-        }
-        if (pill) {
-            return html`
-                <platform-field
-                    type="array"
-                    mode=${uiMode}
-                    .label=${this.t('entity_modal.label_tags')}
-                    .hint=${this.panelMode === MODE_CREATE ? this.t('entity_modal.tag_hint') : ''}
-                    .placeholder=${this.t('entity_modal.tag_placeholder')}
-                    .config=${{ preserve_case: true }}
-                    .value=${tags}
-                    @change=${uiMode === 'edit' ? this._onTagsChange : undefined}
-                >
-                    <span slot="suffix" class="tag-count-badge">${tags.length}</span>
-                </platform-field>
-            `;
-        }
+        if (!pill && uiMode === 'view' && !tags.length) return nothing;
         return html`
             <platform-field
                 type="array"
                 mode=${uiMode}
+                ?pill-embed=${!pill && uiMode === 'view'}
+                .label=${pill ? this.t('entity_modal.label_tags') : ''}
+                .hint=${pill && this.panelMode === MODE_CREATE ? this.t('entity_modal.tag_hint') : ''}
                 .placeholder=${this.t('entity_modal.tag_placeholder')}
                 .config=${{ preserve_case: true }}
                 .value=${tags}
@@ -2410,7 +2375,7 @@ export class CRMEntityCard extends PlatformElement {
                             @keydown=${this._onEntityAttachmentTriggerKeydown}
                         >
                             <platform-icon name="paperclip" size=${clipSize}></platform-icon>
-                            <span class="attachments-badge">${count}</span>
+                            ${count > 0 ? html`<span class="attachments-badge">${count}</span>` : nothing}
                         </label>
                     `
                     : html`
@@ -2423,7 +2388,7 @@ export class CRMEntityCard extends PlatformElement {
                             @click=${onClick}
                         >
                             <platform-icon name="paperclip" size=${clipSize}></platform-icon>
-                            <span class="attachments-badge">${count}</span>
+                            ${count > 0 ? html`<span class="attachments-badge">${count}</span>` : nothing}
                         </button>
                     `}
                 ${isOpen ? this._renderEntityAttachmentsPopover(mode) : nothing}
@@ -2523,16 +2488,6 @@ export class CRMEntityCard extends PlatformElement {
                                     label=${this.t('entity_modal.label_name')}
                                     .value=${nameValue}
                                 ></platform-field>
-                                ${entity.entity_type === 'task'
-                                    && typeof entity.work_item_id === 'string'
-                                    && entity.work_item_id.length > 0
-                                    ? html`<platform-work-item-badge
-                                        work-item-id=${entity.work_item_id}
-                                        variant="chip"
-                                        size="sm"
-                                        interactive
-                                    ></platform-work-item-badge>`
-                                    : nothing}
                                 <div class="ecard-status-view">
                                     <span class="section-title text-only">${this.t('entity_modal.label_status')}</span>
                                     <div class="ecard-status-view-body">
@@ -2557,7 +2512,7 @@ export class CRMEntityCard extends PlatformElement {
                                         <p class="field-pill-readonly-muted">${this.t('entity_detail_page.empty_description')}</p>
                                     </div>
                                 `}
-                            ${this._renderTagsSection({ pill: true })}
+                            ${this._renderTagsSection(true)}
                             <div class="edit-attrs-block">
                                 <h3 class="edit-subheading">${this.t('entity_modal.label_attributes')}</h3>
                                 <div class="edit-attrs-grid">${this._renderAttributesSection()}</div>
@@ -2616,7 +2571,7 @@ export class CRMEntityCard extends PlatformElement {
                     ? html`
                         <div class="sheet-block">
                             <div class="sheet-cell-head">${this.t('entity_modal.label_tags')}</div>
-                            <div class="sheet-cell-body">${this._renderTagsSection({ omitLabel: true })}</div>
+                            <div class="sheet-cell-body">${this._renderTagsSection()}</div>
                         </div>
                     `
                     : nothing}
@@ -2708,7 +2663,7 @@ export class CRMEntityCard extends PlatformElement {
                                 .error=${this._fieldError('description')}
                                 @change=${this._onDraftDescriptionPlatformChange}
                             ></platform-field>
-                            ${this._renderTagsSection({ pill: true })}
+                            ${this._renderTagsSection(true)}
                             <div class="edit-attrs-block">
                                 <h3 class="edit-subheading">${this.t('entity_modal.label_attributes')}</h3>
                                 <div class="edit-attrs-grid">${this._renderAttributesSection()}</div>
@@ -2752,7 +2707,7 @@ export class CRMEntityCard extends PlatformElement {
                         <span>${this.t('entity_modal.label_tags')}</span>
                         <platform-help-hint .text=${this.t('entity_modal.tag_hint')}></platform-help-hint>
                     </div>
-                    <div class="sheet-cell-body">${this._renderTagsSection({ omitLabel: true })}</div>
+                    <div class="sheet-cell-body">${this._renderTagsSection()}</div>
                 </div>
             </form>
         `;
@@ -2813,7 +2768,7 @@ export class CRMEntityCard extends PlatformElement {
                                 .error=${this._fieldError('description')}
                                 @change=${this._onDraftDescriptionPlatformChange}
                             ></platform-field>
-                            ${this._renderTagsSection({ pill: true })}
+                            ${this._renderTagsSection(true)}
                             <div class="edit-attrs-block">
                                 <h3 class="edit-subheading">${this.t('entity_modal.label_attributes')}</h3>
                                 <div class="edit-attrs-grid">${this._renderAttributesSection()}</div>
@@ -2863,7 +2818,7 @@ export class CRMEntityCard extends PlatformElement {
                 </div>
                 <div class="sheet-block">
                     <div class="sheet-cell-head">${this.t('entity_modal.label_tags')}</div>
-                    <div class="sheet-cell-body">${this._renderTagsSection({ omitLabel: true })}</div>
+                    <div class="sheet-cell-body">${this._renderTagsSection()}</div>
                 </div>
                 ${showRelAtt ? html`
                     <div class="section">${this._renderRelationshipsSection()}</div>

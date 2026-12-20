@@ -3,11 +3,12 @@
 import hashlib
 import json
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 
 from core.push.presentation import PushPresentation
 from core.types import JsonObject
-from core.utils.time import epoch_milliseconds, epoch_seconds, utcnow
+from core.utils.time import epoch_microseconds, epoch_seconds, utcnow
 from core.websocket.publisher import Notification
 
 PUSH_LIFETIME_SECONDS = 3600
@@ -34,7 +35,7 @@ class PushMessage:
     recipient_id: str | None = None
     presentation: PushPresentation | None = None
     expires_at: int | None = None
-    created_ms: int | None = None
+    created_at: datetime | None = None
 
     def ttl(self) -> int:
         if self.expires_at is None:
@@ -51,7 +52,7 @@ class PushMessage:
         return cls(
             presentation=notification.presentation,
             expires_at=expires_at,
-            created_ms=epoch_milliseconds(notification.created_at),
+            created_at=notification.created_at,
             event_id=event_id,
             company_id=company_id,
             recipient_id=recipient_id,
@@ -85,8 +86,7 @@ class PushMessage:
             metadata.update(company_id=self.company_id, recipient_id=self.recipient_id)
         if self.presentation and (timer := self.timer_thread()):
             metadata["timer_thread"] = timer
-            if self.created_ms is not None:
-                metadata["timer_version"] = str(self.created_ms)
+            metadata["timer_version"] = str(self.timer_version())
             if self.presentation.end_timer:
                 metadata["timer_end"] = "1"
         return metadata
@@ -100,6 +100,13 @@ class PushMessage:
                 fields["countdown"] = str(epoch_seconds(self.presentation.countdown_until))
         return fields
 
+    def timer_version(self) -> int:
+        """Упорядоченная версия для нативной доставки. Отмена замыкает свою ревизию."""
+        visual = self.presentation
+        if visual is None or visual.timer_revision is None:
+            raise ValueError("A timer requires a revision")
+        return 2 * epoch_microseconds(visual.timer_revision) + int(visual.end_timer)
+
     def timer_thread(self) -> str | None:
         if not self.presentation or not self.presentation.timer_id or not self.recipient_id or not self.company_id:
             return None
@@ -110,7 +117,9 @@ class PushMessage:
         visual = self.presentation
         if not visual or not visual.timer_id:
             return None
-        timestamp = self.created_ms // 1000 if self.created_ms is not None else now
+        if self.created_at is None:
+            raise ValueError("A timer requires its original creation time")
+        timestamp = epoch_seconds(self.created_at)
         if visual.end_timer:
             return {"aps": {"event": "end", "timestamp": timestamp, "dismissal-date": now - 1,
                             "content-state": {"deadlineUnix": now}}}

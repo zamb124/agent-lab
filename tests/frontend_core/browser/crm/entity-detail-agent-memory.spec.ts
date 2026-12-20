@@ -14,7 +14,10 @@ import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { executeServerCommand, sendKeys, setViewport } from '@web/test-runner-commands';
+import '@platform/lib/components/platform-modal-stack.js';
+import { workItem } from '../../helpers/work-item.js';
+import { worktrackerWorkItemFactories } from '@platform/lib/events/resources/work-items.resource.js';
 import crmEn from '../../../../core/i18n/translations/en/crm.json' with { type: 'json' };
 import {
     entitiesResource,
@@ -43,6 +46,7 @@ const SHOT = '/tmp/crm-entity-detail-agent-memory.png';
 const realRequest = platformWs.request;
 
 const FACTORIES = [
+    ...worktrackerWorkItemFactories,
     entitiesResource,
     namespacesReflectOp,
     entityCardOp,
@@ -220,6 +224,75 @@ describe('crm entity detail — memory observation page', function () {
         fixtureCleanup();
     });
 
+    async function linkedTask(edit: boolean) {
+        const request = platformWs.request;
+        let reads = 0;
+        const task = { ...ENTITY, entity_type: 'task', work_item_id: 'linked-1' };
+        platformWs.request = opts => {
+            if (opts.type === 'crm/entities/item_requested') return Promise.resolve(task);
+            if (opts.type === 'crm/entities/card_requested') return Promise.resolve({ ...CARD_BUNDLE, entity: task });
+            if (opts.type === 'worktracker/work_items/item_requested') {
+                reads++;
+                return Promise.resolve({ ...workItem('linked-1', 'Review contract'), state: 'open', priority: 'normal', kind: 'generic' });
+            }
+            return request(opts);
+        };
+        const bus = getPlatformBus();
+        bus.dispatch('team/members/loaded', { items: [{ user_id: 'u-1', name: 'Alex' }] });
+        bus.dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {
+            routeKey: 'entity', params: { itemId: 'obs-new-1' }, pathname: '/crm/entities/obs-new-1', search: edit ? '?edit=1' : '',
+        }, { source: 'system' });
+        const host = await fixture<TestEl>(html`<div>
+            <crm-entity-detail-page itemId="obs-new-1" style="height:100dvh"></crm-entity-detail-page>
+            <platform-modal-stack></platform-modal-stack>
+        </div>`);
+        const page = qs(host, 'crm-entity-detail-page');
+        const root = shadow(page);
+        await waitUntil(() => root.querySelector('platform-work-item-badge')?.shadowRoot?.textContent?.includes('Review contract') === true);
+        const badge = qs(root, 'platform-work-item-badge');
+        return { page, root, badge, card: qs(root, 'crm-entity-card'), reads: () => reads };
+    }
+
+    it('renders one Worktracker entry and makes one read for the whole card', async () => {
+        const { reads, card } = await linkedTask(false);
+        expect(shadow(card).querySelector('platform-work-item-badge')).to.equal(null);
+        expect(reads()).to.equal(1);
+    });
+
+    it('returns from Worktracker to the same CRM draft and keyboard trigger', async () => {
+        await setViewport({ width: 390, height: 844 });
+        const { page, root, badge, card, reads } = await linkedTask(true);
+        const name = qs(shadow(card), '.edit-name-status-row platform-field[type="string"]');
+        name.dispatchEvent(new CustomEvent('change', { detail: { value: 'Draft before task' } }));
+        await settleAnimations(page);
+        const tags = qs(shadow(card), 'platform-field[type="array"]');
+        expect(tags.querySelector('[slot="suffix"]')).to.equal(null);
+        const editor = qs(shadow(qs(shadow(tags), 'platform-field-array')), 'tag-input');
+        const row = qs(shadow(editor), '.tag-container');
+        const chip = qs(shadow(editor), '.tag');
+        expect(row.offsetHeight).to.be.at.most(chip.offsetHeight + 8);
+        const trigger = qs(shadow(badge), 'button');
+        trigger.focus();
+        trigger.click();
+        const modal = () => document.querySelector('crm-linked-task-modal');
+        await waitUntil(() => modal()?.shadowRoot?.querySelector('platform-work-item-detail')?.shadowRoot?.querySelector('.title-block platform-field'));
+        expect(reads()).to.equal(2);
+        await sendKeys({ press: 'Escape' });
+        await waitUntil(() => !modal() && shadow(badge).activeElement === trigger);
+        expect(qs(root, 'crm-entity-card')).to.equal(card);
+        expect(name.value).to.equal('Draft before task');
+        expect(entityEditForm.selectors.slice(getPlatformBus().getState()).draft.name).to.equal('Draft before task');
+    });
+
+    it('dismisses the linked inspector when the active company changes', async () => {
+        const { badge } = await linkedTask(false);
+        qs(shadow(badge), 'button').click();
+        const modal = () => document.querySelector('crm-linked-task-modal');
+        await waitUntil(() => modal()?.shadowRoot?.querySelector('platform-work-item-detail')?.shadowRoot?.querySelector('.title-block platform-field'));
+        getPlatformBus().dispatch(CoreEvents.AUTH_COMPANY_SWITCHED, { company_id: 'other' });
+        await waitUntil(() => !modal(), 'old company inspector dismissed');
+    });
+
     it('loads a single card in edit mode and keeps save reachable across rotation', async () => {
         const request = platformWs.request;
         let loads = 0;
@@ -246,8 +319,19 @@ describe('crm entity detail — memory observation page', function () {
                 return rect && rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
             }, `save fits at ${width}px`);
             expect(qs(root, 'crm-entity-card')).to.equal(card);
-            expect(submit()?.getAttribute('aria-label')).to.equal(crmEn.entity_modal.action_save);
+            expect(submit()?.getAttribute('aria-label')).to.equal(page.t('entity_modal.action_save'));
         }
+        const group = shadow(qs(root, '.tabs platform-segmented-control'));
+        const tabs = group.querySelectorAll('button');
+        const name = qs(shadow(card), '.edit-name-status-row platform-field[type="string"]');
+        name.dispatchEvent(new CustomEvent('change', { detail: { value: 'Draft before graph' } }));
+        tabs[2]!.click();
+        await waitUntil(() => root.querySelector('crm-mini-graph'), 'graph mounted');
+        expect(qs(root, 'crm-entity-card')).to.equal(card);
+        tabs[0]!.click();
+        await waitUntil(() => !root.querySelector('crm-mini-graph'), 'card visible again');
+        expect(name.value).to.equal('Draft before graph');
+        expect(entityEditForm.selectors.slice(getPlatformBus().getState()).draft.name).to.equal('Draft before graph');
         expect(loads).to.equal(1);
     });
 
@@ -346,7 +430,7 @@ describe('crm entity detail — memory observation page', function () {
         if (!(page instanceof HTMLElement) || !page.shadowRoot) throw new Error('detail page required');
 
         // Клик по табу Graph — как обычный пользователь
-        const graphTab = [...page.shadowRoot.querySelectorAll('button, [role="tab"]')]
+        const graphTab = [...shadow(qs(page.shadowRoot, '.tabs platform-segmented-control')).querySelectorAll('button')]
             .find((el) => el.textContent?.trim() === 'Graph');
         if (!(graphTab instanceof HTMLElement)) throw new Error('Graph tab required');
         graphTab.click();
@@ -397,7 +481,7 @@ describe('crm entity detail — memory observation page', function () {
         if (!(page instanceof HTMLElement) || !page.shadowRoot) throw new Error('detail page required');
 
         // Клик по табу Relations — как обычный пользователь
-        const relationsTab = [...page.shadowRoot.querySelectorAll('button, [role="tab"]')]
+        const relationsTab = [...shadow(qs(page.shadowRoot, '.tabs platform-segmented-control')).querySelectorAll('button')]
             .find((el) => el.textContent?.trim() === 'Relations');
         if (!(relationsTab instanceof HTMLElement)) throw new Error('Relations tab required');
         relationsTab.click();

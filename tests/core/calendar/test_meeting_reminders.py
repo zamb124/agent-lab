@@ -37,17 +37,20 @@ def test_calendar_changes_keep_only_the_correct_timer() -> None:
     start = meeting_reminder(event, "/calendar/")
     first = PushMessage.from_notification("a", start, company_id=event.company_id, recipient_id="member")
     assert first.timer_thread()
+    assert start.presentation and start.presentation.timer_revision == event.updated_at
+    assert "start_at" not in start.data
     assert meeting_change(event, event, NOW) is None
     assert meeting_change(event, None, event.start_at) is None
     assert meeting_change(event.model_copy(update={"metadata": {}}), None, NOW) is None
 
     deadline = NOW + timedelta(minutes=44)
-    moved = event.model_copy(update={"start_at": deadline, "deep_link": "/sync/"})
+    moved = event.model_copy(update={"updated_at": event.updated_at + timedelta(microseconds=1), "start_at": deadline, "deep_link": "/sync/"})
     change = meeting_change(event, moved, NOW)
     assert change and change.presentation and change.presentation.countdown_until == deadline
     assert change.action_url == "/sync/"
     update = PushMessage.from_notification("b", change, company_id=event.company_id, recipient_id="member")
     assert update.timer_thread() == first.timer_thread()
+    assert update.timer_version() == first.timer_version() + 2
     assert update.presentation_fields() == {"countdown": str(int(deadline.timestamp()))}
     assert update.activity_payload(int(NOW.timestamp())) == {
         "aps": {"event": "update", "timestamp": int(change.created_at.timestamp()),

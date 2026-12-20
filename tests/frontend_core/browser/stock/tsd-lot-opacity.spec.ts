@@ -4,55 +4,18 @@
  * Пока запись идёт, повторный клик команду не шлёт.
  */
 
+import { mountTsdTokens, unmountTsdTokens } from './tsd-tokens.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { bootstrapTsdRun, runPage, seedTsd, type RunPage } from './tsd-run-fixture.js';
+import { getPlatformBus } from '@platform/lib/events/index.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
-import stockTsdRu from '../../../../core/i18n/translations/ru/stock_tsd.json' with { type: 'json' };
-import {
-    stockScanQuantityOp,
-    stockScanLotOp,
-    stockScanCommitOp,
-    stockScanCountCommitOp,
-    stockScanAdhocCommitOp,
-    stockPutawaySuggestOp,
-    stockMoveLinesReleaseOp,
-    stockScanOpenOp,
-    stockTsdSessionSlice,
-    stockTsdContextSlice,
-    stockTsdOutboxSlice,
-} from '../../../../apps/stock/ui/events/resources/stock-tsd.resource.js';
-import {
-    stockProductsResource,
-    stockLocationsResource,
-    stockContainerMoveOp,
-} from '../../../../apps/stock/ui/events/resources/stock.resource.js';
-import '../../../../apps/stock/ui/pages/tsd/stock-tsd-run.js';
 
 const EMPTY_SHOT = '/tmp/tsd-lot-empty.png';
 const READY_SHOT = '/tmp/tsd-lot-ready.png';
 const BUSY_SHOT = '/tmp/tsd-lot-busy.png';
-const TSD_STYLE_ID = 'tsd-lot-opacity-tokens';
 const realRequest = platformWs.request;
-
-type RunPage = HTMLElement & {
-    updateComplete: Promise<boolean>;
-};
-
-function isRun(el: Element): el is RunPage {
-    return el instanceof HTMLElement
-        && 'updateComplete' in el
-        && el.updateComplete instanceof Promise;
-}
-
-function runPage(): RunPage {
-    const el = document.querySelector('stock-tsd-run');
-    if (el === null || !isRun(el)) throw new Error('tsd run required');
-    return el;
-}
 
 function lotButton(root: RunPage): HTMLButtonElement {
     const button = shadow(root).querySelector('button.lot-ok');
@@ -64,37 +27,6 @@ function lotNameField(root: RunPage): HTMLElement {
     const field = shadow(root).querySelector('platform-field.lot-input:not(.lot-date)');
     if (!(field instanceof HTMLElement)) throw new Error('lot name field required');
     return field;
-}
-
-function seedTsd(): void {
-    const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.ru;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'ru', bundle: { ...previous, stock_tsd: stockTsdRu } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'ru', default_namespace: 'stock_tsd' },
-        { source: 'system' },
-    );
-}
-
-function mountTsdTokens(): void {
-    const previous = document.getElementById(TSD_STYLE_ID);
-    if (previous !== null) previous.remove();
-    const style = document.createElement('style');
-    style.id = TSD_STYLE_ID;
-    style.textContent = `
-        :root {
-            --tsd-touch-min: 56px;
-            --tsd-text-body: var(--text-lg);
-            --tsd-text-title: var(--text-2xl);
-            --tsd-text-hero: var(--text-3xl);
-        }
-    `;
-    document.head.appendChild(style);
 }
 
 function openQuantity(): void {
@@ -148,34 +80,8 @@ describe('tsd lot confirm opacity', function () {
 
     beforeEach(async () => {
         lotCalls.length = 0;
-        resetPlatformState();
-        bootstrapTestBus({
-            factories: [
-                stockTsdSessionSlice,
-                stockTsdContextSlice,
-                stockTsdOutboxSlice,
-                stockProductsResource,
-                stockLocationsResource,
-                stockScanQuantityOp,
-                stockScanLotOp,
-                stockScanOpenOp,
-                stockScanCommitOp,
-                stockScanCountCommitOp,
-                stockScanAdhocCommitOp,
-                stockContainerMoveOp,
-                stockMoveLinesReleaseOp,
-                stockPutawaySuggestOp,
-            ],
-        });
-        setDefaultI18nNamespace('stock_tsd');
-        seedTsd();
+        bootstrapTsdRun();
         platformWs.request = (opts) => {
-            if (opts.type === 'stock/products/list_requested') {
-                return Promise.resolve({
-                    items: [{ product_id: 'prod-steel', name: 'Сталь корпуса', tracking: 'lot' }],
-                    total: 1,
-                });
-            }
             if (opts.type === 'stock/scan/lot_requested') {
                 const payload = opts.payload;
                 const name = payload !== null && typeof payload === 'object' && 'lot_name' in payload
@@ -197,8 +103,7 @@ describe('tsd lot confirm opacity', function () {
 
     afterEach(() => {
         platformWs.request = realRequest;
-        const style = document.getElementById(TSD_STYLE_ID);
-        if (style !== null) style.remove();
+        unmountTsdTokens();
         fixtureCleanup();
     });
 

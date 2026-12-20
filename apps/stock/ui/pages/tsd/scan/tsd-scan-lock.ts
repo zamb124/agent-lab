@@ -29,7 +29,7 @@ export function tsdScanTransition<T>(work: () => Promise<T>): Promise<T> {
 
 /** Ждёт окончания текущего перехода сессии (no-op, если его нет). */
 export async function tsdScanIdle(): Promise<void> {
-    await _transition;
+    while (_transition !== null) await _transition;
 }
 
 /**
@@ -44,8 +44,19 @@ export async function tsdScanIdle(): Promise<void> {
  * Физически это повторный «пип» сканера, который оператор на плохом
  * Wi-Fi склада сделал бы сам — но без потери темпа.
  */
-export async function tsdOpRetry<T>(work: () => Promise<T | null>): Promise<T | null> {
-    const first = await work();
-    if (first !== null) return first;
-    return work();
+export interface TsdOperation<T> {
+    readonly failureCode: string | null;
+    run(payload: unknown): Promise<T | null>;
+}
+
+export function tsdTransportFailure(op: TsdOperation<unknown>): boolean {
+    return op.failureCode === 'ws_timeout' || op.failureCode === 'ws_disconnected' || op.failureCode === 'unavailable';
+}
+
+export async function tsdOpRetry<T>(op: TsdOperation<T>, payload: unknown): Promise<T | null> {
+    const first = await op.run(payload);
+    if (first !== null || !tsdTransportFailure(op)) {
+        return first;
+    }
+    return op.run(payload);
 }

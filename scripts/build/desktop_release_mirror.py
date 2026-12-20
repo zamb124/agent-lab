@@ -54,20 +54,9 @@ CONTENT_TYPES = {
     ".json": "application/json",
 }
 
-REQUIRED_INSTALLERS = {
-    "linnex-agent-darwin-universal.dmg",
-    "linnex-agent-windows-x64-setup.exe",
-    "linnex-agent-windows-arm64-setup.exe",
-    "linnex-agent-linux-amd64.AppImage",
-    "linnex-agent-linux-amd64.deb",
-    "linnex-agent-linux-arm64.deb",
-}
 # В актуальном Tauri v2 Windows/Linux updater artifacts — сами установщики
 # (.exe/.AppImage/.deb), а macOS обновляется архивом .app.tar.gz. Архивы
 # .nsis.zip/.AppImage.tar.gz остаются optional mapping для старых toolchain.
-REQUIRED_UPDATER_ARTIFACTS = {
-    "linnex-agent-darwin-universal.app.tar.gz",
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +132,33 @@ def content_type_for(path: Path) -> str:
     return "application/octet-stream"
 
 
+def required_assets_for_platforms(platforms: list[str]) -> set[str]:
+    """Internal asset names, обязательные для платформ updater-манифеста.
+
+    Полный CI-релиз покрывает все платформы и требует весь набор; локальный
+    partial-релиз (например только macOS) валидируется по своим платформам —
+    отсутствующие в манифесте платформы просто не получают обновление.
+    """
+    required: set[str] = set()
+    for platform in platforms:
+        if platform.startswith("darwin"):
+            required.add("linnex-agent-darwin-universal.app.tar.gz")
+            required.add("linnex-agent-darwin-universal.dmg")
+        elif platform.startswith("windows-x86_64"):
+            required.add("linnex-agent-windows-x64-setup.exe")
+        elif platform.startswith("windows-aarch64"):
+            required.add("linnex-agent-windows-arm64-setup.exe")
+        elif platform.startswith("linux-x86_64"):
+            required.add("linnex-agent-linux-amd64.AppImage")
+            required.add("linnex-agent-linux-amd64.deb")
+        elif platform.startswith("linux-aarch64"):
+            required.add("linnex-agent-linux-aarch64.AppImage")
+            required.add("linnex-agent-linux-arm64.deb")
+        else:
+            raise ValueError(f"updater manifest references unknown platform {platform}")
+    return required
+
+
 def collect_assets(source_dir: Path) -> dict[str, Path]:
     """Собирает internal artifact names и возвращает mapping public name → file."""
     if not source_dir.is_dir():
@@ -156,11 +172,14 @@ def collect_assets(source_dir: Path) -> dict[str, Path]:
     manifest_path = source_dir / MANIFEST_NAME
     if not manifest_path.is_file():
         raise ValueError(f"{MANIFEST_NAME} is missing in {source_dir}")
-    missing = sorted((REQUIRED_INSTALLERS | REQUIRED_UPDATER_ARTIFACTS) - internal_assets.keys())
+    payload = parse_json_object(manifest_path.read_text(encoding="utf-8"), "updater manifest")
+    platforms = payload.get("platforms")
+    if not isinstance(platforms, dict) or not platforms:
+        raise ValueError("updater manifest has no platforms")
+    required = required_assets_for_platforms(list(platforms))
+    missing = sorted(required - internal_assets.keys())
     if missing:
         raise ValueError(f"required release assets are missing: {', '.join(missing)}")
-    if "linnex-agent-linux-aarch64.AppImage" not in internal_assets:
-        raise ValueError("required Linux arm64 AppImage is missing")
     assets = {
         INTERNAL_TO_PUBLIC_ASSET_NAMES[name]: path
         for name, path in internal_assets.items()

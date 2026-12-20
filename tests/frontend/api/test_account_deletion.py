@@ -42,11 +42,12 @@ async def test_request_and_admin_processing(
     [
         {"email": "broken", "confirm": True},
         {"email": "example@example.org"},
+        {"email": "example@example.org", "confirm": 1},
         {"email": "example@example.org", "confirm": False},
         {"email": "example@example.org", "confirm": True, "user_id": "someone"},
     ],
 )
 async def test_request_requires_email_and_confirmation(
-    frontend_client: AsyncClient, body: dict[str, str | bool]
+    frontend_client: AsyncClient, body: dict[str, str | bool | int]
 ) -> None:
     assert (await frontend_client.post(PUBLIC, json=body)).status_code == 422

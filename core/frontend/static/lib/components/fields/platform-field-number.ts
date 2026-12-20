@@ -3,16 +3,7 @@ import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import '../platform-icon.js';
 import { PlatformElement } from '../../platform-element/index.js';
-
-/** Preserve precision when the user types more digits than the step. */
-function decimalPlaces(value: number): number {
-    const raw = String(value);
-    const exp = raw.indexOf('e');
-    const point = raw.indexOf('.');
-    const digits = exp === -1 ? raw.length : exp;
-    const fraction = point === -1 ? 0 : digits - point - 1;
-    return exp === -1 ? fraction : Math.max(0, fraction - Number(raw.slice(exp + 1)));
-}
+import { stepNumber } from '../../utils/step-number.js';
 
 export class PlatformFieldNumber extends PlatformElement {
     static i18nNamespace = 'platform';
@@ -124,10 +115,9 @@ export class PlatformFieldNumber extends PlatformElement {
             }
         }
         if (input.validity.badInput) return;
-        const nextRaw = current + direction * step;
-        if (this.integer && !Number.isSafeInteger(nextRaw)) return;
-        const precision = Math.min(100, Math.max(decimalPlaces(step), decimalPlaces(current)));
-        this._commit(this.integer ? nextRaw : Number(nextRaw.toFixed(precision)));
+        const next = stepNumber(current, step, direction);
+        if (this.integer && !Number.isSafeInteger(next)) return;
+        this._commit(next);
     }
 
     private _stepButton(direction: -1 | 1): TemplateResult {

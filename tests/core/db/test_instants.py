@@ -289,7 +289,7 @@ class TestInstants(unittest.TestCase):
             title="Meeting",
             message="Meeting",
             service="calendar",
-            presentation=PushPresentation(timer_id="one", countdown_until=deadline),
+            presentation=PushPresentation(timer_id="one", timer_revision=start, countdown_until=deadline),
             created_at=start,
         )
         decoded = Notification.model_validate_json(notice.model_dump_json())
@@ -297,7 +297,8 @@ class TestInstants(unittest.TestCase):
         push = PushMessage.from_notification("notice", decoded, company_id="a", recipient_id="user")
         created_sec = int(datetime(2026, 10, 25, 0, 30, tzinfo=UTC).timestamp())
         expires = created_sec + 3600
-        self.assertEqual(push.created_ms, created_sec * 1000 + 999)
+        self.assertEqual(push.created_at, start)
+        self.assertEqual(push.timer_version(), 2 * (created_sec * 1_000_000 + 999_999))
         self.assertEqual(push.expires_at, expires)
         self.assertEqual(push.apns_payload()["countdown"], str(expires))
         self.assertEqual(push.presentation_fields()["countdown"], str(expires))

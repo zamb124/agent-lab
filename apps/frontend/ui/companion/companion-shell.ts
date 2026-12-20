@@ -40,6 +40,7 @@ import {
     type WorkspaceInfo,
     type RepositoryAction,
 } from '@platform/lib/utils/tauri-desktop-bridge.js';
+import { connectionStyles, renderConnections } from './mcp-connections.js';
 import desktopEn from '../../../../core/i18n/translations/en/desktop.json' with { type: 'json' };
 import desktopRu from '../../../../core/i18n/translations/ru/desktop.json' with { type: 'json' };
 
@@ -236,22 +237,7 @@ export class CompanionShell extends PlatformElement {
         .cta:hover:not(:disabled) { background: var(--accent-hover); }
         .cta:disabled { opacity: 0.6; cursor: default; }
         .error { color: var(--error); font-size: var(--text-sm); max-width: 420px; overflow-wrap: anywhere; }
-        .connections {
-            display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
-            gap: var(--space-2); padding: var(--space-2) var(--space-3);
-            color: var(--text-secondary); font-size: var(--text-sm);
-            border-bottom: 1px solid var(--border-subtle);
-        }
-        .connections .chip { min-height: 32px; }
-        .connections .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-        .connections .chip:disabled { opacity: .65; cursor: wait; }
-        .connections .chip[aria-busy=true] {
-            opacity: 1; background: var(--accent-subtle); border-color: var(--accent);
-        }
-        .connections [role=status] { flex-basis: 100%; text-align: center; line-height: 1.5; }
-        @media (pointer: coarse) {
-            .connections .chip { min-height: 44px; }
-        }
+        ${connectionStyles}
         .pickerhead { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-4) var(--space-2); }
         .assistant-editor { overflow-y: auto; padding: var(--space-5); }
         .pickerrow { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
@@ -651,22 +637,13 @@ export class CompanionShell extends PlatformElement {
 
     private _renderConnections() {
         if (this._phase !== 'picker' && this._phase !== 'chat') return nothing;
-        return html`<div class="connections" role="group" aria-label=${this._text('mcp_group')}>
-            <span>${this._text('mcp_group')}</span>
-            ${this._mcpClients.map(client => html`<button class="chip" data-mcp-client=${client}
-                ?disabled=${this._connecting !== null}
-                aria-busy=${String(this._connecting === client)}
-                aria-label=${this._text('mcp_connect', { client })}
-                @click=${() => void this._connectClient(client)}>
-                ${client}
-            </button>`)}
-            <button class="chip" data-action="manage-mcp" @click=${() => void this._act(() => desktopIpc.manageMcp())}>
-                ${this._text(this._mcpClients.length ? 'mcp_manage' : 'mcp_other')}
-            </button>
-            ${this._connecting === null ? nothing : html`<span role="status">
-                ${this._text('mcp_connecting', { client: this._connecting })}
-            </span>`}
-        </div>`;
+        return renderConnections({
+            clients: this._mcpClients,
+            connecting: this._connecting,
+            text: (key, vars) => this._text(key, vars),
+            connect: client => void this._connectClient(client),
+            manage: () => void this._act(() => desktopIpc.manageMcp()),
+        });
     }
 
     private _renderPicker(): TemplateResult {

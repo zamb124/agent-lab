@@ -195,7 +195,7 @@
   "primary_platform_domain": "linnex.io",
   "platform_brands": {
     "linnex.io": {
-      "mcp_registry_public_key": "u73Ox/Oun0imV9yRvpbQnHyczEoIM5VHCvs2VGa4k8o=",
+      "mcp_registry_auth": "v=MCPv1; k=ed25519; p=u73Ox/Oun0imV9yRvpbQnHyczEoIM5VHCvs2VGa4k8o=",
       "platform_name": "Linnex",
       "support_email": "info@linnex.io",
       "models_product_name": "Linnex Models",

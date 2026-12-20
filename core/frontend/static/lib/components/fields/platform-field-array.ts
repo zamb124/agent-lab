@@ -44,38 +44,10 @@ export class PlatformFieldArray extends PlatformElement {
                 gap: var(--space-1);
             }
 
-            .chip {
-                display: inline-flex;
-                align-items: center;
-                padding: var(--space-1) var(--space-2);
-                font-size: var(--text-xs);
-                background: var(--glass-tint-medium);
-                color: var(--text-primary);
-                border-radius: var(--radius-sm);
-                border: 1px solid var(--glass-border-subtle);
-            }
-
-            .allowed-wrap {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: var(--space-1);
-                padding: var(--space-1) var(--space-2);
-                border-radius: var(--radius-md);
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--glass-solid-subtle);
-                min-height: var(--input-height);
-                box-sizing: border-box;
-            }
-
-            .allowed-wrap:focus-within {
-                border-color: var(--accent);
-                box-shadow: 0 0 0 3px var(--accent-subtle);
-            }
-
             .add-select {
                 flex: 1;
-                min-width: 120px;
+                min-width: min(120px, 100%);
+                max-width: 100%;
                 border: none;
                 background: transparent;
                 color: var(--text-primary);
@@ -188,7 +160,7 @@ export class PlatformFieldArray extends PlatformElement {
             }
             return html`
                 <div class="view-chips">
-                    ${items.map((item) => html`<span class="chip">${item}</span>`)}
+                    ${items.map(item => renderTag(item))}
                 </div>
             `;
         }
@@ -196,9 +168,12 @@ export class PlatformFieldArray extends PlatformElement {
         if (enumMode) {
             const available = allowed.filter((x) => !items.includes(x));
             return html`
-                <div class="allowed-wrap">
+                <div class="tag-container">
                     ${items.map((tag, i) => renderTag(tag, this.t('platform_field.array_remove_value'),
-                        this.disabled, () => this._removeAllowedAt(i)))}
+                        this.disabled, () => {
+                            this._removeAllowedAt(i);
+                            this.shadowRoot?.querySelector('select')?.focus({ preventScroll: true });
+                        }))}
                     <select
                         class="add-select"
                         data-canon="combobox"

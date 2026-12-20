@@ -120,10 +120,6 @@ export const fieldPillStyles = css`
         --field-pill-gap: var(--field-pill-gap-textarea);
     }
 
-    .field-pill--tags {
-        --field-pill-gap: var(--field-pill-gap-tags);
-    }
-
     .field-pill--compact {
         --field-pill-padding-y: var(--field-pill-compact-padding-y);
         --field-pill-padding-x: var(--field-pill-compact-padding-x);
@@ -157,47 +153,6 @@ export const fieldPillStyles = css`
             min-height: max(var(--control-min-tap-target), var(--control-min-height, 0px));
             --field-pill-input-size: max(16px, 1rem);
         }
-    }
-
-    .field-pill--tags .tags-row {
-        min-height: var(--field-pill-number-spin-height);
-        box-sizing: border-box;
-    }
-
-    .field-pill--tags .tag-input {
-        flex: 1;
-        min-width: var(--field-pill-tag-input-min-width);
-        margin: 0;
-        padding: 2px 0;
-        border: none;
-        border-radius: 0;
-        background: transparent;
-        box-shadow: none;
-        font-family: inherit;
-        font-size: var(--field-pill-input-size);
-        font-weight: var(--field-pill-input-weight);
-        color: var(--field-pill-input-color);
-    }
-
-    .field-pill--tags .tag-input:focus {
-        outline: none;
-    }
-
-    .field-pill--tags .tag-input::placeholder {
-        color: var(--field-pill-muted-color);
-        font-weight: var(--font-normal);
-    }
-
-    .field-pill--tags .tag-chip {
-        border: none;
-        background: var(--field-pill-tag-chip-bg);
-    }
-
-    .field-pill-tags-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--space-2);
     }
 
     .field-pill-label,
@@ -341,21 +296,6 @@ export const fieldPillStyles = css`
         display: flex;
         align-items: center;
         min-height: 24px;
-    }
-
-    .tag-count-badge {
-        flex-shrink: 0;
-        min-width: 22px;
-        height: 22px;
-        padding: 0 6px;
-        border-radius: 11px;
-        background: var(--field-pill-tag-count-bg);
-        color: var(--field-pill-tag-count-color);
-        font-size: var(--field-pill-tag-count-size);
-        font-weight: var(--font-bold);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
     }
 
     .attr-row {

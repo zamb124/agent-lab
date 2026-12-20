@@ -29,6 +29,7 @@ export class PlatformWorkItemBadge extends PlatformElement {
         item: { attribute: false },
         size: { type: String },
         variant: { type: String },
+        openItem: { attribute: false },
         interactive: { type: Boolean },
         showPreview: { type: Boolean, attribute: 'show-preview' },
         embedded: { type: Boolean, reflect: true },
@@ -40,6 +41,7 @@ export class PlatformWorkItemBadge extends PlatformElement {
     declare item: WorkItemLite | null;
     declare size: string;
     declare variant: string;
+    declare openItem?: (id: string) => void;
     declare interactive: boolean;
     declare showPreview: boolean;
     declare embedded: boolean;
@@ -123,6 +125,8 @@ export class PlatformWorkItemBadge extends PlatformElement {
                 gap: var(--space-2);
             }
             .badge.interactive {
+                box-shadow: var(--platform-btn-edge);
+                transition: var(--motion-transition-colors);
                 cursor: pointer;
                 --_surface-hover: var(--glass-tint-medium);
             }
@@ -308,14 +312,8 @@ export class PlatformWorkItemBadge extends PlatformElement {
     }
 
     _onClick() {
-        if (!this.interactive) {
-            return;
-        }
-        const id = this._effectiveWorkItemId();
-        if (!id) {
-            throw new Error('platform-work-item-badge: work_item_id required for navigation');
-        }
-        openWorkItemDetail(id, this.bus, { mode: 'page' });
+        if (!this.interactive) return;
+        this._onPreviewOpen();
     }
 
     _onMouseEnter() {
@@ -375,7 +373,13 @@ export class PlatformWorkItemBadge extends PlatformElement {
         if (!id) {
             throw new Error('platform-work-item-badge: work_item_id required for open');
         }
-        openWorkItemDetail(id, this.bus, { mode: 'page' });
+        this._onPreviewLeave();
+        if (this.openItem) {
+            this.shadowRoot?.querySelector('button')?.focus({ preventScroll: true });
+            this.openItem(id);
+        } else {
+            openWorkItemDetail(id, this.bus, { mode: 'page' });
+        }
     }
 
     _renderMeta(item: WorkItemLite) {
@@ -414,8 +418,8 @@ export class PlatformWorkItemBadge extends PlatformElement {
         const loading = item === null && this.lookup.busy;
         const state = isWorkItemState(item?.state) ? item.state : nothing;
         const dot = state === nothing ? nothing : html`<span class="state-dot" data-state=${state}></span>`;
-        const title = item && typeof item.title === 'string' ? item.title : id;
-        const interactiveClass = this.interactive ? 'interactive' : '';
+        const title = loading ? this.t('work_item_badge.loading') : item?.title || this.t('work_item_preview.not_found');
+        const interactiveClass = this.interactive && item ? 'interactive' : '';
         const body = this.variant === 'card'
             ? html`
                 <div class="card-top">
@@ -429,7 +433,7 @@ export class PlatformWorkItemBadge extends PlatformElement {
             : html`
                 ${dot}
                 <div class="main">
-                    <div class="title-row"><span class="title"><slot name="label">${loading ? this.t('work_item_badge.loading') : title}</slot></span></div>
+                    <div class="title-row"><span class="title"><slot name="label">${title}</slot></span></div>
                     ${this.variant !== 'chip' && item ? this._renderMeta(item) : null}
                 </div>
             `;
@@ -438,7 +442,8 @@ export class PlatformWorkItemBadge extends PlatformElement {
                 type="button"
                 class="badge surface-action ${interactiveClass}"
                 data-state=${state}
-                ?disabled=${!this.interactive}
+                aria-busy=${String(loading)}
+                ?disabled=${!this.interactive || !item}
                 @click=${this._onClick}
                 @focus=${(event: FocusEvent) => {
                     if (this._dismissedFromPreview) {

@@ -4,54 +4,17 @@
  * Кнопка проблемы в это время остаётся яркой.
  */
 
+import { mountTsdTokens, unmountTsdTokens } from './tsd-tokens.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { bootstrapTsdRun, runPage, seedTsd, type RunPage } from './tsd-run-fixture.js';
+import { getPlatformBus } from '@platform/lib/events/index.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
-import stockTsdRu from '../../../../core/i18n/translations/ru/stock_tsd.json' with { type: 'json' };
-import {
-    stockScanQuantityOp,
-    stockScanLotOp,
-    stockScanCommitOp,
-    stockScanCountCommitOp,
-    stockScanAdhocCommitOp,
-    stockPutawaySuggestOp,
-    stockMoveLinesReleaseOp,
-    stockScanOpenOp,
-    stockTsdSessionSlice,
-    stockTsdContextSlice,
-    stockTsdOutboxSlice,
-} from '../../../../apps/stock/ui/events/resources/stock-tsd.resource.js';
-import {
-    stockProductsResource,
-    stockLocationsResource,
-    stockContainerMoveOp,
-} from '../../../../apps/stock/ui/events/resources/stock.resource.js';
-import '../../../../apps/stock/ui/pages/tsd/stock-tsd-run.js';
 
 const READY_SHOT = '/tmp/tsd-exit-ready.png';
 const BUSY_SHOT = '/tmp/tsd-exit-busy.png';
-const TSD_STYLE_ID = 'tsd-exit-opacity-tokens';
 const realRequest = platformWs.request;
-
-type RunPage = HTMLElement & {
-    updateComplete: Promise<boolean>;
-};
-
-function isRun(el: Element): el is RunPage {
-    return el instanceof HTMLElement
-        && 'updateComplete' in el
-        && el.updateComplete instanceof Promise;
-}
-
-function runPage(): RunPage {
-    const el = document.querySelector('stock-tsd-run');
-    if (el === null || !isRun(el)) throw new Error('tsd run required');
-    return el;
-}
 
 function exitButton(root: RunPage): HTMLButtonElement {
     const button = shadow(root).querySelector('button.run-close:not(.problem)');
@@ -63,41 +26,6 @@ function problemButton(root: RunPage): HTMLButtonElement {
     const button = shadow(root).querySelector('button.run-close.problem');
     if (!(button instanceof HTMLButtonElement)) throw new Error('tsd problem required');
     return button;
-}
-
-function seedTsd(): void {
-    const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.ru;
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'ru', bundle: { ...previous, stock_tsd: stockTsdRu } },
-        { source: 'system' },
-    );
-    bus.dispatch(
-        CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'ru', default_namespace: 'stock_tsd' },
-        { source: 'system' },
-    );
-}
-
-function mountTsdTokens(): void {
-    const previous = document.getElementById(TSD_STYLE_ID);
-    if (previous !== null) previous.remove();
-    const style = document.createElement('style');
-    style.id = TSD_STYLE_ID;
-    style.textContent = `
-        :root {
-            --tsd-touch-min: 56px;
-            --tsd-text-body: var(--text-lg);
-            --tsd-text-title: var(--text-2xl);
-            --tsd-text-hero: var(--text-3xl);
-            --tsd-warn: var(--warning);
-            --tsd-warn-subtle: color-mix(in srgb, var(--warning) 16%, var(--bg-surface));
-            --tsd-info: var(--accent);
-            --tsd-info-subtle: var(--accent-subtle);
-        }
-    `;
-    document.head.appendChild(style);
 }
 
 function releaseLineId(payload: unknown): string {
@@ -157,43 +85,8 @@ describe('tsd exit opacity', function () {
 
     beforeEach(async () => {
         releaseLines.length = 0;
-        resetPlatformState();
-        bootstrapTestBus({
-            factories: [
-                stockTsdSessionSlice,
-                stockTsdContextSlice,
-                stockTsdOutboxSlice,
-                stockProductsResource,
-                stockLocationsResource,
-                stockScanQuantityOp,
-                stockScanLotOp,
-                stockScanOpenOp,
-                stockScanCommitOp,
-                stockScanCountCommitOp,
-                stockScanAdhocCommitOp,
-                stockContainerMoveOp,
-                stockMoveLinesReleaseOp,
-                stockPutawaySuggestOp,
-            ],
-        });
-        setDefaultI18nNamespace('stock_tsd');
-        seedTsd();
+        bootstrapTsdRun('none');
         platformWs.request = (opts) => {
-            if (opts.type === 'stock/products/list_requested') {
-                return Promise.resolve({
-                    items: [{ product_id: 'prod-steel', name: 'Сталь корпуса', tracking: 'none' }],
-                    total: 1,
-                });
-            }
-            if (opts.type === 'stock/locations/list_requested') {
-                return Promise.resolve({
-                    items: [
-                        { location_id: 'loc-recv', name: 'Приёмка', complete_name: 'Северная верфь/Приёмка', usage: 'bin' },
-                        { location_id: 'loc-bin', name: 'А-01', complete_name: 'Северная верфь/А-01', usage: 'bin' },
-                    ],
-                    total: 2,
-                });
-            }
             if (opts.type === 'stock/move_lines/release_requested') {
                 releaseLines.push(releaseLineId(opts.payload));
                 return new Promise(() => {});
@@ -210,8 +103,7 @@ describe('tsd exit opacity', function () {
 
     afterEach(() => {
         platformWs.request = realRequest;
-        const style = document.getElementById(TSD_STYLE_ID);
-        if (style !== null) style.remove();
+        unmountTsdTokens();
         fixtureCleanup();
     });
 
@@ -279,8 +171,9 @@ describe('tsd exit opacity', function () {
         busy.click();
         expect(releaseLines).to.deep.equal(['line-steel']);
         const problem = problemButton(run);
-        expect(problem.disabled).to.equal(false);
-        expect(getComputedStyle(problem).opacity).to.equal('1');
+        // Захват отпускается. Исключение по той же строке уже нельзя открыть.
+        expect(problem.disabled).to.equal(true);
+        expect(getComputedStyle(problem).opacity).to.equal(mutedOpacity);
         const busySurface = shadow(run).querySelector('.run');
         if (!(busySurface instanceof HTMLElement)) throw new Error('tsd busy surface required');
         const busyTitle = shadow(run).querySelector('.step-title');

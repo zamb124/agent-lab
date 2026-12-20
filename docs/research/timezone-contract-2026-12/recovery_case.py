@@ -16,6 +16,11 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from apps.realtime.models.platform_event_log import PlatformEventLog
 from apps.realtime.services.bus_service import RealtimeBusService
 from apps.realtime.services.command_dispatcher import CommandDispatcher
+from apps.realtime.services.notifications import (
+    PushConsumer,
+    current_recipients,
+    personal_notification,
+)
 from apps.sync.models.call_link import SyncCallLink
 from apps.sync.models.calls import CallLinkCreate
 from apps.sync.services.call_link_service import SyncCallLinkService
@@ -26,7 +31,12 @@ from core.api.calendar import CalendarUpsertRequest
 from core.authz.bootstrap import bootstrap_openfga
 from core.authz.factory import build_authz_service
 from core.billing.service import BillingService
-from core.calendar.reminders import calendar_notification_id, meeting_change
+from core.calendar.reminders import (
+    calendar_notification_id,
+    finish_reminder,
+    meeting_change,
+    meeting_reminder,
+)
 from core.calendar.service import CalendarService
 from core.clients.redis_client import RedisClient
 from core.clients.service_client import ServiceClient
@@ -41,13 +51,12 @@ from core.models.calendar_models import CalendarAttendee, CalendarEvent, Calenda
 from core.models.identity_models import Company, User
 from core.namespace import NamespaceService
 from core.push.channels import build_push_channels, install_push_channels
-from core.push.consumer import PushConsumer
 from core.push.message import PushMessage
 from core.realtime.submit import bind_local_event_ingest
 from core.short_links.service import ShortLinkService
 from core.utils.background import finish_background_task
 from core.utils.time import epoch_seconds, format_instant, utcnow
-from core.websocket.publisher import Notification
+from core.websocket.publisher import Notification, notify_users
 
 COMPANY = "utc-company"
 MEETING = "utc-meeting"
@@ -284,7 +293,9 @@ async def verify_restart(
     payload = snapshot.payload
     assert isinstance(payload, dict)
     notice = Notification.model_validate({**payload, "type": payload["kind"]})
-    assert notice.data["start_at"] == format_instant(event.start_at)
+    assert "start_at" not in notice.data
+    assert notice.presentation and notice.presentation.timer_revision == event.updated_at
+    assert notice.presentation.model_dump(mode="json")["countdown_until"] == format_instant(event.start_at)
     assert notice.presentation and notice.presentation.countdown_until == event.start_at
     assert notice.presentation.image_url == IMAGE
     assert notice.action_url == event.deep_link and notice.created_at.tzinfo == UTC
@@ -312,6 +323,7 @@ async def verify_restart(
         changes = await verify_reschedule(calendar, bus, saved, messages[0])
         await verify_transports(url, [snapshot, *changes])
         await check_group(url, 3)
+        await verify_delayed(bus, url, saved, [snapshot, *changes])
     finally:
         await finish_background_task(task)
         await channels.aclose()
@@ -329,7 +341,9 @@ async def check_group(url: str, count: int) -> None:
     print(f"OK PushConsumer Redis group read {count}, pending 0, DLQ 0")
 
 
-async def verify_transports(url: str, events: list[PlatformEvent]) -> None:
+async def verify_transports(
+    url: str, events: list[PlatformEvent], *, visible: dict[str, list[PlatformEvent]] | None = None
+) -> None:
     config = get_settings()
     async with Redis.from_url(url, decode_responses=True) as client:
         entries = await client.xrange(PLATFORM_EVENTS_STREAM)
@@ -345,8 +359,74 @@ async def verify_transports(url: str, events: list[PlatformEvent]) -> None:
             )
             _ = result.raise_for_status()
             history = result.json()["result"].get("publications", [])
-            expected = [] if user == "outsider" else [json.loads(e.ws_frame_json()) for e in events]
+            frames = (
+                (visible[user] if visible is not None else events) if user != "outsider" else []
+            )
+            expected = [json.loads(e.ws_frame_json()) for e in frames]
             assert [p["data"] for p in history] == expected, (user, len(history))
+
+
+async def verify_delayed(
+    bus: RealtimeBusService,
+    url: str,
+    saved: CalendarEvent,
+    history: list[PlatformEvent],
+) -> None:
+    async def recipients(event: PlatformEvent) -> set[str]:
+        notice = personal_notification(event)
+        assert notice is not None
+        return await current_recipients(event, notice)
+
+    start, move, cancel = history
+    assert await recipients(start) == await recipients(move) == set()
+    both = {"owner", "reader"}
+    assert await recipients(cancel) == both
+    assert saved.deep_link
+    # Формирование запоздалого переноса после отмены не делает старую ревизию новой.
+    delayed = meeting_reminder(saved, saved.deep_link, moved=True)
+    await notify_users(sorted(both), delayed, company_id=COMPANY, event_id="late")
+    late = await bus.get_event("late")
+    assert await recipients(late) == set()
+    # Отмена может прийти раньше переноса с той же ревизией только одному участнику.
+    notice = personal_notification(cancel)
+    assert notice and notice.presentation and notice.presentation.timer_revision
+    changed = saved.model_copy(
+        update={
+            "updated_at": notice.presentation.timer_revision + timedelta(microseconds=1),
+        }
+    )
+    await notify_users(["owner"], finish_reminder(changed), company_id=COMPANY, event_id="removed")
+    removed = await bus.get_event("removed")
+    new = meeting_reminder(changed, saved.deep_link, moved=True)
+    await notify_users(sorted(both), new, company_id=COMPANY, event_id="moved")
+    moved = await bus.get_event("moved")
+    assert await recipients(removed) == {"owner"}
+    assert await recipients(moved) == {"reader"}
+    assert await recipients(cancel) == set()
+    await notify_users(sorted(both), delayed, company_id="other", event_id="other-company")
+    other = await bus.get_event("other-company")
+    assert await recipients(other) == both
+    await notify_users(
+        sorted(both),
+        delayed.model_copy(update={"service": "sync"}),
+        company_id=COMPANY,
+        event_id="other-service",
+    )
+    service = await bus.get_event("other-service")
+    assert await recipients(service) == both
+    assert await recipients(late) == set()
+    await check_group(url, 8)
+    await verify_transports(
+        url,
+        [*history, late, removed, moved, other, service],
+        visible={
+            "owner": [*history, removed, other, service],
+            "reader": [*history, moved, other, service],
+        },
+    )
+    print(
+        "OK delayed move suppressed, cancel wins ties, new revision +1us, recipients, companies and services isolated"
+    )
 
 
 async def verify_reschedule(

@@ -91,6 +91,7 @@ _DIALOGS = {
     "crm.entity_type_create_mode": "crm-entity-type-create-mode-modal",
     "crm.entity_type_preset_picker": "crm-entity-type-preset-picker-modal",
     "crm.knowledge_import": "crm-knowledge-import-modal",
+    "crm.linked_task": "crm-linked-task-modal",
     "crm.namespace": "crm-namespace-modal",
     "crm.note_graph": "crm-note-graph-modal",
     "crm.share": "crm-share-modal",
@@ -236,9 +237,9 @@ async def _examples(page: Page, kind: str, origin: str, auth_token: str, uid: st
             )
             return {"entityIdA": entity, "entityIdB": other}
         return {"noteId" if kind == "crm.note_graph" else "entityId": entity}
-    if kind in {"worktracker.board_settings", "worktracker.work_item_create", "worktracker.task_properties"}:
+    if kind in {"crm.linked_task", "worktracker.board_settings", "worktracker.work_item_create", "worktracker.task_properties"}:
         board = await worktracker_api_create_board(origin, auth_token, name=f"Поставки {uid}")
-        if kind != "worktracker.task_properties":
+        if kind in {"worktracker.board_settings", "worktracker.work_item_create"}:
             return {"boardId": board["board_id"]}
         task = await worktracker_api_create_work_item(origin, auth_token, {
             "title": "Согласовать сроки", "kind": "generic", "board_id": board["board_id"], "board_column_id": "todo",
@@ -349,6 +350,8 @@ async def test_dialog(ui_page_system: Page, kind: str, auth_token_system: str, u
     await panel.locator("platform-empty-state[loading]:visible, platform-spinner:visible").first.wait_for(
         state="hidden", timeout=12_000,
     )
+    if kind == "crm.linked_task":
+        await expect(panel.locator("platform-work-item-detail .title-block platform-field")).to_be_visible()
     if kind == "platform.zone_editor":
         await panel.locator("platform-map .pm-loading").wait_for(state="hidden", timeout=15_000)
     if kind == "office.workspace_picker":

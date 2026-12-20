@@ -88,6 +88,7 @@ alwaysApply: false
 - Доска, строка и инспектор используют одну проекцию задачи и её ожидания. Цель переноса → `worktracker.mdc` § Инварианты. Корреляция → `ui_factories.mdc` § Намерение и исход. `[без гейта]`
 
 - Задача вне `apps/worktracker/ui/**` — только core `<platform-work-item-badge|preview|row|board|detail>` → `worktracker.mdc`; `.item` без HTTP — форма `WorkItem`, иначе ленивая загрузка `worktracker/work_item_get`.
+- Из редактируемой карточки CRM открывай задачу через `renderLinkedTask`. Инспектор `platform-work-item-detail[layout="embed"]` проверяет доступ при открытии. Совмещать можно только одновременные запросы одной задачи в рамках шины, пользователя и компании. При возврате проверь фокус и сохранность черновика. `[без гейта]`
 - Ссылка на задачу — `buildWorkItemUrl` (`core/frontend/static/lib/utils/work-item-deeplink.ts`) → `/worktracker/tasks/{work_item_id}`. Цвет статуса — только по `WorkItem.state` (`--work-item-state-*`); приоритет — вторичный `--work-item-priority-*`, в meta только для `high` и `urgent`. `[без гейта]`
 
 ### Sidebar, breadcrumbs, namespace

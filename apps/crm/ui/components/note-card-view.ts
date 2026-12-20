@@ -46,7 +46,7 @@ import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { selectCrmSidebarOrDefaultNamespace } from '../_helpers/crm-namespace-select.js';
 import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/platform-work-item-badge.js';
+import { renderLinkedTask } from '../modals/linked-task-modal.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/fields/platform-field-shell.js';
 import '@platform/lib/components/platform-popover.js';
@@ -3618,7 +3618,6 @@ export class CRMNoteCardView extends PlatformElement {
                             }
                             const name = task.name;
                             const text = typeof name === 'string' && name.length > 0 ? name : entityId;
-                            const workItemId = typeof task.work_item_id === 'string' ? task.work_item_id : '';
                             return html`
                                 <div class="task-row">
                                     <button
@@ -3627,15 +3626,7 @@ export class CRMNoteCardView extends PlatformElement {
                                         style="background: transparent; border: none; padding: 0; text-align: left; cursor: pointer; font: inherit;"
                                         @click=${() => this._emitEntityOpen(entityId)}
                                     >${text}</button>
-                                    ${workItemId.length > 0
-                                        ? html`<platform-work-item-badge
-                                            work-item-id=${workItemId}
-                                            variant="chip"
-                                            size="sm"
-                                            interactive
-                                            ?show-preview=${false}
-                                        ></platform-work-item-badge>`
-                                        : nothing}
+                                    ${renderLinkedTask(this, task.work_item_id)}
                                     <button
                                         type="button"
                                         class="task-remove"
