@@ -9,6 +9,19 @@ import {
 } from '@platform/lib/utils/mail-threads.js';
 
 describe('mail-threads', () => {
+    it('orders threads and their replies by microsecond before UID, with undated mail last', () => {
+        const older = { uid: '99', subject: 'one', date: '2026-07-19T12:00:00Z' };
+        const reply = { uid: '10', subject: 'Re: one', date: '2026-07-19T12:00:00.000002Z' };
+        const other = { uid: '50', subject: 'two', date: '2026-07-19T12:00:00.000001Z' };
+        const undated = { uid: '80', subject: 'three', date: null };
+        const threads = groupMailThreads([reply, other, older, undated]);
+        expect(threads.map(t => t.latest.uid)).toEqual(['10', '50', '80']);
+        expect(threads[0]?.messages.map(m => m.uid)).toEqual(['99', '10']);
+        for (const date of ['2026-07-19T12:00:00', '2026-07-19T12:00:00+00:00', '']) {
+            expect(() => groupMailThreads([{ ...older, date }])).toThrow();
+        }
+    });
+
     it('normalizeMailSubject strips reply prefixes', () => {
         expect(normalizeMailSubject('Re: Re: Hello')).toBe('hello');
         expect(normalizeMailSubject('Fwd: Hello')).toBe('hello');

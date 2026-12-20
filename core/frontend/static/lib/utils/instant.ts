@@ -1,5 +1,7 @@
 import { Temporal } from '@js-temporal/polyfill';
 
+export { utcFromMilliseconds, utcNow } from './utc-clock.js';
+
 const RFC3339 = /^(?!0000)\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
 const DATE_ONLY = /^(?!0000)\d{4}-\d{2}-\d{2}$/;
 const LOCAL_MINUTE = /^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
@@ -54,18 +56,6 @@ export function isFreshUtcInstant(value: unknown, nowMs: number, ttlMs: number):
     }
 }
 
-/** Время события, источником которого является сам клиент. */
-export function utcNow(): string {
-    return utcFromMilliseconds(Date.now());
-}
-
-/** Явные миллисекунды протокола или шкалы времени. */
-export function utcFromMilliseconds(ms: number): string {
-    const value = Temporal.Instant.fromEpochMilliseconds(ms);
-    if (!inRange(value)) throw new RangeError('Timestamp outside UTC range');
-    return value.toString({ smallestUnit: 'millisecond' });
-}
-
 /** Граница Intl. Точность исходной строки в запросах не меняется. */
 export function instantMilliseconds(value: string): number {
     return instant(value).epochMilliseconds;
@@ -91,6 +81,16 @@ export function readInstantDate(value: unknown): Date | null {
 /** Отсутствие часов — свойство типа DATE. Недопустимые дни не исправляются. */
 export function plainDay(value: string): Temporal.PlainDate | null {
     return DATE_ONLY.test(value) ? Temporal.PlainDate.from(value) : null;
+}
+
+export function isCalendarDay(value: unknown): value is string {
+    if (typeof value !== 'string') return false;
+    try {
+        return plainDay(value) !== null;
+    } catch (error) {
+        if (error instanceof RangeError) return false;
+        throw error;
+    }
 }
 
 /** Координаты дня для сетки и пикера. Объект Date не используется для отправки DATE. */

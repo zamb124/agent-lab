@@ -1,4 +1,4 @@
-import { readInstantMilliseconds } from './instant.js';
+import { sortByInstant } from './instant.js';
 /**
  * Группировка list-писем в треды (Message-ID / In-Reply-To / References / subject).
  */
@@ -114,11 +114,15 @@ export function threadRootId(msg: MailMessageLike): string {
     return `uid:${msg.uid}`;
 }
 
-function compareMailDates(left: unknown, right: unknown): number {
-    const a = readInstantMilliseconds(left);
-    const b = readInstantMilliseconds(right);
-    if (a === null) return b === null ? 0 : -1;
-    return b === null ? 1 : a - b;
+/** В старых письмах дата может отсутствовать. UID разрешает только точные совпадения. */
+function orderedMessages(messages: MailMessageLike[]): MailMessageLike[] {
+    const undated: MailMessageLike[] = [];
+    const dated: { message: MailMessageLike; at: string }[] = [];
+    for (const message of [...messages].sort((a, b) => a.uid.localeCompare(b.uid, 'en'))) {
+        if (message.date == null) undated.push(message);
+        else dated.push({ message, at: message.date });
+    }
+    return undated.concat(sortByInstant(dated, row => row.at, 'asc').map(row => row.message));
 }
 
 /**
@@ -176,23 +180,17 @@ export function groupMailThreads(messages: MailMessageLike[]): MailThread[] {
         if (!msg || typeof msg.uid !== 'string' || !msg.uid) {
             throw new Error('groupMailThreads: each message needs uid');
         }
+    }
+    // Последняя вставка определяет позицию треда по его последнему письму.
+    for (const msg of orderedMessages(messages)) {
         const threadId = threadRootId(msg);
-        const bucket = buckets.get(threadId);
-        if (bucket) {
-            bucket.push(msg);
-        } else {
-            buckets.set(threadId, [msg]);
-        }
+        const bucket = buckets.get(threadId) ?? [];
+        bucket.push(msg);
+        buckets.delete(threadId);
+        buckets.set(threadId, bucket);
     }
     const threads: MailThread[] = [];
-    for (const [threadId, items] of buckets) {
-        const ordered = [...items].sort((left, right) => {
-            const delta = compareMailDates(left.date, right.date);
-            if (delta !== 0) {
-                return delta;
-            }
-            return String(left.uid).localeCompare(String(right.uid), 'en');
-        });
+    for (const [threadId, ordered] of buckets) {
         const latest = ordered[ordered.length - 1];
         if (latest === undefined) {
             throw new Error('groupMailThreads: thread message missing');
@@ -241,14 +239,7 @@ export function groupMailThreads(messages: MailMessageLike[]): MailThread[] {
             subject,
         });
     }
-    threads.sort((left, right) => {
-        const delta = compareMailDates(right.latest.date, left.latest.date);
-        if (delta !== 0) {
-            return delta;
-        }
-        return String(right.latest.uid).localeCompare(String(left.latest.uid), 'en');
-    });
-    return threads;
+    return threads.reverse();
 }
 
 /**

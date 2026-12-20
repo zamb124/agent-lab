@@ -11,7 +11,7 @@ declare const demo: { mount: typeof mount };
 
 type Row = ReturnType<typeof listings>[number];
 // Keep the iPad chat history timestamp identical across builds and CI time zones.
-const demoTime = new Date('2026-01-15T10:30:00Z');
+const demoTime = '2026-01-15T10:30:00.000Z';
 const devices = [
     { family: 'android', slot: 'phone', width: 432, height: 768, scale: 2.5 },
     { family: 'ios', slot: 'iphone-medium', width: 402, height: 874, scale: 3 },
@@ -63,7 +63,7 @@ async function capture(page: Page, row: Row, script: string, dest: string, width
         if (path.endsWith('/sessions/workspace')) {
             const { context_id, branch_id, flow_id } = route.request().postDataJSON();
             const item = { context_id, branch_id, flow_id, session_id: flow_id + ':' + context_id, user_id: 'demo',
-                flow_name: name, first_message: question, last_activity: demoTime.toISOString(),
+                flow_name: name, first_message: question, last_activity: demoTime,
                 project_id: null, match_task_id: null, snippet: null };
             return route.fulfill({ json: { projects: [], active_project_id: null,
                 sessions: { items: [item], offset: 0, limit: 30, total: 1 } } });

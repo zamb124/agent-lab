@@ -1,10 +1,9 @@
 """Дата публикации в календаре источника, без пересчёта на сутки UTC."""
 
-import re
 from datetime import date
 
 from core.types import JsonValue
-from core.utils.time import parse_instant
+from core.utils.time import parse_calendar_day, parse_instant
 
 
 def publication_date(value: JsonValue) -> date | None:
@@ -12,8 +11,8 @@ def publication_date(value: JsonValue) -> date | None:
         return None
     token = value.strip()
     try:
-        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", token):
+        if len(token) > 10:
             _ = parse_instant(token)
-        return date.fromisoformat(token[:10])
+        return parse_calendar_day(token[:10])
     except ValueError:
         return None

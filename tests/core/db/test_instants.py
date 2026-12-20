@@ -364,6 +364,8 @@ class TestInstants(unittest.TestCase):
             "datetime.fromtimestamp(1, tz=None)",
             "from datetime import datetime as DT\nDT.fromtimestamp(1, None)",
             "datetime.fromtimestamp(1)",
+            "date.fromisoformat(day)",
+            "from datetime import date as Day\nDay.fromisoformat(day)",
             "class Event:\n    at: datetime | None = None",
             "from pydantic import AwareDatetime",
             "from core.utils.time import Instant as Wide\nclass EditRequest:\n    at: Wide",
@@ -378,7 +380,7 @@ class TestInstants(unittest.TestCase):
             len(violations(Path("apps/api/example.py"), "def call(at: Instant): pass")), 1
         )
         for legal in ("value.astimezone(zone)", "datetime.fromtimestamp(ts, UTC)",
-                      "datetime.combine(day, clock, tzinfo=UTC)", "date.fromisoformat(day)"):
+                      "datetime.combine(day, clock, tzinfo=UTC)", "parse_calendar_day(day)"):
             with self.subTest(source=legal):
                 self.assertEqual(violations(path, legal), [])
         self.assertEqual(violations(path, "class EditRequest:\n    at: UTCInput"), [])

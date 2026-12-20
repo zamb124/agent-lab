@@ -139,6 +139,30 @@ describe('workspace switcher', function () {
         expect(values).to.deep.equal(['ops']);
     });
 
+    it('keeps the current workspace visible and distinguishes identical titles before selection', async () => {
+        const el = await mount();
+        const values = changes(el);
+        el.options = [
+            { name: 'sales_west', title: 'Продажи' },
+            { name: 'sales', title: 'Продажи' },
+            { name: 'native-ui', title: 'НАТИВНОСТЬ UI' },
+        ];
+        await open(el);
+        expect(qsa(menu(el), 'button')[1]).to.equal(pick(el, 'native-ui'));
+        expect(qs(pick(el, 'sales_west'), '.description').textContent).to.equal('sales_west');
+        pick(el, 'native-ui').click();
+        await elementUpdated(el);
+        expect(values).to.deep.equal([]);
+        await open(el);
+        await typeQuery(el, 'sales west');
+        expect(qsa(menu(el), 'button')).to.have.length(1);
+        await typeQuery(el, 'sales');
+        expect(qsa(menu(el), 'button')[0]).to.equal(pick(el, 'sales'));
+        search(el).focus();
+        await sendKeys({ press: 'Enter' });
+        expect(values).to.deep.equal(['sales']);
+    });
+
     it('uses keyboard navigation and rejects a stale row when a workspace is removed', async () => {
         const el = await mount();
         const values = changes(el);

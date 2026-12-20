@@ -16,10 +16,11 @@ from core.clients.crm_models import CrmMemoryReflectArgs
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient, ServiceClientError
 from core.context import require_context
-from core.files.checksum import compute_content_checksum_sha256
 from core.files.reader.extract_cache import extract_cache_key
 from core.files.reader.models import ReadFileEnvelope
+from core.files.selection import FileSelection
 from core.llm_context.sources import LLMContextSourceRequest
+from core.types import JsonObject, require_json_array, require_json_object
 from tests.core.files.corpus.e2e_helpers import (
     capability_files_read_request,
     execution_state_for_files,
@@ -32,13 +33,13 @@ from tests.crm.memory_test_helpers import (
     ensure_memory_namespace,
     preview_evidence,
     recall_evidence,
+    upload_evidence,
 )
 from tests.fixtures.auth import service_client_asgi_auth_context
 from tests.fixtures.crm_a2a import crm_skill_endpoint
 from tests.office.access_helpers import (
     create_private_catalog,
     patch_access_members,
-    upload_txt_document,
 )
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(180), pytest.mark.real_taskiq]
@@ -46,22 +47,13 @@ FIRST = "Payment is due in ten days."
 SECOND = "Payment is due in twenty days."
 
 
-async def _source(office_client, headers, catalog, title, text):
-    data = text.encode()
-    fid = await upload_txt_document(office_client, headers, catalog_id=catalog, title=title, content=data)
-    return {
-        "subject": SUBJECT, "start": 0, "end": len(FIRST),
-        "ref": {"file_id": fid, "checksum": compute_content_checksum_sha256(data), "page_start": 0, "page_end": 0},
-    }
-
-
 async def test_import_resume_and_concurrent_retry(crm_client, office_client, auth_headers_system, unique_id):
     headers = auth_headers_system
     ns = f"memdocs-{unique_id}"
     await ensure_memory_namespace(crm_client, headers, ns)
     catalog = await create_private_catalog(office_client, headers, unique_id)
-    first = await _source(office_client, headers, catalog, "contract", FIRST)
-    second = await _source(office_client, headers, catalog, "annex", FIRST)
+    first = await upload_evidence(office_client, headers, catalog, "contract", FIRST)
+    second = await upload_evidence(office_client, headers, catalog, "annex", FIRST)
     packet, preview = await preview_evidence(crm_client, headers, ns, [first, second, first])
     assert len(preview) == 2
     assert {item["excerpt"] for item in preview} == {FIRST}
@@ -89,7 +81,7 @@ async def test_import_resume_and_concurrent_retry(crm_client, office_client, aut
     assert set(recalled) == {fid}, recalled
     assert recalled[fid]["content"] == FIRST
     assert {p["ref"]["file_id"] for p in recalled[fid]["file_evidence"]} == {
-        first["ref"]["file_id"], second["ref"]["file_id"]
+        FileSelection.model_validate(selection["ref"]).file_id for selection in (first, second)
     }
     for entity_id in (fid, *recalled[fid]["evidence_entity_ids"]):
         row = await CRMEntity.get(entity_id)
@@ -101,8 +93,8 @@ async def test_correction_preserves_independent_support(crm_client, office_clien
     ns = f"memedit-{unique_id}"
     await ensure_memory_namespace(crm_client, headers, ns)
     catalog = await create_private_catalog(office_client, headers, unique_id)
-    original = await _source(office_client, headers, catalog, "schedule", FIRST + " " + SECOND)
-    annex = await _source(office_client, headers, catalog, "annex", FIRST)
+    original = await upload_evidence(office_client, headers, catalog, "schedule", FIRST + " " + SECOND, end=len(FIRST))
+    annex = await upload_evidence(office_client, headers, catalog, "annex", FIRST)
     packet, _ = await preview_evidence(crm_client, headers, ns, [original, annex])
     a, b = await commit_evidence(crm_client, headers, packet)
     initial_id = a["fact_id"]
@@ -122,7 +114,7 @@ async def test_correction_preserves_independent_support(crm_client, office_clien
     assert facts[revised_id]["alternative_fact_ids"] == [initial_id]
     assert facts[initial_id]["alternative_fact_ids"] == [revised_id]
     removed = await office_client.delete(
-        f"/documents/api/v1/documents/{annex['ref']['file_id']}", headers=headers
+        f"/documents/api/v1/documents/{FileSelection.model_validate(annex['ref']).file_id}", headers=headers
     )
     assert removed.status_code == 204, removed.text
     live = await recall_evidence(crm_client, headers, ns)
@@ -141,10 +133,12 @@ async def test_source_revocation_keeps_bank_but_hides_quotes(
     namespace = f"memaccess-{unique_id}"
     await ensure_memory_namespace(crm_client, owner, namespace)
     catalog = await create_private_catalog(office_client, owner, unique_id)
-    selection = await _source(office_client, owner, catalog, "terms", FIRST)
+    selection = await upload_evidence(office_client, owner, catalog, "terms", FIRST)
     packet, _ = await preview_evidence(crm_client, owner, namespace, [selection])
     item, = await commit_evidence(crm_client, owner, packet)
-    fid = selection["ref"]["file_id"]
+    ref = require_json_object(selection["ref"])
+    fid = ref["file_id"]
+    assert isinstance(fid, str) and isinstance(ref["checksum"], str)
     path = f"/documents/api/v1/documents/{fid}/access"
     await patch_access_members(
         office_client, owner, resource_path=path, members=[{"user_id": system_user2_id, "relation": "viewer"}],
@@ -161,7 +155,7 @@ async def test_source_revocation_keeps_bank_but_hides_quotes(
     # Reflection uses the same live sources as recall. A topic is not a quotation.
     async def reflect():
         seen = []
-        scripted = {
+        scripted: JsonObject = {
             "answer": "See payment terms.", "confidence": 0.9, "insufficient_evidence": False,
             "citations": [{"entity_id": item["fact_id"], "quote": text} for text in (FIRST, SUBJECT)],
         }
@@ -176,7 +170,6 @@ async def test_source_revocation_keeps_bank_but_hides_quotes(
     assert FIRST in prompt and fid not in prompt
     quote, = quotes
     assert quote["quote"] == FIRST and quote["file_evidence"] == [item["evidence"]]
-    ref = selection["ref"]
     call = file_caller(sandbox_client.call, capability_files_read_request(
         user_id=system_user2_id, file_ids=[fid], context_id=unique_id,
     ))
@@ -202,7 +195,7 @@ async def test_source_revocation_keeps_bank_but_hides_quotes(
             ("create", {"original_name": "export.txt", "parts": [ref]}),
         ):
             with pytest.raises(ServiceClientError) as error:
-                await call(operation, params)
+                await call(operation, require_json_object(params))
             assert error.value.status_code == 403
         assert item["fact_id"] not in await recall_evidence(crm_client, peer, namespace)
         entities = "/crm/api/v1/entities"
@@ -234,12 +227,12 @@ async def test_source_version_requires_review(crm_client, office_client, fronten
     namespace = f"memedit-{unique_id}"
     await ensure_memory_namespace(crm_client, headers, namespace)
     catalog = await create_private_catalog(office_client, headers, unique_id)
-    selection = await _source(office_client, headers, catalog, "terms", FIRST)
+    selection = await upload_evidence(office_client, headers, catalog, "terms", FIRST)
     packet, _ = await preview_evidence(crm_client, headers, namespace, [selection])
     saved, = await commit_evidence(crm_client, headers, packet)
     assert saved["fact_id"] in await recall_evidence(crm_client, headers, namespace)
     files = frontend_di.files_service
-    ref = selection["ref"]
+    ref = require_json_object(selection["ref"])
     preview_url = f"/documents/api/v1/files/{ref['file_id']}/preview"
     preview = await office_client.get(preview_url, headers=headers)
     assert preview.status_code == 200 and FIRST in preview.json()["text"]
@@ -272,29 +265,36 @@ async def test_import_tool_sdk_and_read_only_policy(
     ns = f"memtools-{unique_id}"
     await ensure_memory_namespace(crm_client, headers, ns)
     catalog = await create_private_catalog(office_client, headers, unique_id)
-    selection = await _source(office_client, headers, catalog, "terms", FIRST)
-    args = {"namespace": ns, "selections": [selection]}
+    selection = await upload_evidence(office_client, headers, catalog, "terms", FIRST)
+    args: JsonObject = {"namespace": ns, "selections": [selection]}
     denied = await crm_client.post(IMPORT, headers=auth_headers_system_user2, json=args)
     assert denied.status_code in (403, 404), denied.text
     with service_client_asgi_auth_context(headers):
         client = CrmClient(ServiceClient())
         gateway = SandboxClient(ServiceClient())
         state = execution_state_for_files(files=[], user_id=require_context().user.user_id)
-        preview = await builtin_tools()["crm_memory_import"].with_dependencies([gateway]).run(args, state)
+        preview = require_json_object(
+            await builtin_tools()["crm_memory_import"].with_dependencies([gateway]).run(args, state)
+        )
         assert not preview["committed"], preview
         confirm = {**args, "preview_digest": preview["preview_digest"]}
-        saved = await CRM["import_memory"].call(client, confirm)
-        assert saved["committed"] and saved["items"][0]["excerpt"] == FIRST
-        query = {"namespace": ns, "read_scope": "bank", "query": SUBJECT, "include_source": True}
-        recalled = await builtin_tools()["crm_memory_recall"].with_dependencies([gateway]).run(query, state)
-        assert recalled["items"][0]["file_evidence"] == [saved["items"][0]["evidence"]]
+        saved = require_json_object(await CRM["import_memory"].call(client, confirm))
+        item = require_json_object(require_json_array(saved["items"])[0])
+        assert saved["committed"] and item["excerpt"] == FIRST
+        query: JsonObject = {"namespace": ns, "read_scope": "bank", "query": SUBJECT, "include_source": True}
+        recalled = require_json_object(
+            await builtin_tools()["crm_memory_recall"].with_dependencies([gateway]).run(query, state)
+        )
+        fact = require_json_object(require_json_array(recalled["items"])[0])
+        assert fact["file_evidence"] == [item["evidence"]]
+        file_id = FileSelection.model_validate(selection["ref"]).file_id
         for include in (True, False):
             source = CRMContextMemorySource(
                 crm_client=client, namespace=ns, session_id=unique_id, include_sources=include,
             )
             block, = await source.collect(LLMContextSourceRequest(query=SUBJECT))
             assert FIRST in block.content
-            assert (selection["ref"]["file_id"] in block.content) is include
+            assert (file_id in block.content) is include
     response = await crm_client.post(
         "/crm/api/v1/memory/policy", headers=headers, json={"namespace": ns, "read_only": True},
     )

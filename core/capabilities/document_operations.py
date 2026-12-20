@@ -993,15 +993,16 @@ class DocumentOperations(Operations):
 
     async def _image_gen_result_files(
         self,
+        request: CapabilityCallRequest,
         file_ids: list[str],
         *,
         include_bytes_b64: bool,
     ) -> JsonArray:
         out: JsonArray = []
         for file_id in file_ids:
-            record = await FileRecord.get(file_id)
-            if record is None:
-                raise ValueError(f"images.*: produced file not found: {file_id}")
+            record = await self._require_authorized_file(request, file_id)
+            if not record.content_type.startswith("image/"):
+                raise ValueError(f"Expected an image file: {file_id}")
             entry: JsonObject = require_json_object(
                 stored_file_ref(record).model_dump(mode="json"),
                 "images.result.file",
@@ -1038,7 +1039,7 @@ class DocumentOperations(Operations):
             else:
                 result = await client.generate(ImageGenSpec.model_validate(spec_kwargs))
             files = await self._image_gen_result_files(
-                result.file_ids, include_bytes_b64=args.include_bytes_b64
+                request, result.file_ids, include_bytes_b64=args.include_bytes_b64
             )
         response: JsonObject = {"files": files}
         if result.text is not None:

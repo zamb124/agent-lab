@@ -29,6 +29,10 @@ pub fn listen(handle: tauri::AppHandle) {
                 break;
             };
             let app = handle.clone();
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            if !matches!(input, Input::Focus {}) {
+                await_foreground(&handle);
+            }
             if handle
                 .run_on_main_thread(move || {
                     if let Err(reason) = dispatch(&app, input) {
@@ -144,5 +148,28 @@ fn dispatch(handle: &tauri::AppHandle, input: Input) -> Result<(), &'static str>
             focused()?;
             driver.key(key, Direction::Click).map_err(|_| "key failed")
         }
+    }
+}
+
+/// Foreground после `set_focus` приходит асинхронно, а в CI его может перехватить другое окно.
+/// Ждём вне главного потока и повторяем запрос фокуса, пока окно не станет активным.
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn await_foreground(handle: &tauri::AppHandle) {
+    use std::time::{Duration, Instant};
+    use tauri::Manager;
+
+    let Some(window) = handle.get_webview_window(crate::lifecycle::MAIN_WINDOW) else {
+        return;
+    };
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !matches!(window.is_focused(), Ok(true)) && Instant::now() < deadline {
+        let again = handle.clone();
+        if handle
+            .run_on_main_thread(move || crate::lifecycle::show_main_window(&again))
+            .is_err()
+        {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(400));
     }
 }

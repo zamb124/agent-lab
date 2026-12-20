@@ -1,0 +1,84 @@
+20.12.2026 · UTC P0 · рабочее дерево, начало аудита 683922a0c
+Сводка фактических результатов. Служебные логи и идентификаторы клиентов исключены.
+Параллельно менялись другие части репозитория. Для сравнения использован срез, а не текущий HEAD.
+
+.venv/bin/python docs/research/timezone-contract-2026-12/scan.py
+До правок 3775 файлов, 552 совпадения.
+После правок 3779 файлов, 526 совпадений. К первым трём полям результата добавлен столбец decision в code-risks-p0.csv.
+{'.py': 2384, '.ts': 1244, '.html': 19, '.rs': 103, '.cs': 3, '.sql': 3, '.mjs': 1, '.java': 10, '.swift': 11, '.cjs': 1}
+
+.venv/bin/python -m unittest tests.core.db.test_instants tests.core.db.test_instant_schema tests.core.db.test_instant_boundaries
+............................
+----------------------------------------------------------------------
+Ran 28 tests in 30.927s
+
+OK
+
+node_modules/.bin/vitest run --config vitest.config.ts --maxWorkers=1 tests/frontend_core/unit/utils/mail-threads.spec.ts tests/frontend_core/unit/flow-ui/session-page.spec.ts -t '^(?!.*Embed)' tests/frontend_core/unit/utils/instant*.spec.ts tests/frontend_core/unit/stock/tsd-outbox.spec.ts tests/frontend_core/unit/utils/format-platform-date.spec.ts
+Отдельный тест доступа Embed с функцией наблюдения за запросом исключён фильтром. Проверки UTC без подмен.
+UTC   Tests  121 passed | 1 skipped (122)
+America/Los_Angeles   Tests  121 passed | 1 skipped (122)
+Europe/Berlin   Tests  121 passed | 1 skipped (122)
+Asia/Kathmandu   Tests  121 passed | 1 skipped (122)
+
+node_modules/.bin/web-test-runner --config web-test-runner.config.ts --files 'tests/frontend_core/browser/{flow-ui/calendar-inputs,flow-ui/number-input,components/instant,stock/tsd-utc-storage,frontend/utc-records,wiki/utc-order,crm/calendar-day}.spec.ts'
+Chromium · 7/7 test files · 26 passed, 0 failed
+Finished running tests in 8.7s, all tests passed! 🎉
+
+.venv/bin/python -m scripts.build.wire_types --check --service crm --service search --service stock --service wiki
+INFO: wire: crm → core/frontend/static/lib/events/wire/crm.gen.ts (204 схем, 98 команд, 301 событий)
+INFO: wire: search → core/frontend/static/lib/events/wire/search.gen.ts (65 схем, 32 команд, 96 событий)
+INFO: wire: stock → core/frontend/static/lib/events/wire/stock.gen.ts (206 схем, 97 команд, 303 событий)
+INFO: wire: wiki → core/frontend/static/lib/events/wire/wiki.gen.ts (71 схем, 32 команд, 105 событий)
+npm run typecheck:ui · exit 0
+esbuild core/frontend/static/lib/pwa/sw.ts --bundle · exit 0
+Node 24, import mobile/scripts/aso-drafts.ts + aso-shots.ts · exit 0, без запуска публикации
+k6 run --no-usage-report --iterations 1 · Markdown и HTML из scripts/stress/lib/report.ts на пустом наборе метрик, без сетевого трафика
+time="2026-12-20T21:50:41+03:00" level=info msg="2026-12-20T18:50:41.027Z" source=console
+time="2026-12-20T21:50:41+03:00" level=info msg="2026-12-20T18:50:41.032Z" source=console
+
+.venv/bin/python -m scripts.gates.backend.instants
+backend.instants: 0 violations
+bash scripts/gates/frontend/instants.sh · exit 0
+bash scripts/gates/frontend/ui_canon.sh
+check_platform_typography: OK
+check_ui_canon: OK
+.venv/bin/python -m scripts.gates.repo.rules_drift
+info: меток [без гейта]: 396
+rules_drift: OK
+.venv/bin/python -m scripts.gates.repo.blog_canon
+check_blog_canon: OK
+Ruff по изменённым модулям и тестам Python
+All checks passed!
+basedpyright по сервисам, ядру, гейту времени и тестам
+0 errors, 0 warnings, 0 notes
+Дополнительно с 9 служебными скриптами
+0 errors, 422 warnings, 0 notes · exit 1
+Те же 9 скриптов из 683922a0c
+0 errors, 422 warnings, 0 notes
+Сравнение по файлу и сообщению с учётом кратности, без номера строки. Новых предупреждений 0, исчезнувших 0.
+
+.venv/bin/python -m docs.research.timezone-contract-2026-12.utc_records
+OK PostgreSQL, create/list/rename DTO, last_used, revoked key
+OK Office UTC payload, microseconds, 5 invalid inputs
+.venv/bin/python -m docs.research.timezone-contract-2026-12.recovery
+OK migrations shared 0032_account_deletion_requests
+OK migrations sync 0006_instants
+OK migrations realtime 0005_timer_journal
+OK Calendar UTC -> Sync link + OpenFGA + short link
+OK PostgreSQL committed before real Redis outage, no false receipt
+OK SIGKILL before PostgreSQL acknowledgement, cursor 0
+OK Redis confirmed, Centrifugo stopped, no false receipt
+OK SIGKILL before PostgreSQL acknowledgement, cursor 1
+OK restart, 8 concurrent recoveries, 8 scheduler retries, one event, one receipt
+OK one stream entry, one private publication per recipient, outsider excluded
+OK PushConsumer, APNs/Android countdown, scoped timers and exact expiry. No device delivery.
+OK PushConsumer Redis group read 1, pending 0, DLQ 0
+OK Android, APNs and ActivityKit revisions for start, move, cancel with 8 concurrent attempts each: 3 facts, stable timer, private details removed
+OK PushConsumer Redis group read 3, pending 0, DLQ 0
+OK missing, naive, non-UTC and numeric timer revisions rejected before journal insert
+OK PushConsumer Redis group read 8, pending 0, DLQ 0
+OK delayed move suppressed, cancel wins ties, new revision +1us, recipients, companies and services isolated
+
+На общем стенде отдельно поставлена в очередь следующая команда, в зачёт не входит.
+uv run python -u -m scripts.testing.stack up --infra --wait-for-stack --pytest-after -n0 --reruns 0 -v --tb=short --show-capture=no tests/frontend/api/test_api_keys_api.py::TestApiKeysAPI::test_update_api_key_name tests/realtime/test_frontend_commands.py::test_frontend_op_ws_rest_identical tests/realtime/test_calendar_notifications.py -k 'api_keys or test_calendar_notification_lifecycle'

@@ -142,14 +142,9 @@ function unreadCountKey(count: number): string {
 }
 
 /** Сегодня → время; этот год → день+месяц; иначе дата с годом. */
-function formatMailListDate(input: unknown, locale: string): string {
-    if (input == null || input === '') {
-        return '';
-    }
-    const date = input instanceof Date ? input : typeof input === 'number' ? new Date(input) : readInstantDate(input);
-    if (!date || Number.isNaN(date.getTime())) {
-        return '';
-    }
+function formatMailListDate(input: string | null | undefined, locale: string): string {
+    const date = readInstantDate(input);
+    if (!date) return '';
     const now = new Date();
     const sameDay = date.getFullYear() === now.getFullYear()
         && date.getMonth() === now.getMonth()
@@ -4059,7 +4054,7 @@ export class PlatformMailModal extends PlatformModal {
         const mine = this._isMineMessage(message, mail);
         const bodyHtml = typeof message.body_html === 'string' ? message.body_html : '';
         const timeLabel = message.date
-            ? formatPlatformDateTime(message.date as string, this._localeTag())
+            ? formatPlatformDateTime(message.date, this._localeTag())
             : '';
         const attachments = Array.isArray(message.attachments) ? message.attachments : [];
         const visibleAttachments = attachmentsWithoutInlineCid(attachments, bodyHtml);

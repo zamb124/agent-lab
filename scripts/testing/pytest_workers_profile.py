@@ -17,11 +17,11 @@ import json
 import os
 import re
 import xml.etree.ElementTree as ET
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, TypedDict, cast
 
 from core.types import JsonObject, parse_json_object
+from core.utils.time import utcnow_iso
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _REPORTS_ROOT = _REPO_ROOT / "reports" / "pytest_workers_profile"
@@ -446,7 +446,7 @@ def cmd_collect(
     )
     payload: CollectPayload = {
         "run_id": run_id,
-        "collected_at": datetime.now(UTC).isoformat(),
+        "collected_at": utcnow_iso(),
         "pytest_workers": workers_label,
         "pytest_workers_numeric": workers_numeric,
         "phase1_exit_code": exit_code,

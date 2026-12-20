@@ -1,3 +1,4 @@
+import { requireUtcInstant } from '../../utils/instant.js';
 import { formatPlatformError } from '../../utils/platform-error-message.js';
 import type { PlatformEvent } from '../contract.js';
 import { isPlainRecord, payloadFields } from '../payload.js';
@@ -134,6 +135,7 @@ export interface MailBindingRecord extends Record<string, unknown> {
 }
 
 export interface MailMessageRecord extends Record<string, unknown> {
+    date?: string | null;
     uid?: string;
     folder?: string;
     unread?: boolean;
@@ -250,6 +252,7 @@ function mailMessage(value: unknown, label: string): MailMessageRecord {
     }
     const message: MailMessageRecord = {};
     copyFields(message, value);
+    if (value.date != null) message.date = requireUtcInstant(value.date);
     if (message.uid !== undefined && typeof message.uid !== 'string') {
         throw new Error(`${label}: uid must be a string`);
     }

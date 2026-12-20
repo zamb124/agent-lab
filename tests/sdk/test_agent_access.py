@@ -506,7 +506,11 @@ async def _check_hosted_consent(frontend, url, headers, params, verifier):
         )
         for data in ({**exchange, **changed}, exchange):
             rejected = await frontend.post(url + "/token", data=data)
-            assert rejected.status_code == 400 and rejected.json() == {"error": "invalid_grant"}
+            assert rejected.status_code == 400
+            body = rejected.json()
+            assert body["error"] == "invalid_grant"
+            assert body.keys() <= {"error", "request_id", "trace_id", "service"}
+            assert exchange["code"] not in rejected.text and verifier not in rejected.text
 
 
 @pytest.mark.no_test_doubles(allow_mock_llm=True)

@@ -1,6 +1,7 @@
 """Exercise the registered tools through the guest SDK and the signed Sandbox gateway."""
 
-from base64 import b64encode
+import json
+from base64 import b64decode, b64encode
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -11,26 +12,55 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from httpx2 import AsyncClient
 from openpyxl import load_workbook
+from PIL import Image
 
+from apps.crm.di import CrmDi
 from apps.flows.src.flow_ui.effects import apply_capability_platform_effects
 from apps.flows.src.state import ExecutionState
+from apps.flows.tools.builtin_catalog import builtin_tools
 from apps.flows.tools.builtin_specs import builtin_tool_ids
 from apps.stock.di import StockDi
 from apps.stock.models import StockLayoutPreset, StockMove, StockOperationCode, StockRemovalStrategy
 from core.capabilities import CAPABILITY_LANGUAGES, CapabilityLanguage
 from core.catalog.models import CatalogUom
 from core.clients.google_workspace_scopes import GOOGLE_OAUTH_SERVICE_CANONICAL
+from core.clients.rag_client import RagClient
 from core.clients.sandbox_client import SandboxClient
+from core.clients.service_client import ServiceClient
 from core.context.context import require_active_company
 from core.di.platform import PlatformDi
+from core.docs.assistant import (
+    DOCS_RAG_NAMESPACE_DESCRIPTION,
+    DOCS_RAG_NAMESPACE_ID,
+    docs_collection_for_language,
+)
+from core.files.models import FileRecord
 from core.integrations.constants import COMPANY_INTEGRATION_USER_ID
 from core.integrations.models import IntegrationCredential, IntegrationProvider
-from core.types import JsonObject, JsonValue, parse_json_object
+from core.mail.models.company_mail_connection import CompanyMailConnection
+from core.types import (
+    JsonObject,
+    JsonValue,
+    parse_json_object,
+    require_json_array,
+    require_json_object,
+)
 from core.ui_document.document import FlowUIDocument
 from core.ui_document.protocol import FlowUINavigate, FlowUIRender
 from core.utils.time import utcnow
+from tests.core.files.corpus.manifest import POSITIVE
+from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
+from tests.crm.analysis_helpers import note_analysis_responses
+from tests.crm.memory_test_helpers import (
+    SUBJECT,
+    create_memory_entity,
+    ensure_memory_namespace,
+    upload_evidence,
+)
 from tests.fixtures.datasources import CustomerDatasource
 from tests.fixtures.office_files import docx_bytes, docx_text, download_flow_file, xlsx_bytes
+from tests.flows._a2a_v1 import A2A_HEADERS, a2a_wait_task_by_id
+from tests.office.access_helpers import create_private_catalog
 from tests.sandbox.guest.http_helpers import code_agent_headers, create_code_agent_flow
 from tests.sandbox.publication import signed_invocation
 from tests.sandbox.tool_cases import CLIENT_CALLS, GOOGLE_CALLS, GRAPH_ONLY, MAIL_CALLS
@@ -50,6 +80,7 @@ lifecycle_timeout = pytest.mark.timeout(2400, func_only=True)
 @pytest.fixture(scope="module")
 def published_vm() -> ToolVm:
     assert set(PROGRAMS) == set(CAPABILITY_LANGUAGES)
+    assert {name for name, tool in builtin_tools().items() if not tool.listed_in_platform_tool_docs} == GRAPH_ONLY
     for prefix, cases in [
         (("local_", "flows_editor_"), CLIENT_CALLS),
         (("gdocs_", "sheets_"), GOOGLE_CALLS),
@@ -69,38 +100,6 @@ def vm(published_vm: ToolVm, request: FunctionRequest) -> Iterator[ToolVm]:
     yield published_vm
     for language, name, outcome in sorted(published_vm.observed):
         request.node.user_properties.append((f"sandbox.{language}.{outcome}", name))
-
-
-@pytest.mark.parametrize("tool", sorted(builtin_tool_ids()))
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
-async def test_guest_tool_boundary(
-    language: CapabilityLanguage,
-    tool: str,
-    sandbox_client: SandboxClient,
-    system_user_id: str,
-    unique_id: str,
-    vm: ToolVm,
-) -> None:
-    """Each negative case needs its own VM. A rejected capability terminates the invocation."""
-    reply = await vm.invoke(
-        sandbox_client,
-        language,
-        system_user_id,
-        tool,
-        {"unexpected_vm_argument": True},
-        execution_id=unique_id,
-    )
-    assert reply.status == "failed" and reply.error is not None, reply.status
-    if tool in GRAPH_ONLY:
-        assert reply.error.stage == "security"
-        assert "Tool is not published" in reply.error.message
-    else:
-        assert reply.error.stage == "runtime", reply.error
-        assert f"Tool {tool} arguments failed validation" in reply.error.message
-        assert (
-            "extra_forbidden" in reply.error.message
-            and "unexpected_vm_argument" in reply.error.message
-        )
 
 
 @pytest.mark.parametrize("tool", sorted(CLIENT_CALLS))
@@ -381,6 +380,46 @@ def call(
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.no_test_doubles(allow_mock_llm=True)
+@pytest.mark.real_taskiq
+@lifecycle_timeout
+async def test_guest_assistant(
+    call: ToolSession, flows_client_http: AsyncClient, auth_headers_system: dict[str, str],
+    mock_llm_redis: Callable[[Sequence[object]], Awaitable[None]],
+    mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]],
+) -> None:
+    created = await call("flows_create_assistant", {
+        "name": f"Shipping {call.key}", "instructions": "Check the shipment status.",
+    })
+    flow_id = created["flow_id"]
+    assert isinstance(flow_id, str) and flow_id and created["version"]
+    try:
+        instructions = f"Confirm shipment {call.key}."
+        revised = await call("flows_revise_assistant", {
+            "flow_id": flow_id, "version": created["version"], "instructions": instructions,
+        })
+        assert revised["flow_id"] == flow_id and revised["version"] != created["version"]
+        answer = f"Shipped {call.key}"
+        await mock_llm_redis([{"type": "text", "content": answer}])
+        trial = await call("flows_run_assistant", {
+            "flow_id": flow_id, "version": revised["version"], "message": "Has it shipped?",
+        })
+        assert trial["flow_id"] == flow_id and trial["version"] == revised["version"]
+        task_id = trial["task_id"]
+        assert isinstance(task_id, str) and task_id
+        task = await a2a_wait_task_by_id(
+            flows_client_http, {**auth_headers_system, **A2A_HEADERS},
+            flow_id=flow_id, task_id=task_id, poll_seconds=180,
+        )
+        assert task["contextId"] == trial["context_id"] and answer in str(task)
+        requests = await mock_llm_capture()
+        assert any(instructions in str(request["messages"]) for request in requests)
+    finally:
+        deleted = await flows_client_http.delete(f"/flows/api/v1/flows/{flow_id}", headers=auth_headers_system)
+        _ = deleted.raise_for_status()
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.no_test_doubles(allow_mock_llm=True)
 @pytest.mark.parametrize("tool,field", [("format_text_markdown", "markdown"), ("summarize_text", "summary")])
 async def test_guest_text_transform(
     call: ToolSession, tool: str, field: str,
@@ -457,6 +496,105 @@ async def test_guest_team_lookup(call: ToolSession) -> None:
     matches = result["matches"]
     assert isinstance(matches, list) and result["match_count"] == len(matches)
     assert any(isinstance(row, dict) and row["user_id"] == call.user_id for row in matches)
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_documentation(call: ToolSession) -> None:
+    client = RagClient(ServiceClient())
+    collection = docs_collection_for_language("ru")
+    title = f"Публикация функции {call.key}"
+    url = f"https://docs.example.invalid/sandbox/{call.key}"
+    _ = await client.create_namespace(DOCS_RAG_NAMESPACE_ID, DOCS_RAG_NAMESPACE_DESCRIPTION)
+    _ = await client.ingest_text(
+        DOCS_RAG_NAMESPACE_ID, f"{title}. После сборки сохраните program_id.",
+        document_name=title, document_id=call.key,
+        metadata={"collection_id": collection, "source_url": url, "page_title": title},
+    )
+    try:
+        for tool in ("docs_search", "docs_prepare_context"):
+            data = await call(tool, {"query": title, "language": "ru", "limit": 3})
+            assert data["namespace_id"] == DOCS_RAG_NAMESPACE_ID and data["collection_id"] == collection
+            assert data["query"] == title and data["language"] == "ru"
+            results = data["results"]
+            assert isinstance(results, list) and 0 < len(results) <= 3
+            assert any(isinstance(row, dict) and row["url"] == url and row["title"] == title for row in results)
+            context = data["prompt_context"]
+            assert isinstance(context, str) and title in context and "program_id" in context
+            assert url in str(data["prompt_links"])
+    finally:
+        _ = await client.delete_namespace_document(DOCS_RAG_NAMESPACE_ID, call.key)
+
+
+@pytest.mark.network
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.parametrize("tool,field", [("browser_page_markdown", "markdown"), ("browser_page_snapshot", "text")])
+async def test_guest_browser_page(call: ToolSession, tool: str, field: str) -> None:
+    result = await call(tool, {"url": "https://example.com/", "max_markdown_chars": 4096})
+    content = result[field]
+    assert isinstance(content, str) and "Example Domain" in content
+    assert result["truncated"] is False and result["original_chars"] == len(content)
+
+
+@pytest.mark.network
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.parametrize("tool,search", [
+    ("browser_duckduckgo_links", {"query": "Python documentation"}),
+    ("browser_duckduckgo_links_batch", {"queries": ["Python documentation", "Go documentation"]}),
+])
+async def test_guest_browser_links(call: ToolSession, tool: str, search: JsonObject) -> None:
+    result = await call(tool, {**search, "per_query_limit": 2})
+    assert result["success"] is True, result.get("error")
+    urls = result["urls"]
+    assert isinstance(urls, list) and urls
+    for url in urls:
+        assert isinstance(url, str)
+        parsed = urlparse(url)
+        assert parsed.scheme in ("http", "https") and parsed.hostname
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.parametrize("tool,options", [
+    ("runet_search", {}),
+    ("web_search", {"providers": ["runet"]}),
+    ("index_search", {"search_index_ids": ["runet"]}),
+])
+async def test_guest_runet(call: ToolSession, tool: str, options: JsonObject) -> None:
+    query = "документация"
+    result = await call(tool, {**options, "query": query, "limit": 3})
+    assert result["query"] == query
+    providers = result["providers"]
+    assert isinstance(providers, dict)
+    index = providers["index"]
+    assert isinstance(index, dict) and index["ok"] is True and index["skipped"] is False
+    rows = result["results"]
+    assert isinstance(rows, list) and len(rows) <= 3
+    for row in rows:
+        assert isinstance(row, dict) and row["url"] and row["title"]
+
+
+@pytest.mark.network
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_legal_search(call: ToolSession) -> None:
+    catalog = await call("pravo_catalog_search", {"keyword": "образование", "page": 1})
+    items = catalog["items"]
+    assert isinstance(items, list) and items and len(items) == catalog["count"]
+    act = items[0]
+    assert isinstance(act, dict) and act["document_hash"] and act["title"]
+    namespace = f"ips_{call.key}"
+    _ = await call("rag_create_namespace", {"name": namespace, "description": "Legal search"})
+    args: JsonObject = {
+        "namespace_id": namespace, "collection_id": "acts", "document_ref": act["document_hash"],
+        "query": act["title"], "limit": 3,
+    }
+    for ingested in (True, False):
+        found = await call("pravo_document_rag_search", args)
+        assert found["document_ingested"] is ingested
+        assert found["pravo_document_hash"] == act["document_hash"]
+        results = found["results"]
+        assert isinstance(results, list) and results and isinstance(results[0], dict)
+        assert results[0]["content"]
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
@@ -622,6 +760,67 @@ async def test_guest_file_lifecycle(call: ToolSession, unique_id: str) -> None:
     finally:
         deleted = await call("delete_file", {"file_id": file_id})
         assert deleted["deleted"] is True
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+@pytest.mark.no_test_doubles(allow_mock_llm=True)
+async def test_guest_pdf_crop(
+    call: ToolSession, frontend_di: PlatformDi,
+    mock_llm_redis: Callable[[Sequence[object]], Awaitable[None]],
+    mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]],
+) -> None:
+    pdf = next(entry for entry in POSITIVE if entry.relative_path == "pdf/embedded-images.pdf")
+    source = await store_corpus_in_files_service(frontend_di, pdf, unique_id=call.key)
+    assert source.file_id
+    region: JsonObject = {
+        "file_id": source.file_id, "page": 0, "x0": 0.1, "y0": 0.1, "x1": 0.8, "y1": 0.6,
+    }
+    result = await call("files_materialize_image_regions", {
+        "sections": [{"title": "menu", "items": [
+            {"name": "dish", "photo": region},
+            {"name": "detail", "photo": {**region, "x1": 0.4}},
+        ]}],
+        "attachment_file_ids": [source.file_id], "include_bytes_b64": True,
+    }, state={"files": [source.to_json_object()]})
+    (section,) = require_json_array(result["sections"])
+    photos = [require_json_object(require_json_object(item)["photo"])
+              for item in require_json_array(require_json_object(section)["items"])]
+    original, detail = photos
+    assert original["file_id"] != detail["file_id"]
+    for photo in photos:
+        crop_id = photo["file_id"]
+        assert isinstance(crop_id, str) and crop_id != source.file_id
+        assert photo["already_cropped"] is True
+        record = await FileRecord.get(crop_id)
+        assert record and record.metadata["cropped_from"] == source.file_id
+        encoded = photo["bytes_b64"]
+        assert isinstance(encoded, str)
+        data = b64decode(encoded, validate=True)
+        assert len(data) == record.file_size
+        with Image.open(BytesIO(data)) as image:
+            image.verify()
+    located = await call("files_locate_image_regions", {
+        "sections": result["sections"], "crop_prompt_template": "Crop {name}", "include_bytes_b64": True,
+    })
+    assert located["sections"] == result["sections"]
+
+    # MockLLM returns stored file references using the chat image protocol.
+    await mock_llm_redis([{"type": "text", "content": photo["file_id"]} for photo in photos])
+    options: JsonObject = {"model": "openai:mock-gpt-4", "include_bytes_b64": True}
+    generated = await call("images_generate", {**options, "prompt": "Plate of food"})
+    (first,) = require_json_array(generated["files"])
+    assert isinstance(first, dict) and first["file_id"] == original["file_id"]
+    assert first["bytes_b64"] == original["bytes_b64"]
+    edited = await call("images_edit", {
+        **options, "prompt": "Zoom in", "references": [{"file_id": first["file_id"]}],
+    })
+    (second,) = require_json_array(edited["files"])
+    assert isinstance(second, dict) and second["file_id"] == detail["file_id"]
+    assert second["bytes_b64"] == detail["bytes_b64"]
+    generation, edit = await mock_llm_capture()
+    assert "Plate of food" in str(generation["messages"])
+    assert "Zoom in" in str(edit["messages"]) and "image/jpeg" in str(edit["messages"])
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
@@ -798,6 +997,32 @@ async def test_guest_work_queue(call: ToolSession, system_user2_id: str) -> None
         removed = await call("work_queue_remove_member", member)
         assert removed["removed"] is True
     assert (await call("work_queue_list_members", ref))["items"] == [owner]
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_operator_task(call: ToolSession) -> None:
+    slug = f"operator_{call.key}"
+    queue = await call("work_queue_create", {"name": slug, "work_queue_slug": slug})
+    title = f"Confirm order {call.key}"
+    args: JsonObject = {"task_title": title, "question": "Confirm this order?", "assignee_queue": slug}
+    response = await call.vm.invoke(
+        call.client, call.language, call.user_id, "hitl_operator_task", args, execution_id=call.key,
+    )
+    assert response.status == "interrupted" and response.interrupt, response.error
+    interrupt = response.interrupt
+    assert interrupt.kind == "operator_task" and interrupt.correlation_id
+    body = interrupt.body
+    item: JsonObject = {"work_item_id": body["work_item_id"]}
+    try:
+        assert body["node_id"] == body["tool_call_id"] == body["execution_branch_id"] == call.key
+        assert body["node_schedule_sequence"] == 1
+        assert all(body[field] == value for field, value in args.items())
+        stored = await call("work_item_get", item)
+        assert stored["title"] == title and stored["kind"] == "operator_handoff"
+        assert require_json_object(stored["assignment"])["work_queue_id"] == queue["work_queue_id"]
+    finally:
+        assert (await call("work_item_cancel", item))["state"] == "cancelled"
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
@@ -1079,6 +1304,148 @@ async def test_guest_stock_receipt(call: ToolSession, stock_di: StockDi) -> None
     assert any(isinstance(q, dict) and q["product_id"] == product_id for q in quants)
 
 
+@pytest.fixture
+async def memory_bank(call: ToolSession, crm_client_http: AsyncClient, auth_headers_system: dict[str, str]) -> str:
+    ns = f"memsdk-{call.key}"
+    await ensure_memory_namespace(crm_client_http, auth_headers_system, ns)
+    return ns
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_crm_summaries(call: ToolSession, memory_bank: str) -> None:
+    day = "2024-02-29"
+    daily = await call("crm_daily_summary", {"namespace": memory_bank, "date": day})
+    data = daily["response"]
+    assert isinstance(data, dict) and data["date"] == day and data["namespace"] == memory_bank
+    assert data["entities"] == [] and data["stale"] is False and day in str(data["summary"])
+    dates: JsonObject = {"namespace": memory_bank, "date_from": day, "date_to": "2024-03-01"}
+    period = (await call("crm_period_summary", dates))["response"]
+    assert isinstance(period, dict) and period["period_truncated"] is False
+    assert period["stale"] is True and period["revalidating"] is True
+    for key, value in dates.items():
+        assert period[key] == value
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_crm_suggestions(
+    call: ToolSession, memory_bank: str, crm_di: CrmDi, crm_client_http: AsyncClient,
+    auth_headers_system: dict[str, str],
+) -> None:
+    async def entity(kind: str, name: str) -> str:
+        return await create_memory_entity(
+            crm_client_http, auth_headers_system, namespace=memory_bank,
+            entity_type=kind, name=name, description=f"{name} {call.key}",
+        )
+
+    note = await entity("note", "Terms")
+    original = await entity("observation", "10 days")
+    for tool, expected in (("crm_resolve_suggest", "resolved"), ("crm_dismiss_suggest", "dismissed")):
+        revision = await entity("observation", f"Revised {expected}")
+        suggestion = await crm_di.suggest_service.create_memory_contradiction_suggest(
+            namespace=memory_bank, superseding_observation_id=revision,
+            superseded_observation_id=original, note_id=note,
+        )
+        assert suggestion is not None and suggestion.status == "pending"
+        args: JsonObject = {"namespace": memory_bank, "suggest_id": suggestion.suggest_id}
+        result = (await call(tool, args))["suggest"]
+        assert isinstance(result, dict) and result["suggest_id"] == suggestion.suggest_id
+        assert result["status"] == expected
+        stored = await crm_di.suggest_service.get_suggest(suggestion.suggest_id, namespace=memory_bank)
+        assert stored is not None and stored.status == expected
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+@pytest.mark.real_taskiq
+@pytest.mark.no_test_doubles(allow_mock_llm=True)
+async def test_guest_crm_memory(
+    mock_llm_redis: Callable[[Sequence[object]], Awaitable[None]],
+    mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]],
+    call: ToolSession, memory_bank: str, office_client_http: AsyncClient,
+    auth_headers_system: dict[str, str],
+) -> None:
+    catalog = await create_private_catalog(office_client_http, auth_headers_system, call.key)
+    text = f"Payment for order {call.key} is due in ten days."
+    source = await upload_evidence(office_client_http, auth_headers_system, catalog, "terms", text)
+    args: JsonObject = {"namespace": memory_bank, "selections": [source]}
+    preview = await call("crm_memory_import", args)
+    assert preview["committed"] is False and preview["preview_digest"]
+    saved = await call("crm_memory_import", {**args, "preview_digest": preview["preview_digest"]})
+    assert saved["committed"] is True
+    items = saved["items"]
+    assert isinstance(items, list) and len(items) == 1 and isinstance(items[0], dict)
+    assert items[0]["excerpt"] == text
+    recalled = await call("crm_memory_recall", {
+        "namespace": memory_bank, "read_scope": "bank", "query": SUBJECT, "include_source": True,
+    })
+    facts = recalled["items"]
+    assert isinstance(facts, list) and facts and isinstance(facts[0], dict)
+    assert facts[0]["file_evidence"] == [items[0]["evidence"]]
+
+    answer = f"Ten days for {call.key}."
+    reflection: JsonObject = {
+        "answer": answer, "confidence": 0.9, "insufficient_evidence": False,
+        "citations": [{"entity_id": items[0]["fact_id"], "quote": text}],
+    }
+    await mock_llm_redis([{"type": "text", "content": json.dumps(reflection)}])
+    result = await call("crm_memory_reflect", {"namespace": memory_bank, "read_scope": "bank", "query": SUBJECT})
+    assert result["answer"] == answer and result["namespace"] == memory_bank
+    citation, = require_json_array(result["citations"])
+    assert isinstance(citation, dict) and citation["entity_id"] == items[0]["fact_id"]
+    assert citation["quote"] == text and citation["file_evidence"] == [items[0]["evidence"]]
+    assert any(text in str(request["messages"]) for request in await mock_llm_capture())
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.real_taskiq
+@pytest.mark.no_test_doubles(allow_mock_llm=True)
+@lifecycle_timeout
+async def test_guest_crm_analysis(
+    call: ToolSession, mock_llm_redis: Callable[[Sequence[object]], Awaitable[None]],
+) -> None:
+    title = f"Meeting {call.key}"
+    contact = f"Contact {call.key}"
+    await mock_llm_redis(note_analysis_responses(title, contact))
+    created = await call("crm_create_note_and_analyze", {"name": title, "description": f"Met {contact}."})
+    note_id = created["entity_id"]
+    assert isinstance(note_id, str) and note_id
+    note: JsonObject = {"note_id": note_id}
+    ref: JsonObject = {"entity_id": note_id}
+
+    async def attributes() -> JsonObject:
+        saved = require_json_object((await call("crm_get_entity", ref))["entity"])
+        assert saved["entity_id"] == note_id
+        return require_json_object(saved["attributes"])
+
+    try:
+        first = require_json_object(created["analyze"])
+        assert contact in str(first["entities"])
+        assert (await call("crm_discard_analysis_draft", note)) == {**note, "status": "draft_discarded"}
+        discarded = await attributes()
+        assert "ai_analysis_draft" not in discarded and "ai_analysis_applied_at" not in discarded
+        second = require_json_object((await call("crm_analyze_note_text", note))["analyze"])
+        assert second["task_id"] != first["task_id"] and contact in str(second["entities"])
+        applied = await call("crm_apply_analysis_draft", note)
+        assert applied["mode"] == "apply" and applied["note_id"] == note_id
+        stored = await attributes()
+        assert "ai_analysis_draft" not in stored and stored["ai_analysis_applied_at"]
+    finally:
+        assert (await call("crm_delete_entity", ref))["entity_id"] == note_id
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_crm_retain(call: ToolSession, memory_bank: str) -> None:
+    args: JsonObject = {"namespace": memory_bank, "content": f"Order {call.key} confirmed", "idempotency_key": call.key}
+    first = await call("crm_memory_retain", args)
+    again = await call("crm_memory_retain", args)
+    assert first["created"] is True and again["created"] is False
+    for key in ("note_id", "task_id"):
+        assert first[key] and first[key] == again[key]
+
+
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_crm_note(call: ToolSession) -> None:
@@ -1203,6 +1570,37 @@ async def test_guest_agent_plan(call: ToolSession) -> None:
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+async def test_guest_mail_connection_required(call: ToolSession) -> None:
+    company = require_active_company().company_id
+    assert await CompanyMailConnection.for_company(company) is None
+    result = await call.vm.invoke(
+        call.client, call.language, call.user_id, "mail_create_mailbox",
+        {"local_part": "sandbox", "provision": False, "sync_enabled": False},
+        execution_id=call.key,
+    )
+    assert result.status == "failed" and result.error is not None
+    assert f"CompanyMailConnection not found for company_id={company}" in result.error.message
+    call.vm.confirm_rejection(call.language, "mail_create_mailbox", "missing_connection")
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+async def test_guest_personal_mail_requires_password(call: ToolSession) -> None:
+    address = f"{call.key}@example.invalid"
+    result = await call.vm.invoke(
+        call.client, call.language, call.user_id, "mail_connect_personal",
+        {"email_address": address, "imap_host": "imap.example.invalid", "smtp_host": "smtp.example.invalid",
+         "sync_enabled": False},
+        execution_id=call.key,
+    )
+    assert result.status == "failed" and result.error is not None, result.result
+    error = result.error
+    assert error.stage == "runtime" and "Tool mail_connect_personal arguments failed validation" in error.message
+    assert "password" in error.message and "missing" in error.message and "Field required" in error.message
+    assert address not in error.message
+    call.vm.confirm_rejection(call.language, "mail_connect_personal", "missing_credentials")
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize("tool", sorted(MAIL_CALLS))
 async def test_guest_mail_authorization(call: ToolSession, tool: str) -> None:
     binding_id = f"missing-{call.key}"
@@ -1214,3 +1612,37 @@ async def test_guest_mail_authorization(call: ToolSession, tool: str) -> None:
     assert result.status == "failed" and result.error is not None, result.result
     assert "arguments failed validation" not in result.error.message, result.error
     assert binding_id in result.error.message, result.error
+    call.vm.confirm_rejection(call.language, tool, "missing_binding")
+
+
+@pytest.mark.parametrize("tool", sorted(builtin_tool_ids()))
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+async def test_guest_tool_boundary(
+    language: CapabilityLanguage,
+    tool: str,
+    sandbox_client: SandboxClient,
+    system_user_id: str,
+    unique_id: str,
+    vm: ToolVm,
+) -> None:
+    """Each negative case needs its own VM. A rejected capability terminates the invocation."""
+    reply = await vm.invoke(
+        sandbox_client,
+        language,
+        system_user_id,
+        tool,
+        {"unexpected_vm_argument": True},
+        execution_id=unique_id,
+    )
+    assert reply.status == "failed" and reply.error is not None, reply.status
+    if tool in GRAPH_ONLY:
+        assert reply.error.stage == "security"
+        assert "Tool is not published" in reply.error.message
+    else:
+        assert reply.error.stage == "runtime", reply.error
+        assert f"Tool {tool} arguments failed validation" in reply.error.message
+        assert (
+            "extra_forbidden" in reply.error.message
+            and "unexpected_vm_argument" in reply.error.message
+        )
+    vm.confirm_rejection(language, tool, "boundary")

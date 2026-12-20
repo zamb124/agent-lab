@@ -32,6 +32,8 @@ from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 
+from core.utils.time import CalendarDay
+
 
 class ScanFlow(StrEnum):
     RECEIVE = "receive"
@@ -93,7 +95,7 @@ class ScanResolution:
     packaging_qty: Decimal | None = None
     lot_name: str | None = None
     """GS1 (10) — имя партии, когда код нёс её, но партия ещё не создана."""
-    expiration_date: date | None = None
+    expiration_date: CalendarDay | None = None
     """GS1 (17) — срок годности из этикетки."""
 
 
@@ -115,7 +117,7 @@ class ScanLineDraft:
     owner_entity_id: str | None = None
     lot_name: str | None = None
     """Имя партии для заведения на приёмке, когда ``lot_id`` ещё нет."""
-    expiration_date: date | None = None
+    expiration_date: CalendarDay | None = None
     """Срок годности новой партии (manual/GS1-ввод)."""
 
 
@@ -164,7 +166,7 @@ class ScanContext:
     owner_entity_id: str | None = None
     lot_name: str | None = None
     """Введённое имя партии — заводится на коммите по политике типа операции."""
-    expiration_date: date | None = None
+    expiration_date: CalendarDay | None = None
 
 
 # --- машина состояний --------------------------------------------------------

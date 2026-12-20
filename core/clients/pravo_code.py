@@ -11,6 +11,7 @@ from pydantic import Field
 
 from core.clients.pravo import PravoClient, PravoClientError
 from core.models import StrictBaseModel
+from core.utils.time import CalendarDay
 
 _ARTICLE = re.compile(r"Статья (\d+(?:\.\d+(?:-\d+)?)?)\.(?: (.*))?$")
 _INTERNAL = re.compile(r"^hash=0{64}&gounitid=[a-z0-9_:~-]*_a(\d+(?::\d+(?:-\d+)?~)?)(?:_|$)")
@@ -43,7 +44,7 @@ class PravoCode(StrictBaseModel):
     abbreviation: str = Field(min_length=1, max_length=32)
     identity: str = Field(min_length=1)
     document_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
-    edition: date
+    edition: CalendarDay
     body_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     first_article: int = Field(default=1, ge=1)
     last_article: int = Field(ge=1)

@@ -1,4 +1,4 @@
-"""Запрет обходов единого времени в серверном коде приложений и ядра."""
+"""Запрет обходов единого времени в коде платформы."""
 
 import ast
 from pathlib import Path
@@ -12,7 +12,7 @@ _DATETIME = {"datetime", "datetime.datetime", "date", "datetime.date"}
 
 def violations(path: Path, text: str) -> list[tuple[int, str]]:
     if path == _CLOCK or not any(
-        k in text for k in ("datetime", "Datetime", "Instant", "tzinfo", ".today", "astimezone")
+        k in text for k in ("datetime", "Datetime", "Instant", "tzinfo", ".today", "astimezone", ".fromisoformat")
     ):
         return []
     tree = ast.parse(text, str(path))
@@ -100,6 +100,8 @@ def violations(path: Path, text: str) -> list[tuple[int, str]]:
         if method == "astimezone" and not explicit_zone(node, 0, "tz"):
             errors.append((node.lineno, "Implicit host timezone"))
         if receiver in _DATETIME:
+            if method == "fromisoformat" and receiver == "datetime.date":
+                errors.append((node.lineno, "Use parse_calendar_day"))
             if method == "fromisoformat" and receiver == "datetime.datetime":
                 errors.append((node.lineno, "Use parse_instant or parse_calendar_instant"))
             if method in _FORBIDDEN:
@@ -113,7 +115,7 @@ def violations(path: Path, text: str) -> list[tuple[int, str]]:
 
 def main() -> int:
     failures = 0
-    for root in ("apps", "core"):
+    for root in ("apps", "core", "sdk", "desktop", "mobile", "scripts"):
         for path in sorted((REPO_ROOT / root).rglob("*.py")):
             relative = path.relative_to(REPO_ROOT)
             for line, message in violations(relative, path.read_text(encoding="utf-8")):

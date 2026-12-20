@@ -24,7 +24,30 @@ _THEME = """
 """
 
 
+_STATE = """
+    const shell = document.querySelector('companion-shell')?.shadowRoot;
+    return JSON.stringify({
+        shell: !!shell,
+        theme: !!shell?.querySelector('.themecorner button.theme'),
+        cta: !!shell?.querySelector('.center button.cta'),
+        ctaEnabled: !!shell?.querySelector('.center button.cta:enabled'),
+        img: shell?.querySelector('.center img')?.naturalWidth ?? null,
+        fonts: document.fonts.status,
+        url: location.href,
+        focus: document.hasFocus(),
+    });
+"""
+
+
 async def _theme(app: NativeApp, previous: str | None = None) -> tuple[str, float, float]:
+    try:
+        return await _theme_wait(app, previous)
+    except TimeoutError:
+        print(f"THEME-STATE {await app.driver.execute(_STATE)}", file=sys.stderr)
+        raise
+
+
+async def _theme_wait(app: NativeApp, previous: str | None = None) -> tuple[str, float, float]:
     async with asyncio.timeout(30):
         while True:
             result = await app.driver.execute(_THEME)

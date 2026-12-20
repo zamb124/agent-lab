@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from pydantic import Field, field_validator, model_validator
 
 from core.models import StrictBaseModel
+from core.utils.time import CalendarDay
 
 
 class MemoryBankRef(StrictBaseModel):
@@ -26,8 +27,8 @@ class MemoryPeriod(StrictBaseModel):
     """Период действия одной редакции. Правая граница исключена."""
 
     key: str = Field(min_length=1, max_length=150)
-    valid_from: date
-    valid_until: date | None = None
+    valid_from: CalendarDay
+    valid_until: CalendarDay | None = None
 
     def includes(self, day: date) -> bool:
         return self.valid_from <= day and (self.valid_until is None or day < self.valid_until)
@@ -67,7 +68,7 @@ class MemoryArticle(StrictBaseModel):
 
 class MemoryEdition(StrictBaseModel):
     base_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    as_of: date
+    as_of: CalendarDay
     source_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
@@ -124,7 +125,7 @@ class MemoryCatalog(StrictBaseModel):
 class PublicationRecallRequest(StrictBaseModel):
     publication_id: str = Field(min_length=1, max_length=100)
     revision: int | None = Field(default=None, ge=1)
-    as_of: date | None = None
+    as_of: CalendarDay | None = None
     query: str = Field(min_length=1, max_length=16000)
     max_tokens: int = Field(default=2048, ge=128, le=16384)
     budget: str = Field(default="standard", pattern="^(narrow|standard|wide)$")

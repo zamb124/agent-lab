@@ -1,6 +1,7 @@
 import { createHash, createPrivateKey, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { unixSecondsToMilliseconds, utcFromMilliseconds, utcNow } from '../../core/frontend/static/lib/utils/utc-clock.ts';
 import type { listings } from './aso.ts';
 
 type Row = ReturnType<typeof listings>[number];
@@ -130,6 +131,7 @@ async function play(out: string, rows: Row[]) {
     const host = 'https://androidpublisher.googleapis.com/';
     const call = api(host + path, token);
     const edit = await call<{ id: string; expiryTimeSeconds: string }>('', 'POST', {});
+    const expiresAt = utcFromMilliseconds(unixSecondsToMilliseconds(edit.expiryTimeSeconds));
     const base = '/' + edit.id;
     const internal = await call<{ releases?: { versionCodes: string[] }[] }>(base + '/tracks/internal');
     console.log(rows[0]!.key, 'Play internal', internal.releases?.flatMap(r => r.versionCodes));
@@ -162,7 +164,7 @@ async function play(out: string, rows: Row[]) {
     }
     console.log(rows[0]!.key, 'Play · RU/EN · тексты и снимки загружены во временную сессию');
     await call(base + ':validate', 'POST');
-    return 'Play · временная проверка до ' + new Date(Number(edit.expiryTimeSeconds) * 1000).toISOString() +
+    return 'Play · временная проверка до ' + expiresAt +
         ' · без сохранения в консоли';
 }
 
@@ -174,7 +176,7 @@ async function ruStoreToken() {
     const key = createPrivateKey({ key: Buffer.from(readFileSync(requireValue('RUSTORE_KEY_FILE'), 'utf8'), 'base64'),
         type: 'pkcs8', format: 'der' });
     if (key.asymmetricKeyType !== 'rsa') throw new Error('RuStore · нужен ключ RSA');
-    const timestamp = new Date().toISOString();
+    const timestamp = utcNow();
     const signature = sign('RSA-SHA512', Buffer.from(keyId + timestamp), key).toString('base64');
     const response = await request(ruApi + 'auth/', 'POST', JSON.stringify({ keyId, timestamp, signature }),
         { 'Content-Type': 'application/json' });

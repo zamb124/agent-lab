@@ -27,6 +27,7 @@ from pydantic import TypeAdapter
 from starlette.types import ASGIApp, Message, Receive, Send
 
 from core.identity.mcp_clients import CLIENTS, OAUTH_PATH, RESOURCE_PATH
+from core.integrations.mcp import MCP_PROTOCOL_VERSION
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 
 
@@ -315,11 +316,34 @@ async def _check_sdks(
 ) -> None:
     """Compare one grant, one interval and one rejected limit across all clients."""
     invalid: MeetingWindow = {**window, "limit": 0}
+    async with httpx.AsyncClient(base_url=base, trust_env=False, timeout=30) as browser:
+        response = await browser.post(
+            RESOURCE_PATH,
+            headers={
+                "Authorization": "Bearer " + credential,
+                "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+            },
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "calendar_list", "arguments": invalid},
+            },
+        )
+        assert response.status_code == 200
+        frame = parse_json_object(response.content)
+        if "error" in frame:
+            assert require_json_object(frame["error"])["code"] == -32602
+            code = "mcp_invalid"
+        else:
+            result = require_json_object(frame["result"])
+            assert result["isError"] is True and "structuredContent" not in result
+            code = require_json_object(result["_meta"])["linnex/error"]
+            assert isinstance(code, str) and code
     async with _platform(profile, "calendar", "list", "--args", "-") as cli:
         data, error = await cli.communicate(json.dumps(invalid).encode())
         assert cli.returncode == EXIT_INVALID and not data
-        code = parse_json_object(error)["error_code"]
-        assert code == "mcp_invalid"
+        assert parse_json_object(error)["error_code"] == code
     client = PlatformClient(PlatformContext("default", base, credential, ""), timeout=30)
     try:
         calendar = AgentClient(client).calendar

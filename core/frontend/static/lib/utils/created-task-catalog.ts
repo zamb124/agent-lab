@@ -1,4 +1,4 @@
-import { readInstantMilliseconds } from './instant.js';
+import { requireUtcInstant } from './instant.js';
 import { isWorkItemState } from './work-item-display.js';
 import { HttpError, httpRequest } from '../events/http.js';
 import { isPlainRecord } from '../events/payload.js';
@@ -45,9 +45,8 @@ export class CreatedTaskCatalog {
                 || item.created_by.actor_kind !== 'user' || item.created_by.user_id !== userId
                 || ('work_item_id' in lookup && lookup.work_item_id !== item.work_item_id)
                 || typeof item.work_item_id !== 'string' || !item.work_item_id || typeof item.title !== 'string'
-                || !isWorkItemState(item.state) || typeof item.created_at !== 'string'
-                || readInstantMilliseconds(item.created_at) === null) throw new Error('worktracker: invalid personal task');
-            return { work_item_id: item.work_item_id, title: item.title, created_at: item.created_at, state: item.state };
+                || !isWorkItemState(item.state)) throw new Error('worktracker: invalid personal task');
+            return { work_item_id: item.work_item_id, title: item.title, created_at: requireUtcInstant(item.created_at), state: item.state };
         });
         return { items, total: page.total };
     }

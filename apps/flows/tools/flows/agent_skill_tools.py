@@ -88,6 +88,7 @@ async def activate_agent_skill(host: AgentSkillRuntimeHost, skill_id: str) -> bo
 
 
 @SandboxTool.declare(
+    listed_in_platform_tool_docs=False,
     name="load_agent_skill",
     description=(
         "Load full Agent Skill instructions into context and unlock that skill's tools. "
@@ -134,6 +135,7 @@ async def load_agent_skill(agent_skill_id: str, *, state: "ExecutionState") -> J
 
 
 @SandboxTool.declare(
+    listed_in_platform_tool_docs=False,
     name="read_agent_skill_reference",
     description=(
         "Read a Tier-3 methodology/asset file listed in a loaded Agent Skill "

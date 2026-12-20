@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Literal, TypedDict
 from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import Field, field_validator
 
 from core.models import StrictBaseModel
-from core.utils.time import Instant
+from core.utils.time import CalendarDay, Instant
 
 CrawlJobTrigger = Literal["scheduler", "manual", "api"]
 CrawlJobStatus = Literal["running", "completed", "failed"]
@@ -71,8 +70,8 @@ class SitemapEntry(StrictBaseModel):
 class CrawlStructuralSignals(StrictBaseModel):
     title: str | None = None
     description: str | None = None
-    date_published: date | None = None
-    date_modified: date | None = None
+    date_published: CalendarDay | None = None
+    date_modified: CalendarDay | None = None
     author: str | None = None
     publisher: str | None = None
     og_image_url: str | None = None
@@ -95,8 +94,8 @@ class CrawlFetchResult(StrictBaseModel):
 
 class CrawlPageFilterMetadata(StrictBaseModel):
     content_type: CrawlContentType
-    date_published: date | None = None
-    date_modified: date | None = None
+    date_published: CalendarDay | None = None
+    date_modified: CalendarDay | None = None
     date_precision: CrawlDatePrecision | None = None
     primary_topic: str = Field(..., min_length=1, max_length=64)
     topic_tags: list[str] = Field(..., min_length=2, max_length=5)

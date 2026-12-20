@@ -479,11 +479,21 @@ async def test_devin_reads_shared_settings(tmp_path: Path):
 async def test_vibe_registration(tmp_path: Path):
     resource = "https://example.invalid" + RESOURCE_PATH
     command = CLIENTS["Mistral Vibe"]
-    # Persist the actual OAuth registration without launching a browser for example.invalid.
-    async with _cli(tmp_path, command.binary, *command.registration, resource, "--no-login") as process:
-        await process.communicate()
-        assert process.returncode == 0
-    config = tomllib.loads((tmp_path / ".vibe/config.toml").read_text())
+    path = tmp_path / ".vibe/config.toml"
+
+    async def register(url: str) -> int:
+        async with _cli(tmp_path, command.binary, *command.registration, url, "--no-login") as process:
+            _ = await process.communicate()
+            assert process.returncode is not None
+            return process.returncode
+
+    assert await register(resource) == 0
+    before = path.read_bytes()
+    config = tomllib.loads(before.decode())
     server, = config["mcp_servers"]
     assert server["name"] == "linnex" and server["url"] == resource
     assert server["transport"] == "streamable-http" and server["auth"]["type"] == "oauth"
+    assert await register(resource) == 0
+    assert path.read_bytes() == before
+    assert await register("https://other.invalid" + RESOURCE_PATH) != 0
+    assert path.read_bytes() == before

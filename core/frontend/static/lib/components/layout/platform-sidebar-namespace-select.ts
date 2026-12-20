@@ -193,6 +193,7 @@ export class PlatformSidebarNamespaceSelect extends PlatformElement {
 
     private matchesQuery(): PlatformMenuItem[] {
         const query = this.query.trim().toLowerCase();
+        const words = query.replace(/[\s_-]+/g, ' ');
         const rows: PlatformMenuItem[] = [];
         const choices = this.choices;
         const titles = new Set<string>();
@@ -205,10 +206,13 @@ export class PlatformSidebarNamespaceSelect extends PlatformElement {
         for (const { name, title } of choices) {
             const id = name.toLowerCase();
             const text = title.toLowerCase();
-            if (query && !id.includes(query) && !text.includes(query)) continue;
-            const row = { id: name, label: title, selected: this.value === name,
-                ...(name && (duplicates.has(text) || !text.includes(query)) ? { description: name } : {}) };
+            const titleMatch = text.includes(query);
+            if (!titleMatch && !id.includes(query) && !id.replace(/[_-]+/g, ' ').includes(words)) continue;
+            const row: PlatformMenuItem = { id: name, label: title, selected: this.value === name };
+            if (name && text !== id && (duplicates.has(text) || !titleMatch)) row.description = name;
+            // Keep the current workspace in view, even on page two. An explicit search wins.
             if (query && id === query) rows.unshift(row);
+            else if (!query && row.selected && name) rows.splice(this.allLabel ? 1 : 0, 0, row);
             else rows.push(row);
         }
         return rows;

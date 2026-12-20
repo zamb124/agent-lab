@@ -112,8 +112,23 @@ async def a2a_wait_task_completed(
         return task
     task_id = task.get("id")
     assert isinstance(task_id, str) and task_id, data
+    return await a2a_wait_task_by_id(
+        client, headers, flow_id=flow_id, task_id=task_id,
+        poll_seconds=poll_seconds, poll_interval_seconds=poll_interval_seconds,
+    )
+
+
+async def a2a_wait_task_by_id(
+    client: Any,
+    headers: dict[str, str],
+    *,
+    flow_id: str,
+    task_id: str,
+    poll_seconds: float = A2A_GET_TASK_POLL_SECONDS,
+    poll_interval_seconds: float = A2A_GET_TASK_POLL_INTERVAL_SECONDS,
+) -> dict[str, Any]:
     deadline = time.monotonic() + poll_seconds
-    last = data
+    last = None
     while time.monotonic() < deadline:
         poll = await client.post(
             f"/flows/api/v1/{flow_id}",
@@ -123,6 +138,7 @@ async def a2a_wait_task_completed(
         assert poll.status_code == 200, poll.text
         last = poll.json()
         polled = a2a_task(last)
+        assert polled["id"] == task_id, last
         if a2a_task_state(polled) not in A2A_OPEN_STATES:
             assert a2a_task_state(polled) == "TASK_STATE_COMPLETED", last
             return polled
@@ -182,5 +198,6 @@ __all__ = [
     "a2a_task",
     "a2a_task_state",
     "a2a_text_message",
+    "a2a_wait_task_by_id",
     "a2a_wait_task_completed",
 ]

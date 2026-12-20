@@ -24,6 +24,8 @@ from pathlib import Path
 
 import yaml
 
+from core.utils.time import parse_calendar_day
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 BLOG_DIR = REPO_ROOT / "blog"
 BLOG_ASSETS_DIR = REPO_ROOT / "apps" / "frontend" / "ui" / "assets" / "images" / "blog"
@@ -165,14 +167,12 @@ def _check_brand_literals(source: BlogSource, errors: list[str]) -> None:
 
 
 def _parse_iso(value: object) -> date | None:
-    if isinstance(value, date):
-        return value
-    if isinstance(value, str):
-        try:
-            return date.fromisoformat(value.strip())
-        except ValueError:
-            return None
-    return None
+    if not isinstance(value, date | str):
+        return None
+    try:
+        return parse_calendar_day(value)
+    except ValueError:
+        return None
 
 
 def _check_frontmatter(source: BlogSource, errors: list[str]) -> None:

@@ -29,7 +29,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime, time
+from datetime import UTC, datetime, time
 from email.utils import format_datetime
 from html import escape
 from pathlib import Path
@@ -41,6 +41,7 @@ from PIL import Image
 from pydantic import BaseModel, Field, TypeAdapter
 
 from core.types import JsonObject, require_json_object
+from core.utils.time import CalendarDay, parse_calendar_day, utcnow
 from scripts.seo.seo_config import platform_name, seo_base_url
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -203,21 +204,12 @@ class PostSource:
 class PostFrontmatter(BaseModel):
     title: str = Field(min_length=1)
     summary: str = Field(min_length=1)
-    date: date | str
-    updated: date | str | None = None
+    date: CalendarDay
+    updated: CalendarDay | None = None
     author: str = Field(default=PLATFORM_NAME, min_length=1)
     tags: tuple[str, ...] = ()
     draft: bool = False
     cover: str | None = Field(default=None, min_length=1)
-
-
-def _date_text(value: date | str) -> str:
-    if isinstance(value, date):
-        return value.isoformat()
-    text = value.strip()
-    if text == "":
-        raise ValueError("Дата публикации не может быть пустой")
-    return text
 
 
 def _parse_post(path: Path, slug: str) -> PostSource:
@@ -229,8 +221,8 @@ def _parse_post(path: Path, slug: str) -> PostSource:
     body = raw[match.end() :]
     title = meta.title.strip()
     summary = meta.summary.strip()
-    publication_date = _date_text(meta.date)
-    updated = publication_date if meta.updated is None else _date_text(meta.updated)
+    publication_date = meta.date.isoformat()
+    updated = publication_date if meta.updated is None else meta.updated.isoformat()
     body_html = markdown.markdown(body, extensions=_MD_EXTENSIONS).strip()
     if not body_html:
         raise ValueError(f"{path}: пустое тело после frontmatter")
@@ -254,7 +246,7 @@ def _parse_post(path: Path, slug: str) -> PostSource:
 
 
 def _human_date(iso: str, locale: str) -> str:
-    parsed = date.fromisoformat(iso)
+    parsed = parse_calendar_day(iso)
     months = _MONTHS_EN if locale == "en" else _MONTHS_RU
     return f"{parsed.day} {months[parsed.month - 1]} {parsed.year}"
 
@@ -374,7 +366,7 @@ def _render_shell(post: PostSource, *, locale: str, has_en: bool) -> str:
         "BLOG_URL": f"{SEO_BASE_URL}/{prefix}blog",
         "PRODUCTS_URL": f"{SEO_BASE_URL}/{prefix}products/agents",
         "DOC_PREFIX": "en/" if is_en else "",
-        "YEAR": str(datetime.now(UTC).year),
+        "YEAR": str(utcnow().year),
         "NAV_HOME": "Home" if is_en else "Главная",
         "NAV_DOCS": "Documentation" if is_en else "Документация",
         "NAV_PRODUCTS": "Products" if is_en else "Продукты",
@@ -396,7 +388,7 @@ def _render_shell(post: PostSource, *, locale: str, has_en: bool) -> str:
 def _feed_xml(posts: list[tuple[PostSource, PostSource | None]]) -> str:
     items: list[str] = []
     for ru, _en in sorted(posts, key=lambda p: p[0].date, reverse=True)[:20]:
-        pub = format_datetime(datetime.combine(date.fromisoformat(ru.date), time.min, tzinfo=UTC))
+        pub = format_datetime(datetime.combine(parse_calendar_day(ru.date), time.min, tzinfo=UTC))
         title = escape(ru.title.replace("{platformName}", PLATFORM_NAME))
         summary = escape(ru.summary.replace("{platformName}", PLATFORM_NAME))
         enclosure = ""

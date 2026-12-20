@@ -159,15 +159,20 @@ if _flows_worker_broker is None or id(process_flow_task.broker) != id(_flows_wor
     )
 
 
-def pytest_sessionfinish(session, exitstatus):
-    shutdown_tracing()
-    from tests.fixtures.aiohttp_cleanup import (
-        close_all_open_aiohttp_sessions_sync,
-        shutdown_test_logging_handlers,
-    )
+@pytest_asyncio.fixture(scope="session", autouse=True)
+async def close_test_http_sessions():
+    """Finish pending HTTP transports before pytest closes the shared event loop."""
+    from tests.fixtures.aiohttp_cleanup import close_all_open_aiohttp_sessions
 
-    close_all_open_aiohttp_sessions_sync()
-    shutdown_test_logging_handlers()
+    yield
+    await close_all_open_aiohttp_sessions()
+
+
+def pytest_sessionfinish(session, exitstatus):
+    import logging
+
+    shutdown_tracing()
+    logging.shutdown()
 
 
 def _expected_migration_names(script_location: str) -> list[str]:

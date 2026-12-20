@@ -1,4 +1,4 @@
-import { readInstantDate, utcInstant } from '../utils/instant.js';
+import { instantMilliseconds } from '../utils/instant.js';
 import { waitForPlatformMotion } from '../utils/motion.js';
 import { mobileShell } from '../utils/mobile-shell.js';
 import { MobileDrafts } from '../utils/mobile-drafts.js';
@@ -525,13 +525,13 @@ export class FlowUiWorkspace extends PlatformElement {
         yesterday.setDate(today.getDate() - 1);
         const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' });
         const day = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
-        const groups = new Map<string, ChatSession[]>();
+        const groups = new Map<string, { item: ChatSession; at: number }[]>();
         for (const item of this._items) {
-            const date = readInstantDate(item.last_activity);
-            const group = date && date >= today ? 'sessions_today' : date && date >= yesterday ? 'sessions_yesterday' : 'sessions_earlier';
+            const at = instantMilliseconds(item.last_activity);
+            const group = at >= today.getTime() ? 'sessions_today' : at >= yesterday.getTime() ? 'sessions_yesterday' : 'sessions_earlier';
             const rows = groups.get(group);
-            if (rows) rows.push(item);
-            else groups.set(group, [item]);
+            if (rows) rows.push({ item, at });
+            else groups.set(group, [{ item, at }]);
         }
         const next = this._next;
         const failed = this._failedAt;
@@ -539,9 +539,8 @@ export class FlowUiWorkspace extends PlatformElement {
             ${query && !this._waiting && !this._request && !failed && groups.size ? html`<div class="count" role="status">${labelFor('sessions_found')} · ${this._total}</div>` : nothing}
             ${Array.from(groups, ([group, rows]) => html`
                 <h3>${labelFor(group)}</h3>
-                ${repeat(rows, item => item.session_id, item => {
+                ${repeat(rows, ({ item }) => item.session_id, ({ item, at }) => {
                     const title = sessionLabel(item, locale);
-                    const date = readInstantDate(item.last_activity);
                     const project = this._projects.find(p => p.project_id === item.project_id);
                     const source = [project?.name ?? labelFor('project_none'), item.flow_name, item.branch_id === 'default' ? '' : item.branch_id].filter(Boolean).join(' · ');
                     const targets = this._projects.filter(p => p.revision && !p.archived && p.project_id !== item.project_id);
@@ -550,7 +549,7 @@ export class FlowUiWorkspace extends PlatformElement {
                         aria-current=${item.context_id === this._active && item.flow_id === this._chat.flowId ? 'page' : nothing}
                         @click=${() => this._select(item)}>
                         <span>${this._highlight(title, query)}</span>
-                        ${date ? html`<time datetime=${utcInstant(item.last_activity)}>${date >= today ? time.format(date) : day.format(date)}</time>` : nothing}
+                        <time datetime=${item.last_activity}>${at >= today.getTime() ? time.format(at) : day.format(at)}</time>
                         ${query && item.snippet ? html`<span class="excerpt">${this._highlight(item.snippet, query)}</span>` : nothing}
                         ${query || item.flow_id !== this._chat.flowId || item.branch_id !== this._chat.client?.target.branchId
                             ? html`<span class="source">${source}</span>` : nothing}

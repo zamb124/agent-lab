@@ -543,7 +543,10 @@ mod tests {
                 assert!(isolated.status.is_empty());
                 assert_ne!(isolated.workspace.revision, before.revision);
                 let path = Path::new(&isolated.workspace.workspace_folder).join("notes.txt");
-                assert_eq!(fs::read_to_string(&path).unwrap(), "initial\n");
+                assert_eq!(
+                    fs::read_to_string(&path).unwrap().replace("\r\n", "\n"),
+                    "initial\n"
+                );
                 fs::write(&path, id).unwrap();
                 paths.push(path);
                 assert!(scope

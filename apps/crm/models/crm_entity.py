@@ -27,7 +27,7 @@ from core.types import (
     require_json_array,
     require_json_object,
 )
-from core.utils.time import parse_instant, utcnow
+from core.utils.time import parse_calendar_day, parse_instant, parse_utc_input, utcnow
 
 logger = get_logger(__name__)
 
@@ -52,16 +52,6 @@ _SKIP_SEARCH_ATTRIBUTE_KEYS = frozenset(
         "ai_analysis_last_error_at",
     }
 )
-
-
-def _note_date_value(value: JsonValue | date | datetime) -> date:
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    if isinstance(value, str) and value != "":
-        return date.fromisoformat(value[:10])
-    raise ValueError("note_date is required")
 
 
 # Функциональные слова без содержательной нагрузки: в OR-запросе совпадение
@@ -180,7 +170,7 @@ class CRMEntity(PlatformModel):
             parsed = require_json_object(row, "note_date")
             row_company_id = parsed.get("company_id")
             namespace = parsed.get("namespace")
-            note_date = _note_date_value(parsed.get("note_date"))
+            note_date = parse_calendar_day(parsed.get("note_date"))
             if not isinstance(row_company_id, str) or row_company_id == "":
                 raise ValueError("company_id is required")
             if not isinstance(namespace, str) or namespace == "":
@@ -1136,17 +1126,11 @@ def _coerce_scalar(field_type: str, value: JsonValue | date | datetime) -> _Filt
             return value
         raise ValueError("Boolean filter value must be bool")
     if field_type == "date":
-        if isinstance(value, datetime):
-            return value.date()
-        if isinstance(value, date):
-            return value
-        if isinstance(value, str):
-            return date.fromisoformat(value)
-        raise ValueError("Unsupported date filter value type")
+        return parse_calendar_day(value)
     if field_type == "datetime":
         if not isinstance(value, datetime | str):
             raise ValueError("Expected a timestamp with a timezone")
-        return parse_instant(value)
+        return parse_utc_input(value)
     if value is None or isinstance(value, str | int | float | bool):
         return value
     raise ValueError("Scalar filter value must be string, number, boolean, or null")

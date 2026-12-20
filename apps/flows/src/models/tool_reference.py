@@ -13,6 +13,7 @@ from oxyde import Field as DbField
 from oxyde import Q
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
+from core.capabilities.models import ProgramSource
 from core.context.context import get_context
 from core.integrations.mcp import (
     MCPDiscoveredTool,
@@ -75,7 +76,7 @@ class ToolReference(CompanyScopedModel):
         default=None,
         description="Имя entrypoint-функции code tool; None = первая функция в source",
     )
-    code: str | None = DbField(default=None, db_type="TEXT", description="Код инструмента")
+    code: ProgramSource | None = DbField(default=None, db_type="TEXT", description="Код инструмента")
     permission: list[str] = Field(
         default_factory=list,
         description="Группы с доступом к tool. Пустой список = доступ для всех",
@@ -401,7 +402,7 @@ class ToolCreateRequest(StrictBaseModel):
     tool_id: str
     title: str | None = None
     description: str | None = None
-    code: str | None = None
+    code: ProgramSource | None = None
     language: str = "python"
     entrypoint: str | None = None
     parameters_schema: JsonObject
@@ -413,7 +414,7 @@ class ToolResponse(StrictBaseModel):
     tool_id: str
     title: str | None
     description: str | None
-    code: str | None = None
+    code: ProgramSource | None = None
     language: str = "python"
     entrypoint: str | None = None
     parameters_schema: JsonObject | None = None

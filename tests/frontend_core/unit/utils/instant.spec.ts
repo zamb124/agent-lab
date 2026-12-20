@@ -2,9 +2,16 @@ import days from '../../../fixtures/calendar_days.json';
 import examples from '../../../fixtures/instant_wire.json';
 import samples from '../../../fixtures/local_minutes.json';
 import { describe, expect, it } from 'vitest';
-import { before, calendarDay, calendarInterval, dayBoundary, dayLimitUTC, lastCalendarDay, localMinute, moveInterval, parseDateInputLocal, readInstantMilliseconds, requireUtcInstant, resolveMinute, utcInstant, utcNow } from '../../../../core/frontend/static/lib/utils/instant.js';
+import { before, isCalendarDay, calendarDay, calendarInterval, dayBoundary, dayLimitUTC, lastCalendarDay, localMinute, moveInterval, parseDateInputLocal, readInstantMilliseconds, requireUtcInstant, resolveMinute, utcInstant, utcNow } from '../../../../core/frontend/static/lib/utils/instant.js';
 
 describe('calendar instants', () => {
+    it('accepts only real calendar days and rejects implicit times', () => {
+        expect(isCalendarDay('2028-02-29')).toBe(true);
+        for (const value of ['2026-02-29', '0000-01-01', '2026-04-31', '20260201', '2026-02-01T00:00:00Z', null, 0]) {
+            expect(isCalendarDay(value)).toBe(false);
+        }
+    });
+
     it('accepts only UTC wire strings and preserves the server precision', () => {
         const value = '2026-10-25T01:30:00.123450Z';
         expect(requireUtcInstant(value)).toBe(value);

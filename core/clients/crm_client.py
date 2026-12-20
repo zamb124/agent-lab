@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import date as Date
 from typing import Literal
 from urllib.parse import quote, urlencode
 
@@ -303,8 +302,8 @@ class CrmClient:
             "name": args.name.strip(),
             "description": args.description,
         }
-        if args.note_date is not None and str(args.note_date).strip():
-            body["note_date"] = str(args.note_date).strip()
+        if args.note_date is not None:
+            body["note_date"] = args.note_date
         raw = await self._http.post(
             "crm",
             f"{_API}/entities",
@@ -584,9 +583,7 @@ class CrmClient:
             args = date
         else:
             args = CrmDailySummaryArgs(date=date, namespace=namespace, force_rebuild=force_rebuild)
-        d_raw = args.date.strip()
-        if not d_raw:
-            raise ValueError("date is required")
+        d_raw = args.date
         body: JsonObject = {"date": d_raw, "force_rebuild": bool(args.force_rebuild)}
         if args.namespace is not None and args.namespace.strip():
             body["namespace"] = args.namespace.strip()
@@ -644,9 +641,8 @@ class CrmClient:
             body["entity_subtype"] = args.entity_subtype.strip()
         if args.tags is not None:
             body["tags"] = list(args.tags)
-        if args.note_date is not None and args.note_date.strip():
-            _ = Date.fromisoformat(args.note_date.strip())
-            body["note_date"] = args.note_date.strip()
+        if args.note_date is not None:
+            body["note_date"] = args.note_date
         if not body:
             raise ValueError("crm_update_entity: at least one field to update is required")
         raw = await self._http.put(
@@ -689,10 +685,8 @@ class CrmClient:
                 limit=limit,
                 cursor=cursor,
             )
-        start = args.date_from.strip()
-        end = args.date_to.strip() if args.date_to and args.date_to.strip() else start
-        _ = Date.fromisoformat(start)
-        _ = Date.fromisoformat(end)
+        start = args.date_from
+        end = args.date_to if args.date_to is not None else start
         ns = self._resolve_namespace(args.namespace)
         if start == end:
             filters: JsonObject = {"field": "note_date", "op": "$eq", "value": start}
@@ -838,10 +832,8 @@ class CrmClient:
                 namespace=namespace,
                 force_rebuild=force_rebuild,
             )
-        start = args.date_from.strip()
-        end = args.date_to.strip()
-        if not start or not end:
-            raise ValueError("date_from and date_to are required")
+        start = args.date_from
+        end = args.date_to
         body: JsonObject = {
             "date_from": start,
             "date_to": end,
@@ -895,8 +887,8 @@ class CrmClient:
             body["entity_subtype"] = args.entity_subtype.strip()
         if args.priority is not None and args.priority.strip():
             body["priority"] = args.priority.strip()
-        if args.due_date is not None and args.due_date.strip():
-            body["due_date"] = args.due_date.strip()
+        if args.due_date is not None:
+            body["due_date"] = args.due_date
         if args.assignees is not None:
             body["assignees"] = list(args.assignees)
         if args.tags is not None:

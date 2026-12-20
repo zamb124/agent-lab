@@ -11,20 +11,69 @@ from zoneinfo import ZoneInfo
 from docx import Document
 from openpyxl import Workbook
 
+from apps.crm.models.api import DailySummaryRequest, EntityUpdate
 from apps.crm.models.crm_entity import CRMEntity
 from apps.crm.services.entity_service import EntityService
 from apps.flows.src.flow_ui.action import validate_flow_ui_action
 from apps.flows.src.models import CronTriggerConfig
 from apps.flows.src.triggers.handlers.cron import cron_trigger_payload
 from apps.geo.models.api import GeoCursorItem
+from apps.search.models.contracts import CrawlStructuralSignals
+from apps.stock.models.api import StockScanLotPayload
+from core.clients.crm_models import CrmListNotesArgs
 from core.data_tables.import_tabular import parse_tabular_bytes
 from core.files.docx_template import DocxTemplateContextError, render_docx_template_bytes
 from core.ui_document.document import FlowUIDocument
 from core.ui_document.protocol import FlowUIActionMessage
-from core.utils.time import parse_calendar_instant, parse_instant
+from core.utils.time import parse_calendar_day, parse_calendar_instant, parse_instant
 
 
 class TestInstantBoundaries(unittest.TestCase):
+    def test_calendar_day_contracts_before_coercion(self) -> None:
+        for model, field in (
+            (CrawlStructuralSignals, "date_published"),
+            (EntityUpdate, "note_date"),
+            (DailySummaryRequest, "date"),
+            (CrmListNotesArgs, "date_from"),
+        ):
+            valid = model.model_validate({field: "2028-02-29"})
+            self.assertEqual(valid.model_dump(mode="json")[field], "2028-02-29")
+            for bad in (0, "20280229", "2026-02-29", "2028-02-29T00:00:00Z", "2028-02-29T00:00:00"):
+                with self.subTest(model=model.__name__, value=bad), self.assertRaises(ValueError):
+                    _ = model.model_validate({field: bad})
+
+    def test_scan_lot_and_nested_scan_context_reject_implicit_time(self) -> None:
+        for field in ("context", "lot"):
+            for expiry in ("2028-02-29", "2028-02-29T00:00:00Z", "2028-02-29T00:00:00", 0):
+                context: dict[str, object] = {"flow": "receive"}
+                data: dict[str, object] = {"warehouse_id": "qa", "context": context}
+                target = context if field == "context" else data
+                target["expiration_date"] = expiry
+                with self.subTest(field=field, expiry=expiry):
+                    if expiry == "2028-02-29":
+                        payload = StockScanLotPayload.model_validate(data)
+                        actual = payload.context.expiration_date if field == "context" else payload.expiration_date
+                        self.assertEqual(actual, date(2028, 2, 29))
+                    else:
+                        with self.assertRaises(ValueError):
+                            _ = StockScanLotPayload.model_validate(data)
+
+    def test_crm_calendar_days_and_utc_filters(self) -> None:
+        day = date(2028, 2, 29)
+        self.assertIs(parse_calendar_day(day), day)
+        self.assertEqual(parse_calendar_day("2028-02-29"), day)
+        with self.assertRaises(ValueError):
+            _ = parse_calendar_day(parse_instant("2028-02-29T00:00:00Z"))
+        validate = EntityService.validate_filter_value_type
+        validate("date", "$eq", "2028-02-29")
+        validate("datetime", "$in", ["2028-02-29T00:00:00.000001Z"])
+        for invalid in ("20280229", "2028-W09-2", "2026-02-29", "2028-02-29T00:00:00Z", "2028-02-29 junk"):
+            with self.subTest(day=invalid), self.assertRaises(ValueError):
+                validate("date", "$in", ["2028-02-29", invalid])
+        for invalid in ("2028-02-29", "2028-02-29T01:00:00", "2028-02-29T01:00:00+01:00"):
+            with self.subTest(stamp=invalid), self.assertRaises(ValueError):
+                validate("datetime", "$eq", invalid)
+
     def test_crm_latest_note_is_an_instant(self) -> None:
         def note(key: str, at: str) -> CRMEntity:
             return CRMEntity(
@@ -39,10 +88,10 @@ class TestInstantBoundaries(unittest.TestCase):
         first = note("a", "2026-10-25T01:30:00Z")
         later = note("b", "2026-10-25T02:30:00.000001+01:00")
         latest = {"notes_count": 2, "max_updated_at": "2026-10-25T01:30:00.000001Z"}
-        self.assertEqual(EntityService._build_source_version([first, later]), latest)
-        self.assertEqual(EntityService._build_source_version([later, first]), latest)
+        self.assertEqual(EntityService.build_note_source_version([first, later]), latest)
+        self.assertEqual(EntityService.build_note_source_version([later, first]), latest)
         self.assertEqual(
-            EntityService._build_source_version([]),
+            EntityService.build_note_source_version([]),
             {"notes_count": 0, "max_updated_at": None},
         )
 
@@ -78,10 +127,10 @@ class TestInstantBoundaries(unittest.TestCase):
         self.assertNotIn("+00:00", result.content)
         for day in ("2026-02-29", "20260202", "2026-W42-2", stamp + "Z"):
             with self.subTest(day=day), self.assertRaises(ValueError):
-                validate_flow_ui_action(action(day, stamp + "Z"), document, {})
+                _ = validate_flow_ui_action(action(day, stamp + "Z"), document, {})
         for bad in (stamp, stamp + "-00:00", stamp + "+01:00"):
             with self.subTest(due=bad), self.assertRaises(ValueError):
-                validate_flow_ui_action(action("2028-02-29", bad), document, {})
+                _ = validate_flow_ui_action(action("2028-02-29", bad), document, {})
 
     def test_calendar_provider(self) -> None:
         local = "2026-10-25T02:30:00.123450"
@@ -91,14 +140,14 @@ class TestInstantBoundaries(unittest.TestCase):
         )
         for zone in (None, "Europe/Berlin"):
             with self.assertRaises(ValueError):
-                parse_calendar_instant(local, zone)
+                _ = parse_calendar_instant(local, zone)
         for offset, hour in (("+02:00", "00"), ("+01:00", "01")):
             self.assertEqual(
                 parse_calendar_instant(local + offset, "Europe/Berlin"),
                 parse_instant(f"2026-10-25T{hour}:30:00.123450Z"),
             )
         with self.assertRaises(ValueError):
-            parse_calendar_instant("2026-03-29T02:30:00", "Europe/Berlin")
+            _ = parse_calendar_instant("2026-03-29T02:30:00", "Europe/Berlin")
 
     def test_cron_fold(self) -> None:
         config = CronTriggerConfig(cron="30 2 * * *", timezone="Europe/Berlin")
@@ -109,18 +158,18 @@ class TestInstantBoundaries(unittest.TestCase):
             self.assertEqual(payload["logical_tick_at"], f"2026-10-25T{hour}:30:00Z")
             self.assertEqual(payload["timezone"], config.timezone)
         with self.assertRaises(ValueError):
-            cron_trigger_payload(config=config, logical_tick_at=local)
+            _ = cron_trigger_payload(config=config, logical_tick_at=local)
 
     def test_geo_round_trip(self) -> None:
-        row = GeoCursorItem(
-            source="osm",
-            region="qa",
-            cursor="one",
-            status="ok",
-            rows_done=1,
-            last_error="",
-            updated_at="2026-10-25T02:30:00.123450+01:00",
-        )
+        row = GeoCursorItem.model_validate({
+            "source": "osm",
+            "region": "qa",
+            "cursor": "one",
+            "status": "ok",
+            "rows_done": 1,
+            "last_error": "",
+            "updated_at": "2026-10-25T02:30:00.123450+01:00",
+        })
         self.assertEqual(row.updated_at, parse_instant("2026-10-25T01:30:00.123450Z"))
         self.assertEqual(row.model_dump(mode="json")["updated_at"], "2026-10-25T01:30:00.123450Z")
         self.assertEqual(GeoCursorItem.model_validate_json(row.model_dump_json()), row)
@@ -128,7 +177,7 @@ class TestInstantBoundaries(unittest.TestCase):
     def test_docx(self) -> None:
         raw = BytesIO()
         doc = Document()
-        doc.add_paragraph("{{ at }}")
+        _ = doc.add_paragraph("{{ at }}")
         doc.save(raw)
         for iso in (False, True):
             value = datetime(
@@ -139,7 +188,7 @@ class TestInstantBoundaries(unittest.TestCase):
                 Document(BytesIO(data)).paragraphs[0].text, "2026-10-25T01:30:00.123450Z"
             )
             with self.assertRaises(DocxTemplateContextError):
-                render_docx_template_bytes(
+                _ = render_docx_template_bytes(
                     raw.getvalue(), {"at": datetime(2026, 1, 1)}, date_iso=iso
                 )
 
@@ -165,7 +214,7 @@ class TestInstantBoundaries(unittest.TestCase):
             (datetime(2026, 10, 25, 2, 30), "yyyy-mm-dd"),
         ):
             with self.assertRaisesRegex(ValueError, "A2"):
-                read(value, fmt)
+                _ = read(value, fmt)
 
     def test_js_and_ts_guard(self) -> None:
         gate = Path("scripts/gates/frontend/instants.sh").resolve()
@@ -174,19 +223,23 @@ class TestInstantBoundaries(unittest.TestCase):
             core = Path(root, "core/frontend")
             app.mkdir(parents=True)
             core.mkdir(parents=True)
+            for name in ("sdk", "desktop", "mobile", "scripts"):
+                Path(root, name).mkdir()
             for ext in ("ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs", "html"):
                 for directory, source in (
                     (app, "const value = new Date(\n input);"),
                     (app, "const value = Date['parse'](input);"),
                     (core, "const value = Date\n .parse(input);"),
                     (core, "const value = now.toISOString();"),
+                    (Path(root, "mobile"), "const value = date.toISOString();"),
+                    (Path(root, "sdk"), "const value = Date.parse(value);"),
                     (app, "a.updated_at.localeCompare(b.updated_at);"),
                     (core, "String(a.created_at).localeCompare(String(b.created_at));"),
                     (app, "const value = utcNow();"),
                 ):
                     with self.subTest(ext=ext, source=source):
                         path = directory / f"sample.{ext}"
-                        path.write_text(source, encoding="utf-8")
+                        _ = path.write_text(source, encoding="utf-8")
                         outcome = subprocess.run(
                             ["bash", str(gate)], cwd=root, capture_output=True, text=True
                         )

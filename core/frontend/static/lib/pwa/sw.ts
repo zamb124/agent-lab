@@ -6,6 +6,7 @@
  * Типы realm'а объявлены локально — lib.webworker несовместим с lib.dom в общем tsconfig.
  */
 
+import { unixSecondsToMilliseconds } from '../utils/utc-clock.js';
 import { uiResponse, warmUi } from './ui-cache.js';
 import { notificationUrl } from './notification-url.js';
 
@@ -483,13 +484,22 @@ sw.addEventListener('push', (event) => {
     payload = { message: event.data.text() };
   }
   const data = pushFields(payload);
-  const deadline = Number(data.countdown) * 1000;
-  if (deadline && deadline <= Date.now()) return;
+  let deadline: number | undefined;
+  if (payload && typeof payload === 'object' && 'countdown' in payload) {
+    try {
+      deadline = unixSecondsToMilliseconds(payload.countdown);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      console.warn('[SW] Invalid countdown');
+      return;
+    }
+    if (deadline <= Date.now()) return;
+  }
   const tag = data.event_id || data.tag || data.type || 'notification';
   event.waitUntil(sw.registration.showNotification(data.title || '__PLATFORM_NAME__', {
-    body: [data.message || data.body, deadline ? new Date(deadline).toLocaleTimeString([], {
+    body: [data.message || data.body, deadline !== undefined ? new Intl.DateTimeFormat(undefined, {
       hour: '2-digit', minute: '2-digit',
-    }) : ''].filter(Boolean).join(' · '),
+    }).format(deadline) : ''].filter(Boolean).join(' · '),
     ...(data.image ? { image: data.image } : {}),
     icon: '/static/core/pwa/icons/icon-192x192.png',
     badge: '/static/core/pwa/icons/badge-72x72.png',

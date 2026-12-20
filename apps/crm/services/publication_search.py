@@ -10,7 +10,7 @@ from apps.crm.models.memory_contracts import MemoryManifest, PublicationRecallRe
 from apps.crm.models.memory_document import MemoryDocument
 from apps.crm.models.memory_release import MemoryRelease
 from core.llm_context.token_counter import SimpleTokenCounter
-from core.utils.time import utcnow
+from core.utils.time import parse_calendar_day, utcnow
 
 _DATE = re.compile(r"\b(?:на(?: дату)?|as of)\s+(\d{2}\.\d{2}\.\d{4}|\d{4}-\d{2}-\d{2})\b", re.I)
 
@@ -57,7 +57,7 @@ def _query_date(request: PublicationRecallRequest) -> date | None:
                 day = (
                     datetime.strptime(value, "%d.%m.%Y").date()
                     if "." in value
-                    else date.fromisoformat(value)
+                    else parse_calendar_day(value)
                 )
             except ValueError:
                 day = None

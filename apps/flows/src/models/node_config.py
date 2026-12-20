@@ -32,6 +32,7 @@ from apps.flows.src.models.urn import extract_resource_id
 from apps.flows.src.reflection import CriticPolicy
 from core.ai.llm_config import LLMCallConfig, validate_fallback_model_configs
 from core.ai.providers import LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER
+from core.capabilities.models import ProgramSource
 from core.context.context import get_context
 from core.datasources.models import DatasourceOperation
 from core.files.file_ref import FileRef
@@ -419,7 +420,7 @@ class NodeConfig(CompanyScopedModel):
     )
 
     # Для code-ноды (inline)
-    code: str | None = DbField(
+    code: ProgramSource | None = DbField(
         default=None,
         db_type="TEXT",
         description="Inline code for isolated language runners",
@@ -871,7 +872,7 @@ class GraphNodeConfig(StrictBaseModel):
     output_mapping: dict[str, str] | None = Field(default=None)
     output_schema: dict[str, JsonValue] | None = Field(default=None)
 
-    code: str | None = Field(default=None)
+    code: ProgramSource | None = Field(default=None)
     language: str = Field(default="python")
     entrypoint: str | None = Field(default=None)
     tool_id: str | None = Field(default=None)

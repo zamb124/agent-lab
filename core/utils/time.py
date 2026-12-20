@@ -113,11 +113,22 @@ def _zone_name(name: str) -> str:
 TimeZoneName = Annotated[str, AfterValidator(_zone_name)]
 
 
-def parse_calendar_day(value: str) -> date:
+def parse_calendar_day(value: date | JsonValue) -> date:
     """Календарный день, без времени, смещения и недельного номера ISO."""
-    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
         raise ValueError("Expected YYYY-MM-DD")
     return date.fromisoformat(value)
+
+
+def _calendar_day_text(value: str) -> str:
+    _ = parse_calendar_day(value)
+    return value
+
+
+CalendarDay = Annotated[date, BeforeValidator(parse_calendar_day)]
+CalendarDayText = Annotated[StrictStr, AfterValidator(_calendar_day_text)]
 
 
 def parse_calendar_instant(value: str, zone: str | None) -> datetime:

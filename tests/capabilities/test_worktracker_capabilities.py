@@ -20,8 +20,11 @@ async def test_worktracker_capabilities_match_owner(sandbox_client) -> None:
     manifest = await sandbox_client.manifest()
     sdk = {c.name: c for c in manifest.capabilities if c.name.startswith("worktracker.")}
     assert sdk.keys() == WORKTRACKER_CAPABILITIES.keys()
-    for name, operation in WORKTRACKER_CAPABILITIES.items():
-        assert sdk[name].input_schema == operation.payload_model.model_json_schema(), name
+    for name, entry in WORKTRACKER_CAPABILITIES.items():
+        assert sdk[name].input_schema == entry.operation.payload_model.model_json_schema(), name
+        assert sdk[name].title == entry.title and sdk[name].description == entry.description
+        assert sdk[name].sdk_namespace == "worktracker"
+        assert sdk[name].sdk_method == name.removeprefix("worktracker.")
     assert "worktracker.get_queue_by_slug" not in sdk
     assert "worktracker.delete_queue" not in sdk
 

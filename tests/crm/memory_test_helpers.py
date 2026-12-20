@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from httpx2 import AsyncClient, Response
 
+from core.files.checksum import compute_content_checksum_sha256
 from core.types import JsonObject, parse_json_value, require_json_array, require_json_object
+from tests.office.access_helpers import upload_txt_document
 
 
 def memory_json(response: Response) -> JsonObject:
@@ -96,6 +98,18 @@ __all__ = [
 
 IMPORT = "/crm/api/v1/memory/import"
 SUBJECT = "Procurement"
+
+
+async def upload_evidence(
+    office_client: AsyncClient, headers: dict[str, str], catalog: str, title: str, text: str,
+    *, end: int | None = None,
+) -> JsonObject:
+    data = text.encode()
+    fid = await upload_txt_document(office_client, headers, catalog_id=catalog, title=title, content=data)
+    return {
+        "subject": SUBJECT, "start": 0, "end": len(text) if end is None else end,
+        "ref": {"file_id": fid, "checksum": compute_content_checksum_sha256(data), "page_start": 0, "page_end": 0},
+    }
 
 
 async def preview_evidence(crm_client, headers, namespace, selections):

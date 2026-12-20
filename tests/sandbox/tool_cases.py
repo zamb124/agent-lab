@@ -2,7 +2,7 @@
 
 from core.types import JsonObject
 
-GRAPH_ONLY = frozenset({"sandbox_codegen"})
+GRAPH_ONLY = frozenset({"sandbox_codegen", "load_agent_skill", "read_agent_skill_reference"})
 
 _FILE = "sandbox.txt"
 _EDITOR = {"flow_id": "form", "branch_id": "design"}

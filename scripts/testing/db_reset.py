@@ -31,7 +31,6 @@ import asyncio
 import subprocess
 import sys
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 from urllib.parse import urlparse
@@ -46,6 +45,7 @@ from asyncpg.exceptions import (
 )
 
 from core.db.migration_manifest import load_migration_manifest
+from core.utils.time import utcnow_iso
 
 # OpenFGA владеет своей схемой. TRUNCATE ломает migrate:
 # "failed to get db version: no next version found".
@@ -461,7 +461,7 @@ async def _main() -> int:
     for db in (0, 1):
         await _flush_redis(redis_host, redis_port, db)
 
-    _ = _TEST_INFRA_EPOCH_FILE.write_text(datetime.now(UTC).isoformat(), encoding="utf-8")
+    _ = _TEST_INFRA_EPOCH_FILE.write_text(utcnow_iso(), encoding="utf-8")
     print("db_test_reset: готово")
     return 0
 
