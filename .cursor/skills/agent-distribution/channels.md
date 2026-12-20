@@ -18,6 +18,10 @@
 | [Kiro](https://kiro.dev/docs/mcp/share/) | Из приложения и веба открывается локальная ссылка Kiro с JSON текущей компании | Проверь подтверждение и локальный возврат в IDE. [Заявка в Kiro Registry](https://kiro.dev/registry/submit/?type=mcp) требует открытого GitHub и принятия условий издателя. |
 | [JetBrains AI Assistant](https://www.jetbrains.com/help/ai-assistant/mcp.html) и [Warp](https://docs.warp.dev/agents/capabilities/mcp/) | Общая кнопка JSON с `mcpServers` | Сохрани соседние записи. Проверь локальный OAuth и первое чтение отдельно для каждого клиента. |
 | [Cline](https://docs.cline.bot/mcp/configuring-mcp-servers) | Фрагмент JSON с явным `streamableHttp` | Проверь HTTP, выдачу прав и чтение. Заявка в каталог подаётся отдельно. |
+| [Gemini Code Assist в VS Code](https://docs.cloud.google.com/gemini/docs/codeassist/use-agentic-chat-pair-programmer) | JSON с `httpUrl` для `~/.gemini/settings.json` | Сохрани остальные настройки. Проверь MCP в агентном режиме, отдельно от Gemini CLI. |
+| [Continue](https://docs.continue.dev/customize/deep-dives/mcp) и [Devin CLI](https://docs.devin.ai/cli) | Общий JSON с JetBrains AI и Warp | Для Continue файл в `.continue/mcpServers/`. Для Devin CLI проверь `devin mcp get linnex` и `devin mcp login linnex`. Команда добавления может молча заменить адрес. |
+| [Kilo Code](https://kilo.ai/docs/automate/mcp/using-in-kilo-code) | JSON для раздела `mcp`, транспорт `remote` | Проверь `kilo mcp auth linnex` и запрос каталога. Заявка в [Marketplace](https://kilo.ai/docs/customize/marketplace) отдельно. |
+| [Mistral Vibe](https://docs.mistral.ai/vibe/code/cli/mcp-servers) | Штатная команда из раздела `commands` | Проверь запись OAuth в конфигурации и вход. Параметр `--no-login` используется только при проверке регистрации. |
 | [Devin Desktop](https://docs.devin.ai/desktop/devin-local/customizations) и другие клиенты MCP | URL из открытой компании | До проверки входа и каталога действий фиксируй статус «совместимость не проверена». |
 
 ## Публичные каталоги

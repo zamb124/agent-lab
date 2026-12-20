@@ -19,6 +19,7 @@ jobs:
               . $body
           } else { exit 125 }
           '@
+          $script:limit = 8000
           function Run($name, $tempValue, $keepEnv, $noWindow) {
             $psi = New-Object System.Diagnostics.ProcessStartInfo
             $psi.FileName = $ps
@@ -40,14 +41,23 @@ jobs:
             $p = [System.Diagnostics.Process]::Start($psi)
             $sw = [Diagnostics.Stopwatch]::StartNew()
             $p.StandardInput.BaseStream.WriteByte(1); $p.StandardInput.BaseStream.Flush(); $p.StandardInput.Close()
-            $done = $p.WaitForExit(20000)
+            $done = $p.WaitForExit($script:limit)
             if (-not $done) { $p.Kill() }
+            if ($script:quiet -and $done) { return }
             Write-Host "[$name] exited=$done code=$($p.ExitCode) ms=$($sw.ElapsedMilliseconds) out=[$($p.StandardOutput.ReadToEnd().Trim())] err=[$($p.StandardError.ReadToEnd().Trim())]"
           }
-          $normalTmp = Join-Path $env:RUNNER_TEMP 'diagtmp'; New-Item -ItemType Directory -Force $normalTmp | Out-Null
-          $verbatim = '\\?\' + (Resolve-Path $normalTmp).Path
-          Run 'A full-env, window'      $null     $true  $false
-          Run 'B full-env, nowindow'    $null     $true  $true
-          Run 'C clean-env, nowindow, normal TEMP' $normalTmp $false $true
-          Run 'D clean-env, nowindow, VERBATIM TEMP' $verbatim $false $true
-          Run 'E clean-env, window, VERBATIM TEMP' $verbatim $false $false
+          $script:quiet = $true
+          $names = [Environment]::GetEnvironmentVariables().Keys | Sort-Object
+          Write-Host "ENV NAMES: $($names -join ',')"
+          foreach ($drop in $names) {
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = $ps; $psi.UseShellExecute=$false; $psi.RedirectStandardInput=$true; $psi.RedirectStandardOutput=$true; $psi.RedirectStandardError=$true; $psi.CreateNoWindow=$true
+            $psi.WorkingDirectory = $env:RUNNER_TEMP
+            $psi.Arguments = '-NoLogo -NoProfile -NonInteractive -Command "' + ($stub -replace '"','\"') + '"'
+            $psi.Environment.Remove($drop) | Out-Null
+            $psi.Environment['LINNEX_SHELL_SCRIPT'] = 'echo hello-jail'
+            $p = [System.Diagnostics.Process]::Start($psi)
+            $p.StandardInput.BaseStream.WriteByte(1); $p.StandardInput.BaseStream.Flush(); $p.StandardInput.Close()
+            if (-not $p.WaitForExit(8000)) { $p.Kill(); Write-Host "BREAKS when dropped: $drop" }
+          }
+          Write-Host "BISECT-DONE"

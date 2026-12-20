@@ -920,6 +920,8 @@ async def test_browser_grant(
         server = {"url": resource}
         assert profiles == [
             {"mcpServers": {"linnex": server}},
+            {"mcpServers": {"linnex": {"httpUrl": resource}}},
+            {"mcp": {"linnex": {**server, "type": "remote"}}},
             {"context_servers": {"linnex": server}},
             {"mcpServers": {"linnex": {**server, "type": "streamableHttp"}}},
         ]
@@ -928,6 +930,7 @@ async def test_browser_grant(
             f"copilot mcp add --transport http linnex {resource}",
             f"gemini mcp add --scope user --transport http linnex {resource}",
             f"agy mcp add --type http linnex {resource}",
+            f"vibe mcp add linnex --url {resource}",
             f"codex mcp add linnex --url {resource}",
             f"claude mcp add --transport http --scope user linnex {resource} && claude mcp login linnex",
             f"opencode mcp add linnex --url {resource} && opencode mcp auth linnex --pure",

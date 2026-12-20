@@ -34,7 +34,9 @@
     }
   },
   "settings": {
-    "JetBrains AI / Warp": {"section": "mcpServers"},
+    "JetBrains AI / Warp / Continue / Devin CLI": {"section": "mcpServers"},
+    "Gemini Code Assist (VS Code)": {"section": "mcpServers", "url_key": "httpUrl"},
+    "Kilo Code": {"section": "mcp", "transport": "remote"},
     "Zed": {"section": "context_servers"},
     "Cline": {"section": "mcpServers", "transport": "streamableHttp"}
   },
@@ -68,6 +70,12 @@
       "register": ["mcp", "add", "--scope", "user", "--transport", "http", "linnex"],
       "login": [],
       "auto_login": false
+    },
+    "Mistral Vibe": {
+      "binary": "vibe",
+      "register": ["mcp", "add", "linnex", "--url"],
+      "login": [],
+      "auto_login": true
     },
     "Antigravity": {
       "binary": "agy",

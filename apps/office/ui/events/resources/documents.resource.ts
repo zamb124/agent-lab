@@ -102,6 +102,9 @@ function documentItems(value: unknown): OfficeDocumentItem[] {
         if (!isOfficeDocumentItem(raw)) {
             throw new Error('office/documents: document item must be an OfficeDocumentItem');
         }
+        requireUtcInstant(raw.created_at);
+        requireUtcInstant(raw.updated_at);
+        if (raw.file_expires_at != null) requireUtcInstant(raw.file_expires_at);
         items.push(raw);
     }
     return items;
@@ -180,7 +183,8 @@ function _mergeDocumentItems(prevItems: OfficeDocumentItem[], nextItems: OfficeD
     const merged: OfficeDocumentItem[] = [];
     for (const nextItem of nextItems) {
         const prevItem = prevById.get(nextItem.file_id);
-        if (prevItem && _documentItemsEqual(prevItem, nextItem)) {
+        if (prevItem && (_documentItemsEqual(prevItem, nextItem)
+            || before(nextItem.updated_at, prevItem.updated_at))) {
             merged.push(prevItem);
             continue;
         }

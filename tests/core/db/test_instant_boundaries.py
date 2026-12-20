@@ -16,10 +16,27 @@ from apps.flows.src.triggers.handlers.cron import cron_trigger_payload
 from apps.geo.models.api import GeoCursorItem
 from core.data_tables.import_tabular import parse_tabular_bytes
 from core.files.docx_template import DocxTemplateContextError, render_docx_template_bytes
-from core.utils.time import parse_instant
+from core.utils.time import parse_calendar_instant, parse_instant
 
 
 class TestInstantBoundaries(unittest.TestCase):
+    def test_calendar_provider(self) -> None:
+        local = "2026-10-25T02:30:00.123450"
+        self.assertEqual(
+            parse_calendar_instant(local, "Asia/Kathmandu"),
+            parse_instant("2026-10-24T20:45:00.123450Z"),
+        )
+        for zone in (None, "Europe/Berlin"):
+            with self.assertRaises(ValueError):
+                parse_calendar_instant(local, zone)
+        for offset, hour in (("+02:00", "00"), ("+01:00", "01")):
+            self.assertEqual(
+                parse_calendar_instant(local + offset, "Europe/Berlin"),
+                parse_instant(f"2026-10-25T{hour}:30:00.123450Z"),
+            )
+        with self.assertRaises(ValueError):
+            parse_calendar_instant("2026-03-29T02:30:00", "Europe/Berlin")
+
     def test_cron_fold(self) -> None:
         config = CronTriggerConfig(cron="30 2 * * *", timezone="Europe/Berlin")
         local = datetime(2026, 10, 25, 2, 30)

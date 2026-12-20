@@ -65,8 +65,8 @@ from core.utils.time import (
     TimeZoneName,
     day_start,
     format_instant,
+    parse_calendar_instant,
     parse_instant,
-    resolve_local,
     time_zone,
     utcnow,
 )
@@ -233,9 +233,7 @@ def _parse_google_datetime(payload: GoogleCalendarDateTimePayload) -> datetime:
     if payload.date_time is not None:
         if payload.date is not None:
             raise ValueError("Google event cannot contain both date and dateTime")
-        if payload.time_zone and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?", payload.date_time):
-            return resolve_local(datetime.fromisoformat(payload.date_time), payload.time_zone)
-        return parse_instant(payload.date_time)
+        return parse_calendar_instant(payload.date_time, payload.time_zone)
     if payload.date is None:
         raise ValueError("Google event must have start/end dateTime or date")
     if not payload.time_zone:

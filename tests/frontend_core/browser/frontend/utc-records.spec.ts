@@ -42,11 +42,17 @@ describe('UTC records from server events', () => {
         const saved = (updated_at: string | undefined, title: string) => createEvent(
             'office/document/saved', { file_id: 'doc', company_id: 'qa', updated_at, title }, { source: 'ws' },
         );
-        const state = docs.reducer({ ...docs.initial, items: [item] }, saved(later, 'Next'));
+        const loaded = (updated_at: string) => createEvent(documentsOp.events.SUCCEEDED, {
+            result: { items: [{ ...item, updated_at }] }, request: { catalog_ids: ['cat'] },
+        });
+        const previous = docs.reducer(docs.initial, loaded(created_at));
+        const state = docs.reducer(previous, saved(later, 'Next'));
         expect(state.items).to.deep.equal([{ ...item, title: 'Next', updated_at: later }]);
         for (const stamp of [later, created_at]) {
             expect(docs.reducer(state, saved(stamp, 'Late'))).to.equal(state);
         }
+        expect(docs.reducer(state, loaded(created_at)).items).to.deep.equal(state.items);
+        expect(() => docs.reducer(state, loaded('2026-10-25T02:30:00+01:00'))).to.throw(RangeError);
         expect(() => docs.reducer(state, saved(undefined, 'Missing'))).to.throw(RangeError);
     });
 });

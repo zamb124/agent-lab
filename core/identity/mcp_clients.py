@@ -39,11 +39,12 @@ class Editor(BaseModel, extra="forbid", frozen=True):
 
 
 class ClientSettings(BaseModel, extra="forbid", frozen=True):
-    section: Literal["mcpServers", "context_servers"]
-    transport: Literal["streamableHttp"] | None = None
+    section: Literal["mcpServers", "context_servers", "mcp"]
+    url_key: Literal["url", "httpUrl"] = "url"
+    transport: Literal["streamableHttp", "remote"] | None = None
 
     def payload(self, resource: str) -> str:
-        server = {"url": resource}
+        server: dict[str, str] = {self.url_key: resource}
         if self.transport:
             server["type"] = self.transport
         return json.dumps({self.section: {"linnex": server}})

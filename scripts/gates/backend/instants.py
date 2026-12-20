@@ -77,10 +77,18 @@ def violations(path: Path, text: str) -> list[tuple[int, str]]:
                     for t in ast.walk(arg.annotation)
                 ):
                     errors.append((arg.lineno, "Use UTCInput for HTTP parameters"))
-        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+        if not isinstance(node, ast.Call):
+            continue
+        if isinstance(node.func, ast.Name | ast.Attribute) and resolve(node.func) == "datetime.datetime":
+            tz = next((kw.value for kw in node.keywords if kw.arg == "tzinfo"), None)
+            if len(node.args) >= 8:
+                tz = node.args[7]
+            if tz is None or (isinstance(tz, ast.Constant) and tz.value is None):
+                errors.append((node.lineno, "Datetime constructor requires a timezone"))
+        if not isinstance(node.func, ast.Attribute):
             continue
         method = node.func.attr
-        if method not in _FORBIDDEN | {"replace", "astimezone", "fromtimestamp"}:
+        if method not in _FORBIDDEN | {"replace", "astimezone", "fromtimestamp", "fromisoformat"}:
             continue
         receiver = resolve(node.func.value)
         args = {kw.arg for kw in node.keywords}
@@ -89,6 +97,8 @@ def violations(path: Path, text: str) -> list[tuple[int, str]]:
         if method == "astimezone" and not node.args and "tz" not in args:
             errors.append((node.lineno, "Implicit host timezone"))
         if receiver in _DATETIME:
+            if method == "fromisoformat" and receiver == "datetime.datetime":
+                errors.append((node.lineno, "Use parse_instant or parse_calendar_instant"))
             if method in _FORBIDDEN:
                 errors.append((node.lineno, "Use core.utils.time.utcnow"))
             if method == "fromtimestamp" and len(node.args) < 2 and "tz" not in args:
