@@ -58,7 +58,13 @@ from tests.crm.memory_test_helpers import (
     upload_evidence,
 )
 from tests.fixtures.datasources import CustomerDatasource
-from tests.fixtures.office_files import docx_bytes, docx_text, download_flow_file, xlsx_bytes
+from tests.fixtures.office_files import (
+    document_flow,
+    docx_bytes,
+    docx_text,
+    download_flow_file,
+    xlsx_bytes,
+)
 from tests.flows._a2a_v1 import A2A_HEADERS, a2a_wait_task_by_id
 from tests.office.access_helpers import create_private_catalog
 from tests.sandbox.guest.http_helpers import code_agent_headers, create_code_agent_flow
@@ -1109,54 +1115,54 @@ async def test_guest_catalog_index(call: ToolSession) -> None:
 async def test_guest_office_edits(
     call: ToolSession, extension: str, flows_client_http: AsyncClient, auth_headers_system: dict[str, str],
 ) -> None:
-    call = replace(call, namespace="default")
-    headers = {**auth_headers_system, "X-Platform-Namespace": "default"}
-    name = f"{call.key}.{extension}"
-    data = docx_bytes("Order {{ order }}") if extension == "docx" else xlsx_bytes()
-    source = await call("create_file", {
-        "original_name": name, "content_mode": "base64", "content": b64encode(data).decode(),
-    })
-    file_id = source["file_id"]
-    assert isinstance(file_id, str) and file_id
-    ref: JsonObject = {"file_id": file_id}
-    state: JsonObject = {"files": [source]}
-    if extension == "docx":
-        rendered = await call("fill_docx_template", {
-            "file_name": name, "variables": {"order": call.key},
-            "output_original_name": f"order_{call.key}.docx", "strict": True,
-        }, state=state)
-        output_id = rendered["file_id"]
-        assert isinstance(output_id, str) and output_id and output_id != file_id
+    call = replace(call, key=f"documents_{extension}_{call.key}", namespace="default")
+    async with document_flow(flows_client_http, auth_headers_system, call.key) as headers:
+        name = f"{call.key}.{extension}"
+        data = docx_bytes("Order {{ order }}") if extension == "docx" else xlsx_bytes()
+        source = await call("create_file", {
+            "original_name": name, "content_mode": "base64", "content": b64encode(data).decode(),
+        })
+        file_id = source["file_id"]
+        assert isinstance(file_id, str) and file_id
+        ref: JsonObject = {"file_id": file_id}
+        state: JsonObject = {"files": [source]}
+        if extension == "docx":
+            rendered = await call("fill_docx_template", {
+                "file_name": name, "variables": {"order": call.key},
+                "output_original_name": f"order_{call.key}.docx", "strict": True,
+            }, state=state)
+            output_id = rendered["file_id"]
+            assert isinstance(output_id, str) and output_id and output_id != file_id
+            try:
+                filled = await download_flow_file(flows_client_http, headers, output_id)
+                assert docx_text(filled) == f"Order {call.key}"
+            finally:
+                _ = await call("delete_file", {"file_id": output_id})
+        opened = await call("documents_open_file", ref, state=state)
+        document = opened["document"]
+        assert isinstance(document, dict) and document["file_id"] == file_id and document["editor_url"]
+        state["files"] = [opened["file"]]
         try:
-            filled = await download_flow_file(flows_client_http, headers, output_id)
-            assert docx_text(filled) == f"Order {call.key}"
+            if extension == "docx":
+                changed = await call("documents_replace_text", {
+                    **ref, "find": "{{ order }}", "replace": call.key, "match_case": True,
+                }, state=state)
+                mutation = changed["mutation"]
+                assert isinstance(mutation, dict) and mutation["changed_count"] == 1
+                _ = await call("documents_append_text", {**ref, "text": "Paid"}, state={"files": [changed["file"]]})
+            else:
+                _ = await call("documents_update_cells", {
+                    **ref, "sheet": "Sheet1", "cells": {"A1": call.key, "C3": 42},
+                }, state=state)
+            stored = await download_flow_file(flows_client_http, headers, file_id)
+            if extension == "docx":
+                assert docx_text(stored).splitlines() == [f"Order {call.key}", "Paid"]
+            else:
+                rows = tuple(load_workbook(BytesIO(stored))["Sheet1"].values)
+                assert (rows[0][0], rows[1][1], rows[2][2]) == (call.key, "keep", 42)
         finally:
-            _ = await call("delete_file", {"file_id": output_id})
-    opened = await call("documents_open_file", ref, state=state)
-    document = opened["document"]
-    assert isinstance(document, dict) and document["file_id"] == file_id and document["editor_url"]
-    state["files"] = [opened["file"]]
-    try:
-        if extension == "docx":
-            changed = await call("documents_replace_text", {
-                **ref, "find": "{{ order }}", "replace": call.key, "match_case": True,
-            }, state=state)
-            mutation = changed["mutation"]
-            assert isinstance(mutation, dict) and mutation["changed_count"] == 1
-            _ = await call("documents_append_text", {**ref, "text": "Paid"}, state={"files": [changed["file"]]})
-        else:
-            _ = await call("documents_update_cells", {
-                **ref, "sheet": "Sheet1", "cells": {"A1": call.key, "C3": 42},
-            }, state=state)
-        stored = await download_flow_file(flows_client_http, headers, file_id)
-        if extension == "docx":
-            assert docx_text(stored).splitlines() == [f"Order {call.key}", "Paid"]
-        else:
-            rows = tuple(load_workbook(BytesIO(stored))["Sheet1"].values)
-            assert (rows[0][0], rows[1][1], rows[2][2]) == (call.key, "keep", 42)
-    finally:
-        _ = await call("documents_delete", ref)
-        _ = await call("documents_permanent_delete", ref)
+            _ = await call("documents_delete", ref)
+            _ = await call("documents_permanent_delete", ref)
 
 
 @lifecycle_timeout
