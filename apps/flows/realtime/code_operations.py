@@ -501,9 +501,9 @@ def parse_function_signature(code: str, func_name: str | None = None) -> ParsedF
         and (func_name is None or node.name == func_name)
     ]
     if not candidates:
-        raise ValueError("Укажите существующую функцию верхнего уровня")
+        raise ValueError("expected a matching top-level function")
     if len(candidates) > 1:
-        raise ValueError("В коде несколько функций. Укажите уникальное имя точки входа")
+        raise ValueError("specify a unique entrypoint when declaring multiple functions")
     (node,) = candidates
     params: dict[str, ParsedFunctionParameter] = {}
     args = node.args

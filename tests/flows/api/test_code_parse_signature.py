@@ -30,7 +30,7 @@ def test_parse_function_signature_selects_named_entrypoint():
 
 def test_signature_requires_a_unique_entrypoint():
     code = "def _require_string(value): return str(value)\ndef run(args, state): return state"
-    with pytest.raises(ValueError, match="несколько функций"):
+    with pytest.raises(ValueError, match="unique entrypoint"):
         _ = parse_function_signature(code)
     with pytest.raises(ValueError):
         _ = parse_function_signature(code, "unknown")
