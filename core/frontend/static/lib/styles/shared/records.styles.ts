@@ -63,23 +63,6 @@ export const navigationHeading = css`
     padding: 0 var(--space-3);
 `;
 
-export const workspaceOption = css`
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
-    background: var(--glass-tint-subtle);
-    border: 1px solid var(--glass-border-subtle);
-    border-radius: var(--control-radius);
-    color: var(--text-primary);
-    font: inherit;
-    font-size: var(--text-sm);
-    text-align: left;
-    cursor: pointer;
-    transition: var(--motion-transition-interactive);
-`;
-
 export const inlineHeading = css`
     display: flex;
     align-items: center;

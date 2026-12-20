@@ -51,13 +51,13 @@ interface WikiSidebarMenuItem {
 import { useWikiPageCreation } from '../_helpers/create-page.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
 import {
-    getPlatformNamespaceSidebarSelection,
+    selectWorkspaceName,
     setPlatformNamespaceSelection,
 } from '@platform/lib/utils/platform-namespace.js';
 import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
 import { storageGet, storageSetJson } from '@platform/lib/utils/platform-storage.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
-import '@platform/lib/components/layout/platform-sidebar-namespace-select.js';
+import { workspaceOptions } from '@platform/lib/components/layout/platform-sidebar-namespace-select.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-tree.js';
@@ -370,54 +370,7 @@ export class WikiSidebar extends PlatformServiceNavigation {
             .slice(0, RECENT_LIMIT);
     }
 
-    private _namespaceConfig(): { values: { value: string; label: string }[] } {
-        const items = this._namespaces.items;
-        const values = items.map((namespace: ResourceItem) => ({ value: missingAsEmpty(namespace.name), label: missingAsEmpty(namespace.name) }));
-        return { values };
-    }
-
-    private _namespaceValue(): string {
-        const selection = getPlatformNamespaceSidebarSelection(this._companyId());
-        const items = this._namespaces.items;
-        if (selection !== 'all' && items.some((namespace: ResourceItem) => namespace.name === selection)) {
-            return selection;
-        }
-        const first = items[0];
-        return first ? missingAsEmpty(first.name) : '';
-    }
-
-    /**
-     * Wiki не умеет режим «все пространства»: страница всегда в одном NS.
-     * Если в storage `all` или чужой namespace (из CRM), фиксируем workspace из списка.
-     */
-    private _ensureExplicitNamespace(items: readonly ResourceItem[], sidebarSel: string, companyId: string): void {
-        if (companyId === '') {
-            return;
-        }
-        if (!Array.isArray(items) || items.length === 0) {
-            return;
-        }
-        const first = items[0];
-        if (!first || typeof first.name !== 'string' || first.name.length === 0) {
-            return;
-        }
-        if (sidebarSel === 'all') {
-            setPlatformNamespaceSelection(companyId, first.name);
-            return;
-        }
-        if (!items.some((namespace: ResourceItem) => namespace.name === sidebarSel)) {
-            setPlatformNamespaceSelection(companyId, first.name);
-        }
-    }
-
-    private _onNamespaceChange(event: CustomEvent<{ value?: unknown }>) {
-        const companyId = this._companyId();
-        const name = missingAsEmpty(event.detail.value).trim();
-        if (companyId === '' || name === '') {
-            return;
-        }
-        setPlatformNamespaceSelection(companyId, name);
-    }
+    private readonly workspace = this.select(selectWorkspaceName);
 
     private _createRootPage() {
         return this._creation.open();
@@ -537,8 +490,12 @@ export class WikiSidebar extends PlatformServiceNavigation {
     override render() {
         const items = this._namespaces.items;
         const companyId = this._companyId();
-        const sidebarSel = getPlatformNamespaceSidebarSelection(companyId);
-        this._ensureExplicitNamespace(items, sidebarSel, companyId);
+        const options = workspaceOptions(items);
+        const selected = this.workspace.value;
+        if (companyId && !this._namespaces.loading && !this._namespaces.error
+            && options[0] && !options.some(item => item.name === selected)) {
+            setPlatformNamespaceSelection(companyId, options[0].name);
+        }
         const nodes = this._nodes();
         const recent = this._recentPages();
         return this.renderServiceSidebar(
@@ -548,10 +505,14 @@ export class WikiSidebar extends PlatformServiceNavigation {
                 <div slot="header">
                     <platform-sidebar-namespace-select
                         .label=${this.t('sidebar.namespace_label')}
-                        .value=${this._namespaceValue()}
-                        .config=${this._namespaceConfig()}
-                        .showAdd=${false}
-                        @change=${(event: CustomEvent<{ value?: unknown }>) => this._onNamespaceChange(event)}
+                        .value=${selected}
+                        .companyId=${companyId}
+                        .options=${options}
+                        ?disabled=${!companyId}
+                        ?loading=${this._namespaces.loading}
+                        ?failed=${!!this._namespaces.error}
+                        @retry-request=${() => this._namespaces.load()}
+                        @change=${(event: CustomEvent<{value: string}>) => setPlatformNamespaceSelection(companyId, event.detail.value)}
                     ></platform-sidebar-namespace-select>
                     <div class="tools">
                         <platform-modal-search-field

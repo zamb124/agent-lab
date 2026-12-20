@@ -1306,10 +1306,20 @@ async def test_frontend_op_ws_rest_identical(
     rest_result = await _rest_command(
         client=frontend_client_http, principal=principal, rest=case.rest, payload=rest_payload
     )
-    if canonical_type in {"frontend/api_keys/create_requested", "frontend/api_keys/update_requested"}:
+    if case.compare == "succeeded_only":
+        return
+    if case.compare == "marker_row":
+        if rest_marker is None:
+            raise AssertionError("marker_row compare requires marker")
+        ws_result = _row_by_marker(ws_result, marker_key=case.marker_key, marker=rest_marker)
+        rest_result = _row_by_marker(rest_result, marker_key=case.marker_key, marker=rest_marker)
+    if canonical_type in {
+        "frontend/api_keys/create_requested",
+        "frontend/api_keys/update_requested",
+        "frontend/api_keys/list_requested",
+    }:
         # Каждая команда проверяется по своей строке до исключения volatile-полей.
         for result in (ws_result, rest_result):
-            assert isinstance(result, dict)
             key_id = result["key_id"]
             assert isinstance(key_id, str)
             row = await ApiKeyRecord.get(key_id)
@@ -1317,17 +1327,7 @@ async def test_frontend_op_ws_rest_identical(
             assert result["created_at"] == format_instant(row.created_at)
             assert result["last_used"] == (format_instant(row.last_used) if row.last_used else None)
             assert "key_hash" not in result
-    if case.compare == "succeeded_only":
-        return
-    if case.compare == "marker_row":
-        if rest_marker is None:
-            raise AssertionError("marker_row compare requires marker")
-        assert _normalize(
-            _row_by_marker(ws_result, marker_key=case.marker_key, marker=rest_marker), case.volatile
-        ) == _normalize(
-            _row_by_marker(rest_result, marker_key=case.marker_key, marker=rest_marker), case.volatile
-        ), f"WS != REST row для {canonical_type}"
-        return
+            assert ("secret" in result) == (canonical_type == "frontend/api_keys/create_requested")
     assert _normalize(ws_result, case.volatile) == _normalize(rest_result, case.volatile), (
         f"WS != REST для {canonical_type}\nWS: {ws_result}\nREST: {rest_result}"
     )

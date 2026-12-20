@@ -1,4 +1,4 @@
-import { bootstrapPlatformBus, resetPlatformBusForTests } from '@platform/lib/events/index.js';
+import { bootstrapTestBus, resetPlatformState } from '../helpers/reset.js';
 import { PlatformLogViewer } from '@platform/lib/components/platform-log-viewer.js';
 import { createEvent } from '@platform/lib/events/contract.js';
 import { expect } from '../helpers/render.js';
@@ -13,7 +13,8 @@ describe('UTC records from server events', () => {
     const { events, slice } = apiKeysResource;
 
     it('shows precise UTC in the log and never guesses a missing zone', async () => {
-        bootstrapPlatformBus({ baseUrl: '', routes: [], slices: {}, effects: [] });
+        resetPlatformState();
+        bootstrapTestBus();
         const viewer = new PlatformLogViewer();
         viewer.entries = [
             { timestamp: '2026-10-25T02:30:00.123451+01:00', message: 'Valid' },
@@ -28,7 +29,7 @@ describe('UTC records from server events', () => {
             ]);
         } finally {
             viewer.remove();
-            resetPlatformBusForTests();
+            resetPlatformState();
         }
     });
 

@@ -30,7 +30,7 @@ export const namespacesResource = createResourceCollection({
     operations: ['list', 'create'],
     transport: 'ws',
     wsTimeoutMs: 8_000,
-    listQuery: () => ({ limit: 200, offset: 0 }),
+    listFetchAllPages: true,
     restMirror: {
         list:   { method: 'GET',  path: '/documents/api/v1/namespaces' },
         create: { method: 'POST', path: '/documents/api/v1/namespaces' },

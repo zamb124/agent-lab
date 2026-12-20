@@ -65,6 +65,7 @@ from core.utils.time import (
     TimeZoneName,
     day_start,
     format_instant,
+    parse_calendar_day,
     parse_calendar_instant,
     parse_instant,
     time_zone,
@@ -238,7 +239,7 @@ def _parse_google_datetime(payload: GoogleCalendarDateTimePayload) -> datetime:
         raise ValueError("Google event must have start/end dateTime or date")
     if not payload.time_zone:
         raise ValueError("Missing Google calendar timezone for date")
-    return day_start(datetime.strptime(payload.date, "%Y-%m-%d").date(), payload.time_zone)
+    return day_start(parse_calendar_day(payload.date), payload.time_zone)
 
 
 def _google_boundary(value: datetime, event: CalendarEvent) -> GoogleCalendarDateTimePayload:

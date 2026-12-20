@@ -10,7 +10,7 @@
  * - ``pageId`` — активная страница документа.
  */
 
-import { utcInstant } from '../../utils/instant.js';
+import { plainDay, utcInstant } from '../../utils/instant.js';
 import type { TaskWorkspace } from '../../utils/created-task-catalog.js';
 import { isPlainRecord, recordField } from '../../events/payload.js';
 import { isInterruptedTaskState, isSettledTaskState, isTerminalTaskState } from '../../a2a/a2a-stream.js';
@@ -19,7 +19,7 @@ import { historyHasUserMessage } from '../../a2a/a2a-task-queries.js';
 import { applyA2AFrame, createA2ATaskAccumulator } from '../../a2a/a2a-task-accumulator.js';
 import { CONVERSATION_SLOT_ID, INPUT_BLOCK_TYPES, STATE_ARTIFACT_ID, UI_ARTIFACT_ID } from '../../a2a/constants.js';
 import { applyJsonPatch, decodePart } from '../../a2a/parts.js';
-import { valueAtPath } from './templating.js';
+import { resolvedText, valueAtPath } from './templating.js';
 
 export type FlowUiRecord = Record<string, unknown>;
 
@@ -224,6 +224,21 @@ export class FlowUIStore {
         return valueAtPath(this.state, field);
     }
 
+    /** Одно значение для контрола и отправки. Пустая строка очищает поле, null блокирует ход. */
+    calendarValue(block: FlowUiBlock, state = this.state): string | null {
+        const current = this.fieldValue(String(block.field));
+        const value = current ?? resolvedText(block.default ?? '', state) ?? '';
+        if (value === '') return '';
+        if (typeof value !== 'string') return null;
+        try {
+            if (block.type === 'date_input') return plainDay(value) ? value : null;
+            return utcInstant(value);
+        } catch (error) {
+            if (error instanceof RangeError) return null;
+            throw error;
+        }
+    }
+
     setEdit(field: string, value: unknown): void {
         if (typeof field !== 'string' || field === '') throw new Error('flow-ui: field is required');
         this.edits = { ...this.edits, [field]: value };
@@ -281,17 +296,13 @@ export class FlowUIStore {
         const missing = new Set<string>();
         for (const block of this.inputBlocks()) {
             const field = block.field === undefined || block.field === null ? '' : String(block.field);
-            if (block.type === 'datetime_input' && this.blockLocal.get(String(block.block_id))?.pendingMinute !== undefined) {
+            const calendar = block.type === 'datetime_input' || block.type === 'date_input';
+            const value = calendar ? this.calendarValue(block) : this.fieldValue(field);
+            if (calendar && (value === null || this.blockLocal.get(String(block.block_id))?.pendingMinute !== undefined)) {
                 missing.add(field);
                 continue;
             }
-            const value = this.fieldValue(field);
             const empty = isEmptyFieldValue(value);
-            if (block.type === 'datetime_input' && !empty) {
-                if (typeof value !== 'string') throw new TypeError('Expected an instant');
-                fields[field] = utcInstant(value);
-                continue;
-            }
             if (block.required === true && empty) missing.add(field);
             if (!empty || Object.prototype.hasOwnProperty.call(this.edits, field)) fields[field] = value === undefined ? null : value;
         }

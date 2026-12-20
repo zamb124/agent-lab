@@ -37,9 +37,26 @@ async def _theme(app: NativeApp, previous: str | None = None) -> tuple[str, floa
             await asyncio.sleep(0.2)
 
 
+def _dump_native_log(folder: Path) -> None:
+    if sys.platform == "win32":
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        print(f"SCREEN {user32.GetSystemMetrics(0)}x{user32.GetSystemMetrics(1)}", file=sys.stderr)
+    log = folder / "native.log"
+    if log.is_file():
+        print("NATIVE-LOG-BEGIN", file=sys.stderr)
+        print(log.read_text(errors="replace")[-6000:], file=sys.stderr)
+        print("NATIVE-LOG-END", file=sys.stderr)
+
+
 async def check_window(folder: Path, output: Path) -> None:
     async with native_window_lock():
-        await _check_window(folder, output)
+        try:
+            await _check_window(folder, output)
+        except BaseException:
+            _dump_native_log(folder)
+            raise
         await check_sign_in(folder / "sign-in")
 
 

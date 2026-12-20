@@ -20,6 +20,7 @@ import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 import type { NetworkState } from '@platform/lib/events/reducers/network.js';
 import type { BottomSheetsState } from '@platform/lib/events/reducers/bottom_sheets.js';
 import type { ScanResolution, StockMoveLine, StockWarehouse } from '@platform/lib/events/wire/stock.gen.js';
+import { tsdRecordIsCurrent } from '../../events/resources/stock-tsd.resource.js';
 import type {
     StockTsdContextState,
     StockTsdOutboxState,
@@ -374,7 +375,7 @@ export class StockTsdHomePage extends PlatformPage {
                 min-height: var(--tsd-touch-min);
                 padding: var(--space-2);
             }
-            .outbox-banner.rejected { background: var(--tsd-error-subtle); color: var(--tsd-error); }
+            .outbox-banner.expired, .outbox-banner.rejected { background: var(--tsd-error-subtle); color: var(--tsd-error); }
             .pulse {
                 display: grid;
                 grid-template-columns: repeat(3, 1fr);
@@ -749,7 +750,7 @@ export class StockTsdHomePage extends PlatformPage {
             chips.classList.toggle('can-scroll', chips.scrollWidth > chips.clientWidth);
         }
         const head = this._outboxSel.value.items[0];
-        if (head && head.last_error !== 'rejected' && this._deliverable() && !this._draining && this._drainTimer === null) {
+        if (head && tsdRecordIsCurrent(head.enqueued_at, Date.now()) && head.last_error !== 'rejected' && this._deliverable() && !this._draining && this._drainTimer === null) {
             queueMicrotask(() => { if (this.isConnected) void this._drainOutbox(); });
         }
     }
@@ -787,7 +788,8 @@ export class StockTsdHomePage extends PlatformPage {
         try {
             while (this.isConnected && this._deliverable()) {
                 const item = this._outboxSel.value.items[0];
-                if (!item || (item.last_error === 'rejected' && retryId !== item.outbox_id)) break;
+                if (!item || !tsdRecordIsCurrent(item.enqueued_at, Date.now())
+                    || (item.last_error === 'rejected' && retryId !== item.outbox_id)) break;
                 const target = this._outboxTargets()[item.op];
                 let result: unknown;
                 try {
@@ -1276,13 +1278,14 @@ export class StockTsdHomePage extends PlatformPage {
         const items = this._outboxSel.value.items;
         const offline = !net.online;
         if (!offline && items.length === 0) return '';
-        const rejected = !this._draining && items[0]?.last_error === 'rejected';
-        const state = offline ? 'offline' : rejected ? 'rejected' : this._draining ? 'syncing' : 'pending';
+        const expired = !this._draining && items[0] && !tsdRecordIsCurrent(items[0].enqueued_at, Date.now());
+        const rejected = !expired && !this._draining && items[0]?.last_error === 'rejected';
+        const state = expired ? 'expired' : offline ? 'offline' : rejected ? 'rejected' : this._draining ? 'syncing' : 'pending';
         return html`
             <button class="outbox-banner btn secondary ${state}" aria-expanded=${String(this._outboxOpen)}
                 ?disabled=${items.length === 0}
                 @click=${() => { this._outboxOpen = !this._outboxOpen; this.requestUpdate(); }}>
-                <platform-icon name=${offline ? 'plug' : rejected ? 'alert-triangle' : this._draining ? 'refresh' : 'cloud'} size="20"></platform-icon>
+                <platform-icon name=${expired || rejected ? 'alert-triangle' : offline ? 'plug' : this._draining ? 'refresh' : 'cloud'} size="20"></platform-icon>
                 <span class="outbox-text" role="status">${this.t(`outbox.${state}`)}</span>
                 ${items.length > 0 ? html`<span class="outbox-count">${items.length}</span>` : ''}
             </button>

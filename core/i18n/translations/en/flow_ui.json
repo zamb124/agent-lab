@@ -258,6 +258,8 @@
   "interface_unavailable": "Interface unavailable",
   "unknown_error": "Unknown error",
   "local_tool_hint": "Runs on your computer",
+  "invalid_date": "Choose a valid date.",
+  "invalid_datetime": "The time could not be determined. Choose a new date and time.",
   "field_required": "This field is required",
   "slot_empty": "The agent will place blocks here via ui_render",
   "block_empty": "The {type} block is empty: it appears once state has data",

@@ -5,9 +5,9 @@
  * сброс, гидратация и фиксация ключа идемпотентности до первой отправки.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PlatformEvent } from '@platform/lib/events/contract.js';
-import { resetFactories } from '../../helpers/factory-fixtures.js';
+import { describe, expect, it } from 'vitest';
+import { createEvent, type PlatformEvent } from '@platform/lib/events/contract.js';
+import { instantMilliseconds } from '@platform/lib/utils/instant.js';
 import {
     stockTsdOutboxSlice,
     tsdOutboxItem,
@@ -16,21 +16,10 @@ import {
     type TsdOutboxItem,
 } from '../../../../apps/stock/ui/events/resources/stock-tsd.resource.js';
 
-beforeEach(() => {
-    resetFactories();
-});
-afterEach(() => {
-    vi.restoreAllMocks();
-});
-
-const ev = (type: string | undefined, payload: unknown, id = 't1'): PlatformEvent => {
-    if (type === undefined) throw new Error('ev: event type required');
-    return {
-        id,
-        type,
-        payload,
-        meta: { ts: 0, source: 'local', causation_id: null, correlation_id: null, trace_id: null },
-    };
+const now = instantMilliseconds('2026-08-01T12:00:00Z');
+const ev = (type: string | undefined, payload: unknown): PlatformEvent => {
+    if (!type) throw new Error('Event type required');
+    return createEvent(type, payload, { ts: now });
 };
 
 const reduce = (state: StockTsdOutboxState | undefined, event: PlatformEvent): StockTsdOutboxState =>
@@ -45,7 +34,7 @@ function makeItem(overrides: Partial<TsdOutboxItem> = {}): TsdOutboxItem {
     return {
         outbox_id: 'obx-1',
         op: 'stock/scan_commit',
-        payload: { move_id: 'm1', context: {}, idempotency_key: 'idem-1' },
+        payload: { move_id: 'm1', context: {}, idempotency_key: overrides.outbox_id ?? 'idem-1' },
         enqueued_at: '2026-08-01T12:00:00Z',
         attempts: 0,
         last_error: '',
@@ -134,6 +123,39 @@ describe('stock/tsd_outbox reducer', () => {
         expect(item?.last_error).toBe('conflict');
     });
 
+    it('checks the exact UTC window on enqueue and hydration without rounding microseconds', () => {
+        const good = makeItem({ enqueued_at: '2026-07-31T12:00:00.000001Z' });
+        const invalid = [
+            '2026-07-31T12:00:00Z', '2026-08-01T12:00:00.000001Z',
+            '2026-08-01T12:00:00', '2026-08-01T12:00:00+00:00', '2026-08-01T13:00:00+01:00',
+            '2026-08-01T12:00:00-00:00', '', 0, null, undefined,
+        ].map((enqueued_at, i) => ({ ...makeItem({ outbox_id: String(i) }), enqueued_at }));
+        for (const item of invalid) {
+            expect(() => reduce(initial(), ev(stockTsdOutboxSlice.events.ENQUEUED, item))).toThrow(/enqueued_at/);
+        }
+        expect(enqueue(initial(), good).items).toEqual([good]);
+        expect(reduce(initial(), ev(stockTsdOutboxSlice.events.HYDRATED, { items: [...invalid, good] })).items).toEqual([good]);
+    });
+
+    it('never invents a retry key, timestamp or attempt state during recovery', () => {
+        const item = makeItem();
+        const invalid = [
+            { ...item, payload: {} }, { ...item, attempts: -1 }, { ...item, attempts: 0.1 },
+            { ...item, last_error: null }, { ...item, outbox_id: '' },
+        ];
+        expect(reduce(initial(), ev(stockTsdOutboxSlice.events.HYDRATED, { items: invalid })).items).toEqual([]);
+    });
+
+    it('preserves the first command and distinct scans under repeated delivery', () => {
+        const first = makeItem();
+        const repeat = { ...first, outbox_id: 'retry' };
+        const next = makeItem({ outbox_id: 'next' });
+        const queued = enqueue(initial(), first);
+        expect(enqueue(queued, repeat).items).toEqual([first]);
+        const items = [first, first, repeat, next];
+        expect(reduce(initial(), ev(stockTsdOutboxSlice.events.HYDRATED, { items })).items).toEqual([first, next]);
+    });
+
     it('hydrated фильтрует битые записи и режет до лимита', () => {
         const items = [
             makeItem({ outbox_id: 'ok' }),
@@ -143,5 +165,8 @@ describe('stock/tsd_outbox reducer', () => {
         ];
         const state = reduce(initial(), ev(stockTsdOutboxSlice.events.HYDRATED, { items }));
         expect(state.items.map((i) => i.outbox_id)).toEqual(['ok']);
+        const many = Array.from({ length: TSD_OUTBOX_LIMIT + 1 }, (_, i) => makeItem({ outbox_id: String(i) }));
+        const loaded = reduce(initial(), ev(stockTsdOutboxSlice.events.HYDRATED, { items: many }));
+        expect(loaded.items).toEqual(many.slice(0, TSD_OUTBOX_LIMIT));
     });
 });

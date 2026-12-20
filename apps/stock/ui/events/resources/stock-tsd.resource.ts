@@ -6,7 +6,7 @@
  * нет — slice живёт в bus между экранами приложения.
  */
 
-import { utcNow } from '@platform/lib/utils/instant.js';
+import { isFreshUtcInstant, utcNow } from '@platform/lib/utils/instant.js';
 import { createAsyncOp, createSlice } from '@platform/lib/events/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type {
@@ -584,6 +584,31 @@ export const TSD_OUTBOX_OPS = new Set([
 
 export const TSD_OUTBOX_LIMIT = 50;
 
+const TSD_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function tsdRecordIsCurrent(at: unknown, nowMs: number): at is string {
+    return isFreshUtcInstant(at, nowMs, TSD_TTL_MS);
+}
+
+function readOutboxItem(item: unknown, nowMs: number): TsdOutboxItem | string {
+    if (!isPlainRecord(item)) return 'item required';
+    if (typeof item.outbox_id !== 'string' || !item.outbox_id.trim()) return 'outbox_id required';
+    if (typeof item.op !== 'string' || !TSD_OUTBOX_OPS.has(item.op)) return 'op not queueable';
+    if (!isPlainRecord(item.payload)) return 'payload required';
+    const key = item.payload.idempotency_key;
+    if (typeof key !== 'string' || !key.trim()) return 'idempotency_key required';
+    if (!tsdRecordIsCurrent(item.enqueued_at, nowMs)) return 'current UTC enqueued_at required';
+    if (typeof item.attempts !== 'number' || !Number.isSafeInteger(item.attempts) || item.attempts < 0
+        || typeof item.last_error !== 'string') return 'invalid retry state';
+    const { outbox_id, op, payload, enqueued_at, attempts, last_error } = item;
+    return { outbox_id, op, payload, enqueued_at, attempts, last_error };
+}
+
+function alreadyQueued(items: TsdOutboxItem[], next: TsdOutboxItem): boolean {
+    return items.some(item => item.outbox_id === next.outbox_id
+        || (item.op === next.op && item.payload.idempotency_key === next.payload.idempotency_key));
+}
+
 export function tsdOutboxId(): string {
     return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? crypto.randomUUID()
@@ -635,30 +660,12 @@ export const stockTsdOutboxSlice = createSlice<StockTsdOutboxState, {
     },
     extraReducer: (state, event, events) => {
         if (event.type === events.ENQUEUED) {
-            const item = event.payload;
-            if (!isPlainRecord(item)) {
-                throw new Error('stock/tsd_outbox.enqueued: item required');
-            }
-            if (typeof item.outbox_id !== 'string' || item.outbox_id === '') {
-                throw new Error('stock/tsd_outbox.enqueued: outbox_id required');
-            }
-            if (typeof item.op !== 'string' || !TSD_OUTBOX_OPS.has(item.op)) {
-                throw new Error('stock/tsd_outbox.enqueued: op not queueable');
-            }
-            if (!isPlainRecord(item.payload)) {
-                throw new Error('stock/tsd_outbox.enqueued: payload required');
-            }
+            const next = readOutboxItem(event.payload, event.meta.ts);
+            if (typeof next === 'string') throw new Error(`stock/tsd_outbox.enqueued: ${next}`);
+            if (alreadyQueued(state.items, next)) return state;
             if (state.items.length >= TSD_OUTBOX_LIMIT) {
                 throw new Error('stock/tsd_outbox.enqueued: queue full');
             }
-            const next: TsdOutboxItem = {
-                outbox_id: item.outbox_id,
-                op: item.op,
-                payload: item.payload,
-                enqueued_at: typeof item.enqueued_at === 'string' ? item.enqueued_at : '',
-                attempts: typeof item.attempts === 'number' ? item.attempts : 0,
-                last_error: typeof item.last_error === 'string' ? item.last_error : '',
-            };
             return { ...state, items: [...state.items, next] };
         }
         if (event.type === events.DELIVERED || event.type === events.DROPPED) {
@@ -695,15 +702,14 @@ export const stockTsdOutboxSlice = createSlice<StockTsdOutboxState, {
             if (!isPlainRecord(payload) || !Array.isArray(payload.items)) {
                 throw new Error('stock/tsd_outbox.hydrated: items required');
             }
-            const items = payload.items.filter(
-                (entry): entry is TsdOutboxItem =>
-                    isPlainRecord(entry)
-                    && typeof entry.outbox_id === 'string'
-                    && typeof entry.op === 'string'
-                    && TSD_OUTBOX_OPS.has(entry.op)
-                    && isPlainRecord(entry.payload),
-            );
-            return { ...state, items: items.slice(0, TSD_OUTBOX_LIMIT) };
+            const items: TsdOutboxItem[] = [];
+            for (const entry of payload.items) {
+                const item = readOutboxItem(entry, event.meta.ts);
+                if (typeof item === 'string' || alreadyQueued(items, item)) continue;
+                items.push(item);
+                if (items.length === TSD_OUTBOX_LIMIT) break;
+            }
+            return { ...state, items };
         }
         return null;
     },

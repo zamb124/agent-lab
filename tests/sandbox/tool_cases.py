@@ -62,6 +62,8 @@ MAIL_CALLS: dict[str, JsonObject] = {
     "mail_list_folders": {},
     "mail_list_messages": {},
     "mail_list_members": {},
+    "mail_add_member": {"user_id": "sandbox-member"},
+    "mail_remove_member": {"user_id": "sandbox-member"},
     "mail_set_default_binding": {},
     "mail_healthcheck_binding": {},
     "mail_patch_binding": {"sync_enabled": False},

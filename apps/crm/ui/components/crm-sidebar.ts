@@ -19,12 +19,13 @@ import { PlatformServiceNavigation } from '@platform/lib/components/layout/platf
 import { CoreEvents } from '@platform/lib/events/index.js';
 import {
     getPlatformNamespaceSidebarSelection,
+    selectWorkspaceName,
     setPlatformNamespaceSelection,
 } from '@platform/lib/utils/platform-namespace.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import '@platform/lib/components/layout/platform-sidebar-nav-tree.js';
 import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/layout/platform-sidebar-namespace-select.js';
+import { workspaceOptions } from '@platform/lib/components/layout/platform-sidebar-namespace-select.js';
 import {
     buildDefaultSidebarNav,
     enrichSidebarNavWithEntityTypeIcons,
@@ -42,6 +43,10 @@ import type {
 } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 
+function isMemoryBank(item: Record<string, unknown>): boolean {
+    return isPlainRecord(item.crm_settings) && item.crm_settings.agent_memory_bank === true;
+}
+
 const PRIMARY_NAV = [
     { route: 'notes', icon: 'list', label_key: 'sidebar.nav.notes' },
     { route: 'entities', icon: 'database', label_key: 'sidebar.nav.entities' },
@@ -56,29 +61,6 @@ const ORG_NAV = [
 ];
 
 const SETTINGS_ALIASES = new Set(['settings', 'namespaces', 'templates', 'relationship_types']);
-
-/**
- * @param {unknown} user
- * @param {Record<string, string>} selectionByCompany
- * @returns {'all' | string}
- */
-function resolveCrmSidebarNamespaceSelection(user: { company_id?: unknown } | null | undefined, selectionByCompany: Record<string, string> | null | undefined): string {
-    if (!user || typeof user.company_id !== 'string') {
-        return 'all';
-    }
-    const companyId = user.company_id.trim();
-    if (companyId.length === 0) {
-        return 'all';
-    }
-    if (selectionByCompany != null && Object.prototype.hasOwnProperty.call(selectionByCompany, companyId)) {
-        const entry = selectionByCompany[companyId];
-        if (entry === undefined) {
-            throw new Error('crm sidebar: namespace selection missing');
-        }
-        return entry === 'all' ? 'all' : entry;
-    }
-    return getPlatformNamespaceSidebarSelection(companyId);
-}
 
 /**
  * @param {string} namespaceName
@@ -166,12 +148,6 @@ export class CRMSidebar extends PlatformServiceNavigation {
         PlatformServiceNavigation.styles,
         css`
             platform-service-sidebar {
-                --platform-namespace-add-background: var(--crm-main-gradient);
-                --platform-namespace-edit-stroke: var(--crm-stroke);
-                --platform-namespace-edit-fg: var(--text-secondary);
-                --platform-namespace-edit-hover-bg: var(--selection-bg);
-                --platform-namespace-edit-hover-fg: var(--selection-text);
-                --platform-namespace-edit-hover-stroke: var(--selection-stroke);
                 --sidebar-nav-tree-children-border: none;
             }
 
@@ -204,7 +180,7 @@ export class CRMSidebar extends PlatformServiceNavigation {
     private _routeKeySel: SelectController<string | null>;
     private _onPopState: () => void;
     private _authSel: SelectController<{ company_id?: unknown } | null | undefined>;
-    private _namespaceSelectionByCompany: SelectController<Record<string, string> | undefined>;
+    private readonly workspace = this.select(selectWorkspaceName);
     private _namespaces: ResourceController;
     private _entityTypes: ResourceController;
 
@@ -213,7 +189,6 @@ export class CRMSidebar extends PlatformServiceNavigation {
         this._onPopState = () => this.requestUpdate();
         this._routeKeySel = this.select((s) => s.router.routeKey);
         this._authSel = this.select((s) => s.auth.user);
-        this._namespaceSelectionByCompany = this.select((s) => s.ui.namespace.selectionByCompany);
         this._namespaces = this.useResource('crm/namespaces', { autoload: true });
         this._entityTypes = this.useResource('crm/entity_types', { autoload: false });
     }
@@ -252,24 +227,6 @@ export class CRMSidebar extends PlatformServiceNavigation {
             opts.search = rawSearch;
         }
         this.navigate(d.routeKey, {}, Object.keys(opts).length > 0 ? opts : undefined);
-    }
-
-    _namespaceDropdownConfig(items: unknown): { values: { value: string; label: string }[] } {
-        if (!Array.isArray(items)) {
-            throw new Error('CRMSidebar._namespaceDropdownConfig: items must be an array');
-        }
-        const values = [{ value: '', label: this.t('sidebar.all_namespaces') }];
-        for (const ns of items) {
-            if (isPlainRecord(ns) && isPlainRecord(ns.crm_settings) && ns.crm_settings.agent_memory_bank === true) {
-                continue;
-            }
-            if (!isPlainRecord(ns) || typeof ns.name !== 'string' || ns.name.length === 0) {
-                throw new Error('CRMSidebar._namespaceDropdownConfig: namespace name required');
-            }
-            const title = typeof ns.title === 'string' && ns.title.length > 0 ? ns.title : ns.name;
-            values.push({ value: ns.name, label: title });
-        }
-        return { values };
     }
 
     _onNamespaceChange(event: CustomEvent) {
@@ -311,29 +268,19 @@ export class CRMSidebar extends PlatformServiceNavigation {
     }
 
     _reloadEntityTypesForSidebar() {
-        const user = this._authSel.value;
-        const map = this._namespaceSelectionByCompany.value;
-        const resolved = resolveCrmSidebarNamespaceSelection(user, map);
-        if (resolved === 'all') {
+        const resolved = this.workspace.value;
+        if (!resolved) {
             this._entityTypes.load(null);
             return;
         }
         this._entityTypes.load({ namespace: resolved });
     }
 
-    _memoryNamespaces(items: unknown): Record<string, unknown>[] {
-        if (!Array.isArray(items)) {
-            throw new Error('CRMSidebar._memoryNamespaces: items must be an array');
-        }
-        return items.filter((ns) => isPlainRecord(ns) && isPlainRecord(ns.crm_settings) && ns.crm_settings.agent_memory_bank === true);
-    }
-
-    _renderMemoryNamespaces(items: unknown) {
-        const memories = this._memoryNamespaces(items);
+    _renderMemoryNamespaces(items: readonly Record<string, unknown>[]) {
+        const memories = items.filter(isMemoryBank);
         if (memories.length === 0) return '';
         const user = this._authSel.value;
-        const map = this._namespaceSelectionByCompany.value;
-        const selected = resolveCrmSidebarNamespaceSelection(user, map);
+        const selected = this.workspace.value;
         return html`
             <div class="nav-section">
                 <div class="nav-title">${this.t('sidebar.agent_memory_spaces')}</div>
@@ -441,9 +388,8 @@ export class CRMSidebar extends PlatformServiceNavigation {
 
     override render(): TemplateResult {
         const user = this._authSel.value;
-        const map = this._namespaceSelectionByCompany.value;
-        const resolved = resolveCrmSidebarNamespaceSelection(user, map);
-        const selectValue = resolved === 'all' ? '' : resolved;
+        const selectValue = this.workspace.value;
+        const companyId = typeof user?.company_id === 'string' ? user.company_id.trim() : '';
         const items = this._namespaces.items;
 
         const routeKey = this._routeKeySel.value;
@@ -475,10 +421,15 @@ export class CRMSidebar extends PlatformServiceNavigation {
                     <platform-sidebar-namespace-select
                         .label=${this.t('sidebar.namespace_label')}
                         .value=${selectValue}
-                        .config=${this._namespaceDropdownConfig(items)}
-                        ?show-edit=${selectValue !== ''}
+                        .companyId=${companyId}
+                        .options=${workspaceOptions(items.filter(item => !isMemoryBank(item) || item.name === selectValue))}
+                        .allLabel=${this.t('sidebar.all_namespaces')}
+                        ?disabled=${!companyId}
+                        ?loading=${this._namespaces.loading}
+                        ?failed=${!!this._namespaces.error}
                         edit-title=${this.t('sidebar.edit_namespace_tooltip')}
                         add-title=${this.t('sidebar.create_namespace_tooltip')}
+                        @retry-request=${() => this._namespaces.load()}
                         @change=${this._onNamespaceChange}
                         @edit-request=${() => this._openEditNamespace(selectValue)}
                         @add-request=${this._openCreateNamespace}

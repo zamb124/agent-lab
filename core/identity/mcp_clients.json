@@ -34,7 +34,7 @@
     }
   },
   "settings": {
-    "JetBrains AI / Warp / Continue / Devin CLI": {"section": "mcpServers"},
+    "JetBrains AI / Warp / Continue / Devin CLI + Desktop": {"section": "mcpServers"},
     "Gemini Code Assist (VS Code)": {"section": "mcpServers", "url_key": "httpUrl"},
     "Kilo Code": {"section": "mcp", "transport": "remote"},
     "Zed": {"section": "context_servers"},

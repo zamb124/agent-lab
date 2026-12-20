@@ -108,6 +108,7 @@
   },
   "outbox": {
     "drop": "Remove from queue",
+    "expired": "Sending paused. Check the first operation against warehouse records, then remove it from the queue.",
     "full": "The queue is full. Wait for delivery and try again.",
     "offline": "Offline — actions will be queued",
     "op_adhoc_commit": "Ad-hoc commit",

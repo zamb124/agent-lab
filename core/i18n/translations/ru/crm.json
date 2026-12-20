@@ -69,9 +69,7 @@
     "field_namespace": "Пространство"
   },
   "workspace_picker": {
-    "choose": "Выбрать пространство",
-    "title": "Пространство",
-    "all": "Все пространства"
+    "choose": "Выбрать пространство"
   },
   "notifications": {
     "period_summary_range_clamped_title": "Период сводки сокращён",

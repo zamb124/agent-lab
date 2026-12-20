@@ -7,6 +7,7 @@
  * легаси-чтения сразу при старте, до того как bus прогрузит state.
  */
 
+import type { PlatformBusState } from '../events/bus-state.js';
 import { CoreEvents } from '../events/contract.js';
 import { getPlatformBus } from '../events/bus-singleton.js';
 import { platformStorageKey } from './storage-keys.js';
@@ -43,9 +44,15 @@ function readNamespaceMap(): Record<string, string> | null {
  * @param {string | null | undefined} companyId
  * @returns {'all' | string}
  */
-export function getPlatformNamespaceSidebarSelection(companyId: string | null | undefined): 'all' | string {
+export function getPlatformNamespaceSidebarSelection(companyId: string | null | undefined, selectionByCompany?: Record<string, string> | null): string {
     if (typeof companyId !== 'string' || companyId.trim().length === 0) {
         return 'all';
+    }
+    const key = companyId.trim();
+    if (selectionByCompany && Object.hasOwn(selectionByCompany, key)) {
+        const selected = selectionByCompany[key];
+        if (selected === undefined) throw new Error('Workspace selection missing for active company');
+        return selected;
     }
     const map = readNamespaceMap();
     if (!map) {
@@ -74,17 +81,15 @@ export function getEffectiveCrmNamespaceApiFilter(companyId: string, selectionBy
     if (typeof companyId !== 'string' || companyId.trim().length === 0) {
         return null;
     }
-    const cid = companyId.trim();
-    const map =
-        selectionByCompany && typeof selectionByCompany === 'object' && !Array.isArray(selectionByCompany)
-            ? selectionByCompany
-            : {};
-    if (Object.prototype.hasOwnProperty.call(map, cid)) {
-        const s = map[cid];
-        return s === undefined || s === 'all' ? null : s;
-    }
-    const sidebar = getPlatformNamespaceSidebarSelection(cid);
+    const sidebar = getPlatformNamespaceSidebarSelection(companyId, selectionByCompany);
     return sidebar === 'all' ? null : sidebar;
+}
+
+/** Shared reactive selector. An empty value represents CRM's company-wide view. */
+export function selectWorkspaceName(state: PlatformBusState): string {
+    const id = state.auth.user?.company_id;
+    const value = getPlatformNamespaceSidebarSelection(typeof id === 'string' ? id : null, state.ui.namespace.selectionByCompany);
+    return value === 'all' ? '' : value;
 }
 
 /**
