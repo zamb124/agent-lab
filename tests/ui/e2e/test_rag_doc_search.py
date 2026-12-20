@@ -119,7 +119,7 @@ async def test_rag_upload_and_index(
         ),
         focus=None,
     )
-    remove_btn = page.locator("rag-namespace-page .document-actions .btn-icon")
+    remove_btn = page.locator("rag-namespace-page platform-file-card platform-button[icon='trash']")
     await scenario.step(
         "При необходимости удалите документ",
         page,

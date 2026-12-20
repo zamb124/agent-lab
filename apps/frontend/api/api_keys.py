@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 
 from apps.frontend.di import Di
-from apps.frontend.models import ApiKeyCreate, ApiKeyCreated, ApiKeyUpdate
+from apps.frontend.models import ApiKeyCreate, ApiKeyCreated, ApiKeyListItem, ApiKeyUpdate
 from apps.frontend.realtime.company_operations import (
     ApiKeyIdPayload,
     ApiKeyRenamed,
@@ -18,18 +18,17 @@ from apps.frontend.realtime.company_operations import (
     op_api_keys_revoke,
 )
 from core.context import require_context
-from core.models.api_key import ApiKeyRecord
 from core.pagination import OffsetPage
 
 router = APIRouter(prefix="/api/api-keys", tags=["api-keys"])
 
 
-@router.get("", response_model=OffsetPage[ApiKeyRecord])
+@router.get("", response_model=OffsetPage[ApiKeyListItem])
 async def list_api_keys(
     di: Di,
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
     offset: Annotated[int, Query(ge=0)] = 0,
-) -> OffsetPage[ApiKeyRecord]:
+) -> OffsetPage[ApiKeyListItem]:
     return await op_api_keys_list(
         OffsetPayload(limit=limit, offset=offset), user=require_context().user, di=di
     )

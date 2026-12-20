@@ -10,6 +10,7 @@ import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, sendKeys, setViewport } from '@web/test-runner-commands';
 import wikiEn from '../../../../core/i18n/translations/en/wiki.json' with { type: 'json' };
+import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
 import ragEn from '../../../../core/i18n/translations/en/rag.json' with { type: 'json' };
 import { wikiSearchOp } from '../../../../apps/wiki/ui/events/resources/page-extras.resource.js';
 import { documentsResource, documentUploadOp, documentRemoveOp } from '@platform/lib/events/resources/rag-documents.resource.js';
@@ -29,7 +30,7 @@ function seedBundles() {
     const previous = bus.getState().i18n.translations.en;
     bus.dispatch(
         CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, wiki: wikiEn, rag: ragEn } },
+        { locale: 'en', bundle: { ...previous, platform: platformEn, wiki: wikiEn, rag: ragEn } },
         { source: 'system' },
     );
     bus.dispatch(
@@ -73,7 +74,7 @@ describe('workspace page titles', function () {
         await setViewport({ width: 320, height: 640 });
         const host = await fixture<TestEl>(html`<rag-namespace-page .namespaceId=${'docs'}></rag-namespace-page>`);
         const root = shadow(host);
-        await waitUntil(() => !!root.querySelector('.drop-zone') && !host._docs.busy);
+        await waitUntil(() => !!root.querySelector('.drop-zone'));
         const button = qs(root, '.drop-zone');
         expect(button).to.be.instanceOf(HTMLButtonElement);
         expect(host.scrollWidth).to.be.at.most(host.clientWidth);
@@ -89,6 +90,27 @@ describe('workspace page titles', function () {
         expect(picked).to.equal(2);
         qs(shadow(qs(root, '[icon="upload"]')), 'button').click();
         expect(picked).to.equal(3);
+    });
+
+    it('distinguishes a denied listing from an empty index and retries only the current namespace', async () => {
+        const list = platformWs.request;
+        let attempts = 0;
+        platformWs.request = opts => {
+            if (opts.type !== 'rag/documents/list_requested') return list(opts);
+            attempts++;
+            if (attempts === 1) return Promise.reject(new WsTransportError('private denial', 'forbidden'));
+            return Promise.resolve({ items: [{ name: 'policy.pdf', document_id: 'd1', status: 'completed' }] });
+        };
+        const host = await fixture<TestEl>(html`<rag-namespace-page .namespaceId=${'docs'}></rag-namespace-page>`);
+        const root = shadow(host);
+        await waitUntil(() => root.querySelector('[role="alert"]'));
+        expect(qs(root, '[role="alert"]').textContent).to.equal(platformEn.rag_documents.unavailable);
+        expect(root.querySelector('.drop-zone, platform-file-card')).to.equal(null);
+        qs(shadow(qs(root, '.doc-feedback platform-button')), 'button').click();
+        await waitUntil(() => root.querySelector('platform-file-card'));
+        expect(attempts).to.equal(2);
+        expect(qs(root, 'platform-file-card').fileName).to.equal('policy.pdf');
+        expect(root.querySelector('[role="alert"]')).to.equal(null);
     });
 
     it('поиск wiki и каталог RAG стоят тем же заголовком, что и page-header', async () => {

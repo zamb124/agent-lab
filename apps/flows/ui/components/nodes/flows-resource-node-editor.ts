@@ -4,8 +4,7 @@
  * Закрепляет определения ресурсов (ветка / каталог); поля конфигурации — как в каталоге.
  */
 
-import type { SelectController } from '@platform/lib/events/select-controller.js';
-import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
+import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import './flows-base-node-editor.js';
@@ -95,8 +94,7 @@ export class FlowsResourceNodeEditor extends PlatformElement {
         `,
     ];
     private _editor: ControllerFor<'flows/editor'>;
-    private _resources: ResourceController;
-    private _branchResourcesSlice: SelectController<Record<string, unknown> | null>;
+    private _resources: ControllerFor<'flows/resources'>;
     private _catalogPending: Map<string, Record<string, unknown>>;
     private _branchPending: Map<string, Record<string, unknown>>;
     private _timers: Map<string, ReturnType<typeof setTimeout>>;
@@ -114,19 +112,10 @@ export class FlowsResourceNodeEditor extends PlatformElement {
         this.dataflowNode = null;
         this.embedded = false;
         this._editor = this.useOp('flows/editor');
-        this._resources = this.useResource('flows/resources');
+        this._resources = this.useResource('flows/resources', { observe: 'items' });
         this._catalogPending = new Map();
         this._branchPending = new Map();
         this._timers = new Map();
-        this._branchResourcesSlice = this.select((s) => {
-            const editor = s.flowsEditor;
-            if (!isPlainObject(editor)) return null;
-            const bd = editor.branchData;
-            if (!isPlainObject(bd)) return null;
-            const resources = bd.resources;
-            if (!isPlainObject(resources)) return null;
-            return resources;
-        });
     }
 
     override disconnectedCallback(): void {
@@ -257,7 +246,6 @@ export class FlowsResourceNodeEditor extends PlatformElement {
     }
 
     _renderPinnedDefinitionEditors() {
-        void this._branchResourcesSlice.value;
         const state = this._editor.state;
         if (!isPlainObject(state)) {
             return '';

@@ -63,7 +63,7 @@ import {
     SliceController,
     bindActions,
 } from '../base/use-resource.js';
-import type { CursorListItemOf, OpControllerOf, ResourceControllerOf, SliceControllerOf } from '../base/use-resource.js';
+import type { ResourceOptions, CursorListItemOf, OpControllerOf, ResourceControllerOf, SliceControllerOf } from '../base/use-resource.js';
 import type { CursorListFactory } from '../events/factories/cursor-list.js';
 import { PLATFORM_MOBILE_VIEWPORT_CONTENT } from '../utils/platform-viewport-meta.js';
 import { isStandaloneOrNativeAppShell } from '../utils/native-app-shell.js';
@@ -268,7 +268,7 @@ export class PlatformElement extends LitElement {
         return translate(i18nState, key, mergePlatformI18nVars(vars), ns);
     }
 
-    useResource<N extends FactoryNameOfKind<'resource-collection'>>(name: N, opts?: { autoload?: boolean; autoloadQuery?: Record<string, unknown> | null }): ResourceControllerOf<PlatformFactoryRegistry[N]> {
+    useResource<N extends FactoryNameOfKind<'resource-collection'>>(name: N, opts?: ResourceOptions): ResourceControllerOf<PlatformFactoryRegistry[N]> {
         const factory = getFactory(name, 'resource-collection');
         return bindActions(new ResourceController(this, factory, opts), factory.actions, 'ResourceController', factory.name);
     }

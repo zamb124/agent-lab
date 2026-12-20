@@ -26,6 +26,8 @@ pub enum McpClient {
     OpenCode,
     #[serde(rename = "GitHub Copilot")]
     Copilot,
+    #[serde(rename = "LM Studio")]
+    LmStudio,
 }
 
 /// Only an authenticated tools/list recorded by Linnex proves connectivity.
@@ -42,7 +44,10 @@ pub enum McpNext {
 
 impl McpClient {
     fn is_editor(self) -> bool {
-        matches!(self, Self::Cursor | Self::VsCode | Self::Kiro)
+        matches!(
+            self,
+            Self::Cursor | Self::VsCode | Self::Kiro | Self::LmStudio
+        )
     }
 }
 
@@ -79,6 +84,12 @@ fn binary(client: McpClient) -> Option<PathBuf> {
                 apps.join("Codex.app/Contents/Resources"),
                 apps.join("ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS"),
             ]),
+            McpClient::LmStudio => {
+                let path = apps.join("LM Studio.app/Contents/MacOS/LM Studio");
+                if is_executable(&path) {
+                    return Some(path);
+                }
+            }
             // The Kiro bundle calls its bundled launcher "code", like VS Code.
             McpClient::Kiro => {
                 let path = apps.join("Kiro.app/Contents/Resources/app/bin/code");
@@ -97,6 +108,10 @@ fn binary(client: McpClient) -> Option<PathBuf> {
     }
     #[cfg(windows)]
     if let Ok(local) = crate::paths::local_data_dir() {
+        if client == McpClient::LmStudio {
+            let path = local.join("Programs/LM Studio/LM Studio.exe");
+            return is_executable(&path).then_some(path);
+        }
         let folder = if client == McpClient::VsCode {
             "Microsoft VS Code"
         } else {
@@ -137,6 +152,7 @@ pub fn available() -> Vec<McpClient> {
         McpClient::ClaudeCode,
         McpClient::OpenCode,
         McpClient::Copilot,
+        McpClient::LmStudio,
     ]
     .into_iter()
     .filter(|client| binary(*client).is_some())
@@ -244,7 +260,9 @@ struct Registration<'a> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Registry<'a> {
-    // Copy-only JSON snippets are rendered by the web connections page.
+    // Hosted callbacks and copy-only snippets belong to the web flow.
+    #[serde(rename = "hosted")]
+    _hosted: serde::de::IgnoredAny,
     #[serde(rename = "settings")]
     _settings: serde::de::IgnoredAny,
     resource_path: &'a str,
@@ -388,7 +406,7 @@ async fn register(
     reconnect: bool,
 ) -> CoreResult<Login> {
     let args = match client {
-        McpClient::Cursor | McpClient::VsCode | McpClient::Kiro => {
+        McpClient::Cursor | McpClient::VsCode | McpClient::Kiro | McpClient::LmStudio => {
             let uri = editor(client)?.link(url)?;
             #[cfg(target_os = "macos")]
             {
@@ -646,20 +664,27 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(&json)?,
             serde_json::json!({"url":endpoint})
         );
-        let uri = editor(McpClient::Cursor)?.link(&endpoint)?;
-        let url = reqwest::Url::parse(&uri).map_err(|_| invalid("Invalid URI"))?;
-        let encoded = url
-            .query_pairs()
-            .find(|(k, _)| k == "config")
-            .ok_or_else(|| invalid("No config"))?
-            .1;
-        let bytes = STANDARD
-            .decode(encoded.as_bytes())
-            .map_err(|_| invalid("Invalid config"))?;
-        assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&bytes)?,
-            serde_json::json!({"url":endpoint})
-        );
+        for (client, prefix) in [
+            (
+                McpClient::Cursor,
+                "cursor://anysphere.cursor-deeplink/mcp/install?",
+            ),
+            (McpClient::LmStudio, "lmstudio://add_mcp?"),
+        ] {
+            let uri = editor(client)?.link(&endpoint)?;
+            assert!(uri.starts_with(prefix));
+            let link = reqwest::Url::parse(&uri).map_err(|_| invalid("Invalid URI"))?;
+            let values: BTreeMap<_, _> = link.query_pairs().collect();
+            assert_eq!(values.len(), 2);
+            assert_eq!(values["name"], "linnex");
+            let bytes = STANDARD
+                .decode(values["config"].as_bytes())
+                .map_err(|_| invalid("Invalid config"))?;
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&bytes)?,
+                serde_json::json!({"url":endpoint})
+            );
+        }
         Ok(())
     }
     #[cfg(unix)]
@@ -735,6 +760,7 @@ mod tests {
                 McpClient::ClaudeCode,
                 McpClient::OpenCode,
                 McpClient::Copilot,
+                McpClient::LmStudio,
             ] {
                 let path = binary(client).ok_or_else(|| invalid("Missing client"))?;
                 for _ in 0..2 {

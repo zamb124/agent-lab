@@ -1,11 +1,21 @@
 {
   "resource_path": "/flows/api/v1/mcp",
   "oauth_path": "/frontend/api/mcp-oauth",
+  "hosted": {
+    "https://chatgpt.com/connector_platform_oauth_redirect": "ChatGPT",
+    "https://claude.ai/api/mcp/auth_callback": "Claude"
+  },
   "editors": {
     "Cursor": {
       "binary": "cursor",
       "web_install": "https://cursor.com/install-mcp",
       "prefix": "cursor://anysphere.cursor-deeplink/mcp/install?name=linnex&config=",
+      "base64": true,
+      "fields": {}
+    },
+    "LM Studio": {
+      "binary": "lm-studio",
+      "prefix": "lmstudio://add_mcp?name=linnex&config=",
       "base64": true,
       "fields": {}
     },

@@ -109,6 +109,13 @@ function actionMethodsMatch<A extends ActionMap>(
     return Object.keys(actions).every((key) => typeof methods[key] === 'function');
 }
 
+export interface ResourceOptions {
+    autoload?: boolean;
+    autoloadQuery?: Record<string, unknown> | null;
+    /** Re-render only for item changes when another view owns request feedback. */
+    observe?: 'items';
+}
+
 /**
  * useResource(host, resource, opts) — для createResourceCollection.
  *
@@ -125,13 +132,14 @@ export class ResourceController<S extends ResourceCollectionSlice<unknown> = Res
     private _slice: SelectController<unknown>;
     private _awaitingBus: boolean;
 
-    constructor(host: ControllerHost, resource: ResourceCollectionFactory<S, ActionMap>, opts?: { autoload?: boolean; autoloadQuery?: Record<string, unknown> | null }) {
+    constructor(host: ControllerHost, resource: ResourceCollectionFactory<S, ActionMap>, opts?: ResourceOptions) {
         _requireFactory(resource, 'resource-collection', 'ResourceController');
         this.host = host;
         this.resource = resource;
         this.autoload = Boolean(opts && opts.autoload === true);
         this.autoloadQuery = opts && opts.autoloadQuery !== undefined ? opts.autoloadQuery : null;
-        this._slice = new SelectController<unknown>(host, resource.selectors.slice);
+        this._slice = new SelectController<unknown>(host,
+            opts?.observe === 'items' ? resource.selectors.all : resource.selectors.slice);
         this._awaitingBus = false;
         host.addController(this);
     }

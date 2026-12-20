@@ -34,12 +34,19 @@ class ApiKeyUpdate(BaseModel):
     name: str = Field(description="Новое название ключа")
 
 
-class ApiKeyCreated(BaseModel):
-    """Ответ при создании ключа (показываем секрет ОДИН раз)"""
+class ApiKeyListItem(BaseModel):
+    """Публичные поля одной записи для списка и подтверждений команд."""
     key_id: str
     name: str
-    secret: str
+    key_prefix: str
     scopes: list[str]
+    created_at: Instant
+    last_used: Instant | None
+
+
+class ApiKeyCreated(ApiKeyListItem):
+    """Секрет возвращается только при создании."""
+    secret: str
     message: str = "Сохраните секрет - он больше не будет показан"
 
 

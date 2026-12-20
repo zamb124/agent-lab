@@ -1,7 +1,7 @@
 """API-ключ компании. Таблица ``api_keys`` в ``platform_shared``."""
 
 from datetime import datetime
-from typing import ClassVar, Self, override
+from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from pydantic import SerializerFunctionWrapHandler, model_serializer
@@ -41,12 +41,6 @@ class ApiKeyRecord(PlatformModel):
             del payload["key_hash"]
         return payload
 
-    @override
-    async def pre_save(self, *, is_create: bool, update_fields: set[str] | None = None) -> None:
-        _ = update_fields
-        if is_create and "created_at" not in self.model_fields_set:
-            self.created_at = utcnow()
-
     @classmethod
     def _require_company(cls, company_id: str) -> str:
         active_company_id = require_active_company().company_id
@@ -85,14 +79,12 @@ class ApiKeyRecord(PlatformModel):
             raise ValueError(f"API key {key_id} not found")
 
     @classmethod
-    async def update_name_by_key_id(cls, key_id: str, company_id: str, name: str) -> bool:
-        """Пишет name ключа активной компании. Нет строки — False. company_id не активной компании — ValueError."""
-        scoped_company_id = cls._require_company(company_id)
-        affected = await cls.objects.filter(
-            key_id=key_id,
-            company_id=scoped_company_id,
-        ).update(name=name)
-        return affected > 0
+    async def update_name_by_key_id(cls, key_id: str, company_id: str, name: str) -> Self | None:
+        """Возвращает ту же версию строки, которую обновила команда."""
+        rows = await cls.objects.filter(
+            key_id=key_id, company_id=cls._require_company(company_id), revoked=False,
+        ).update(name=name, returning=True)
+        return rows[0] if rows else None
 
     @classmethod
     async def revoke(cls, key_id: str, company_id: str) -> bool:

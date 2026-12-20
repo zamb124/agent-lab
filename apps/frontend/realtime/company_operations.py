@@ -12,6 +12,7 @@ from apps.frontend.di import Di
 from apps.frontend.models import (
     ApiKeyCreate,
     ApiKeyCreated,
+    ApiKeyListItem,
     ApiKeyUpdate,
     CompanySettingsResponse,
     CompanySettingsUpdate,
@@ -74,10 +75,8 @@ class ApiKeyRenamePayload(ApiKeyUpdate):
     key_id: str = Field(min_length=1)
 
 
-class ApiKeyRenamed(StrictBaseModel):
+class ApiKeyRenamed(ApiKeyListItem):
     success: bool = True
-    key_id: str
-    name: str
 
 
 class ApiKeyRevoked(StrictBaseModel):
@@ -205,15 +204,16 @@ async def op_invites_generate(
 
 async def op_api_keys_list(
     payload: OffsetPayload, *, user: User, di: Di
-) -> OffsetPage[ApiKeyRecord]:
+) -> OffsetPage[ApiKeyListItem]:
     _ = user
     _ = di
     scope = require_company()
     records = await ApiKeyRecord.list_active_by_created_at_desc(
         scope.company_id, limit=payload.limit, offset=payload.offset
     )
-    return OffsetPage[ApiKeyRecord](
-        items=records, total=len(records), limit=payload.limit, offset=payload.offset
+    return OffsetPage[ApiKeyListItem](
+        items=[ApiKeyListItem.model_validate(row, from_attributes=True) for row in records],
+        total=len(records), limit=payload.limit, offset=payload.offset
     )
 
 
@@ -229,21 +229,18 @@ async def op_api_keys_create(
             )
     secret = f"hum_{secrets.token_urlsafe(32)}"
     key_id = f"key_{secrets.token_urlsafe(16)}"
-    _ = await ApiKeyRecord.set(
-        ApiKeyRecord(
-            key_id=key_id,
-            company_id=scope.company_id,
-            name=payload.name,
-            key_hash=hashlib.sha256(secret.encode()).hexdigest(),
-            key_prefix=secret[:12],
-            scopes=payload.scopes,
-            created_by=user.user_id,
-            revoked=False,
-            created_at=utcnow(),
-        )
+    record = ApiKeyRecord(
+        key_id=key_id,
+        company_id=scope.company_id,
+        name=payload.name,
+        key_hash=hashlib.sha256(secret.encode()).hexdigest(),
+        key_prefix=secret[:12],
+        scopes=payload.scopes,
+        created_by=user.user_id,
     )
+    _ = await ApiKeyRecord.set(record)
     logger.info("api_keys.created", key_id=key_id, company_id=scope.company_id)
-    return ApiKeyCreated(key_id=key_id, name=payload.name, secret=secret, scopes=payload.scopes)
+    return ApiKeyCreated(**ApiKeyListItem.model_validate(record, from_attributes=True).model_dump(), secret=secret)
 
 
 async def op_api_keys_rename(
@@ -254,7 +251,7 @@ async def op_api_keys_rename(
     updated = await ApiKeyRecord.update_name_by_key_id(payload.key_id, scope.company_id, payload.name)
     if not updated:
         raise PlatformNotFoundError("Key not found", error_code='not_found')
-    return ApiKeyRenamed(key_id=payload.key_id, name=payload.name)
+    return ApiKeyRenamed.model_validate(updated, from_attributes=True)
 
 
 async def op_api_keys_revoke(

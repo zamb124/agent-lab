@@ -63,6 +63,7 @@ from core.http import get_httpx_client
 from core.logging import get_logger
 from core.middleware.auth.company_resolver import build_service_base_url
 from core.types import JsonObject, parse_json_object, require_json_object
+from core.utils.time import format_instant
 from core.websocket import WsCommandError, raise_invalid, raise_not_found
 from core.websocket.publisher import Notification, NotificationType, notify_user
 
@@ -481,7 +482,8 @@ async def onlyoffice_callback(
                 {
                     "file_id": file_id,
                     "company_id": company_id,
-                    "title": notification_message,
+                    "updated_at": format_instant(updated.updated_at),
+                    "title": updated.original_name,
                 },
                 company_id=company_id,
             )

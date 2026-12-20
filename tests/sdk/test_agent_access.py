@@ -1,6 +1,7 @@
 """Contract, discovery and authenticated client against the Flows app."""
 
 import asyncio
+import base64
 import csv
 import json
 import os
@@ -38,7 +39,7 @@ from core.capabilities.models import DelegatedRead
 from core.capabilities.wiki_capabilities import WIKI
 from core.clients.service_client import ServiceClientError
 from core.identity.mcp_access import PROTECTED_METADATA, SCOPE, SCOPES, grant_key
-from core.identity.mcp_clients import OAUTH_PATH, RESOURCE_PATH
+from core.identity.mcp_clients import HOSTED, OAUTH_PATH, RESOURCE_PATH
 from core.identity.pkce import pkce_challenge_s256
 from scripts.build.agent_sdk import agent_sources
 from scripts.build.capabilities import catalog_snapshot, discover_tools
@@ -467,11 +468,53 @@ async def _verify_stateless_mcp(client, resource, auth, catalog, action, previou
     assert executed.json()["result"]["structuredContent"] == previous_result["structuredContent"]
 
 
+async def _check_hosted_consent(frontend, url, headers, params, verifier):
+    for failure in ("deny", "wrong_verifier", "wrong_redirect"):
+        page = await frontend.get(
+            url + "/authorize", headers=headers, params=params, follow_redirects=False
+        )
+        assert page.status_code == 200
+        ticket = re.search(r'name="ticket" value="([^"]+)"', page.text)
+        assert ticket
+        form = {"ticket": ticket[1], "decision": "deny"}
+        if failure != "deny":
+            form = {"ticket": ticket[1], "only": "calendar.list"}
+        result = await frontend.post(
+            url + "/consent", headers=headers, data=form, follow_redirects=False
+        )
+        assert result.status_code == 303
+        location = result.headers["location"]
+        assert location.startswith(params["redirect_uri"] + "?")
+        query = parse_qs(urlsplit(location).query)
+        assert query["state"] == [params["state"]] and query["iss"] == [headers["Origin"]]
+        if failure == "deny":
+            assert query.keys() == {"state", "iss", "error"}
+            assert query["error"] == ["access_denied"]
+            continue
+        exchange = {
+            "client_id": params["client_id"],
+            "grant_type": "authorization_code",
+            "resource": params["resource"],
+            "code": query["code"][0],
+            "code_verifier": verifier,
+            "redirect_uri": params["redirect_uri"],
+        }
+        changed = (
+            {"code_verifier": "T" * 50}
+            if failure == "wrong_verifier"
+            else {"redirect_uri": params["redirect_uri"] + "/"}
+        )
+        for data in ({**exchange, **changed}, exchange):
+            rejected = await frontend.post(url + "/token", data=data)
+            assert rejected.status_code == 400 and rejected.json() == {"error": "invalid_grant"}
+
+
 @pytest.mark.no_test_doubles(allow_mock_llm=True)
 @pytest.mark.parametrize(
     "end_session",
     [
         "replay",
+        *(pytest.param(uri, id=name) for uri, name in HOSTED.items()),
         "client",
         "browser",
         "approve",
@@ -511,7 +554,11 @@ async def test_browser_grant(
     origin = "https://localhost"
     url = origin + OAUTH_PATH
     resource = origin + RESOURCE_PATH
-    callback = "http://127.0.0.1:18212/callback"
+    local_callback = "http://127.0.0.1:18212/callback"
+    hosted = end_session in HOSTED
+    callback = end_session if hosted else local_callback
+    read_only = hosted or end_session == "client"
+    display_name = HOSTED.get(callback, "&lt;app&gt;")
     if end_session == "transfer":
         auth_token_system = auth_token_system_user2
     headers = {
@@ -544,8 +591,23 @@ async def test_browser_grant(
         "code_challenge_method": "S256",
         "code_challenge": pkce_challenge_s256(verifier),
     }
-    if end_session == "client":
+    if read_only:
         params["scope"] = SCOPE
+    if hosted:
+        assert response.json()["client_name"] == display_name
+        mixed = await frontend_client.post(
+            url + "/register", json={"redirect_uris": [callback, local_callback]}
+        )
+        assert mixed.status_code == 400 and mixed.json()["error"] == "invalid_redirect_uri"
+        for mismatch_uri in [local_callback, *HOSTED, callback + "/", callback + "?next=1"]:
+            if mismatch_uri != callback:
+                mismatch = await frontend_client.get(
+                    url + "/authorize", headers=headers,
+                    params={**params, "redirect_uri": mismatch_uri}, follow_redirects=False,
+                )
+                assert mismatch.status_code == 400 and "location" not in mismatch.headers
+        await _check_hosted_consent(frontend_client, url, headers, params, verifier)
+    if end_session == "client":
         for bad in (
             "http://localhost/callback",
             "http://localhost:80/callback",
@@ -609,11 +671,13 @@ async def test_browser_grant(
     else:
         page = await frontend_client.get(url + "/authorize", headers=headers, params=params)
     assert page.status_code == 200
-    assert "&lt;app&gt;" in page.text
+    assert f"<bdi>{display_name}</bdi>" in page.text and callback in page.text
+    assert ("Облачный сервис" in page.text) == hosted
+    assert ("Имя указал сам клиент" in page.text) != hosted
     ticket = re.search(r'name="ticket" value="([^"]+)"', page.text)
     assert ticket
     form = {"ticket": ticket[1], "decision": "allow", "methods": "calendar.list"}
-    assert ('name="only" value="wiki.create_page"' in page.text) == (end_session != "client")
+    assert ('name="only" value="wiki.create_page"' in page.text) == (not read_only)
     destination = None
     if end_session == "group":
         assert 'name="read_group" value="wiki"' in page.text
@@ -838,13 +902,19 @@ async def test_browser_grant(
             json={**rpc, "method": "tools/call", "params": {"name": name, "arguments": arguments}},
         )
         assert blocked.json()["error"]["code"] == -32602
-    if end_session == "client":
+    if read_only:
+        assert "URL для ChatGPT, Claude и других клиентов" in initial.text
+        assert initial.text.count(f'data-command="{resource}"') == 1
         link, = re.findall(r'href="vscode:mcp/install\?([^"]+)"', initial.text)
         assert json.loads(unquote(link)) == {"name": "linnex", "type": "http", "url": resource}
         kiro, = re.findall(r'href="(kiro://kiro.mcp/add\?[^"]+)"', initial.text)
         params = parse_qs(urlsplit(unescape(kiro)).query)
         assert params.keys() == {"name", "config"} and params["name"] == ["linnex"]
         assert json.loads(params["config"][0]) == {"url": resource}
+        lm_studio, = re.findall(r'href="(lmstudio://add_mcp\?[^"]+)"', initial.text)
+        params = parse_qs(urlsplit(unescape(lm_studio)).query)
+        assert params.keys() == {"name", "config"} and params["name"] == ["linnex"]
+        assert json.loads(base64.b64decode(params["config"][0], validate=True)) == {"url": resource}
         commands = [unescape(raw) for raw in re.findall(r'data-command="([^"]+)"', initial.text)]
         profiles = [json.loads(value) for value in commands if value.startswith("{")]
         server = {"url": resource}
@@ -919,7 +989,7 @@ async def test_browser_grant(
     fresh = await frontend_client.post(url + "/token", data=refresh)
     assert fresh.status_code == 200 and fresh.json()["refresh_token"] != refresh["refresh_token"]
     settings = await frontend_client.get(url + "/connections", headers=headers)
-    assert "Каталог запрошен" in settings.text and "&lt;app&gt;" in settings.text
+    assert "Каталог запрошен" in settings.text and f"<bdi>{display_name}</bdi>" in settings.text
     if end_session == "browser":
         grant = re.search(r'name="grant" value="([^"]+)"', settings.text)
         assert grant

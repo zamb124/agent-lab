@@ -11,6 +11,7 @@ import { buildRagDocumentFileCreateSpecJson } from '@platform/lib/utils/file-cre
 import { uploadPlatformFile } from '@platform/lib/utils/platform-file-upload.js';
 import { documentStatusResource } from './rag-document-status.resource.js';
 import type { EffectCtx } from '../contract.js';
+import type { AsyncOpSlice } from '../factories/async-op.js';
 import { isPlatformEventType, isPlainRecord } from '../payload.js';
 import type {
     IndexFileResponse,
@@ -20,46 +21,52 @@ import type {
 
 type JsonObject = Record<string, unknown>;
 
-function documentRows(value: unknown): JsonObject[] {
-    if (!Array.isArray(value)) {
-        throw new Error('rag/documents: items must be an array');
-    }
-    const rows: JsonObject[] = [];
-    for (const item of value) {
-        if (!isPlainRecord(item)) {
-            throw new Error('rag/documents: document row must be an object');
+export interface IndexedDocument {
+    document_id: string;
+    name: string;
+    status?: string;
+    created_at?: string | null;
+    chunks_count?: number | null;
+    metadata?: JsonObject;
+}
+
+interface Listing {
+    readers: number;
+    requestId: string | null;
+    failed: boolean;
+    items: readonly IndexedDocument[];
+}
+
+interface DocumentSlice extends AsyncOpSlice<OffsetPage_RAGDocument_> {
+    lists: Record<string, Listing>;
+}
+
+function documentRows(value: unknown): IndexedDocument[] {
+    if (!Array.isArray(value)) throw new Error('rag/documents: SUCCEEDED result.items required (array)');
+    return value.map(item => {
+        if (!isPlainRecord(item) || typeof item.document_id !== 'string' || !item.document_id) {
+            throw new Error('rag/documents: document_id required');
         }
-        rows.push(item);
-    }
-    return rows;
+        if (typeof item.name !== 'string') throw new Error('rag/documents: document name required');
+        return {
+            document_id: item.document_id,
+            name: item.name,
+            status: typeof item.status === 'string' ? item.status : 'processing',
+            created_at: typeof item.created_at === 'string' ? item.created_at : null,
+            chunks_count: typeof item.chunks_count === 'number' ? item.chunks_count : null,
+            metadata: isPlainRecord(item.metadata) ? item.metadata : {},
+        };
+    });
 }
 
-function copyMetadata(value: unknown): JsonObject {
-    if (value === undefined || value === null) {
-        return {};
-    }
-    if (!isPlainRecord(value)) {
-        throw new Error('rag/documents: document metadata must be an object');
-    }
-    const metadata: JsonObject = {};
-    for (const [key, field] of Object.entries(value)) {
-        metadata[key] = field;
-    }
-    return metadata;
-}
-
-function loadedNamespaceId(state: unknown): string | null {
-    if (!isPlainRecord(state) || !isPlainRecord(state.ragDocuments)) {
+function refreshActive(ctx: EffectCtx, namespace: string, cause: string, source: 'ws' | 'local') {
+    const state = ctx.getState();
+    if (!isPlainRecord(state) || !isPlainRecord(state.ragDocuments) || !isPlainRecord(state.ragDocuments.lists)) {
         throw new Error('rag/documents: slice ragDocuments missing');
     }
-    const loaded = state.ragDocuments.loadedNamespaceId;
-    if (loaded === undefined || loaded === null) {
-        return null;
+    if (Object.hasOwn(state.ragDocuments.lists, namespace)) {
+        ctx.dispatch(documentsResource.events.REQUESTED, { namespace_id: namespace }, { causation_id: cause, source });
     }
-    if (typeof loaded !== 'string') {
-        throw new Error('rag/documents: loadedNamespaceId must be a string');
-    }
-    return loaded;
 }
 
 function uploadFields(payload: unknown): { namespaceId: string; file: File | Blob; metadata: JsonObject } {
@@ -103,87 +110,73 @@ function isIndexFileResponse(value: unknown): value is IndexFileResponse {
     );
 }
 
-export const documentsResource = createAsyncOp<OffsetPage_RAGDocument_>({
+const listActions = { watch: 'watch', unwatch: 'unwatch' };
+
+export const documentsResource = createAsyncOp<OffsetPage_RAGDocument_, DocumentSlice, typeof listActions>({
     name: 'rag/documents',
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,
     commandType: 'rag/documents/list_requested',
     restMirror: { method: 'GET', path: '/rag/api/v1/namespaces/:namespace_id/documents' },
-    extraInitial: { items: [], loadedNamespaceId: null },
+    actions: listActions,
+    extraInitial: { lists: {} },
     extraReducer: (state, event, events) => {
+        const { lists } = state;
+        const payload = isPlainRecord(event.payload) ? event.payload : {};
+        if (event.type === events.SUCCEEDED || event.type === events.FAILED) {
+            // The transport returns a causation id for both outcomes, including failures without a namespace.
+            const id = event.meta.causation_id;
+            const match = id && Object.entries(lists).find(([, list]) => list.requestId === id);
+            if (!match) return { ...state, lastResult: null, error: null, busy: Object.values(lists).some(list => !!list.requestId) };
+            const [key, current] = match;
+            const failed = event.type === events.FAILED;
+            const items = failed ? [] : documentRows(isPlainRecord(payload.result) ? payload.result.items : undefined);
+            const next = { ...lists, [key]: { ...current, requestId: null, items, failed } };
+            return { ...state, lists: next, lastResult: null, busy: Object.values(next).some(list => !!list.requestId) };
+        }
+        const key = payload.namespace_id;
+        if (typeof key !== 'string' || !key) {
+            if (event.type === events.REQUESTED) throw new Error('rag/documents: REQUESTED payload.namespace_id required');
+            return state;
+        }
+        const current = Object.hasOwn(lists, key) ? lists[key] : undefined;
+        if (event.type === events.WATCH) {
+            const list = current ? { ...current, readers: current.readers + 1 }
+                : { readers: 1, requestId: null, failed: false, items: [] };
+            return { ...state, lists: { ...lists, [key]: list } };
+        }
+        if (!current) return state;
+        if (event.type === events.UNWATCH) {
+            const next = { ...lists };
+            if (current.readers === 1) delete next[key];
+            else next[key] = { ...current, readers: current.readers - 1 };
+            return { ...state, lists: next, busy: Object.values(next).some(list => !!list.requestId) };
+        }
         if (event.type === events.REQUESTED) {
-            if (!isPlainRecord(event.payload) || typeof event.payload.namespace_id !== 'string') {
-                throw new Error('rag/documents: REQUESTED payload.namespace_id required');
-            }
-            return { ...state, items: [], loadedNamespaceId: event.payload.namespace_id };
+            return { ...state, lists: { ...lists, [key]: { ...current, requestId: event.id, failed: false } } };
         }
-        if (event.type === events.SUCCEEDED) {
-            const result = isPlainRecord(event.payload) ? event.payload.result : undefined;
-            if (!isPlainRecord(result) || !Array.isArray(result.items)) {
-                throw new Error('rag/documents: SUCCEEDED result.items required (array)');
-            }
-            return { ...state, items: documentRows(result.items) };
-        }
-        if (isPlatformEventType(event, 'rag/document/status_updated')) {
-            const payload = event.payload;
-            const documentId = typeof payload.document_id === 'string' ? payload.document_id : '';
-            const namespaceId = typeof payload.namespace_id === 'string' ? payload.namespace_id : '';
-            const status = typeof payload.status === 'string' ? payload.status : '';
-            if (documentId.length === 0 || status.length === 0) {
-                return state;
-            }
-            if (namespaceId.length > 0 && state.loadedNamespaceId !== null && namespaceId !== state.loadedNamespaceId) {
-                return state;
-            }
-            const items0 = documentRows(state.items);
-            const idx = items0.findIndex((item) => item.document_id === documentId);
-            if (idx === -1) {
-                return state;
-            }
-            const prev = items0[idx];
-            if (prev === undefined) {
-                throw new Error('rag/documents: document row missing');
-            }
-            const nextItem = {
-                ...prev,
-                status,
-                name: typeof payload.document_name === 'string' ? payload.document_name : prev.name,
-                metadata: {
-                    ...copyMetadata(prev.metadata),
-                    error_message: typeof payload.error_message === 'string' ? payload.error_message : null,
-                    chunks_count: typeof payload.chunks_count === 'number' ? payload.chunks_count : null,
-                },
-            };
-            const items = items0.map((item, i) => (i === idx ? nextItem : item));
-            return { ...state, items };
-        }
-        return state;
+        if (!isPlatformEventType(event, 'rag/document/status_updated')) return state;
+        const { status, document_id, document_name, chunks_count, error_message } = event.payload;
+        const index = current.items.findIndex(item => item.document_id === document_id);
+        const previous = current.items[index];
+        if (!previous || !status) return state;
+        const items = current.items.slice();
+        items[index] = {
+            ...previous,
+            status,
+            name: document_name || previous.name,
+            chunks_count: chunks_count ?? previous.chunks_count ?? null,
+            metadata: { ...previous.metadata, error_message: error_message ?? null },
+        };
+        return { ...state, lists: { ...lists, [key]: { ...current, items } } };
     },
-    extraEffect: async (event, ctx, events) => {
-        if (event.type !== 'rag/document/status_updated') {
-            return false;
+    extraEffect: (event, ctx) => {
+        if (!isPlatformEventType(event, 'rag/document/status_updated')) return false;
+        const { status, namespace_id } = event.payload;
+        if (namespace_id && (status === 'completed' || status === 'failed')) {
+            refreshActive(ctx, namespace_id, event.id, 'ws');
         }
-        const payload = event.payload;
-        if (!isPlainRecord(payload)) {
-            return true;
-        }
-        const status = typeof payload.status === 'string' ? payload.status : '';
-        const namespaceId = typeof payload.namespace_id === 'string' ? payload.namespace_id : '';
-        if (status !== 'completed' && status !== 'failed') {
-            return true;
-        }
-        if (namespaceId.length === 0) {
-            return true;
-        }
-        if (loadedNamespaceId(ctx.getState()) !== namespaceId) {
-            return true;
-        }
-        ctx.dispatch(
-            requireEventName(events.REQUESTED, 'rag/documents REQUESTED'),
-            { namespace_id: namespaceId },
-            { causation_id: event.id, source: 'ws' },
-        );
         return true;
     },
 });
@@ -244,11 +237,7 @@ export const documentRemoveOp = createAsyncOp<RagDocumentDeleteResult>({
     commandType: 'rag/documents/remove_requested',
     restMirror: { method: 'DELETE', path: '/rag/api/v1/namespaces/:namespace_id/documents/:document_id' },
     onSuccess: (ctx, _result, event) => {
-        ctx.dispatch(
-            documentsResource.events.REQUESTED,
-            { namespace_id: removeNamespaceId(event.payload) },
-            { causation_id: event.id, source: 'local' },
-        );
+        refreshActive(ctx, removeNamespaceId(event.payload), event.id, 'local');
     },
 });
 

@@ -69,3 +69,6 @@ OK
 ℹ skipped 0
 BasedPyright
 0 errors, 0 warnings, 0 notes
+
+iOS 26.3 temporary simulator: both app builds and WebDriverAgent build completed.
+WebDriverAgent did not become ready in 240 s. No old-banner action verified.

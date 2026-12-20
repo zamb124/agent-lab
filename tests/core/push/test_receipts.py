@@ -48,20 +48,20 @@ async def test_competing_attempts(redis: RedisClient, unique_id: str, terminal: 
 async def test_late_attempt_cannot_replace_new_owner(redis: RedisClient, unique_id: str) -> None:
     receipt = PushReceipt(unique_id, "install")
     try:
-        old = await receipt.claim(redis)
-        assert old
+        expired_lease = await receipt.claim(redis)
+        assert expired_lease
         assert await redis.eval("return redis.call('PEXPIRE', KEYS[1], 1)", 1, receipt.key) == 1
         async with asyncio.timeout(3):
             while (current := await receipt.claim(redis)) is None:
                 await asyncio.sleep(.01)
-        assert current != old
+        assert current != expired_lease
         with pytest.raises(RuntimeError, match="lease lost"):
-            await receipt.finish(redis, old, PushOutcome.FAILED)
+            await receipt.finish(redis, expired_lease, PushOutcome.FAILED)
         assert await receipt.claim(redis) is None and await receipt.outcome(redis) is None
         await receipt.finish(redis, current, PushOutcome.ACCEPTED)
         for late in PushOutcome:
             with pytest.raises(RuntimeError, match="lease lost"):
-                await receipt.finish(redis, old, late)
+                await receipt.finish(redis, expired_lease, late)
             assert await receipt.outcome(redis) == PushOutcome.ACCEPTED
     finally:
         _ = await redis.delete(receipt.key)

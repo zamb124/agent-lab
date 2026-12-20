@@ -622,6 +622,19 @@
     "file_table": {
         "select_all": "Select all files"
     },
+    "rag_documents": {
+        "loading": "Loading documents…",
+        "pending": "Queued",
+        "processing": "Indexing…",
+        "indexed": "Indexed",
+        "failed": "Indexing failed",
+        "chunks": "{count} chunks",
+        "delete_title": "Delete document",
+        "remove": "Remove “{name}” from the index",
+        "confirm": "Remove “{name}” from the index? It will no longer appear in search results.",
+        "unavailable": "Could not load documents",
+        "retry": "Retry"
+    },
     "file_picker": {
         "cancel": "Cancel",
         "catalogs": "Folders",

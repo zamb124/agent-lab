@@ -24,11 +24,11 @@ from core.identity.mcp_access import (
     SCOPE,
     SCOPES,
     Authorization,
-    LocalClient,
+    RegisteredClient,
     grant_reference,
     review_path,
 )
-from core.identity.mcp_clients import CLIENTS, EDITORS, OAUTH_PATH, RESOURCE_PATH, SETTINGS
+from core.identity.mcp_clients import CLIENTS, EDITORS, HOSTED, OAUTH_PATH, RESOURCE_PATH, SETTINGS
 from core.middleware.auth.company_resolver import mcp_issuer
 from core.platform_brand import resolve_brand, supported_domains
 from core.request_scope import require_company_viewer
@@ -223,6 +223,11 @@ async def connections(request: Request, di: Di) -> Response:
         copy_button(name, profile.payload(resource), _label("settings_copied", client=name))
         for name, profile in SETTINGS.items()
     )
+    url_label = _label("other")
+    url_hint = _label("url_copied")
+    if issuer.startswith("https://"):
+        url_label = _label("hosted_url", clients=", ".join(HOSTED.values()))
+        url_hint = _label("hosted_copied")
     rows: list[str] = []
     for entry in entries:
         status = _label("seen" if entry.connected else "waiting")
@@ -249,7 +254,7 @@ async def connections(request: Request, di: Di) -> Response:
 <div class="copy">{buttons}</div>
 <small>{_label("terminal")}</small>
 <h2>{_label("settings")}</h2>
-<div class="copy">{settings}{copy_button(_label("other"), resource, _label("url_copied"))}</div>
+<div class="copy">{settings}{copy_button(url_label, resource, url_hint)}</div>
 <small role="status" id="copy-status"></small>
 <h2>{_label("grants")}</h2>
 {"".join(rows) or _label("empty")}""",
@@ -353,17 +358,20 @@ async def register_client(request: Request, registration: Registration, di: Di) 
             registration = registration.model_copy(update={"redirect_uris": [local]})
             break
     try:
-        client_id = await di.mcp_access.register(
-            LocalClient(
-                issuer=mcp_issuer(request),
-                name=registration.client_name,
-                redirects=registration.redirect_uris,
-            )
+        registered = RegisteredClient(
+            issuer=mcp_issuer(request),
+            name=registration.client_name,
+            redirects=registration.redirect_uris,
         )
+        client_id = await di.mcp_access.register(registered)
     except ValueError:
         return _error("invalid_redirect_uri")
     return JSONResponse(
-        {**registration.model_dump(mode="json"), "client_id": client_id},
+        {
+            **registration.model_dump(mode="json"),
+            "client_name": registered.display_name,
+            "client_id": client_id,
+        },
         status_code=201,
         headers=_PRIVATE,
     )
@@ -470,7 +478,7 @@ def _consent_page(
             f"<section><header><h2>{label}</h2>{shortcut}</header>{''.join(rows)}</section>"
         )
     return _page(f"""<h1>{_label("question")} <bdi>{escape(client_name)}</bdi>?</h1>
-<p>{_label("warning")}</p>
+<p>{_label("hosted_warning" if auth.redirect_uri in HOSTED else "warning")}</p>
 <small>{_label("return")} {escape(auth.redirect_uri)}</small>
 <form action="{OAUTH_PATH}/consent" method="post"><button type="submit" hidden disabled></button><input type="hidden" name="ticket" value="{ticket}">
 <p>{_label("policy")} {_label("namespace")} <bdi>{escape(auth.namespace)}</bdi>. {_label("scope")}</p>
@@ -631,7 +639,7 @@ async def review(request: Request, proposal: str, di: Di) -> Response:
             f'<h3>{_label("replacement")}</h3>'
         )
     content = f"""<h1>{_label(key + "_" + action.status)}</h1>
-<small><bdi>{escape(client.name)}</bdi> · {_label("namespace")} <bdi>{escape(str(action.target["namespace"]))}</bdi></small>
+<small><bdi>{escape(client.display_name)}</bdi> · {_label("namespace")} <bdi>{escape(str(action.target["namespace"]))}</bdi></small>
 <p>{_label(key + "_audience")}</p>
 <article><h2><bdi>{escape(str(action.preview["subject"]))}</bdi></h2>
 {details}<pre>{escape(str(body))}</pre></article>"""

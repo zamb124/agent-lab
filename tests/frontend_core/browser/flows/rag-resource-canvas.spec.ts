@@ -101,9 +101,11 @@ function ragResource(config: Record<string, unknown>) {
 
 async function settleDocuments(el: TestEl, items: unknown[]) {
     const bus = flowsEditorBus();
+    const request = documentsResource.selectors.slice(bus.getState()).lists[el.resource.config.namespace]?.requestId;
+    if (!request) throw new Error('Expected a pending request for this namespace');
     bus.dispatch(documentsResource.events.SUCCEEDED, {
         result: { items, total: items.length, limit: 100, offset: 0 },
-    });
+    }, { causation_id: request, source: 'ws' });
     await elementUpdated(el);
     await waitUntil(
         () => q(shadow(el), '.docs-list, .drop-zone, .hint'),
@@ -153,9 +155,44 @@ describe('flows-rag-resource-editor on canvas', () => {
             ></flows-rag-resource-editor>
         `);
         await elementUpdated(el);
-        expect(() => el._uploadFile(new File(['x'], 'note.txt', { type: 'text/plain' }))).to.throw(
+        expect(() => el.documents.upload(new File(['x'], 'note.txt', { type: 'text/plain' }))).to.throw(
             /namespace required for upload/,
         );
+    });
+
+    it('shares a list between editors without switching a neighbouring knowledge base', async function () {
+        this.timeout(20_000);
+        const bus = getPlatformBus();
+        const reads: unknown[] = [];
+        const off = bus.subscribeType(documentsResource.events.REQUESTED, event => reads.push(event.payload));
+        try {
+            const stage = await fixture<TestEl>(html`
+                <div>
+                    <flows-rag-resource-editor .resource=${ragResource({ namespace: 'sales' })}></flows-rag-resource-editor>
+                    <flows-rag-resource-editor .resource=${ragResource({ namespace: 'support' })}></flows-rag-resource-editor>
+                    <flows-rag-resource-editor .resource=${ragResource({ namespace: 'sales' })}></flows-rag-resource-editor>
+                </div>
+            `);
+            const editors = qsa(stage, 'flows-rag-resource-editor');
+            const sales = editors[0]!;
+            const support = editors[1]!;
+            const second = editors[2]!;
+            await Promise.all([...editors].map(el => elementUpdated(el)));
+            expect(reads).to.deep.equal([{ namespace_id: 'sales' }, { namespace_id: 'support' }]);
+            await settleDocuments(support, [{ document_id: 'same', name: 'support.pdf', status: 'completed' }]);
+            await settleDocuments(sales, [{ document_id: 'same', name: 'sales.pdf', status: 'processing' }]);
+            expect(qs(shadow(sales), 'platform-file-card').fileName).to.equal('sales.pdf');
+            expect(qs(shadow(second), 'platform-file-card').fileName).to.equal('sales.pdf');
+            expect(qs(shadow(support), 'platform-file-card').fileName).to.equal('support.pdf');
+            sales.remove();
+            second.resource = ragResource({ namespace: 'support' });
+            expect(await second.updateComplete, 'switch settles in one update').to.be.true;
+            expect(qs(shadow(second), 'platform-file-card').fileName).to.equal('support.pdf');
+            expect(documentsResource.selectors.slice(bus.getState()).lists.sales).to.equal(undefined);
+            expect(reads).to.have.length(2);
+        } finally {
+            off();
+        }
     });
 
     it('shows document status, chunks and error from the list slice', async () => {
@@ -186,16 +223,14 @@ describe('flows-rag-resource-editor on canvas', () => {
             },
         ]);
 
-        const rows = [...qsa(shadow(el), '.doc-row')];
+        const rows = [...qsa(shadow(el), 'platform-file-card')];
         expect(rows).to.have.length(2);
-        expect(rows[0]!.textContent).to.include('policy.pdf');
-        expect(rows[0]!.textContent).to.include(flowsEn.rag_resource_editor.status_completed);
+        expect(qs(shadow(rows[0]!), '.title').textContent).to.equal('policy.pdf');
+        expect(rows[0]!.textContent).to.include(platformEn.rag_documents.indexed);
         expect(rows[0]!.textContent).to.include('4');
-        expect(rows[1]!.textContent).to.include(flowsEn.rag_resource_editor.status_failed);
+        expect(rows[1]!.textContent).to.include(platformEn.rag_documents.failed);
         expect(rows[1]!.textContent).to.include('embed failed');
-        expect(() => el._renderDocumentRow({ document_id: 'doc_x', status: 'completed' })).to.throw(
-            /document name required/,
-        );
+        expect(qs(rows[1]!, '[icon="trash"]').getAttribute('aria-label')).to.include('broken.pdf');
     });
 
     it('patches a listed document from rag/document/status_updated', async () => {
@@ -217,6 +252,9 @@ describe('flows-rag-resource-editor on canvas', () => {
             },
         ]);
 
+        const first = qs(shadow(el), 'platform-file-card');
+        const button = qs(shadow(qs(first, 'platform-button')), 'button');
+        button.focus();
         getPlatformBus().dispatch('rag/document/status_updated', {
             document_id: 'doc_1',
             namespace_id: 'kb-support',
@@ -226,9 +264,17 @@ describe('flows-rag-resource-editor on canvas', () => {
         });
         await elementUpdated(el);
 
-        const row = qs(shadow(el), '.doc-row');
-        expect(row.textContent).to.include(flowsEn.rag_resource_editor.status_completed);
+        const row = qs(shadow(el), 'platform-file-card');
+        expect(row.textContent).to.include(platformEn.rag_documents.indexed);
         expect(row.textContent).to.include('6');
+        const bus = getPlatformBus();
+        bus.dispatch(documentsResource.events.REQUESTED, { namespace_id: 'kb-support' });
+        await elementUpdated(el);
+        expect(qs(shadow(el), '.docs-list').getAttribute('aria-busy')).to.equal('true');
+        expect(qs(shadow(el), 'platform-file-card')).to.equal(first);
+        await settleDocuments(el, [{ document_id: 'doc_1', name: 'draft.pdf', status: 'completed', chunks_count: 6 }]);
+        expect(qs(shadow(el), 'platform-file-card')).to.equal(first);
+        expect(button.matches(':focus')).to.be.true;
     });
 
     it('writes test query into the slice and renders search hits', async () => {

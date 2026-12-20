@@ -1,4 +1,4 @@
-"""Shared registration commands and public OAuth identifiers for native clients."""
+"""Shared registration commands and public OAuth identifiers for MCP clients."""
 
 import base64
 import json
@@ -28,7 +28,7 @@ class Editor(BaseModel, extra="forbid", frozen=True):
     binary: _Word
     web_install: Literal["https://cursor.com/install-mcp", "https://kiro.dev/launch/mcp/add"] | None = None
     prefix: str = Field(
-        pattern=r"^(?:(?:cursor://anysphere\.cursor-deeplink/mcp/install|kiro://kiro\.mcp/add)\?name=linnex&config=|vscode:mcp/install\?)$"
+        pattern=r"^(?:(?:cursor://anysphere\.cursor-deeplink/mcp/install|lmstudio://add_mcp|kiro://kiro\.mcp/add)\?name=linnex&config=|vscode:mcp/install\?)$"
     )
     base64: bool
     fields: dict[_Word, _Word]
@@ -52,12 +52,14 @@ class ClientSettings(BaseModel, extra="forbid", frozen=True):
 class _Registry(BaseModel, extra="forbid", frozen=True):
     resource_path: str = Field(pattern=r"^/[a-z0-9/-]+$")
     oauth_path: str = Field(pattern=r"^/[a-z0-9/-]+$")
+    hosted: dict[Annotated[str, Field(pattern=r"^https://[a-z0-9.-]+/[a-zA-Z0-9_/.-]+$")], _Word]
     editors: dict[str, Editor]
     commands: dict[str, ClientCommand]
     settings: dict[str, ClientSettings]
 
 
 _REGISTRY = _Registry.model_validate_json(Path(__file__).with_suffix(".json").read_bytes())
+HOSTED = _REGISTRY.hosted
 CLIENTS = _REGISTRY.commands
 RESOURCE_PATH = _REGISTRY.resource_path
 OAUTH_PATH = _REGISTRY.oauth_path
