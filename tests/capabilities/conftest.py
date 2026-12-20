@@ -5,22 +5,19 @@ from uuid import uuid4
 
 import pytest
 
-from apps.sandbox.lsp.csharp import csharp_lsp_command
-from apps.sandbox.lsp.go import go_lsp_command
-from apps.sandbox.lsp.node import node_lsp_command
+from apps.office.di import OfficeDi
 from core.capabilities import CAPABILITY_LANGUAGES
-from core.capabilities.lsp_commands import python_lsp_command
+from core.capabilities.document_operations import DocumentOperations
+from core.di import require_di
+from scripts.dev.editor_packages import ensure_editor_packages
 from tests.capabilities.capability_language_helpers import tool_payloads
+from tests.fixtures.service_processes import ServiceProcesses
 
 
 @pytest.fixture(scope="session")
 def code_lsp_toolchains_ready(sandbox_services: dict[str, str]) -> None:
     """Прогрев LSP cache: python/node/go/csharp language servers, один раз на сессию."""
-    _ = sandbox_services
-    _ = python_lsp_command()
-    _ = node_lsp_command()
-    _ = go_lsp_command()
-    _ = csharp_lsp_command()
+    ensure_editor_packages()
 
 
 @pytest.fixture
@@ -48,3 +45,8 @@ async def cross_language_tool_ids(
                 f"/flows/api/v1/tools/{tool_id}",
                 headers=auth_headers_system,
             )
+
+
+@pytest.fixture
+async def documents(service_processes: ServiceProcesses) -> DocumentOperations:
+    return require_di(await service_processes.app("office"), OfficeDi).document_operations

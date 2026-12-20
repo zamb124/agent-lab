@@ -195,6 +195,14 @@ describe('crm graph workspace — agent memory space', function () {
         expect(qs(root, 'crm-graph-toolbar').clientWidth).to.be.greaterThan(0);
         expect(qs(root, 'crm-graph-legend').clientWidth).to.be.greaterThan(0);
         expect(qs(root, 'crm-graph-timeline').clientWidth).to.be.greaterThan(0);
+        stage.style.width = '660px';
+        await waitUntil(() => !!root.querySelector('.mobile-controls'));
+        expect(deck.clientHeight).to.equal(0);
+        qs(root, '[data-panel=timeline]').click();
+        await waitUntil(() => !!root.querySelector('crm-graph-timeline'));
+        const timeline = qs(root, 'crm-graph-timeline');
+        expect(getComputedStyle(timeline).display).to.equal('grid');
+        expect(deck.getBoundingClientRect().bottom).to.be.at.most(canvas.getBoundingClientRect().top + 1);
     });
 
     it('узкий экран сохраняет читаемые узлы, связи и полноразмерные кнопки', async () => {

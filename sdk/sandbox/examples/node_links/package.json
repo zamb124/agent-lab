@@ -1,0 +1,7 @@
+{
+  "name": "report-links",
+  "private": true,
+  "dependencies": {
+    "linkify-it": "5.0.0"
+  }
+}

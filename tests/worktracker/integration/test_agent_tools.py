@@ -25,7 +25,7 @@ from tests.fixtures.flow_employee_test_helpers import (
 pytestmark = pytest.mark.asyncio
 
 
-async def test_work_item_create_agent_assignee(app, di, unique_id: str) -> None:
+async def test_work_item_create_agent_assignee(app, di, unique_id: str, signed_tool_actor: str) -> None:
     flow_id = f"flow_{unique_id}"
     await provision_flow_employee_for_tests(
         di=di,
@@ -36,7 +36,7 @@ async def test_work_item_create_agent_assignee(app, di, unique_id: str) -> None:
         state = ExecutionState(
             task_id=f"t-{unique_id}",
             context_id=f"ctx-{unique_id}",
-            user_id="test_user",
+            user_id=signed_tool_actor,
             session_id=f"flow_{unique_id}:ctx-{unique_id}",
             branch_id="default",
         )
@@ -59,7 +59,37 @@ async def test_work_item_create_agent_assignee(app, di, unique_id: str) -> None:
         await cleanup_flow_employee_for_tests(di=di, flow_id=flow_id)
 
 
-async def test_work_item_list_state_filter(app, di, unique_id: str) -> None:
+async def test_work_item_lifecycle_through_sandbox(app, di, unique_id: str, signed_tool_actor: str) -> None:
+    state = ExecutionState(
+        task_id=f"t-{unique_id}",
+        context_id=f"ctx-{unique_id}",
+        user_id=signed_tool_actor,
+        session_id=f"flow_{unique_id}:ctx-{unique_id}",
+        branch_id="default",
+    )
+
+    async def call(name: str, **args):
+        tool = await di.tool_registry.materialize({"tool_id": name})
+        return await tool.run(args, state)
+
+    namespace = f"tasks-{unique_id}"
+    item = await call(
+        "work_item_create", title=namespace, namespace=namespace,
+        assignee_type="user", assignee_user_id=signed_tool_actor,
+    )
+    board = await call("work_board_list", namespace=namespace)
+    assert item["board_id"] in {row["board_id"] for row in board["items"]}
+    key = item["work_item_id"]
+    filters = {"work_item_id": key, "assignee_user_id": signed_tool_actor, "exclude_terminal": True}
+    active = await call("work_item_list", **filters)
+    assert [row["work_item_id"] for row in active["items"]] == [key]
+    for expected in (True, False):
+        result = await call("work_item_complete", work_item_id=key)
+        assert result["newly_terminal"] is expected
+    assert (await call("work_item_list", **filters))["items"] == []
+
+
+async def test_work_item_list_state_filter(app, di, unique_id: str, signed_tool_actor: str) -> None:
     svc = di.work_item_service
 
     open_item = await svc.create(
@@ -77,7 +107,7 @@ async def test_work_item_list_state_filter(app, di, unique_id: str) -> None:
     state = ExecutionState(
         task_id=f"t2-{unique_id}",
         context_id=f"ctx2-{unique_id}",
-        user_id="test_user",
+        user_id=signed_tool_actor,
         session_id=f"flow2_{unique_id}:ctx2",
         branch_id="default",
     )
@@ -88,7 +118,7 @@ async def test_work_item_list_state_filter(app, di, unique_id: str) -> None:
 
 
 async def test_work_item_list_mine_scopes_to_current_user(
-    app, di, unique_id: str
+    app, di, unique_id: str, signed_tool_actor: str
 ) -> None:
     other_id = f"other_{unique_id}"
     await di.work_item_service.create(
@@ -101,22 +131,22 @@ async def test_work_item_list_mine_scopes_to_current_user(
         company_id="system",
         title=f"mine-{unique_id}",
         created_by=SystemActor(),
-        assignment=UsersAssignment(user_ids=["test_user"]),
+        assignment=UsersAssignment(user_ids=[signed_tool_actor]),
     )
     state = ExecutionState(
         task_id=f"tm-{unique_id}",
         context_id=f"ctxm-{unique_id}",
-        user_id="test_user",
+        user_id=signed_tool_actor,
         session_id=f"flowm_{unique_id}:ctxm",
         branch_id="default",
     )
     listed = await (await di.tool_registry.materialize({"tool_id": "work_item_list_mine"})).run({}, state)
     ids = {entry["work_item_id"] for entry in listed["items"]}
     assert mine.work_item_id in ids
-    assert listed["assignee_user_id"] == "test_user"
+    assert listed["assignee_user_id"] == signed_tool_actor
 
 
-async def test_work_item_get_returns_detail(app, di, unique_id: str) -> None:
+async def test_work_item_get_returns_detail(app, di, unique_id: str, signed_tool_actor: str) -> None:
     item = await di.work_item_service.create(
         company_id="system",
         title=f"get-{unique_id}",
@@ -126,7 +156,7 @@ async def test_work_item_get_returns_detail(app, di, unique_id: str) -> None:
     state = ExecutionState(
         task_id=f"tg-{unique_id}",
         context_id=f"ctxg-{unique_id}",
-        user_id="test_user",
+        user_id=signed_tool_actor,
         session_id=f"flowg_{unique_id}:ctxg",
         branch_id="default",
     )
@@ -137,12 +167,12 @@ async def test_work_item_get_returns_detail(app, di, unique_id: str) -> None:
 
 
 async def test_work_item_create_missing_assignee_flow_id_raises(
-    app, di, unique_id: str
+    app, di, unique_id: str, signed_tool_actor: str
 ) -> None:
     state = ExecutionState(
         task_id=f"t3-{unique_id}",
         context_id=f"ctx3-{unique_id}",
-        user_id="test_user",
+        user_id=signed_tool_actor,
         session_id=f"flow3_{unique_id}:ctx3",
         branch_id="default",
     )
@@ -153,7 +183,7 @@ async def test_work_item_create_missing_assignee_flow_id_raises(
         )
 
 
-async def test_work_item_complete_with_resolution(app, di, unique_id: str) -> None:
+async def test_work_item_complete_with_resolution(app, di, unique_id: str, signed_tool_actor: str) -> None:
     item = await di.work_item_service.create(
         company_id="system",
         title=f"complete-tool-{unique_id}",
@@ -162,7 +192,7 @@ async def test_work_item_complete_with_resolution(app, di, unique_id: str) -> No
     state = ExecutionState(
         task_id=f"t4-{unique_id}",
         context_id=f"ctx4-{unique_id}",
-        user_id="test_user",
+        user_id=signed_tool_actor,
         session_id=f"flow4_{unique_id}:ctx4",
         branch_id="default",
     )
@@ -177,7 +207,7 @@ async def test_work_item_complete_with_resolution(app, di, unique_id: str) -> No
 
 
 async def test_work_item_create_self_assigns_employee_of_session_flow(
-    app, di, unique_id: str
+    app, di, unique_id: str, signed_tool_actor: str
 ) -> None:
     flow_id = f"self_flow_{unique_id}"
     await provision_flow_employee_for_tests(
@@ -189,7 +219,7 @@ async def test_work_item_create_self_assigns_employee_of_session_flow(
         state = ExecutionState(
             task_id=f"ts-{unique_id}",
             context_id=f"ctxs-{unique_id}",
-            user_id="test_user",
+            user_id=signed_tool_actor,
             session_id=f"{flow_id}:ctxs-{unique_id}",
             branch_id="default",
         )
@@ -205,12 +235,12 @@ async def test_work_item_create_self_assigns_employee_of_session_flow(
 
 
 async def test_work_item_create_records_actor_created_by(
-    app, di, unique_id: str
+    app, di, unique_id: str, signed_tool_actor: str
 ) -> None:
     state = ExecutionState(
         task_id=f"tc-{unique_id}",
         context_id=f"ctxc-{unique_id}",
-        user_id="test_user",
+        user_id=signed_tool_actor,
         session_id=f"flowc_{unique_id}:ctxc",
         branch_id="default",
     )
@@ -218,17 +248,17 @@ async def test_work_item_create_records_actor_created_by(
     item = await WorkItem.require_in_company("system", result["work_item_id"])
     assert item.created_by.actor_kind == ActorKind.USER
     assert isinstance(item.created_by, UserActor)
-    assert item.created_by.user_id == "test_user"
+    assert item.created_by.user_id == signed_tool_actor
     assert item.board_id is not None
 
 
 async def test_work_item_create_user_and_unassigned(
-    app, di, unique_id: str
+    app, di, unique_id: str, signed_tool_actor: str
 ) -> None:
     state = ExecutionState(
         task_id=f"tu-{unique_id}",
         context_id=f"ctxu-{unique_id}",
-        user_id="test_user",
+        user_id=signed_tool_actor,
         session_id=f"flowu_{unique_id}:ctxu",
         branch_id="default",
     )
@@ -251,12 +281,12 @@ async def test_work_item_create_user_and_unassigned(
 
 
 async def test_work_item_create_user_missing_id_raises(
-    app, di, unique_id: str
+    app, di, unique_id: str, signed_tool_actor: str
 ) -> None:
     state = ExecutionState(
         task_id=f"te-{unique_id}",
         context_id=f"ctxe-{unique_id}",
-        user_id="test_user",
+        user_id=signed_tool_actor,
         session_id=f"flowe_{unique_id}:ctxe",
         branch_id="default",
     )

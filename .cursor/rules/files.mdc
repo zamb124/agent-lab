@@ -46,9 +46,9 @@ alwaysApply: false
 ### Documents bind
 
 1. Каждый durable `FilesService.create`/`register_s3` кладётся в дерево `DocumentTreeService.place` (`core/documents/tree_service.py`) либо exempt; сбой размещения — компенсация `FilesService.delete` и `raise`.
-2. Путь источника — `source_catalog_path` (`core/documents/paths.py`): `Mail/…`, `Sync/…`, `Flows/…`, `Flows/{flow}/code_agent/{node_id}/…`, `Networkle/…`, `Worktracker/…`, `Wiki/…`, `Shop/{shop_id}`. Явный путь — `DocumentPlacement.catalog_path`. Namespace — `resolve_namespace_or_raise()`.
+2. Путь источника — `source_catalog_path` (`core/documents/paths.py`): `Mail/…`, `Sync/…`, `Flows/…`, `Flows/{flow}/code_agent/{node_id}/…` в основной ветке, `Flows/{flow}/branches/{branch_id}/code_agent/{node_id}/…` в именованной, `Networkle/…`, `Worktracker/…`, `Wiki/…`, `Shop/{shop_id}`. Явный путь — `DocumentPlacement.catalog_path`. Namespace — `resolve_namespace_or_raise()`.
 3. `office_document` не получает автоматический путь источника: каталог задаёт `DocumentPlacement`, и `place` кладёт файл в дерево. Редакции `document_revision` принадлежат документу через `source_ref.parent_file_id` и не создают дополнительных записей в каталоге. Снимки создаёт `FilesService.create_revision` из открытого `FileHandle`. Байты и тип источника неизменяемы. Доступ к снимку требует действующего исходника и права чтения. Служебные файлы `generated_ephemeral` и `platform_auxiliary` также не создают запись в каталоге.
-4. Новый источник — `FileSourceKind` + строка registry + placement или exempt, не новый HTTP endpoint. Источники со своим контрактом: `MAIL_MESSAGE` (идемпотентность — `MailAttachmentFileIndex`), `CODE_AGENT_SOURCE` (`node_id` обязателен → `sandbox.mdc`), `WIKI_PAGE` (`wiki_page_id` + `namespace_id`, retention permanent).
+4. Новый источник — `FileSourceKind` + строка registry + placement или exempt, не новый HTTP endpoint. Источники со своим контрактом: `MAIL_MESSAGE` (идемпотентность — `MailAttachmentFileIndex`), `CODE_AGENT_SOURCE` (обязательны граф, ветка и нода, сохраняй точные имена, байты и пустые файлы пакетов, без дополнения расширений и перекодирования → `sandbox.mdc`), `WIKI_PAGE` (`wiki_page_id` + `namespace_id`, retention permanent).
 
 ### Выдача
 

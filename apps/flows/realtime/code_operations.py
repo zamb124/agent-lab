@@ -5,8 +5,6 @@ import copy
 import importlib
 import importlib.util
 import inspect
-import json
-import keyword
 import time
 import uuid
 from pathlib import Path
@@ -60,16 +58,13 @@ from apps.flows.src.runtime.flow_interface_context import flow_interface_scope
 from apps.flows.src.runtime.nodes import create_node
 from apps.flows.src.runtime.state_diff import compute_state_diff, execution_state_to_diff_json
 from apps.flows.src.state import ExecutionState, collect_flow_node_files
-from apps.flows.src.tools.base import tool_sdk_method_name
-from apps.flows.src.tools.decorator import FunctionTool
+from apps.flows.src.tools.sandbox_tool import SandboxTool
 from core.capabilities import (
-    CapabilityDocumentation,
     CapabilityLanguage,
     CodeExecutionKind,
     match_capability_language,
 )
 from core.capabilities.debug import DebugChannel, DebugCommand, DebugStatus
-from core.clients.sandbox_client import SandboxClient
 from core.context import get_context
 from core.context.scope import require_active_company_id
 from core.docs.models import CodeTemplate
@@ -78,6 +73,7 @@ from core.errors.boundary import PlatformNotFoundError
 from core.imports import imported_attr
 from core.logging import get_logger
 from core.models.identity_models import User
+from core.models.sandbox_month import SandboxAllowance, SandboxMonth
 from core.types import (
     JsonObject,
     JsonValue,
@@ -86,6 +82,7 @@ from core.types import (
 )
 from core.ui_document.document import FlowUIDocument
 from core.websocket import (
+    EmptyPayload,
     raise_invalid,
     raise_not_found,
 )
@@ -117,150 +114,17 @@ def _require_capability_language(language: str) -> CapabilityLanguage:
     return known
 
 
-async def _capability_documentation(
-    language: CapabilityLanguage,
-    *,
-    sandbox_client: SandboxClient,
-) -> CapabilityDocumentation:
-    return await sandbox_client.get_documentation(language)
-
-
-async def _capability_markdown(
-    language: CapabilityLanguage,
-    *,
-    sandbox_client: SandboxClient,
-) -> str:
-    docs = await _capability_documentation(
-        language, sandbox_client=sandbox_client
-    )
-    return docs.markdown
-
-
-def _exported_method_name(raw: str) -> str:
-    parts: list[str] = []
-    current: list[str] = []
-    for ch in raw:
-        if ch.isalnum():
-            current.append(ch)
-        elif current:
-            parts.append("".join(current))
-            current = []
-    if current:
-        parts.append("".join(current))
-    if not parts:
-        return "Call"
-    name = "".join(part[:1].upper() + part[1:] for part in parts)
-    if name[:1].isdigit():
-        name = f"Call{name}"
-    return name
-
-
-def _schema_properties(parameters_schema: JsonObject | None) -> dict[str, JsonObject]:
-    if parameters_schema is None:
-        return {}
-    raw = parameters_schema.get("properties")
-    if raw is None:
-        return {}
-    properties = require_json_object(raw, "parameters_schema.properties")
-    return {
-        name: require_json_object(prop, f"parameters_schema.properties.{name}")
-        for name, prop in properties.items()
-    }
-
-
-def _tool_arg_entries(parameters_schema: JsonObject | None) -> list[str]:
-    return list(_schema_properties(parameters_schema).keys())
-
-
-def _json_string(value: str) -> str:
-    return json.dumps(value, ensure_ascii=False)
-
-
-def _tool_call_code(
-    language: CapabilityLanguage, tool_id: str, parameters_schema: JsonObject | None
-) -> str:
-    method = tool_sdk_method_name(tool_id)
-    exported = _exported_method_name(method)
-    arg_names = _tool_arg_entries(parameters_schema)
-    if language == "python":
-        if arg_names and all(
-            name.isidentifier() and not keyword.iskeyword(name) for name in arg_names
-        ):
-            kwargs = ",\n".join(f"        {name}=args[{name!r}]" for name in arg_names)
-            return (
-                "async def run(args, state):\n"
-                f"    result = await tools.{method}(\n{kwargs},\n    )\n"
-                '    return {"result": result}\n'
-            )
-        if arg_names:
-            entries = ",\n".join(f"        {name!r}: args[{name!r}]," for name in arg_names)
-            return (
-                "async def run(args, state):\n"
-                f"    result = await tools.call({tool_id!r}, **{{\n{entries}\n    }})\n"
-                '    return {"result": result}\n'
-            )
-        return (
-            "async def run(args, state):\n"
-            f"    result = await tools.{method}()\n"
-            '    return {"result": result}\n'
-        )
-    if language in {"javascript", "typescript"}:
-        if arg_names:
-            entries = ",\n".join(f"    {name!r}: args[{name!r}]," for name in arg_names)
-            payload = f"{{\n{entries}\n  }}"
-        else:
-            payload = "{}"
-        return (
-            "async function run(args, state) {\n"
-            f"  const result = await tools.{method}({payload});\n"
-            "  return {result};\n"
-            "}\n"
-        )
-    if language == "go":
-        if arg_names:
-            entries = "\n".join(
-                f"        {_json_string(name)}: args[{_json_string(name)}]," for name in arg_names
-            )
-            payload = f"map[string]any{{\n{entries}\n    }}"
-        else:
-            payload = "map[string]any{}"
-        return (
-            "package main\n\n"
-            "func run(args map[string]any, state map[string]any) (any, error) {\n"
-            f"    result, err := tools.{exported}({payload})\n"
-            "    if err != nil {\n"
-            "        return nil, err\n"
-            "    }\n"
-            '    return map[string]any{"result": result}, nil\n'
-            "}\n"
-        )
-    if arg_names:
-        entries = "\n".join(
-            f"        [{_json_string(name)}] = args[{_json_string(name)}]," for name in arg_names
-        )
-        payload = f"new Dictionary<string, object?> {{\n{entries}\n    }}"
-    else:
-        payload = "new Dictionary<string, object?>()"
-    return (
-        "using System.Collections.Generic;\n"
-        "using System.Threading.Tasks;\n\n"
-        "async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)\n"
-        "{\n"
-        f"    var result = await tools.{exported}({payload});\n"
-        '    return new Dictionary<string, object?> { ["result"] = result };\n'
-        "}\n"
-    )
-
-
-def _platform_tool_templates(
-    di: Di, language: CapabilityLanguage
-) -> list[CodeTemplate]:
+async def _platform_tool_templates(di: Di, language: CapabilityLanguage) -> list[CodeTemplate]:
     registry = di.tool_registry
     registry.register_builtin_tools()
+    tools = [
+        tool for _, tool in sorted(registry.list_all().items())
+        if isinstance(tool, SandboxTool) and tool.listed_in_platform_tool_docs
+    ]
+    sources = await di.sandbox_client.tool_sources(language, [tool.name for tool in tools])
     templates: list[CodeTemplate] = []
-    for tool_id, tool in sorted(registry.list_all().items(), key=lambda item: item[0]):
-        if not type(tool).listed_in_platform_tool_docs:
-            continue
+    for tool, source in zip(tools, sources, strict=True):
+        tool_id = tool.name
         parameters_schema = require_json_object(
             copy.deepcopy(tool.parameters),
             f"tool.{tool_id}.parameters",
@@ -269,9 +133,10 @@ def _platform_tool_templates(
         templates.append(
             CodeTemplate(
                 id=f"{language}-tool-{tool_id}",
+                tool_id=tool_id,
                 name=tool.name,
                 description=tool.description,
-                code=_tool_call_code(language, tool_id, parameters_schema),
+                code=source,
                 category=platform_tool_category(tool_id),
                 node_type="code",
                 tags=["tool", *tags],
@@ -363,15 +228,9 @@ async def op_flows_code_documentation(
 ) -> CodeDocumentationResponse:
     _ = user
     _ = await require_company_member(di)
-    capability_language = _require_capability_language(payload.language)
-    _ = payload.perspective, payload.include_runtime_namespace_extras
-    return CodeDocumentationResponse(
-        markdown=await _capability_markdown(
-            capability_language,
-            sandbox_client=di.sandbox_client,
-        ),
-        language=capability_language,
-    )
+    language = _require_capability_language(payload.language)
+    docs = await di.sandbox_client.get_documentation(language)
+    return CodeDocumentationResponse(markdown=docs.markdown, language=language)
 
 
 async def op_flows_code_templates(
@@ -387,7 +246,7 @@ async def op_flows_code_templates(
         *starter_templates(capability_language),
         *curated_example_templates(capability_language),
         *_capability_templates(capability_language),
-        *_platform_tool_templates(di, capability_language),
+        *await _platform_tool_templates(di, capability_language),
     ]
     if payload.category:
         templates = [template for template in templates if template.category == payload.category]
@@ -409,6 +268,12 @@ async def op_flows_code_templates(
         if category in seen
     ]
     return TemplatesResponse(templates=templates, categories=categories)
+
+
+async def op_flows_code_allowance(payload: EmptyPayload, *, user: User, di: Di) -> SandboxAllowance:
+    _ = payload, user
+    _ = await require_company_member(di)
+    return await SandboxMonth.allowance(require_active_company_id())
 
 
 async def op_flows_code_editor_state(
@@ -527,11 +392,11 @@ async def op_flows_code_tool_source(
     registry = di.tool_registry
     registry.register_builtin_tools()
     tool = registry.get(tool_path)
-    if tool is None:
+    if not isinstance(tool, SandboxTool) or not tool.listed_in_platform_tool_docs:
         raise_not_found(PlatformNotFoundError(f"Unknown builtin tool_id: {tool_path}"))
-    if not isinstance(tool, FunctionTool):
-        raise_not_found(PlatformNotFoundError(f"Source not available for tool_id: {tool_path}"))
-    return SourceResponse(path=tool_path, source=tool.get_source_code())
+    language = _require_capability_language(payload.language)
+    [source] = await di.sandbox_client.tool_sources(language, [tool.name])
+    return SourceResponse(path=tool.name, source=source)
 
 
 def _get_source_by_path(path: str) -> SourceResponse:

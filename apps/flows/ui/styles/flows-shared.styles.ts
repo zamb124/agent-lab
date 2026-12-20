@@ -36,7 +36,7 @@ export const serverChip = css`
     padding: 2px var(--space-2);
     border-radius: var(--radius-full);
     background: var(--info-bg);
-    color: var(--info);
+    color: var(--text-blue);
     font-size: var(--text-xs);
     font-weight: var(--font-medium);
 `;

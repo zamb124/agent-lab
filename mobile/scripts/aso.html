@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linnex · Витрины приложений</title>
+<style>
+*{box-sizing:border-box}
+body{max-width:1180px;margin:auto;padding:3vw 4vw;background:#f4f5fa;color:#191c33;font:15px/1.5 system-ui,sans-serif}
+header,nav,section,article>div{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,article>div{justify-content:space-between}
+header{border-bottom:1px solid #d9dceb;padding-bottom:20px}
+header strong{letter-spacing:.12em;font-size:14px}
+small{color:#525872;font-size:13px}
+button,select{background:white;border:1px solid #d9dceb;border-radius:10px;padding:9px 13px;color:inherit;font:inherit;cursor:pointer}
+button{color:#4335ae;padding:4px 10px;font-size:13px}
+button:hover,select:hover{border-color:#7463dc}
+section{margin:32px 0 24px;gap:18px}
+h1{font-size:clamp(22px,3vw,32px);line-height:1.2;letter-spacing:-.04em;margin:0 0 6px;overflow-wrap:anywhere}
+main{display:grid;grid-template-columns:1.1fr 1fr;gap:24px}
+article,aside{background:white;border-radius:18px;padding:22px;min-width:0}
+article>div+div{border-top:1px solid #edf0f6;padding-top:16px}
+p{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 20px}
+article>p:last-child{margin-bottom:0}
+aside{align-self:start;background:#24253d;color:white}
+aside small{color:#cccee3}
+figure{display:flex;gap:9px;margin:16px 0}
+figure a{flex:1;min-width:0}
+figure img{display:block;border:1px solid #45455c;border-radius:9px;width:100%}
+figure a:hover img{outline:2px solid #ad9cff}
+aside p{font-size:16px;margin-bottom:26px}
+@media(max-width:800px){main{grid-template-columns:1fr}nav{gap:6px}section{margin:20px 0}select{max-width:100%}}
+</style>
+<header><strong>LINNEX / ASO</strong><nav>
+<select id="product" aria-label="Приложение"></select>
+<select id="store" aria-label="Магазин"></select>
+<select id="lang" aria-label="Язык"><option value="ru">RU</option><option value="en">EN</option></select>
+</nav></header>
+<section><img id="icon" width="62" height="62" alt=""><div><h1></h1><small id="id"></small></div></section>
+<main><article></article><aside><small>Поисковые запросы · для команды</small><p></p><div id="shots"></div></aside></main>
+<script type="application/json" id="data">__CATALOG__</script>
+<script>
+const $ = selector => document.querySelector(selector);
+const {rows, limits} = JSON.parse($('#data').textContent);
+const names = {apple:'App Store',play:'Google Play',rustore:'RuStore'};
+const labels = {title:'Название',subtitle:'Подзаголовок',keywords:'Ключевые слова',short:'Краткое описание',description:'Описание'};
+for(const [key, name] of new Map(rows.map(r => [r.key, r.name]))) $('#product').add(new Option(name,key));
+function render(){
+    const list = rows.filter(r => r.key === $('#product').value && r.locale === $('#lang').value);
+    const row = list.find(r => r.store === $('#store').value) || list[0];
+    $('#store').replaceChildren(...list.map(r => new Option(names[r.store],r.store,false,r === row)));
+    $('h1').textContent = row.fields.title;
+    $('#icon').src = row.key + '/icon.svg';
+    $('#id').textContent = row.appId + '  ·  Apple ID ' + row.appStoreId + '  ·  Черновик';
+    $('aside p').textContent = row.queries.join('  ·  ');
+    $('article').replaceChildren();
+    for(const [field, value] of Object.entries(row.fields)){
+        const bar = document.createElement('div'), label = document.createElement('small');
+        const button = document.createElement('button'), text = document.createElement('p');
+        const bytes = field === 'keywords';
+        const size = bytes ? new TextEncoder().encode(value).length : [...value].length;
+        label.textContent = labels[field] + '  ·  ' + size + '/' + limits[row.store][field] + (bytes ? ' байт' : '');
+        button.textContent = 'Копировать';
+        text.textContent = value;
+        button.onclick = async () => {
+            try { await navigator.clipboard.writeText(value); button.textContent = 'Скопировано'; }
+            catch { window.getSelection().selectAllChildren(text); button.textContent = 'Ctrl/Cmd + C'; }
+            setTimeout(() => button.textContent = 'Копировать',1800);
+        };
+        bar.append(label,button);
+        $('article').append(bar,text);
+    }
+    $('#shots').replaceChildren();
+    for(const slot of row.store === 'apple' ? ['iphone-medium','iphone','ipad'] : ['phone']){
+        const group = document.createElement('figure'), legend = document.createElement('small');
+        legend.textContent = ({'iphone-medium':'iPhone 6,3″',iphone:'iPhone 6,9″',ipad:'iPad 13″',phone:'Android'})[slot] + '  ·  Демоданные';
+        for(let n = 1; n <= row.count; n++){
+            const a = document.createElement('a'), img = document.createElement('img');
+            a.href = img.src = [row.key,'screens',row.locale,slot,'0'+n+'.png'].join('/');
+            a.target = '_blank';
+            img.alt = legend.textContent + ' ' + n;
+            a.append(img);
+            group.append(a);
+        }
+        $('#shots').append(legend, group);
+    }
+}
+$('nav').onchange = render;
+render();
+</script>
+</html>

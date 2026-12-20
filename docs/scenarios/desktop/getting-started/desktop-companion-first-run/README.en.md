@@ -8,7 +8,7 @@
 
 ## Step 1. Sign-in screen
 
-After installation the Linnex Desktop window opens by itself. Click “Sign in with browser”: the platform page opens, you confirm with one click, and the app connects on its own. Closing the window hides the app to the tray — it keeps working and reopens from the icon.
+Click “Sign in” and choose a sign-in method in Linnex Desktop. Yandex opens here. Other providers open in your browser. If this is your first company, enter its name, check the suggested address and click “Create”. If a company is already selected, go straight to “Allow sign-in”.
 
 ![Sign-in screen](desktop-companion-first-run--01-01-login-screen.png)
 

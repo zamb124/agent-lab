@@ -22,6 +22,10 @@ export const pickerGridStyles = css`
         grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
         --platform-picker-card-padding: var(--space-3);
     }
+    .picker-grid--rows {
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+        gap: var(--space-2);
+    }
     .picker-grid--compact {
         grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
         gap: var(--space-2);
@@ -32,6 +36,7 @@ export const pickerGridStyles = css`
 
 export class PlatformPickerCard extends PlatformElement {
     static override properties: PropertyDeclarations = {
+        row: { type: Boolean, reflect: true },
         selected: { type: Boolean, reflect: true },
         icon: { type: String },
         iconBackground: { type: String, attribute: 'icon-background' },
@@ -41,6 +46,7 @@ export class PlatformPickerCard extends PlatformElement {
         disabled: { type: Boolean, reflect: true },
     };
 
+    declare row: boolean;
     declare selected: boolean;
     declare icon: string;
     declare iconBackground: string;
@@ -77,13 +83,44 @@ export class PlatformPickerCard extends PlatformElement {
                 overflow: hidden;
             }
 
-            .picker-card:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: var(--space-1);
-                box-shadow: var(--focus-ring);
+            :host([row]) {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) auto;
+                align-items: center;
+                background: var(--glass-solid-strong);
+                border: 1px solid var(--glass-border-medium);
+                border-radius: var(--radius-xl);
+                transition: var(--motion-transition-interactive);
+            }
+            :host([row]:hover) {
+                background: var(--glass-solid-medium);
+                border-color: var(--selection-stroke);
+            }
+            :host([row]) .picker-card {
+                display: grid;
+                grid-template-columns: auto minmax(0, 1fr);
+                align-content: center;
+                align-items: center;
+                gap: var(--space-1) var(--space-3);
+                padding: var(--space-3);
+            }
+            :host([row]) .picker-icon {
+                grid-row: 1 / span 2;
+                background: var(--accent-subtle);
+            }
+            :host([row]) .picker-title { font-size: var(--text-base); }
+            :host([row]) .picker-title:last-of-type { grid-row: span 2; }
+            :host([row]) .picker-subtitle { font-size: var(--text-sm); }
+            :host([row]) ::slotted(:not([slot])) { grid-column: 2; }
+            :host([row]) ::slotted([slot="action"]) {
+                margin-inline-end: var(--space-3);
             }
 
-            ::slotted([slot="action"]) {
+            .picker-card:focus-visible {
+                outline: var(--focus-outline);
+            }
+
+            :host(:not([row])) ::slotted([slot="action"]) {
                 position: absolute;
                 inset-block-start: var(--space-3);
                 inset-inline-end: var(--space-3);
@@ -147,7 +184,7 @@ export class PlatformPickerCard extends PlatformElement {
                 word-break: break-word;
             }
 
-            ::slotted(:not([slot='icon'])) {
+            ::slotted(:not([slot='icon'], [slot='action'])) {
                 width: 100%;
                 min-width: 0;
             }
@@ -156,6 +193,7 @@ export class PlatformPickerCard extends PlatformElement {
 
     constructor() {
         super();
+        this.row = false;
         this.selected = false;
         this.icon = '';
         this.iconBackground = '';
@@ -198,10 +236,10 @@ export class PlatformPickerCard extends PlatformElement {
 
         return html`
             <article
-                class="picker-card glass-subtle glass-interactive"
+                class=${this.row ? 'picker-card' : 'picker-card glass-subtle glass-interactive'}
                 tabindex=${this.disabled ? '-1' : '0'}
                 role="button"
-                aria-pressed=${this.selected ? 'true' : 'false'}
+                aria-pressed=${this.row ? nothing : String(this.selected)}
                 aria-disabled=${this.disabled ? 'true' : 'false'}
                 @click=${this._onClick}
                 @keydown=${this._onKeydown}

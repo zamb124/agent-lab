@@ -1,0 +1,11 @@
+[build]
+steps = [
+  ["dotnet", "/opt/roslyn/Compiler.dll", "Main.cs", "program.dll"],
+]
+outputs = ["program.dll"]
+[invoke]
+kind = "cli"
+bootstrap = true
+argv = ["dotnet", "launcher.dll"]
+input = "stdin_json"
+output = "json"

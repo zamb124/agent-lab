@@ -10,8 +10,7 @@ import { SEARCH_MODES, SEARCH_QUERY_LIMIT, type PublicSearchMode } from '../_hel
 
 export const publicSearchStyles = css`
     .search-shell:focus-within {
-        outline: 2px solid var(--accent);
-        outline-offset: 3px;
+        outline: var(--focus-outline);
     }
     input[type='search'] {
         min-width: 0;
@@ -32,7 +31,7 @@ export const publicSearchStyles = css`
         }
         .search-shell .mode-group {
             display: grid;
-            grid-template-columns: auto minmax(0, 1.4fr) minmax(0, 1fr);
+            grid-template-columns: auto minmax(min-content, 1.4fr) minmax(min-content, 1fr);
             gap: var(--space-1);
         }
         .search-shell .mode-chip {
@@ -47,7 +46,7 @@ export const publicSearchStyles = css`
             line-height: var(--leading-tight);
             padding: var(--space-1);
             min-width: var(--control-height);
-            overflow-wrap: anywhere;
+            overflow-wrap: normal;
         }
         .mode-chip platform-icon { display: none; }
         .search-shell .icon-tool {
@@ -55,6 +54,9 @@ export const publicSearchStyles = css`
             height: var(--control-height);
         }
         .search-shell .file-name { max-width: 11rem; }
+    }
+    @media (max-width: 360px) {
+        .search-shell .mode-chip { padding-inline: calc(var(--space-1) / 2); }
     }
 `;
 

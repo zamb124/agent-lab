@@ -4,7 +4,7 @@ import { nativeSubscription } from '@platform/lib/pwa/push-registration.js';
 describe('регистрация приложения на платформе', () => {
     it.each([
         ['ios', 'io.linnex.app', 'ios_apns'],
-        ['ios', 'io.linnex-agents.app', 'ios_apns'],
+        ['ios', 'io.linnex.agents.app', 'ios_apns'],
         ['android', 'io.linnex.app', 'android_fcm'],
         ['android', 'io.linnex.agents.app', 'android_fcm'],
     ])('%s передаёт идентификатор установки %s только в ключах подписки', (platform, id, transport) => {

@@ -325,19 +325,18 @@ export class PlatformFlowUI extends LitElement {
                 await this._hitl.attach(client);
             } else {
                 const trimmedContextId = this.contextId.trim();
-                await client.open({ contextId: trimmedContextId.length === 0 ? null : trimmedContextId, document: this.initialDocument });
-                if (client.disposed) return;
-                if (this.modelPicker && client.canSelectChatModel) {
-                    try {
-                        const options = await client.listChatModels();
-                        if (client.disposed) return;
-                        this.llmSelection = resolveLlmCatalogSelection(this._modelKey, options);
-                        this.modelOptions = options;
-                    } catch (error) {
-                        if (client.disposed) return;
-                        this._emit('flow-ui-error', { error, operation: 'model-catalog' });
-                    }
-                }
+                await client.open({
+                    contextId: trimmedContextId.length === 0 ? null : trimmedContextId,
+                    document: this.initialDocument,
+                    onCatalog: this.modelPicker ? result => {
+                        if ('error' in result) {
+                            this._emit('flow-ui-error', { error: result.error, operation: 'model-catalog' });
+                            return;
+                        }
+                        this.llmSelection = resolveLlmCatalogSelection(this._modelKey, result.options);
+                        this.modelOptions = result.options;
+                    } : undefined,
+                });
             }
             if (generation !== this._generation || this.client !== client) return;
             this.contextId = client.contextId === null ? '' : client.contextId;
@@ -628,15 +627,19 @@ export class PlatformFlowUI extends LitElement {
         const files = settings.show_files_panel === false || this.capabilities.files === false ? [] : sessionFiles(this.store);
         const viewer = flowRecord(this.interface?.viewer);
         const share = html`<flow-ui-share-menu .host=${this} locale=${locale} ?can-share=${viewer?.can_share === true} embed-page-url=${this._embedPageUrl()}></flow-ui-share-menu>`;
-        const memoryBanks = memoryBanksOfInterface(this.interface);
-        const memoryEvents = memoryActivityOfTasks(this.store.orderedTasks());
+        const memoryBanks = settings.show_memory === false || settings.show_activity === false ? [] : memoryBanksOfInterface(this.interface);
+        const memoryEvents = memoryBanks.length ? memoryActivityOfTasks(this.store.orderedTasks()) : [];
+        const working = this.store.taskRunning || this.store.executingDevice !== null;
+        const inComposer = this.conversationPage && working && !this.effectiveReadonly && this.hitlMode === null;
         return html`<div class="top-actions">
             ${this.sessionNavigation && viewer?.auth_mode === 'platform' && this.client
                 ? html`<flow-ui-skills .client=${this.client} locale=${locale}></flow-ui-skills>` : nothing}
-            ${memoryBanks.length > 0 ? html`<flow-ui-memory-brains .banks=${memoryBanks} .events=${memoryEvents} .active=${this.store.taskRunning === true} locale=${locale} .networkleHref=${this._memoryNetworkleHref()}></flow-ui-memory-brains>` : nothing}
+            ${memoryBanks.length > 0 ? html`<flow-ui-memory-brains .banks=${memoryBanks} .events=${memoryEvents} locale=${locale} .networkleHref=${this._memoryNetworkleHref()}></flow-ui-memory-brains>` : nothing}
             ${files.length > 0 ? html`<flow-ui-files-panel .platformUiOrigin=${this.platformUiOrigin} .files=${files} locale=${locale}></flow-ui-files-panel>` : nothing}
             ${this.effectiveReadonly && chromeMode === 'full' ? html`<span class="readonly-pill">${flowUIText(locale, 'read_only')}</span>` : nothing}
-            <flow-ui-task-controls .active=${this.store.taskCancellable} .waiting=${!this.store.taskRunning && !this.store.executingDevice} .cancelling=${this.store.cancelling} .canCancel=${this.capabilities.cancel === true && !this.effectiveReadonly} locale=${locale} @task-cancel=${() => this.requestTaskCancellation()}></flow-ui-task-controls>
+            <flow-ui-task-controls .active=${this.store.taskCancellable && !inComposer} .waiting=${!working}
+                .cancelling=${this.store.cancelling} .canCancel=${settings.allow_cancel !== false && this.capabilities.cancel === true && !this.effectiveReadonly}
+                locale=${locale} @task-cancel=${() => this.requestTaskCancellation()}></flow-ui-task-controls>
             ${this.display === 'drawer' ? this._drawerControls(locale, share, true) : share}
         </div>`;
     }
@@ -662,7 +665,7 @@ export class PlatformFlowUI extends LitElement {
         if (this._status !== 'ready' || !this.store.document) {
             const content = this._status === 'error'
                 ? html`<flow-ui-error-boundary .error=${this._error} locale=${locale}></flow-ui-error-boundary>`
-                : html`<div class="skeleton" aria-busy="true" aria-label=${flowUIText(locale, 'loading_interface')}><div class="shimmer"></div><div class="shimmer"></div><div class="shimmer"></div></div>`;
+                : html`<div class="skeleton motion-skeleton-group" aria-busy="true" aria-label=${flowUIText(locale, 'loading_interface')}><div class="motion-skeleton"></div><div class="motion-skeleton"></div><div class="motion-skeleton"></div></div>`;
             if (this.display !== 'drawer') return content;
             this.setAttribute('data-chrome', 'minimal');
             return html`<div class="shell"><header class="topbar"><div class="top-actions">${this._drawerControls(locale, nothing, false)}</div></header><main class="viewport">${content}</main></div>`;

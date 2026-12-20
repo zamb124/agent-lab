@@ -8,7 +8,7 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
  */
 
 import { getBlankCodeNodeConfig } from '../../../../apps/flows/ui/_helpers/code-node-defaults.js';
-import { fixture, fixtureSync, fixtureCleanup, html, expect, elementUpdated, aTimeout, waitUntil, oneEvent } from '../helpers/render.js';
+import { fixture, fixtureSync, fixtureCleanup, html, expect, elementUpdated, waitUntil, oneEvent } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { installFetchMock } from '../helpers/fake-fetch.js';
 import { registerFactory, collectFactories, getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
@@ -22,7 +22,7 @@ import { flowValidateOp, flowsResource } from '../../../../apps/flows/ui/events/
 import { modelsListOp } from '../../../../apps/flows/ui/events/resources/models.resource.js';
 import { providersListOp } from '../../../../apps/flows/ui/events/resources/providers.resource.js';
 import {
-    codeDebugOp, codeLspSessionOp, codeDocumentationOp, codeTemplatesOp,
+    codeAllowanceOp, codeDebugOp, codeLspSessionOp, codeDocumentationOp, codeTemplatesOp,
     codeEditorStateOp, codeSourceOp, codeFlowFunctionsOp,
     codeToolSourceOp, codeParseSignatureOp, codeValidateOp, codeExecuteOp,
 } from '../../../../apps/flows/ui/events/resources/code.resource.js';
@@ -64,7 +64,7 @@ const FACTORIES = [
     flowValidateOp, flowsResource,
     modelsListOp,
     providersListOp,
-    codeDebugOp, codeLspSessionOp, codeDocumentationOp, codeTemplatesOp, codeEditorStateOp,
+    codeAllowanceOp, codeDebugOp, codeLspSessionOp, codeDocumentationOp, codeTemplatesOp, codeEditorStateOp,
     codeSourceOp, codeFlowFunctionsOp, codeToolSourceOp, codeParseSignatureOp,
     codeValidateOp, codeExecuteOp,
     mcpServersResource, mcpServerSyncOp, mcpServerTestOp,
@@ -220,6 +220,9 @@ describe('node editors — top-level NodeConfig contract', () => {
         datasourceWs.testError = null;
         originalWsRequest = platformWs.request;
         platformWs.request = async (opts) => {
+            if (opts.type === 'flows/code/allowance_requested') {
+                return { included_ms: 60000, remaining_ms: 45000, price_per_second: 1, renews_at: '2027-01-01T00:00:00Z' };
+            }
             if (opts.type === 'flows/code/validate_requested') {
                 wsCalls.push(opts);
                 return { valid: true, warnings: [] };
@@ -430,6 +433,21 @@ describe('node editors — top-level NodeConfig contract', () => {
 
         expect(last!.patch.resources).to.deep.equal({});
         expect(last!.patch.llm_context_resource_key).to.equal(null);
+    });
+
+    it('opening a tool reference never rewrites the code node', async () => {
+        const patches: unknown[] = [];
+        const node = { node_id: 'a', node_type: 'code', tool_id: 'calculator', language: 'go' };
+        const el = await fixture<TestEl>(html`
+            <flows-code-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
+                .nodeConfig=${node} .flowNodeType=${'code'}
+                @change=${(event: CustomEvent) => patches.push(event.detail)}>
+            </flows-code-node-editor>
+        `);
+        await elementUpdated(el);
+        expect(patches).to.deep.equal([]);
+        expect(el.nodeConfig).to.equal(node);
+        expect(el.nodeConfig).not.to.have.property('code');
     });
 
     it('flows-code-node-editor — вкладки Код / Схема', async () => {
@@ -795,13 +813,26 @@ describe('node editors — top-level NodeConfig contract', () => {
         }]);
     });
 
+    it('flows-code-workbench — открывает справку выбранного языка в ноде и ресурсе', async () => {
+        for (const variant of ['node', 'resource']) {
+            const workbench = await fixture<TestEl>(html`
+                <flows-code-workbench .variant=${variant} .language=${'go'}></flows-code-workbench>
+            `);
+            const calls: unknown[] = [];
+            workbench.openModal = (kind: string, props: Record<string, unknown>) => {
+                calls.push({ kind, props });
+            };
+            workbench._openDocs();
+            expect(calls).to.deep.equal([{ kind: 'flows.code_docs', props: { language: 'go' } }]);
+        }
+    });
+
     it('flows-code-workbench — прокидывает выбранный язык в completionContext', async () => {
         const workbench = await fixture<TestEl>(html`
             <flows-code-workbench
                 .variant=${'node'}
                 .language=${'go'}
                 .code=${''}
-                .documentationPerspective=${'node'}
             ></flows-code-workbench>
         `);
         await elementUpdated(workbench);
@@ -826,7 +857,6 @@ describe('node editors — top-level NodeConfig contract', () => {
                 .variant=${'node'}
                 .language=${'python'}
                 .code=${'async def run(args, state):\n    return state'}
-                .documentationPerspective=${'node'}
             ></flows-code-workbench>
         `);
         await elementUpdated(workbench);
@@ -840,7 +870,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         expect(editor.completionVariableKeys).to.equal(firstKeys);
     });
 
-    it('flows-code-workbench — debounce-валидация отправляет language и kind', async () => {
+    it('flows-code-workbench — явная проверка отправляет language и kind', async () => {
         const workbench = await fixture<TestEl>(html`
             <flows-code-workbench
                 .variant=${'resource'}
@@ -851,7 +881,8 @@ describe('node editors — top-level NodeConfig contract', () => {
             ></flows-code-workbench>
         `);
         await elementUpdated(workbench);
-        await aTimeout(720);
+        expect(wsCalls.some(call => call.type === 'flows/code/validate_requested')).to.equal(false);
+        qs(shadow(workbench), '.verify-code').click();
         await waitUntil(
             () => wsCalls.some((call) => call.type === 'flows/code/validate_requested'),
             'code validation request',
@@ -866,8 +897,10 @@ describe('node editors — top-level NodeConfig contract', () => {
             flow_id: 'flow-a',
             branch_id: 'draft',
         });
-        const status = qs(shadow(workbench), '.code-validation-status[data-state="valid"]');
-        expect(status).to.not.be.null;
+        await waitUntil(() => !!shadow(workbench).querySelector('.code-validation-status[data-state="valid"]'));
+        workbench.code = 'async function run() { return 1; }';
+        await elementUpdated(workbench);
+        expect(shadow(workbench).querySelector('.code-validation-status')).to.equal(null);
     });
 
     it('flows-channel-node-editor — поля channel/action', async () => {

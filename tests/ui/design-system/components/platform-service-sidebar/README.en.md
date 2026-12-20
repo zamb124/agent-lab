@@ -19,9 +19,8 @@ The component provides the shared platform interface for service sidebar. The im
 
 ## Public contract
 
-- Public reactive properties: `collapsed`, `mobileOpen`, `logoSrc`, `logoText`, `mobileBreakpoint`, `logoOpensServices`.
-- Public methods: `toggleMobile`, `closeMobile`.
-- DOM events emitted by the implementation: `collapse-change`, `mobile-change`.
+- Public reactive properties: `collapsed`, `logoSrc`, `logoText`, `logoOpensServices`.
+- DOM events emitted by the implementation: `collapse-change`.
 - Significant rendered elements: `platform-sidebar`.
 
 ## Variants and states

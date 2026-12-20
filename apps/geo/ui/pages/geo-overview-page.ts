@@ -94,7 +94,6 @@ export class GeoOverviewPage extends PlatformPage {
             <div class="map-wrap">
             <platform-map
                 .config=${{
-                    scheme: 'platform',
                     interactive: true,
                     controls: {
                         zoom: true,

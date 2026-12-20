@@ -596,6 +596,7 @@ class BaseChannel(ABC):
 
     async def _enqueue_task(
         self, params: PreparedTaskParams, *, schedule_task_id: str | None = None,
+        trial_version: str | None = None,
     ) -> tuple[Task, int | None]:
         """Принять ход и вернуть снимок с курсором из той же транзакции."""
         if self.context is None:
@@ -606,11 +607,15 @@ class BaseChannel(ABC):
         target_flow_config = await FlowConfig.current_for_flow(params.flow_id)
         if target_flow_config is None:
             raise ValueError(f"A2A: flow {params.flow_id} not found")
+        if trial_version is not None and target_flow_config.version != trial_version:
+            raise ValueError("Assistant changed before submission")
         execution_identity = await resolve_execution_context(
             flow_config=target_flow_config,
             initiator_context=self.context,
             share_grant=params.share_grant,
         )
+        if trial_version is not None and execution_identity.context.user.user_id != self.context.user.user_id:
+            raise ValueError("A trial must run as its initiator")
         initiator_user_id = execution_identity.initiator_user_id
 
         # Создаем trace context для propagation в worker
@@ -658,6 +663,7 @@ class BaseChannel(ABC):
             flow_id=params.flow_id,
             session_id=params.session_id,
             schedule_task_id=schedule_task_id,
+            trial_version=trial_version,
             initiator_user_id=initiator_user_id,
             content=params.content,
             branch_id=params.branch_id,
@@ -675,7 +681,7 @@ class BaseChannel(ABC):
         task, sequence, dispatch = await FlowDispatch.accept_turn(
             run,
             execution_branch_id=params.state.durable_execution_branch_id if params.state is not None else None,
-            flow_config_version=params.state.flow_config_version if params.state is not None else None,
+            flow_config_version=params.state.flow_config_version if params.state is not None else trial_version,
         )
         if dispatch is None:
             return task, sequence
@@ -883,10 +889,15 @@ class BaseChannel(ABC):
         )
 
         try:
+            if params.trial_version is not None:
+                if saved_state is not None or params.is_resume or params.branch_id != "default":
+                    raise ValueError("Trial cannot reuse a session")
+                await self.check_permissions(ctx.user.user_id, params.branch_id)
             runtime_flow = await self._flow_factory.get_flow(
                 self.flow_id,
                 params.branch_id,
-                config_version=pinned_version,
+                config_version=params.trial_version if params.trial_version is not None else pinned_version,
+                assistant_trial=params.trial_version is not None,
                 tool_registry=self._tool_registry,
                 allow_bundle_upgrade=_allows_bundle_upgrade(state, is_resume=params.is_resume),
             )

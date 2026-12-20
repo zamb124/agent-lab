@@ -19,7 +19,8 @@ The component provides the shared platform interface for metric card. The implem
 
 ## Public contract
 
-- Public reactive properties: `label`, `value`, `locale`, `tone`, `refreshing`.
+- Public reactive properties: `label`, `value`, `displayValue`, `locale`, `tone`, `refreshing`.
+- Use `displayValue` for formatted dates or amounts. Set it to `null` to show the numeric value again. The default slot accepts supporting text and progress.
 - The implementation emits no component-specific DOM events.
 - Significant rendered elements: `platform-animated-number`.
 

@@ -224,8 +224,8 @@ export class PlatformUserChip extends PlatformElement {
         this._loadDispatched = false;
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (!ALLOWED_SIZES.has(this.size)) {
             throw new Error(`platform-user-chip: invalid size "${this.size}" (allowed: sm | md)`);
         }

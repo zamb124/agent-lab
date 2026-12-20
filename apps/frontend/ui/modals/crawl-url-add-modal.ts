@@ -109,18 +109,11 @@ export class FrontendCrawlUrlAddModal extends PlatformFormModal {
         `;
     }
 
-    override renderFooter() {
-        const canSubmit = this._urlsList().length > 0 && !this.loading;
-        return html`
-            <div class="form-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('crawl_report_page.cancel')}
-                </button>
-                <button type="button" class="btn btn-primary" ?disabled=${!canSubmit} @click=${() => this._performSave()}>
-                    ${this.t('crawl_report_page.add')}
-                </button>
-            </div>
-        `;
+    protected override footerSubmit() {
+        return {
+            label: this.t('crawl_report_page.add'),
+            disabled: this._urlsList().length === 0,
+        };
     }
 }
 

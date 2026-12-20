@@ -12,10 +12,11 @@
         "apps/*/ui/**/*.ts",
         "tests/frontend_core/**/*.ts",
         "tests/ui/**/*.ts",
-        "apps/sandbox/guest/examples/**/*.ts",
+        "sdk/sandbox/examples/**/*.ts",
         "scripts/stress/**/*.ts",
         "docs/**/*.ts",
         "scripts/build/**/*.ts",
+        "mobile/scripts/aso*.ts",
         "vitest.config.ts",
         "web-test-runner.config.ts",
         "web-test-runner.middleware.ts"

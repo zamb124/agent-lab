@@ -3,13 +3,15 @@
  * presentational компоненты UI Kit. Smoke + основные атрибуты.
  */
 
+import { executeServerCommand } from '@web/test-runner-commands';
+
 import { fixture, html, expect, oneEvent } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-switch.js';
 import '@platform/lib/components/tag-input.js';
 import '@platform/lib/components/glass-toast.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import {ensureTokensLoaded, q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
 
 describe('platform-button', () => {
     beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
@@ -28,6 +30,24 @@ describe('platform-button', () => {
         expect(button.hasAttribute('aria-expanded')).to.equal(false);
     });
 
+    it('updates the actual control when the motion preference changes', async () => {
+        await ensureTokensLoaded();
+        const el = await fixture<TestEl>(html`<platform-button>Open</platform-button>`);
+        const button = qs(shadow(el), 'button');
+        const durations = () => getComputedStyle(button).transitionDuration.split(',').map(value => parseFloat(value));
+        await executeServerCommand('motion-preference', 'no-preference');
+        const normal = durations();
+        expect(normal.some(value => value > 0)).to.be.true;
+        try {
+            await executeServerCommand('motion-preference', 'reduce');
+            expect(durations().every(value => value === 0)).to.be.true;
+            expect(getComputedStyle(button, '::before').animationName).to.equal('none');
+        } finally {
+            await executeServerCommand('motion-preference', 'no-preference');
+        }
+        expect(durations()).to.deep.equal(normal);
+    });
+
     it('default variant=primary', async () => {
         const el = await fixture<TestEl>(html`<platform-button>x</platform-button>`);
         expect(qs(shadow(el), 'button.primary')).to.exist;
@@ -38,6 +58,27 @@ describe('platform-button', () => {
         expect(qs(shadow(el), 'button').disabled).to.be.true;
         const el2 = await fixture<TestEl>(html`<platform-button loading>x</platform-button>`);
         expect(qs(shadow(el2), 'button').disabled).to.be.true;
+    });
+
+    it('keeps the rotating indicator inside a compact action without shifting the row', async () => {
+        await ensureTokensLoaded();
+        const el = await fixture<TestEl>(html`
+            <platform-button icon-only density="compact" icon="refresh" aria-label="Refresh"></platform-button>
+        `);
+        const button = qs(shadow(el), 'button');
+        const before = button.getBoundingClientRect();
+        el.loading = true;
+        await el.updateComplete;
+        const spinner = qs(shadow(el), 'platform-spinner');
+        await spinner.updateComplete;
+        const image = qs(shadow(spinner), 'img');
+        image.style.animation = 'none';
+        image.style.transform = 'rotate(45deg)';
+        expect(button.offsetWidth).to.equal(before.width);
+        expect(button.offsetHeight).to.equal(before.height);
+        expect(button.scrollWidth).to.equal(button.clientWidth);
+        expect(button.scrollHeight).to.equal(button.clientHeight);
+        expect(image.getBoundingClientRect().width).to.be.at.most(before.width);
     });
 
     it('variant=danger проставляет класс', async () => {

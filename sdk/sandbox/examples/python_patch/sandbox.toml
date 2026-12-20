@@ -1,0 +1,8 @@
+language = "python"
+[invoke]
+kind = "cli"
+argv = ["python3", "patch.py"]
+input = "stdin_json"
+[build]
+lock = { file = "uv.lock", roots = ["jsonpatch"] }
+outputs = ["patch.py", "vendor/"]

@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import copy
+import json
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from a2a.types import Message, Part, SendMessageConfiguration, SendMessageRequest
+from a2a.types.a2a_pb2 import ROLE_USER
 from pydantic import Field, TypeAdapter, field_validator
 
 from apps.flows.config import get_settings
@@ -85,6 +89,15 @@ from core.ai.runtime import resolve_voice_tts_ws_voice
 from core.authz.errors import AuthzDenied
 from core.authz.models import AuthzCheckItem, AuthzObject, AuthzSubject
 from core.authz.types import AuthzRelation
+from core.clients.flows_models import (
+    AssistantRevisionRequest,
+    AssistantRevisionResult,
+    AssistantTask,
+    AssistantTrialPreview,
+    AssistantTrialRequest,
+    AssistantVersion,
+)
+from core.context import require_context
 from core.datasources.models import DatasourceConnectorSpec
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.events import publish_event_to_user
@@ -96,7 +109,7 @@ from core.models.base import StrictBaseModel
 from core.models.embed_models import EmbedConfig, EmbedStatus
 from core.models.identity_models import User
 from core.pagination import ListResponse, OffsetPage
-from core.request_scope import CompanyScope, require_company
+from core.request_scope import CompanyScope, command_idempotency_key, require_company
 from core.short_links.service import require_platform_public_base_url
 from core.types import (
     JsonArray,
@@ -309,28 +322,13 @@ async def authorize_reload_from_bundle(di: Di, flow_id: str) -> bool:
     return True
 
 
-async def _sync_flow_authz(di: Di, flow_config: FlowConfig) -> None:
-    scope = company_scope()
-    await di.flow_access_service.sync_flow_saved(
-        flow_config,
-        company_id=scope.company_id,
-        owner_user_id=scope.user_id,
-    )
-
-
-async def persist_flow_with_authz(di: Di, flow_config: FlowConfig) -> None:
+async def persist_flow_with_authz(
+    di: Di, flow_config: FlowConfig, *, previous: FlowConfig | None,
+) -> None:
     try:
-        await di.flow_write_service.pin_programs(flow_config)
-        await di.agent_memory_provisioner.ensure_flow_shape(
-            resources=flow_config.resources,
-            branches=flow_config.branches,
-            nodes=flow_config.nodes,
-        )
+        await di.flow_write_service.persist(flow_config, previous=previous)
     except ValueError as exc:
         raise_invalid(exc)
-    previous = await FlowConfig.current_for_flow(flow_config.flow_id)
-    async with FlowConfig.publication(flow_config, previous=previous):
-        await _sync_flow_authz(di, flow_config)
 
 
 def assert_interface_publishable(interface: FlowUIDocument) -> None:
@@ -740,9 +738,107 @@ async def op_flows_create_assistant(
 ) -> FlowResponse:
     _ = user
     scope = await require_company_member(di)
-    graph = build_assistant_flow(payload, _flows_root() / "bundles")
+    key = command_idempotency_key(str(payload.request_id) if payload.request_id else None)
+    instance = uuid.uuid5(
+        uuid.NAMESPACE_URL, json.dumps(["flows.assistant", scope.company_id, scope.user_id, key])
+    )
+    graph = build_assistant_flow(payload, _flows_root() / "bundles", instance_id=instance.hex)
+    existing = await FlowConfig.current_for_flow(graph.flow_id)
+    if existing is not None:
+        _ = await require_view_flow(di, graph.flow_id)
+        identity = existing.variables.get("assistant_identity")
+        if (
+            existing.name != payload.name
+            or identity is None
+            or identity.value != graph.variables["assistant_identity"]
+        ):
+            raise_conflict(PlatformConflictError("Assistant request already used"))
+        return _flow_item_response(existing, has_bundle_update=False)
     _ = await seed_platform_assistant_skills(di.files_service, scope.company_id, missing_only=True)
     return await _create_flow(graph, di)
+
+
+@contextmanager
+def _flow_write_errors() -> Generator[None]:
+    try:
+        yield
+    except PlatformNotFoundError as exc:
+        raise_not_found(exc)
+    except PlatformConflictError as exc:
+        raise_conflict(exc, error_code=exc.error_code, error_params=exc.error_params)
+    except ValueError as exc:
+        raise_invalid(exc)
+
+
+async def _verified_assistant(
+    payload: AssistantVersion, di: Di,
+) -> tuple[FlowConfig, FlowConfig, AssistantCreateRequest]:
+    current = await di.flow_write_service.load_base(payload.flow_id, payload.version)
+    identity = current.variables.get("assistant_identity")
+    if identity is None or identity.secret or not isinstance(identity.value, str):
+        raise ValueError("Expected a template assistant")
+    before = AssistantCreateRequest(
+        name=current.name, instructions=identity.value.partition("\n")[2]
+    )
+    # Reproduce the whole trusted template. Any custom tool, trigger, employee,
+    # prompt or resource requires an independent review in the editor.
+    candidate = await _validated_flow(
+        build_assistant_flow(
+            before, _flows_root() / "bundles", instance_id=payload.flow_id.removeprefix("agent_")
+        ),
+        di,
+    )
+    if candidate.content_signature() != current.content_signature():
+        raise ValueError("Assistant differs from the platform template")
+    return current, candidate, before
+
+
+async def op_flows_run_assistant(
+    payload: AssistantTrialRequest, *, user: User, di: Di,
+) -> AssistantTrialPreview | AssistantTask:
+    scope = await require_edit_flow(di, payload.flow_id)
+    with _flow_write_errors():
+        current, _, role = await _verified_assistant(payload, di)
+        if payload.request_id is None:
+            return AssistantTrialPreview(name=current.name, instructions=role.instructions)
+        key = json.dumps(["assistant.trial", scope.company_id, user.user_id, payload.flow_id, str(payload.request_id)])
+        task_id = uuid.uuid5(uuid.NAMESPACE_URL, key)
+        context_id = str(uuid.uuid5(task_id, "context"))
+        request = SendMessageRequest(
+            message=Message(
+                role=ROLE_USER, context_id=context_id, task_id=str(task_id),
+                message_id=str(uuid.uuid5(task_id, "input")), parts=[Part(text=payload.message)],
+            ),
+            configuration=SendMessageConfiguration(return_immediately=True),
+        )
+        channel = di.flow_ingress_service.channel(payload.flow_id, context=require_context())
+        task = await channel.on_message_send(request, trial_version=current.version)
+        if task.id != str(task_id) or task.context_id != context_id:
+            raise ValueError("Unexpected trial destination")
+        return AssistantTask(
+            flow_id=current.flow_id, version=current.version, task_id=task.id, context_id=context_id,
+        )
+
+
+async def op_flows_revise_assistant(
+    payload: AssistantRevisionRequest, *, user: User, di: Di,
+) -> AssistantRevisionResult:
+    _ = user
+    _ = await require_edit_flow(di, payload.flow_id)
+    with _flow_write_errors():
+        service = di.flow_write_service
+        current, candidate, before = await _verified_assistant(payload, di)
+        if before.instructions == payload.instructions:
+            raise ValueError("Assistant instructions are unchanged")
+        version = current.version
+        if not payload.preview:
+            role = AssistantCreateRequest(name=current.name, instructions=payload.instructions)
+            candidate.variables["assistant_identity"].value = role.identity()
+            candidate.description = role.description()
+            version = (await service.publish_revision(candidate, current)).version
+        return AssistantRevisionResult(
+            name=current.name, version=version, previous_instructions=before.instructions
+        )
 
 
 async def op_flows_create(
@@ -756,7 +852,7 @@ async def op_flows_create(
     return await _create_flow(payload, di)
 
 
-async def _create_flow(payload: FlowCreateRequest, di: Di) -> FlowResponse:
+async def _validated_flow(payload: FlowCreateRequest, di: Di) -> FlowConfig:
     try:
         variables = flow_variable_models(payload.variables, "variables")
     except ValueError as exc:
@@ -786,7 +882,7 @@ async def _create_flow(payload: FlowCreateRequest, di: Di) -> FlowResponse:
     assert_interface_publishable(interface)
     assert_branch_interfaces_publishable(branches_payload)
     description = payload.description if payload.description is not None else ""
-    flow_config = FlowConfig(
+    return FlowConfig(
         flow_id=payload.flow_id,
         name=payload.name,
         description=description,
@@ -803,7 +899,15 @@ async def _create_flow(payload: FlowCreateRequest, di: Di) -> FlowResponse:
         interface=interface,
         employee=payload.employee,
     )
-    await persist_flow_with_authz(di, flow_config)
+
+
+async def _create_flow(payload: FlowCreateRequest, di: Di) -> FlowResponse:
+    flow_config = await _validated_flow(payload, di)
+    try:
+        await persist_flow_with_authz(di, flow_config, previous=None)
+    except PlatformConflictError:
+        # Creation must not disclose an existing private flow's current version.
+        raise_conflict(PlatformConflictError("Flow already exists"))
     await sync_flow_employee(di.authz_service, di.mail_service, flow_config)
     return _flow_item_response(
         flow_config,
@@ -828,19 +932,14 @@ async def op_flows_update(
         for branch_id, branch_req in payload.branches.items()
     }
     nodes = await inline_tools_in_nodes(graph_nodes_payload(payload.nodes), di)
-    try:
+    with _flow_write_errors():
         flow_config = await di.flow_write_service.replace_current(
             payload,
             nodes=nodes,
             variables=variables,
             branches=branches,
         )
-    except PlatformNotFoundError as exc:
-        raise_not_found(exc)
-    except PlatformConflictError as exc:
-        raise_conflict(exc, error_code=exc.error_code, error_params=exc.error_params)
-    except ValueError as exc:
-        raise_invalid(exc)
+
     return _flow_item_response(
         flow_config,
         has_bundle_update=False,
@@ -1155,7 +1254,7 @@ async def op_flows_branch_create(
     candidate = flow_config.model_copy(deep=True)
     candidate.branches[payload.branch_id] = branch_payload_to_config(payload)
     await _validate_merged_branch(di, candidate, payload.branch_id)
-    await persist_flow_with_authz(di, candidate)
+    await persist_flow_with_authz(di, candidate, previous=flow_config)
     await publish_event_to_user(
         user_id=company_scope().user_id,
         type="flows/branch/created",
@@ -1186,7 +1285,7 @@ async def op_flows_branch_update(
     candidate = flow_config.model_copy(deep=True)
     candidate.branches[branch_id] = branch_payload_to_config(payload)
     await _validate_merged_branch(di, candidate, branch_id)
-    await persist_flow_with_authz(di, candidate)
+    await persist_flow_with_authz(di, candidate, previous=flow_config)
     await publish_event_to_user(
         user_id=company_scope().user_id,
         type="flows/branch/updated",
@@ -1218,7 +1317,7 @@ async def op_flows_branch_remove(
         await di.flow_access_service.sync_branch_deleted(
             payload.flow_id, payload.branch_id, company_id=scope.company_id
         )
-        await _sync_flow_authz(di, candidate)
+        await di.flow_write_service.sync_access(candidate)
     await publish_event_to_user(
         user_id=scope.user_id,
         type="flows/branch/deleted",
@@ -1407,7 +1506,7 @@ async def op_flows_nodes_bulk_delete(
     updated = existing.model_copy(
         update={"nodes": kept_nodes, "edges": kept_edges, "entry": kept_entry}
     )
-    _ = await persist_flow_with_authz(di, updated)
+    await persist_flow_with_authz(di, updated, previous=existing)
     await publish_event_to_user(
         user_id=scope.user_id,
         type="flows/flow/updated",

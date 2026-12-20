@@ -5,50 +5,26 @@
 import { css } from 'lit';
 
 export const variableRefsStyles = css`
-    .cm-variable-required {
-        color: #a78bfa;
-        font-weight: 500;
-    }
+    .cm-variable-required,
+    .cm-variable-optional,
+    .cm-variable-interface,
+    .cm-ref-var,
+    .cm-ref-state { font-weight: var(--font-medium); }
 
-    .cm-variable-optional {
-        color: #22d3ee;
-        font-weight: 500;
-    }
-
-    .cm-variable-default {
-        color: var(--accent);
-    }
-
-    /* Same tint as Logic canvas dataflow chip kind=interface */
-    .cm-variable-interface {
-        color: var(--info);
-        font-weight: 500;
-    }
-
-    .cm-for-keyword {
-        color: #f59e0b;
-        font-weight: 600;
-    }
-
-    .cm-ref-var {
-        color: #f472b6;
-        font-weight: 500;
-    }
-
-    .cm-ref-state {
-        color: #fbbf24;
-        font-weight: 500;
-    }
+    .cm-variable-required,
+    .cm-loop-var { color: var(--text-purple); }
+    .cm-loop-var { font-style: italic; }
+    .cm-variable-optional { color: var(--success); }
+    .cm-variable-default { color: var(--accent-active); }
+    .cm-variable-interface { color: var(--text-blue); }
+    .cm-for-keyword { color: var(--warning); font-weight: var(--font-semibold); }
+    .cm-ref-var { color: var(--text-pink); }
+    .cm-ref-state { color: var(--warning); }
 
     .cm-variable-undefined {
-        color: #ef4444;
+        color: var(--error);
         text-decoration: wavy underline;
         text-underline-offset: 3px;
-    }
-
-    .cm-loop-var {
-        color: #a78bfa;
-        font-style: italic;
     }
 
     .cm-tooltip {
@@ -84,41 +60,5 @@ export const variableRefsStyles = css`
     .variable-tooltip-undefined {
         color: var(--error);
         font-style: italic;
-    }
-
-    :host-context([data-theme="light"]) .cm-variable-required {
-        color: #7c3aed;
-    }
-
-    :host-context([data-theme="light"]) .cm-variable-optional {
-        color: #0891b2;
-    }
-
-    :host-context([data-theme="light"]) .cm-variable-default {
-        color: #7c8af4;
-    }
-
-    :host-context([data-theme="light"]) .cm-variable-interface {
-        color: var(--info);
-    }
-
-    :host-context([data-theme="light"]) .cm-for-keyword {
-        color: #d97706;
-    }
-
-    :host-context([data-theme="light"]) .cm-ref-var {
-        color: #db2777;
-    }
-
-    :host-context([data-theme="light"]) .cm-ref-state {
-        color: #ca8a04;
-    }
-
-    :host-context([data-theme="light"]) .cm-variable-undefined {
-        color: #dc2626;
-    }
-
-    :host-context([data-theme="light"]) .cm-loop-var {
-        color: #7c3aed;
     }
 `;

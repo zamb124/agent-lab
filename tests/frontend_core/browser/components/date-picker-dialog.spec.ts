@@ -14,7 +14,7 @@ import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
-import { ensureTokensLoaded, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, shadow, qs, type TestEl } from '../helpers/dom.js';
 import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
 import '@platform/lib/components/platform-date-picker.js';
 
@@ -60,6 +60,29 @@ describe('platform-date-picker диалог на языке интерфейса
     });
     afterEach(() => {
         fixtureCleanup();
+    });
+
+    it('keeps the range footer in view below a compact field on a short phone', async () => {
+        await ensureTokensLoaded();
+        await setViewport({ width: 320, height: 640 });
+        try {
+            const field = await fixture<TestEl>(html`
+                <platform-date-picker compact selection="range"
+                    style="position:fixed;left:8px;top:239px;width:304px"></platform-date-picker>
+            `);
+            const root = shadow(field);
+            const shell = qs(root, 'platform-field-shell');
+            expect(qs(shadow(shell), 'fieldset').offsetHeight).to.equal(36);
+            qs(root, '.trigger').click();
+            const surface = qs(shadow(qs(root, 'platform-popover')), '.surface');
+            await waitUntil(() => surface.clientHeight > 100, 'calendar visible');
+            await document.fonts.ready;
+            expect(surface.scrollHeight).to.equal(surface.clientHeight);
+            expect(surface.scrollWidth).to.equal(surface.clientWidth);
+            expect(qs(root, '.footer-actions').getBoundingClientRect().bottom).to.be.at.most(640);
+        } finally {
+            await setViewport({ width: 1360, height: 900 });
+        }
     });
 
     it('пользователь выбирает период: календарь, подсказки и кнопки говорят по-английски', async function () {

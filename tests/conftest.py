@@ -260,10 +260,11 @@ async def setup_database_before_tests():
 
     shared_url = str(get_settings().database.shared_url)
     async with oxyde_databases(default_url=shared_url, shared_url=shared_url, all_aliases=True):
-        from core.authz.factory import build_authz_service
+        from tests.fixtures.openfga import managed_authz
         from tests.fixtures.system_admin import ensure_test_system_admin
 
-        await ensure_test_system_admin(build_authz_service())
+        async with managed_authz() as authz:
+            await ensure_test_system_admin(authz)
         yield
 
 
@@ -288,6 +289,17 @@ def pytest_configure(config):
             config.add_cleanup(acquire_stack(wait=config.getoption("--wait-for-stack")).close)
         except RuntimeError as exc:
             raise pytest.UsageError(str(exc)) from exc
+
+        # Пока контроллер ждал стенд, make test-up мог сменить store/model.
+        # Настройки логирования уже создали singleton до получения блокировки.
+        from core.config import set_settings
+        from tests.fixtures.test_database_env import load_openfga_test_env_overlay
+
+        overlay = load_openfga_test_env_overlay()
+        if any(os.environ.get(key) != value for key, value in overlay.items()):
+            os.environ.update(overlay)
+            settings = get_settings()
+            set_settings(settings.model_copy(update={"openfga": type(settings)().openfga}))
 
     junitxml_path = config.getoption("--junitxml", default=None)
     if junitxml_path:
@@ -701,7 +713,8 @@ def platform_test_scope() -> Generator[str, None, None]:
 @pytest.fixture(autouse=True)
 def enforce_no_test_doubles(request: pytest.FixtureRequest) -> None:
     """Fail closed when a no_test_doubles test requests a known double fixture."""
-    if request.node.get_closest_marker("no_test_doubles") is None:
+    strict = request.node.get_closest_marker("no_test_doubles")
+    if strict is None:
         return
     forbidden = {
         "monkeypatch",
@@ -712,11 +725,9 @@ def enforce_no_test_doubles(request: pytest.FixtureRequest) -> None:
         "mock_llm_with_queue",
         "mocker",
     }
-    fixture_info = getattr(request.node, "_fixtureinfo", None)
-    if fixture_info is None:
-        return
-    direct_fixture_names = set(getattr(fixture_info, "argnames", ()))
-    requested = sorted(forbidden.intersection(direct_fixture_names))
+    if strict.kwargs.get("allow_mock_llm") is True:
+        forbidden.difference_update({"mock_llm_capture", "mock_llm_redis"})
+    requested = sorted(forbidden.intersection(request.fixturenames))
     if requested:
         pytest.fail(f"no_test_doubles test requested forbidden fixtures: {requested}")
 

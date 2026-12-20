@@ -85,7 +85,7 @@ function toolbar(): Toolbar {
 
 function platformFace(root: Toolbar, label: string): HTMLButtonElement {
     const host = [...shadow(root).querySelectorAll('platform-button')].find((node) => {
-        return node instanceof HTMLElement && node.textContent !== null && node.textContent.includes(label);
+        return node.getAttribute('aria-label') === label || node.textContent?.includes(label);
     });
     if (!(host instanceof HTMLElement) || host.shadowRoot === null) throw new Error(`toolbar button ${label} required`);
     const button = host.shadowRoot.querySelector('button');
@@ -253,7 +253,7 @@ describe('evaluation template disabled opacity', function () {
         const caseSegment = shadow(bar).querySelector('platform-segmented-control');
         if (!(caseSegment instanceof HTMLElement) || caseSegment.shadowRoot === null) throw new Error('scope control required');
         const caseButton = [...caseSegment.shadowRoot.querySelectorAll('button.segment')].find((node) => {
-            return node instanceof HTMLButtonElement && node.getAttribute('aria-label') === 'Case';
+            return node instanceof HTMLButtonElement && node.getAttribute('aria-label') === 'Кейс';
         });
         if (!(caseButton instanceof HTMLButtonElement)) throw new Error('case scope required');
         expect(caseButton.disabled).to.equal(false);
@@ -265,7 +265,7 @@ describe('evaluation template disabled opacity', function () {
         const scopeHost = shadow(bar).querySelector('platform-segmented-control');
         if (!(scopeHost instanceof HTMLElement) || scopeHost.shadowRoot === null) throw new Error('scope control required');
         const lockedCase = [...scopeHost.shadowRoot.querySelectorAll('button.segment')].find((node) => {
-            return node instanceof HTMLButtonElement && node.getAttribute('aria-label') === 'Case';
+            return node instanceof HTMLButtonElement && node.getAttribute('aria-label') === 'Кейс';
         });
         if (!(lockedCase instanceof HTMLButtonElement)) throw new Error('locked case scope required');
         expect(lockedCase.disabled).to.equal(true);
@@ -274,17 +274,13 @@ describe('evaluation template disabled opacity', function () {
         lockedCase.click();
         expect(scopes).to.deep.equal(['selected_case']);
 
-        const down = [...shadow(bar).querySelectorAll('platform-button')].filter((node) => {
-            return node instanceof HTMLElement && node.getAttribute('aria-label') === 'Trials';
-        });
-        if (down.length !== 2) throw new Error('trial steppers required');
-        const trialDown = down[1];
+        const trialDown = shadow(bar).querySelector('platform-button[aria-label="Уменьшить Повторы"]');
         if (!(trialDown instanceof HTMLElement) || trialDown.shadowRoot === null) throw new Error('trial down required');
         const trialDownFace = trialDown.shadowRoot.querySelector('button');
         if (!(trialDownFace instanceof HTMLButtonElement)) throw new Error('trial down face required');
         trialDownFace.click();
         expect(options).to.deep.equal([{ trials: 1, maxConcurrency: 1 }]);
-        const trialUp = down[0];
+        const trialUp = shadow(bar).querySelector('platform-button[aria-label="Увеличить Повторы"]');
         if (!(trialUp instanceof HTMLElement) || trialUp.shadowRoot === null) throw new Error('trial up required');
         const trialUpFace = trialUp.shadowRoot.querySelector('button');
         if (!(trialUpFace instanceof HTMLButtonElement)) throw new Error('trial up face required');
@@ -308,7 +304,7 @@ describe('evaluation template disabled opacity', function () {
         bar.selectedSuite = null;
         bar.selectedRun = null;
         await elementUpdated(bar);
-        expect(shadow(bar).querySelector('.title')?.textContent).to.equal('Выберите suite');
+        expect(shadow(bar).querySelector('.title')?.textContent).to.equal('Выберите набор');
         expect(platformFace(bar, 'Шаблоны').disabled).to.equal(true);
         expect(platformFace(bar, 'Запустить').disabled).to.equal(true);
         platformFace(bar, 'Запустить').click();

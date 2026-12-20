@@ -31,7 +31,7 @@ import {
     resolveAnchorRect,
 } from '../utils/floating-position.js';
 import type { FloatingPlacement, RectLike } from '../utils/floating-position.js';
-import { nextModalLayerZIndex } from '../utils/modal-z-stack.js';
+import { nextModalLayerZIndex, trackModalLayer } from '../utils/modal-z-stack.js';
 
 const HOVER_OPEN_DELAY_MS = 120;
 const HOVER_CLOSE_DELAY_MS = 160;
@@ -73,6 +73,7 @@ export class PlatformPopover extends PlatformElement {
     _resizeObserver: ResizeObserver | null;
     _hoverTimer: number | null;
     _outsideListenFrame: number | null;
+    private positionFrame: number | null = null;
     private _trackingUnsubs: Array<() => void> = [];
     private _anchorUnsubs: Array<() => void> = [];
     _ignoreOutsideUntil: number;
@@ -80,10 +81,7 @@ export class PlatformPopover extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         css`
-            /* UA [popover]: inset:0 + margin:auto центрирует слой. top/left 0 —
-               начало containing block, от него reposition считает дельту.
-               inset:auto без top/left оставляет static position — внутри
-               glass-modal (transform на .modal) список рисуется в углу панели. */
+            /* В top layer начало координат фиксировано относительно viewport. */
             :host {
                 position: fixed;
                 top: 0;
@@ -97,6 +95,12 @@ export class PlatformPopover extends PlatformElement {
                 overflow: visible;
                 width: max-content;
                 max-width: 100vw;
+                opacity: 0;
+                pointer-events: none;
+                transition:
+                    opacity var(--motion-duration-exit) var(--motion-ease-accelerate),
+                    display var(--motion-duration-exit) allow-discrete,
+                    overlay var(--motion-duration-exit) allow-discrete;
             }
 
             /* Явный display при открытии: иначе после снятия display:none
@@ -104,6 +108,9 @@ export class PlatformPopover extends PlatformElement {
                нулевой box до первого reposition. */
             :host(:popover-open) {
                 display: block;
+                pointer-events: auto;
+                opacity: 1;
+                transition: opacity var(--motion-duration-enter) var(--motion-ease-decelerate);
             }
 
             :host(:not(:popover-open)) {
@@ -124,8 +131,8 @@ export class PlatformPopover extends PlatformElement {
                 box-shadow: var(--glass-shadow-strong);
                 backdrop-filter: blur(var(--glass-blur-subtle));
                 color: var(--text-primary);
-                animation: platform-popover-in var(--motion-duration-enter)
-                    var(--motion-ease-decelerate);
+                transform: translateY(var(--popover-offset, calc(-1 * var(--motion-enter-offset-y))));
+                transition: transform var(--motion-duration-exit) var(--motion-ease-accelerate);
             }
 
             :host([role='tooltip']) .surface {
@@ -134,20 +141,22 @@ export class PlatformPopover extends PlatformElement {
                 max-width: 320px;
             }
 
-            @keyframes platform-popover-in {
-                from {
-                    opacity: 0;
-                    transform: translateY(calc(-1 * var(--motion-enter-offset-y)));
-                }
-                to {
-                    opacity: 1;
-                    transform: none;
+            :host([data-placement^="top"]) { --popover-offset: var(--motion-enter-offset-y); }
+            :host(:popover-open) .surface {
+                transform: none;
+                transition: transform var(--motion-duration-enter) var(--motion-ease-decelerate);
+            }
+
+            @starting-style {
+                :host(:popover-open) { opacity: 0; }
+                :host(:popover-open) .surface {
+                    transform: translateY(var(--popover-offset, calc(-1 * var(--motion-enter-offset-y))));
                 }
             }
 
             @media (prefers-reduced-motion: reduce) {
-                .surface {
-                    animation: none;
+                :host, :host(:popover-open), .surface, :host(:popover-open) .surface {
+                    transition: none;
                 }
             }
         `,
@@ -177,7 +186,7 @@ export class PlatformPopover extends PlatformElement {
 
         this._onReposition = this._onReposition.bind(this);
         this._onDocumentPointerDown = this._onDocumentPointerDown.bind(this);
-        this._onDocumentKeyDown = this._onDocumentKeyDown.bind(this);
+        trackModalLayer(this, () => this._dismiss('escape'));
         this._onAnchorClick = this._onAnchorClick.bind(this);
         this._onAnchorContextMenu = this._onAnchorContextMenu.bind(this);
         this._onAnchorPointerEnter = this._onAnchorPointerEnter.bind(this);
@@ -188,8 +197,6 @@ export class PlatformPopover extends PlatformElement {
 
     override connectedCallback(): void {
         super.connectedCallback();
-        // Ручной режим: закрытие по клику мимо и Escape обрабатывается здесь,
-        // чтобы сообщить причину и не гасить Escape, нужный вложенным слоям.
         this.setAttribute('popover', 'manual');
         this.addEventListener('pointerenter', this._onSelfPointerEnter);
         this.addEventListener('pointerleave', this._onSelfPointerLeave);
@@ -227,7 +234,14 @@ export class PlatformPopover extends PlatformElement {
                 this._hideFromTopLayer();
                 this.emit('popover-close');
             }
-        } else if (this.open && (changed.has('placement') || changed.has('anchor'))) {
+        } else if (this.open && (changed.has('placement') || changed.has('anchor') ||
+            changed.has('offset') || changed.has('matchWidth') || changed.has('constrainHeight') ||
+            changed.has('viewportPadding') || changed.has('flip') || changed.has('shift'))) {
+            if (changed.has('anchor')) {
+                const previous = changed.get('anchor');
+                if (previous instanceof Element) this._resizeObserver?.unobserve(previous);
+                if (this.anchor instanceof Element) this._resizeObserver?.observe(this.anchor);
+            }
             this.reposition();
         }
     }
@@ -249,42 +263,32 @@ export class PlatformPopover extends PlatformElement {
             return;
         }
 
-        // Ограничение высоты снимается перед замером: иначе слой «запоминает»
-        // прошлый лимит и не может вырасти, когда места стало больше.
-        surface.style.maxHeight = '';
-        if (this.matchWidth) {
-            surface.style.width = `${anchorRect.width}px`;
-        }
+        const viewport = readViewportSize();
+        const limit = Math.max(0, viewport.width - 2 * this.viewportPadding);
+        const width = this.matchWidth ? `${Math.min(limit, anchorRect.width)}px` : '';
+        const maxWidth = `${limit}px`;
+        if (surface.style.maxWidth !== maxWidth) surface.style.maxWidth = maxWidth;
+        if (surface.style.width !== width) surface.style.width = width;
 
-        // Начало containing block (viewport или предок с transform/contain).
-        // Дельта от фактического origin до viewport-точки якоря.
-        this.style.top = '0px';
-        this.style.left = '0px';
-        this.style.transform = 'none';
-        const origin = this.getBoundingClientRect();
-        const rect = surface.getBoundingClientRect();
-
+        // Полная высота вместе с рамкой даже при действующем max-height.
+        // Не сбрасываем ограничения и позицию между кадрами прокрутки.
+        const height = surface.offsetHeight + surface.scrollHeight - surface.clientHeight;
         const position = computeFloatingPosition({
             anchorRect,
-            floatingRect: { width: rect.width, height: rect.height },
+            floatingRect: { width: surface.offsetWidth, height },
             placement: this.placement,
             offset: this.offset,
             flip: this.flip,
             shift: this.shift,
-            matchWidth: this.matchWidth,
-            viewport: readViewportSize(),
+            viewport,
             viewportPadding: this.viewportPadding,
         });
 
-        this.style.left = `${Math.round(position.x - origin.left)}px`;
-        this.style.top = `${Math.round(position.y - origin.top)}px`;
-        this.setAttribute('data-placement', position.placement);
-        if (position.width !== null) {
-            surface.style.width = `${position.width}px`;
-        }
-        if (this.constrainHeight) {
-            surface.style.maxHeight = `${position.maxHeight}px`;
-        }
+        const translate = `${position.x}px ${position.y}px`;
+        if (this.style.translate !== translate) this.style.translate = translate;
+        if (this.dataset.placement !== position.placement) this.dataset.placement = position.placement;
+        const maxHeight = this.constrainHeight ? `${position.maxHeight}px` : '';
+        if (surface.style.maxHeight !== maxHeight) surface.style.maxHeight = maxHeight;
     }
 
     /** Программное открытие; для `trigger="contextmenu"` якорем может быть точка. */
@@ -324,9 +328,6 @@ export class PlatformPopover extends PlatformElement {
             return;
         }
         this.hidePopover();
-        this.style.transform = '';
-        this.style.top = '';
-        this.style.left = '';
     }
 
     // --- подписки ---
@@ -342,7 +343,6 @@ export class PlatformPopover extends PlatformElement {
                 this.useDomEvent(window.visualViewport, 'scroll', this._onReposition),
             );
         }
-        this._trackingUnsubs.push(this.useDomEvent(document, 'keydown', this._onDocumentKeyDown, true));
 
         // Outside-dismiss после жеста открытия: иначе pointerdown/focus→open
         // в том же turn (или с null-anchor) сразу гасит слой.
@@ -373,6 +373,10 @@ export class PlatformPopover extends PlatformElement {
     }
 
     _stopTracking(): void {
+        if (this.positionFrame !== null) {
+            cancelAnimationFrame(this.positionFrame);
+            this.positionFrame = null;
+        }
         for (const unsub of this._trackingUnsubs) {
             unsub();
         }
@@ -385,12 +389,19 @@ export class PlatformPopover extends PlatformElement {
         this._resizeObserver = null;
     }
 
-    _onReposition(): void {
-        if (this.closeOnScroll) {
-            this._dismiss('scroll');
-            return;
+    _onReposition(event: Event): void {
+        if (event.type === 'scroll') {
+            if (event.composedPath().includes(this)) return;
+            if (this.closeOnScroll) {
+                this._dismiss('scroll');
+                return;
+            }
         }
-        this.reposition();
+        if (this.positionFrame !== null) return;
+        this.positionFrame = requestAnimationFrame(() => {
+            this.positionFrame = null;
+            this.reposition();
+        });
     }
 
     _onDocumentPointerDown(event: PointerEvent): void {
@@ -405,14 +416,6 @@ export class PlatformPopover extends PlatformElement {
             return;
         }
         this._dismiss('outside');
-    }
-
-    _onDocumentKeyDown(event: KeyboardEvent): void {
-        if (event.key !== 'Escape' || !this.open) {
-            return;
-        }
-        event.stopPropagation();
-        this._dismiss('escape');
     }
 
     _dismiss(reason: string): void {

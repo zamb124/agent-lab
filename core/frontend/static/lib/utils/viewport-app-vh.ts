@@ -3,14 +3,15 @@
  * чтобы fixed-layout и 100%-высота совпадали с видимой областью iOS Safari при съезжающих панелях.
  */
 
+import { deepActiveElement } from './focus.js';
+
+import { MOBILE_SHELL_MQ } from './viewport-breakpoints.js';
 import { ensureInputVisibleInVisualViewport } from './ensure-input-visible-in-visual-viewport.js';
 import { installNativeAppShellLinkCapture, installNativeAppShellWindowOpenPatch } from './native-app-shell.js';
 
 
 installNativeAppShellLinkCapture();
 installNativeAppShellWindowOpenPatch();
-
-const MOBILE_SHELL_MQ = '(max-width: 767px)';
 
 let _lastAppliedViewport: {
     vh: number | null;
@@ -44,8 +45,10 @@ function applyVisualViewportCssVars() {
     const vh = Math.round(vv.height);
     const vw = Math.round(vv.width);
     const offsetTop = Math.round(vv.offsetTop);
-    const innerH = window.innerHeight;
-    const keyboardLikely = innerH > 0 && innerH - vv.height > 80;
+    // During a WKWebView resize innerHeight can briefly match the keyboard-reduced
+    // viewport. The layout viewport stays full height, and no second resize is guaranteed.
+    const layoutHeight = Math.max(root.clientHeight, window.innerHeight);
+    const keyboardLikely = layoutHeight - vv.height > 80;
 
     if (
         _lastAppliedViewport.vh === vh
@@ -70,8 +73,7 @@ function applyVisualViewportCssVars() {
 
     if (shrank) {
         // The focus owner can be several shadow roots below the modal scroll area.
-        let field = document.activeElement;
-        while (field?.shadowRoot?.activeElement) field = field.shadowRoot.activeElement;
+        const field = deepActiveElement(document);
         if (field instanceof HTMLElement && field.matches('input, textarea, [contenteditable="true"]')) {
             ensureInputVisibleInVisualViewport(field);
         }

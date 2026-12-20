@@ -13,7 +13,6 @@ import { CoreEvents } from '@platform/lib/events/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import '@platform/lib/components/layout/page-header.js';
-import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
@@ -123,7 +122,6 @@ export class CRMSuggestsPage extends CRMNamespacePage {
 
             .filter-chip,
             .action-btn,
-            .reload-btn,
             .target-chip {
                 display: inline-flex;
                 align-items: center;
@@ -149,28 +147,19 @@ export class CRMSuggestsPage extends CRMNamespacePage {
             }
 
             .filter-chip:hover,
-            .reload-btn:hover:not(:disabled),
             .target-chip:hover,
             .action-btn:hover:not(:disabled) {
                 background: var(--crm-surface);
                 color: var(--text-primary);
-                border-color: var(--crm-selected-stroke);
+                border-color: var(--selection-stroke);
             }
 
             .filter-chip.active {
-                background: var(--crm-selected-bg);
-                color: var(--crm-selected-text);
-                border-color: var(--crm-selected-stroke);
+                background: var(--selection-bg);
+                color: var(--selection-text);
+                border-color: var(--selection-stroke);
             }
 
-            .reload-btn {
-                min-height: 34px;
-                padding: 0 var(--space-3);
-                border-radius: var(--radius-md);
-                font-size: var(--text-sm);
-            }
-
-            .reload-btn:disabled,
             .action-btn:disabled {
                 opacity: 0.55;
                 cursor: not-allowed;
@@ -835,10 +824,8 @@ export class CRMSuggestsPage extends CRMNamespacePage {
                 <div class="center-inner">
                     <platform-icon name="alert-triangle" size="46"></platform-icon>
                     <p class="error-text">${this.t('suggests_page.load_failed')}</p>
-                    <button type="button" class="reload-btn" @click=${() => this._loadSuggests()}>
-                        <platform-icon name="refresh" size="14"></platform-icon>
-                        ${this.t('suggests_page.refresh')}
-                    </button>
+                    <platform-button variant="secondary" icon="refresh" aria-label=${this.t('suggests_page.refresh')}
+                        @click=${() => this._loadSuggests()}></platform-button>
                 </div>
             </div>
         `;
@@ -897,17 +884,9 @@ export class CRMSuggestsPage extends CRMNamespacePage {
                 subtitle=${this.t('suggests_page.subtitle')}
             >
                 ${typeof namespace === 'string' ? html`
-                    <button slot="actions"
-                        type="button"
-                        class="reload-btn"
-                        ?disabled=${this._suggestsList.busy}
-                        @click=${() => this._loadSuggests()}
-                    >
-                        <platform-icon name="refresh" size="14"></platform-icon>
-                        ${this._suggestsList.busy
-                            ? html`<platform-spinner size="xs"></platform-spinner>`
-                            : this.t('suggests_page.refresh')}
-                    </button>
+                    <platform-button slot="actions" icon="refresh"
+                        aria-label=${this.t('suggests_page.refresh')}
+                        variant="secondary" ?loading=${this._suggestsList.busy} @click=${() => this._loadSuggests()}></platform-button>
                 ` : nothing}
             </page-header>
             <div class="content">

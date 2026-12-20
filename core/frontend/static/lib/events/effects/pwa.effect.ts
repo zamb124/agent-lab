@@ -13,7 +13,8 @@
  *   pwa/deployment_version/check_requested — GET /<base>/health и сравнить с persisted/state version.
  */
 
-import { listenForPushActions, nativePushAvailable, pushDisabled, registerNativePush, subscribePush, unsubscribePush } from '../../pwa/push-registration.js';
+import { isCapacitorNativePlatform } from '../../utils/native-app-shell.js';
+import { capacitorPlatform, listenForPushActions, nativePushAvailable, pushDisabled, registerNativePush, subscribePush, unsubscribePush } from '../../pwa/push-registration.js';
 import type { AuthState } from '../reducers/auth.js';
 import { CoreEvents } from '../contract.js';
 import type { PlatformEvent, EffectCtx } from '../contract.js';
@@ -43,26 +44,6 @@ const VERSION_POLL_MS = 60_000;
 const LINNEX_CACHE_PREFIX = 'linnex-';
 const DEPLOYMENT_VERSION_STORAGE_KEY = platformStorageKey('core', 'deployment_version');
 let reloadPageForTests: (() => void) | null = null;
-
-function _isCapacitorNative(): boolean {
-    if (typeof window === 'undefined' || typeof window.Capacitor === 'undefined') {
-        return false;
-    }
-    if (typeof window.Capacitor.isNativePlatform !== 'function') {
-        return false;
-    }
-    return window.Capacitor.isNativePlatform();
-}
-
-function _capacitorPlatform(): string {
-    if (typeof window === 'undefined' || typeof window.Capacitor === 'undefined') {
-        return 'web';
-    }
-    if (typeof window.Capacitor.getPlatform === 'function') {
-        return window.Capacitor.getPlatform();
-    }
-    return 'web';
-}
 
 function _urlBase64ToUint8Array(base64String: string): Uint8Array {
     const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -254,7 +235,7 @@ function _handleServiceWorkerMessage(event: MessageEvent): void {
 }
 
 async function _registerServiceWorker(): Promise<void> {
-    if (_isCapacitorNative()) {
+    if (isCapacitorNativePlatform()) {
         return;
     }
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
@@ -286,6 +267,7 @@ export function createPwaEffect({ baseUrl, suppressHostIntegrations }: { baseUrl
     let attached = false;
     let listening = false;
     let registering = false;
+    let timerChanged = false;
     let versionTimer: ReturnType<typeof setInterval> | null = null;
 
     function _scheduleVersionCheck(ctx: EffectCtx<{ pwa?: { deploymentVersion?: string | null } }>): void {
@@ -304,7 +286,7 @@ export function createPwaEffect({ baseUrl, suppressHostIntegrations }: { baseUrl
                 }
                 if (!attached) {
                     attached = true;
-                    if (!_isCapacitorNative() && typeof Notification !== 'undefined' && Notification.permission) {
+                    if (!isCapacitorNativePlatform() && typeof Notification !== 'undefined' && Notification.permission) {
                         ctx.dispatch(CoreEvents.PWA_PUSH_PERMISSION_REQUESTED, { permission: Notification.permission }, { source: 'system' });
                     }
                     window.addEventListener('beforeinstallprompt', (e) => {
@@ -355,16 +337,20 @@ export function createPwaEffect({ baseUrl, suppressHostIntegrations }: { baseUrl
 
                 const meta = { causation_id: event.id, source: 'system' as const };
                 try {
-                    if (_isCapacitorNative()) {
-                        if (!nativePushAvailable(_capacitorPlatform())) return;
-                        // Capacitor retains the tap. Consume it only after the launcher
-                        // and the company guard have finished redirecting the WebView.
+                    if (isCapacitorNativePlatform()) {
+                        if (!nativePushAvailable(capacitorPlatform())) return;
+                        // The launcher has already handled a retained tap. This listener
+                        // owns actions received by the active, authenticated document.
                         if (!suppressHost && !listening && !prompt) {
                             listening = true;
                             await listenForPushActions(
                                 () => (ctx.getState() as { auth?: AuthState }).auth,
                                 (company_id, notification_path) => ctx.dispatch(CoreEvents.AUTH_COMPANY_SWITCH_REQUESTED,
                                     { company_id, notification_path }, meta),
+                                () => {
+                                    if (registering) timerChanged = true;
+                                    else ctx.dispatch(PWA_EVENTS.PUSH_SUBSCRIBE_REQUESTED, null, meta);
+                                },
                             ).catch((error: unknown) => { listening = false; throw error; });
                         }
                         if (!prompt && pushDisabled()) return;
@@ -403,23 +389,34 @@ export function createPwaEffect({ baseUrl, suppressHostIntegrations }: { baseUrl
                 registering = true;
                 const meta = { causation_id: event.id, source: 'system' as const };
                 try {
-                    const native = _isCapacitorNative();
-                    const platform = _capacitorPlatform();
+                    const native = isCapacitorNativePlatform();
+                    const platform = capacitorPlatform();
                     if (native && !nativePushAvailable(platform)) return;
                     if (!native && (!('serviceWorker' in navigator) || !('PushManager' in window))) return;
-                    const result = native ? await registerNativePush(base, platform) : await _registerWebPush(base);
+                    const recipient = () => {
+                        const auth = (ctx.getState() as { auth?: AuthState }).auth;
+                        return auth?.status === 'authenticated' ? auth.user?.user_id : undefined;
+                    };
+                    const user = recipient();
+                    const disabled = native && pushDisabled();
+                    if (native && !user) return;
+                    const result = native
+                        ? await registerNativePush(base, platform, () => recipient() === user && pushDisabled() === disabled)
+                        : await _registerWebPush(base);
                     ctx.dispatch(CoreEvents.PWA_PUSH_REGISTERED, result, meta);
                 } catch (err) {
                     ctx.dispatch(PWA_EVENTS.PUSH_SUBSCRIBE_FAILED, { message: errorMessage(err) }, meta);
                 } finally {
                     registering = false;
+                    if (timerChanged && !pushDisabled()) ctx.dispatch(PWA_EVENTS.PUSH_SUBSCRIBE_REQUESTED, null, meta);
+                    timerChanged = false;
                 }
                 return;
             }
 
             case PWA_EVENTS.PUSH_UNSUBSCRIBE_REQUESTED: {
-                const native = _isCapacitorNative();
-                if (native && !nativePushAvailable(_capacitorPlatform())) return;
+                const native = isCapacitorNativePlatform();
+                if (native && !nativePushAvailable(capacitorPlatform())) return;
                 await unsubscribePush(base, native);
                 ctx.dispatch(PWA_EVENTS.PUSH_UNSUBSCRIBED, null, { causation_id: event.id, source: 'system' });
                 return;

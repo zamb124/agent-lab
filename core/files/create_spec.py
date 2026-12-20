@@ -93,13 +93,9 @@ class FileCreateSpec(StrictBaseModel):
     def _validate_source_ref(self) -> FileCreateSpec:
         ref = self.source_ref
         kind = self.source_kind
-        if kind is FileSourceKind.CRM_ENTITY:
-            if not ref.entity_id:
-                raise ValueError(f"source_ref.entity_id required for {kind}")
-        if kind is FileSourceKind.STOCK_ENTITY:
-            if not ref.entity_id:
-                raise ValueError(f"source_ref.entity_id required for {kind}")
-        if kind is FileSourceKind.OFFICE_DOCUMENT and self.placement is None:
+        if kind in {FileSourceKind.CRM_ENTITY, FileSourceKind.STOCK_ENTITY} and not ref.entity_id:
+            raise ValueError(f"source_ref.entity_id required for {kind}")
+        if kind == FileSourceKind.OFFICE_DOCUMENT and self.placement is None:
             raise ValueError("placement is required for office_document")
         if kind == FileSourceKind.DOCUMENT_REVISION:
             if not ref.parent_file_id or not ref.parent_file_id.strip():

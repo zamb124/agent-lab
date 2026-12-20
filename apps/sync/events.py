@@ -16,6 +16,7 @@ from apps.sync.models.messages import MessageRead, MessageStatus, ReactionEntry
 from apps.sync.models.threads import ThreadRead
 from core.events import register_platform_event
 from core.events.contract import EventDelivery, PlatformEvent
+from core.identity.employee_turn import EMPLOYEE_ADDRESSED, EmployeeTurnRef
 from core.types import JsonArray, JsonObject, parse_json_object
 
 EventType = Literal[
@@ -653,4 +654,9 @@ register_platform_event(
     "sync/call/recording_failed",
     CallRecordingRead,
     description="Ошибка записи звонка Sync.",
+)
+register_platform_event(
+    EMPLOYEE_ADDRESSED,
+    EmployeeTurnRef,
+    description="Адресованный голосовой вопрос сотруднику на встрече.",
 )

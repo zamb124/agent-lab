@@ -37,6 +37,7 @@
  */
 
 import { html, css, nothing } from 'lit';
+import { GRAPH_COMPACT_WIDTH } from '../styles/crm-shared.styles.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { selectCrmApiNamespace, crmNamespaceForOptionalQuery } from '../_helpers/crm-namespace-select.js';
@@ -239,6 +240,7 @@ export class CRMGraphWorkspace extends PlatformElement {
         buttonStyles,
         css`
             :host {
+                container: crm-graph / inline-size;
                 display: flex;
                 flex-direction: column;
                 width: 100%;
@@ -254,7 +256,6 @@ export class CRMGraphWorkspace extends PlatformElement {
             }
 
             .canvas-stage {
-                --graph-rail-width: 56px;
                 --graph-rail-inset: calc(var(--space-4) + var(--graph-rail-width));
                 position: relative;
                 flex: 1;
@@ -338,8 +339,7 @@ export class CRMGraphWorkspace extends PlatformElement {
             }
 
             .mindmap-back-btn:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: 2px;
+                outline: var(--focus-outline);
             }
 
             .state-overlay {
@@ -614,7 +614,7 @@ export class CRMGraphWorkspace extends PlatformElement {
                 }
                 .mobile-controls platform-icon { flex-shrink: 0; }
                 .loading-overlay { top: auto; bottom: var(--space-2); pointer-events: none; }
-                @media (max-width: 374px) {
+                @container crm-graph (max-width: 374px) {
                     .mobile-controls:has(> :nth-child(6)) { gap: 0; padding-inline: 0; }
                     .mobile-controls:has(> :nth-child(6)) [data-panel="search"] { justify-content: center; }
                     .mobile-controls:has(> :nth-child(6)) span { display: none; }
@@ -649,7 +649,15 @@ export class CRMGraphWorkspace extends PlatformElement {
 
     private _crmNamespaceSel: SelectController<string | null>;
     private _routerSel: SelectController<Pick<RouterState, 'routeKey' | 'params' | 'search'>>;
-    private readonly _mobile = window.matchMedia('(max-width: 767px)');
+    private _compact = false;
+    private readonly _workspaceSize = new ResizeObserver(([entry]) => {
+        if (!entry || !this.isConnected) return;
+        const compact = entry.contentRect.width < GRAPH_COMPACT_WIDTH;
+        if (compact === this._compact) return;
+        this._compact = compact;
+        this._closeMobilePanel();
+        this.requestUpdate();
+    });
     private _graphUi: ControllerFor<'crm/graph_ui'>;
     private _graphView: ControllerFor<'crm/graph_view'>;
     private _entityTypes: ResourceController;
@@ -765,10 +773,8 @@ export class CRMGraphWorkspace extends PlatformElement {
         this._canvasPathHint = 'graph_page.hint_browse';
 
         this._closeMobilePanel();
-        this.useDomEvent(this._mobile, 'change', () => {
-            this._closeMobilePanel();
-            this.requestUpdate();
-        });
+        this._compact = this.clientWidth < GRAPH_COMPACT_WIDTH;
+        this._workspaceSize.observe(this);
         this.useDomEvent<KeyboardEvent>(this, 'keydown', (event) => {
             if (event.key === 'Escape' && this._graphUiValue.mobilePanel !== null) {
                 this._closeMobilePanel(true);
@@ -802,6 +808,7 @@ export class CRMGraphWorkspace extends PlatformElement {
     }
 
     override disconnectedCallback(): void {
+        this._workspaceSize.disconnect();
         if (this._searchDebounceTimer) {
             clearTimeout(this._searchDebounceTimer);
             this._searchDebounceTimer = null;
@@ -1816,7 +1823,7 @@ export class CRMGraphWorkspace extends PlatformElement {
 
     private _fitGraph(): void {
         if (this._canvasView === 'mindmap') {
-            if (this._mobile.matches) {
+            if (this._compact) {
                 this._graphUi.toggleMobileFit(null);
                 return;
             }
@@ -1941,7 +1948,7 @@ export class CRMGraphWorkspace extends PlatformElement {
     }
 
     _renderOverlayMeta(): TemplateResult | typeof nothing {
-        const collapsed = !this._mobile.matches && this._graphUiValue.panels.metaCollapsed === true;
+        const collapsed = !this._compact && this._graphUiValue.panels.metaCollapsed === true;
         if (collapsed) {
             return html`
                 <div class="overlay-meta overlay-meta-compact">
@@ -2045,7 +2052,7 @@ export class CRMGraphWorkspace extends PlatformElement {
         const colorsPlain = Object.fromEntries(entityTypeColorsMap);
         const iconsPlain = Object.fromEntries(entityTypeIconsMap);
 
-        const mobile = this._mobile.matches;
+        const mobile = this._compact;
         const panel = this._graphUiValue.mobilePanel;
         const panels = mobile
             ? { search: panel === 'search', timeline: panel === 'timeline', legend: panel === 'info', meta: panel === 'info' }

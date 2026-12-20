@@ -27,6 +27,8 @@ alwaysApply: false
 
 ## Инварианты
 
+Чтение агентом сохраняет флаги всех папок и не ставит задания IMAP. Открытие в UI явно задаёт `mark_seen=True`. Проверка → `tests/core/mail/test_mail_threads.py`.
+
 ### Почта
 
 - Runtime (sync, send, папки, IDLE, мутации) резолвит подключение только по `binding.company_mail_connection_id` → `build_mail_server_port` (`core/mail/factory.py`) и секрет ящика; `CompanyMailConnection.for_company` в runtime не используется. `[без гейта]`
@@ -58,7 +60,7 @@ alwaysApply: false
 - HTTP почты — `core/api/mail.py` на каждом сервисе с `create_service_app`; календаря — `core/api/calendar.py`.
 - Push (`core/mail/events.py`): `mail/message/upserted`, `moved`, `removed`, `send_succeeded`, `send_failed`; `calendar/event/created` (`core/calendar/events.py`).
 - Задачи — `core/mail/task_names.py` (очередь `idle`): `mail_sync_tick` и `mail_idle_supervisor` по расписанию, `mail_sync_binding`, мутации, `mail_send`, `mail_rag_index`; календарь — `calendar_sync_tick` (`apps/idle/tasks/calendar_sync_tasks.py`).
-- UI — модалка core UI Kit `platform.mail` (`core/frontend/static/lib/components/platform-mail-modal.ts`) и `platform-calendar-modal`.
+- UI — модалка core UI Kit `platform.mail` (`core/frontend/static/lib/components/platform-mail-modal.ts`) и `platform.calendar` (оболочка `platform-calendar-modal` над `platform-calendar`). На странице встреч Sync используется тот же `platform-calendar` с атрибутом `meetings-only`. В этом режиме `scheduled_meetings_only` ограничивает выборку встречами каналов участника до применения лимита.
 
 ## Интеграции
 

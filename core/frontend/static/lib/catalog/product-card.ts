@@ -39,7 +39,7 @@ export class PlatformCatalogProductCard extends PlatformElement {
             .thumb {
                 width: 40px; height: 40px; flex-shrink: 0;
                 border-radius: var(--radius-sm); overflow: hidden;
-                background: var(--surface-2); color: var(--text-tertiary);
+                background: var(--bg-tertiary); color: var(--text-tertiary);
                 display: flex; align-items: center; justify-content: center;
             }
             .thumb img { width: 100%; height: 100%; object-fit: cover; }

@@ -21,16 +21,14 @@ import sys
 from pathlib import Path
 
 from scripts.gates.kit import REPO_ROOT as ROOT
+from scripts.gates.kit import source_files
 
 SCAN_DIRS = ("apps", "core", "tests", ".cursor/rules")
 CODE_SCAN_DIRS = ("apps", "core", "tests", "scripts")
 REGISTER_SCAN_DIRS = ("apps", "core")
-SKIP_PARTS = {"node_modules", "__pycache__", ".git", "documentation-dist"}
+SKIP_PARTS = frozenset({".git", "documentation-dist"})
 TEXT_SUFFIXES = {".py", ".js", ".md", ".mdc", ".json", ".ts", ".tsx", ".yml", ".yaml"}
 PY_SUFFIX = ".py"
-# Сколько символов тела-выражения arrow-функции просматривать: тело без
-# фигурных скобок не имеет однозначной границы без парсера JS.
-EXPRESSION_BODY_WINDOW = 200
 JS_SUFFIXES = {".js", ".ts"}
 
 FORBIDDEN_SUBSTRINGS = (
@@ -86,8 +84,8 @@ A2A_UI_EVENT_ALLOWLIST_FILES = frozenset(
 
 STREAM_WRITE_RE = re.compile(
     r"""(?:\.xadd\s*\(\s*['\"]platform:events['\"]|"""
-    r"""\.publish\s*\(\s*['\"]platform:events['\"]|"""
-    r"""\.publish\s*\(\s*['\"]platform:ui_events['\"])""",
+    + r"""\.publish\s*\(\s*['\"]platform:events['\"]|"""
+    + r"""\.publish\s*\(\s*['\"]platform:ui_events['\"])""",
     re.M,
 )
 
@@ -104,26 +102,19 @@ REGISTER_CALL_RE = re.compile(
 )
 PUBLISH_CALL_RE = re.compile(
     r"\b(?:publish_event(?:_to_user|_to_users|_to_company|_broadcast)?"
-    r"|publish_domain_event|publish_realtime_events|publish_crm_entity_event"
-    r"|publish_work_item_events|publish_crm_note_event|company_event)\s*\(",
+    + r"|publish_domain_event|publish_realtime_events|publish_crm_entity_event"
+    + r"|publish_work_item_events|publish_crm_note_event|company_event)\s*\(",
 )
 IDENT_RE = re.compile(r"\b([A-Z][A-Z0-9_]*)\b")
 FOR_USER_FANOUT_PUBLISH_RE = re.compile(
     r"for\s+(?P<var>\w+)\s+in\s+[^\n:]+:(?:[ \t]*(?:#.*)?\n)*"
-    r"[ \t]*(?:await[ \t]+)?publish_event_to_user\s*\(\s*(?P=var)\b",
+    + r"[ \t]*(?:await[ \t]+)?publish_event_to_user\s*\(\s*(?P=var)\b",
     re.M,
 )
 NOTIFY_PREFIX = "notify/"
 
-USE_EVENT_STRING_RE = re.compile(
-    r"this\.useEvent\s*\(\s*['\"]([a-z0-9_/]+)['\"]\s*,",
-)
 METHOD_DEF_RE = re.compile(
     r"(?:^|\n)[ \t]*(?:async[ \t]+)?(_[A-Za-z0-9]+)\s*\([^)]*\)\s*\{",
-)
-METHOD_CALL_RE = re.compile(r"\b(this\.)?(_(?:load|reload)[A-Za-z0-9]*|_load|_reload)\s*\(")
-HTTPISH_IN_BODY_RE = re.compile(
-    r"(?:\._load\b|\._reload\b|\.load\s*\(|\b_load[A-Za-z0-9]*\s*\(|\b_reload[A-Za-z0-9]*\s*\()"
 )
 # Только command-reply суффиксы фабрик; domain push `…/updated|created` НЕ сюда.
 LOCAL_COMMAND_REPLY_RE = re.compile(
@@ -136,23 +127,6 @@ FLOWS_DURABLE_CONSUMER_SUFFIXES = (
     "apps/flows/src/services/platform_event_consumer.py",
     "apps/flows/src/triggers/handlers/platform_event.py",
 )
-
-
-def _iter_files(dirs: tuple[str, ...], suffixes: set[str]) -> list[Path]:
-    files: list[Path] = []
-    for dirname in dirs:
-        root = ROOT / dirname
-        if not root.exists():
-            continue
-        for path in root.rglob("*"):
-            if not path.is_file():
-                continue
-            if any(part in SKIP_PARTS for part in path.parts):
-                continue
-            if path.suffix not in suffixes:
-                continue
-            files.append(path)
-    return files
 
 
 def _matching_paren_end(text: str, open_idx: int) -> int:
@@ -274,11 +248,11 @@ def _collect_published_types(
                 if not re.search(rf"\b{const_name}\b", text):
                     continue
                 if re.search(
-                    rf"(?:publish_|broadcast_|publish_crm_entity_event|"
-                    rf"publish_realtime_events|publish_work_item_events)"
-                    rf".{{0,200}}\b{const_name}\b"
-                    rf"|\b{const_name}\b.{{0,80}}"
-                    rf"(?:publish_|broadcast_)",
+                    r"(?:publish_|broadcast_|publish_crm_entity_event|"
+                    + r"publish_realtime_events|publish_work_item_events)"
+                    + rf".{{0,200}}\b{const_name}\b"
+                    + rf"|\b{const_name}\b.{{0,80}}"
+                    + r"(?:publish_|broadcast_)",
                     text,
                     re.S,
                 ):
@@ -286,8 +260,8 @@ def _collect_published_types(
                 if re.search(rf"publish_crm_entity_event\s*\(\s*{const_name}\b", text):
                     found_types.add(event_type)
                 if re.search(
-                    rf"(?:_publish|publish_event_to_users|publish_event_to_company|"
-                    rf"publish_event_to_user|publish_domain_event)\s*\([^;]{{0,200}}\b{const_name}\b",
+                    r"(?:_publish|publish_event_to_users|publish_event_to_company|"
+                    + rf"publish_event_to_user|publish_domain_event)\s*\([^;]{{0,200}}\b{const_name}\b",
                     text,
                     re.S,
                 ):
@@ -304,7 +278,7 @@ def _collect_published_types(
     return published
 
 
-def _is_ui_factory_resource_path(rel: str) -> bool:
+def is_ui_factory_resource_path(rel: str) -> bool:
     if "/ui/events/resources/" in rel:
         return True
     if rel.startswith("core/frontend/static/lib/events/"):
@@ -312,12 +286,12 @@ def _is_ui_factory_resource_path(rel: str) -> bool:
     return False
 
 
-def _collect_ui_factory_consumed_types(js_files: list[Path]) -> set[str]:
+def collect_ui_factory_consumed_types(js_files: list[Path], *, root: Path = ROOT) -> set[str]:
     """Только factory resources / core event lib — не pages/modals."""
     consumed: set[str] = set()
     for path in js_files:
-        rel = str(path.relative_to(ROOT)).replace("\\", "/")
-        if not _is_ui_factory_resource_path(rel):
+        rel = path.relative_to(root).as_posix()
+        if not is_ui_factory_resource_path(rel):
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
         for match in EVENT_TYPE_OCCURRENCE_RE.finditer(text):
@@ -369,81 +343,11 @@ def _extract_method_bodies(text: str) -> dict[str, str]:
     return bodies
 
 
-def _handler_reaches_http(handler_src: str, method_bodies: dict[str, str]) -> bool:
-    if HTTPISH_IN_BODY_RE.search(handler_src):
-        return True
-    visited: set[str] = set()
-    stack: list[str] = []
-    for call in METHOD_CALL_RE.finditer(handler_src):
-        name = call.group(2)
-        stack.append(name)
-    # also this._foo() where _foo is any method that may load
-    for call in re.finditer(r"this\.(_[A-Za-z0-9]+)\s*\(", handler_src):
-        stack.append(call.group(1))
-    while stack:
-        name = stack.pop()
-        if name in visited:
-            continue
-        visited.add(name)
-        body = method_bodies.get(name)
-        if body is None:
-            if name.startswith("_load") or name.startswith("_reload"):
-                return True
-            continue
-        if HTTPISH_IN_BODY_RE.search(body):
-            return True
-        for call in re.finditer(r"this\.(_[A-Za-z0-9]+)\s*\(", body):
-            stack.append(call.group(1))
-    return False
-
-
-def _extract_arrow_or_fn_handler(text: str, use_event_match_end: int) -> str | None:
-    """После `useEvent('type',` — тело arrow/function до закрытия useEvent(...)."""
-    i = use_event_match_end
-    while i < len(text) and text[i] in " \t\n\r":
-        i += 1
-    # skip optional async
-    if text.startswith("async", i):
-        i += 5
-        while i < len(text) and text[i] in " \t\n\r":
-            i += 1
-    if text.startswith("(", i):
-        close = _matching_paren_end(text, i)
-        if close < 0:
-            return None
-        i = close + 1
-        while i < len(text) and text[i] in " \t\n\r":
-            i += 1
-        if text.startswith("=>", i):
-            i += 2
-            while i < len(text) and text[i] in " \t\n\r":
-                i += 1
-            if i < len(text) and text[i] == "{":
-                end = _matching_brace_end(text, i)
-                if end < 0:
-                    return None
-                return text[i : end + 1]
-            # Тело-выражение без фигурных скобок (`() => this._foo(...)`):
-            # границу такого тела точно определяет только парсер JS, поэтому
-            # берём окно фиксированной длины — проверкам канона хватает, так как
-            # они ищут в теле обращения к фабрикам, а не разбирают его целиком.
-            return text[i : i + EXPRESSION_BODY_WINDOW]
-    if text.startswith("function", i):
-        brace = text.find("{", i)
-        if brace < 0:
-            return None
-        end = _matching_brace_end(text, brace)
-        if end < 0:
-            return None
-        return text[brace : end + 1]
-    return None
-
-
 USE_EVENT_ANY_RE = re.compile(r"this\.useEvent\s*\(")
 # Триггеры смены области данных: страница обязана перезагрузить другой набор.
 SCOPE_CHANGE_EVENT_RE = re.compile(
     r"^(?:CoreEvents\.)?(?:UI_NAMESPACE_CHANGED|UI_[A-Z_]*RELOAD_REQUESTED|ROUTER_[A-Z_]+|I18N_[A-Z_]+"
-    r"|THEME_[A-Z_]+|COMPANIES_[A-Z_]+|AUTH_USER_LOADED|AUTH_COMPANY_SWITCHED)$"
+    + r"|THEME_[A-Z_]+|COMPANIES_[A-Z_]+|AUTH_USER_LOADED|AUTH_COMPANY_SWITCHED)$"
 )
 RELOAD_IN_HANDLER_RE = re.compile(
     r"(?:\.load\s*\(|(?<!location)\.reload\s*\(|\.loadMore\s*\(|\.dispatch\s*\(\s*[A-Za-z_.]*(?:LOAD_REQUESTED|LIST_REQUESTED)\b)"
@@ -452,16 +356,16 @@ RUN_TARGET_RE = re.compile(r"this\.(_[A-Za-z0-9]+)\.run\s*\(")
 LOADER_METHOD_PREFIXES = ("_load", "_reload", "_refresh", "_fetch")
 MUTATION_WORD_RE = re.compile(
     r"(create|update|remove|delete|merge|move|claim|complete|cancel|assign|upload|revoke|save|patch"
-    r"|set|toggle|enable|disable|rebuild|restore|import|start|stop|apply|rotate|promote|bind|attach"
-    r"|detach|reset|approve|decline|publish|archive|duplicate|copy|rename|send|resend|sync|generate"
-    r"|analyze|format|repair|invite|accept|reject|join|leave|mark|pin|unpin|lock|unlock|review)",
+    + r"|set|toggle|enable|disable|rebuild|restore|import|start|stop|apply|rotate|promote|bind|attach"
+    + r"|detach|reset|approve|decline|publish|archive|duplicate|copy|rename|send|resend|sync|generate"
+    + r"|analyze|format|repair|invite|accept|reject|join|leave|mark|pin|unpin|lock|unlock|review)",
     re.IGNORECASE,
 )
 READ_OUTCOME_EVENT_RE = re.compile(r"/(?:[a-z_]*loaded|[a-z_]*failed)$|[._][A-Z_]*(?:LOADED|FAILED)$")
 COMMAND_OUTCOME_EVENT_RE = re.compile(
     r"(?:/(?:succeeded|failed|loaded|list_loaded|item_loaded|item_failed|item_removed)$"
-    r"|\.events\.(?:SUCCEEDED|FAILED|LOADED|LIST_LOADED|ITEM_LOADED|ITEM_FAILED"
-    r"|CREATED|UPDATED|REMOVED|CREATE_FAILED|UPDATE_FAILED|REMOVE_FAILED)$)"
+    + r"|\.events\.(?:SUCCEEDED|FAILED|LOADED|LIST_LOADED|ITEM_LOADED|ITEM_FAILED"
+    + r"|CREATED|UPDATED|REMOVED|CREATE_FAILED|UPDATE_FAILED|REMOVE_FAILED)$)"
 )
 
 
@@ -543,29 +447,35 @@ def _check_push_reload(errors: list[str]) -> None:
         for path in sorted(p for g in ("*.js", "*.ts") for p in root.rglob(g)):
             text = path.read_text(encoding="utf-8", errors="ignore")
             rel = str(path.relative_to(ROOT)).replace("\\", "/")
-            method_bodies = _extract_method_bodies(text)
-            for match in USE_EVENT_ANY_RE.finditer(text):
-                open_paren = text.find("(", match.start())
-                close_paren = _matching_paren_end(text, open_paren)
-                if close_paren < 0:
-                    continue
-                call_src = text[open_paren + 1 : close_paren]
-                first_comma = call_src.find(",")
-                if first_comma < 0:
-                    continue
-                type_label = _use_event_type_label(call_src[:first_comma])
-                if SCOPE_CHANGE_EVENT_RE.match(type_label):
-                    continue
-                if _is_read_outcome(type_label):
-                    continue
-                handler_src = call_src[first_comma + 1 :]
-                if not _handler_reaches_reload(handler_src, method_bodies):
-                    continue
-                line = text.count("\n", 0, match.start()) + 1
-                errors.append(
-                    f"{rel}:{line}: useEvent({type_label}) → load/reload "
-                    f"(merge in factory extraReducer)"
-                )
+            errors.extend(check_push_handlers(text, rel))
+
+
+def check_push_handlers(text: str, rel: str) -> list[str]:
+    errors: list[str] = []
+    method_bodies = _extract_method_bodies(text)
+    for match in USE_EVENT_ANY_RE.finditer(text):
+        open_paren = text.find("(", match.start())
+        close_paren = _matching_paren_end(text, open_paren)
+        if close_paren < 0:
+            continue
+        call_src = text[open_paren + 1 : close_paren]
+        first_comma = call_src.find(",")
+        if first_comma < 0:
+            continue
+        type_label = _use_event_type_label(call_src[:first_comma])
+        if SCOPE_CHANGE_EVENT_RE.match(type_label):
+            continue
+        if _is_read_outcome(type_label):
+            continue
+        handler_src = call_src[first_comma + 1 :]
+        if not _handler_reaches_reload(handler_src, method_bodies):
+            continue
+        line = text.count("\n", 0, match.start()) + 1
+        errors.append(
+            f"{rel}:{line}: useEvent({type_label}) → load/reload "
+            + "(merge in factory extraReducer)"
+        )
+    return errors
 
 
 def _is_a2a_allowlisted(rel: str) -> bool:
@@ -578,7 +488,7 @@ def _is_a2a_allowlisted(rel: str) -> bool:
 
 
 def _check_naming_and_docs(errors: list[str]) -> None:
-    for path in _iter_files(SCAN_DIRS, TEXT_SUFFIXES):
+    for path in source_files(SCAN_DIRS, TEXT_SUFFIXES, exclude=SKIP_PARTS):
         text = path.read_text(encoding="utf-8", errors="ignore")
         rel = str(path.relative_to(ROOT)).replace("\\", "/")
         if rel.startswith("apps/") or rel.startswith("core/"):
@@ -596,7 +506,7 @@ def _check_naming_and_docs(errors: list[str]) -> None:
                     else:
                         errors.append(
                             f"{rel}: forbidden UIEvent as platform envelope "
-                            f"(use PlatformEvent; A2A pending allowlist only)"
+                            + "(use PlatformEvent; A2A pending allowlist only)"
                         )
         if rel.startswith(".cursor/rules/"):
             for needle in DOCS_FORBIDDEN:
@@ -649,13 +559,13 @@ def _check_bare_push_literals_outside_types(errors: list[str]) -> None:
                 for match in lit_re.finditer(text):
                     errors.append(
                         f"{rel}: bare push literal {match.group(1)!r} — "
-                        f"import from ui/events/types.js"
+                        + "import from ui/events/types.js"
                     )
 
 
 def main() -> int:
     errors: list[str] = []
-    for path in _iter_files(SCAN_DIRS, TEXT_SUFFIXES):
+    for path in source_files(SCAN_DIRS, TEXT_SUFFIXES, exclude=SKIP_PARTS):
         text = path.read_text(encoding="utf-8", errors="ignore")
         rel = path.relative_to(ROOT)
         for needle in FORBIDDEN_SUBSTRINGS:
@@ -672,7 +582,7 @@ def main() -> int:
                     f"{rel}: direct Redis write to platform event stream outside core/events"
                 )
 
-    py_files = _iter_files(REGISTER_SCAN_DIRS, {PY_SUFFIX})
+    py_files = source_files(REGISTER_SCAN_DIRS, {PY_SUFFIX}, exclude=SKIP_PARTS)
     const_map = _collect_const_event_types(py_files)
     registered = _collect_registered_types(py_files, const_map)
     published = _collect_published_types(py_files, const_map)
@@ -681,11 +591,11 @@ def main() -> int:
             locs = ", ".join(sorted(set(locations))[:5])
             errors.append(
                 f"unregistered publish type {event_type!r} "
-                f"(no register_platform_event); sites: {locs}"
+                + f"(no register_platform_event); sites: {locs}"
             )
 
-    js_files = _iter_files(("apps", "core/frontend"), JS_SUFFIXES)
-    ui_consumed = _collect_ui_factory_consumed_types(js_files)
+    js_files = source_files(("apps", "core/frontend"), JS_SUFFIXES, exclude=SKIP_PARTS)
+    ui_consumed = collect_ui_factory_consumed_types(js_files)
     flows_consumed = _collect_flows_durable_consumed_types(py_files, const_map)
     for event_type in sorted(registered):
         if event_type.startswith(NOTIFY_PREFIX):
@@ -701,7 +611,7 @@ def main() -> int:
             continue
         errors.append(
             f"orphan register {event_type!r}: published but no UI factory/flows consumer "
-            f"(add factory merge or unregister)"
+            + "(add factory merge or unregister)"
         )
 
     for path in py_files:
@@ -710,7 +620,7 @@ def main() -> int:
         if FOR_USER_FANOUT_PUBLISH_RE.search(text):
             errors.append(
                 f"{rel}: for-loop publish_event_to_user fan-out "
-                f"(use publish_event_to_users for one domain fact)"
+                + "(use publish_event_to_users for one domain fact)"
             )
 
     _check_push_reload(errors)

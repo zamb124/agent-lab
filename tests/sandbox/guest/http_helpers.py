@@ -12,13 +12,14 @@ from core.sandbox.guest.models import (
     CodeAgentNodeStatusResponse,
     CodeAgentSourceFile,
 )
-from core.types import require_json_object
+from core.types import JsonArray, parse_json_object
+from scripts.testing.sandbox_kata import local_kit, read_project
 from tests.files.chunked_upload_helpers import (
     chunked_upload_file,
     code_agent_source_upload_spec_json,
 )
 
-EXAMPLES_ROOT = Path(__file__).resolve().parents[3] / "apps" / "sandbox" / "guest" / "examples"
+EXAMPLES_ROOT = Path(__file__).resolve().parents[3] / "sdk" / "sandbox" / "examples"
 
 FLOWS_FILES_PREFIX = "/flows/api/v1/files"
 NAMESPACE_HEADER = {"X-Platform-Namespace": "default"}
@@ -34,6 +35,28 @@ def example_bytes(*relative: str) -> bytes:
     if len(payload) == 0:
         raise ValueError(f"{path} is empty")
     return payload
+
+
+def generic_architecture() -> str:
+    env = parse_json_object((local_kit() / "sdk/generic/environment.json").read_bytes())
+    architecture = env["architecture"]
+    assert isinstance(architecture, str) and architecture in {"arm64", "amd64"}
+    return architecture
+
+
+def example_lua_project() -> dict[str, bytes]:
+    lock = example_bytes("lua_tool", f"{generic_architecture()}.lock")
+    files = {name: example_bytes("lua_tool", name) for name in ("report.lua", "assemble.sh")}
+    files["sandbox.toml"] = example_bytes("lua_tool", "project.toml") + lock
+    return files
+
+
+def example_ruby_project() -> dict[str, bytes]:
+    return read_project(EXAMPLES_ROOT / "ruby_report")
+
+
+def example_node_project() -> dict[str, bytes]:
+    return read_project(EXAMPLES_ROOT / "node_links")
 
 
 def example_main_py_bytes() -> bytes:
@@ -148,7 +171,7 @@ async def ensure_code_agent_catalog(
         params={"branch_id": "default"},
     )
     assert response.status_code == 200, response.text
-    payload = require_json_object(response.json(), "code_agent.ensure_source")
+    payload = parse_json_object(response.content, "code_agent.ensure_source")
     catalog_id = payload.get("catalog_id")
     if not isinstance(catalog_id, str) or catalog_id.strip() == "":
         raise AssertionError(f"catalog_id missing: {payload}")
@@ -182,7 +205,7 @@ async def upload_code_agent_file(
         files_api_prefix=FLOWS_FILES_PREFIX,
     )
     assert complete.status_code == 200, complete.text
-    payload = require_json_object(complete.json(), "code_agent.upload")
+    payload = parse_json_object(complete.content, "code_agent.upload")
     file_id = payload.get("file_id")
     if not isinstance(file_id, str) or file_id.strip() == "":
         raise AssertionError(f"file_id missing: {payload}")
@@ -219,7 +242,7 @@ async def rebuild_code_agent(
         timeout=timeout,
     )
     assert response.status_code == 200, response.text
-    payload = require_json_object(response.json(), "code_agent.rebuild")
+    payload = parse_json_object(response.content, "code_agent.rebuild")
     program_id = payload.get("program_id")
     assert isinstance(program_id, str) and len(program_id) == 64
     return program_id
@@ -231,14 +254,14 @@ async def code_agent_logs(
     *,
     flow_id: str,
     node_id: str,
-) -> list[object]:
+) -> JsonArray:
     response = await flows_client.get(
         f"/flows/api/v1/flows/{flow_id}/nodes/{node_id}/code-agent/logs",
         headers=headers,
         params={"branch_id": "default"},
     )
     assert response.status_code == 200, response.text
-    payload = require_json_object(response.json(), "code_agent.logs")
+    payload = parse_json_object(response.content, "code_agent.logs")
     items = payload.get("items")
     if not isinstance(items, list):
         raise AssertionError(f"logs items missing: {payload}")
@@ -269,7 +292,7 @@ async def code_agent_status_files(
         params={"branch_id": "default"},
     )
     assert response.status_code == 200, response.text
-    payload = require_json_object(response.json(), "code_agent.status")
+    payload = parse_json_object(response.content, "code_agent.status")
     catalog_id = payload.get("catalog_id")
     if not isinstance(catalog_id, str) or catalog_id.strip() == "":
         raise AssertionError(f"catalog_id missing: {payload}")
@@ -298,5 +321,5 @@ async def import_code_agent_git(
     )
     assert response.status_code == 200, response.text
     return CodeAgentNodeStatusResponse.model_validate(
-        require_json_object(response.json(), "code_agent.import_git")
+        parse_json_object(response.content, "code_agent.import_git")
     )

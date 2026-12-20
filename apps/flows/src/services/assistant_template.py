@@ -13,7 +13,9 @@ from apps.flows.tools.misc.agent_session_tools import ask_user
 from core.types import require_json_object
 
 
-def build_assistant_flow(request: AssistantCreateRequest, bundles: Path) -> FlowCreateRequest:
+def build_assistant_flow(
+    request: AssistantCreateRequest, bundles: Path, *, instance_id: str | None = None,
+) -> FlowCreateRequest:
     # Only the packaged template, never a tenant's installed Lara or its grants.
     directory = bundles / "lara"
     template = read_bundle_flow_config(directory / "flow.json")
@@ -24,14 +26,14 @@ def build_assistant_flow(request: AssistantCreateRequest, bundles: Path) -> Flow
     resources = require_json_object(template["resources"], "resources")
     memory = require_json_object(resources["memory"], "resources.memory")
     config = require_json_object(memory["config"], "memory.config")
-    suffix = uuid4().hex
+    suffix = instance_id or uuid4().hex
     namespace = f"agent-{suffix}"
     prompt = inline_bundle_prompt(main, directory)["prompt"]
     # User text is a value, never interpolated into the template source.
     return FlowCreateRequest.model_validate({
         "flow_id": f"agent_{suffix}",
         "name": request.name,
-        "description": request.instructions[:240],
+        "description": request.description(),
         "entry": "main",
         "nodes": {"main": {
             **{key: main[key] for key in (
@@ -44,7 +46,7 @@ def build_assistant_flow(request: AssistantCreateRequest, bundles: Path) -> Flow
         "edges": [{"from_node": "main", "to_node": None}],
         "variables": {
             **require_json_object(template["variables"], "variables"),
-            "assistant_identity": f"Ты {request.name}.\n{request.instructions}",
+            "assistant_identity": request.identity(),
             "assistant_memory_namespace": namespace,
         },
         "resources": {"memory": {

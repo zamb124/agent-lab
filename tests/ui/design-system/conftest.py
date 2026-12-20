@@ -73,7 +73,8 @@ class UiKitPage:
             """(component) => {
                 const el = document.querySelector(component);
                 if (!el) return false;
-                if (el.shadowRoot && el.shadowRoot.childElementCount > 0) return true;
+                // A clock or counter can render plain text without an element wrapper.
+                if (el.shadowRoot && (el.shadowRoot.childElementCount || el.shadowRoot.textContent.trim())) return true;
                 if (el.childElementCount > 0) return true;
                 // Стек-контейнеры (bottom-sheet-stack, modal-stack): sheets/modals
                 // порталят себя в document.body — это и есть продукт контейнера,

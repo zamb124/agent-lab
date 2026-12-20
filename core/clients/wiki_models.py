@@ -2,9 +2,89 @@
 
 from __future__ import annotations
 
-from typing import ClassVar, Literal
+from datetime import datetime
+from typing import Annotated, ClassVar, Literal
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+
+from core.context import require_context
+from core.models.base import StrictBaseModel
+from core.utils.time import ensure_utc
+
+# Leading indentation and trailing spaces have meaning in Markdown.
+WikiMarkdown = Annotated[str, StringConstraints(strip_whitespace=False)]
+
+
+class WikiMarkdownResponse(StrictBaseModel):
+    """Markdown-представление страницы для экспорта и агентов."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(str_strip_whitespace=False)
+    wiki_page_id: str
+    title: str
+    markdown: str
+    updated_at: Annotated[datetime, AfterValidator(ensure_utc)] = Field(description="Page version read with the body. Pass unchanged when proposing a replacement.")
+
+
+class WikiTreeArgs(StrictBaseModel):
+    offset: int = Field(default=0, ge=0, description="Start at zero or pass next_offset from the previous result.")
+    limit: int | None = Field(default=None, ge=1, le=200, description="Use with next_offset for large trees.")
+
+
+class _WikiSummary(StrictBaseModel):
+    wiki_page_id: str
+    parent_page_id: str | None
+    title: str
+    icon: str
+    depth: int
+    position: int
+    company_visible: bool
+    is_published: bool
+    updated_at: str
+
+
+class WikiTreeItem(_WikiSummary):
+    has_children: bool
+
+
+class WikiTree(StrictBaseModel):
+    namespace: str
+    count: int
+    items: list[WikiTreeItem]
+    next_offset: int | None
+
+
+class WikiPageDetails(_WikiSummary):
+    namespace: str
+    root_page_id: str
+    cover_url: str
+    is_template: bool
+    is_full_width: bool
+    last_edited_by_user_id: str
+
+
+class WikiPageAccess(StrictBaseModel):
+    page: WikiPageDetails
+    can_edit: bool
+    can_admin: bool
+
+
+class WikiSearchItem(StrictBaseModel):
+    wiki_page_id: str
+    namespace: str
+    title: str
+    icon: str
+    snippet: str
+    heading_path: str
+    score: float
+    channel: str
+    updated_at: str
+
+
+class WikiSearchResults(StrictBaseModel):
+    count: int
+    items: list[WikiSearchItem]
+    mode: Literal["auto", "semantic", "lexical"]
 
 
 class WikiEmptyArgs(BaseModel):
@@ -16,23 +96,44 @@ class WikiPageIdArgs(BaseModel):
 
     wiki_page_id: str = Field(..., min_length=1, description="wiki_page_id from tools/UI. Never invent.")
 
+    @staticmethod
+    def resolve_page_id(page_id: str) -> str:
+        page_id = page_id.strip()
+        if "://" in page_id:
+            link = urlsplit(page_id)
+            parts = link.path.strip("/").split("/")
+            if (
+                link.netloc != require_context().host
+                or link.scheme not in {"http", "https"}
+                or link.query
+                or link.username is not None
+                or link.password is not None
+                or len(parts) != 3
+                or parts[:2] != ["wiki", "p"]
+                or not parts[2].replace("-", "").replace("_", "").isalnum()
+            ):
+                raise ValueError("Expected a Wiki page link for the active workspace")
+            page_id = parts[2]
+        return page_id
+
 
 class WikiCreatePageArgs(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     title: str = Field("", max_length=500, description="Page title.")
-    markdown: str = Field("", description="Initial body as markdown (CommonMark/GFM).")
+    markdown: WikiMarkdown = Field("", description="Initial body as markdown (CommonMark/GFM).")
     parent_page_id: str | None = Field(None, description="Parent wiki_page_id; omit for root.")
     icon: str = Field("", max_length=64, description="Optional emoji/icon.")
 
 
-class WikiUpdateMarkdownArgs(BaseModel):
+class WikiUpdateMarkdownArgs(BaseModel, frozen=True):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     wiki_page_id: str = Field(..., min_length=1, description="wiki_page_id to update.")
-    markdown: str = Field(..., min_length=1, description="Full new body as markdown.")
+    markdown: WikiMarkdown = Field(..., min_length=1, description="Full new body as markdown.")
     title: str | None = Field(None, max_length=500, description="Optional new title.")
     create_revision: bool = Field(True, description="Save current state to revision history.")
+    expected_updated_at: datetime | None = Field(default=None, description="Version from wiki.get_markdown. Reject concurrent changes.")
 
 
 class WikiUpdatePropertiesArgs(BaseModel):

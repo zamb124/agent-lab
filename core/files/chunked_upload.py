@@ -19,7 +19,7 @@ from core.files.object_store.pool import client_for
 from core.files.object_store.resolver import resolve_storage_id
 from core.files.object_store.s3_client import S3Client
 from core.files.service import FilesService, RagIndexHook
-from core.files.storage import object_metadata, original_name_with_extension
+from core.files.storage import object_metadata, stored_file_name
 from core.files.urls import normalize_files_route_segment
 from core.logging import get_logger
 from core.models import StrictBaseModel
@@ -121,7 +121,8 @@ class ChunkedUploadService:
     ) -> ChunkedUploadInitResult:
         if not self._s3_enabled or not self._s3_bucket_name:
             raise RuntimeError("S3 is not configured")
-        if spec.source_kind is FileSourceKind.DOCUMENT_REVISION:
+        source_kind = FileSourceKind(spec.source_kind)
+        if source_kind == FileSourceKind.DOCUMENT_REVISION:
             raise ValueError("Document revisions can only be created from a stored file")
         if file_size <= 0:
             raise ValueError("file_size must be > 0")
@@ -150,11 +151,11 @@ class ChunkedUploadService:
                 raise ValueError(
                     "channel-bound upload requires a tenant resolver in this process"
                 )
-            resolved_tenant = await self._tenant_resolver(spec.source_kind, spec.source_ref)
+            resolved_tenant = await self._tenant_resolver(source_kind, spec.source_ref)
             if resolved_tenant is not None and resolved_tenant != "":
                 company_id = resolved_tenant
         elif self._tenant_resolver is not None:
-            resolved_tenant = await self._tenant_resolver(spec.source_kind, spec.source_ref)
+            resolved_tenant = await self._tenant_resolver(source_kind, spec.source_ref)
             if resolved_tenant is not None and resolved_tenant != "":
                 company_id = resolved_tenant
         user_id = context.user.user_id
@@ -166,15 +167,11 @@ class ChunkedUploadService:
 
         file_id = f"file_{uuid.uuid4().hex[:12]}"
         upload_id = f"upl_{uuid.uuid4().hex}"
-        keep_exact = spec.keep_exact_name or spec.source_kind is FileSourceKind.CODE_AGENT_SOURCE
-        effective_name = (
-            original_name
-            if keep_exact
-            else original_name_with_extension(original_name, content_type)
+        effective_name = stored_file_name(
+            original_name, content_type, source_kind=source_kind, keep_exact_name=spec.keep_exact_name
         )
         s3_key = object_key(company_id, file_id, uuid.uuid4().hex[:16], effective_name)
 
-        source_kind = FileSourceKind(spec.source_kind)
         resolved, s3_client = await FileGate().client_for_write(company_id, source_kind)
         s3_upload_id = await s3_client.create_multipart_upload(
             s3_key,

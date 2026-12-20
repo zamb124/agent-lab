@@ -8,6 +8,7 @@
 
 | Тема | Документ |
 |------|----------|
+| **ASO** — названия, тексты, запросы и снимки для всех магазинов | [Каталог RU/EN](config/aso.json) · [автоматически при сборке](docs/ASO.md) |
 | **iOS** — Capacitor, Xcode, safe area, иконки, OAuth | [`docs/IOS_CAPACITOR.md`](docs/IOS_CAPACITOR.md) |
 | **Android** — Capacitor, AndroidManifest, App Links, FCM | [`android/README.md`](android/README.md) |
 | **App Store** — где кликать в Apple | [`docs/APPLE_MANUAL.md`](docs/APPLE_MANUAL.md) |

@@ -19,9 +19,8 @@
 
 ## Публичный контракт
 
-- Публичные реактивные свойства: `collapsed`, `mobileOpen`, `logoSrc`, `logoText`, `logoOpensServices`, `mobileBreakpoint`.
-- Внутренние состояния рендера: `_isMobile`.
-- DOM-события из реализации: `collapse-change`, `mobile-change`.
+- Публичные реактивные свойства: `collapsed`, `logoSrc`, `logoText`, `logoOpensServices`.
+- DOM-события из реализации: `collapse-change`.
 - Значимые элементы шаблона: `platform-bottom-nav`, `platform-top-bar`, `platform-bottom-sheet`, `button`, `platform-icon`, `img`.
 
 ## Варианты и состояния

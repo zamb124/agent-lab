@@ -457,7 +457,7 @@ Linnex / Компания    Агенты                     Поиск по а
 
 ### 11.1. Статический анализ
 
-Расширять [реестр проверок](../../scripts/gates/registry.py), [ui_canon_rules.py](../../scripts/gates/frontend/ui_canon_rules.py), [field_canon.sh](../../scripts/gates/frontend/field_canon.sh), [ui_kit_docs.py](../../scripts/gates/frontend/ui_kit_docs.py) и [ui_audit.py](../../.cursor/skills/frontend-engineer/scripts/ui_audit.py). Названия ниже описывают проверки, не существующие команды. Делать один детектор и один формат результата, а не разную логику в shell, Python и CI.
+Расширять [реестр проверок](../../scripts/gates/registry.py), [ui_canon_rules.py](../../scripts/gates/frontend/ui_canon_rules.py), [field_canon.sh](../../scripts/gates/frontend/field_canon.sh), [ui_kit_docs.py](../../scripts/gates/frontend/ui_kit_docs.py) и [ui_audit.py](../../scripts/tools/ui_audit.py). Названия ниже описывают проверки, не существующие команды. Делать один детектор и один формат результата, а не разную логику в shell, Python и CI.
 
 | Проверка | Должна обнаружить | Обязательный положительный пример |
 |---|---|---|
@@ -559,7 +559,7 @@ Linnex / Компания    Агенты                     Поиск по а
 Из корня репозитория. Для диагностики перед изменением и после него сохранить разные JSON. Приведённые команды описывают процедуру при реализации. Список выполненного в рамках этого документа указан в §3.
 
 ```bash
-uv run python .cursor/skills/frontend-engineer/scripts/ui_audit.py --json /tmp/linnex-ui-before.json
+uv run python -m scripts.tools.ui_audit --json /tmp/linnex-ui-before.json
 uv run python -m scripts.gates.frontend.ui_kit_docs
 uv run python -m scripts.gates.frontend.ui_kit_canon
 uv run python -m scripts.gates.repo.rules_drift
@@ -569,7 +569,7 @@ make test-ui-kit
 make test-up
 make ui-doc
 make lint
-uv run python .cursor/skills/frontend-engineer/scripts/ui_audit.py --json /tmp/linnex-ui-after.json
+uv run python -m scripts.tools.ui_audit --json /tmp/linnex-ui-after.json
 ```
 
 [Цели сборки и тестов](../../mk/test.mk) учитывать при запуске, некоторые уже включают зависимости. До pytest обязателен make test-up. При изменении токенов проверять геометрию и контраст компонентов в браузере в обеих темах. Для документации обновлять только реальные затронутые сценарии, сохраняя посторонние изменения.

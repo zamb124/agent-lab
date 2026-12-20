@@ -547,7 +547,7 @@ impl PlatformApi {
         request.header("Authorization", format!("Bearer {}", self.conn.api_key))
     }
 
-    async fn rest_get<T: DeserializeOwned>(&self, path: &str) -> CoreResult<T> {
+    pub(crate) async fn rest_get<T: DeserializeOwned>(&self, path: &str) -> CoreResult<T> {
         let response = self
             .authed(self.http.get(self.conn.url(path)))
             .send()

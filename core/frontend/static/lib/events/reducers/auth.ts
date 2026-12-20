@@ -41,6 +41,7 @@ export interface AuthState {
     serviceAttrs: Record<string, Record<string, unknown>>;
     sessionEndCause: string | null;
 }
+import { COMPANIES_EVENTS } from './companies.js';
 import { CoreAuthEvents } from '../effects/auth.effect.js';
 import { isPlainRecord, payloadFields, stringField } from '../payload.js';
 
@@ -132,6 +133,15 @@ export function authReducer(state: AuthState = initialAuthState, event: Platform
 
         case CoreEvents.AUTH_LOGGED_OUT:
             return _sessionReset(state, { status: 'unauthenticated', sessionEndCause: 'logout' });
+
+        case COMPANIES_EVENTS.CREATED: {
+            // POST /companies also issues a session cookie for the new company.
+            if (state.status !== 'authenticated' || !state.user) return state;
+            const company = payloadFields(event).company;
+            const id = isPlainRecord(company) ? stringField(company.company_id) : null;
+            if (!id) throw new Error('companies/created: company_id required');
+            return { ...state, activeCompanyId: id, user: { ...state.user, company_id: id } };
+        }
 
         case CoreEvents.AUTH_COMPANY_SWITCHED: {
             const companyId = (payloadFields(event)).company_id;

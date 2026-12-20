@@ -1,3 +1,4 @@
+import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 /**
  * CRMNamespaceTasksPage — журнал системных TaskIQ-задач выбранного пространства.
@@ -30,8 +31,8 @@ import { CoreEvents } from '@platform/lib/events/index.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/platform-spinner.js';
-import '@platform/lib/components/platform-empty-state.js';
+import '@platform/lib/components/fields/platform-field.js';
+import { renderEmptyCollection } from '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-button.js';
 import type {
     CSSResultGroup,
@@ -145,6 +146,7 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
     static override styles: CSSResultGroup = [
         CRMNamespacePage.styles,
         responsiveTableStyles,
+        progressStyles,
         css`
             :host {
                 display: flex;
@@ -177,62 +179,19 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
                 gap: var(--space-3);
             }
 
-            @container (min-width: 768px) { .filters { flex-wrap: wrap; } }
-            @container (max-width: 767px) {
-                .filters {
-                    flex-wrap: nowrap;
-                    overflow-x: auto;
-                    overscroll-behavior-inline: contain;
-                }
-                .filter-pill { flex: none; min-height: var(--control-height-dense); }
-            }
-
             .filters {
                 display: flex;
-                gap: var(--space-2);
-            }
-
-            .filter-pill {
-                display: inline-flex;
+                flex-wrap: wrap;
                 align-items: center;
-                gap: var(--space-1);
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--glass-solid-medium);
+                gap: var(--space-3);
                 color: var(--text-secondary);
-                border-radius: var(--radius-full);
-                padding: 4px var(--space-3);
-                font: inherit;
                 font-size: var(--text-sm);
-                cursor: pointer;
+                overflow-wrap: anywhere;
             }
 
-            .filter-pill.active {
-                border-color: var(--accent);
-                color: var(--text-primary);
-                background: var(--accent-subtle);
-            }
-
-            .reload-btn {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--glass-solid-medium);
-                color: var(--text-primary);
-                border-radius: var(--radius-md);
-                padding: var(--space-2) var(--space-3);
-                font: inherit;
-                font-size: var(--text-sm);
-                cursor: pointer;
-            }
-
-            .reload-btn:hover:not(:disabled) {
-                border-color: var(--accent);
-            }
-
-            .reload-btn:disabled {
-                opacity: 0.5;
-                cursor: not-allowed;
+            .filters platform-field {
+                width: min(100%, 22rem);
+                min-width: 0;
             }
 
             .mono {
@@ -258,23 +217,8 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
             .status.error    { border-color: var(--error-border);   color: var(--error);   background: var(--error-bg); }
             .status.warn     { border-color: var(--warning-border); color: var(--warning); background: var(--warning-bg); }
             .status.muted    { color: var(--text-tertiary); }
-            .status.progress { border-color: var(--info-border);    color: var(--info);    background: var(--info-bg); }
+            .status.progress { border-color: var(--info-border);    color: var(--text-blue);    background: var(--info-bg); }
             .status.pending  { border-color: var(--glass-border-strong); color: var(--text-secondary); background: var(--glass-solid-medium); }
-
-            .progress-bar {
-                width: 100%;
-                height: 6px;
-                background: var(--glass-solid-subtle);
-                border-radius: var(--radius-full);
-                overflow: hidden;
-                border: 1px solid var(--glass-border-subtle);
-            }
-
-            .progress-bar > div {
-                height: 100%;
-                background: var(--accent);
-                transition: width var(--motion-duration-micro);
-            }
 
             .stage {
                 color: var(--text-tertiary);
@@ -289,41 +233,24 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
                 justify-content: flex-end;
             }
 
-            .action-btn {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--glass-solid-medium);
-                color: var(--text-primary);
-                border-radius: var(--radius-md);
-                padding: 4px var(--space-2);
-                font: inherit;
-                font-size: var(--text-xs);
-                cursor: pointer;
-            }
-
-            .action-btn:hover:not(:disabled) {
-                border-color: var(--accent);
-            }
-
-            .action-btn.danger {
-                color: var(--error);
-                border-color: var(--error-border);
-                background: var(--error-bg);
-            }
-
-            .action-btn:disabled {
-                opacity: 0.5;
-                cursor: not-allowed;
-            }
-
             .err {
-                color: var(--error);
-                font-size: var(--text-xs);
-                margin-top: 4px;
+                margin-top: var(--space-2);
+                font-size: var(--text-sm);
+                color: var(--text-secondary);
+                overflow-wrap: anywhere;
+            }
+
+            .err summary {
+                cursor: pointer;
+                color: var(--text-primary);
+                font-weight: var(--font-medium);
+                padding-block: var(--space-1);
+            }
+
+            .err div {
+                max-height: 12rem;
+                overflow: auto;
                 white-space: pre-wrap;
-                word-break: break-word;
             }
         `,
     ];
@@ -333,12 +260,10 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
     private _retryOp: OpController;
     private _rollbackOp: OpController;
     private _reviewCompleteOp: OpController;
-    private _lastNamespace: string | null | undefined;
 
     constructor() {
         super();
         this._typeFilter = '';
-        this._lastNamespace = null;
 
         this._tasks = this.useResource('crm/tasks');
         this._cancelOp = this.useOp('crm/task_cancel');
@@ -353,17 +278,12 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
         this._loadTasks();
     }
 
-    override disconnectedCallback(): void {
-        super.disconnectedCallback();
-    }
-
     _currentNamespace() {
         return this._crmNamespaceSel.value;
     }
 
     _loadTasks() {
         const namespace = this._currentNamespace();
-        this._lastNamespace = namespace;
         const payload: Record<string, unknown> = { limit: 100, offset: 0 };
         if (typeof namespace === 'string' && namespace.length > 0) {
             payload.namespace = namespace;
@@ -492,55 +412,45 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
                 subtitle=${this.t('namespace_tasks_page.subtitle')}
             >
                 ${namespace !== null ? html`
-                    <button slot="actions"
-                        type="button"
-                        class="reload-btn"
-                        @click=${() => this.openModal('crm.knowledge_import')}
-                    >
-                        <platform-icon name="cloud" size="14"></platform-icon>
-                        ${this.t('namespace_tasks_page.action_import')}
-                    </button>
+                    <platform-button slot="actions" icon="upload"
+                        aria-label=${this.t('namespace_tasks_page.action_import')}
+                        density="compact" @click=${() => this.openModal('crm.knowledge_import')}></platform-button>
                 ` : ''}
-                <button slot="actions"
-                    type="button"
-                    class="reload-btn"
-                    ?disabled=${loading}
-                    @click=${() => this._loadTasks()}
-                >
-                    <platform-icon name="refresh" size="14"></platform-icon>
-                    ${loading
-                        ? html`<platform-spinner size="xs"></platform-spinner>`
-                        : this.t('namespace_tasks_page.refresh')}
-                </button>
+                <platform-button slot="actions" icon="refresh"
+                    aria-label=${this.t('namespace_tasks_page.refresh')}
+                    density="compact" variant="secondary" ?loading=${loading} @click=${() => this._loadTasks()}></platform-button>
             </page-header>
             <div class="scroll">
-                ${this._renderTasksPanel(tasks, loading, namespace)}
+                ${this._renderTasksPanel(tasks, namespace)}
             </div>
         `;
     }
 
-    _renderTasksPanel(tasks: readonly Record<string, unknown>[], loading: boolean, namespace: string | null | undefined): TemplateResult {
+    _renderTasksPanel(tasks: readonly Record<string, unknown>[], namespace: string | null | undefined): TemplateResult {
         return html`
             <div class="panel">
                 <div class="filters">
-                    ${TASK_TYPE_FILTERS.map((flt) => html`
-                        <button
-                            type="button"
-                            class="filter-pill ${this._typeFilter === flt.id ? 'active' : ''}"
-                            @click=${() => this._setTypeFilter(flt.id)}
-                        >
-                            ${this.t(flt.labelKey)}
-                        </button>
-                    `)}
-                </div>
-                <div class="mono" style="color: var(--text-tertiary); font-size: var(--text-xs);">
+                    <platform-field type="enum" mode="edit"
+                        aria-label=${this.t('namespace_tasks_page.col_type')}
+                        .value=${this._typeFilter}
+                        .config=${{ values: TASK_TYPE_FILTERS.map(({ id, labelKey }) => ({
+                            value: id, label: this.t(labelKey),
+                        })) }}
+                        @change=${(event: CustomEvent<{ value: string }>) => this._setTypeFilter(event.detail.value)}
+                    ></platform-field>
                     ${namespace == null
                         ? this.t('namespace_tasks_page.namespace_label_all')
                         : this.t('namespace_tasks_page.namespace_label', { namespace })}
                 </div>
                 ${tasks.length > 0
                     ? this._renderTable(tasks)
-                    : html`<platform-empty-state icon="checklist" title=${this.t('namespace_tasks_page.empty')}></platform-empty-state>`}
+                    : renderEmptyCollection(this._tasks, {
+                        icon: 'checklist',
+                        empty: this.t('namespace_tasks_page.empty'),
+                        loading: this.t('namespace_tasks_page.loading'),
+                        failed: this.t('namespace_tasks_page.load_failed'),
+                        retry: this.t('namespace_tasks_page.refresh'),
+                    }, () => this._loadTasks())}
             </div>
         `;
     }
@@ -569,6 +479,7 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
     _renderRow(task: Record<string, unknown>): TemplateResult {
         const variant = statusVariant(task.status);
         const status = typeof task.status === 'string' ? task.status : '';
+        const stage = task.stage && task.stage !== status ? task.stage : null;
         const pct = typeof task.progress_pct === 'number' ? task.progress_pct : 0;
         const showCancel = ACTIVE_STATUSES.has(status);
         const showRetry = status === 'failed' || status === 'cancelled';
@@ -593,65 +504,58 @@ export class CRMNamespaceTasksPage extends CRMNamespacePage {
                             ? html`<div class="stage">${this.t('namespace_tasks_page.cancel_requested')}</div>`
                             : ''}
                         ${task.error_message
-                            ? html`<div class="err">${task.error_message}</div>`
+                            ? html`<details class="err">
+                                <summary>${this.t('namespace_tasks_page.error_details')}</summary>
+                                <div>${task.error_message}</div>
+                            </details>`
                             : ''}
                     </div>
                 </td>
                 <td data-label=${this.t('namespace_tasks_page.col_progress')}>
                     <div>
-                        <div class="progress-bar">
-                            <div style="width: ${Math.max(0, Math.min(100, pct))}%"></div>
-                        </div>
+                        ${renderProgress(this.t('namespace_tasks_page.col_progress'), pct)}
                         <div class="stage">
-                            ${pct}% · ${task.stage || this.t('namespace_tasks_page.no_stage')}
+                            ${pct}%${stage ? html` · ${stage}` : ''}
                         </div>
                     </div>
                 </td>
                 <td class="record-controls">
                     <div class="actions">
                         ${showCancel ? html`
-                            <button
-                                type="button"
-                                class="action-btn danger"
+                            <platform-button density="compact" ghost danger
                                 ?disabled=${opBusy}
                                 @click=${() => this._onCancel(task)}
                             >
                                 <platform-icon name="close" size="12"></platform-icon>
                                 ${this.t('namespace_tasks_page.action_cancel')}
-                            </button>
+                            </platform-button>
                         ` : ''}
                         ${showRetry ? html`
-                            <button
-                                type="button"
-                                class="action-btn"
+                            <platform-button density="compact" variant="secondary"
                                 ?disabled=${opBusy}
                                 @click=${() => this._onRetry(task)}
                             >
                                 <platform-icon name="refresh" size="12"></platform-icon>
                                 ${this.t('namespace_tasks_page.action_retry')}
-                            </button>
+                            </platform-button>
                         ` : ''}
                         ${showReviewComplete ? html`
-                            <button
-                                type="button"
-                                class="action-btn"
+                            <platform-button density="compact" variant="secondary"
                                 ?disabled=${opBusy}
                                 @click=${() => this._onReviewComplete(task)}
                             >
                                 <platform-icon name="check" size="12"></platform-icon>
                                 ${this.t('namespace_tasks_page.action_review_complete')}
-                            </button>
+                            </platform-button>
                         ` : ''}
                         ${showRollback ? html`
-                            <button
-                                type="button"
-                                class="action-btn danger"
+                            <platform-button density="compact" ghost danger
                                 ?disabled=${opBusy}
                                 @click=${() => this._onRollback(task)}
                             >
                                 <platform-icon name="rotate-ccw" size="12"></platform-icon>
                                 ${this.t('namespace_tasks_page.action_rollback')}
-                            </button>
+                            </platform-button>
                         ` : ''}
                     </div>
                 </td>

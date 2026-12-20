@@ -1,8 +1,6 @@
 //! IPC окна: тонкие обёртки над linnex-core. Имена команд сверяет гейт
 //! `scripts/gates/desktop/ipc_contract.py` с мостом `tauri-desktop-bridge.ts`.
 
-use std::time::Duration;
-
 use linnex_core::auth_store::{self, Credentials};
 use linnex_core::contract::{ClientToolCallSpec, ClientToolResultItem};
 use linnex_core::execution::Execution;
@@ -11,7 +9,7 @@ use linnex_core::platform_client::{FlowSummary, PlatformApi, PlatformConnection}
 use linnex_core::repository::{RepositoryAction, RepositoryReview};
 use linnex_core::wave::{ApprovalDecision, WaveHost};
 use linnex_core::workspace::WorkspaceInfo;
-use linnex_core::{brand, device, login, prefs};
+use linnex_core::{device, prefs};
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -20,6 +18,7 @@ use crate::host::{lock, GuiHost};
 use crate::{lifecycle, AppState};
 
 use linnex_core::error::CoreError;
+use linnex_core::mcp_install::{self, McpClient, McpNext};
 use serde::Serialize;
 
 /// IPC-ошибка окна: типизированный конверт в JS-сторону. `kind` — машинная
@@ -76,8 +75,6 @@ impl From<linnex_core::login::LoginError> for IpcError {
     }
 }
 
-const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
-
 #[tauri::command]
 pub async fn get_session() -> Result<Option<Credentials>, IpcError> {
     Ok(auth_store::load()?)
@@ -85,9 +82,12 @@ pub async fn get_session() -> Result<Option<Credentials>, IpcError> {
 
 #[tauri::command]
 pub async fn login(app: AppHandle) -> Result<Credentials, IpcError> {
-    let credentials = login::browser_login(&brand::platform_host(), LOGIN_TIMEOUT).await?;
+    let result = crate::sign_in::run(&app).await;
     lifecycle::show_main_window(&app);
-    Ok(credentials)
+    result?.ok_or_else(|| IpcError {
+        kind: "login_cancelled",
+        message: "Sign-in cancelled".into(),
+    })
 }
 
 #[tauri::command]
@@ -214,6 +214,21 @@ pub fn resolve_approval(
     sender
         .send(decision)
         .map_err(|_| IpcError::domain(format!("approval {approval_id} is no longer awaited")))
+}
+
+#[tauri::command]
+pub async fn mcp_clients() -> Vec<McpClient> {
+    mcp_install::available()
+}
+
+#[tauri::command]
+pub async fn manage_mcp() -> Result<(), IpcError> {
+    Ok(mcp_install::manage(&PlatformConnection::stored()?)?)
+}
+
+#[tauri::command]
+pub async fn connect_mcp(client: McpClient) -> Result<McpNext, IpcError> {
+    Ok(mcp_install::install(client, &PlatformConnection::stored()?).await?)
 }
 
 #[tauri::command]

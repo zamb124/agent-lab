@@ -123,6 +123,24 @@ async def test_get_thread_merges_inbox_and_sent_marks_inbox_seen(
 
     _ = await mail_service.sync_binding(binding, max_new_messages=50)
 
+    preview = await mail_service.get_thread(
+        MailThreadPayload(
+            mailbox_binding_id=binding.mailbox_binding_id,
+            folder="INBOX",
+            uid="3",
+        ),
+        company_id=company_id,
+        mark_seen=False,
+    )
+
+    assert preview.marked_seen_uids == []
+    assert [row.uid for row in preview.items if row.unread] == ["1", "3"]
+    message = await mail_service.get_message(
+        mailbox_binding_id=binding.mailbox_binding_id, folder="INBOX", uid="3",
+        company_id=company_id, mark_seen=False,
+    )
+    assert message.unread
+
     result = await mail_service.get_thread(
         MailThreadPayload(
             mailbox_binding_id=binding.mailbox_binding_id,
@@ -130,6 +148,7 @@ async def test_get_thread_merges_inbox_and_sent_marks_inbox_seen(
             uid="3",
         ),
         company_id=company_id,
+        mark_seen=True,
     )
 
     assert result.thread_id == "<root@example.com>"

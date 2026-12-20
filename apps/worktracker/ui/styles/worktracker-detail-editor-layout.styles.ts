@@ -6,7 +6,8 @@ import { css } from 'lit';
 export const worktrackerDetailEditorLayoutStyles = css`
     :host([layout="page"]) {
         display: flex;
-        flex-direction: row;
+        container: task-detail / inline-size;
+        flex-flow: row wrap;
         flex: 1 1 auto;
         align-self: stretch;
         height: auto;
@@ -31,9 +32,12 @@ export const worktrackerDetailEditorLayoutStyles = css`
         box-sizing: border-box;
         width: 100%;
     }
-    @media (max-width: 767px) {
-        :host([layout="page"]) { flex-direction: column; }
-        :host([layout="page"]) .wt-page-main { flex: none; }
-        .wt-inspector-sticky { position: static; }
+    @container task-detail (max-width: 680px) {
+        :host([layout="page"]) .wt-page-main,
+        :host([layout="page"]) .wt-inspector-sticky {
+            flex: 0 0 100%;
+            width: 100%;
+            position: static;
+        }
     }
 `;

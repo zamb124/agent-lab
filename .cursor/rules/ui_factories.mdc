@@ -135,10 +135,10 @@ alwaysApply: false
 
 Мутация до исхода показывает намерение, а не результат; исходы, кадры и проверка экрана — `.cursor/skills/frontend-engineer/references/immediate-intent.md`.
 
-- Элемент мутации от `_requested` до исхода несёт маркер ожидания из slice фабрики (`resource.isBusy(id)`, `resource.createInFlight`, `op.busy`, `form.submitting`); вид результата — только после `_succeeded`, `resource.events.CREATED|UPDATED|REMOVED` или push. `[без гейта]`
+- Фабрика фиксирует намерение с запроса, блокирует дубли до отправки и отделяет ожидание от подтверждённых данных. Быстрый ответ не вызывает вспышку индикатора. При задержке показывай статус у объекта по бюджету → `testing.mdc` § UI-тесты. Физическое нажатие → `ui_components.mdc` § Один компонент на задачу. `[без гейта]`
 - Reducer мутации на `_requested` пишет только ключи ожидания и записи намерения (`busy`, `busyIds`, `createInFlight`, `pendingByLocalId`); элементы, порядок, счётчики и флаги slice меняют только исход и push. Намерение в полях компонента запрещено. `[без гейта]`
-- Отказ снимает намерение: элемент возвращается к последнему подтверждённому виду, причина `op.error` видна на месте элемента или в toast операции; `silent: true` у мутации без показа `op.error` запрещён. `[без гейта]`
-- Повтор действия до исхода заменяет намерение, исход предыдущего запроса отбрасывается по `meta.causation_id`; команда несёт абсолютную цель (колонка и ранг), не смещение. `[без гейта]`
+- Подтверждение и отказ завершают только соответствующее ожидание в пределах объекта и контекста. Отказ показывает актуальный подтверждённый вид и причину у элемента. Скрывать ошибку через `silent: true` запрещено. `[без гейта]`
+- Новая абсолютная цель заменяет предыдущее намерение того же объекта. Чужой `meta.causation_id` не снимает текущее ожидание. Учитывай порядок версий и дубли push. При недостатке данных сериализуй конфликтующие записи и сверяй неопределённый исход у владельца без повторной мутации. `[без гейта]`
 - Обрыв и timeout RPC — не исход: намерение держится до терминала команды → `architecture.mdc` § WS request-reply.
 
 ### Размещение
@@ -156,7 +156,7 @@ alwaysApply: false
 
 - `npx tsc -p tsconfig.json` (`make ui-typecheck`) — имя `use*` зарегистрировано в `PlatformFactoryRegistry` и совпадает по виду; `scripts/gates/frontend/ui_kit_canon.py` (`make lint-ts`) — ratchet `ts_controller_cast` (каст результата `use*`).
 - `scripts/gates/frontend/ui_factories.py` (`make check-ui-factories`) — уникальность и формат `name`, `baseUrl` под префиксом сервиса, toast-ключи с namespace в ru и en, `idField` у `get`/`update`/`remove`, запреты `createSlice`, фабрика из `use*` зарегистрирована в `static factories`.
-- `scripts/gates/backend/command_rest_mirror.py` (`make check-command-rest-mirror`) — `restMirror` операций `createAsyncOp`, `createResourceCollection`, `createCursorList` указывает на FastAPI route владельца; `transport: 'ws'` у `COMMAND_WS_SERVICES` вне `COMMAND_WS_HTTP_ALLOWLIST`.
+- `scripts/gates/backend/command_rest_mirror.py` (`make check-command-rest-mirror`) — `restMirror` операций `createAsyncOp`, `createResourceCollection`, `createCursorList` указывает на FastAPI route владельца; `transport: 'ws'` у `COMMAND_WS_SERVICES` вне `COMMAND_WS_HTTP_ALLOWLIST` и обязательного HTTP-входа Desktop (→ `desktop.mdc`).
 - `scripts/gates/frontend/core_frontend_canon.py` (`make check-core-frontend-canon`) — фолбеки в `events/reducers/` и `events/factories/`, имена `CoreEvents`, `fetch` и `WebSocket` только в `events/http.ts` и `events/effects/`.
 - `scripts/gates/frontend/ui_canon.sh` (`make check-ui-canon`) — п.12 литерал в `this.dispatch(...)` по форме `<scope>/<entity>/<verb>`; п.13 импорт фабрик и контроллеров, `new <X>Controller`, каталог `events/effects/`; п.14 `await (this.dispatch(...))`; п.15 `||`/`??`-фолбеки в `*.resource.ts`.
 - `scripts/gates/backend/platform_events.py` — `_check_push_reload`: reload по push и исходу мутации в pages, modals, components; `_check_bare_push_literals_outside_types`: литерал push-типа вне `events/types.ts` и `events/resources/`.

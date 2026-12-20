@@ -23,8 +23,9 @@ from apps.flows.src.runtime.tool_call_context import get_active_tool_call_contex
 from apps.flows.src.state import ExecutionState, parse_interrupt_body_from_external_dict
 from apps.flows.src.state.cancellation import check_cancellation
 from apps.flows.src.tools.authz_gate import check_tool_permission, permission_groups
-from apps.flows.src.tools.decorator import FunctionTool, tool
-from apps.flows.tools.builtin_specs import builtin_tools
+from apps.flows.src.tools.decorator import FunctionTool
+from apps.flows.src.tools.sandbox_tool import SandboxTool
+from apps.flows.tools.builtin_catalog import builtin_tools
 from core.capabilities import (
     CapabilityCallRequest,
     CapabilityLanguage,
@@ -47,7 +48,7 @@ class SandboxCodegenArgs(CodegenParameters):
     @model_validator(mode="after")
     def pure_input(self) -> Self:
         if self.code is not None and self.run_variables is not None:
-            raise ValueError("Pure code only accepts run_args, not run_variables")
+            raise ValueError("Ready code only accepts run_args, not run_variables")
         return self
 
 
@@ -68,7 +69,7 @@ async def _codegen_grants(state: ExecutionState) -> list[str]:
         owner = catalog.get(candidate.name)
         if (
             not isinstance(owner, FunctionTool)
-            or owner.source_function is not candidate.source_function
+            or not owner.same_declaration(candidate)
             or owner.codegen_capability != candidate.codegen_capability
             or owner.permission != candidate.permission
         ):
@@ -81,10 +82,10 @@ async def _codegen_grants(state: ExecutionState) -> list[str]:
     return sorted(methods)
 
 
-@tool(
+@SandboxTool.declare(
     name="sandbox_codegen",
     description=(
-        "Supply task to generate a function using SDK capabilities, or code to run a pure function on run_args without LLM or tools. "
+        "Supply task to generate a function using SDK capabilities, or code to run once on run_args without an LLM. Code has no SDK access unless uses selects permitted reads. "
         "Supports python, javascript, typescript, go and csharp. Only approved SDK methods attached to this node are available. Tasks cannot grant permissions or run local commands."
     ),
     effects=["code_execute"],
@@ -95,6 +96,7 @@ async def _codegen_grants(state: ExecutionState) -> list[str]:
 async def sandbox_codegen(
     task: str | None = None,
     code: str | None = None,
+    uses: list[str] | None = None,
     language: CapabilityLanguage = "python",
     entrypoint: str | None = None,
     run_args: JsonObject | None = None,
@@ -113,8 +115,11 @@ async def sandbox_codegen(
     if run_variables:
         state_view["variables"] = {**state.variables, **run_variables}
     grants = ["sandbox.codegen"]
-    if task is not None:
-        grants.extend(await _codegen_grants(state))
+    if task is not None or uses:
+        available = await _codegen_grants(state)
+        if uses and not set(uses).issubset(available):
+            raise PermissionError("Requested reads unavailable for this node")
+        grants.extend(uses or available)
     wall_time = get_sandbox_wall_time_limit_seconds()
     execution_context = capability_execution_context(
         state, allowed_capabilities=grants,
@@ -131,6 +136,7 @@ async def sandbox_codegen(
         kwargs={
             "task": task,
             "code": code,
+            "uses": uses,
             "language": language,
             "entrypoint": entrypoint,
             "run_args": run_args,
@@ -152,7 +158,7 @@ async def sandbox_codegen(
     await check_cancellation(state, refresh=True)
     result = require_json_object(response.result, "sandbox_codegen.result")
     if code is not None and (result.get("state") or result.get("platform_effects")):
-        raise ValueError("Pure functions cannot change platform state")
+        raise ValueError("Ready code cannot change platform state")
     exec_state = ExecutionState.model_validate(state_view) if task is not None else state
     final_state = result.get("state")
     if isinstance(final_state, dict) and final_state:

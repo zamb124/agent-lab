@@ -7,7 +7,7 @@
 
 import { CreatedTaskCatalog } from '../../utils/created-task-catalog.js';
 import { DocumentClient } from '../../utils/document-client.js';
-import { chatModelOptions, registryValues, type FlowUiModelOption, type RegistryOption } from './model-registry.js';
+import { chatModelOptions, type FlowUiModelOption } from './model-registry.js';
 import { readSkillCatalog } from './skill-catalog.js';
 import { ClientToolLeases, ClientToolTurn } from '../../a2a/client-tool-leases.js';
 import { SessionCatalog } from './session-page.js';
@@ -70,6 +70,12 @@ export interface ClientToolsHandler {
 
 type TurnVariables = Record<string, unknown> | null;
 export type TurnVariablesProvider = () => TurnVariables | Promise<TurnVariables>;
+
+interface OpenOptions {
+    contextId?: string | null;
+    document?: FlowUiDocument | null;
+    onCatalog?: ((result: { options: FlowUiModelOption[] } | { error: unknown }) => void) | undefined;
+}
 
 export interface FlowUIClientOptions {
     baseUrl: string;
@@ -217,7 +223,7 @@ export class FlowUIClient {
     }
 
     /** Explicit session, interrupted delivery for this profile, or a new chat. */
-    async open({ contextId = null, document = null }: { contextId?: string | null; document?: FlowUiDocument | null } = {}): Promise<FlowUIStore> {
+    async open({ contextId = null, document = null, onCatalog }: OpenOptions = {}): Promise<FlowUIStore> {
         this.abortStream();
         this.stopTail();
         const face = await this._interface();
@@ -232,7 +238,14 @@ export class FlowUIClient {
             await this._leases().recover(tools.leaseScope(), tools.deviceName);
         }
         if (document !== null) this.store.setDocument(document);
-        if (existing) await this.hydrate(reference);
+        // The interface grants access. History and catalog can now load together,
+        // but only publish a selection after the same session has opened.
+        const opening = this.contextId;
+        const catalog = onCatalog && this.canSelectChatModel
+            ? this.listChatModels().then(options => ({ options }), (error: unknown) => ({ error }))
+            : null;
+        const [, result] = await Promise.all([existing ? this.hydrate(reference) : null, catalog]);
+        if (result && !this.disposed && this.contextId === opening) onCatalog?.(result);
         return this.store;
     }
 
@@ -433,18 +446,13 @@ export class FlowUIClient {
 
     async listChatModels(): Promise<FlowUiModelOption[]> {
         if (!this.canSelectChatModel) return [];
-        return chatModelOptions((kind, query) => this._registryValues(kind, query));
-    }
-
-    private async _registryValues(kind: 'providers' | 'models', query: Record<string, string>): Promise<RegistryOption[]> {
-        const params = new URLSearchParams({ capability: 'llm_chat', ...query });
-        const response = await fetch(`${flowsRegistryUrl(this.target)}/${kind}/values?${params.toString()}`, {
-            method: 'GET',
+        const url = `${flowsRegistryUrl(this.target)}/providers/values?capability=llm_chat&include_models=true`;
+        const response = await fetch(url, {
             headers: { Accept: 'application/json', ...(await this._headers()) },
             credentials: this.credentials,
         });
-        if (!response.ok) throw new Error(`flow-ui: registry ${kind} HTTP ${response.status}`);
-        return registryValues(await response.json(), kind);
+        if (!response.ok) throw new Error(`flow-ui: registry HTTP ${response.status}`);
+        return chatModelOptions(await response.json());
     }
 
     /**

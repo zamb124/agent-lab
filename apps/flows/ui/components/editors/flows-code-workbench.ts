@@ -1,10 +1,14 @@
 /**
  * flows-code-workbench — общий UI редактирования inline-кода для code-ноды и code-ресурса.
  *
- * variant `node`: вкладки Код / Схема (parameters_schema JSON), перспектива документации `node`.
- * variant `resource`: вкладки Код / Параметры (язык), перспектива `editor`.
+ * variant `node`: вкладки Код / Схема (parameters_schema JSON).
+ * variant `resource`: вкладки Код / Параметры (язык).
  */
 
+import { codeValidationStyles } from '@platform/lib/components/code-validation-status.js';
+import { CodeValidation, validationStatus } from '../common/code-validation.js';
+import { watchCodeAllowance } from '../../_helpers/code-allowance.js';
+import { renderSandboxTime, sandboxTimeStyles } from '@platform/lib/components/sandbox-time.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -53,7 +57,6 @@ export class FlowsCodeWorkbench extends PlatformElement {
         /** Только variant=node; объект parameters_schema из конфига ноды */
         parametersSchema: { type: Object },
         /** flows.code_docs: node | editor */
-        documentationPerspective: { type: String },
         /** Ключи flow variables для автодополнения `variables.` / `state.variables.` */
         completionVariableKeys: { type: Array },
         /** Подгрузка `GET /code/editor-state` для ключей variables при наличии flow */
@@ -65,15 +68,12 @@ export class FlowsCodeWorkbench extends PlatformElement {
         _schemaInvalid: { state: true },
         _schemaError: { state: true },
         _editorStateVarKeys: { state: true },
-        _codeValidationStatus: { state: true },
-        _codeValidationMessage: { state: true },
     }
     declare variant: string;
     declare code: string;
     declare language: string;
     declare starterProfile: string;
     declare parametersSchema: Record<string, unknown>;
-    declare documentationPerspective: string;
     declare completionVariableKeys: string[];
     declare completionFlowId: string;
     declare completionBranchId: string;
@@ -82,11 +82,11 @@ export class FlowsCodeWorkbench extends PlatformElement {
     declare _schemaInvalid: boolean;
     declare _schemaError: string;
     declare _editorStateVarKeys: string[];
-    declare _codeValidationStatus: string;
-    declare _codeValidationMessage: string;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        sandboxTimeStyles,
+        codeValidationStyles,
         panelShellStyles,
         css`
             :host {
@@ -110,40 +110,6 @@ export class FlowsCodeWorkbench extends PlatformElement {
                 align-items: center;
                 gap: var(--space-1);
                 flex-shrink: 0;
-            }
-            .code-validation-status {
-                display: inline-flex;
-                align-items: center;
-                gap: 5px;
-                min-width: 28px;
-                max-width: 220px;
-                height: 28px;
-                padding: 0 9px;
-                box-sizing: border-box;
-                border-radius: var(--radius-full);
-                border: 1px solid var(--border-subtle);
-                background: var(--bg-elevated);
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                line-height: 1;
-                white-space: nowrap;
-            }
-            .code-validation-status[data-state='pending'] {
-                color: var(--text-secondary);
-            }
-            .code-validation-status[data-state='valid'] {
-                color: var(--success);
-                background: var(--success-bg);
-                border-color: var(--success-border);
-            }
-            .code-validation-status[data-state='invalid'] {
-                color: var(--error);
-                background: var(--error-bg);
-                border-color: var(--error-border);
-            }
-            .code-validation-text {
-                overflow: hidden;
-                text-overflow: ellipsis;
             }
             .schema-editor-wrap {
                 display: flex;
@@ -184,11 +150,10 @@ export class FlowsCodeWorkbench extends PlatformElement {
             }
         `,
     ];
+    private _allowanceOp: OpController;
     private _codeEditorStateOp: OpController;
-    private _codeValidateOp: OpController;
+    private readonly _validation: CodeValidation;
     private _editorStateFetchSeq: number;
-    private _codeValidationTimer: number;
-    private _codeValidationSeq: number;
     private _completionContextCache: { language: string; parameters_schema: Record<string, unknown> } | null;
     private _completionContextFingerprint: string;
     private _completionVariableKeysCache: string[];
@@ -196,12 +161,12 @@ export class FlowsCodeWorkbench extends PlatformElement {
 
     constructor() {
         super();
+        this._allowanceOp = this.useOp('flows/code_allowance');
         this.variant = 'node';
         this.code = '';
         this.language = 'python';
         this.starterProfile = 'default';
         this.parametersSchema = EMPTY_PARAMETERS_SCHEMA;
-        this.documentationPerspective = 'node';
         this.completionVariableKeys = [];
         this.completionFlowId = '';
         this.completionBranchId = '';
@@ -210,20 +175,14 @@ export class FlowsCodeWorkbench extends PlatformElement {
         this._schemaInvalid = false;
         this._schemaError = '';
         this._editorStateVarKeys = [];
-        this._codeValidationStatus = 'idle';
-        this._codeValidationMessage = '';
         /** @type {number} */
         this._editorStateFetchSeq = 0;
-        /** @type {number} */
-        this._codeValidationTimer = 0;
-        /** @type {number} */
-        this._codeValidationSeq = 0;
         this._completionContextCache = null;
         this._completionContextFingerprint = '';
         this._completionVariableKeysCache = [];
         this._completionVariableKeysFingerprint = '';
         this._codeEditorStateOp = this.useOp('flows/code_editor_state');
-        this._codeValidateOp = this.useOp('flows/code_validate');
+        this._validation = new CodeValidation(this);
     }
 
     override willUpdate(changed: PropertyValues<this>): void {
@@ -232,37 +191,19 @@ export class FlowsCodeWorkbench extends PlatformElement {
             this._mainTab = 'code';
             this._schemaInvalid = false;
             this._schemaError = '';
-            this._codeValidationStatus = 'idle';
-            this._codeValidationMessage = '';
+        }
+        if (changed.has('code') || changed.has('language') || changed.has('variant') || changed.has('scopeKey')) {
+            this._validation.reset();
         }
         if (changed.has('completionFlowId') || changed.has('completionBranchId')) {
             this._editorStateVarKeys = [];
-        }
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
-        if (changed.has('completionFlowId') || changed.has('completionBranchId')) {
             void this._syncEditorStateVariableKeys();
         }
-        if (changed.has('code') || changed.has('language') || changed.has('variant') || changed.has('scopeKey')) {
-            this._scheduleCodeValidation();
-        }
     }
 
-    override disconnectedCallback(): void {
-        super.disconnectedCallback();
-        if (this._codeValidationTimer) {
-            window.clearTimeout(this._codeValidationTimer);
-            this._codeValidationTimer = 0;
-        }
-    }
-
-    _documentationPerspectiveResolved() {
-        if (typeof this.documentationPerspective === 'string' && this.documentationPerspective.length > 0) {
-            return this.documentationPerspective;
-        }
-        return this.variant === 'resource' ? 'editor' : 'node';
+    override platformBusReady(): void {
+        super.platformBusReady();
+        watchCodeAllowance(this, this._allowanceOp);
     }
 
     _completionContextPayload() {
@@ -305,54 +246,10 @@ export class FlowsCodeWorkbench extends PlatformElement {
         return payload;
     }
 
-    _scheduleCodeValidation() {
-        this._codeValidationSeq += 1;
-        const code = typeof this.code === 'string' ? this.code : '';
-        if (this._codeValidationTimer) {
-            window.clearTimeout(this._codeValidationTimer);
-            this._codeValidationTimer = 0;
+    _runCodeValidation() {
+        if (this._validation.status !== 'pending' && this.code.trim()) {
+            void this._validation.run(this._validationPayload());
         }
-        if (code.trim().length === 0) {
-            this._codeValidationStatus = 'idle';
-            this._codeValidationMessage = '';
-            return;
-        }
-        this._codeValidationStatus = 'pending';
-        this._codeValidationMessage = this.t('code_workbench.validation_checking');
-        this._codeValidationTimer = window.setTimeout(() => {
-            this._codeValidationTimer = 0;
-            void this._runCodeValidation();
-        }, 650);
-    }
-
-    async _runCodeValidation() {
-        const seq = this._codeValidationSeq;
-        const payload = this._validationPayload();
-        let result;
-        try {
-            result = await this._codeValidateOp.run(payload);
-        } catch (err) {
-            if (seq !== this._codeValidationSeq) {
-                return;
-            }
-            this._codeValidationStatus = 'invalid';
-            this._codeValidationMessage = err instanceof Error ? err.message : String(err);
-            return;
-        }
-        if (seq !== this._codeValidationSeq) {
-            return;
-        }
-        if (!isPlainObject(result) || result.valid !== true) {
-            const error = isPlainObject(result) ? result.error : undefined;
-            const message = typeof error === 'string'
-                ? error
-                : this.t('code_workbench.validation_invalid');
-            this._codeValidationStatus = 'invalid';
-            this._codeValidationMessage = message;
-            return;
-        }
-        this._codeValidationStatus = 'valid';
-        this._codeValidationMessage = this.t('code_workbench.validation_valid');
     }
 
     _effectiveCompletionVariableKeys() {
@@ -384,12 +281,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
         const seq = this._editorStateFetchSeq + 1;
         this._editorStateFetchSeq = seq;
         const fid = typeof this.completionFlowId === 'string' ? this.completionFlowId.trim() : '';
-        if (fid.length === 0) {
-            if (seq === this._editorStateFetchSeq) {
-                this._editorStateVarKeys = [];
-            }
-            return;
-        }
+        if (fid.length === 0) return;
         const bid =
             typeof this.completionBranchId === 'string' && this.completionBranchId.length > 0
                 ? this.completionBranchId
@@ -408,7 +300,8 @@ export class FlowsCodeWorkbench extends PlatformElement {
         if (variables === null || typeof variables !== 'object' || Array.isArray(variables)) {
             throw new Error('code workbench: editor state.variables required');
         }
-        this._editorStateVarKeys = Object.keys(variables);
+        const keys = Object.keys(variables);
+        if (keys.length > 0) this._editorStateVarKeys = keys;
     }
 
     _normalizedLanguage() {
@@ -428,13 +321,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
     }
 
     _openDocs() {
-        const lang = this._normalizedLanguage();
-        const perspective = typeof this.documentationPerspective === 'string' && this.documentationPerspective.length > 0
-            ? this.documentationPerspective
-            : this.variant === 'resource'
-              ? 'editor'
-              : 'node';
-        this.openModal('flows.code_docs', { language: lang, documentationPerspective: perspective });
+        this.openModal('flows.code_docs', { language: this._normalizedLanguage() });
     }
 
     _openExamples() {
@@ -595,33 +482,6 @@ export class FlowsCodeWorkbench extends PlatformElement {
         `;
     }
 
-    _renderValidationStatus() {
-        const status = this._codeValidationStatus;
-        if (status === 'idle') {
-            return '';
-        }
-        let iconName = 'circle';
-        let label = this._codeValidationMessage;
-        if (status === 'pending') {
-            iconName = 'circle';
-            label = this.t('code_workbench.validation_checking');
-        } else if (status === 'valid') {
-            iconName = 'check';
-            label = this.t('code_workbench.validation_valid');
-        } else if (status === 'invalid') {
-            iconName = 'alert-triangle';
-            if (typeof label !== 'string' || label.length === 0) {
-                label = this.t('code_workbench.validation_invalid');
-            }
-        }
-        return html`
-            <span class="code-validation-status" data-state=${status} title=${label}>
-                <platform-icon name=${iconName} size="14"></platform-icon>
-                <span class="code-validation-text">${label}</span>
-            </span>
-        `;
-    }
-
     _renderToolbarStart() {
         const secondaryLabel = this._secondTabLabel();
         const mainTabItems = [
@@ -641,7 +501,10 @@ export class FlowsCodeWorkbench extends PlatformElement {
                     }}
                 ></platform-segmented-control>
                 ${this._renderLanguageSegment()}
-                ${this._renderValidationStatus()}
+                <platform-button class="verify-code" variant="ghost" density="compact"
+                    .loading=${this._validation.status === 'pending'} ?disabled=${!this.code.trim()}
+                    @click=${this._runCodeValidation}>${this.t('code_workbench.verify')}</platform-button>
+                ${validationStatus(this, this._validation.status, this._validation.message)}
                 <div class="toolbar-start-actions">
                     <platform-button
                         variant="ghost"
@@ -689,6 +552,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
             const langValues = flowCodeLanguageOptions();
             return html`
                 <div class="settings-wrap">
+                    ${renderSandboxTime(this, this._allowanceOp.lastResult)}
                     ${this._mainTab === 'code'
                         ? html`
                             <flows-code-editor
@@ -728,6 +592,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
 
         return html`
             <div class="settings-wrap">
+                ${renderSandboxTime(this, this._allowanceOp.lastResult)}
                 ${this._mainTab === 'code'
                     ? html`
                         <flows-code-editor

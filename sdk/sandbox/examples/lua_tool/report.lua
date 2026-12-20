@@ -1,0 +1,12 @@
+local json = require("cjson")
+local request = json.decode(io.read("*a"))
+local text = request.args.text
+local calls = assert(io.open("/proc/self/fd/3", "w"))
+local replies = assert(io.open("/proc/self/fd/4", "r"))
+calls:write(json.encode({name = "tools.wiki_parse_markdown", kwargs = {markdown = text}}), "\n")
+calls:flush()
+local reply = json.decode(assert(replies:read("*l")))
+assert(reply.status == "ok", "Wiki check failed")
+local _, words = text:gsub("%S+", "")
+local report = string.format("Words: %d, Wiki notices: %d", words, reply.result.notice_count)
+print(json.encode({text = report}))

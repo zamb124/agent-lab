@@ -4,6 +4,7 @@ from typing import Annotated
 
 from apps.sync.realtime.speech_to_chat_workflow import SpeechToChatPoll
 from apps.sync.services.audio_transcription import SyncAudioTranscription
+from apps.sync.services.call_employee_service import CallEmployeeService
 from apps.sync.services.call_link_service import SyncCallLinkService
 from apps.sync.services.call_service import SyncCallService
 from apps.sync.services.channel_invite_service import ChannelInviteService
@@ -136,6 +137,7 @@ class SyncDi(
     call_recording_service: SyncCallRecordingService
     call_link_service: SyncCallLinkService
     call_service: SyncCallService
+    call_employee_service: CallEmployeeService
     channel_service: SyncChannelService
     git_service: SyncGitService
     message_service: SyncMessageService

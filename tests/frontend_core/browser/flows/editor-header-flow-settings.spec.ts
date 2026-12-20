@@ -2,7 +2,8 @@
  * Smoke: flows-editor-header tiered actions + overflow menu.
  */
 
-import { fixture, fixtureCleanup, html, expect, elementUpdated } from '../helpers/render.js';
+import { setViewport } from '@web/test-runner-commands';
+import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
 import { collectFactories } from '@platform/lib/events/factories/register.js';
@@ -62,6 +63,7 @@ describe('flows-editor-header flow settings entry', () => {
         const collected = collectFactories(FACTORIES);
         bootstrapTestBus({ slices: collected.slices, effects: [] });
 
+        await setViewport({ width: 1440, height: 900 });
         const el = await fixture<TestEl>(html`
             <flows-editor-header flow-id="flow-demo" branch-id="base"></flows-editor-header>
         `);
@@ -81,6 +83,17 @@ describe('flows-editor-header flow settings entry', () => {
         expect(branchesScroll).to.not.equal(null);
         expect(branchesAdd).to.not.equal(null);
         expect(branchesScroll!.contains(branchesSlot)).to.equal(true);
+
+        await setViewport({ width: 820, height: 1024 });
+        await waitUntil(() => q(shadow(el), '.chrome-row-branches platform-segmented-control') !== null);
+        const title = qs(shadow(el), '.title-group');
+        expect(title.scrollWidth).to.be.at.most(title.clientWidth + 1);
+        expect(q(shadow(el), '.title-group .status-badge')).to.exist;
+        await setViewport({ width: 320, height: 680 });
+        expect(title.scrollWidth).to.be.at.most(title.clientWidth + 1);
+        expect(qs(shadow(el), '.row-center').clientHeight).to.be.at.most(56);
+        await setViewport({ width: 1440, height: 900 });
+        await waitUntil(() => q(shadow(el), '.branches-slot platform-segmented-control') !== null);
     });
 
     it('overflow anchor не поднимает глобальный z-index без открытого меню', async () => {
@@ -122,6 +135,7 @@ describe('flows-editor-header flow settings entry', () => {
     });
 
     it('mobile overflow menu uses block ghost buttons at 390px', async () => {
+        await setViewport({ width: 390, height: 844 });
         for (const factory of FACTORIES) {
             registerFactory(factory);
         }
@@ -131,7 +145,6 @@ describe('flows-editor-header flow settings entry', () => {
         const el = await fixture<TestEl>(html`
             <flows-editor-header flow-id="flow-demo" branch-id="base"></flows-editor-header>
         `);
-        el._isMobile = true;
         el._overflowOpen = true;
         await elementUpdated(el);
 

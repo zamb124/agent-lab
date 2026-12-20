@@ -19557,6 +19557,11 @@
             "title": "Show Reasoning",
             "default": false
           },
+          "show_memory": {
+            "type": "boolean",
+            "title": "Show Memory",
+            "default": true
+          },
           "tool_calls": {
             "type": "string",
             "enum": [
@@ -28329,7 +28334,7 @@
         ],
         "title": "ListResponse[TriggerResponse]"
       },
-      "ListResponse_Union_str__RegistryProviderOption__": {
+      "ListResponse_Union_str__RegistryProviderOption__RegistryProviderGroup__": {
         "properties": {
           "items": {
             "items": {
@@ -28339,6 +28344,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/RegistryProviderOption"
+                },
+                {
+                  "$ref": "#/components/schemas/RegistryProviderGroup"
                 }
               ]
             },
@@ -28350,7 +28358,7 @@
         "required": [
           "items"
         ],
-        "title": "ListResponse[Union[str, RegistryProviderOption]]"
+        "title": "ListResponse[Union[str, RegistryProviderOption, RegistryProviderGroup]]"
       },
       "ListResponse_Union_str__dict_str__JsonValue___": {
         "properties": {
@@ -36133,6 +36141,45 @@
           "file_size"
         ],
         "title": "RegisterS3Request"
+      },
+      "RegistryProviderGroup": {
+        "properties": {
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/RegistryProviderOption"
+              }
+            ],
+            "title": "Provider"
+          },
+          "models": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/JsonValue"
+                  },
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Models"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "provider",
+          "models"
+        ],
+        "title": "RegistryProviderGroup"
       },
       "RegistryProviderOption": {
         "properties": {

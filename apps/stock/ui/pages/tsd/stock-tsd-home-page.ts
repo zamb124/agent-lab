@@ -10,7 +10,7 @@ import { scannerRow } from '../../styles/stock-shared.styles.js';
 import '@platform/lib/components/layout/page-header.js';
 import { manualScanStyles } from '../../styles/scanner.styles.js';
 import { html, css } from 'lit';
-import type { TemplateResult } from 'lit';
+import type { PropertyValues, TemplateResult } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { formatPlatformError } from '@platform/lib/utils/platform-error-message.js';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
@@ -134,7 +134,7 @@ export class StockTsdHomePage extends PlatformPage {
                 height: var(--tsd-touch-min);
                 border: none;
                 border-radius: var(--radius-xl);
-                background: var(--surface-primary);
+                background: var(--bg-surface);
                 color: var(--text-secondary);
                 cursor: pointer;
                 flex-shrink: 0;
@@ -292,7 +292,7 @@ export class StockTsdHomePage extends PlatformPage {
                 display: flex;
                 align-items: center;
                 gap: var(--space-3);
-                min-height: var(--tsd-touch-md);
+                min-height: var(--tsd-touch-min);
                 padding: var(--space-3) var(--space-4);
                 border: 1px solid var(--border-default);
                 border-radius: var(--radius-xl);
@@ -319,7 +319,7 @@ export class StockTsdHomePage extends PlatformPage {
                 display: flex;
                 align-items: center;
                 gap: var(--space-3);
-                min-height: var(--tsd-touch-md);
+                min-height: var(--tsd-touch-min);
                 padding: var(--space-3) var(--space-4);
                 border: 1px solid var(--border-default);
                 border-radius: var(--radius-2xl);
@@ -738,29 +738,26 @@ export class StockTsdHomePage extends PlatformPage {
         super.disconnectedCallback();
     }
 
-    override updated(): void {
-        const context = this._contextSel.value;
-        if (context.warehouse_id !== '' && context.warehouse_id !== this._loadedFor) {
-            this._loadedFor = context.warehouse_id;
-            this._reloadWork();
-        }
-        if (context.warehouse_id === '' && this._loadedFor !== '') {
-            this._loadedFor = '';
-        }
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        const { warehouse_id } = this._contextSel.value;
+        const warehouseChanged = warehouse_id !== this._loadedFor;
+        this._loadedFor = warehouse_id;
+        const running = this._sessionSel.value.context !== null;
+        const finished = this._hadSession && !running;
+        this._hadSession = running;
+        // При смене склада полная загрузка уже включает очередь и пульс.
+        if (warehouseChanged && warehouse_id !== '') this._reloadWork();
+        else if (finished) this._refreshQueue();
+    }
+
+    override updated(changed: PropertyValues<this>): void {
+        super.updated(changed);
         // Fade-маска края — только когда чипы реально не влезли:
         // длинные коды зоны/техники делают ряд шире терминала.
         const chips = this.renderRoot.querySelector('.context-chips');
         if (chips instanceof HTMLElement) {
             chips.classList.toggle('can-scroll', chips.scrollWidth > chips.clientWidth);
-        }
-        // Сессия закрылась (коммит, исключение, выход) — задание ушло
-        // в леджер: очередь и показатели оператора обновляем сразу.
-        const running = this._sessionSel.value.context !== null;
-        if (this._hadSession && !running) {
-            this._hadSession = false;
-            this._refreshQueue();
-        } else if (running) {
-            this._hadSession = true;
         }
         if (this._deliverable() && this._outboxSel.value.items.length > 0 && !this._draining
             && Date.now() >= this._drainCooldownUntil) {

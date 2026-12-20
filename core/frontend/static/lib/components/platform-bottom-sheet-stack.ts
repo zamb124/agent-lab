@@ -110,7 +110,7 @@ export class PlatformBottomSheetStack extends PlatformElement {
                     await el.requestPlatformClose();
                 } else {
                     el.open = false;
-                    await waitForPlatformMotion(el, { fallbackMs: 180 });
+                    await waitForPlatformMotion(el);
                 }
             } finally {
                 this._closing.delete(id);

@@ -22,6 +22,8 @@
 <a id="E01"></a>
 ## E01 · Из встречи в поручения
 
+[Подробный план Sync](sync-ai.md) охватывает участие Flow-сотрудника в видеозвонке, границы доступа к разговору и передачу подтверждённых поручений в Worktracker.
+
 **Улучшение** · [Исходные факты и код](../matrix.md#E01) · Опора — [A08](agents.md#A08), [C02](knowledge.md#C02)
 
 [Телемост · конспект и расшифровка](https://www.yandex.ru/support/yandex-360/business/telemost/web/ru/call/summary) · [Teams · итоги встречи и задачи](https://support.microsoft.com/en-us/teams/meetings/meeting-recap-app-teams)

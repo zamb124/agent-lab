@@ -1,6 +1,7 @@
 """Creation from a role must preserve Lara's capabilities, never its tenant data."""
 
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from httpx2 import AsyncClient
@@ -28,12 +29,11 @@ from apps.flows.src.services.platform_assistant_skills import (
 )
 from apps.flows.src.services.tool_preview import build_tool_preview
 from apps.flows.src.tools.authz_gate import check_tool_permission, permission_groups
+from apps.flows.tools.builtin_catalog import builtin_tools
 from apps.flows.tools.builtin_specs import builtin_tool_ids
-from apps.flows.tools.datasources.datasource_tools import db_execute
 from apps.flows.tools.files.files import delete_file
 from apps.flows.tools.flows.agent_skill_tools import load_agent_skill
 from apps.flows.tools.google_docs.google_docs import gdocs_share_document
-from apps.flows.tools.mail.mail_tools import mail_send
 from apps.flows.tools.stock.stock_tools import stock_transfers_validate
 from core.authz.ids import PLATFORM_ADMIN_GROUP
 from core.authz.models import AuthzObject
@@ -47,6 +47,7 @@ from tests.flows.agent_skills_harness import company_context, make_skill_state
 
 _BUNDLES = Path(__file__).resolve().parents[3] / "apps/flows/bundles"
 _ROLE = "Сравнивай две недели. Формат ответа {отчёт}."
+pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch]
 
 
 @pytest.mark.asyncio
@@ -97,7 +98,7 @@ def test_platform_skills_have_installable_dependencies_and_real_tools() -> None:
 
 
 def test_service_write_previews_require_approval() -> None:
-    for tool in (mail_send, delete_file, gdocs_share_document, stock_transfers_validate, db_execute):
+    for tool in (builtin_tools()["mail_send"], delete_file, gdocs_share_document, stock_transfers_validate, builtin_tools()["db_execute"]):
         plan = build_tool_preview(tool, binding_overrides=None, model_args=None).execution_plan
         assert plan.requires_approval and plan.confirmation_floor == "approval", tool.name
 
@@ -117,11 +118,17 @@ def test_assistant_author_controls_only_name_and_role() -> None:
 async def test_assistant_created_in_company_catalog(client: AsyncClient, unique_id: str) -> None:
     base = "/flows/api/v1/flows"
     name = f"Report {unique_id}"
-    response = await client.post(f"{base}/assistants", json={"name": name, "instructions": _ROLE})
+    role = {"name": name, "instructions": _ROLE, "request_id": str(uuid4())}
+    response = await client.post(f"{base}/assistants", json=role)
     assert response.status_code == 200, response.text
     created = FlowResponse.model_validate_json(response.content)
     assert created.flow_id.startswith("agent_")
     try:
+        replay = await client.post(f"{base}/assistants", json=role)
+        assert replay.status_code == 200 and replay.json()["flow_id"] == created.flow_id
+        assert replay.json()["version"] == created.version
+        changed = await client.post(f"{base}/assistants", json={**role, "instructions": "Changed"})
+        assert changed.status_code == 409
         loaded = await client.get(f"{base}/{created.flow_id}")
         assert loaded.status_code == 200, loaded.text
         actual = FlowResponse.model_validate_json(loaded.content)
@@ -141,6 +148,27 @@ async def test_assistant_created_in_company_catalog(client: AsyncClient, unique_
         assert any("local_read" in skill.actions for skill in catalog.skills)
         assert not any("mail_connect_personal" in skill.actions for skill in catalog.skills)
         assert "body_markdown" not in catalog.model_dump_json()
+        # Even with a fresh version, a template-only grant cannot modify custom graphs.
+        graph = loaded.json()
+        graph["base_version"] = created.version
+        graph["nodes"]["main"]["prompt"] = "Custom instructions from the editor"
+        custom = await client.put(f"{base}/{created.flow_id}", json=graph)
+        assert custom.status_code == 200, custom.text
+        version = custom.json()["version"]
+        for preview in (True, False):
+            denied = await client.patch(f"{base}/assistants", json={
+                "flow_id": created.flow_id, "version": version, "preview": preview,
+                "instructions": "Overwrite the role",
+            })
+            assert denied.status_code in (400, 422), denied.text
+            trial = await client.post(f"{base}/assistants/trial", json={
+                "flow_id": created.flow_id, "version": version, "message": "Test the new role",
+                **({} if preview else {"request_id": str(uuid4())}),
+            })
+            assert trial.status_code in (400, 422), trial.text
+            assert "differs from the platform template" in trial.text
+        latest = await client.get(f"{base}/{created.flow_id}")
+        assert latest.json()["version"] == version
     finally:
         removed = await client.delete(f"{base}/{created.flow_id}")
         assert removed.status_code in (200, 204), removed.text
@@ -193,19 +221,31 @@ async def test_member_can_create_independent_assistants(
         assert isinstance(node, LlmNode)
         tools = {tool.name for tool in await node.get_tools(state)}
         assert {"ask_user", "load_agent_skill", "read_agent_skill_reference"} <= tools
-        assert "local_read" not in tools
+        assert "local_read" not in tools and "crm_memory_reflect" in tools
+        isolated = await di.flow_factory.get_flow(
+            first.flow_id, config_version=first.version, assistant_trial=True, tool_registry=di.tool_registry,
+        )
+        assert isinstance(isolated, Flow)
+        trial_node = isolated.nodes["main"]
+        assert isinstance(trial_node, LlmNode)
+        assert await trial_node.get_tools(state) == []
+        assert not trial_node.agent_skill_ids and not isolated.config["resources"]
+        assert await trial_node.resolve_resource_maps(state) == ({}, None)
+        assert await node.resolve_resource_maps(state) != ({}, None)
+        assert "crm_memory_reflect" in {tool.name for tool in await node.get_tools(state)}
         roots = list(LARA_PLATFORM_SKILL_ROOTS)
         assert first.nodes and first.nodes["main"]["agent_skills"] == roots
         host = AgentSkillRuntimeHost(
             attached_ids=frozenset(roots), index_entries=tuple(await AgentSkill.resolve_index(roots)),
         )
+        loader = load_agent_skill.with_dependencies([di.sandbox_client])
         with agent_skill_runtime_host_scope(host):
             for skill_id in (
                 "desktop-workspace", "document-workspace", "work-tracking", "documents-platform",
                 "documents-catalog", "business-services", "mail-workspace", "google-docs",
                 "warehouse-operations", "company-files", "company-data", "image-workspace", "regional-sources",
             ):
-                result = await load_agent_skill.run({"agent_skill_id": skill_id}, state)
+                result = await loader.run({"agent_skill_id": skill_id}, state)
                 assert require_json_object(result, "skill result")["success"] is True
         enabled = {ref.tool_id for ref in host.pending_tool_refs}
         assert {

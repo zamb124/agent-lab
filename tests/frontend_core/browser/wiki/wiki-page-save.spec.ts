@@ -18,7 +18,7 @@ import {
     wikiPageSaveOp,
     wikiPageCreateOp,
 } from '../../../../apps/wiki/ui/events/resources/pages.resource.js';
-import { WikiPageView } from '../../../../apps/wiki/ui/pages/wiki-page-view.js';
+import '../../../../apps/wiki/ui/pages/wiki-page-view.js';
 import '../../../../apps/wiki/ui/pages/wiki-home-page.js';
 import '../../../../apps/wiki/ui/components/wiki-sidebar.js';
 import type { TestEl } from '../helpers/dom.js';
@@ -87,16 +87,6 @@ function uninstallWs() {
     platformWs.request = realRequest;
 }
 
-// Поллинг готовности редактора — не предмет spec'а: подмена на прототипе
-// детерминирована относительно _loadPage, который стартует из updated().
-const realRefreshOutline = (WikiPageView.prototype as unknown as Record<string, unknown>)._refreshOutlineWhenEditorReady;
-function stubOutlineRefresh() {
-    (WikiPageView.prototype as unknown as Record<string, unknown>)._refreshOutlineWhenEditorReady = async () => {};
-}
-function restoreOutlineRefresh() {
-    (WikiPageView.prototype as unknown as Record<string, unknown>)._refreshOutlineWhenEditorReady = realRefreshOutline;
-}
-
 /**
  * Смонтировать страницу и дождаться загрузки: `updateComplete` у Lit резолвится
  * только для подключённого элемента.
@@ -112,11 +102,9 @@ describe('wiki page save — WS транспорт и форма ответа', 
         resetPlatformState();
         bootstrapTestBus({ factories: WikiApp.factories });
         installWs();
-        stubOutlineRefresh();
     });
 
     afterEach(() => {
-        restoreOutlineRefresh();
         uninstallWs();
     });
 

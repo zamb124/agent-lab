@@ -93,8 +93,7 @@ export class PlatformSwitch extends PlatformElement {
             }
 
             .switch:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: 2px;
+                outline: var(--focus-outline);
             }
         `,
     ];

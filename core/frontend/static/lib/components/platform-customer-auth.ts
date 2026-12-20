@@ -311,7 +311,7 @@ export class PlatformCustomerAuth extends PlatformElement {
         :host input::placeholder { color: var(--pca-muted); opacity: 1; font-weight: 400; }
         :host input:focus {
             border-color: var(--pca-text); background: var(--pca-surface);
-            box-shadow: 0 0 0 4px color-mix(in srgb, var(--pca-accent) 20%, transparent);
+            box-shadow: var(--field-focus-ring, 0 0 0 2px color-mix(in srgb, var(--pca-accent) 30%, transparent));
         }
         :host input.otp {
             text-align: center; font-size: 22px; font-weight: 650;
@@ -407,7 +407,7 @@ export class PlatformCustomerAuth extends PlatformElement {
         button.method:focus-visible,
         button.ghost:focus-visible,
         .x:focus-visible {
-            outline: 2px solid var(--pca-accent); outline-offset: 2px;
+            outline: 2px solid var(--pca-accent);
         }
     `;
 

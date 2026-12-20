@@ -8,7 +8,9 @@ from apps.flows.realtime.operations import (
 )
 from apps.flows.src.models.registry_contracts import (
     RegistryCatalogPayload,
+    RegistryProviderGroup,
     RegistryProviderOption,
+    RegistryProvidersPayload,
 )
 from core.ai.company_settings import (
     CUSTOM_PROVIDER_REF_PREFIX,
@@ -53,10 +55,18 @@ def _capability_from_query(raw: str | None) -> AICapability:
     return capability
 
 
-def _custom_provider_options(
+def registry_provider_options(
+    providers: list[str],
     custom_providers: list[CompanyCustomOpenAICompatibleProvider],
-) -> list[RegistryProviderOption]:
-    return [
+    *,
+    llms_display_label: str,
+) -> list[str | RegistryProviderOption]:
+    options: list[str | RegistryProviderOption] = [
+        RegistryProviderOption(value=provider, label=llms_display_label, kind="virtual")
+        if provider == LINNEX_LLM_PROVIDER else provider
+        for provider in providers
+    ]
+    options.extend(
         RegistryProviderOption(
             value=f"{CUSTOM_PROVIDER_REF_PREFIX}{provider.id}",
             label=provider.label,
@@ -64,51 +74,33 @@ def _custom_provider_options(
             custom_id=provider.id,
         )
         for provider in custom_providers
-    ]
-
-
-def _platform_provider_options(
-    providers: list[str],
-    *,
-    llms_display_label: str,
-) -> list[str | RegistryProviderOption]:
-    out: list[str | RegistryProviderOption] = []
-    for provider in providers:
-        if provider == LINNEX_LLM_PROVIDER:
-            out.append(
-                RegistryProviderOption(
-                    value=LINNEX_LLM_PROVIDER,
-                    label=llms_display_label,
-                    kind="virtual",
-                )
-            )
-            continue
-        out.append(provider)
-    return out
+    )
+    return options
 
 
 async def op_flows_registry_providers_list(
-    payload: RegistryCatalogPayload,
+    payload: RegistryProvidersPayload,
     *,
     user: User,
     di: Di,
-) -> ListResponse[str | RegistryProviderOption]:
+) -> ListResponse[str | RegistryProviderOption | RegistryProviderGroup]:
     _ = user
     _ = await require_company_member(di)
     capability = _capability_from_query(payload.capability)
     brand = resolve_brand_or_primary(resolve_context_host())
-    platform_items = _platform_provider_options(
+    providers = registry_provider_options(
         di.llm_models_service.get_configured_providers_by_capability(capability),
+        di.llm_models_service.get_company_custom_providers_by_capability(capability),
         llms_display_label=brand.llms_display_label,
     )
-    return ListResponse[str | RegistryProviderOption](
-        items=[
-            *platform_items,
-            *_custom_provider_options(
-                di.llm_models_service.get_company_custom_providers_by_capability(capability)
-            ),
-        ]
-    )
+    items: list[str | RegistryProviderOption | RegistryProviderGroup] = []
+    if payload.include_models:
+        keys = [p if isinstance(p, str) else p.value for p in providers]
+        groups = await di.llm_models_service.company_model_groups(capability, keys)
+        items.extend(RegistryProviderGroup(provider=p, models=groups[key]) for p, key in zip(providers, keys, strict=True))
+    else:
+        items.extend(providers)
+    return ListResponse[str | RegistryProviderOption | RegistryProviderGroup](items=items)
 
 
 async def op_flows_registry_models_list(

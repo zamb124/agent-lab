@@ -362,7 +362,6 @@
     "headcount_500_plus": "500+ employees",
     "placeholder_comment": "Comment",
     "submit_idle": "Send request",
-    "submit_sending": "Sending...",
     "toast_required": "Please fill in the required fields",
     "toast_email_invalid": "Please enter a valid email",
     "toast_contact_required": "Provide an email or phone number",

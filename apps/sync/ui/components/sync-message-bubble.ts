@@ -380,12 +380,10 @@ export class SyncMessageBubble extends PlatformElement {
             line-height: 1.2;
             color: var(--text-tertiary);
             margin-top: 2px;
-            opacity: 0.88;
             white-space: normal;
         }
         :host([data-own]) .meta {
             color: var(--text-on-accent);
-            opacity: 0.95;
         }
         .bubble-stack {
             display: flex;
@@ -427,7 +425,6 @@ export class SyncMessageBubble extends PlatformElement {
         }
         .delivery-retry:focus-visible {
             outline: 2px solid var(--error);
-            outline-offset: 2px;
         }
         .delete-status,
         .delete-error {
@@ -508,8 +505,7 @@ export class SyncMessageBubble extends PlatformElement {
             transform: translateY(1px);
         }
         .file:focus-visible {
-            outline: 2px solid var(--accent);
-            outline-offset: 2px;
+            outline: var(--focus-outline);
         }
         .file platform-icon[file-icon] {
             width: 32px;
@@ -1197,7 +1193,7 @@ export class SyncMessageBubble extends PlatformElement {
                     <platform-icon name="phone" size="14"></platform-icon>
                     ${this.t('bubble.call_boundary_started')}
                     ${typeof callId === 'string' ? html`
-                        <button class="call-join-btn" @click=${() => this._onJoinCall(callId)} title=${this.t('bubble.call_boundary_join_title')}>
+                        <button class="call-join-btn" ?disabled=${this._callAccept.busy} @click=${() => this._onJoinCall(callId)} title=${this.t('bubble.call_boundary_join_title')}>
                             ${this.t('bubble.call_boundary_join')}
                         </button>
                     ` : ''}

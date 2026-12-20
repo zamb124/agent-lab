@@ -16,7 +16,7 @@ from apps.flows.src.agent_plan.models import (
     steps_from_write_inputs,
 )
 from apps.flows.src.flow_ui.runtime import render_conversation
-from apps.flows.src.tools.decorator import tool
+from apps.flows.src.tools.sandbox_tool import SandboxTool
 from core.types import JsonObject, JsonValue
 from core.ui_document.document import FlowUIAgentPlan
 
@@ -67,7 +67,7 @@ def _parse_write_steps(steps: list[JsonValue]) -> list[AgentPlanStepWriteInput]:
     return parsed
 
 
-@tool(
+@SandboxTool.declare(
     name="agent_plan_write",
     description=(
         "Создаёт или полностью перезаписывает план выполнения агента (checklist шагов). "
@@ -92,7 +92,7 @@ async def agent_plan_write(
     return _plan_payload(plan)
 
 
-@tool(
+@SandboxTool.declare(
     name="agent_plan_get",
     description="Возвращает текущий AgentPlan из state. Если плана ещё нет — ошибка: сначала agent_plan_write.",
     tags=["flows"],

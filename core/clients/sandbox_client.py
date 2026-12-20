@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from typing import NoReturn
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import WebSocket
 
@@ -20,6 +21,8 @@ from core.capabilities import (
     CodeValidationRequest,
     CodeValidationResponse,
 )
+from core.capabilities.codegen import CodegenSnapshot
+from core.capabilities.lsp_workspace import build_lsp_workspace
 from core.capabilities.models import (
     SANDBOX_CAPABILITIES_PREFIX,
     SANDBOX_CAPABILITY_CALL_PATH,
@@ -27,10 +30,14 @@ from core.capabilities.models import (
     SANDBOX_GUEST_PREFIX,
     SANDBOX_LSP_PREFIX,
     SANDBOX_VALIDATE_PATH,
+    DelegatedRead,
 )
+from core.capabilities.tokens import sign_sandbox_request
 from core.clients.service_client import ServiceClient, ServiceClientError
 from core.clients.service_websocket import proxy_service_websocket
+from core.context.context import require_active_company
 from core.errors.boundary import PlatformAccessDeniedError, PlatformConflictError
+from core.models import StrictBaseModel
 from core.sandbox.guest.models import (
     GuestRebuildRequest,
     GuestRebuildResponse,
@@ -38,7 +45,7 @@ from core.sandbox.guest.models import (
     SandboxGuestStatusResponse,
     SandboxGuestUnavailableError,
 )
-from core.types import parse_json_object, require_json_object
+from core.types import JsonObject, parse_json_object, require_json_object
 
 
 def reraise_project_error(exc: ServiceClientError) -> NoReturn:
@@ -46,24 +53,44 @@ def reraise_project_error(exc: ServiceClientError) -> NoReturn:
         raise SandboxGuestUnavailableError(
             f"sandbox is unreachable: {exc}"
         ) from exc
-    text = exc.response_text if exc.response_text is not None else str(exc)
-    if exc.status_code == 403:
-        denied = parse_json_object(text, "sandbox access denied")
-        detail, code = denied.get("detail"), denied.get("code")
-        if not isinstance(detail, str) or not detail or not isinstance(code, str) or not code:
-            raise exc
+    status = exc.status_code
+    if status not in (400, 403, 404, 409, 503, 504) or not exc.response_text:
+        raise exc
+    try:
+        payload = parse_json_object(exc.response_text, "sandbox project error")
+    except ValueError:
+        raise exc from None
+    detail = payload.get("detail")
+    if not isinstance(detail, str) or not detail:
+        raise exc
+    if status in (503, 504):
+        raise SandboxGuestUnavailableError(detail) from exc
+    if status == 400:
+        raise ValueError(detail) from exc
+    if status == 404:
+        raise LookupError(detail) from exc
+    code = payload.get("code" if status == 403 else "error_code")
+    if not isinstance(code, str) or not code:
+        raise exc
+    if status == 403:
         raise PlatformAccessDeniedError(detail, error_code=code) from exc
-    if exc.status_code == 409:
-        conflict = parse_json_object(text, "sandbox conflict")
-        detail, code = conflict.get("detail"), conflict.get("error_code")
-        if not isinstance(detail, str) or not detail or not isinstance(code, str) or not code:
-            raise exc
-        raise PlatformConflictError(detail, error_code=code) from exc
-    if exc.status_code == 400:
-        raise ValueError(text) from exc
-    if exc.status_code == 404:
-        raise LookupError(text) from exc
-    raise exc
+    raise PlatformConflictError(detail, error_code=code) from exc
+
+
+def _project_headers(action: str, runtime_id: str) -> dict[str, str]:
+    body = json.dumps({"runtime_id": runtime_id, "company_id": require_active_company().company_id})
+    envelope = sign_sandbox_request(f"sandbox.project.{action}", body)
+    return {"X-Sandbox-Project": json.dumps(envelope, separators=(",", ":"))}
+
+
+class ToolSources(StrictBaseModel):
+    sources: list[str]
+
+
+class FlowCommand(StrictBaseModel):
+    tool_id: str
+    request_id: UUID
+    deadline: int
 
 
 class SandboxClient:
@@ -95,10 +122,11 @@ class SandboxClient:
         return CodeValidationResponse.model_validate(raw)
 
     async def create_lsp_session(self, request: CodeLspSessionCreateRequest) -> CodeLspSession:
+        workspace = build_lsp_workspace(await self.get_documentation(request.language), request)
         raw = await self._http.post(
             "sandbox",
             f"{SANDBOX_LSP_PREFIX}/session",
-            json=request.model_dump(mode="json"),
+            json=sign_sandbox_request("sandbox.lsp", workspace.model_dump_json()),
             timeout=60.0,
         )
         return CodeLspSession.model_validate(raw)
@@ -118,11 +146,38 @@ class SandboxClient:
             raise
         await proxy_service_websocket(websocket, "sandbox", f"{prefix}/ws/{session_id}")
 
-    async def manifest(self, *, timeout: float) -> CapabilityManifest:
+    async def manifest(self, *, timeout: float = 30) -> CapabilityManifest:
         raw = await self._http.get(
             "sandbox", f"{SANDBOX_CAPABILITIES_PREFIX}/manifest", timeout=timeout
         )
         return CapabilityManifest.model_validate(raw)
+
+    async def codegen_snapshot(self, language: CapabilityLanguage, allowed: frozenset[str]) -> CodegenSnapshot:
+        names = {
+            name for name in allowed
+            if name not in {"sandbox.codegen", "tools.sandbox_codegen", "platform.request", "tools.call"}
+            and not name.startswith("tools.local_")
+        }
+        raw = await self._http.post(
+            "sandbox", f"{SANDBOX_CAPABILITIES_PREFIX}/manifest",
+            json={"language": language, "names": sorted(names)}, timeout=30,
+        )
+        snapshot = CodegenSnapshot.model_validate(raw)
+        definitions = snapshot.manifest.capabilities
+        issued = {cap.name for cap in definitions if language in cap.languages}
+        if len(issued) != len(definitions) or issued != snapshot.methods.keys() or not issued <= names:
+            raise PlatformAccessDeniedError("Inconsistent codegen catalog")
+        return snapshot
+
+    async def tool_sources(self, language: CapabilityLanguage, tool_ids: list[str]) -> list[str]:
+        response = await self._http.post(
+            "sandbox", f"{SANDBOX_CAPABILITIES_PREFIX}/tool-sources",
+            json={"language": language, "tool_ids": list(tool_ids)}, timeout=10,
+        )
+        sources = ToolSources.model_validate(response).sources
+        if len(sources) != len(tool_ids) or any(not source.strip() for source in sources):
+            raise ValueError("Incomplete Sandbox SDK templates")
+        return sources
 
     async def get_documentation(self, language: CapabilityLanguage) -> CapabilityDocumentation:
         raw = await self._http.get(
@@ -139,33 +194,59 @@ class SandboxClient:
         self,
         request: CapabilityCallRequest,
         *,
-        timeout: float,
+        timeout: float = 120,
     ) -> CapabilityCallResponse:
-        """POST /capabilities/call; status != ok — RuntimeError."""
+        """Execute a capability that must complete without a graph interrupt."""
+        return self._completed(await self.invoke(request, timeout=timeout))
+
+    @staticmethod
+    def _completed(response: CapabilityCallResponse) -> CapabilityCallResponse:
+        if response.status != "ok":
+            raise RuntimeError(f"Expected a completed capability, got {response.status!r}")
+        return response
+
+    @staticmethod
+    def _signed_tool(request: CapabilityCallRequest, request_id: UUID) -> JsonObject:
+        payload = json.dumps({
+            "request_id": str(request_id), "request": request.model_dump(mode="json"),
+        }, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        return require_json_object(sign_sandbox_request("sandbox.tool", payload), "signed tool")
+
+    async def read_connected(self, request: DelegatedRead) -> JsonObject:
+        payload = sign_sandbox_request("sandbox.read", request.model_dump_json())
+        raw = await self._dispatch(require_json_object(payload, "signed read"), 60)
+        response = self._completed(CapabilityCallResponse.model_validate(raw))
+        if response.platform_effects or response.interrupt or response.state:
+            raise PermissionError("Unexpected effects from connected read")
+        return require_json_object(response.result, request.operation)
+
+    async def run_tool(self, request: CapabilityCallRequest, *, timeout: float) -> CapabilityCallResponse | FlowCommand:
+        request_id = uuid4()
+        raw = await self._dispatch(self._signed_tool(request, request_id), timeout)
+        if "request_id" in raw:
+            command = FlowCommand.model_validate(raw)
+            if command.request_id != request_id or request.name != f"tools.{command.tool_id}":
+                raise PermissionError("Unexpected Sandbox flow command")
+            return command
+        return CapabilityCallResponse.model_validate(raw)
+
+    async def invoke(self, request: CapabilityCallRequest, *, timeout: float) -> CapabilityCallResponse:
+        """Pass through the complete response, including graph interrupts."""
+        payload = require_json_object(request.model_dump(mode="json"), "CapabilityCallRequest")
+        return CapabilityCallResponse.model_validate(await self._dispatch(payload, timeout))
+
+    async def _dispatch(self, payload: JsonObject, timeout: float) -> JsonObject:
         if timeout <= 0:
             raise ValueError("timeout must be positive")
-        raw = await self._http.post(
-            "sandbox",
-            SANDBOX_CAPABILITY_CALL_PATH,
-            json=require_json_object(
-                request.model_dump(mode="json"),
-                "CapabilityCallRequest",
-            ),
-            timeout=timeout,
-        )
-        response = CapabilityCallResponse.model_validate(raw)
-        if response.status != "ok":
-            raise RuntimeError(
-                f"capability call {request.name!r} status={response.status!r}"
-            )
-        return response
+        raw = await self._http.post("sandbox", SANDBOX_CAPABILITY_CALL_PATH, json=payload, timeout=timeout)
+        return require_json_object(raw, "sandbox.call")
 
     async def rebuild(self, body: GuestRebuildRequest) -> GuestRebuildResponse:
         try:
             raw = await self._http.post(
                 "sandbox",
                 f"{SANDBOX_GUEST_PREFIX}/rebuild",
-                json=body.model_dump(mode="json"),
+                json=sign_sandbox_request("sandbox.project", body.model_dump_json()),
                 timeout=600.0,
             )
         except ServiceClientError as exc:
@@ -177,6 +258,7 @@ class SandboxClient:
             raw = await self._http.get(
                 "sandbox",
                 f"{SANDBOX_GUEST_PREFIX}/runtimes/{runtime_id}",
+                headers=_project_headers("status", runtime_id),
                 timeout=30.0,
             )
         except ServiceClientError as exc:
@@ -210,6 +292,7 @@ class SandboxClient:
             raw = await self._http.get(
                 "sandbox",
                 f"{SANDBOX_GUEST_PREFIX}/runtimes/{runtime_id}/logs",
+                headers=_project_headers("logs", runtime_id),
                 timeout=30.0,
                 params=params if params else None,
             )
@@ -224,6 +307,7 @@ class SandboxClient:
             _ = await self._http.delete(
                 "sandbox",
                 f"{SANDBOX_GUEST_PREFIX}/runtimes/{runtime_id}",
+                headers=_project_headers("drop", runtime_id),
                 timeout=60.0,
             )
         except ServiceClientError as exc:

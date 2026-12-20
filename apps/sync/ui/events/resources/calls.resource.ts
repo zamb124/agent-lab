@@ -16,7 +16,6 @@ import {
     WsTransportError,
 } from '@platform/lib/events/index.js';
 import type { EffectCtx, PlatformEvent } from '@platform/lib/events/contract.js';
-import type { AsyncOpSlice } from '@platform/lib/events/factories/async-op.js';
 import type { SyncCallUiSlice } from '../sync.types.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
@@ -96,12 +95,38 @@ export const callRecordingsListOp = createAsyncOp({
 // commandType — каноничный backend-handler в `apps/sync/realtime/command_router.py`.
 // ============================================================================
 
+// Инициатор и присоединившийся участник получают один CallRead. Обрабатываем
+// ответ здесь, даже если входящий звонок или строка чата уже исчезли из DOM.
+function openCallOverlay(ctx: EffectCtx, result: unknown, event: PlatformEvent) {
+    const call = callRecord(result);
+    if (!call) return;
+    const { call_id: callId, channel_id: channelId, call_type: callType } = call;
+    if (typeof callId !== 'string' || !callId || typeof channelId !== 'string' || !channelId) return;
+    const state = callRecord(ctx.getState());
+    const stack = callRecord(state?.modals)?.stack;
+    const meta = { causation_id: event.id, source: 'local' as const };
+    if (Array.isArray(stack) && stack.some((item: unknown) =>
+        isPlainRecord(item) && item.kind === 'sync.call_overlay' && item.closing !== true
+        && callRecord(item.props)?.callId === callId,
+    )) {
+        ctx.dispatch('sync/call_ui/overlay_expanded', null, meta);
+        return;
+    }
+    ctx.dispatch('sync/call_ui/overlay_opened', call, meta);
+    ctx.dispatch(CoreEvents.UI_MODAL_OPEN, {
+        kind: 'sync.call_overlay',
+        props: { callId, channelId, callType },
+        replaceKinds: ['sync.call_incoming', 'sync.call_overlay'],
+    }, meta);
+}
+
 export const callInviteOp = createAsyncOp({
     name: 'sync/calls_invite',
     transport: 'ws',
     wsTimeoutMs: 8_000,
     silent: true,
     onFailure: _syncOpToastOnFailure,
+    onSuccess: openCallOverlay,
     commandType: 'sync/calls/invite_requested',
     restMirror: { method: 'POST', path: '/sync/api/v1/calls/:call_id/invite' },
 });
@@ -112,6 +137,7 @@ export const callAcceptOp = createAsyncOp({
     wsTimeoutMs: 5_000,
     silent: true,
     onFailure: _syncOpToastOnFailure,
+    onSuccess: openCallOverlay,
     commandType: 'sync/calls/accept_requested',
     restMirror: { method: 'POST', path: '/sync/api/v1/calls/:call_id/accept' },
 });
@@ -156,6 +182,16 @@ export const callRecordingStopOp = createAsyncOp({
     restMirror: { method: 'POST', path: '/sync/api/v1/calls/:call_id/recording/stop' },
 });
 
+export const callEmployeeInviteOp = createAsyncOp({
+    name: 'sync/calls_employee_invite',
+    transport: 'ws',
+    wsTimeoutMs: 15_000,
+    silent: true,
+    onFailure: _syncOpToastOnFailure,
+    commandType: 'sync/calls/employee_invite_requested',
+    restMirror: { method: 'POST', path: '/sync/api/v1/calls/:call_id/employees' },
+});
+
 export const callAdminTransferOp = createAsyncOp({
     name: 'sync/calls_admin_transfer',
     transport: 'ws',
@@ -196,155 +232,6 @@ export const channelCreateAdhocCallOp = createAsyncOp({
 // Календарные ссылки на звонки
 // ============================================================================
 
-export const callLinksScheduledOp = createAsyncOp({
-    name: 'sync/call_links_scheduled',
-    transport: 'ws',
-    wsTimeoutMs: 5_000,
-    silent: true,
-    onFailure: _syncOpToastOnFailure,
-    commandType: 'sync/calls/links_list_requested',
-    restMirror: { method: 'GET', path: '/sync/api/v1/calls/links/scheduled' },
-    extraEvents: {
-        ITEM_REMOVED: 'item_removed',
-    },
-    extraReducer: (state: AsyncOpSlice, event, events) => {
-        const page = state.lastResult;
-        const items = Array.isArray(page)
-            ? page
-            : (isPlainRecord(page) && Array.isArray(page.items) ? page.items : null);
-        if (items === null) {
-            return state;
-        }
-
-        // Calendar push → scheduled meeting links. Синхронная meeting-нода
-        // несёт metadata.sync_link_token/sync_channel_id и join_url в
-        // deep_link — мержим строку здесь, reload по push запрещён
-        // (ui_factories.mdc).
-        if (
-            event.type === 'calendar/event/created'
-            || event.type === 'calendar/event/updated'
-            || event.type === 'calendar/event/deleted'
-        ) {
-            const rec = callRecord(event.payload);
-            if (rec === null) {
-                return state;
-            }
-            const removeByEventId = (eventId: string | null) => {
-                if (eventId === null) {
-                    return state;
-                }
-                const nextItems = items.filter(
-                    (row) => !isPlainRecord(row) || row.calendar_event_id !== eventId,
-                );
-                if (nextItems.length === items.length) {
-                    return state;
-                }
-                if (Array.isArray(page)) {
-                    return { ...state, lastResult: nextItems };
-                }
-                if (!isPlainRecord(page)) {
-                    return state;
-                }
-                return { ...state, lastResult: { ...page, items: nextItems } };
-            };
-            if (event.type === 'calendar/event/deleted') {
-                return removeByEventId(
-                    typeof rec.event_id === 'string' ? rec.event_id : null,
-                );
-            }
-            const ev = isPlainRecord(rec.event) ? rec.event : null;
-            if (ev === null) {
-                return state;
-            }
-            const md = isPlainRecord(ev.metadata) ? ev.metadata : {};
-            const linkToken = typeof md.sync_link_token === 'string' && md.sync_link_token !== ''
-                ? md.sync_link_token
-                : null;
-            const eventId = typeof ev.event_id === 'string' ? ev.event_id : null;
-            if (linkToken === null) {
-                // meeting убрали/тип сменили — reconcile удалил ссылку.
-                return removeByEventId(eventId);
-            }
-            const row: Record<string, unknown> = {
-                link_token: linkToken,
-                calendar_event_id: eventId,
-                title: typeof ev.title === 'string' ? ev.title : null,
-                scheduled_start_at: typeof ev.start_at === 'string' ? ev.start_at : null,
-                scheduled_end_at: typeof ev.end_at === 'string' ? ev.end_at : null,
-                join_url: typeof ev.deep_link === 'string' ? ev.deep_link : null,
-            };
-            if (typeof md.sync_channel_id === 'string' && md.sync_channel_id !== '') {
-                row.channel_id = md.sync_channel_id;
-            }
-            const idx = items.findIndex(
-                (existing) => isPlainRecord(existing) && existing.link_token === linkToken,
-            );
-            const nextItems = idx === -1
-                ? [row, ...items]
-                : items.map((existing, i) => (
-                    i === idx ? mergeCall(isPlainRecord(existing) ? existing : null, row) : existing
-                ));
-            if (Array.isArray(page)) {
-                return { ...state, lastResult: nextItems };
-            }
-            if (!isPlainRecord(page)) {
-                return state;
-            }
-            return { ...state, lastResult: { ...page, items: nextItems } };
-        }
-
-        if (event.type === events.ITEM_REMOVED) {
-            const removed = callRecord(event.payload);
-            const linkToken = removed !== null && typeof removed.link_token === 'string'
-                ? removed.link_token
-                : null;
-            if (linkToken === null) {
-                return state;
-            }
-            const nextItems = items.filter((row) => row && row.link_token !== linkToken);
-            if (nextItems.length === items.length) {
-                return state;
-            }
-            if (Array.isArray(page)) {
-                return { ...state, lastResult: nextItems };
-            }
-            if (!isPlainRecord(page)) {
-                return state;
-            }
-            return {
-                ...state,
-                lastResult: { ...page, items: nextItems },
-            };
-        }
-
-        if (
-            event.type !== 'sync/call_link_create/succeeded'
-            && event.type !== 'sync/call_link_update/succeeded'
-        ) {
-            return state;
-        }
-        const payload = callRecord(event.payload);
-        const result = payload !== null ? payload.result : null;
-        if (!isPlainRecord(result) || typeof result.link_token !== 'string') {
-            return state;
-        }
-        const idx = items.findIndex((row) => row && row.link_token === result.link_token);
-        const nextItems = idx === -1
-            ? [result, ...items]
-            : items.map((row, i) => (i === idx ? result : row));
-        if (Array.isArray(page)) {
-            return { ...state, lastResult: nextItems };
-        }
-        if (!isPlainRecord(page)) {
-            return state;
-        }
-        return {
-            ...state,
-            lastResult: { ...page, items: nextItems },
-        };
-    },
-});
-
 export const callLinkCreateOp = createAsyncOp({
     name: 'sync/call_link_create',
     transport: 'ws',
@@ -353,40 +240,6 @@ export const callLinkCreateOp = createAsyncOp({
     errorToastKey: 'sync:calls.err_link_create',
     commandType: 'sync/calls/links_create_requested',
     restMirror: { method: 'POST', path: '/sync/api/v1/calls/links' },
-});
-
-export const callLinkUpdateOp = createAsyncOp({
-    name: 'sync/call_link_update',
-    transport: 'ws',
-    wsTimeoutMs: 5_000,
-    successToastKey: 'sync:calls.toast_link_updated',
-    errorToastKey: 'sync:calls.err_link_update',
-    commandType: 'sync/calls/links_update_requested',
-    restMirror: { method: 'PATCH', path: '/sync/api/v1/calls/links/:link_token' },
-});
-
-export const callLinkRemoveOp = createAsyncOp({
-    name: 'sync/call_link_remove',
-    transport: 'ws',
-    wsTimeoutMs: 5_000,
-    successToastKey: 'sync:calls.toast_link_removed',
-    errorToastKey: 'sync:calls.err_link_remove',
-    commandType: 'sync/calls/links_remove_requested',
-    restMirror: { method: 'DELETE', path: '/sync/api/v1/calls/links/:link_token' },
-    onSuccess: (ctx, _result, event) => {
-        const removed = callRecord(event.payload);
-        const linkToken = removed !== null && typeof removed.link_token === 'string'
-            ? removed.link_token
-            : null;
-        if (linkToken === null) {
-            throw new Error('callLinkRemoveOp.onSuccess: payload.link_token required');
-        }
-        ctx.dispatch(
-            'sync/call_links_scheduled/item_removed',
-            { link_token: linkToken },
-            { causation_id: event.id, source: 'local' },
-        );
-    },
 });
 
 // ============================================================================
@@ -715,13 +568,11 @@ declare module '@platform/lib/events/factory-registry.js' {
         'sync/calls_hangup': typeof callHangupOp;
         'sync/calls_recording_start': typeof callRecordingStartOp;
         'sync/calls_recording_stop': typeof callRecordingStopOp;
+        'sync/calls_employee_invite': typeof callEmployeeInviteOp;
         'sync/calls_admin_transfer': typeof callAdminTransferOp;
         'sync/calls_signal': typeof callSignalOp;
         'sync/channel_create_adhoc_call': typeof channelCreateAdhocCallOp;
-        'sync/call_links_scheduled': typeof callLinksScheduledOp;
         'sync/call_link_create': typeof callLinkCreateOp;
-        'sync/call_link_update': typeof callLinkUpdateOp;
-        'sync/call_link_remove': typeof callLinkRemoveOp;
         'sync/call_ui': typeof callUiResource;
         'sync/call_join_info': typeof callJoinInfoOp;
         'sync/call_join_accept': typeof callJoinAcceptOp;

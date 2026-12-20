@@ -1,6 +1,6 @@
 /**
  * Общий левый rail почты и календаря: аватары ящиков, switcher Mail/Calendar, settings.
- * Один layout (vertical left) на desktop и mobile — mail и calendar единообразны.
+ * В компактном меню календаря inline размещает переключатель и ящики в строку.
  */
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
@@ -51,6 +51,20 @@ export class PlatformMailCalendarRail extends PlatformElement {
                 border-top: 1px solid var(--border-subtle);
                 width: 100%;
             }
+            :host([inline]) {
+                flex-flow: row wrap;
+                padding: var(--space-1);
+                width: 100%;
+                border: none;
+                border-bottom: 1px solid var(--border-subtle);
+            }
+            :host([inline]) .rail-switch {
+                flex-direction: row;
+                width: auto;
+                border: none;
+                padding: 0;
+            }
+            :host([inline]) .rail-spacer { display: none; }
             .rail-btn {
                 width: 44px;
                 height: 44px;
@@ -65,7 +79,9 @@ export class PlatformMailCalendarRail extends PlatformElement {
                 font-size: 0.75rem;
                 font-weight: 600;
                 flex-shrink: 0;
-                transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+                transition-property: background-color, border-color, color;
+                transition-duration: var(--motion-duration-micro);
+                transition-timing-function: var(--motion-ease-standard);
             }
             .rail-btn:hover {
                 background: var(--accent-subtle);
@@ -80,13 +96,14 @@ export class PlatformMailCalendarRail extends PlatformElement {
                 border-radius: 50%;
                 display: grid;
                 place-items: center;
-                color: #fff;
+                color: var(--text-primary);
+                background: color-mix(in srgb, var(--mailbox-color) 24%, var(--bg-surface));
                 font-size: 0.7rem;
                 font-weight: 700;
                 letter-spacing: 0.02em;
             }
             .rail-btn.mailbox-active .rail-avatar {
-                box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--accent);
+                box-shadow: var(--focus-ring);
             }
             .rail-role-mark {
                 position: absolute;
@@ -168,7 +185,7 @@ export class PlatformMailCalendarRail extends PlatformElement {
                         title=${title}
                         @click=${() => this._selectMailbox(binding.mailbox_binding_id)}
                     >
-                        <span class="rail-avatar" style="background: ${bg};">${initials}</span>
+                        <span class="rail-avatar" style="--mailbox-color: ${bg};">${initials}</span>
                         ${isRole ? html`<span class="rail-role-mark" aria-hidden="true"></span>` : nothing}
                     </button>
                 `;

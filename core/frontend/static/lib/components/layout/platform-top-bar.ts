@@ -17,6 +17,7 @@
  * Свайп от левого края (>20px) → history.back() (как видимая альтернатива дублирующая жест).
  */
 
+import { MOBILE_MAX_WIDTH_PX } from '../../utils/viewport-breakpoints.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
@@ -64,7 +65,7 @@ export class PlatformTopBar extends PlatformElement {
                 display: none;
             }
 
-            @media (max-width: 767px) {
+            @media (max-width: ${MOBILE_MAX_WIDTH_PX}px) {
                 :host {
                     display: block;
                     position: sticky;
@@ -136,8 +137,7 @@ export class PlatformTopBar extends PlatformElement {
             }
 
             .icon-btn:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: 2px;
+                outline: var(--focus-outline);
             }
         `,
     ];
@@ -213,7 +213,7 @@ export class PlatformTopBar extends PlatformElement {
     }
 
     _onTouchStart(e: TouchEvent) {
-        if (window.innerWidth > 767) return;
+        if (window.innerWidth > MOBILE_MAX_WIDTH_PX) return;
         if (!e.touches || e.touches.length !== 1) return;
         const t = e.touches.item(0);
         if (!t) return;

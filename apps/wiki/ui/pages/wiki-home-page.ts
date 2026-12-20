@@ -204,10 +204,9 @@ export class WikiHomePage extends PlatformPage {
         return html`
             <div class="wrap">
                 <page-header .title=${this.t('home.title')} .subtitle=${this.t('home.subtitle')}>
-                    <platform-button slot="actions" variant="primary" data-wiki-home-create
-                        .loading=${busy} @click=${this._createRootPage}>
-                        ${this.t('home.create_page')}
-                    </platform-button>
+                    <platform-button slot="actions" icon="plus"
+                        aria-label=${this.t('home.create_page')}
+                        variant="primary" data-wiki-home-create .loading=${busy} @click=${this._createRootPage}></platform-button>
                 </page-header>
                 ${error ? html`<div role="alert">${error}</div>` : nothing}
                 <div class="content">${this._content()}</div>

@@ -43,6 +43,8 @@ alwaysApply: false
 
 ## Контракты
 
+- `wiki.get_markdown` принимает `WikiPageIdArgs`. Владелец одноразового поручения шлюза — Wiki. Для REST, WS и шлюза вызывается `op_pages_markdown` с проверкой пространства и видимости страницы.
+
 - Команды — `WIKI_OPERATIONS` (`apps/wiki/realtime/`), DI — `WikiDi` (`wiki_service`); HTTP без команды — `/public/*` и выгрузка markdown-файла.
 - Markdown: `GET /pages/{id}/markdown` (JSON без шапки), `GET /pages/{id}/markdown/file`, `POST /pages/import/markdown`, `POST /pages/{id}/import/markdown`, `POST /pages/markdown/parse`.
 - Списки — `OffsetPage[Namespace]` для пространств, `ListResponse[T]` без пагинации.
@@ -50,7 +52,7 @@ alwaysApply: false
 ## Интеграции
 
 - Файлы страницы (обложка, image, file) — `platform.file_picker` + `platform/file_create` с `FileSourceKind.WIKI_PAGE` (`buildWikiPageFileCreateSpecJson`), browse — фабрики `office/*`; BFF-клона нет.
-- Lara: Tier-1 skill `wiki-platform`; builtins `wiki_*` (`apps/flows/tools/wiki/wiki_tools.py`) — тонкие обёртки над `WikiClient`; тело для агента — markdown; ограничение — `wiki_set_company_visible(false)`, затем `wiki_set_member`; code-нода — capability `wiki.*`.
+- Lara: Tier-1 skill `wiki-platform`; builtins `wiki_*` (`core/capabilities/wiki_capabilities.py`) вызывают `WikiClient`; тело для агента — markdown; ограничение — `wiki_set_company_visible(false)`, затем `wiki_set_member`; code-нода — capability `wiki.*`.
 
 ## UI
 

@@ -177,6 +177,27 @@ describe('Публичный поиск', () => {
         }
     });
 
+    it('оставляет место для уведомления о cookie под поиском на низком экране', async () => {
+        const viewport = { width: innerWidth, height: innerHeight };
+        dispatch('frontend/public_search_run/reset', {});
+        try {
+            await setViewport({ width: 740, height: 360 });
+            const root = shadow(await fixture(html`<public-search-page></public-search-page>`));
+            await document.fonts.ready;
+            const header = qs<HTMLElement>(root, 'landing-header');
+            // На страницах с cosmic-scope фон самой страницы прозрачен.
+            header.style.setProperty('--marketing-page-bg', 'transparent');
+            expect(getComputedStyle(header).backgroundColor).not.to.equal('rgba(0, 0, 0, 0)');
+            const top = header.getBoundingClientRect().top;
+            const form = qs(root, '.search-shell');
+            expect(form.getBoundingClientRect().bottom - top).to.be.at.most(220);
+            expect(qs(root, '.send-button').offsetHeight).to.be.at.least(44);
+            expect(form.scrollWidth).to.be.at.most(form.clientWidth + 1);
+        } finally {
+            await setViewport(viewport);
+        }
+    });
+
     it('на телефоне не обрезает режимы и раскрывает длинный обзор', async () => {
         await setViewport({ width: 320, height: 844 });
         const answer = 'Перемещение по строкам текста в Vim. '.repeat(30);

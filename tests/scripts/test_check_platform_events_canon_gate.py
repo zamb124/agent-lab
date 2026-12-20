@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import scripts.gates.backend.platform_events as gate
+from scripts.gates.kit import source_files
 
 
 def test_local_command_reply_allows_succeeded_not_domain_updated() -> None:
@@ -15,17 +16,17 @@ def test_local_command_reply_allows_succeeded_not_domain_updated() -> None:
 
 
 def test_ui_factory_resource_path() -> None:
-    assert gate._is_ui_factory_resource_path(
+    assert gate.is_ui_factory_resource_path(
         "apps/crm/ui/events/resources/notes.resource.js"
     )
-    assert gate._is_ui_factory_resource_path(
+    assert gate.is_ui_factory_resource_path(
         "core/frontend/static/lib/events/resources/foo.resource.js"
     )
-    assert not gate._is_ui_factory_resource_path("apps/crm/ui/pages/note-page.js")
-    assert not gate._is_ui_factory_resource_path("apps/sync/events.py")
+    assert not gate.is_ui_factory_resource_path("apps/crm/ui/pages/note-page.js")
+    assert not gate.is_ui_factory_resource_path("apps/sync/events.py")
 
 
-def test_handler_reaches_http_via_method_graph() -> None:
+def test_handler_reaches_reload_via_method_graph() -> None:
     text = """
     connectedCallback() {
         this.useEvent('crm/note/updated', (event) => {
@@ -39,43 +40,51 @@ def test_handler_reaches_http_via_method_graph() -> None:
         this._cardOp.run({ entity_id: 'x' });
     }
     """
-    bodies = gate._extract_method_bodies(text)
-    handler = "(event) => { this._onNotePush(event); }"
-    resolved = handler + "\n" + bodies["_onNotePush"]
-    assert gate._handler_reaches_http(resolved, bodies) is True
+    assert gate.check_push_handlers(text, "card.ts") == [
+        "card.ts:3: useEvent(crm/note/updated) → load/reload (merge in factory extraReducer)"
+    ]
 
 
 def test_handler_ui_flags_only_no_http() -> None:
     text = """
+    connectedCallback() {
+        this.useEvent('crm/note/updated', e => this._patchFromPush(e.payload));
+        this.useEvent(CoreEvents.AUTH_COMPANY_SWITCHED, () => this._cardOp.run());
+    }
     _patchFromPush(payload) {
         this._markdownFormatting = false;
         this.requestUpdate();
     }
     """
-    bodies = gate._extract_method_bodies(text)
-    handler = "(event) => { this._patchFromPush(event.payload); }"
-    resolved = handler + "\n" + bodies["_patchFromPush"]
-    assert gate._handler_reaches_http(resolved, bodies) is False
+    assert gate.check_push_handlers(text, "card.ts") == []
 
 
-def test_collect_ui_factory_ignores_pages(tmp_path: Path, monkeypatch) -> None:
+def test_collect_ui_factory_ignores_pages(tmp_path: Path) -> None:
     root = tmp_path
     page = root / "apps" / "crm" / "ui" / "pages" / "note-page.js"
     page.parent.mkdir(parents=True)
-    page.write_text(
+    _ = page.write_text(
         "this.useEvent('crm/note/updated', () => {});",
         encoding="utf-8",
     )
     resource = root / "apps" / "crm" / "ui" / "events" / "resources" / "notes.resource.js"
     resource.parent.mkdir(parents=True)
-    resource.write_text(
+    _ = resource.write_text(
         "case 'crm/note/updated': return state;",
         encoding="utf-8",
     )
-    monkeypatch.setattr(gate, "ROOT", root)
     files = [page, resource]
-    consumed = gate._collect_ui_factory_consumed_types(files)
+    consumed = gate.collect_ui_factory_consumed_types(files, root=root)
     assert "crm/note/updated" in consumed
     # page path alone would not be enough if only page existed
-    page_only = gate._collect_ui_factory_consumed_types([page])
+    page_only = gate.collect_ui_factory_consumed_types([page], root=root)
     assert "crm/note/updated" not in page_only
+
+
+def test_event_gates_skip_generated_copies(tmp_path: Path) -> None:
+    for directory in ("ui", "ui-dist", "embed-dist", "vendor", "node_modules"):
+        path = tmp_path / "apps/flows" / directory / "index.js"
+        path.parent.mkdir(parents=True)
+        _ = path.write_text("export {}")
+    files = source_files(("apps",), {".js"}, root=tmp_path, exclude=frozenset({"vendor"}))
+    assert files == [tmp_path / "apps/flows/ui/index.js"]

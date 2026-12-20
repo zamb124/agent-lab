@@ -181,23 +181,13 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
             .skeleton {
                 height: 52px;
                 border-radius: var(--radius-xl);
-                background: linear-gradient(90deg, var(--bg-secondary) 25%, var(--bg-surface) 50%, var(--bg-secondary) 75%);
-                background-size: 200% 100%;
-                animation: tsd-shimmer 1.4s ease-in-out infinite;
             }
-            .name-shimmer {
+            .name-placeholder {
                 display: inline-block;
                 width: 140px;
                 height: 14px;
                 border-radius: var(--radius-md);
-                background: linear-gradient(90deg, var(--bg-secondary) 25%, var(--bg-surface) 50%, var(--bg-secondary) 75%);
-                background-size: 200% 100%;
-                animation: tsd-shimmer 1.4s ease-in-out infinite;
                 vertical-align: middle;
-            }
-            @keyframes tsd-shimmer {
-                from { background-position: 200% 0; }
-                to { background-position: -200% 0; }
             }
             .actions {
                 display: flex;
@@ -290,7 +280,8 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
         return this._res?.quantity ?? null;
     }
 
-    override updated(changed: PropertyValues): void {
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         const res = this._res;
         const entityId = res?.entity_id;
         const key = typeof entityId === 'string' && entityId !== ''
@@ -356,7 +347,7 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
         if (this._entityKind !== 'lot') return '';
         if (lot === null) {
             return this._lotsList.busy
-                ? html`<div class="lot-card"><div class="skeleton"></div></div>`
+                ? html`<div class="lot-card"><div class="skeleton motion-skeleton"></div></div>`
                 : '';
         }
         const exp = typeof lot.expiration_at === 'string' && lot.expiration_at !== '' ? lot.expiration_at.slice(0, 10) : null;
@@ -413,7 +404,7 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
         return html`
             <div class="quant-row">
                 <span class="quant-loc">
-                    ${name !== null ? name : html`<span class="name-shimmer"></span>`}
+                    ${name !== null ? name : html`<span class="name-placeholder motion-skeleton"></span>`}
                 </span>
                 <span class="quant-res">${Number(reserved) > 0 ? this.t('entity.reserved', { qty: tsdFormatQty(reserved) }) : ''}</span>
                 <span class="quant-qty">${tsdFormatQty(qty)}</span>
@@ -433,9 +424,9 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
         return html`
             <div class="section-title">${this.t('entity.stock_title')}</div>
             ${this._quants.loading ? html`
-                <div class="quant-list">
-                    <div class="skeleton"></div>
-                    <div class="skeleton"></div>
+                <div class="quant-list motion-skeleton-group">
+                    <div class="skeleton motion-skeleton"></div>
+                    <div class="skeleton motion-skeleton"></div>
                 </div>
             ` : items.length === 0 ? html`
                 <div class="empty">${this.t('entity.stock_empty')}</div>

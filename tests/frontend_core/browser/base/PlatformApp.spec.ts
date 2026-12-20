@@ -6,7 +6,7 @@
 import { installFetchMock } from '../helpers/fake-fetch.js';
 import { setViewport } from '@web/test-runner-commands';
 import { html as litHtml } from 'lit';
-import { fixture, html, expect, elementUpdated } from '../helpers/render.js';
+import { fixture, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState } from '../helpers/reset.js';
 import { PlatformApp } from '@platform/lib/base/PlatformApp.js';
 import type { PlatformAssistantStaticConfig } from '@platform/lib/base/PlatformApp.js';
@@ -150,7 +150,8 @@ describe('PlatformApp: render', () => {
         expect(lara.config.companyId).to.equal('c1');
     });
 
-    it('на телефоне лента, пять вкладок и ассистент занимают разные области', async () => {
+    it('на телефоне лента, пять вкладок и ассистент занимают разные области', async function () {
+        this.timeout(12_000);
         await ensureTokensLoaded();
         const viewport = { width: window.innerWidth, height: window.innerHeight };
         class App extends PlatformApp {
@@ -193,13 +194,30 @@ describe('PlatformApp: render', () => {
                 expect(rect.height).to.be.at.least(48);
                 expect(rect.right).to.be.at.most(button.left);
             }
+            app.style.removeProperty('--app-vh');
             const lastTab = tabs.item(tabs.length - 1);
+            for (const width of [521, 600, 767]) {
+                await setViewport({ width, height: 820 });
+                await waitUntil(() => launcher.getBoundingClientRect().right > width - 48);
+                expect(drawer.getAttribute('data-drawer-gestures')).to.equal('off');
+                expect(lastTab.getBoundingClientRect().right).to.be.at.most(launcher.getBoundingClientRect().left);
+            }
+            for (const width of [768, 1290]) {
+                await setViewport({ width, height: 800 });
+                await waitUntil(() => drawer.getAttribute('data-drawer-gestures') === 'on'
+                    && launcher.getBoundingClientRect().right > width - 48);
+                expect(launcher.getBoundingClientRect().bottom).to.be.greaterThan(752);
+                const reserved = document.documentElement.style.getPropertyValue('--platform-launcher-inline-end-inset');
+                expect(parseFloat(reserved)).to.be.within(58, 100);
+            }
+            await setViewport({ width: 320, height: 640 });
+            await waitUntil(() => drawer.getAttribute('data-drawer-gestures') === 'off');
             const before = lastTab.getBoundingClientRect().right;
+            expect(before).to.be.at.most(launcher.getBoundingClientRect().left);
             qs(shadow(drawer), 'platform-flow-ui').dispatchEvent(new Event('flow-ui-unavailable'));
             await elementUpdated(drawer);
             expect(launcher.isConnected).to.equal(false);
             expect(lastTab.getBoundingClientRect().right).to.be.greaterThan(before);
-            app.style.removeProperty('--app-vh');
             await setViewport({ width: 1024, height: 768 });
             expect(nav.getClientRects().length).to.equal(0);
             expect(qs(root, '.main').getBoundingClientRect().height).to.equal(innerHeight);
@@ -232,6 +250,18 @@ describe('PlatformApp: render', () => {
         await elementUpdated(el);
         expect(q(shadow(el), '.public-route')).to.exist;
         expect(q(shadow(el), 'flow-ui-drawer')).to.equal(null);
+    });
+
+    it('Sync keeps the assistant in the chat header and restores the launcher outside the channel', () => {
+        expect(SyncApp.prototype.shouldShowAssistantLauncher('channel')).to.equal(false);
+        expect(SyncApp.prototype.shouldShowAssistantLauncher('shell')).to.equal(true);
+    });
+
+    it('keeps a single assistant entry in the editor and evaluation headers', () => {
+        for (const route of ['flow_canvas', 'flow_editor', 'flow_editor_branch', 'flow_evaluation', 'flow_evaluation_branch']) {
+            expect(FlowsApp.prototype.shouldShowAssistantLauncher(route)).to.equal(false);
+        }
+        expect(FlowsApp.prototype.shouldShowAssistantLauncher('list')).to.equal(true);
     });
 
     it('service apps hide Lara on public guest routes', () => {

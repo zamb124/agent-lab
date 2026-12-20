@@ -127,18 +127,6 @@ export class PlatformSchemaEditor extends PlatformElement {
                 min-height: 0;
                 height: 100%;
             }
-            .toolbar {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-2);
-            }
-            .toolbar-end {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-            }
             .banner {
                 display: flex;
                 align-items: flex-start;
@@ -274,19 +262,14 @@ export class PlatformSchemaEditor extends PlatformElement {
         this._suppressValueSync = false;
     }
 
-    override connectedCallback(): void {
-        super.connectedCallback();
-        this._hydrateFromValue(this.value, { forceMode: true });
-    }
-
-    override updated(changed: PropertyValues): void {
-        super.updated?.(changed);
+    override willUpdate(changed: PropertyValues): void {
+        super.willUpdate(changed);
         if (changed.has('minHeight')) {
             const value = Number.isFinite(this.minHeight) ? this.minHeight : 220;
             this.style.setProperty('--schema-editor-min-height', `${value}px`);
         }
-        if (changed.has('value') && !this._suppressValueSync) {
-            this._hydrateFromValue(this.value, { forceMode: false });
+        if ((!this.hasUpdated || changed.has('value')) && !this._suppressValueSync) {
+            this._hydrateFromValue(this.value, { forceMode: !this.hasUpdated });
         }
         if (changed.has('mode') && typeof this.mode === 'string' && this.mode.length > 0) {
             this._internalMode = this.mode === 'json' ? 'json' : 'form';
@@ -631,7 +614,7 @@ export class PlatformSchemaEditor extends PlatformElement {
             <div class="json-wrap">
                 <platform-json-editor
                     validate-json
-                    show-toolbar="false"
+                    .showToolbar=${false}
                     ?fill-parent=${this.fillParent}
                     ?readonly=${this.readonly}
                     .minHeight=${this.minHeight}
@@ -660,25 +643,13 @@ export class PlatformSchemaEditor extends PlatformElement {
             },
         ];
         return html`
-            <div class="toolbar">
-                <platform-segmented-control
-                    density="compact"
-                    .value=${mode}
-                    .items=${modeItems}
-                    aria-label=${this.t('schema_editor.mode_aria')}
-                    @change=${this._onModeChange}
-                ></platform-segmented-control>
-                <div class="toolbar-end">
-                    ${mode === 'form' && !this._advanced && !this.readonly
-                        ? html`
-                            <platform-button variant="ghost" density="compact" @click=${this._addParameter}>
-                                <platform-icon name="plus" size="14"></platform-icon>
-                                ${this.t('schema_editor.add_parameter')}
-                            </platform-button>
-                        `
-                        : nothing}
-                </div>
-            </div>
+            <platform-segmented-control
+                density="compact"
+                .value=${mode}
+                .items=${modeItems}
+                aria-label=${this.t('schema_editor.mode_aria')}
+                @change=${this._onModeChange}
+            ></platform-segmented-control>
             ${this._renderAdvancedBanner()}
             ${mode === 'json' ? this._renderJson() : this._renderForm()}
         `;

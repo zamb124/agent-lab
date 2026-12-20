@@ -11,6 +11,7 @@ import type { ResourceController } from '@platform/lib/base/use-resource.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { groupQuants } from '../_helpers/stock-location-tree.js';
 import type { StockLocation, StockQuant } from '@platform/lib/events/wire/stock.gen.js';
+import '@platform/lib/components/platform-filter-bar.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-searchable-combobox.js';
@@ -146,7 +147,7 @@ export class StockStockReportPage extends PlatformPage {
             label: typeof p.name === 'string' && p.name !== '' ? p.name : (p.product_id as string),
         }));
         return html`
-            <div class="toolbar">
+            <platform-filter-bar .activeCount=${[this._warehouseId, this._productId, this._mode !== 'location', this._includeEmpty].filter(Boolean).length}>
                 <platform-searchable-combobox density="dense"
                     .label=${this.t('report.warehouse')}
                     .placeholder=${this.t('report.all_warehouses')}
@@ -181,7 +182,7 @@ export class StockStockReportPage extends PlatformPage {
                         @change=${(e: Event) => { this._includeEmpty = (e.target as HTMLInputElement).checked; }} />
                     ${this.t('report.include_empty')}
                 </label>
-            </div>
+            </platform-filter-bar>
         `;
     }
 

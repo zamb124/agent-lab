@@ -88,119 +88,11 @@ function _truncateText(text: unknown, maxLen = 180) {
     return `${text.slice(0, maxLen - 1)}…`;
 }
 
-const PYTHON_KEYWORDS = new Set([
-    'False', 'None', 'True', 'and', 'as', 'assert', 'async', 'await', 'break', 'class', 'continue',
-    'def', 'del', 'elif', 'else', 'except', 'finally', 'for', 'from', 'global', 'if', 'import',
-    'in', 'is', 'lambda', 'nonlocal', 'not', 'or', 'pass', 'raise', 'return', 'try', 'while',
-    'with', 'yield',
-]);
-
-function presentText(value: unknown): string {
-    if (value === undefined || value === null || value === false || value === 0 || value === '') return '';
-    if (typeof value === 'number' && !Number.isFinite(value)) return '';
-    return String(value);
-}
-
-function _sdkMethodName(raw: unknown) {
-    let name = presentText(raw)
-        .replace(/[^0-9A-Za-z_]/g, '_')
-        .replace(/^_+|_+$/g, '');
-    if (name.length === 0) {
-        name = 'tool';
-    }
-    if (/^[0-9]/.test(name)) {
-        name = `tool_${name}`;
-    }
-    if (name === 'call' || name === 'then') {
-        name = `tool_${name}`;
-    }
-    return name;
-}
-
-function _exportedMethodName(raw: unknown) {
-    const matched = presentText(raw).match(/[0-9A-Za-z]+/g);
-    const parts = matched === null ? [] : matched;
-    if (parts.length === 0) {
-        return 'Call';
-    }
-    let name = parts.map((part) => `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`).join('');
-    if (/^[0-9]/.test(name)) {
-        name = `Call${name}`;
-    }
-    return name;
-}
-
-function _jsonString(value: unknown) {
-    return JSON.stringify(String(value));
-}
-
-function _schemaProperties(schema: unknown) {
-    if (!isPlainObject(schema) || !isPlainObject(schema.properties)) {
-        return {};
-    }
-    const out: Record<string, Record<string, unknown>> = {};
-    for (const [name, prop] of Object.entries(schema.properties)) {
-        if (isPlainObject(prop)) {
-            out[name] = prop;
-        }
-    }
-    return out;
-}
-
 function _parametersSchemaObject(schema: unknown) {
     if (isPlainObject(schema) && schema.type === 'object' && isPlainObject(schema.properties)) {
         return schema;
     }
     return { type: 'object', properties: {}, required: [] };
-}
-
-function _toolCallCode(language: string, toolId: string, parametersSchema: unknown) {
-    const lang = normalizeFlowCodeLanguage(language);
-    const method = _sdkMethodName(toolId);
-    const exported = _exportedMethodName(method);
-    const argNames = Object.keys(_schemaProperties(parametersSchema));
-    if (lang === 'python') {
-        const direct = argNames.length > 0
-            && argNames.every((name) => /^[A-Za-z_][0-9A-Za-z_]*$/.test(name) && !PYTHON_KEYWORDS.has(name));
-        if (direct) {
-            const kwargs = argNames.map((name) => `        ${name}=args[${_jsonString(name)}]`).join(',\n');
-            return `async def run(args, state):\n    result = await tools.${method}(\n${kwargs},\n    )\n    return {"result": result}\n`;
-        }
-        if (argNames.length > 0) {
-            const entries = argNames.map((name) => `        ${_jsonString(name)}: args[${_jsonString(name)}],`).join('\n');
-            return `async def run(args, state):\n    result = await tools.call(${_jsonString(toolId)}, **{\n${entries}\n    })\n    return {"result": result}\n`;
-        }
-        return `async def run(args, state):\n    result = await tools.${method}()\n    return {"result": result}\n`;
-    }
-    if (lang === 'javascript' || lang === 'typescript') {
-        const payload = argNames.length > 0
-            ? `{\n${argNames.map((name) => `    ${_jsonString(name)}: args[${_jsonString(name)}],`).join('\n')}\n  }`
-            : '{}';
-        return `async function run(args, state) {\n  const result = await tools.${method}(${payload});\n  return {result};\n}\n`;
-    }
-    if (lang === 'go') {
-        const payload = argNames.length > 0
-            ? `map[string]any{\n${argNames.map((name) => `        ${_jsonString(name)}: args[${_jsonString(name)}],`).join('\n')}\n    }`
-            : 'map[string]any{}';
-        return `package main\n\nfunc run(args map[string]any, state map[string]any) (any, error) {\n    result, err := tools.${exported}(${payload})\n    if err != nil {\n        return nil, err\n    }\n    return map[string]any{"result": result}, nil\n}\n`;
-    }
-    const payload = argNames.length > 0
-        ? `new Dictionary<string, object?> {\n${argNames.map((name) => `        [${_jsonString(name)}] = args[${_jsonString(name)}],`).join('\n')}\n    }`
-        : 'new Dictionary<string, object?>()';
-    return `using System.Collections.Generic;\nusing System.Threading.Tasks;\n\nasync Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)\n{\n    var result = await tools.${exported}(${payload});\n    return new Dictionary<string, object?> { ["result"] = result };\n}\n`;
-}
-
-function _generatedToolConfig(t: unknown, language: string) {
-    if (!isPlainObject(t) || typeof t.tool_id !== 'string' || t.tool_id.length === 0) {
-        throw new Error('flows-library-picker-modal: tool config requires tool_id');
-    }
-    const parametersSchema = _parametersSchemaObject(t.parameters_schema);
-    return {
-        tool_id: t.tool_id,
-        code: _toolCallCode(language, t.tool_id, parametersSchema),
-        language: normalizeFlowCodeLanguage(language),
-        parameters_schema: parametersSchema,
-    };
 }
 
 export class FlowsLibraryPickerModal extends PlatformModal {
@@ -740,6 +632,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
     private _toolsAll: OpController;
     private _toolTagGroups: OpController;
     private _codeTemplates: OpController;
+    private _toolSource: OpController;
     private _codeParseSignature: OpController;
     private _mcpServers: ResourceController;
     private _syncOp: OpController;
@@ -789,6 +682,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
         this._toolsAll = this.useOp('flows/tools_all');
         this._toolTagGroups = this.useOp('flows/tool_tag_groups');
         this._codeTemplates = this.useOp('flows/code_templates');
+        this._toolSource = this.useOp('flows/code_tool_source');
         this._codeParseSignature = this.useOp('flows/code_parse_signature');
         this._mcpServers = this.useResource('flows/mcp_servers', { autoload: false });
         this._syncOp = this.useOp('flows/mcp_server_sync');
@@ -1122,7 +1016,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
         }
         const name = typeof t.name === 'string' && t.name.length > 0 ? t.name : id;
         return {
-            tool_id: id,
+            tool_id: typeof t.tool_id === 'string' ? t.tool_id : id,
             title: name,
             description: typeof t.description === 'string' ? t.description : '',
             tags: _tagsFromItem(t),
@@ -1881,11 +1775,9 @@ export class FlowsLibraryPickerModal extends PlatformModal {
             if (!isPlainObject(t)) {
                 return;
             }
-            if (t._pickerSource === 'catalog') {
+            if (!this._toolSource.busy && !this._codeParseSignature.busy) {
                 void this._commitTemplate(t);
-                return;
             }
-            this._commitTool(t);
             return;
         }
         const fn = this.onPick;
@@ -1945,57 +1837,32 @@ export class FlowsLibraryPickerModal extends PlatformModal {
         return { type: 'object', properties: {}, required: [] };
     }
 
-    async _commitTemplate(t: unknown) {
-        if (!isPlainObject(t)) {
-            return;
-        }
-        if (!isPlainObject(t) || typeof t.code !== 'string' || t.code.length === 0) {
-            return;
-        }
+    async _commitTemplate(t: Record<string, unknown>) {
         const fn = this.onCommit;
-        const language = normalizeFlowCodeLanguage(t.language);
-        const parsed = isPlainObject(t.parameters_schema) || language !== 'python'
-            ? null
-            : await this._codeParseSignature.run({
-                code: t.code,
-            });
+        if (typeof fn !== 'function' || typeof t.tool_id !== 'string' || !t.tool_id) {
+            throw new Error('flows-library-picker-modal: missing template or commit handler');
+        }
+        const language = normalizeFlowCodeLanguage(this._codeLanguage);
+        let code = t.code;
+        if (!_hasInlineCode(t)) {
+            const result = await this._toolSource.run({ tool_path: t.tool_id, language });
+            if (result === null) return;
+            if (!isPlainObject(result) || result.path !== t.tool_id) {
+                throw new Error('flows-library-picker-modal: unexpected SDK template');
+            }
+            code = result.source;
+        }
+        if (typeof code !== 'string' || !code.trim()) {
+            throw new Error('flows-library-picker-modal: empty code template');
+        }
+        const parse = t._pickerSource === 'catalog' && !isPlainObject(t.parameters_schema) && language === 'python';
+        const parsed = parse ? await this._codeParseSignature.run({ code }) : null;
+        if (parse && parsed === null) return;
+        if (!this.open || this.onCommit !== fn || this._codeLanguage !== language) return;
+        const config = { code, language, parameters_schema: this._templateParametersSchema(t, parsed) };
+        const nodeName = typeof t.title === 'string' && t.title.length > 0 ? t.title : t.tool_id;
         this.close();
-        if (typeof fn === 'function') {
-            const cfg: Record<string, unknown> = {
-                code: t.code,
-                language,
-            };
-            cfg.parameters_schema = this._templateParametersSchema(t, parsed);
-            const nodeName = typeof t.name === 'string' && t.name.length > 0
-                ? t.name
-                : (typeof t.id === 'string' ? t.id : 'code');
-            queueMicrotask(() => {
-                fn({ config: cfg, nodeName });
-            });
-        }
-    }
-
-    _commitTool(t: unknown) {
-        if (!isPlainObject(t) || typeof t.tool_id !== 'string' || t.tool_id.length === 0) {
-            return;
-        }
-        const generated = _hasInlineCode(t) ? null : _generatedToolConfig(t, this._codeLanguage);
-        const fn = this.onCommit;
-        this.close();
-        if (typeof fn === 'function') {
-            const cfg = generated || {
-                tool_id: t.tool_id,
-                code: t.code,
-                language: normalizeFlowCodeLanguage(t.language),
-                parameters_schema: _parametersSchemaObject(t.parameters_schema),
-            };
-            const nodeName = typeof t.title === 'string' && t.title.length > 0
-                ? t.title
-                : t.tool_id;
-            queueMicrotask(() => {
-                fn({ config: cfg, nodeName });
-            });
-        }
+        queueMicrotask(() => fn({ config, nodeName }));
     }
 
     _renderToolPickResults() {
@@ -2053,6 +1920,9 @@ export class FlowsLibraryPickerModal extends PlatformModal {
         // Один outer-template: toolbar (search) не уничтожается при смене results/spinner/empty.
         return html`
             ${this._renderToolPickerToolbar()}
+            ${this._isCodeNodeTemplates() && this._toolSource.error
+                ? html`<p role="alert" class="lib-load-error-detail">${this._toolSource.error}</p>`
+                : nothing}
             ${this._renderToolPickResults()}
         `;
     }

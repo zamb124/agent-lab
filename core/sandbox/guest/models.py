@@ -130,7 +130,7 @@ class GuestRebuildRequest(StrictBaseModel):
     invoke_kind: GuestInvokeKind
     invoke_argv: list[str]
     invoke_listen_port: int | None = None
-    files: list[CodeAgentSourceFile]
+    files: dict[str, str]
     git_url: str | None = None
     source_sha: str | None = None
 

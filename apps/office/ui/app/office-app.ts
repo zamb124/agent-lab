@@ -216,7 +216,11 @@ export class OfficeApp extends PlatformApp {
     }
 
     override shouldRenderPlatformAssistant(routeKey: string | null) {
-        return routeKey !== 'documents_public_preview';
+        return routeKey !== 'documents_public_preview' && routeKey !== 'document_editor_embed';
+    }
+
+    override shouldShowAssistantLauncher(routeKey: string | null) {
+        return routeKey !== 'document_editor';
     }
 
     override async getPlatformAssistantContextVariables(routeKey: string, params: Record<string, string>): Promise<Record<string, unknown>> {

@@ -1,0 +1,212 @@
+macOS · Swift
+JPEG 2048x2048 691667 bytes, rejected both cuts and wrong type
+full 1.616459584 seconds
+full 26402 encrypted bytes
+cached 0.0048295 seconds
+cached 0 encrypted bytes
+changed one bit at offset 10229 of 20423
+interrupt 0.995633583 seconds
+interrupt 12288 encrypted bytes
+full 1.434762542 seconds
+full 26402 encrypted bytes
+slow 3.019711 seconds
+slow 4096 encrypted bytes
+interrupt 1.1550035 seconds
+interrupt 12288 encrypted bytes
+full 1.369001875 seconds
+full 26402 encrypted bytes
+cached 0.004563542 seconds
+cached 0 encrypted bytes
+
+iOS Simulator · Swift
+JPEG 2048x2048 691667 bytes, rejected both cuts and wrong type
+full 1.391420542 seconds
+full 26424 encrypted bytes connections 1 {'connected_ms': 327, 'first_ms': 652, 'last_ms': 1375, 'past_cut_ms': 983}
+cached 0.006138167 seconds
+cached 0 encrypted bytes connections 0 {}
+changed one bit at offset 10229 of 20423
+interrupt 1.019648583 seconds
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 330, 'first_ms': 656, 'last_ms': 1005}
+full 1.379748709 seconds
+full 26424 encrypted bytes connections 1 {'connected_ms': 343, 'first_ms': 703, 'last_ms': 1362, 'past_cut_ms': 1035}
+slow 3.020651417 seconds
+slow 4096 encrypted bytes connections 1 {'connected_ms': 318, 'first_ms': 1136, 'last_ms': 2643}
+interrupt 1.038491833 seconds
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 327, 'first_ms': 662, 'last_ms': 1027}
+full 1.446718541 seconds
+full 26424 encrypted bytes connections 1 {'connected_ms': 330, 'first_ms': 739, 'last_ms': 1430, 'past_cut_ms': 1070}
+cached 0.005404083 seconds
+cached 0 encrypted bytes connections 0 {}
+
+iOS Simulator · APNs Sandbox & Swift
+io.linnex.app timer registration active → cleared
+io.linnex.agents.app timer registration active → cleared
+JPEG 2048x2048 691667 bytes, rejected both cuts and wrong type
+full 1.350773417 seconds
+full 26424 encrypted bytes connections 1 {'connected_ms': 332, 'first_ms': 668, 'last_ms': 1330, 'past_cut_ms': 1004}
+cached 0.005668333 seconds
+cached 0 encrypted bytes connections 0 {}
+changed one bit at offset 10229 of 20423
+interrupt 1.010798666 seconds
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 328, 'first_ms': 656, 'last_ms': 999}
+full 1.505012875 seconds
+full 26402 encrypted bytes connections 1 {'connected_ms': 388, 'first_ms': 713, 'last_ms': 1482, 'past_cut_ms': 1142}
+slow 3.018566458 seconds
+slow 4096 encrypted bytes connections 1 {'connected_ms': 383, 'first_ms': 1200, 'last_ms': 2705}
+interrupt 0.985567583 seconds
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 310, 'first_ms': 637, 'last_ms': 972}
+full 1.43011625 seconds
+full 26424 encrypted bytes connections 1 {'connected_ms': 344, 'first_ms': 682, 'last_ms': 1408, 'past_cut_ms': 1081}
+cached 0.005923084 seconds
+cached 0 encrypted bytes connections 0 {}
+
+Android 15 · FCM · android
+slow 4794 encrypted bytes
+io.linnex.app slow 0 cache bytes
+full 25350 encrypted bytes
+io.linnex.app full 20311 cache bytes
+cached 0 encrypted bytes
+io.linnex.app cached 20311 cache bytes
+io.linnex.app changed one bit at offset 10174 of 20311
+interrupt 12288 encrypted bytes
+io.linnex.app interrupt 20311 cache bytes
+full 25350 encrypted bytes
+io.linnex.app full 20311 cache bytes
+interrupt 12288 encrypted bytes
+io.linnex.app interrupt 4 cache bytes
+full 25350 encrypted bytes
+io.linnex.app full 20311 cache bytes
+slow 4794 encrypted bytes
+io.linnex.agents.app slow 0 cache bytes
+full 25350 encrypted bytes
+io.linnex.agents.app full 20311 cache bytes
+cached 0 encrypted bytes
+io.linnex.agents.app cached 20311 cache bytes
+io.linnex.agents.app changed one bit at offset 10174 of 20311
+interrupt 12288 encrypted bytes
+io.linnex.agents.app interrupt 20311 cache bytes
+full 4974 encrypted bytes
+FAIL · missing 192x192 picture on full transfer step
+
+Android 15 · FCM · android2
+slow 4794 encrypted bytes connections 1 {'connected_ms': 318, 'first_ms': 1139, 'last_ms': 2985}
+io.linnex.app slow 0 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 398, 'first_ms': 722, 'last_ms': 1457, 'past_cut_ms': 1049}
+io.linnex.app full 20311 cache bytes
+cached 0 encrypted bytes connections 0 {}
+io.linnex.app cached 20311 cache bytes
+io.linnex.app changed one bit at offset 10174 of 20311
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 525, 'first_ms': 2098, 'last_ms': 2969}
+io.linnex.app interrupt 20311 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 906, 'first_ms': 1233, 'last_ms': 2080, 'past_cut_ms': 1748}
+io.linnex.app full 20311 cache bytes
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 331, 'first_ms': 1111, 'last_ms': 2406}
+io.linnex.app interrupt 4 cache bytes
+full 4794 encrypted bytes connections 1 {'connected_ms': 1347, 'first_ms': 2100, 'last_ms': 2100}
+FAIL · missing 192x192 picture on full transfer step
+
+Android 15 · FCM · android3
+slow 3972 encrypted bytes connections 1 {'connected_ms': 317, 'first_ms': 1558, 'last_ms': 3001}
+io.linnex.app slow 0 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 320, 'first_ms': 693, 'last_ms': 1375, 'past_cut_ms': 1058}
+io.linnex.app full 20311 cache bytes
+cached 0 encrypted bytes connections 0 {}
+io.linnex.app cached 20311 cache bytes
+io.linnex.app changed one bit at offset 10174 of 20311
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 399, 'first_ms': 730, 'last_ms': 1139}
+io.linnex.app interrupt 20311 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 378, 'first_ms': 719, 'last_ms': 1427, 'past_cut_ms': 1045}
+io.linnex.app full 20311 cache bytes
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 314, 'first_ms': 697, 'last_ms': 1022}
+io.linnex.app interrupt 4 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 419, 'first_ms': 741, 'last_ms': 1470, 'past_cut_ms': 1146}
+io.linnex.app full 20311 cache bytes
+slow 4794 encrypted bytes connections 1 {'connected_ms': 310, 'first_ms': 1142, 'last_ms': 2989}
+io.linnex.agents.app slow 0 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 318, 'first_ms': 680, 'last_ms': 1340, 'past_cut_ms': 1007}
+io.linnex.agents.app full 20311 cache bytes
+cached 0 encrypted bytes connections 0 {}
+io.linnex.agents.app cached 20311 cache bytes
+io.linnex.agents.app changed one bit at offset 10174 of 20311
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 371, 'first_ms': 693, 'last_ms': 1081}
+io.linnex.agents.app interrupt 20311 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 331, 'first_ms': 659, 'last_ms': 3072, 'past_cut_ms': 2401}
+FAIL · missing 192x192 picture on full transfer step
+
+Android 15 · FCM · android4
+slow 4794 encrypted bytes connections 1 {'connected_ms': 417, 'first_ms': 1242, 'last_ms': 3090}
+io.linnex.app slow 0 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 384, 'first_ms': 716, 'last_ms': 1435, 'past_cut_ms': 1049}
+io.linnex.app full 20311 cache bytes
+cached 0 encrypted bytes connections 0 {}
+io.linnex.app cached 20311 cache bytes
+io.linnex.app changed one bit at offset 10174 of 20311
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 1012, 'first_ms': 2122, 'last_ms': 3403}
+io.linnex.app interrupt 20311 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 330, 'first_ms': 837, 'last_ms': 1730, 'past_cut_ms': 1416}
+io.linnex.app full 20311 cache bytes
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 392, 'first_ms': 1644, 'last_ms': 2177}
+io.linnex.app interrupt 4 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 327, 'first_ms': 650, 'last_ms': 1501, 'past_cut_ms': 1169}
+io.linnex.app full 20311 cache bytes
+slow 4794 encrypted bytes connections 1 {'connected_ms': 388, 'first_ms': 1451, 'last_ms': 3311}
+io.linnex.agents.app slow 0 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 506, 'first_ms': 900, 'last_ms': 2223, 'past_cut_ms': 1801}
+io.linnex.agents.app full 20311 cache bytes
+cached 0 encrypted bytes connections 0 {}
+io.linnex.agents.app cached 20311 cache bytes
+io.linnex.agents.app changed one bit at offset 10174 of 20311
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 374, 'first_ms': 996, 'last_ms': 1573}
+io.linnex.agents.app interrupt 20311 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 394, 'first_ms': 963, 'last_ms': 2944, 'past_cut_ms': 2190}
+FAIL · missing 192x192 picture on full transfer step
+
+Android 15 · FCM · agents
+slow 3072 encrypted bytes connections 1 {'connected_ms': 311, 'first_ms': 2107, 'last_ms': 3111}
+io.linnex.agents.app slow 0 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 328, 'first_ms': 713, 'last_ms': 1347, 'past_cut_ms': 1036}
+io.linnex.agents.app full 20311 cache bytes
+cached 0 encrypted bytes connections 0 {}
+io.linnex.agents.app cached 20311 cache bytes
+io.linnex.agents.app changed one bit at offset 10174 of 20311
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 320, 'first_ms': 712, 'last_ms': 1060}
+io.linnex.agents.app interrupt 20311 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 326, 'first_ms': 648, 'last_ms': 1371, 'past_cut_ms': 1037}
+io.linnex.agents.app full 20311 cache bytes
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 313, 'first_ms': 705, 'last_ms': 1067}
+io.linnex.agents.app interrupt 4 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 310, 'first_ms': 661, 'last_ms': 1358, 'past_cut_ms': 1049}
+io.linnex.agents.app full 20311 cache bytes
+slow 4794 encrypted bytes connections 1 {'connected_ms': 398, 'first_ms': 1239, 'last_ms': 3084}
+io.linnex.app slow 0 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 341, 'first_ms': 760, 'last_ms': 1498, 'past_cut_ms': 1093}
+io.linnex.app full 20311 cache bytes
+cached 0 encrypted bytes connections 0 {}
+io.linnex.app cached 20311 cache bytes
+io.linnex.app changed one bit at offset 10174 of 20311
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 410, 'first_ms': 730, 'last_ms': 1156}
+io.linnex.app interrupt 20311 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 310, 'first_ms': 620, 'last_ms': 1287, 'past_cut_ms': 980}
+io.linnex.app full 20311 cache bytes
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 335, 'first_ms': 667, 'last_ms': 1003}
+io.linnex.app interrupt 4 cache bytes
+full 25350 encrypted bytes connections 1 {'connected_ms': 325, 'first_ms': 666, 'last_ms': 1314, 'past_cut_ms': 1003}
+io.linnex.app full 20311 cache bytes
+
+iOS Simulator · APNs remote end & Swift
+io.linnex.app timer registration active → cleared
+io.linnex.agents.app timer registration active → cleared
+JPEG 2048x2048 691667 bytes, rejected both cuts and wrong type
+full 2.3603715 seconds
+full 26424 encrypted bytes connections 1 {'connected_ms': 465, 'first_ms': 950, 'last_ms': 1970, 'past_cut_ms': 1629}
+cached 0.009122541 seconds
+cached 0 encrypted bytes connections 0 {}
+changed one bit at offset 10229 of 20423
+interrupt 1.082834333 seconds
+interrupt 12288 encrypted bytes connections 1 {'connected_ms': 370, 'first_ms': 713, 'last_ms': 1057}
+full 1.404988042 seconds
+full 26402 encrypted bytes connections 1 {'connected_ms': 338, 'first_ms': 690, 'last_ms': 1363, 'past_cut_ms': 1033}
+slow 3.023468041 seconds
+slow 4096 encrypted bytes connections 1 {'connected_ms': 399, 'first_ms': 1234, 'last_ms': 2741}
+interrupt 7380 encrypted bytes connections 1 {'connected_ms': 1430, 'first_ms': 1799, 'last_ms': 2919}
+FAIL · timeout before the scheduled cut

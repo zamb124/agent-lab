@@ -617,7 +617,7 @@
     "dl_os_linux-arm64-deb": "Linux · ARM64 · .deb",
     "dl_quickstart_title": "Quick start",
     "dl_step1": "Download the installer and install {platformName} Desktop.",
-    "dl_step2": "Click “Sign in with browser” and confirm the sign-in on the platform page.",
+    "dl_step2": "Click “Sign in” in the app. Choose a company or create your first one, then approve sign-in.",
     "dl_step3": "Choose a workspace folder and an agent — Lara, for example.",
     "gallery_section_label": "How it looks",
     "gallery_1_alt": "{platformName} Desktop: a live agent conversation with the memory panel open",

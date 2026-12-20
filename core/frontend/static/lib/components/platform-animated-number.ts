@@ -3,15 +3,11 @@
  */
 
 import { html, css } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import { keyed } from 'lit/directives/keyed.js';
+import { styleMap } from 'lit/directives/style-map.js';
+import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { formatPlatformNumber } from '@platform/lib/utils/format-platform-number.js';
-
-const DEFAULT_DURATION_MS = 400;
-
-function _easeOutCubic(t: number): number {
-    return 1 - ((1 - t) ** 3);
-}
 
 export class PlatformAnimatedNumber extends PlatformElement {
     static override properties: PropertyDeclarations = {
@@ -23,14 +19,8 @@ export class PlatformAnimatedNumber extends PlatformElement {
 
     declare value: number;
     declare locale: string;
-    declare durationMs: number;
+    declare durationMs: number | null;
     declare maximumFractionDigits: number;
-
-    _displayValue: number;
-    _animationFrameId: number | null;
-    _animationStartMs: number;
-    _animationFrom: number;
-    _animationTo: number;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -39,12 +29,15 @@ export class PlatformAnimatedNumber extends PlatformElement {
                 display: inline-block;
                 font-variant-numeric: tabular-nums;
             }
-            .value {
-                display: inline-block;
-                transition: opacity var(--motion-duration-micro) var(--motion-ease-standard);
+            .value { display: inline-block; }
+            @media (prefers-reduced-motion: no-preference) {
+                .changed {
+                    animation: metric-update var(--motion-duration-enter) var(--motion-ease-decelerate);
+                }
             }
-            .value.animating {
-                opacity: 0.92;
+            @keyframes metric-update {
+                from { opacity: 0.64; transform: translateY(0.12em); }
+                to { opacity: 1; transform: translateY(0); }
             }
         `,
     ];
@@ -53,78 +46,22 @@ export class PlatformAnimatedNumber extends PlatformElement {
         super();
         this.value = 0;
         this.locale = 'en';
-        this.durationMs = DEFAULT_DURATION_MS;
+        this.durationMs = null;
         this.maximumFractionDigits = 0;
-        this._displayValue = 0;
-        this._animationFrameId = null;
-        this._animationStartMs = 0;
-        this._animationFrom = 0;
-        this._animationTo = 0;
-    }
-
-    override disconnectedCallback(): void {
-        this._cancelAnimation();
-        super.disconnectedCallback();
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        if (changed.has('value')) {
-            this._animateTo(this.value);
-        }
-    }
-
-    override firstUpdated(): void {
-        if (this._displayValue === this.value) return;
-        this._displayValue = this.value;
-        this.requestUpdate();
-    }
-
-    _cancelAnimation(): void {
-        if (this._animationFrameId !== null) {
-            window.cancelAnimationFrame(this._animationFrameId);
-            this._animationFrameId = null;
-        }
-    }
-
-    _animateTo(nextValue: number): void {
-        if (typeof nextValue !== 'number' || !Number.isFinite(nextValue)) {
-            throw new Error('platform-animated-number: value must be finite number');
-        }
-        this._cancelAnimation();
-        this._animationFrom = this._displayValue;
-        this._animationTo = nextValue;
-        if (this._animationFrom === this._animationTo) {
-            return;
-        }
-        this._animationStartMs = performance.now();
-        const step = (now: number): void => {
-            const elapsed = now - this._animationStartMs;
-            const progress = Math.min(elapsed / this.durationMs, 1);
-            const eased = _easeOutCubic(progress);
-            this._displayValue = this._animationFrom + ((this._animationTo - this._animationFrom) * eased);
-            this.requestUpdate();
-            if (progress < 1) {
-                this._animationFrameId = window.requestAnimationFrame(step);
-            } else {
-                this._displayValue = this._animationTo;
-                this._animationFrameId = null;
-                this.requestUpdate();
-            }
-        };
-        this._animationFrameId = window.requestAnimationFrame(step);
-    }
-
-    _formattedValue(): string {
-        return formatPlatformNumber(Math.round(this._displayValue), this.locale, {
-            maximumFractionDigits: this.maximumFractionDigits,
-        });
     }
 
     override render(): TemplateResult {
-        const animating = this._animationFrameId !== null;
-        return html`
-            <span class="value ${animating ? 'animating' : ''}">${this._formattedValue()}</span>
-        `;
+        if (!Number.isFinite(this.value)) {
+            throw new Error('platform-animated-number: value must be finite number');
+        }
+        const formatted = formatPlatformNumber(this.value, this.locale, {
+            maximumFractionDigits: this.maximumFractionDigits,
+        });
+        const animationDuration = this.durationMs === null ? null : `${this.durationMs}ms`;
+        return html`${keyed(formatted, html`
+            <span class="value ${this.hasUpdated ? 'changed' : ''}"
+                style=${styleMap({ animationDuration })}>${formatted}</span>
+        `)}`;
     }
 }
 

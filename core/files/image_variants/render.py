@@ -33,7 +33,7 @@ class RenderedImageVariant:
     sha256: str
 
 
-def _to_rgb(image: Image.Image) -> Image.Image:
+def to_rgb(image: Image.Image) -> Image.Image:
     """RGB без альфы: прозрачность кладётся на белый фон."""
     if image.mode in ("RGBA", "LA") or (image.mode == "P" and "transparency" in image.info):
         rgba = image.convert("RGBA")
@@ -57,7 +57,7 @@ def render_variant(
         image = Image.open(BytesIO(data))
     except Image.UnidentifiedImageError as exc:
         raise ValueError("file content is not a decodable image") from exc
-    rgb = _to_rgb(ImageOps.exif_transpose(image))
+    rgb = to_rgb(ImageOps.exif_transpose(image))
     width, height = rgb.size
     if square:
         side = min(size_px, width, height)

@@ -8,7 +8,7 @@ API эндпоинты для авторизации.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Form, HTTPException, Query, Request
@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 from pydantic import Field as PydanticField
 
+from core.api.companies import current_company_membership
 from core.app_state import get_request_token_data
 from core.config import get_settings
 from core.di.platform import Di, PlatformDi
@@ -540,16 +541,24 @@ async def probe_current_session(request: Request):
 
 
 @bootstrap_router.get("/me")
-async def get_current_user(request: Request, di: Di):
-    """
-    Возвращает полную информацию о текущем авторизованном пользователе.
-    """
+async def get_current_user(request: Request, di: Di, view: Literal["launch"] | None = None):
+    """Профиль пользователя или минимальные данные для перехода на домен компании."""
     token_data = _require_token_data(request)
 
     user = await di.auth_service.get_user(token_data.user_id)
 
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+
+    if view == "launch":
+        # The cookie identifies this device's company. Another device may have
+        # changed the profile default since sign-in.
+        membership = await current_company_membership(user, token_data.company_id)
+        return {
+            "user_id": user.user_id,
+            "company_id": membership.company_id if membership else None,
+            "subdomain": membership.subdomain if membership else None,
+        }
 
     # Sole PDP for UI admin mutate gates (not JWT roster roles).
     can_admin = await di.authz_service.check_company_admin(
@@ -594,24 +603,25 @@ async def switch_company(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    if payload.company_id not in user.companies:
-        raise HTTPException(status_code=403, detail='No access to the selected company')
-
-    user.active_company_id = payload.company_id
+    membership = await current_company_membership(user, payload.company_id)
+    if membership is None:
+        raise HTTPException(status_code=403, detail="No access to the selected company")
+    user.active_company_id = membership.company_id
     _ = await di.auth_service.save_user(user)
 
-    company_roles = user.companies[payload.company_id]
     token_service = get_token_service()
     issued_token = token_service.create_token(
         user_id=user.user_id,
-        company_id=payload.company_id,
-        roles=company_roles,
+        company_id=membership.company_id,
+        roles=membership.role,
         session_id=token_data.session_id,
         email=user.email,
     )
 
     settings = get_settings()
-    response = JSONResponse(content={"success": True, "company_id": payload.company_id})
+    response = JSONResponse(content={
+        "success": True, "company_id": membership.company_id, "subdomain": membership.subdomain,
+    })
     response.set_cookie(
         key="auth_token",
         value=issued_token,

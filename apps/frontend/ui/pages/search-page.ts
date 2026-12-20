@@ -735,7 +735,7 @@ export class PublicSearchPage extends PlatformPage {
 
     _renderSkeletons() {
         return Array.from({ length: 3 }, () => html`
-            <div class="skeleton" aria-hidden="true">
+            <div class="skeleton motion-skeleton-group" aria-hidden="true">
                 <span class="motion-skeleton"></span>
                 <span class="motion-skeleton"></span>
                 <span class="motion-skeleton"></span>

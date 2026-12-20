@@ -45,6 +45,7 @@ from apps.sync.models.calls import (
     CallsAcceptPayload,
     CallScheduledLinkRead,
     CallsDeclinePayload,
+    CallsEmployeeInvitePayload,
     CallsHangupPayload,
     CallsInvitePayload,
     CallsJoinAcceptPayload,
@@ -685,6 +686,12 @@ async def op_calls_recording_stop(
     )
 
 
+async def op_calls_employee_invite(payload: CallsEmployeeInvitePayload, *, user: User, di: Di) -> None:
+    return await di.call_employee_service.admit(
+        payload.call_id, require_company().company_id, user, payload.employee_user_id,
+    )
+
+
 async def op_calls_admin_transfer(
     payload: CallsAdminTransferPayload,
     *,
@@ -770,10 +777,7 @@ async def op_calls_token(
     user: User,
     di: Di,
 ) -> CallsTokenResult:
-    token, livekit_url = await di.call_service.token(
-        call_id=payload.call_id,
-        user_id=user.user_id,
-    )
+    token, livekit_url = await di.call_service.token(call_id=payload.call_id, user=user)
     return CallsTokenResult(token=token, livekit_url=livekit_url)
 
 
@@ -792,7 +796,7 @@ async def op_calls_links_list(
     *,
     user: User,
     di: Di,
-) -> OffsetPage[CallScheduledLinkRead]:
+) -> OffsetPage[CallScheduledLinkRead] | OffsetPage[str]:
     company_id = require_company().company_id
     return await di.call_link_service.list_links(payload, user=user, company_id=company_id)
 

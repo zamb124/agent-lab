@@ -1,4 +1,14 @@
-import { css } from 'lit';
+import { css, type CSSResult } from 'lit';
+
+// При меньшей ширине фильтры, шкала времени и легенда перекрывают друг друга.
+export const GRAPH_COMPACT_WIDTH = 920;
+
+export function compactGraphPanel(styles: CSSResult): CSSResult {
+    return css`
+        @media (max-width: 767px) { ${styles} }
+        @container crm-graph (width < ${GRAPH_COMPACT_WIDTH}px) { ${styles} }
+    `;
+}
 
 export const scoreBar = css`
     position: absolute;
@@ -42,7 +52,7 @@ export const entityIcon = css`
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: var(--crm-selected-bg);
+    background: var(--selection-bg);
     color: var(--accent);
     border-radius: var(--radius-md);
 `;
@@ -53,7 +63,7 @@ export const grantIcon = css`
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: var(--crm-selected-bg);
+    background: var(--selection-bg);
     color: var(--accent);
     border-radius: var(--radius-sm);
 `;

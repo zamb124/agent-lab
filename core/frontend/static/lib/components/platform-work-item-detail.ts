@@ -574,8 +574,8 @@ export class PlatformWorkItemDetail extends PlatformElement {
             ? null
             : requireWorkItemMoveRecords(this._moveOp.state);
         const pending = moves === null ? undefined : moves.pendingMoves[item.work_item_id];
-        const moving = pending !== undefined && pending.state !== state;
-        const shownState = moving ? pending.state : state;
+        const moving = pending !== undefined;
+        const shownState = pending?.state ?? state;
         const failure = moves === null || moving ? undefined : moves.moveErrors[item.work_item_id];
 
         return html`

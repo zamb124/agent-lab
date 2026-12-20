@@ -16,7 +16,6 @@ from apps.wiki.realtime.operations import (
     WikiCompanyVisiblePayload,
     WikiMemberRemovePayload,
     WikiMemberUpsertPayload,
-    WikiPageIdPayload,
     WikiPublicLinkPayload,
     op_pages_access,
     op_pages_company_visible,
@@ -24,6 +23,7 @@ from apps.wiki.realtime.operations import (
     op_pages_member_remove,
     op_pages_public_link,
 )
+from core.clients.wiki_models import WikiPageIdArgs
 from core.context import require_context
 from core.middleware.auth.company_resolver import build_service_base_url
 
@@ -33,7 +33,7 @@ router = APIRouter(prefix="/pages", tags=["wiki-access"])
 @router.get("/{wiki_page_id}/access", response_model=WikiPageAccess)
 async def get_access(di: Di, wiki_page_id: str) -> WikiPageAccess:
     return await op_pages_access(
-        WikiPageIdPayload(wiki_page_id=wiki_page_id),
+        WikiPageIdArgs(wiki_page_id=wiki_page_id),
         user=require_context().user,
         di=di,
     )

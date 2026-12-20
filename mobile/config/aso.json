@@ -1,0 +1,60 @@
+{
+  "linnex": {
+    "ru": {
+      "title": "Linnex — AI для команд",
+      "subtitle": "Чаты, задачи и база знаний",
+      "keywords": "ассистент,CRM,документы,видеозвонки,поиск,проекты",
+      "short": "Спросите ИИ о правилах компании, обсудите ответ в чате и назначьте задачу.",
+      "description": "Поставщик прислал договор со своими правками. Кому его показать перед подписанием?\n\nСпросите об этом ИИ-агента в Linnex. Если у него есть доступ к вашим правилам закупок, он найдёт нужный раздел и подскажет, кто должен согласовать договор.\n\nДальше можно обсудить правки с коллегами в чате или созвониться в Sync. Когда договоритесь, создайте задачу, укажите, кто отправит ответ поставщику и к какому сроку.\n\nДля работы нужен аккаунт Linnex. Ваша компания выбирает, каких агентов подключить и с какими документами они могут работать.",
+      "queries": ["AI для команд", "корпоративный чат с ИИ", "поиск по базе знаний", "CRM и задачи"],
+      "rustore": { "title": "Linnex — AI для команд, чаты и задачи" },
+      "shots": [
+        ["Юрист компании", "Кто согласует договор с новым поставщиком? Найди наш регламент.", "**По регламенту закупок нужны три согласования.**\n\n1. Руководитель отдела проверяет объём и сроки.\n2. Бухгалтерия сверяет реквизиты и сумму.\n3. Юрист проверяет правки поставщика.\n\nЕсли поставщик менял наш шаблон, приложите версию с правками.\n\nИсточник — «Закупки», раздел 3."],
+        ["Бухгалтер компании", "Что приложить к заявке на оплату услуг? Проверь инструкцию для отдела закупок.", "**К заявке нужны два файла**\n\n- Счёт от поставщика\n- Подписанный акт за месяц\n\nВ самой заявке укажите номер договора и проект, на который отнести расходы.\n\nИсточник — «Оплата услуг», пункт 2."],
+        ["Агент-разработчик", "Что проверить перед выпуском новой формы заказа? Посмотри наш план тестирования.", "**Три проверки перед выпуском**\n\n1. Двойное нажатие создаёт один заказ.\n2. После потери сети корзина сохраняется.\n3. В письме клиенту указана сумма с доставкой.\n\nВ плане также есть отдельный сценарий для самовывоза. Его проверяет команда склада."]
+      ]
+    },
+    "en": {
+      "title": "Linnex — AI Workspace",
+      "subtitle": "Team chat, tasks and documents",
+      "keywords": "assistant,knowledge base,search,CRM,meetings,projects,video calls",
+      "short": "Chat with your team, assign tasks and ask AI to look up company policies.",
+      "description": "A supplier just sent back a contract with a few changes. Who needs to sign off before you can go ahead?\n\nAsk an AI agent in Linnex. If your team has shared its purchasing policy with the agent, it can find the relevant section and tell you whose approval you need.\n\nTalk through the changes in team chat or hop on a Sync call. Once you agree on a response, assign someone to get back to the supplier and set a due date.\n\nYou’ll need a Linnex account. Your company chooses which agents to set up and which documents they can use.",
+      "queries": ["AI workspace", "team chat with AI", "knowledge base search", "CRM and tasks"],
+      "shots": [
+        ["Company Lawyer", "Who needs to approve a new supplier contract? Check our policy.", "**The purchasing policy calls for three approvals.**\n\n1. The department head checks scope and deadlines.\n2. Accounting checks bank details and totals.\n3. Legal reviews the supplier’s edits.\n\nIf the supplier changed our template, attach a copy with tracked changes.\n\nSource — Purchasing Policy, section 3."],
+        ["Company Accountant", "What should I attach to a service payment request? Check our purchasing guide.", "**Attach two files**\n\n- The supplier’s invoice\n- The signed service report for the month\n\nInclude the contract number and the project to charge in the request itself.\n\nSource — Paying for Services, section 2."],
+        ["Developer Agent", "Check our test plan. What should we verify before releasing the new order form?", "**Three release checks**\n\n1. A double tap creates one order.\n2. The cart survives a network interruption.\n3. The confirmation email includes shipping in the total.\n\nThe warehouse team owns a separate test for orders collected in person."]
+      ]
+    }
+  },
+  "agents": {
+    "ru": {
+      "title": "Linnex Agents — AI-ассистент",
+      "subtitle": "ИИ-агенты для рабочих задач",
+      "keywords": "юрист,бухгалтер,разработчик,договор,счёт,код,чат",
+      "short": "Попросите ИИ сравнить договоры, сверить счёт с заказом или найти ошибку в коде.",
+      "description": "«Заказали кресла на 48 000 ₽. Почему в счёте 52 800 ₽?»\n\nПрикрепите заказ и счёт к сообщению в Linnex Agents. В этом примере ИИ-агент «Бухгалтер компании» нашёл две дополнительные строки. Доставка стоит 3 000 ₽, сборка ещё 1 800 ₽. Тут же в чате можно попросить его составить письмо поставщику.\n\n«Юрист компании» поможет сравнить две версии договора аренды. Например, заметит, что аренду теперь нужно платить до 5-го числа, хотя раньше можно было до 10-го.\n\nЕсли покупатель дважды нажал «Заказать» и получил два заказа, покажите код кнопки агенту-разработчику. Он подскажет, где искать причину и как проверить исправление.\n\nДля работы нужен аккаунт Linnex. Набор агентов и доступ к файлам зависят от настроек вашей компании.",
+      "queries": ["AI-ассистент для бизнеса", "ИИ-агенты", "сравнение договоров", "сверка счетов", "ИИ для разработки"],
+      "rustore": { "title": "Linnex Agents — ИИ-агенты для бизнеса" },
+      "shots": [
+        ["Юрист компании", "Сравни две версии договора аренды. Что изменил арендодатель?", "**Изменились два пункта.**\n\n**3.2. Срок оплаты**\nБыло до 10-го числа, стало до 5-го.\n\n**5.1. Уведомление о выезде**\nБыло за 30 дней, стало за 60.\n\nСтавка аренды и сумма депозита остались прежними.\n\nПодготовить письмо с просьбой вернуть прежний срок оплаты?"],
+        ["Бухгалтер компании", "В заказе 48 000 ₽, а в счёте 52 800 ₽. Проверь, откуда разница.", "**Разница — 4 800 ₽.**\n\nВ обеих версиях 12 кресел по 4 000 ₽. Количество и цена совпадают.\n\nВ счёте есть ещё две строки.\n\n- Доставка — 3 000 ₽\n- Сборка — 1 800 ₽\n\nВ заказе этих услуг нет. Уточнить у поставщика, кто их согласовал?"],
+        ["Агент-разработчик", "При двойном нажатии на «Заказать» создаются два заказа. Проверь обработчик кнопки.", "**Причина в порядке действий.**\n\nКнопка блокируется после ответа сервера. Пока идёт запрос, второе нажатие отправляет ещё один.\n\n**Что изменить**\n\nЗаблокировать кнопку до отправки и снять блокировку при ошибке.\n\n**Тест**\n\nЗадержать ответ на две секунды, нажать дважды и проверить, что ушёл один запрос."]
+      ]
+    },
+    "en": {
+      "title": "Linnex Agents — AI Assistant",
+      "subtitle": "Chat with agents for work",
+      "keywords": "contracts,invoices,accounting,legal,developer,code review,automation",
+      "short": "Ask AI to compare contracts, check invoices or help you track down a bug.",
+      "description": "“We ordered $4,800 worth of chairs. Why does the invoice say $5,280?”\n\nAttach the order and invoice in Linnex Agents. In this example, the AI agent your team set up for accounting spots two extra charges for delivery ($300) and assembly ($180). You can ask it to draft an email to the supplier in the same chat.\n\nSend both versions of a lease to the Company Lawyer agent to see what changed. You might find that rent is now due on the 5th instead of the 10th.\n\nIf a customer taps Place order twice and ends up with two orders, share the button code with the Developer Agent. Ask it to trace the bug and suggest a way to test the fix.\n\nYou’ll need a Linnex account. Your company controls which agents and files you can access.",
+      "queries": ["business AI assistant", "AI agents", "contract comparison", "invoice matching", "AI developer"],
+      "shots": [
+        ["Company Lawyer", "Compare both versions of the lease. What did the landlord change?", "**Two clauses changed.**\n\n**3.2. Rent due date**\nPayment moved from the 10th to the 5th of each month.\n\n**5.1. Notice to move out**\nThe notice period went from 30 days to 60.\n\nRent and the deposit stayed the same.\n\nWould you like a draft asking to keep the original payment date?"],
+        ["Company Accountant", "The order was $4,800 but the invoice says $5,280. What changed?", "**The difference is $480.**\n\nBoth documents list 12 chairs at $400 each. Quantity and unit price match.\n\nThe invoice has two extra lines.\n\n- Delivery — $300\n- Assembly — $180\n\nNeither service is on the purchase order. Should I draft a note asking who approved them?"],
+        ["Developer Agent", "Tapping Place order twice creates two orders. Check the button handler.", "**The button locks too late.**\n\nIt waits for the server response. A second tap sends another request while the first one is still in flight.\n\n**Suggested fix**\n\nDisable the button before sending the request. Enable it again if the request fails.\n\n**Test**\n\nDelay the response by two seconds. Tap twice and verify that only one request is sent."]
+      ]
+    }
+  }
+}

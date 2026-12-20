@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pydantic import Field
 
+from core.errors.boundary import InvalidOperationArguments
 from core.models import StrictBaseModel
 from core.rag.models import RAGFileSelections, RAGMetadata, RAGMetadataFilter
 from core.rag_indexing_schema import SearchChannelsDefaults
@@ -115,10 +116,10 @@ def collection_search_filter(
     """Flows and the SDK must never silently widen a search to the whole namespace."""
     if collection_id is None:
         if not refs:
-            raise ValueError("Select a collection or files for search")
+            raise InvalidOperationArguments("Select a collection or files for search")
         return filters
     if filters and "collection_id" in filters and filters["collection_id"] != collection_id:
-        raise ValueError("filters.collection_id does not match the collection_id argument")
+        raise InvalidOperationArguments("filters.collection_id does not match the collection_id argument")
     if filters and any(key.startswith("$") for key in filters):
         return combine_rag_filters(filters, {"collection_id": collection_id})
     return {**(filters or {}), "collection_id": collection_id}

@@ -1,10 +1,8 @@
 /**
  * PlatformConfirmModal — диалог подтверждения (glass-стек платформы).
  *
- * Кнопки футера — одна строка; ширина панели `fit-content` до `min(96vw, 720px)`,
- * чтобы длинные подписи не обрезались. Перекрывает `width: 90%` и `max-width` sm
- * у `glass-modal`. Если после этого ряд не влезает во вьюпорт — горизонтальный
- * скролл у `.modal-actions`.
+ * Короткие действия помещаются в один ряд. Длинные подписи и идентификаторы
+ * переносятся внутри панели, чтобы все варианты были видны без прокрутки по горизонтали.
  *
  * Режимы:
  * - Две кнопки: Promise<boolean>
@@ -25,17 +23,12 @@ export class PlatformConfirmModal extends PlatformModal {
         PlatformModal.styles,
         buttonStyles,
         css`
-            :host .fullscreen-btn {
-                display: none !important;
-            }
-
-            .modal.platform-confirm-panel.modal.sm,
-            .modal.platform-confirm-panel.modal.md,
-            .modal.platform-confirm-panel.modal.lg,
-            .modal.platform-confirm-panel.modal.xl {
-                width: var(--confirm-width, fit-content);
-                max-width: min(96vw, 720px);
-                min-width: 0;
+            @media (min-width: 481px) {
+                .modal.platform-confirm-panel {
+                    width: var(--confirm-width, fit-content);
+                    min-width: min(360px, 96vw);
+                    max-width: min(96vw, 720px);
+                }
             }
 
             .platform-confirm-panel.with-input {
@@ -110,15 +103,6 @@ export class PlatformConfirmModal extends PlatformModal {
             .platform-confirm-panel.with-review {
                 --confirm-width: min(560px, calc(100vw - 2 * var(--space-4)));
             }
-            .with-review .confirm-actions {
-                flex-wrap: wrap;
-                min-width: 0;
-            }
-            .with-review .confirm-actions .btn {
-                white-space: normal;
-                height: auto;
-                min-height: var(--control-height);
-            }
             .review {
                 margin-block-start: var(--space-4);
                 overflow-wrap: anywhere;
@@ -151,31 +135,27 @@ export class PlatformConfirmModal extends PlatformModal {
             }
             .review .before { border-color: var(--error); }
 
-            .modal-actions,
-            .modal.fullscreen .modal-actions {
-                flex-direction: row;
-                flex-wrap: nowrap;
-                overflow-x: auto;
-                -webkit-overflow-scrolling: touch;
+            .confirm-title-block, .modal-message, .confirm-actions {
+                overflow-wrap: anywhere;
             }
 
             .confirm-actions {
                 display: flex;
-                flex-direction: row;
-                flex-wrap: nowrap;
-                gap: var(--space-3);
+                flex-wrap: wrap;
+                gap: var(--space-2);
                 justify-content: flex-end;
-                align-items: center;
                 width: 100%;
-                min-width: min-content;
+                min-width: 0;
             }
 
             .confirm-actions .btn {
-                flex-shrink: 0;
+                max-width: 100%;
+                min-width: 0;
+                white-space: normal;
             }
 
-            .modal-actions .confirm-actions {
-                margin: 0;
+            @media (max-width: 480px) {
+                .confirm-actions .btn { flex: 1 1 auto; }
             }
         `,
     ];
@@ -417,7 +397,6 @@ export class PlatformConfirmModal extends PlatformModal {
             this.size,
             this._isFullscreen ? 'fullscreen' : '',
             this._isDragging ? 'dragging' : '',
-            this.open && !this.closing && this._panelEnterActive ? 'panel-enter-active' : '',
         ]
             .filter(Boolean)
             .join(' ');
@@ -432,7 +411,6 @@ export class PlatformConfirmModal extends PlatformModal {
                 <div
                     class="${modalClasses}"
                     style="${this._getModalStyle()}"
-                    @animationend=${this._handlePanelEnterAnimationEnd}
                     @click=${(e: Event) => e.stopPropagation()}
                     role="dialog"
                     aria-modal="true"
@@ -451,19 +429,8 @@ export class PlatformConfirmModal extends PlatformModal {
                             </div>
                         </div>
                         <div class="header-buttons">
-                            <button
-                                class="header-btn fullscreen-btn"
-                                @click=${this.toggleFullscreen}
-                                title="${this._isFullscreen ? 'Свернуть' : 'На весь экран'}"
-                                tabindex="-1"
-                                aria-hidden="true"
-                            >
-                                <platform-icon
-                                    name="${this._isFullscreen ? 'minimize' : 'maximize'}"
-                                    size="16"
-                                ></platform-icon>
-                            </button>
-                            <button class="header-btn" @click=${() => this.close()} title="Закрыть" type="button">
+                            <button class="header-btn" @click=${() => this.close()} type="button"
+                                title=${this.t('close', {}, 'common')} aria-label=${this.t('close', {}, 'common')}>
                                 <platform-icon name="close" size="16"></platform-icon>
                             </button>
                         </div>

@@ -354,8 +354,8 @@ export class WikiPagePanel extends PlatformElement {
         this._loadTab();
     }
 
-    override updated(changed: PropertyValues<this>) {
-        super.updated(changed);
+    override willUpdate(changed: PropertyValues<this>) {
+        super.willUpdate(changed);
         if (changed.has('pageId')) {
             this._selectedRevisionId = '';
         }

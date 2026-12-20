@@ -1,5 +1,5 @@
 # Общая точка входа для mobile/scripts. Без параметров — только справка.
-.PHONY: mobile mobile-test mobile-ios-resume mobile-android-resume mobile-ios-files mobile-android-files mobile-ios-company mobile-android-company mobile-ios-notification mobile-push-check mobile-check mobile-build mobile-internal mobile-rustore-apk
+.PHONY: mobile mobile-test mobile-ios-resume mobile-android-resume mobile-ios-files mobile-android-files mobile-ios-company mobile-android-company mobile-ios-notification mobile-android-notification mobile-ios-delivery mobile-android-delivery mobile-firebase-test mobile-push-check mobile-check mobile-build mobile-internal mobile-rustore-apk
 
 mobile:
 	@echo "Сборки · .cursor/skills/mobile-engineer/SKILL.md"
@@ -7,24 +7,40 @@ mobile:
 	@echo "  make mobile-{ios,android}-resume — проверить перезапуск после make test-up"
 	@echo "  make mobile-{ios,android}-files — проверить системный выбор файла и восстановление"
 	@echo "  make mobile-{ios,android}-company — смена компании с диалогом и документом"
+	@echo "    LINNEX_SIM_LAUNCHES=5 LINNEX_SIM_MODEL_PROVIDER=groq — 5 холодных запусков каждого приложения с проверкой выбора модели"
+	@echo "    LINNEX_SIM_SLOW=1 — проверить «Повторить» без связи и при задержке реальных ответов отдельно от замеров"
+	@echo "    LINNEX_ANDROID_GPU=host — использовать графику хоста в эмуляторе Android (по умолчанию swiftshader)"
 	@echo "  make mobile-ios-notification — смена компании из баннера iOS Simulator (по умолчанию simctl)"
+	@echo "  make mobile-{ios,android}-delivery — получить реальный баннер без общего тестового стека"
+	@echo "  make mobile-android-notification — проверить FCM на одноразовом эмуляторе с Google Play Services"
+	@echo "    LINNEX_SIM_TIMER=1 — локальный таймер, LINNEX_SIM_ACTIVITY=1 — перенос и завершение с сервера, LINNEX_SIM_SLOW=1 — превью при 2 КиБ/с"
+	@echo "  make mobile-firebase-test — создать или проверить отдельный проект FCM для тестов"
 	@echo "  make mobile-push-check [PRODUCT=...] — проверить настройки Web Push, APNs и Firebase без отправки"
 	@echo "  make mobile-check   — проверить инструменты, подпись и номера в Play internal [PLATFORM=ios|android]"
 	@echo "  make mobile-build PRODUCT=agents PLATFORM=ios VERSION=1.0.1 BUILD=3"
 	@echo "  make mobile-internal PRODUCT=agents PLATFORM=android VERSION=1.0.1 BUILD=3"
 	@echo "  make mobile-rustore-apk PRODUCT=agents BUILD=1"
 	@echo "PRODUCT=$$(node -p 'Object.keys(require("./mobile/config/products.json")).join("|")')   PLATFORM=ios|android   Номера в примерах замени на актуальные."
-	@echo "Только mobile-internal загружает новую сборку в TestFlight или Google Play internal."
+	@echo "Обе сборки готовят витрину и снимки. Только mobile-internal отправляет бинарник тестировщикам."
 	@echo "Для RuStore укажи существующий versionCode из Google Play. Публикации нет."
 
 mobile-test:
-	@node --test mobile/scripts/prepare.test.ts mobile/scripts/discovery.test.ts
+	@node --test mobile/scripts/prepare.test.ts mobile/scripts/discovery.test.ts mobile/scripts/aso.test.ts
 
 mobile-ios-resume mobile-android-resume mobile-ios-files mobile-android-files mobile-ios-company mobile-android-company:
 	@LINNEX_SIM_COMPANY=$(if $(filter %-company,$@),1,0) LINNEX_SIM_FILES=$(if $(filter %-files %-company,$@),1,0) bash mobile/scripts/native-resume.sh $(word 2,$(subst -, ,$@))
 
 mobile-ios-notification:
 	@LINNEX_SIM_COMPANY=1 LINNEX_SIM_FILES=1 LINNEX_SIM_PUSH=$${LINNEX_SIM_PUSH:-simctl} bash mobile/scripts/native-resume.sh ios
+
+mobile-ios-delivery mobile-android-delivery:
+	@LINNEX_SIM_DELIVERY=1 LINNEX_SIM_FILES=1 LINNEX_SIM_PUSH=$(if $(filter mobile-ios-delivery,$@),apns,fcm) bash mobile/scripts/native-resume.sh $(word 2,$(subst -, ,$@))
+
+mobile-android-notification:
+	@LINNEX_SIM_COMPANY=1 LINNEX_SIM_FILES=1 LINNEX_SIM_PUSH=fcm LINNEX_SIM_COLD=$${LINNEX_SIM_COLD:-both} bash mobile/scripts/native-resume.sh android
+
+mobile-firebase-test:
+	@uv run python -m mobile.scripts.setup_firebase
 
 mobile-push-check:
 	@uv run python -m mobile.scripts.check_push

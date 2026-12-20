@@ -193,7 +193,7 @@ export class CRMKnowledgeImportModal extends PlatformModal {
                 cursor: pointer; position: relative;
             }
             .ki-dropzone.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
-            .ki-dropzone:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+            .ki-dropzone:focus-visible { outline: var(--focus-outline); }
             .ki-dropzone:hover { border-color: var(--accent); }
             .ki-dropzone-label { font-weight: 600; color: var(--text-primary); }
             .ki-dropzone-hint { font-size: var(--text-xs); color: var(--text-tertiary); }

@@ -60,7 +60,7 @@ function _evType(op: AsyncOpFactory, key: string): string {
 }
 
 function _requestedId(op: AsyncOpFactory): string {
-    const ev = busHandle.events().find((e: PlatformEvent) => e.type === op.events.REQUESTED);
+    const ev = busHandle.events().slice().reverse().find((e: PlatformEvent) => e.type === op.events.REQUESTED);
     if (!ev) throw new Error('REQUESTED event was not dispatched');
     return ev.id;
 }
@@ -114,6 +114,16 @@ describe('OpController.run: zero unhandled rejection contract', () => {
         );
         await expect(promise).resolves.toBeNull();
         expect(ctl.failureStatus).toBeNull();
+        expect(ctl.failureCode).toBe('forbidden');
+        const next = ctl.run({ x: 2 });
+        expect(ctl.failureCode).toBeNull();
+        busHandle.bus.dispatch(
+            _evType(op, 'SUCCEEDED'),
+            { result: { ok: true } },
+            { causation_id: _requestedId(op), source: 'system' },
+        );
+        await expect(next).resolves.toEqual({ ok: true });
+        expect(ctl.failureCode).toBeNull();
     });
 
     it('FAILED с HTTP status запоминает failureStatus', async () => {

@@ -7,6 +7,7 @@
  * списываются первыми.
  */
 
+import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
 import { documentLink } from '../styles/stock-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -24,6 +25,7 @@ import {
 } from '../_helpers/valuation.js';
 import type { StockValueLayer } from '@platform/lib/events/wire/stock.gen.js';
 import { stockPageStyles } from '../styles/stock-page.styles.js';
+import '@platform/lib/components/platform-filter-bar.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-searchable-combobox.js';
 import '@platform/lib/components/platform-modal-search-field.js';
@@ -47,6 +49,7 @@ export class StockValuationBatchesPage extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         stockPageStyles,
+        progressStyles,
         css`
             .num { white-space: nowrap; }
             .muted { color: var(--text-tertiary); }
@@ -60,19 +63,7 @@ export class StockValuationBatchesPage extends PlatformPage {
                 gap: var(--space-2);
                 min-width: 140px;
             }
-            .track {
-                flex: 1;
-                height: 6px;
-                border-radius: var(--radius-full);
-                background: var(--glass-tint-medium);
-                overflow: hidden;
-            }
-            .fill {
-                height: 100%;
-                border-radius: var(--radius-full);
-                background: var(--accent);
-                transition: width var(--motion-duration-layout) var(--motion-ease-standard);
-            }
+            .progress-track { flex: 1; }
             .progress-label {
                 font-size: var(--text-xs);
                 color: var(--text-secondary);
@@ -187,7 +178,7 @@ export class StockValuationBatchesPage extends PlatformPage {
                 <td class="num muted">${formatQty(received, locale)}</td>
                 <td>
                     <div class="progress">
-                        <div class="track"><div class="fill" style="width: ${pct}%"></div></div>
+                        ${renderProgress(this.t('valuation.col_remaining'), pct)}
                         <span class="progress-label">${this.t('valuation.batch_progress', {
                             remaining: formatQty(remaining, locale),
                             received: formatQty(received, locale),
@@ -208,8 +199,8 @@ export class StockValuationBatchesPage extends PlatformPage {
                     subtitle=${this.t('valuation.batches_subtitle')}
                 ></page-header>
 
-                <div class="toolbar">
-                    <platform-modal-search-field
+                <platform-filter-bar .activeCount=${Number(this._warehouseId !== '')}>
+                    <platform-modal-search-field slot="search"
                         layout="toolbar"
                         data-valuation-search
                         .placeholder=${this.t('valuation.search_placeholder')}
@@ -217,7 +208,7 @@ export class StockValuationBatchesPage extends PlatformPage {
                         @change=${(e: CustomEvent) => this._onSearchInput(e)}
                     ></platform-modal-search-field>
                     <platform-searchable-combobox
-                        density="dense"
+                        density="compact"
                         .value=${this._warehouseId}
                         .options=${this._warehouseOptions()}
                         .placeholder=${this.t('valuation.filter_warehouse')}
@@ -227,7 +218,7 @@ export class StockValuationBatchesPage extends PlatformPage {
                             this._load();
                         }}
                     ></platform-searchable-combobox>
-                </div>
+                </platform-filter-bar>
 
                 ${this._layers.busy && page.items.length === 0
                     ? html`<platform-empty-state loading></platform-empty-state>`

@@ -146,7 +146,7 @@ async def test_read_file_requires_persisted_file_id() -> None:
     state = ExecutionState(
         task_id="t1",
         context_id="c1",
-        user_id="u1",
+        user_id="system",
         session_id="flow:c1",
         files=[
             FileRef(

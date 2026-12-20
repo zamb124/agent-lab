@@ -8,6 +8,7 @@
  * `extraEffect` на `rag/document/status_updated`).
  */
 
+import '@platform/lib/components/platform-button.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { resultCard } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
@@ -214,12 +215,9 @@ export class NamespacePage extends PlatformPage {
                 <button slot="leading" class="page-header-leading-btn" @click=${() => this._goBack()} title=${this.t('namespace_detail.back')}>
                     <platform-icon name="chevron-left" size="20"></platform-icon>
                 </button>
-                <button slot="actions" class="btn btn-primary" @click=${() => this._triggerFileInput()} ?disabled=${uploading}>
-                    <platform-icon name="plus" size="18"></platform-icon>
-                    <span>${uploading
-                        ? this.t('namespace_detail.uploading_short')
-                        : this.t('namespace_detail.upload_button')}</span>
-                </button>
+                <platform-button slot="actions" icon="upload"
+                    aria-label=${uploading ? this.t('namespace_detail.uploading_short') : this.t('namespace_detail.upload_button')}
+                    variant="primary" @click=${() => this._triggerFileInput()} ?loading=${uploading}></platform-button>
             </page-header>
 
             ${renderFileInput({

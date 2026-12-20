@@ -6,6 +6,7 @@
  * `search-submit`, `search-mode-change`, `min-score-change`, `mode-change`, `refresh`.
  */
 
+import { compactGraphPanel } from '../styles/crm-shared.styles.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -177,7 +178,7 @@ export class CRMGraphSearchPill extends PlatformElement {
                 .pill { width: 204px; }
             }
 
-            @media (max-width: 767px) {
+            ${compactGraphPanel(css`
                 :host { --graph-control-height: var(--platform-bottom-nav-tap-target); }
                 .pill, .mode-pills, .search-mode-toggle, .score-threshold { width: 100%; }
                 .score-threshold { order: 1; }
@@ -192,7 +193,7 @@ export class CRMGraphSearchPill extends PlatformElement {
                 }
                 .search-mode-toggle { height: auto; }
                 .pill-icon-btn { width: var(--platform-bottom-nav-tap-target); height: var(--platform-bottom-nav-tap-target); }
-            }
+            `)}
         `,
     ];
 

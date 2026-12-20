@@ -1,7 +1,11 @@
+import { deepActiveElement } from '../utils/focus.js';
+
+import { workspaceModalStyles } from '../styles/shared/workspace-modal.styles.js';
 /**
  * Platform mail workspace — fullscreen modal (кроссервисный, как calendar).
  * modalKind: platform.mail
  */
+import { MOBILE_MAX_WIDTH_PX } from '../utils/viewport-breakpoints.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformModal } from './glass-modal.js';
@@ -358,66 +362,9 @@ export class PlatformMailModal extends PlatformModal {
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
+        workspaceModalStyles,
         buttonStyles,
         css`
-            :host {
-                /* layout tokens: --mail-* from tokens.css */
-            }
-
-            :host([open]) .modal-overlay {
-                padding: 0 !important;
-                inset: 0 !important;
-            }
-
-            :host([open]) .modal,
-            :host([open]) .modal.full,
-            :host([open]) .modal.fullscreen {
-                position: fixed !important;
-                inset: 0 !important;
-                left: 0 !important;
-                top: 0 !important;
-                width: 100vw !important;
-                max-width: 100vw !important;
-                height: 100dvh !important;
-                max-height: 100dvh !important;
-                min-height: 100dvh !important;
-                border-radius: 0 !important;
-                margin: 0 !important;
-                transform: none !important;
-                --modal-content-inset: 0;
-                --modal-content-radius: 0;
-            }
-
-            :host([open]) .modal .modal-content,
-            :host([open]) .modal.full .modal-content,
-            :host([open]) .modal.fullscreen .modal-content {
-                padding: 0 !important;
-                margin: 0 !important;
-                border-radius: 0 !important;
-                overflow: hidden;
-                display: flex;
-                flex-direction: column;
-                min-height: 0;
-                height: 100%;
-            }
-
-            :host([open]) .modal .modal-header,
-            :host([open]) .modal.fullscreen .modal-header {
-                display: none !important;
-            }
-
-            @media (max-width: 768px) {
-                :host([open]) .modal,
-                :host([open]) .modal.full,
-                :host([open]) .modal.fullscreen {
-                    width: 100vw !important;
-                    max-width: 100vw !important;
-                    height: 100dvh !important;
-                    max-height: 100dvh !important;
-                    border-radius: 0 !important;
-                }
-            }
-
             .mail-shell-wrap {
                 position: relative;
                 flex: 1;
@@ -1754,7 +1701,7 @@ export class PlatformMailModal extends PlatformModal {
                 width: 100%;
                 display: block;
             }
-            @media (max-width: 767px) {
+            @media (max-width: ${MOBILE_MAX_WIDTH_PX}px) {
                 /* Как calendar: rail слева + контент; folders-nav скрыт. */
                 .mail-shell {
                     grid-template-columns: var(--mail-rail-width) minmax(0, 1fr);
@@ -2058,7 +2005,7 @@ export class PlatformMailModal extends PlatformModal {
 
     _showComposePanel() {
         this._resetComposeGeometry();
-        if (window.innerWidth <= 767) {
+        if (window.innerWidth <= MOBILE_MAX_WIDTH_PX) {
             this._composeExpanded = true;
         }
         this._composeOpen = true;
@@ -2889,14 +2836,6 @@ export class PlatformMailModal extends PlatformModal {
         this._selectThread(next);
     }
 
-    _deepActiveElement() {
-        let element = document.activeElement;
-        while (element instanceof Element && element.shadowRoot && element.shadowRoot.activeElement) {
-            element = element.shadowRoot.activeElement;
-        }
-        return element;
-    }
-
     _isEditableElement(node: unknown): boolean {
         if (!(node instanceof Element)) return false;
         const tag = node.tagName;
@@ -2914,7 +2853,7 @@ export class PlatformMailModal extends PlatformModal {
         for (const node of path) {
             if (this._isEditableElement(node)) return true;
         }
-        return this._isEditableElement(this._deepActiveElement());
+        return this._isEditableElement(deepActiveElement(this.ownerDocument));
     }
 
     _handleMailKeydown(event: KeyboardEvent): void {

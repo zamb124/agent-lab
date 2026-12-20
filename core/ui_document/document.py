@@ -504,6 +504,7 @@ class FlowUIConversationSettings(StrictBaseModel):
     suggested_prompts: list[FlowUIText] = Field(default_factory=list, max_length=12)
     placeholder: FlowUIText = ""
     show_reasoning: bool = False
+    show_memory: bool = True
     tool_calls: Literal["hidden", "compact", "detailed"] = "compact"
     show_activity: bool = True
     show_skill_loads: bool = True

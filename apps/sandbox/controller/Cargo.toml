@@ -1,0 +1,17 @@
+[package]
+name = "sandbox-controller"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+containerd-client = "0.9"
+serde_json.workspace = true
+sandbox-protocol.workspace = true
+serde.workspace = true
+prost-types = "0.14"
+libc = "0.2"
+tokio = { workspace = true, features = ["rt-multi-thread","macros","io-util","net","signal","time","sync","fs"] }
+tokio-stream = "0.1"
+toml.workspace = true
+uuid.workspace = true

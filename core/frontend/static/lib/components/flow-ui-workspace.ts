@@ -1,3 +1,4 @@
+import { waitForPlatformMotion } from '../utils/motion.js';
 import { mobileShell } from '../utils/mobile-shell.js';
 import { MobileDrafts } from '../utils/mobile-drafts.js';
 /** Личная навигация полноэкранного Flow UI. Embed, оператор и редактор её не монтируют. */
@@ -45,7 +46,7 @@ export class FlowUiWorkspace extends PlatformElement {
         userId: { attribute: 'user-id' },
         locale: { type: String },
         workspace: { attribute: false },
-        _visible: { state: true }, _compact: { state: true },
+        _visible: { state: true }, _closing: { state: true }, _compact: { state: true },
         _browse: { state: true }, _actions: { state: true }, _move: { state: true },
         _projects: { state: true }, _projectId: { state: true }, _draft: { state: true },
         _saving: { state: true }, _projectError: { state: true }, _waiting: { state: true },
@@ -60,6 +61,7 @@ export class FlowUiWorkspace extends PlatformElement {
     declare locale: string;
     declare workspace: LocalWorkspace | null;
     declare private _visible: boolean;
+    declare private _closing: boolean;
     declare private _compact: boolean;
     declare private _items: ChatSession[];
     declare private _query: string;
@@ -89,7 +91,16 @@ export class FlowUiWorkspace extends PlatformElement {
     private _scope = '';
     private readonly _drafts = new Map<string, ConversationDrafts>();
     private _draftOwner = '';
-    private readonly _observer = new ResizeObserver(() => this._resize());
+    private _resizeFrame = 0;
+    private readonly _observer = new ResizeObserver(() => {
+        // Opening the history pane changes the width of embedded frames. Let
+        // their observers finish the current delivery before changing layout.
+        if (this._resizeFrame) return;
+        this._resizeFrame = requestAnimationFrame(() => {
+            this._resizeFrame = 0;
+            this._resize();
+        });
+    });
 
     private readonly _repository = new WorkspaceRepository(this);
     private readonly _document = new WorkspaceDocument(this);
@@ -100,6 +111,7 @@ export class FlowUiWorkspace extends PlatformElement {
         this.locale = 'auto';
         this.workspace = null;
         this._visible = false;
+        this._closing = false;
         this._compact = true;
         this._projects = [];
         this._actions = null;
@@ -127,6 +139,8 @@ export class FlowUiWorkspace extends PlatformElement {
         this._repository.reset();
         this._document.reset();
         this._observer.disconnect();
+        cancelAnimationFrame(this._resizeFrame);
+        this._resizeFrame = 0;
         window.clearTimeout(this._timer);
         this._saving?.abort();
         this._request?.abort();
@@ -147,11 +161,12 @@ export class FlowUiWorkspace extends PlatformElement {
     private _resize() {
         const compact = this.clientWidth < 900;
         if (compact === this._compact) return;
+        this._closing = false;
         this._compact = compact;
         this._visible = !compact && !this._document.visible;
     }
 
-    protected override updated(changed: PropertyValues) {
+    protected override willUpdate(changed: PropertyValues) {
         if (changed.has('userId') && this._scope !== '') this._ready();
         if (changed.has('_visible') && this._visible && this._active && !this._request && !this._waiting) void this._load(0);
     }
@@ -304,6 +319,14 @@ export class FlowUiWorkspace extends PlatformElement {
     }
 
     private async _toggle(visible: boolean, search = false) {
+        if (!visible && this._compact && this._visible) {
+            if (this._closing) return;
+            this._closing = true;
+            await this.updateComplete;
+            await waitForPlatformMotion([this.renderRoot.querySelector('.overlay'), this.renderRoot.querySelector('.shade')]);
+            if (!this._closing || !this.isConnected) return;
+        }
+        this._closing = false;
         this._visible = visible;
         await this.updateComplete;
         if (visible && (search || !this._compact)) requestAnimationFrame(() => this._focusField());
@@ -622,7 +645,7 @@ export class FlowUiWorkspace extends PlatformElement {
         if (!this._active || this._query || this._browse !== undefined || this._document.visible
             || this._failedAt !== null || this._request || this._saving) return null;
         const chat = this._chat;
-        if (!chat.sessionNavigation || chat.store.taskRunning || chat.store.orderedTasks().length) return null;
+        if (!chat.sessionNavigation || chat.store.turnActive || chat.store.streaming || chat.store.orderedTasks().length) return null;
         return this._items.find(row => row.context_id !== this._active && row.user_id === this.userId
             && row.flow_id === chat.flowId && row.branch_id === chat.client?.target.branchId
             && row.project_id === this._projectId);
@@ -641,19 +664,20 @@ export class FlowUiWorkspace extends PlatformElement {
             @click=${() => this._toggle(!this._visible)}>${flowUIGlyph('panel-left', 18)}</button>`;
         const label = this.createSessionLabel === undefined ? labelFor('sessions_new') : this.createSessionLabel;
         const listed = this._projects.find(project => project.project_id === this._listedProject);
-        const create = html`<platform-button data-action="reset-context" variant=${this._visible ? 'secondary' : 'ghost'}
-            ?block=${this._visible} density="default"
-            ?icon-only=${!this._visible} aria-label=${label} title=${this.createSessionHint === undefined ? label : this.createSessionHint}
+        const inPanel = this._visible && !this._compact;
+        const create = (panel: boolean) => html`<platform-button data-action="reset-context" variant=${panel ? 'secondary' : 'ghost'}
+            ?block=${panel} density="default"
+            ?icon-only=${!panel} aria-label=${label} title=${this.createSessionHint === undefined ? label : this.createSessionHint}
             ?disabled=${!this._active || !!this._saving || this._projectId === undefined || !!listed?.archived}
-            @click=${() => { if (this._listedProject !== undefined) void this._start(this._listedProject); }}>${flowUIGlyph('plus', 17)}${this._visible ? label : nothing}</platform-button>`;
+            @click=${() => { if (this._listedProject !== undefined) void this._start(this._listedProject); }}>${flowUIGlyph('plus', 17)}${panel ? label : nothing}</platform-button>`;
         return html`
-            ${overlay ? html`<div class="shade" @click=${() => this._toggle(false)}></div>` : nothing}
-            ${this._visible ? html`<aside ?inert=${covered} class=${overlay ? 'overlay' : ''} aria-label=${labelFor('sessions_title')}>
+            ${overlay ? html`<div class="shade" ?data-closing=${this._closing} @click=${() => this._toggle(false)}></div>` : nothing}
+            ${this._visible ? html`<aside ?data-closing=${this._closing} ?inert=${covered || this._closing} class=${overlay ? 'overlay' : ''} aria-label=${labelFor('sessions_title')}>
                 <div class="heading">${toggle}<h2>${labelFor('sessions_title')}</h2>
                     <button title=${labelFor('sessions_refresh')} aria-label=${labelFor('sessions_refresh')} ?disabled=${this._request !== null || !this._active}
                         @click=${() => this._load(0)}>${flowUIGlyph('refresh')}</button>
                 </div>
-                ${create}
+                ${create(true)}
                 <platform-field class="search" mode="edit" input-type="search" pill-density="compact"
                     .value=${this._query} .placeholder=${labelFor('sessions_search')}
                     @change=${(event: CustomEvent<{value: string}>) => { this._search(event.detail.value); }}>
@@ -666,9 +690,9 @@ export class FlowUiWorkspace extends PlatformElement {
             </aside>` : nothing}
             <section ?inert=${overlay || covered}>
                 <header>
-                    ${this._visible ? nothing : toggle}
+                    ${inPanel ? nothing : toggle}
                     <slot name="toolbar"></slot>
-                    ${this._visible ? nothing : create}
+                    ${inPanel ? nothing : create(false)}
                     <slot name="actions"></slot>
                 </header>
                 <slot name="utilities"></slot>

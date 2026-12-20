@@ -58,7 +58,7 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
             }
             .caps-grid {
                 display: grid;
-                grid-template-columns: repeat(2, minmax(0, 1fr));
+                grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
                 gap: var(--space-2) var(--space-4);
                 font-size: var(--text-sm);
                 margin-top: var(--space-1);
@@ -69,7 +69,7 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
                 cursor: pointer;
                 user-select: none;
             }
-            .caps-grid .cap-row span { line-height: 1.2; }
+            .caps-grid .cap-row span { line-height: 1.2; overflow-wrap: anywhere; }
             .caps-block { display: flex; flex-direction: column; gap: var(--space-1); }
             .help { color: var(--text-tertiary); font-size: var(--text-xs); margin: 0; }
         `,
@@ -394,19 +394,12 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
         `;
     }
 
-    override renderFooter() {
-        return html`
-            <div class="form-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('settings_page.ai_providers.custom_modal_cancel')}
-                </button>
-                <button type="button" class="btn btn-primary" @click=${() => this._performSave()}>
-                    ${this._editingId
-                        ? this.t('settings_page.ai_providers.custom_modal_save')
-                        : this.t('settings_page.ai_providers.custom_modal_create')}
-                </button>
-            </div>
-        `;
+    protected override footerSubmit() {
+        return {
+            label: this._editingId
+                ? this.t('settings_page.ai_providers.custom_modal_save')
+                : this.t('settings_page.ai_providers.custom_modal_create'),
+        };
     }
 }
 

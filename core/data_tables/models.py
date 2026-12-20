@@ -71,15 +71,15 @@ class DataTableAddColumnRequest(StrictBaseModel):
 
 
 class DataTableInsertRowsRequest(StrictBaseModel):
-    rows: list[JsonObject]
+    rows: list[JsonObject] = Field(description="Rows keyed by column name")
 
 
 class DataTableUpdateRowRequest(StrictBaseModel):
-    values: JsonObject
+    values: JsonObject = Field(description="New values keyed by column name")
 
 
 class DataTableQueryRequest(StrictBaseModel):
-    sql: str
+    sql: str = Field(description="One SELECT, INSERT, UPDATE or DELETE statement. DDL, ATTACH and PRAGMA are forbidden.")
 
 
 class DataTableImportRequest(StrictBaseModel):
@@ -91,7 +91,31 @@ class DataTableImportRequest(StrictBaseModel):
 
 
 class DataTableDeleteRowsRequest(StrictBaseModel):
-    row_ids: list[int] = Field(min_length=1)
+    row_ids: list[int] = Field(min_length=1, description="Row identifiers to delete")
+
+
+class TablesFileIdArgs(StrictBaseModel):
+    file_id: str = Field(description="Identifier of the DataTable SQLite file")
+
+
+class TablesQueryArgs(DataTableQueryRequest, TablesFileIdArgs):
+    pass
+
+
+class TablesTableArgs(TablesFileIdArgs):
+    table_name: str = Field(description="Target table name")
+
+
+class TablesInsertArgs(DataTableInsertRowsRequest, TablesTableArgs):
+    pass
+
+
+class TablesUpdateArgs(DataTableUpdateRowRequest, TablesTableArgs):
+    row_id: int = Field(description="Row identifier to update")
+
+
+class TablesDeleteRowsArgs(DataTableDeleteRowsRequest, TablesTableArgs):
+    pass
 
 
 class DataTablePromoteRequest(StrictBaseModel):

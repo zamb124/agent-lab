@@ -7,25 +7,18 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Literal
 
 from apps.flows.src.files.state_file_refs import upsert_state_file, with_document_capability
 from apps.flows.src.runtime.tool_call_context import get_active_tool_call_context
 from apps.flows.src.services.flow_ui_cards import show_files
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.state_utils import find_file
-from apps.flows.src.tools.decorator import tool
+from apps.flows.src.tools.sandbox_tool import SandboxTool
 from apps.flows.tools.tool_access import STANDARD_USER_TOOL_GROUPS
 from core.clients.documents_client import DocumentsClient
 from core.clients.documents_models import (
     DocumentsAppendTextArgs,
-    DocumentsCopyArgs,
-    DocumentsCreateEmptyArgs,
-    DocumentsEmptyArgs,
-    DocumentsFileIdArgs,
-    DocumentsMoveArgs,
     DocumentsOpenFileArgs,
-    DocumentsRenameArgs,
     DocumentsReplaceTextArgs,
     DocumentsUpdateCellsArgs,
 )
@@ -145,7 +138,7 @@ async def _apply_document_mutation(
     }
 
 
-@tool(
+@SandboxTool.declare(
     name="documents_open_file",
     description=(
         "Открывает существующий файл из state.files в интерактивном редакторе documents. "
@@ -189,7 +182,7 @@ async def documents_open_file(
     }
 
 
-@tool(
+@SandboxTool.declare(
     name="documents_replace_text",
     description=(
         "Заменяет текст в существующем файле documents по тому же file_id. "
@@ -235,7 +228,7 @@ async def documents_replace_text(
     )
 
 
-@tool(
+@SandboxTool.declare(
     name="documents_append_text",
     description=(
         "Добавляет текст в конец существующего документа по тому же file_id. "
@@ -276,7 +269,7 @@ async def documents_append_text(
     )
 
 
-@tool(
+@SandboxTool.declare(
     name="documents_update_cells",
     description=(
         "Обновляет ячейки в существующем Excel/CSV файле по тому же file_id. "
@@ -317,153 +310,3 @@ async def documents_update_cells(
         mutate=_mutate,
         documents_client=documents_client,
     )
-
-
-@tool(
-    name="documents_create_empty",
-    description=(
-        "Creates a blank Office document in a catalog (word/cell/slide). "
-        "Prefer this over create_file when the user wants an empty OOXML in Documents. "
-        "Requires catalog_id. Returns file_id, catalog_id, editor_url."
-    ),
-    tags=_TAGS,
-    parameters_model=DocumentsCreateEmptyArgs,
-    permission=_PERM,
-)
-async def documents_create_empty(
-    title: str,
-    catalog_id: str,
-    document_type: Literal["word", "cell", "slide"] = "word",
-    spreadsheet_format: Literal["xlsx", "csv"] | None = None,
-    *,
-    state: ExecutionState,
-    documents_client: DocumentsClient,
-) -> JsonObject:
-    _ = state
-    return await documents_client.create_empty(
-        title=title,
-        catalog_id=catalog_id,
-        document_type=document_type,
-        spreadsheet_format=spreadsheet_format,
-    )
-
-
-@tool(
-    name="documents_rename",
-    description=(
-        "Renames a Documents binding title by file_id. "
-        "Does not rewrite file bytes. Returns file_id and title."
-    ),
-    tags=_TAGS,
-    parameters_model=DocumentsRenameArgs,
-    permission=_PERM,
-)
-async def documents_rename(
-    file_id: str, title: str, *, state: ExecutionState, documents_client: DocumentsClient
-) -> JsonObject:
-    _ = state
-    return await documents_client.rename(file_id=file_id, title=title)
-
-
-@tool(
-    name="documents_move",
-    description=(
-        "Moves a Documents binding into another catalog_id. "
-        "Requires access to source and destination catalogs. Returns document brief."
-    ),
-    tags=_TAGS,
-    parameters_model=DocumentsMoveArgs,
-    permission=_PERM,
-)
-async def documents_move(
-    file_id: str, catalog_id: str, *, state: ExecutionState, documents_client: DocumentsClient
-) -> JsonObject:
-    _ = state
-    return await documents_client.move(file_id=file_id, catalog_id=catalog_id)
-
-
-@tool(
-    name="documents_copy",
-    description=(
-        "Copies a Documents file into catalog_id (new file_id). "
-        "Optional title. Returns file_id, catalog_id, editor_url."
-    ),
-    tags=_TAGS,
-    parameters_model=DocumentsCopyArgs,
-    permission=_PERM,
-)
-async def documents_copy(
-    file_id: str,
-    catalog_id: str,
-    title: str | None = None,
-    *,
-    state: ExecutionState,
-    documents_client: DocumentsClient,
-) -> JsonObject:
-    _ = state
-    return await documents_client.copy(file_id=file_id, catalog_id=catalog_id, title=title)
-
-
-@tool(
-    name="documents_delete",
-    description=(
-        "Soft-deletes a Documents binding (moves to trash). "
-        "Use documents_restore or documents_permanent_delete next. Returns file_id."
-    ),
-    tags=_TAGS,
-    parameters_model=DocumentsFileIdArgs,
-    permission=_PERM,
-)
-async def documents_delete(
-    file_id: str, *, state: ExecutionState, documents_client: DocumentsClient
-) -> JsonObject:
-    _ = state
-    return await documents_client.delete(file_id)
-
-
-@tool(
-    name="documents_list_deleted",
-    description=(
-        "Lists soft-deleted Documents bindings in the active namespace (trash). "
-        "Returns items[] with file_id, title, catalog_id."
-    ),
-    tags=_TAGS,
-    parameters_model=DocumentsEmptyArgs,
-    permission=_PERM,
-)
-async def documents_list_deleted(
-    *, state: ExecutionState, documents_client: DocumentsClient
-) -> JsonObject:
-    _ = state
-    return await documents_client.list_deleted()
-
-
-@tool(
-    name="documents_restore",
-    description=("Restores a soft-deleted Documents binding from trash. Returns document brief."),
-    tags=_TAGS,
-    parameters_model=DocumentsFileIdArgs,
-    permission=_PERM,
-)
-async def documents_restore(
-    file_id: str, *, state: ExecutionState, documents_client: DocumentsClient
-) -> JsonObject:
-    _ = state
-    return await documents_client.restore(file_id)
-
-
-@tool(
-    name="documents_permanent_delete",
-    description=(
-        "Permanently deletes a Documents binding that is already in trash. "
-        "Not for active documents — soft-delete first. Returns file_id."
-    ),
-    tags=_TAGS,
-    parameters_model=DocumentsFileIdArgs,
-    permission=_PERM,
-)
-async def documents_permanent_delete(
-    file_id: str, *, state: ExecutionState, documents_client: DocumentsClient
-) -> JsonObject:
-    _ = state
-    return await documents_client.permanent_delete(file_id)

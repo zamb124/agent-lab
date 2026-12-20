@@ -1,8 +1,7 @@
 /**
  * На mobile поднимает focused input в видимую область visualViewport (клавиатура iOS/Android).
  */
-
-const MOBILE_SHELL_MQ = '(max-width: 767px)';
+import { MOBILE_SHELL_MQ } from './viewport-breakpoints.js';
 
 /** @typedef {{ block?: 'nearest' | 'center' }} EnsureInputVisibleOptions */
 

@@ -2,14 +2,18 @@
  * BoardPage — канбан-доска задач WorkItem.
  */
 
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
+import { repeat } from 'lit/directives/repeat.js';
+import { requireWorkItemMoveRecords } from '@platform/lib/events/resources/work-items.resource.js';
+
+type MoveRecords = ReturnType<typeof requireWorkItemMoveRecords>;
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { worktrackerKanbanStyles } from '../styles/worktracker-kanban.styles.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '../components/worktracker-work-item-card.js';
-import '../components/worktracker-icon-action.js';
+import '@platform/lib/components/platform-button.js';
 import '../components/worktracker-board-picker.js';
 import { reorderByInsertIndex } from '@platform/lib/utils/reorder-by-insert-index.js';
 import type { PropertyValues } from 'lit';
@@ -164,6 +168,7 @@ export class WorktrackerBoardPage extends PlatformPage {
                 color: var(--text-tertiary);
             }
             .count { color: var(--text-tertiary); font-weight: 500; }
+            .move-status { font-size: var(--text-xs); color: var(--text-secondary); }
             .move-error {
                 margin: 0;
                 color: var(--error);
@@ -323,9 +328,11 @@ export class WorktrackerBoardPage extends PlatformPage {
         return rows.slice().sort((left, right) => optionalZero(left.position) - optionalZero(right.position));
     }
 
-    private _itemsForColumn(columnId: string) {
-        const items = this._workItems.items;
-        return items.filter((i) => i.board_column_id === columnId);
+    private _itemsForColumn(columnId: string, moves: MoveRecords) {
+        return this._workItems.items.filter(item => {
+            const pending = moves.pendingMoves[missingAsEmpty(item.work_item_id)];
+            return (pending?.boardColumnId ?? item.board_column_id) === columnId;
+        });
     }
 
     private _onDragStart(e: DragEvent, workItemId: string) {
@@ -472,9 +479,9 @@ export class WorktrackerBoardPage extends PlatformPage {
         `;
     }
 
-    private _renderColumn(column: BoardColumn, columnIndex: number) {
+    private _renderColumn(column: BoardColumn, columnIndex: number, moves: MoveRecords) {
         const columnId = missingAsEmpty(column.board_column_id);
-        const items = this._itemsForColumn(columnId);
+        const items = this._itemsForColumn(columnId, moves);
         const isOver = this._dragOverColumnId === columnId;
         const isDragging = this._draggingColumnId === columnId;
         return html`
@@ -499,20 +506,28 @@ export class WorktrackerBoardPage extends PlatformPage {
                     <span class="count">${items.length}</span>
                 </div>
                 <div class="cards wt-kanban-column-body">
-                    ${items.map((item: Record<string, unknown>) => html`
-                        <div
-                            class="card-wrap"
-                            draggable="true"
-                            @dragstart=${(e: DragEvent) => this._onDragStart(e, missingAsEmpty(item.work_item_id))}
-                        >
-                            <worktracker-work-item-card
-                                .item=${item}
-                                variant="card"
-                                show-preview
-                                @changed=${() => this._workItems.load({ board_id: this._activeBoardId })}
-                            ></worktracker-work-item-card>
-                        </div>
-                    `)}
+                    ${repeat(items, item => item.work_item_id, item => {
+                        const id = missingAsEmpty(item.work_item_id);
+                        const moving = moves.pendingMoves[id] !== undefined;
+                        const failure = moves.moveErrors[id];
+                        return html`
+                            <div
+                                class="card-wrap"
+                                aria-busy=${moving ? 'true' : 'false'}
+                                draggable="true"
+                                @dragstart=${(e: DragEvent) => this._onDragStart(e, id)}
+                            >
+                                <worktracker-work-item-card
+                                    .item=${item}
+                                    variant="card"
+                                    show-preview
+                                    @changed=${() => this._workItems.load({ board_id: this._activeBoardId })}
+                                ></worktracker-work-item-card>
+                                ${moving ? html`<div class="move-status" role="status">${this.t('board_move_pending')}</div>` : nothing}
+                                ${failure ? html`<div class="move-error" role="alert">${failure.message}</div>` : nothing}
+                            </div>
+                        `;
+                    })}
                 </div>
             </div>
         `;
@@ -524,9 +539,6 @@ export class WorktrackerBoardPage extends PlatformPage {
         const hasBoard = board && Array.isArray(board.columns) && board.columns.length > 0;
 
         return html`
-                ${this._moveOp.error === null
-                    ? ''
-                    : html`<p class="move-error" role="alert">${this._moveOp.error}</p>`}
             <page-header>
                 <worktracker-board-picker slot="title"
                     .boards=${boards}
@@ -541,31 +553,31 @@ export class WorktrackerBoardPage extends PlatformPage {
                     }}
                     @create-board=${() => this._openCreateBoard()}
                 ></worktracker-board-picker>
-                    <worktracker-icon-action slot="actions"
-                        icon="plus"
-                        .title=${this.t('board_page.create_task')}
+                    <platform-button slot="actions" icon="plus" variant="primary" icon-only density="compact"
+                        aria-label=${this.t('board_page.create_task')}
                         ?disabled=${!this._activeBoardId}
-                        @action=${() => this._openCreateTask()}
-                    ></worktracker-icon-action>
-                    <worktracker-icon-action slot="actions"
+                        @click=${() => this._openCreateTask()}
+                    ></platform-button>
+                    <platform-button icon-only density="compact" variant="ghost" slot="actions"
                         icon="layers"
-                        .title=${this.t('board_page.create_board')}
-                        @action=${() => this._openCreateBoard()}
-                    ></worktracker-icon-action>
-                    <worktracker-icon-action slot="actions"
+                        aria-label=${this.t('board_page.create_board')}
+                        @click=${() => this._openCreateBoard()}
+                    ></platform-button>
+                    <platform-button icon-only density="compact" variant="ghost" slot="actions"
                         icon="settings"
-                        .title=${this.t('board_page.settings')}
+                        aria-label=${this.t('board_page.settings')}
                         ?disabled=${!this._activeBoardId}
-                        @action=${() => this._openBoardSettings()}
-                    ></worktracker-icon-action>
+                        @click=${() => this._openBoardSettings()}
+                    ></platform-button>
             </page-header>
             ${hasBoard ? (() => {
                 const columns = this._sortedColumns(board.columns);
+                const moves = requireWorkItemMoveRecords(this._moveOp.state);
                 return html`
                 <div class="wt-kanban board">
                     ${columns.flatMap((column, index) => [
                         this._renderColumnInsertMarker(index),
-                        this._renderColumn(column, index),
+                        this._renderColumn(column, index, moves),
                     ])}
                     ${this._renderColumnInsertMarker(columns.length)}
                 </div>
@@ -574,11 +586,11 @@ export class WorktrackerBoardPage extends PlatformPage {
                 <platform-empty-state loading></platform-empty-state>
             ` : html`
                 <platform-empty-state icon="columns" title=${this.t('board_page.empty')}>
-                    <worktracker-icon-action
+                    <platform-button icon-only density="compact" variant="ghost"
                         icon="layers"
-                        .title=${this.t('board_page.create_board')}
-                        @action=${() => this._openCreateBoard()}
-                    ></worktracker-icon-action>
+                        aria-label=${this.t('board_page.create_board')}
+                        @click=${() => this._openCreateBoard()}
+                    ></platform-button>
                 </platform-empty-state>
             `}
         `;

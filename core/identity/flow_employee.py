@@ -59,6 +59,19 @@ def require_flow_employee_flow_id(user: User) -> str:
     return raw
 
 
+def active_employee(user: User, company: Company) -> bool:
+    flow_id = user.attributes.get(FLOW_EMPLOYEE_FLOW_ID_ATTR)
+    return (
+        user.status == UserStatus.ACTIVE
+        and user.user_id in company.members
+        and company.company_id in user.companies
+        and is_flow_employee(user)
+        and isinstance(flow_id, str)
+        and bool(flow_id.strip())
+        and user.user_id == flow_employee_user_id(flow_id)
+    )
+
+
 def flow_employee_curator_user_ids(user: User) -> list[str]:
     """Кураторы-люди сотрудника-агента (ответственные, получатели эскалаций)."""
     if not is_flow_employee(user):

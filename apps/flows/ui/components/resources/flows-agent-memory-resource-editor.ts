@@ -51,14 +51,14 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
             text-decoration: none; cursor: pointer;
         }
         .open-memory:hover { text-decoration: underline; }
-        .probe { margin-top: var(--space-3); border-top: 1px solid var(--border); padding-top: var(--space-2); }
+        .probe { margin-top: var(--space-3); border-top: 1px solid var(--border-default); padding-top: var(--space-2); }
         .probe-title { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); margin-bottom: var(--space-2); }
         .probe-row { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--space-2); }
         .probe-field { flex: 1 1 12rem; min-width: 0; }
         .probe-run { flex: 0 0 auto; margin-top: var(--space-1); }
         .probe-mission { font-size: var(--text-xs); color: var(--text-secondary); font-style: italic; margin: var(--space-2) 0; }
         .probe-empty { font-size: var(--text-sm); color: var(--text-secondary); margin-top: var(--space-2); }
-        .probe-item { margin-top: var(--space-2); padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md); }
+        .probe-item { margin-top: var(--space-2); padding: var(--space-2); border: 1px solid var(--border-default); border-radius: var(--radius-md); }
         .probe-item-head { display: flex; gap: var(--space-2); align-items: baseline; }
         .probe-item-type { font-size: var(--text-xs); color: var(--accent); font-weight: 600; }
         .probe-item-name { font-size: var(--text-sm); font-weight: 600; flex: 1; min-width: 0; }
@@ -69,11 +69,11 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
             font-size: var(--text-xs); padding: 1px var(--space-2); border-radius: var(--radius-full);
             background: var(--accent-subtle); color: var(--accent);
         }
-        .memory-pulse { margin-top: var(--space-3); border-top: 1px solid var(--border); padding-top: var(--space-2); }
+        .memory-pulse { margin-top: var(--space-3); border-top: 1px solid var(--border-default); padding-top: var(--space-2); }
         .memory-pulse-title { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); margin-bottom: var(--space-1); }
         .memory-pulse-line { font-size: var(--text-sm); color: var(--text-secondary); margin-bottom: var(--space-2); }
         .memory-pulse-loading { opacity: 0.6; }
-        .memory-item { margin-top: var(--space-2); padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md); }
+        .memory-item { margin-top: var(--space-2); padding: var(--space-2); border: 1px solid var(--border-default); border-radius: var(--radius-md); }
         .memory-item-head { display: flex; gap: var(--space-2); align-items: baseline; cursor: pointer; }
         .memory-item-head:hover .memory-item-name { color: var(--accent); }
         .memory-item-type { font-size: var(--text-xs); color: var(--accent); font-weight: 600; white-space: nowrap; }
@@ -87,10 +87,10 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
             overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
         }
         .memory-edit-fields { display: grid; gap: var(--space-2); margin-top: var(--space-1); }
-        .memory-graph { margin-top: var(--space-3); border-top: 1px solid var(--border); padding-top: var(--space-2); }
+        .memory-graph { margin-top: var(--space-3); border-top: 1px solid var(--border-default); padding-top: var(--space-2); }
         .memory-graph-title { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); margin-bottom: var(--space-1); }
         .memory-graph-empty { font-size: var(--text-sm); color: var(--text-secondary); }
-        .memory-graph-canvas { height: 220px; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+        .memory-graph-canvas { height: 220px; border: 1px solid var(--border-default); border-radius: var(--radius-md); overflow: hidden; }
     `];
 
     private _companyId: SelectController<string | null>;

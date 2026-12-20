@@ -5,6 +5,7 @@
 import { fixture, html, expect, oneEvent, elementUpdated, aTimeout, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/platform-rich-editor.js';
+import { StyleCache } from '@platform/lib/utils/style-cache.js';
 import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
 
 /** ProseMirror и CodeMirror загружаются динамически при первом открытии. */
@@ -82,9 +83,42 @@ function focusEnd(el: any) {
 }
 
 describe('platform-rich-editor', () => {
+    before(async () => {
+        const sheet = await StyleCache.load('/static/core/assets/css/prosemirror.css');
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    });
+
     beforeEach(() => {
         resetPlatformState();
         bootstrapTestBus();
+    });
+
+    it('exposes the initial outline as soon as the editor is ready', async function () {
+        // На холодном старте дождаться загрузки обоих редакторов в пределах waitForEditor.
+        this.timeout(16_000);
+        const titles: string[] = [];
+        const value = { type: 'doc', content: [
+            { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Сводка' }] },
+        ] };
+        const el = await fixture<TestEl>(html`
+            <platform-rich-editor .value=${value}
+                @editor-ready=${(event: Event) => titles.push((event.target as TestEl).getOutline()[0].text)}>
+            </platform-rich-editor>
+        `);
+        await waitForEditor(el);
+        expect(titles).to.deep.equal(['Сводка']);
+    });
+
+    it('сохраняет пробелы и переносит длинную ссылку в узкой колонке', async () => {
+        const text = 'Адрес    https://example.org/' + 'a'.repeat(140);
+        const el = await mountEditor({ value: docWithText(text) });
+        const editor = qs(el, '.pm-editor');
+        editor.style.width = '280px';
+        const paragraph = qs(editor, 'p');
+        expect(getComputedStyle(paragraph).whiteSpace).to.equal('pre-wrap');
+        expect(paragraph.textContent).to.equal(text);
+        expect(paragraph.clientWidth).to.be.greaterThan(0);
+        expect(paragraph.scrollWidth).to.be.at.most(paragraph.clientWidth);
     });
 
     it('поднимает редактор и показывает документ', async () => {
@@ -162,6 +196,21 @@ describe('platform-rich-editor', () => {
         expect(q(el!, '.pm-bubble')).to.exist;
         expect(el._bubbleAnchor).to.not.equal(null);
         expect(el._bubbleAnchor.width).to.be.greaterThan(0);
+    });
+
+    it('смена режима с выделением не планирует повторную отрисовку панели', async () => {
+        const el = await mountEditor({ value: docWithText('Выделение') });
+        const { state } = el._view;
+        el._view.dispatch(state.tr.setSelection(el._pm.TextSelection.create(state.doc, 1, 5)));
+        await elementUpdated(el);
+        el.readonly = true;
+        expect(await el.updateComplete).to.equal(true);
+        expect(el._view.editable).to.equal(false);
+        expect(el._bubble).to.equal(null);
+        el.readonly = false;
+        expect(await el.updateComplete).to.equal(true);
+        expect(el._view.editable).to.equal(true);
+        expect(el._bubble).to.exist;
     });
 
     it('панель форматирования переключает начертание', async () => {

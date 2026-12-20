@@ -17,6 +17,7 @@ import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResu
 import { repeat } from 'lit/directives/repeat.js';
 
 import { PlatformElement } from '../platform-element/index.js';
+import { nextModalLayerZIndex, trackModalLayer } from '../utils/modal-z-stack.js';
 import './platform-icon.js';
 
 function queryText(event: Event): string {
@@ -204,6 +205,7 @@ export class PlatformCommandPalette extends PlatformElement {
         this._searchTimer = null;
         this._requestSeq = 0;
         this._onGlobalKeyDown = this._onGlobalKeyDown.bind(this);
+        trackModalLayer(this, () => this.hide());
     }
 
     override connectedCallback(): void {
@@ -213,12 +215,15 @@ export class PlatformCommandPalette extends PlatformElement {
 
     override disconnectedCallback(): void {
         super.disconnectedCallback();
-        this._clearSearchTimer();
+        this._resetSearch();
     }
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate?.(changed);
-        if (changed.has('open') && this.open) {
+        if (!changed.has('open')) return;
+        this._resetSearch();
+        if (this.open) {
+            this.style.zIndex = String(nextModalLayerZIndex());
             this._query = '';
             this._activeIndex = 0;
         }
@@ -228,12 +233,12 @@ export class PlatformCommandPalette extends PlatformElement {
         super.updated?.(changed);
         if (changed.has('open') && this.open) {
             queueMicrotask(() => {
-                if (this.open) {
+                if (this.isConnected && this.open) {
                     void this._runSearch('');
                 }
             });
             void this.updateComplete.then(() => {
-                this.renderRoot?.querySelector('input')?.focus();
+                if (this.isConnected && this.open) this.renderRoot.querySelector('input')?.focus();
             });
         }
     }
@@ -243,25 +248,28 @@ export class PlatformCommandPalette extends PlatformElement {
     }
 
     hide() {
+        if (!this.open) return;
         this.open = false;
         this.emit('palette-close');
     }
 
     _onGlobalKeyDown(event: KeyboardEvent) {
         const isPaletteShortcut = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k';
-        if (isPaletteShortcut) {
+        if (isPaletteShortcut && !event.defaultPrevented && !event.isComposing && !event.repeat) {
             event.preventDefault();
             if (this.open) {
                 this.hide();
             } else {
                 this.show();
             }
-            return;
         }
-        if (event.key === 'Escape' && this.open) {
-            event.preventDefault();
-            this.hide();
-        }
+    }
+
+    private _resetSearch(): void {
+        this._clearSearchTimer();
+        this._requestSeq++;
+        this._items = [];
+        this._loading = false;
     }
 
     _clearSearchTimer() {
@@ -299,6 +307,7 @@ export class PlatformCommandPalette extends PlatformElement {
     }
 
     _onKeyDown(event: KeyboardEvent) {
+        if (event.isComposing || event.defaultPrevented) return;
         if (event.key === 'ArrowDown') {
             event.preventDefault();
             this._activeIndex = this._items.length === 0

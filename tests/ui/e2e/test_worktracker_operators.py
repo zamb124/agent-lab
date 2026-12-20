@@ -754,7 +754,7 @@ async def test_worktracker_my_tasks(
     )
 
     await page.keyboard.press("Escape")
-    await page.locator("worktracker-my-tasks-page worktracker-icon-action[icon='plus']").click()
+    await page.locator("worktracker-my-tasks-page platform-button[icon-only][icon='plus']").click()
     create_modal = page.locator("worktracker-work-item-create-modal")
     await expect(create_modal).to_be_visible(timeout=30_000)
     fields = create_modal.locator("platform-field")

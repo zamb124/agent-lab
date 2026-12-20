@@ -7,7 +7,6 @@ from contextlib import contextmanager
 
 import pytest
 
-from apps.sandbox.capability.services.rag_capabilities import RAG_CLIENT_METHOD_NAMES
 from core.capabilities import (
     CapabilityCallRequest,
     CapabilityExecutionContext,
@@ -15,6 +14,7 @@ from core.capabilities import (
     execution_token_exp,
     issue_execution_token,
 )
+from core.capabilities.rag_capabilities import RAG
 from core.clients.rag_client import RagClient
 from core.context import clear_context, get_context, set_context
 from core.context.job_context import build_job_context
@@ -73,10 +73,10 @@ def _execution_context(*, namespace: str) -> CapabilityExecutionContext:
     )
 
 
-async def test_rag_capabilities_cover_every_client_method(sandbox_di) -> None:
-    manifest = await sandbox_di.capability_registry.manifest()
+async def test_rag_capabilities_cover_every_client_method(sandbox_client) -> None:
+    manifest = await sandbox_client.manifest()
     names = {item.name for item in manifest.capabilities}
-    expected = {f"rag.{method}" for method in RAG_CLIENT_METHOD_NAMES}
+    expected = {f"rag.{method}" for method in RAG.names}
     assert expected <= names
     public_methods = {
         name
@@ -84,24 +84,23 @@ async def test_rag_capabilities_cover_every_client_method(sandbox_di) -> None:
         if not name.startswith("_") and callable(getattr(RagClient, name))
     }
     public_methods.discard("files_download_url_path")
-    assert RAG_CLIENT_METHOD_NAMES <= public_methods
+    assert RAG.names <= public_methods
 
 
 async def test_rag_capability_create_namespace_and_ingest_text(
     frontend_di,
     unique_id: str,
-sandbox_di) -> None:
+sandbox_client) -> None:
     company = await Company.get("system")
     assert company is not None
     user = await User.get("system")
     assert user is not None
     namespace = f"rag_cap_{unique_id}"
     await seed_namespace_via_repo(frontend_di, "system", namespace)
-    registry = sandbox_di.capability_registry
     context = _execution_context(namespace=namespace)
 
     with _namespace_context(user=user, company=company, namespace=namespace):
-        created_response = await registry.call(
+        created_response = await sandbox_client.call(
             CapabilityCallRequest(
                 context=context,
                 name="rag.create_namespace",
@@ -113,7 +112,7 @@ sandbox_di) -> None:
     assert isinstance(created, dict)
     assert created.get("name") == namespace
 
-    ingest_response = await registry.call(
+    ingest_response = await sandbox_client.call(
         CapabilityCallRequest(
             context=context,
             name="rag.ingest_text",

@@ -29,7 +29,7 @@ test('one installation action, no private path or query in the store URL', () =>
     for (const browser of ['desktop', 'shell', 'safari'] as const) assert.equal(storeLink(profile, browser, all, false), '');
     assert.equal(storeLink(profile, 'android', [], true), '');
     assert.equal(storeLink(profile, 'android', ['apple'], false), '');
-    assert.equal(storeLink(profile, 'ios', all, false), 'https://apps.apple.com/app/id6847119804');
+    assert.equal(storeLink(profile, 'ios', all, false), 'https://apps.apple.com/app/id6849604780');
     assert.equal(storeLink(profile, 'android', all, false), 'https://play.google.com/store/apps/details?id=io.linnex.agents.app');
     assert.equal(storeLink(profile, 'android', ['rustore'], false), 'https://www.rustore.ru/catalog/app/io.linnex.agents.app');
     const intent = storeLink(profile, 'android', all, true);
@@ -44,4 +44,15 @@ test('iPad desktop mode, iOS browsers, native shells, laptop and Android', () =>
     assert.equal(mobileBrowser('Android Chrome/145 Mobile Safari/537', 5), 'android');
     assert.equal(mobileBrowser('Android Chrome/145 Linnex/1', 5), 'shell');
     assert.equal(mobileBrowser('iPhone AppleWebKit/605.1.15 Mobile/15', 5), 'shell');
+});
+
+test('native entry points keep billing history but exclude checkout and top-ups', () => {
+    assert.equal(ownsMobileLink('linnex', site('/dashboard/billing')), true);
+    for (const [product, root] of [['agents', '/flows'], ['linnex', '/dashboard']]) {
+        for (const tail of ['/checkout', '/billing/topup', '/payments/create', '/%70ayment', '/Checkout/1']) {
+            const target = site(root + tail);
+            assert.equal(ownsMobileLink(product, target), false);
+            assert.equal(mobilePage(target), undefined);
+        }
+    }
 });

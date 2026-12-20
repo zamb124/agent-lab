@@ -10,8 +10,10 @@ from core.capabilities.models import (
     CapabilitySdkMethodDocumentation,
     CodeLspSessionCreateRequest,
 )
-from core.capabilities.sandbox_libraries import PYTHON_ALLOWED_IMPORT_ROOTS
-from tests.capabilities.capability_language_helpers import fetch_capability_documentation
+from tests.capabilities.capability_language_helpers import (
+    SDK_POLICY,
+    fetch_capability_documentation,
+)
 from tests.capabilities.code_lsp_helpers import session_request
 
 
@@ -115,7 +117,7 @@ def test_python_workspace_contains_sdk_and_runtime_stubs() -> None:
 
 def test_python_workspace_does_not_hand_curate_stdlib_members() -> None:
     files = _files("python")
-    assert "json" in PYTHON_ALLOWED_IMPORT_ROOTS
+    assert "json" in SDK_POLICY["PYTHON_ALLOWED_IMPORT_ROOTS"]
     assert "typings/json.pyi" not in files
     assert "typings/files.pyi" in files
 

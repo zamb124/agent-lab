@@ -71,6 +71,6 @@ def test_mobile_associations(pwa_client: TestClient, name: str) -> None:
         assert {row["target"]["package_name"] for row in document} == {"io.linnex.agents.app", "io.linnex.app"}
         return
     owners = {row["appIDs"][0]: [part["/"] for part in row["components"]] for row in document["applinks"]["details"]}
-    assert owners["MLL2V8KTV4.io.linnex-agents.app"] == ["/flows", "/flows/*"]
+    assert owners["MLL2V8KTV4.io.linnex.agents.app"] == ["/flows", "/flows/*"]
     assert "/" in owners["MLL2V8KTV4.io.linnex.app"]
     assert not set(owners["MLL2V8KTV4.io.linnex.app"]) & {"/flows", "/flows/*", "/*", "/frontend/*"}

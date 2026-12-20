@@ -11,6 +11,7 @@ from pydantic import Field, model_validator
 
 from core.models import StrictBaseModel
 from core.types import JsonObject, JsonValue, PushSubscriptionKeys, require_json_object
+from core.websocket.publisher import PushPresentation
 
 PushTransport = Literal["web_vapid", "ios_apns", "android_fcm"]
 
@@ -113,6 +114,13 @@ class SubscribeRequest(StrictBaseModel):
             if not re.fullmatch(r"[a-zA-Z0-9._-]{1,255}", app_id):
                 raise ValueError("Invalid keys.app_id")
             native_keys["app_id"] = app_id
+        if "activity_token" in keys or "timer_thread" in keys:
+            thread = keys.get("timer_thread", "")
+            activity = keys.get("activity_token", "")
+            if (not ios or not app_id or not re.fullmatch(r"[0-9a-f]{64}", thread)
+                    or not re.fullmatch(r"(?:[0-9a-f]{2}){16,256}", activity) or activity == normalized):
+                raise ValueError("Expected a distinct ActivityKit token and scoped timer for iOS")
+            native_keys.update(activity_token=activity, timer_thread=thread)
         payload["transport"] = transport
         payload["endpoint"] = ("apns:" if ios else "fcm:") + normalized
         payload["keys"] = native_keys
@@ -138,6 +146,7 @@ class PushSuccessResponse(StrictBaseModel):
 class TestPushRequest(StrictBaseModel):
     title: str = "Тестовое уведомление"
     message: str = "Это тестовое push-уведомление"
+    presentation: PushPresentation | None = None
 
 
 class TestPushResponse(StrictBaseModel):

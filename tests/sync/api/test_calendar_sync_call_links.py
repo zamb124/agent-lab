@@ -73,6 +73,17 @@ async def test_calendar_call_link_create_list_meetings_scheduled_detail_and_dupl
     assert row is not None
     assert row["link_token"] == token
     assert row["join_url"] is not None
+    ids = await sync_client.get(
+        "/sync/api/v1/calls/links/scheduled", headers=sync_auth_headers,
+        params={"start_at":start.isoformat(), "end_at":end.isoformat(), "ids_only":"true"},
+    )
+    assert ids.status_code == 200 and event_id in ids.json()["items"]
+    assert token not in ids.text and "join_url" not in ids.text
+    following = await sync_client.get(
+        "/sync/api/v1/calls/links/scheduled", headers=sync_auth_headers,
+        params={"start_at":end.isoformat(), "end_at":(end+timedelta(hours=1)).isoformat(), "ids_only":"true"},
+    )
+    assert following.status_code == 200 and event_id not in following.json()["items"]
 
 
 @pytest.mark.asyncio

@@ -55,6 +55,7 @@ from core.files.object_store.resolver import resolve_storage_id
 from core.files.registry import default_retention_for_source
 from core.files.service import FilesService
 from core.http import get_httpx_client
+from core.identity.flow_employee import is_flow_employee_user_id
 from core.logging import get_logger
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
@@ -331,7 +332,7 @@ class SpeechToChatPoll:
 
                     for participant in participants:
                         identity = read_livekit_participant_identity(participant)
-                        if identity is None:
+                        if identity is None or is_flow_employee_user_id(identity):
                             continue
                         for track in participant.tracks:
                             if track.type != TrackType.AUDIO:

@@ -5,21 +5,23 @@ alwaysApply: true
 
 # Платформа — Кодекс
 
-Платформу поддерживает один разработчик: выживание кодовой базы — минимализм и одинаковость. Этот файл — конституция; остальные `.cursor/rules/*.mdc` уточняют его и ему не противоречат. Канон самих правил → `rules.mdc`. Ответы — на русском; эмодзи в коде, комментариях и логах запрещены.
+Один разработчик. Основа — единообразие и минимализм. Остальные правила уточняют этот кодекс → `rules.mdc`. Ответы на русском. Эмодзи в коде, комментариях и логах запрещены.
 
 ## Что мы строим
 
 SaaS автоматизации средних компаний. Подписка создаёт `Company` (`company_id`, свой subdomain) и открывает сервисы из § Сервисы и стек. Один аккаунт, одна компания, одна сессия.
 
 - Агентов строит сама компания во Flows: граф нод, код в isolated sandbox, skills, tools, MCP, datasources. Новая продуктовая потребность закрывается flow, skill или capability, а не новым сервисом.
-- AI-first: любая операция доступна человеку (UI) и агенту (builtin tool, capability, A2A) через один `op_*` и один контракт. Lara (`flow_id=lara`) — единый ассистент во всех SPA.
-- Всё, за что платит платформа (LLM, embeddings, STT/TTS, LiveKit, guest runtime), проходит billing span → settlement → `UsageRecord` → баланс компании; нет span — нет денег — баг → `billing.mdc`.
+- Lara (`flow_id=lara`) — ассистент всех SPA.
+- Всё, за что платит платформа (LLM, embeddings, STT/TTS, LiveKit, Sandbox), проходит billing span → settlement → `UsageRecord` → баланс компании; нет span — нет денег — баг → `billing.mdc`.
 - Мульти-бренд: одна кодовая база, несколько apex-доменов, бренд по `Host` → `configuration.mdc` § Бренды.
 - Linnex Agent — одно приложение для любой ОС: окно ассистента с выбором модели и встроенный IDE-агент ACP; `local_*` исполняет только клиент на машине пользователя → `desktop.mdc`.
 
-## Владельцы сущностей
+## Единый контракт действия
 
-Класс сущностей живёт ровно в одном сервисе; остальные подключают владельца.
+AI-first. У UI и агентов одна операция `op_*` владельца. Sandbox, Flows, MCP, CLI, SDK и справка используют её контракт. Ручные копии запрещены. Публикация требует явных прав и эффектов. Сервисы переиспользуют операции соседей. При замене перенеси потребителей, убери дубли и мёртвый код в том же изменении. Подключение — одно действие без лишних шагов и обхода согласия. `[без гейта]`
+
+## Владельцы сущностей
 
 | Сущность | Владелец | Подключение | Правило |
 |---|---|---|---|
@@ -61,7 +63,7 @@ SaaS автоматизации средних компаний. Подписк�
 
 ## Запреты
 
-Нумерация стабильна: на номера ссылаются правила и скилы.
+Нумерация стабильна.
 
 1. **Фолбеки.** Не получилось — `raise`; `return None`, `= []`, тихий `pass` вместо ошибки запрещены. `[без гейта]`
 2. **Лишний try-except.** `try` — только вокруг IO и внешних сервисов; пойманное пробрасывается `raise ... from e`. `[без гейта]`
@@ -72,7 +74,7 @@ SaaS автоматизации средних компаний. Подписк�
 7. **Неявные фолбеки значений.** `value or "default"`, `getattr(obj, "field", fallback)` запрещены. Гейт: `scripts/gates/backend/wider_repo_strictness.py` (getattr); `or`-фолбек `[без гейта]`.
 8. **Широкие типы.** `Any`, `object`, `Unknown`, голые `dict`/`list`, `dict[str, Any]`, `Callable[..., Any]`, `cast`, `# type: ignore`, `# pyright: ignore` запрещены → § Типизация. Гейт: basedpyright, ratchet `cast_calls`, `object_annotations`, `type_ignore`.
 9. **Дублирование функционала.** Совпавшие по смыслу классы и модели сливаются end-to-end. `[без гейта]`
-10. **In-process пользовательский код.** code_node, inline tool, code-condition — только `RemoteSandboxRunner` → `SandboxClient` → `CodeService.run`; `eval` и `exec` запрещены → `eval.mdc`. Гейт: `scripts/gates/backend/strict_agent_architecture.py`.
+10. **In-process пользовательский код.** code_node, inline tool, code-condition — только `RemoteSandboxRunner` → `SandboxClient` → `Engine::execute`; `eval` и `exec` запрещены → `eval.mdc`. Гейт: `scripts/gates/backend/strict_agent_architecture.py`.
 11. **Translation-слои.** `*_to_*`, `*_from_*`, `convert_*`, `map_*`, `adapt_*`, `normalize_*`, `to_dict`/`from_dict`, proxy между почти одинаковыми моделями запрещены — нужен общий нативный тип. `[без гейта]`
 12. **Обёртки и посредники.** Wrapper, слой «чтобы не трогать callers», patch, метод-делегат запрещены: контракт меняется, consumers обновляются в том же изменении. `[без гейта]`
 13. **Дубли моделей.** Одна сущность — одна модель на всех слоях; `Foo`/`FooDTO`/`FooData`/`FooResponse` с теми же полями запрещены; отдельная модель — только при другой форме. `[без гейта]`
@@ -84,7 +86,7 @@ SaaS автоматизации средних компаний. Подписк�
 
 ## Куда писать код
 
-Три места, четвёртого нет. Тест сверху вниз, первое «да».
+Выбирай первое совпадение.
 
 1. **Модель.** Один атомарный шаг над строками одной модели без права и эффекта вне записи: `@classmethod` на `PlatformModel`, тело через `cls.objects`, имя про данные (`alive_page`, `next_position`; семейства → `database.mdc` § Имена методов). Один `atomic` той же базы — только пока это шаг записи сущности и её непосредственных строк. Право, событие, файл, индекс, биллинг, HTTP, продуктовое решение в модель не входят.
 2. **Сервис.** Действие с именем логики (`create_page`, `send_message`), когда кроме атомарного шага нужно право, инвариант, вторая запись, событие или несколько моделей. SQL нет — только `await Model.method(...)`. Объектный Check, ветки сценария и `PlatformNotFoundError` при отсутствии живут здесь. Метод, повторяющий атомарный метод модели, не создаётся.
@@ -183,7 +185,7 @@ apps/<svc>/
 | Голос, credential, расписание | `provider`/`model`/`voice`/`kind`; `credential_id`; `schedule_task_id`, `schedule_id` | `voice.mdc`, `integrations.mdc`, `taskiq.mdc` |
 | Событие, запрос, трейс | `PlatformEvent` (`event_id`, `type`, `payload`, `meta`); `request_id`, `trace_id`, `span_id` | `events.mdc`, `logging.mdc`, `tracing.mdc` |
 | Деньги, API-ключ, заявка | `usage_id` `UsageRecord`, `transaction_id`; `key_id` `ApiKeyRecord`; `lead_request_id` | `billing.mdc`, `authorization.mdc`, `frontend.mdc` |
-| Операция, DI, LLM | `op_<entity>_<verb>`, `<SVC>_OPERATIONS`, `<Process>Di`, `di`; `provider`, `model`, `messages`; `llm_runtime` `LLMRuntime`; `file_extract_cache` `FileExtractCache`; `egress_route_preference` `EgressRoutePreference`; `push_notification_store` `PushNotificationStore`; `session_lock` `SessionLockStore`; `browser_preview_sessions` `BrowserPreviewSessions`; `platform_events_redis` `PlatformEventsRedis`; `service_client` `ServiceClient`; `sandbox_client` `SandboxClient`; `documents_client` `DocumentsClient`; `datasource_client` `DatasourceClient`; `files_client` `FilesClient`; `rag_client` `RagClient`; `search_client` `SearchClient`; `stock_client` `StockClient`; `wiki_client` `WikiClient`; `crm_client` `CrmClient`; `sync_client` `SyncClient`; `geo_client` `GeoClient`; `voice_resolver` `VoiceResolver`; `brand_resolver` `BrandResolver`; `LlmDeployment`; `bind_ai_platform` `AiPlatformConfig`; `token_service` `TokenService`; `get_invite_token_service` `InviteTokenService`; `speech_to_chat_poll` `SpeechToChatPoll`; `bind_push_channels` `PushChannels`; `audio_transcription` `SyncAudioTranscription`; `image_gen` `ImageGenConfig` | `architecture.mdc`, `ai_models.mdc` |
+| Операция, DI, LLM | `op_<entity>_<verb>`, `<SVC>_OPERATIONS`, `<Process>Di`, `di`; `provider`, `model`, `messages`; `llm_runtime` `LLMRuntime`; `file_extract_cache` `FileExtractCache`; `egress_route_preference` `EgressRoutePreference`; `push_notification_store` `PushNotificationStore`; `session_lock` `SessionLockStore`; `browser_preview_sessions` `BrowserPreviewSessions`; `platform_events_redis` `PlatformEventsRedis`; `service_client` `ServiceClient`; `sandbox_client` `SandboxClient`; `documents_client` `DocumentsClient`; `datasource_client` `DatasourceClient`; `files_client` `FilesClient`; `rag_client` `RagClient`; `stock_client` `StockClient`; `wiki_client` `WikiClient`; `crm_client` `CrmClient`; `sync_client` `SyncClient`; `geo_client` `GeoClient`; `voice_resolver` `VoiceResolver`; `brand_resolver` `BrandResolver`; `LlmDeployment`; `bind_ai_platform` `AiPlatformConfig`; `token_service` `TokenService`; `get_invite_token_service` `InviteTokenService`; `speech_to_chat_poll` `SpeechToChatPoll`; `bind_push_channels` `PushChannels`; `audio_transcription` `SyncAudioTranscription`; `image_gen` `ImageGenConfig` | `architecture.mdc`, `ai_models.mdc` |
 
 | Смысл | Использовать | Не использовать |
 |---|---|---|
@@ -277,8 +279,8 @@ Python 3.14t free-threaded (`PYTHON_GIL=0`), FastAPI, Granian (uvicorn запр�
 | `handoff.mdc` | handoff/handback |
 | `agent_skills.mdc` | skill для `llm_node` |
 | `agent_plan.mdc` | `AgentPlan` |
-| `tools.mdc` | builtin `@tool`; `parameters_schema` |
-| `mcp.mdc` | внешние MCP во flows |
+| `tools.mdc` | `SandboxTool`, `parameters_schema` |
+| `mcp.mdc` | MCP клиентов и Flows |
 | `eval.mdc` | код пользователя — `sandbox` |
 | `sandbox.mdc` | публикация по `program_id`, вызовы SDK и `code_agent` |
 | `mobile.mdc` | Linnex и Linnex Agents для iOS и Android |

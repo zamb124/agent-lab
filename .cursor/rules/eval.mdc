@@ -14,25 +14,25 @@ alwaysApply: false
 
 ## Модель
 
-- `CapabilityManifest` (`core/capabilities/models.py`) — единый источник API платформы для Python, JS/TS, Go и C#; реестр и handlers — `apps/sandbox/capability/services/registry.py` (`CapabilityDefinition`, `CAPABILITY_LANGUAGES`).
-- SDK namespaces: `tools`, `files`, `http`, `text`, `voice`, `flow_state`, `log`, `trace`, `platform`, `channel`, `flow`, `wiki`, `documents`, `crm`, `sync`, `worktracker`, `rag`, `tables`, `db`, `ui` — формируются из манифеста для каждого SDK.
+- `CapabilityManifest` задаёт API для Python, JavaScript, TypeScript, Go и C#. Публикация, динамические инструменты и авторизация описаны в `sandbox.mdc`.
+- `sdk::bindings` формирует пространства имён из манифеста. `documentation::documentation` строит Markdown, сигнатуры и примеры для выбранного языка. Раздел `Imports` читает политику из `syntax::libraries` и методы HTTP из манифеста.
 - `execution_token` (`core/capabilities/tokens.py`) подтверждает подлинность контекста. Право на операцию проверяется отдельно.
-- `SandboxDi` предоставляет `code_service`, `capability_registry`, `lsp_manager` и `project_service` одному приложению.
+- Публикацию и вызов программы выполняет Rust `Engine`. Встроенные операции принимает Rust `Gateway`. Пользовательское исполнение всегда изолировано в VM.
 
 ## Инварианты
 
 1. Entrypoint — `entrypoint` конфига или первая объявленная функция; сигнатура `(args, state)`; `args` — dict входов ноды (playground `POST /flows/api/v1/code/execute` принимает `args`, иначе `{}`).
 2. `state` в Python — `ExecutionStateView(dict)`: атрибутный стиль первичен, dict-протокол работает на том же объекте, чтение отсутствующего поля — `AttributeError`; frozen-поля возвращённого state не переносятся (`FIELDS_COPY_FROM_USER_RETURNED_STATE`) → `flows_runtime.mdc` § Состояние.
-3. Библиотеки SDK задаёт `core/capabilities/sandbox_libraries.py`. Зависимости устанавливаются в комплект окружения при сборке. Состав проверяют на всех SDK и сверяют с LSP. Имена `http`, `platform` и `trace` доступны как глобалы Python. Стандартные модули сохраняют свои имена в `sys.modules`.
+3. Политика библиотек SDK хранится в `core/capabilities/sandbox_libraries.json`. Зависимости устанавливаются в комплект окружения при сборке. Состав проверяют на всех SDK и сверяют с LSP. Имена `http`, `platform` и `trace` доступны как глобалы Python. Стандартные модули сохраняют свои имена в `sys.modules`.
 4. Файлы — только `files.*`: `files.create` пишет приватный файл в S3, `files.replace` меняет все байты того же `file_id`, `files.edit` заменяет точную UTF-8 подстроку `search_text` на `replacement_text` (`replace_all` для всех вхождений), `files.delete` удаляет объект. `files.list` и `files.glob` возвращают не больше `limit` (1..100) живых файлов компании запуска, которые `authorize_file` разрешает пользователю: `name` — подстрока имени, glob — `fnmatch` по `original_name`. `files.grep` ищет подстроку в UTF-8 файлах не больше 1 МБ из того же контура; `glob` — fnmatch по имени, регистр шаблона важен. Доступ — компания и пользователь запуска. `files.read` — `file_ids` + полный `ReadFileArgs` без `names` → `ReadFileEnvelope`. Итерация по файлу — `page_start`/`page_end` и `continuation.next_page_start`; подсказка `next_actions` для capability зовёт `files.read(file_ids=..., page_start=...)`. Генерация/редактирование изображений — `images.*` (`images.generate`/`images.edit` → `ImageGenSpec` `core/clients/image_gen.py`), HTTP — только `http.get`/`http.request` через capability `http.*` с SSRF-фильтром, таблицы — `tables.*`, живые БД — `db.*`. Границы доступа определяют одноразовая VM и права вызова инструментов.
-5. Импорт `apps.*`/`core.*` в коде пользователя удаляет source sanitizer (`core/capabilities/source_sanitize.py`) до сохранения и исполнения; `raise FlowInterrupt(question=...)` — builtin sandbox.
-6. Функция SDK публикуется в OCI через `CodeService.prepare`. Редактор получает `program_id` при валидации. Запуск черновика с исходником определяет публикацию по тексту черновика. Для динамического исходника `RemoteSandboxRunner.bind` объединяет одновременные публикации одного снимка в компании. `RemoteSandboxRunner.execute` принимает готовый идентификатор. Единственный вход исполнения — `program_id` и данные вызова. Каждая попытка получает отдельную VM. Контракт и ограничения узла задаёт `sandbox.mdc`.
+5. При публикации `syntax::prepare` проверяет импорты по синтаксическому дереву. Для Python запрещены модули платформы `apps` и `core`. Диагностика указывает строки с нарушениями.
+6. Функция SDK публикуется в OCI через `Engine::validate`. Редактор получает `program_id` при валидации. Запуск черновика с исходником определяет публикацию по тексту черновика. Для динамического исходника `RemoteSandboxRunner.bind` объединяет одновременные публикации одного снимка в компании. `RemoteSandboxRunner.execute` принимает готовый идентификатор. Единственный вход исполнения — `program_id` и данные вызова. Каждая попытка получает отдельную VM. Контракт и ограничения узла задаёт `sandbox.mdc`.
 7. Подпись `execution_token` проверяет Sandbox до выбора программы компании. В VM доступны только данные вызова и канал инструментов.
 8. Flow UI из кода — `await ui.render(...)`/`await ui.navigate(...)`: gateway валидирует блоки грамматикой, подписывает `PlatformEffectEnvelope` (origin: hash `execution_token`, `capability_call_id`, ids исполнения), flows применяет `apply_capability_platform_effects` (проверка origin, manifest, slot/page) → `flow_ui.mdc`.
 9. Ошибку сборки возвращает `CodeValidationResponse`, ошибку запуска — `CodeExecutionResponse`. Язык известен вызывающей стороне.
 10. Локальные каталоги LSP, Python и Node определяет `core/capabilities/runner_cache.py`. По умолчанию они изолированы в `<repo>/.sandbox-cache/`. Каталог `<repo>/.cache/` очищает сборка документации.
 11. Для инструментов разработки `node`, `npm`, `go` и `dotnet` ищет `resolve_runtime_executable`: явный `sandbox_exec.{node,npm,go,dotnet}_bin`, затем `sandbox_exec.runtime_dir/bin` (пусто — `~/.cache/agent-lab/runtimes`), затем PATH. Нет бинарника — ошибка с перечисленными путями.
-12. Публикацию и назначение отражают отдельные операции `sandbox.exec.publish` и `sandbox.exec.execute` с контекстом сессии, задачи и графа.
+12. Вызовы Flows трассируются как `flows.sandbox_exec.validate` и `flows.sandbox_exec.execute`. Интервалы фактической сборки и запуска пишет Rust `Meter` → [tracing.mdc](tracing.mdc).
 
 ### Границы исполнения
 
@@ -40,27 +40,25 @@ alwaysApply: false
 
 | Работа | Процесс-исполнитель |
 |---|---|
-| Код ноды, inline tool и условие ребра | `RemoteSandboxRunner` → `SandboxClient` → `CodeService` |
-| Функция-библиотека без процесса-владельца — pipeline `FileReader`, рендеринг `FileWriter` и `DocxTemplater` (`core/files/docx_template/service.py`), `materialize_image_regions` (`core/files/image_region.py`), `core.viz`, LLM-transform, внешний HTTP из sandbox | Handler `apps/sandbox/capability/services/`; вызов из другого процесса — только `SandboxClient` (`core/clients/sandbox_client.py`) |
+| Код ноды, inline tool и условие ребра | `RemoteSandboxRunner` → `SandboxClient` → `Engine` |
+| Файлы, распознавание, рендеринг, таблицы, документы | Доменный обработчик Office через разрешённую операцию Sandbox |
 | Доменная операция сервиса | Процесс владельца: из trusted-кода — typed клиент `core/clients/<svc>_client.py`, из sandbox — capability-прокси того же клиента (`wiki.*`, `crm.*` и т.д.) |
-| Builtin tool (`apps/flows/tools/**`) | Адаптер в процессе `flows`: резолв контекста, один вызов исполнителя, side-effects в `state`; pipeline в адаптере запрещён |
+| Платформенный инструмент | Допуск всех встроенных инструментов выполняет Sandbox. Исполнитель и контракт → `tools.mdc` |
 | Ingest байтов из источника при импорте/сохранении flow (`FlowsLoader._materialize_node_files`) | Процесс `flows` (HTTP/ws-вход, не воркер графа): `FileReader.resolve_source` — единственный примитив резолва байтов из Path/URL/file_id без parse/LLM-pipeline; это не чтение документа, а материализация ассета перед upload в FilesService |
 
-Одна capability исполняется в `CapabilityRegistry` сервиса `sandbox` независимо от вызывающего: builtin tool в воркере, `tools.*` из sandbox и code-нода любого языка различаются только лёгкой обвязкой вызова. `[без гейта]`
+За допуск и выбор исполнителя отвечает Rust `Gateway`. Действия над графом выполняет Flows, операции с данными выполняет сервис владельца → [sandbox.mdc](sandbox.mdc).
 
 ### LSP редактора
 
-1. Редактор `flows-code-editor` — npm CodeMirror + `@codemirror/lsp-client` (lazy-чанк `core/frontend/static/lib/codemirror/codemirror-lazy.ts`); intelligence — language-native stubs из `CapabilityManifest` + allowlist → language servers под управлением `LspSessionManager` в Sandbox (basedpyright, tsserver, gopls, csharp-ls) на изолированной vfs (`core/capabilities/lsp_workspace.py`).
-2. `POST /flows/api/v1/code/lsp/session` создаёт сессию через `SandboxClient.create_lsp_session`. Для `WS /flows/api/v1/code/lsp/ws/{language}/{session_id}` Flows проверяет пользователя, Sandbox сверяет UUID и язык. Недоступная сессия или отсутствие авторизации дают close `1008`.
-3. Language server живёт в bridge-процессе `core.capabilities.lsp_bridge` (сессии — `core/capabilities/lsp_session.py`), не в памяти granian worker; аргументы процесса — `session_id`, корень vfs и JSON команды (`bridge_invocation`); REST-зеркало кадров не требуется.
-4. `GET /flows/api/v1/code/documentation` — markdown для человека, редактор его не читает.
+1. `flows-code-editor` использует CodeMirror и `@codemirror/lsp-client`. `build_lsp_workspace` формирует типы из `CapabilityDocumentation` выбранного языка.
+2. `POST /flows/api/v1/code/lsp/session` создаёт сессию через `SandboxClient.create_lsp_session`. Flows подписывает рабочую область и авторизует WebSocket `/flows/api/v1/code/lsp/ws/{language}/{session_id}`.
+3. `apps/sandbox/src/editor.rs` проверяет подпись, создаёт изолированную рабочую область и связывает сессию с языком. При подключении `bridge` запускает языковой сервер и передаёт кадры между WebSocket и stdio.
+4. Нода и ресурс получают общую справку. `flows/code_documentation` и `GET /flows/api/v1/code/documentation` принимают только `language` и возвращают Markdown Sandbox без изменений. Полноту и совпадение ответов проверяет `tests/capabilities/test_code_documentation_completeness.py`.
 
 ### Добавление capability
 
-1. `CapabilityDefinition` + handler в `registry.py` (или модуль рядом, например `wiki_capabilities.py`), общий — через `CAPABILITY_LANGUAGES`.
-2. SDK языков руками не пишется — он строится из manifest.
-3. Тесты manifest/docs и исполнения для всех языков SDK.
-4. Пара с builtin tool — тот же контракт аргументов и ответа; тяжёлый пайплайн живёт в gateway, tool — адаптер → `tools.mdc` § Инварианты п.3–4.
+1. Объяви контракт у владельца → [tools.mdc](tools.mdc) § Инварианты.
+2. Проверь манифест, документацию, типы и исполнение на каждом языке SDK → [sandbox.mdc](sandbox.mdc) § Гейты.
 
 ## Запреты
 

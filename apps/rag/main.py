@@ -13,7 +13,7 @@ from core.app import create_service_app
 from core.app.spa import mount_service_spa
 from core.billing.service import BillingService
 from core.di import recipe
-from core.files.reader import FileReader
+from core.files.reader.lifecycle import configure_file_reader
 from core.files.service import FilesService
 from core.logging import get_logger
 from core.rag.factory import get_rag_provider
@@ -40,8 +40,7 @@ async def rag_http_lifecycle(
     logger.info("rag.service")
     if settings.rag.enabled:
         _ = get_rag_provider(settings=settings, billing_service=billing_service)
-        FileReader.configure_asset_persist(files_service)
-        FileReader.configure_text_transform(text_transform_service)
+        await configure_file_reader(files_service, text_transform_service)
         logger.info("rag.startup.default_provider", provider=settings.rag.default_provider)
         enabled_providers = [
             name for name, config in settings.rag.providers.items() if config.enabled

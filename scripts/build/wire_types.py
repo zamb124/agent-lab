@@ -11,10 +11,10 @@
 Клиентский контракт Linnex Agent (`--client`): те же схемы → Rust
 (`desktop/crates/linnex-core/src/contract.gen.rs`: типы провода, аргументы `local_*`,
 таблица подтверждений) и TS (`core/frontend/static/lib/a2a/contract.gen.ts`).
-`--client --check` сверяет файлы на диске с моделями и падает на расхождении.
+`--check` сверяет файлы выбранных сервисов или клиента с моделями без записи.
 
 Файлы `.gen.*` — сгенерированные, руками не правятся. Запуск:
-`uv run python -m scripts.build.wire_types [--service rag] [--client [--check]]`.
+`uv run python -m scripts.build.wire_types [--service rag | --client] [--check]`.
 """
 
 from __future__ import annotations
@@ -274,7 +274,7 @@ def _schema_json(
                 elif isinstance(ret_schema.get("title"), str):
                     result_name = _safe_ident(ret_schema["title"])
                 else:
-                    result_name = _ts_type(ret_schema, set())
+                    result_name = ts_type(ret_schema)
                 if re.fullmatch(r"[A-Za-z_]\w*", result_name) and result_name not in emitted:
                     result_name = "unknown"
         command_entries.append((command_type, payload_name, result_name))
@@ -314,7 +314,7 @@ def _doc(description: str | None, title: str | None, indent: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _ts_type(schema: dict[str, Any] | bool | None, seen: set[str]) -> str:
+def ts_type(schema: dict[str, Any] | bool | None, *, wire: bool = True) -> str:
     if schema is True or schema is None or schema == {}:
         return "unknown"
     if schema is False:
@@ -323,10 +323,10 @@ def _ts_type(schema: dict[str, Any] | bool | None, seen: set[str]) -> str:
         return _ref_name(schema["$ref"])
     if "anyOf" in schema or "oneOf" in schema:
         parts = schema.get("anyOf") or schema.get("oneOf") or []
-        types = [_ts_type(s, seen) for s in parts]
+        types = [ts_type(s, wire=wire) for s in parts]
         return " | ".join(dict.fromkeys(types)) or "unknown"
     if "allOf" in schema:
-        parts = [_ts_type(s, seen) for s in schema["allOf"]]
+        parts = [ts_type(s, wire=wire) for s in schema["allOf"]]
         return " & ".join(parts) or "unknown"
     if "enum" in schema:
         return " | ".join(_literal(v) for v in schema["enum"])
@@ -335,7 +335,7 @@ def _ts_type(schema: dict[str, Any] | bool | None, seen: set[str]) -> str:
 
     t = schema.get("type")
     if isinstance(t, list):
-        return " | ".join(_ts_type({**schema, "type": one}, seen) for one in t)
+        return " | ".join(ts_type({**schema, "type": one}, wire=wire) for one in t)
     if t == "string":
         return "string"
     if t in ("integer", "number"):
@@ -346,16 +346,16 @@ def _ts_type(schema: dict[str, Any] | bool | None, seen: set[str]) -> str:
         return "null"
     if t == "array" or "items" in schema or "prefixItems" in schema:
         if "prefixItems" in schema:
-            items = ", ".join(_ts_type(s, seen) for s in schema["prefixItems"])
+            items = ", ".join(ts_type(s, wire=wire) for s in schema["prefixItems"])
             return f"[{items}]"
-        inner = _ts_type(schema.get("items"), seen)
+        inner = ts_type(schema.get("items"), wire=wire)
         return f"({inner})[]" if ("|" in inner or "&" in inner) else f"{inner}[]"
     if t == "object" or "properties" in schema or "additionalProperties" in schema:
         props = schema.get("properties") or {}
         required = set(schema.get("required") or [])
         addl = schema.get("additionalProperties")
         if not props and isinstance(addl, dict):
-            return f"Record<string, {_ts_type(addl, seen)}>"
+            return f"Record<string, {ts_type(addl, wire=wire)}>"
         members = []
         for prop_name, prop_schema in props.items():
             opt = "" if prop_name in required else "?"
@@ -364,20 +364,20 @@ def _ts_type(schema: dict[str, Any] | bool | None, seen: set[str]) -> str:
                 None,
                 "    ",
             )
-            prop_type = _ts_type(prop_schema, seen)
+            prop_type = ts_type(prop_schema, wire=wire)
             if opt and "undefined" not in prop_type:
                 prop_type = f"{prop_type} | undefined"
             members.append(
                 f"{prop_doc}    {json.dumps(prop_name, ensure_ascii=False)}{opt}: {prop_type};"
             )
         if isinstance(addl, dict):
-            members.append(f"    [key: string]: {_ts_type(addl, seen)};")
-        else:
+            members.append(f"    [key: string]: {ts_type(addl, wire=wire)};")
+        elif wire or addl is not False:
             # Wire-объект может нести ключи вне схемы; индекс-сигнатура
             # удовлетворяет `ResourceItem` и описывает JSON честно.
             members.append("    [key: string]: unknown;")
         body = "\n".join(members)
-        return "{\n" + body + "\n}" if members else "Record<string, unknown>"
+        return "{\n" + body + "\n}" if members else "Record<string, never>"
     return "unknown"
 
 
@@ -396,7 +396,7 @@ def emit_ts(
         doc = _doc(schema.get("description"), schema.get("title"), "")
         is_object = bool(schema.get("properties")) and "enum" not in schema and "$ref" not in schema
         keyword = "interface" if is_object else "type"
-        body = _ts_type(schema, set())
+        body = ts_type(schema)
         if keyword == "interface":
             chunks.append(f"{doc}export interface {ident} {body}\n")
         else:
@@ -883,7 +883,7 @@ def emit_ts_contract(dump: dict[str, Any]) -> str:
         schema = schemas[name]
         doc = _doc(schema.get("description"), None, "")
         is_object = bool(schema.get("properties")) and "enum" not in schema
-        body = _ts_type(schema, set())
+        body = ts_type(schema)
         if is_object:
             chunks.append(f"{doc}export interface {name} {body}\n")
         else:
@@ -912,22 +912,34 @@ def generate_client_contract(*, check: bool) -> None:
         CLIENT_RUST_PATH: emit_rust_contract(dump),
         CLIENT_TS_PATH: emit_ts_contract(dump),
     }
-    if check:
-        stale = [
-            str(path.relative_to(REPO_ROOT))
-            for path, text in outputs.items()
-            if not path.exists() or path.read_text(encoding="utf-8") != text
-        ]
-        if stale:
-            raise SystemExit(
-                "клиентский контракт устарел: "
-                + ", ".join(stale)
-                + " — `uv run python -m scripts.build.wire_types --client`"
-            )
-        return
+    _emit_outputs(outputs, check=check, options=" --client")
+
+
+def _emit_outputs(outputs: dict[Path, str], *, check: bool, options: str) -> None:
+    stale: list[str] = []
     for path, text in outputs.items():
-        path.write_text(text, encoding="utf-8")
-        logger.info("wire: клиентский контракт → %s", path.relative_to(REPO_ROOT))
+        if path.exists() and path.read_bytes() == text.encode("utf-8"):
+            continue
+        if check:
+            stale.append(str(path.relative_to(REPO_ROOT)))
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _ = path.write_bytes(text.encode("utf-8"))
+        logger.info("wire: → %s", path.relative_to(REPO_ROOT))
+    if stale:
+        raise SystemExit(
+            "контракт устарел: " + ", ".join(stale)
+            + f" — `uv run python -m scripts.build.wire_types{options}`"
+        )
+
+
+class _Options(argparse.Namespace):
+    check: bool = False
+    service: list[str] | None = None
+    client: bool = False
+    dump: str | None = None
+    dump_client: bool = False
+    output: str | None = None
 
 
 def main() -> None:
@@ -939,32 +951,31 @@ def main() -> None:
     parser.add_argument(
         "--client", action="store_true", help="клиентский контракт Linnex Agent (Rust + TS)"
     )
-    parser.add_argument("--check", action="store_true", help="с --client: сверить файлы без записи")
-    args = parser.parse_args()
+    parser.add_argument("--check", action="store_true", help="сверить файлы без записи")
+    args = parser.parse_args(namespace=_Options())
+    if (args.dump or args.dump_client) and not args.output:
+        parser.error("--dump and --dump-client require --output")
 
-    if args.dump:
-        Path(args.output).write_text(
+    if args.dump and args.output:
+        _ = Path(args.output).write_text(
             json.dumps(_schema_json(args.dump, SERVICES[args.dump])),
             encoding="utf-8",
         )
         return
-    if args.dump_client:
-        Path(args.output).write_text(json.dumps(_client_contract_json()), encoding="utf-8")
+    if args.dump_client and args.output:
+        _ = Path(args.output).write_text(json.dumps(_client_contract_json()), encoding="utf-8")
         return
     if args.client:
         generate_client_contract(check=args.check)
         return
-    if args.check:
-        raise SystemExit("--check работает только вместе с --client")
-
     services = args.service or list(SERVICES)
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    outputs: dict[Path, str] = {}
     for service in services:
         if service not in SERVICES:
             raise SystemExit(f"неизвестный сервис: {service}")
         schemas, commands, events = _run_dump(service)
         out_file = OUT_DIR / f"{service}.gen.ts"
-        out_file.write_text(emit_ts(service, schemas, commands, events), encoding="utf-8")
+        outputs[out_file] = emit_ts(service, schemas, commands, events)
         logger.info(
             "wire: %s → %s (%d схем, %d команд, %d событий)",
             service,
@@ -973,9 +984,9 @@ def main() -> None:
             len(commands),
             len(events),
         )
-    index_file = OUT_DIR / "index.ts"
-    index_file.write_text(emit_index_ts(list(SERVICES)), encoding="utf-8")
-    logger.info("wire: → %s", index_file.relative_to(REPO_ROOT))
+    outputs[OUT_DIR / "index.ts"] = emit_index_ts(list(SERVICES))
+    options = "".join(f" --service {name}" for name in args.service or [])
+    _emit_outputs(outputs, check=args.check, options=options)
 
 
 if __name__ == "__main__":

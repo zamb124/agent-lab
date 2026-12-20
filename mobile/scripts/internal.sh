@@ -9,6 +9,10 @@ if [[ $# != 5 || ( $5 != build && $5 != internal ) ]]; then
 fi
 os=$2
 mode=$5
+if [[ -n ${ASO_DRAFT:-} && $mode != build ]]; then
+  echo 'Используйте ASO_DRAFT только с mobile-build. Рассылка отключена.' >&2
+  exit 2
+fi
 if [[ $os == android && $mode == internal ]]; then
   export REQUIRE_PUSH=1
   PLAY_JSON=${PLAY_JSON:-"$HOME/.android-keys/linnex-mobile-releases/play-testing.json"}
@@ -20,15 +24,9 @@ if [[ $os == ios && -n ${ASC_P8:-}${ASC_KEY_ID:-}${ASC_ISSUER_ID:-} ]]; then
   : "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}"
   [[ ${ASC_P8:-} == /* && -r ${ASC_P8:-} ]] || { echo 'Set ASC_P8 to an absolute path' >&2; exit 2; }
 fi
-if [[ $os == android && -z ${ANDROID_GOOGLE_SERVICES_JSON_BASE64:-} ]]; then
-  id=$(node -p 'require("./mobile/config/products.json")[process.argv[1]].android' "$1")
-  firebase="$HOME/.android-keys/$id/google-services.json"
-  if [[ -r $firebase ]]; then
-    ANDROID_GOOGLE_SERVICES_JSON_BASE64=$(base64 < "$firebase")
-    export ANDROID_GOOGLE_SERVICES_JSON_BASE64
-  fi
-fi
-work=$(node "$(dirname "$0")/prepare.ts" "$1" "$os" "$3" "$4")
+if [[ $os == android ]]; then export LINNEX_LOCAL_FIREBASE=1; fi
+scripts=$(cd "$(dirname "$0")" && pwd)
+work=$(node "$scripts/prepare.ts" "$1" "$os" "$3" "$4")
 unset ANDROID_GOOGLE_SERVICES_JSON_BASE64
 cd "$work"
 id=$(node -p 'require("./capacitor.config.json").appId')
@@ -53,12 +51,7 @@ if [[ $os == android ]]; then
   jarsigner -verify "$aab"
   keytool -printcert -rfc -jarfile "$aab" | openssl x509 -outform DER > "$work/bundle.der"
   openssl x509 -in "$keys/upload-certificate.pem" -outform DER | cmp - "$work/bundle.der"
-  echo "$aab"
-  if [[ $mode == internal ]]; then
-    fastlane supply --package_name "$id" --json_key "$PLAY_JSON" --aab "$aab" \
-      --track internal --release_status completed --skip_upload_apk --skip_upload_metadata \
-      --skip_upload_images --skip_upload_screenshots --skip_upload_changelogs
-  fi
+  binary="$aab"
 else
   auth=(-allowProvisioningUpdates)
   if [[ -n ${ASC_P8:-} ]]; then
@@ -66,13 +59,21 @@ else
   fi
   xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release \
     -destination 'generic/platform=iOS' -archivePath "$work/App.xcarchive" "${auth[@]}" archive
-  echo "$work/App.xcarchive"
-  if [[ $mode == internal ]]; then
-    plutil -create xml1 export.plist
-    plutil -insert method -string app-store-connect export.plist
-    plutil -insert destination -string upload export.plist
-    plutil -insert manageAppVersionAndBuildNumber -bool NO export.plist
-    xcodebuild -exportArchive -archivePath "$work/App.xcarchive" -exportOptionsPlist export.plist \
-      -exportPath "$work/export" "${auth[@]}"
-  fi
+  binary="$work/App.xcarchive"
+fi
+
+node "$scripts/aso.ts" "$1" "$os" "$work"
+echo "$binary"
+[[ $mode == internal ]] || exit 0
+if [[ $os == android ]]; then
+  fastlane supply --package_name "$id" --json_key "$PLAY_JSON" --aab "$aab" \
+    --track internal --release_status completed --skip_upload_apk --skip_upload_metadata \
+    --skip_upload_images --skip_upload_screenshots --skip_upload_changelogs
+else
+  plutil -create xml1 export.plist
+  plutil -insert method -string app-store-connect export.plist
+  plutil -insert destination -string upload export.plist
+  plutil -insert manageAppVersionAndBuildNumber -bool NO export.plist
+  xcodebuild -exportArchive -archivePath "$work/App.xcarchive" -exportOptionsPlist export.plist \
+    -exportPath "$work/export" "${auth[@]}"
 fi

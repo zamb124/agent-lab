@@ -194,8 +194,8 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         this._catalogs.load();
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated && super.updated(changed);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         this._ensureSearchMode();
         this._applyExplorerQuery();
         this._maybeReloadDocs();

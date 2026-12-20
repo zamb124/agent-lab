@@ -9,7 +9,6 @@ import { applyPublicDocumentMeta, PublicDocumentMetaSyncController } from '../_h
 import '../components/landing/landing-header.js';
 import '../components/landing/landing-footer.js';
 import '../components/cosmic/cosmic-scope.js';
-import '../components/cosmic/scramble-text.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -182,7 +181,7 @@ export class LegalPage extends PlatformPage {
                 <section data-cosmic-chapter data-cosmic-hue="210" data-cosmic-label=${this._lt('title', undefined, ns)}>
                 <div class="marketing-content">
                     <header class="marketing-content-hero">
-                        <h1 class="marketing-content-title"><scramble-text .text=${this._lt('title', undefined, ns)}></scramble-text></h1>
+                        <h1 class="marketing-content-title motion-fade-in">${this._lt('title', undefined, ns)}</h1>
                         <p class="updated">${this._lt('updated', undefined, ns)} ${this._lt('updated_at', undefined, ns)}</p>
                     </header>
                     <div class="marketing-prose">${indices.map((index) => this._renderSection(index))}</div>

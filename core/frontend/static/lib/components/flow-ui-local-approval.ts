@@ -17,7 +17,7 @@ export const localApprovalStyles = css`
             border: 1px solid var(--border-default); overflow-wrap: anywhere;
         }
         .card summary { padding-block: var(--space-2); cursor: pointer; color: var(--text-secondary); }
-        .card .target { font-size: var(--text-md); display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+        .card .target { font-size: var(--text-base); display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
         .card .tool { line-height: 1.5; }
         .card .origin strong { display: block; }
         .card .origin details { margin-top: var(--space-1); }

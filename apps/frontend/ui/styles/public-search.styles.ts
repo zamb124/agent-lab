@@ -101,8 +101,7 @@ export const publicSearchPageStyles = css`
     }
     button:disabled { cursor: default; opacity: 0.55; }
     :is(button, a, summary):focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 2px;
+        outline: var(--focus-outline);
     }
     :is(button, a, summary) { scroll-margin-top: 10rem; }
     .send-button, .icon-tool, .file-remove {
@@ -147,7 +146,6 @@ export const publicSearchPageStyles = css`
         color: var(--accent);
     }
     .icon-tool, .file-remove { color: var(--text-secondary); }
-    .search-shell .mode-chip span { overflow-wrap: normal; }
     .search-shell .side-tools { margin-right: var(--space-1); }
     .file-list {
         display: flex;
@@ -639,6 +637,15 @@ export const publicSearchPageStyles = css`
         .source-display-url { flex: 1; }
         .search-line { grid-template-columns: var(--space-8) minmax(0, 1fr) auto var(--control-height); }
         .search-line input[type='search'] { font-size: 1rem; }
+    }
+    @media (max-width: 960px) and (max-height: 480px) {
+        .search-head:not(.is-active) { padding-block: var(--space-2); }
+        .search-brand { display: none; }
+        .search-title {
+            font-size: var(--text-xl);
+            margin-bottom: var(--space-2);
+        }
+        .search-head:not(.is-active) .search-shell { row-gap: var(--space-1); }
     }
     @media (prefers-reduced-motion: reduce) {
         .page[data-entry='landing'] .search-line, .stream-dot { animation: none; }

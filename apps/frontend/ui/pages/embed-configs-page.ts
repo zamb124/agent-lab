@@ -4,6 +4,7 @@
  * Колонки: name, embed_id, flow, branch, status, usage. Действия: get_code,
  * edit, delete. Edit открывает create-embed-modal с переданным embedConfig.
  */
+import '@platform/lib/components/platform-button.js';
 import { statusTagStyles } from '../styles/frontend-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -121,9 +122,9 @@ export class FrontendEmbedConfigsPage extends PlatformPage {
                 title=${this.t('embed_page.title')}
                 subtitle=${this.t('embed_page.subtitle')}
             >
-                <button slot="actions" class="btn btn-primary" @click=${this._create}>
-                    ${this.t('embed_page.create')}
-                </button>
+                <platform-button slot="actions" icon="plus"
+                    aria-label=${this.t('embed_page.create')}
+                    variant="primary" @click=${this._create}></platform-button>
             </page-header>
             <div class="info-banner">${this.t('embed_page.external_wizard_note')}</div>
             ${loading && configs.length === 0

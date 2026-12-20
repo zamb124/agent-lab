@@ -119,12 +119,25 @@ export class CookieConsentBanner extends PlatformElement {
                 gap: var(--space-3);
                 margin: 0 0 var(--space-4);
             }
+            .panel[data-notice] {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) auto;
+                gap: var(--space-1) var(--space-2);
+                align-items: center;
+            }
+            .panel[data-notice] > :is(.body, .title) {
+                grid-column: 1 / -1;
+                margin-bottom: 0;
+            }
+            .panel[data-notice] .links {
+                margin-bottom: 0;
+            }
             @media (max-width: 900px) {
                 .panel {
                     margin-left: auto;
                 }
             }
-            @media (max-width: 767px) {
+            @media (max-width: 767px), (max-height: 480px) {
                 /* В конце документа под панель остаётся место по её фактической высоте. */
                 :host([visible]) {
                     position: sticky;
@@ -135,22 +148,24 @@ export class CookieConsentBanner extends PlatformElement {
                     box-sizing: border-box;
                     background: var(--marketing-cosmic-bg);
                     border-color: var(--marketing-cosmic-line-strong);
-                    width: calc(100% - 2 * var(--space-2));
+                    width: min(100% - 2 * var(--space-2), 760px);
+                    margin-inline: auto;
                     margin-bottom: max(var(--space-2), var(--platform-safe-bottom));
                     padding: var(--space-3);
                     max-height: min(46dvh, 390px);
                     overflow-y: auto;
                     overscroll-behavior: contain;
                 }
+                .title, .body { margin-bottom: 0; }
                 .body {
-                    margin-bottom: 0;
                     color: var(--marketing-cosmic-text);
                     font-size: var(--text-xs);
                     line-height: 1.4;
                 }
                 .links {
-                    column-gap: var(--space-3);
-                    row-gap: 0;
+                    display: grid;
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                    gap: var(--space-2);
                     margin-bottom: 0;
                 }
                 .links a {
@@ -159,6 +174,11 @@ export class CookieConsentBanner extends PlatformElement {
                     min-height: 44px;
                     padding: 0;
                     border: 0;
+                    font-family: inherit;
+                    text-transform: none;
+                    letter-spacing: normal;
+                    line-height: 1.25;
+                    overflow-wrap: anywhere;
                     text-decoration: underline;
                     text-underline-offset: var(--space-1);
                 }
@@ -170,11 +190,25 @@ export class CookieConsentBanner extends PlatformElement {
                     flex: 0 0 auto;
                     width: 100%;
                     min-height: 44px;
+                    padding-inline: var(--space-3);
                 }
-                .actions .cosmic-btn--primary:only-child,
+                .actions:has(> button:only-child) {
+                    display: flex;
+                }
                 .actions .cosmic-btn--primary:first-child {
                     grid-column: 1 / -1;
                 }
+            }
+            @media (min-width: 481px) and (max-height: 480px) {
+                .panel {
+                    padding: var(--space-2) var(--space-3);
+                    margin-bottom: max(var(--space-1), var(--platform-safe-bottom));
+                }
+                .panel[data-notice] { row-gap: 0; }
+                .panel[data-notice] > :is(.body, .title, .links) { grid-column: 1; }
+                .panel[data-notice] .body { font-size: var(--text-xs); }
+                .panel[data-notice] .actions { grid-area: 1 / 2 / 4 / 3; }
+                .panel[data-notice] .cosmic-btn { min-height: var(--control-height); }
             }
         `,
     ];
@@ -402,7 +436,7 @@ export class CookieConsentBanner extends PlatformElement {
             ? this.t('banner.body')
             : this.t('banner.body_necessary_only');
         return html`
-            <div class="panel" role="dialog" aria-labelledby="cookie-consent-title">
+            <div class="panel" ?data-notice=${!analyticsConfigured && !consent.settingsOpen} role="dialog" aria-labelledby="cookie-consent-title">
                 <h2 class="title" id="cookie-consent-title">${this.t('banner.title')}</h2>
                 <p class="body">${body}</p>
                 <div class="links">

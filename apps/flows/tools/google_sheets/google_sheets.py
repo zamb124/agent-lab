@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from apps.flows.src.services.google_workspace_client import GoogleWorkspaceClient
 from apps.flows.src.state import ExecutionState
-from apps.flows.src.tools.decorator import tool
+from apps.flows.src.tools.sandbox_tool import SandboxTool
 from core.clients.google_sheets_client import GoogleSheetsClient
 from core.clients.google_sheets_models import (
     DriveShareRole,
@@ -321,7 +321,7 @@ class SheetsDeleteSheetArgs(BaseModel):
 # ── tools ────────────────────────────────────────────────────────
 
 
-@tool(
+@SandboxTool.declare(
     name="sheets_create_spreadsheet",
     description=(
         "Creates a Google Spreadsheet. Optional sheet_titles creates tabs. "
@@ -342,7 +342,7 @@ async def sheets_create_spreadsheet(
     return _tool_payload(result)
 
 
-@tool(
+@SandboxTool.declare(
     name="sheets_get_metadata",
     description=(
         "Returns spreadsheet title, web_url, and sheets "
@@ -362,7 +362,7 @@ async def sheets_get_metadata(
     return _tool_payload(result)
 
 
-@tool(
+@SandboxTool.declare(
     name="sheets_list_sheets",
     description="Lists tab titles in a spreadsheet.",
     tags=_TAGS,
@@ -379,7 +379,7 @@ async def sheets_list_sheets(
     return _tool_payload(result)
 
 
-@tool(
+@SandboxTool.declare(
     name="sheets_get_values",
     description=(
         "Reads a range (A1 notation). Empty trailing rows/columns are omitted "
@@ -405,7 +405,7 @@ async def sheets_get_values(
     return _tool_payload(result)
 
 
-@tool(
+@SandboxTool.declare(
     name="sheets_batch_get_values",
     description="Reads multiple A1 ranges in one call.",
     tags=_TAGS,
@@ -428,7 +428,7 @@ async def sheets_batch_get_values(
     return _tool_payload(result)
 
 
-@tool(
+@SandboxTool.declare(
     name="sheets_update_values",
     description=(
         "Overwrites an A1 range with values (rows). "
@@ -456,7 +456,7 @@ async def sheets_update_values(
     return _tool_payload(result)
 
 
-@tool(
+@SandboxTool.declare(
     name="sheets_batch_update_values",
     description="Writes multiple ranges in one values.batchUpdate call.",
     tags=_TAGS,
@@ -485,7 +485,7 @@ async def sheets_batch_update_values(
     return _tool_payload(result)
 
 
-@tool(
+@SandboxTool.declare(
     name="sheets_append_rows",
     description=(
         "Appends rows after the logical table found in range (values.append). "
@@ -516,7 +516,7 @@ async def sheets_append_rows(
     return _tool_payload(result)
 
 
-@tool(
+@SandboxTool.declare(
     name="sheets_clear_values",
     description="Clears cell values in an A1 range (keeps formatting).",
     tags=_TAGS,
@@ -534,7 +534,7 @@ async def sheets_clear_values(
     return _tool_payload(result)
 
 
-@tool(
+@SandboxTool.declare(
     name="sheets_batch_clear_values",
     description="Clears multiple A1 ranges in one call.",
     tags=_TAGS,
@@ -552,7 +552,7 @@ async def sheets_batch_clear_values(
     return _tool_payload(result)
 
 
-@tool(
+@SandboxTool.declare(
     name="sheets_share",
     description=(
         "Shares the spreadsheet via Drive permissions. "
@@ -580,7 +580,7 @@ async def sheets_share(
     return _tool_payload(result)
 
 
-@tool(
+@SandboxTool.declare(
     name="sheets_add_sheet",
     description="Adds a tab (AddSheet via spreadsheets.batchUpdate).",
     tags=_TAGS,
@@ -598,7 +598,7 @@ async def sheets_add_sheet(
     return _tool_payload(result)
 
 
-@tool(
+@SandboxTool.declare(
     name="sheets_rename_sheet",
     description="Renames a tab by sheet_id (from sheets_get_metadata).",
     tags=_TAGS,
@@ -617,7 +617,7 @@ async def sheets_rename_sheet(
     return _tool_payload(result)
 
 
-@tool(
+@SandboxTool.declare(
     name="sheets_delete_sheet",
     description="Deletes a tab by sheet_id.",
     tags=_TAGS,

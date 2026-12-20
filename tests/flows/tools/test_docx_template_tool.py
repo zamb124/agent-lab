@@ -35,7 +35,7 @@ async def test_fill_docx_template_no_files() -> None:
     state = ExecutionState(
         task_id="t1",
         context_id="c1",
-        user_id="u1",
+        user_id="system",
         session_id="flow:c1",
         files=[],
     )
@@ -53,7 +53,7 @@ async def test_fill_docx_template_bad_output_name(tmp_path: Path) -> None:
     state = ExecutionState(
         task_id="t1",
         context_id="c1",
-        user_id="u1",
+        user_id="system",
         session_id="flow:c1",
         files=[
             FileRef(

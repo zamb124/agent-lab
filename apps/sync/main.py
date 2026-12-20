@@ -14,6 +14,7 @@ from apps.sync.api import get_api_router
 from apps.sync.config import SyncSettings
 from apps.sync.di import SyncDi
 from apps.sync.realtime.command_router import SYNC_OPERATIONS
+from apps.sync.services.call_employee_service import employee_room_lifecycle
 from core.app import create_service_app
 from core.app.spa import mount_service_spa
 from core.config import get_settings
@@ -37,7 +38,7 @@ app = create_service_app(
     SyncDi,
     database="sync_url",
     operations=SYNC_OPERATIONS,
-    lifecycle=(recipe(log_sync_startup),),
+    lifecycle=(recipe(log_sync_startup), recipe(employee_room_lifecycle)),
     services_spa_index=Path(__file__).parent / "ui" / "index.html",
     routers=[get_api_router()],
     title="Sync Service",

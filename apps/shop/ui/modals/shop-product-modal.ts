@@ -148,7 +148,7 @@ export class ShopProductModal extends PlatformModal {
             .bchip {
                 display: inline-flex; align-items: center; gap: var(--space-1);
                 padding: var(--space-1) var(--space-2); border-radius: var(--radius-full);
-                border: 1px solid var(--border-default); background: var(--surface-secondary);
+                border: 1px solid var(--border-default); background: var(--glass-solid-subtle);
                 color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--font-medium);
                 cursor: pointer; user-select: none;
             }

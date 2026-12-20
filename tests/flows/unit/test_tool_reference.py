@@ -33,7 +33,7 @@ def test_tool_reference_ignores_graph_tools_list_on_inline_payload() -> None:
             "tool_id": "ask_user",
             "name": "ask_user",
             "tools": [],
-            "code": "# platform:tool-capability:ask_user\nasync def ask_user(args, state):\n    return args\n",
+            "code": "async def ask_user(args, state):\n    return args\n",
             "parameters_schema": {
                 "type": "object",
                 "properties": {"question": {"type": "string"}},

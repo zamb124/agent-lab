@@ -57,6 +57,7 @@ export const marketingHeroStyles = css`
     }
 
     .marketing-hero-title {
+        overflow-wrap: anywhere;
         font-size: clamp(var(--text-2xl), 8vw, var(--text-display-md));
         font-weight: var(--font-semibold);
         line-height: var(--leading-tight);
@@ -95,10 +96,27 @@ export const marketingHeroStyles = css`
         margin-top: var(--space-2);
     }
 
+    @media (max-width: 767px) {
+        .marketing-hero { padding-top: var(--space-6); }
+        .marketing-hero-badge { margin-bottom: var(--space-4); }
+    }
+
     @media (min-width: 768px) {
         .marketing-hero {
             padding-top: calc(var(--space-16) + var(--space-4));
             padding-bottom: var(--space-16);
+        }
+    }
+
+    @media (max-width: 1023px) and (max-height: 480px) {
+        .marketing-hero { padding-block: var(--space-3); }
+        .marketing-hero-badge {
+            padding: var(--space-1) var(--space-3);
+            margin-bottom: var(--space-2);
+        }
+        .marketing-hero .marketing-hero-title {
+            font-size: clamp(var(--text-xl), 4vw, var(--text-2xl));
+            margin-bottom: var(--space-3);
         }
     }
 `;
@@ -675,12 +693,22 @@ export const marketingContentStyles = css`
     }
 
     .marketing-content-title {
-        font-size: var(--text-display-sm);
+        font-size: clamp(var(--text-2xl), 8vw, var(--text-display-sm));
+        overflow-wrap: anywhere;
         font-weight: var(--font-semibold);
         line-height: var(--leading-tight);
         letter-spacing: var(--tracking-tight);
         margin: 0 0 var(--space-4);
         color: var(--text-primary);
+    }
+
+    @media (max-width: 767px), (max-height: 480px) {
+        .marketing-content {
+            padding-block-start: var(--space-4);
+        }
+        .marketing-content > p:first-child { margin-block-start: 0; }
+        .marketing-content-hero { margin-bottom: var(--space-5); }
+        .marketing-content-title { font-size: var(--text-2xl); }
     }
 
     .marketing-content-lede {
@@ -802,6 +830,20 @@ export const marketingContentStyles = css`
     .marketing-prose {
         overflow-wrap: anywhere;
         --text-secondary: color-mix(in srgb, var(--text-primary) 65%, var(--marketing-cosmic-muted));
+    }
+
+    .marketing-prose table {
+        width: 100%;
+        margin-block: var(--space-5);
+        border-collapse: collapse;
+        font-size: var(--text-sm);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .marketing-prose :is(th, td) {
+        padding: var(--space-2) var(--space-1);
+        border-bottom: 1px solid var(--glass-border-medium);
+        vertical-align: bottom;
     }
 
     .marketing-prose pre {

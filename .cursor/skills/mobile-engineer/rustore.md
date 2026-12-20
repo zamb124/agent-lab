@@ -2,6 +2,8 @@
 
 Оба профиля из [mobile-engineer](SKILL.md) сохраняют свои Android ID. Отдельный нативный проект не нужен.
 
+Открой существующую карточку [Linnex](https://console.rustore.ru/apps/2063809249/versions) или [Linnex Agents](https://console.rustore.ru/apps/2063809252/versions). Число в адресе обозначает приложение. Для загрузки описания через API нужен ID конкретного черновика из списка версий. Сначала проверь его статус и имя пакета.
+
 ## APK из Google Play
 
 Из корня на Mac укажи уже загруженный в Play `versionCode` вместо 1. Нужны [доступ к Play](release.md), JDK 21 и Android Build Tools 35.0.0.

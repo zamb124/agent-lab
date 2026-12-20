@@ -73,11 +73,7 @@ function stringMap(value: unknown): Record<string, unknown> {
     if (!isPlainRecord(value)) {
         return {};
     }
-    const row: Record<string, unknown> = {};
-    for (const [key, field] of Object.entries(value)) {
-        row[key] = field;
-    }
-    return row;
+    return { ...value };
 }
 
 export const embedCodeLoadOp = createAsyncOp({
@@ -97,8 +93,11 @@ export const embedCodeLoadOp = createAsyncOp({
             if (typeof id !== 'string' || id === '') {
                 throw new Error('embedCodeLoadOp: payload.embed_id required');
             }
-            const loading: Record<string, unknown> = { ...stringMap(state.codeLoadingById), [id]: true };
-            return { ...state, codeLoadingById: loading };
+            const codeByEmbedId = stringMap(state.codeByEmbedId);
+            delete codeByEmbedId[id];
+            const loading = stringMap(state.codeLoadingById);
+            loading[id] = event.id;
+            return { ...state, codeByEmbedId, codeLoadingById: loading };
         }
         if (event.type === events.SUCCEEDED) {
             if (!isPlainRecord(event.payload)) {
@@ -114,20 +113,10 @@ export const embedCodeLoadOp = createAsyncOp({
                 throw new Error('embedCodeLoadOp: result.embed_id and allowed_origins required');
             }
             const nextLoading = stringMap(state.codeLoadingById);
+            if (event.meta.causation_id && nextLoading[embedId] !== event.meta.causation_id) return state;
             delete nextLoading[embedId];
-            const codeByEmbedId: Record<string, unknown> = {
-                ...stringMap(state.codeByEmbedId),
-                [embedId]: {
-                    html_code: result.html_code,
-                    script_url: result.script_url,
-                    presentation: result.presentation,
-                    page_url: result.page_url,
-                    token_endpoint: result.token_endpoint,
-                    backend_proxy_code: result.backend_proxy_code,
-                    browser_to_host_backend_code: result.browser_to_host_backend_code,
-                    allowed_origins: allowedOrigins,
-                },
-            };
+            const codeByEmbedId = stringMap(state.codeByEmbedId);
+            codeByEmbedId[embedId] = result;
             return {
                 ...state,
                 codeByEmbedId,
@@ -135,7 +124,12 @@ export const embedCodeLoadOp = createAsyncOp({
             };
         }
         if (event.type === events.FAILED) {
-            return { ...state, codeLoadingById: {} };
+            const loading = stringMap(state.codeLoadingById);
+            const requestId = event.meta.causation_id;
+            const id = Object.keys(loading).find(key => loading[key] === requestId);
+            if (id === undefined) return state;
+            delete loading[id];
+            return { ...state, codeLoadingById: loading };
         }
         return state;
     },

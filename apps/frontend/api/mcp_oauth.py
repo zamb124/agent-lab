@@ -1,0 +1,611 @@
+"""RFC 8414/9728, loopback registration and browser consent for remote MCP."""
+
+import secrets
+from html import escape
+from urllib.parse import parse_qs, urlencode
+
+from fastapi import APIRouter, Request, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field
+from starlette.datastructures import QueryParams
+
+from apps.frontend.di import Di
+from core.app_state import get_request_token_data
+from core.capabilities.catalog import DOMAINS
+from core.capabilities.models import CapabilityDefinition
+from core.capabilities.reviews import REVIEW_SECONDS, review_definitions
+from core.clients.service_client import ServiceClientError
+from core.context import require_active_company, require_context
+from core.i18n import t
+from core.identity.mcp_access import (
+    PROPOSE_SCOPE,
+    PROTECTED_METADATA,
+    REVIEW_PATH,
+    SCOPE,
+    SCOPES,
+    Authorization,
+    LocalClient,
+    grant_reference,
+    review_path,
+)
+from core.identity.mcp_clients import CLIENTS, OAUTH_PATH, RESOURCE_PATH, cursor_uri
+from core.middleware.auth.company_resolver import mcp_issuer
+from core.request_scope import require_company_viewer
+from core.utils.tokens import TokenType
+
+router = APIRouter(tags=["MCP OAuth"])
+_PRIVATE = {
+    "Cache-Control": "no-store",
+    "Pragma": "no-cache",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+}
+_GRANTS = ["authorization_code", "refresh_token"]
+
+
+class Registration(BaseModel):
+    client_name: str = Field(default="Local MCP client", min_length=1, max_length=96)
+    redirect_uris: list[str] = Field(min_length=1, max_length=8)
+    token_endpoint_auth_method: str = "none"
+    grant_types: list[str] = Field(default_factory=lambda: ["authorization_code"])
+    response_types: list[str] = Field(default_factory=lambda: ["code"])
+
+
+def _error(reason: str = "invalid_request") -> Response:
+    return JSONResponse({"error": reason}, status_code=400, headers=_PRIVATE)
+
+
+async def _form(request: Request) -> dict[str, list[str]]:
+    if (
+        request.headers.get("content-type", "").split(";")[0].strip()
+        != "application/x-www-form-urlencoded"
+    ):
+        raise ValueError("Invalid form")
+    data = await request.body()
+    if len(data) > 16384:
+        raise ValueError("Form too large")
+    fields = parse_qs(data.decode(), max_num_fields=128, keep_blank_values=True)
+    if any(len(values) != 1 for key, values in fields.items() if key != "methods"):
+        raise ValueError("Duplicate parameter")
+    return fields
+
+
+def _label(key: str, **params: str) -> str:
+    return escape(t("agent_access." + key).format(**params))
+
+
+def _page(content: str) -> HTMLResponse:
+    headers = _PRIVATE.copy()
+    # Keep Origin on the same-origin form POST, suppress referrers off site.
+    headers["Referrer-Policy"] = "same-origin"
+    nonce = secrets.token_hex(16)
+    headers["Content-Security-Policy"] += f"; script-src 'nonce-{nonce}'"
+    script = f"""<script nonce="{nonce}">
+const approve=document.querySelector('button[value="allow"]');
+if(approve) {{
+  const sync=()=>{{
+    for(const row of document.querySelectorAll('[data-inventory]')) {{
+      const field=document.getElementsByName('target.' + row.dataset.inventory)[0];
+      row.hidden=!!field?.value.trim();
+      if(row.hidden) row.querySelector('input').checked=false;
+    }}
+    approve.disabled=!document.querySelector('input[name="methods"]:checked');
+  }};
+  document.addEventListener('input',sync);
+  document.addEventListener('change',sync);
+  window.addEventListener('pageshow',sync);
+  sync();
+}}
+for(const button of document.querySelectorAll('[data-command]')) {{
+  button.addEventListener('click', async () => {{
+    const status=document.getElementById('copy-status');
+    try {{
+      await navigator.clipboard.writeText(button.dataset.command);
+      status.textContent=button.dataset.next;
+    }} catch {{
+      status.textContent=button.dataset.command;
+    }}
+  }});
+}}
+</script>"""
+    return HTMLResponse(
+        f"""<!doctype html><html lang="{require_context().language.value}"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{_label("title")}</title>
+<style>
+:root{{font:16px/1.48 system-ui;color-scheme:light dark;--line:light-dark(#e1e6eb,#393d46);
+ --ink:light-dark(#1d2633,#f4f6f9);--muted:light-dark(#526072,#bac2ce);
+ --soft:light-dark(#f2f5f8,#272b34);--accent:light-dark(#115a49,#8edcc5);accent-color:var(--accent)}}
+*{{box-sizing:border-box}}
+body{{margin:0;padding:1rem;display:grid;place-items:center;min-height:100dvh;color:var(--ink);background:var(--soft)}}
+main{{width:min(34rem,100%);min-width:0;padding:clamp(1rem,4vw,2rem);background:Canvas;
+ border:1px solid var(--line);border-radius:1.5rem;box-shadow:0 .8rem 3rem #13293a0a;overflow-wrap:anywhere}}
+main:has(.choices){{width:min(60rem,100%)}}
+h1{{font-size:clamp(1.35rem,3vw,1.8rem);letter-spacing:-.025em;line-height:1.2;margin:.6rem 0}}
+h2{{font-size:1rem;margin:1.6rem 0 .5rem}}
+p{{margin:.6rem 0}}
+small{{display:block;font-size:.84rem;color:var(--muted)}}
+main>small:first-child{{font-weight:650;color:var(--accent)}}
+label{{display:flex;align-items:center;gap:.7rem;cursor:pointer;min-width:0;padding:.8rem 0}}
+input[type=text]{{flex:1;min-width:0;border:1px solid var(--line);padding:.65rem;border-radius:.6rem;font:inherit}}
+input[type=checkbox]{{width:1.15rem;height:1.15rem;flex:none;margin:0}}
+footer,.copy{{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}}
+footer{{position:sticky;bottom:0;background:Canvas;border-top:1px solid var(--line);margin-top:1rem;padding:.8rem 0}}
+button{{background:var(--soft);color:inherit;min-height:44px;padding:.65rem 1rem;border:0;border-radius:.72rem;font:inherit;cursor:pointer}}
+button:hover:not(:disabled){{box-shadow:inset 0 0 0 1px var(--accent)}}
+button:disabled{{opacity:.5;cursor:default}}
+pre{{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;padding:1rem;border-radius:.8rem;background:var(--soft);unicode-bidi:plaintext}}
+button[value=allow],button[value=approve]{{flex:1;background:var(--accent);color:Canvas}}
+a,summary{{color:var(--accent);font-weight:600}}
+summary{{cursor:pointer;padding:.7rem 0}}
+article{{border-top:1px solid var(--line);padding-block:1rem}}
+.disconnect{{margin-top:.6rem}}
+.copy{{margin:.6rem 0}}
+.choices{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(22rem,100%),1fr));gap:1rem;margin-block:1.2rem;align-items:start}}
+section{{min-width:0;border:1px solid var(--line);border-radius:1rem;padding:0 .9rem}}
+section header{{display:flex;align-items:center;justify-content:space-between;gap:.4rem;min-height:3.5rem}}
+section h2{{margin:0}}
+section header button{{font-weight:600;font-size:.85rem;padding:.5rem;color:var(--accent);background:transparent}}
+section header button:hover{{background:var(--soft)}}
+main:has(pre) footer{{position:static}}
+.permission:not([hidden]){{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.4rem;border-top:1px solid var(--line)}}
+.permission small{{font: .75rem ui-monospace,monospace;margin-top:.25rem}}
+.permission button{{font-size:.83rem;padding-inline:.7rem;color:var(--accent);font-weight:600}}
+.permission:has(input:checked) label{{color:var(--accent)}}
+:focus-visible{{outline:2px solid var(--accent);outline-offset:3px}}
+@media(max-width:30rem){{
+ body{{padding:0}}
+ main{{border:0;border-radius:0}}
+ .permission button{{max-width:6.4rem}}
+ footer{{padding-bottom:max(.65rem,env(safe-area-inset-bottom))}}
+}}
+</style><main><small>{escape(require_context().user.name)} · {escape(require_active_company().name)}</small>
+{content}</main>{script}</html>""",
+        headers=headers,
+    )
+
+
+_INVENTORIES = {
+    op.definition.name: domain.name
+    for domain in DOMAINS
+    if domain.target is not None
+    for op in domain
+    if (op.review_payload is not None or op.connected)
+    and domain.target.field not in (op.review_payload or op.payload).model_fields
+}
+
+
+@router.get(OAUTH_PATH + "/connections")
+async def connections(request: Request, di: Di) -> Response:
+    # A device only needs opaque references for revocation detection. The browser
+    # session remains mandatory for the full list, consent and disconnect forms.
+    device = request.query_params.get("view") == "status"
+    if device:
+        claims = get_request_token_data(request)
+        if (
+            claims is None or claims.token_type != TokenType.API
+            or claims.metadata.get("auth_kind") != "api_key"
+            or claims.company_id != require_active_company().company_id
+            or claims.user_id != require_context().user.user_id
+        ):
+            return Response(status_code=403)
+        scopes = claims.metadata.get("api_key_scopes")
+        if not isinstance(scopes, list) or "agents:read" not in scopes:
+            return Response(status_code=403)
+    elif not _session(request):
+        return Response(status_code=403)
+    scope = await require_company_viewer(di.authz_service)
+    try:
+        issuer = mcp_issuer(request)
+    except ValueError:
+        return _error()
+    entries = await di.mcp_access.connections(issuer, scope.company_id, scope.user_id)
+    if device:
+        return JSONResponse(
+            {grant_reference(entry.grant_id): entry.connected for entry in entries},
+            headers=_PRIVATE,
+        )
+    resource = issuer + RESOURCE_PATH
+    buttons = "".join(
+        f'<button type="button" data-command="{escape(command.command(resource))}" data-next="{_label("client_copied", client=label)}">{escape(label)}</button>'
+        for label, command in CLIENTS.items()
+    )
+    rows: list[str] = []
+    for entry in entries:
+        status = _label("seen" if entry.connected else "waiting")
+        activity = ""
+        if entry.last_action is not None:
+            last = entry.last_action
+            activity = _label(
+                "last_action",
+                method=last.method,
+                time=last.completed_at.strftime("%Y-%m-%d %H:%M UTC"),
+            )
+        limits = " · ".join(
+            f"{service} → {value}" for service, value in entry.grant.targets.items()
+        )
+        rows.append(f"""<article><bdi>{escape(entry.client_name)}</bdi><small>{status} · {_label("until")} {entry.grant.expires:%Y-%m-%d}</small>
+<small>{activity}</small><small>{escape(", ".join(entry.grant.methods))}</small><small>{escape(limits)}</small>
+<form action="{OAUTH_PATH}/disconnect" method="post">
+<button class="disconnect" name="grant" value="{escape(entry.grant_id)}">{_label("revoke")}</button></form></article>""")
+    return _page(
+        f"""<h1>{_label("my_agents")}</h1>
+<p>{_label("select")}</p>
+<a href="{escape(cursor_uri(resource))}">{_label("cursor")} ↗</a>
+<h2>{_label("copy")}</h2>
+<div class="copy">{buttons}<button type="button" data-command="{escape(resource)}" data-next="{_label("url_copied")}">{_label("other")}</button></div>
+<small>{_label("terminal")}</small><small role="status" id="copy-status"></small>
+<h2>{_label("grants")}</h2>
+{"".join(rows) or _label("empty")}""",
+    )
+
+
+@router.post(OAUTH_PATH + "/disconnect")
+async def disconnect(request: Request, di: Di) -> Response:
+    if not _session(request):
+        return Response(status_code=403)
+    scope = await require_company_viewer(di.authz_service)
+    try:
+        issuer = mcp_issuer(request)
+        if request.headers.get("origin") != issuer:
+            return Response(status_code=403)
+        fields = await _form(request)
+        await di.mcp_access.disconnect(issuer, scope.company_id, scope.user_id, fields["grant"][0])
+    except ValueError, KeyError:
+        return _error()
+    return RedirectResponse(OAUTH_PATH + "/connections", status_code=303, headers=_PRIVATE)
+
+
+@router.get(PROTECTED_METADATA)
+async def protected_resource(request: Request) -> Response:
+    try:
+        issuer = mcp_issuer(request)
+    except ValueError:
+        return _error()
+    return JSONResponse(
+        {
+            "resource": issuer + RESOURCE_PATH,
+            "authorization_servers": [issuer],
+            "scopes_supported": [SCOPE, PROPOSE_SCOPE],
+            "bearer_methods_supported": ["header"],
+        }
+    )
+
+
+@router.get("/.well-known/oauth-authorization-server")
+async def authorization_server(request: Request) -> Response:
+    try:
+        issuer = mcp_issuer(request)
+    except ValueError:
+        return _error()
+    base = issuer + OAUTH_PATH
+    return JSONResponse(
+        {
+            "issuer": issuer,
+            "authorization_endpoint": base + "/authorize",
+            "token_endpoint": base + "/token",
+            "registration_endpoint": base + "/register",
+            "revocation_endpoint": base + "/revoke",
+            "response_types_supported": ["code"],
+            "grant_types_supported": _GRANTS,
+            "code_challenge_methods_supported": ["S256"],
+            "token_endpoint_auth_methods_supported": ["none"],
+            "scopes_supported": [SCOPE, PROPOSE_SCOPE],
+            "authorization_response_iss_parameter_supported": True,
+        }
+    )
+
+
+@router.post(OAUTH_PATH + "/register")
+async def register_client(request: Request, registration: Registration, di: Di) -> Response:
+    if (
+        registration.token_endpoint_auth_method != "none"
+        or registration.response_types != ["code"]
+        or "authorization_code" not in registration.grant_types
+        or set(registration.grant_types) - set(_GRANTS)
+    ):
+        return _error("invalid_client_metadata")
+    if not await di.mcp_access.allow_registration(
+        request.client.host if request.client else "local"
+    ):
+        return Response(status_code=429, headers={"Retry-After": "60"})
+    # Cursor advertises the CLI, editor and hosted agent together. Register and
+    # return only the requested loopback callback, never either remote alternative.
+    if len(registration.redirect_uris) == 3 and set(registration.redirect_uris) == {
+        "cursor://anysphere.cursor-mcp/oauth/callback",
+        "https://www.cursor.com/agents/mcp/oauth/callback",
+        "http://localhost:8787/callback",
+    }:
+        registration = registration.model_copy(
+            update={"redirect_uris": ["http://localhost:8787/callback"]}
+        )
+    try:
+        client_id = await di.mcp_access.register(
+            LocalClient(
+                issuer=mcp_issuer(request),
+                name=registration.client_name,
+                redirects=registration.redirect_uris,
+            )
+        )
+    except ValueError:
+        return _error("invalid_redirect_uri")
+    return JSONResponse(
+        {**registration.model_dump(mode="json"), "client_id": client_id},
+        status_code=201,
+        headers=_PRIVATE,
+    )
+
+
+def _session(request: Request) -> bool:
+    claims = get_request_token_data(request)
+    return (
+        claims is not None
+        and claims.token_type == TokenType.SESSION
+        and claims.company_id == require_active_company().company_id
+        and claims.user_id == require_context().user.user_id
+    )
+
+
+def _requested_scope(value: str) -> str:
+    scopes = set(value.split())
+    if scopes == {SCOPE}:
+        return SCOPE
+    if scopes == {SCOPE, PROPOSE_SCOPE}:
+        return SCOPES
+    raise ValueError("Unsupported MCP scope")
+
+
+@router.get(OAUTH_PATH + "/authorize")
+async def authorize(request: Request, di: Di) -> Response:
+    if not _session(request):
+        return Response(status_code=403)
+    scope = await require_company_viewer(di.authz_service)
+    query = request.query_params
+    methods = [method.definition for domain in DOMAINS for method in domain if method.connected]
+    try:
+        issuer = mcp_issuer(request)
+        if "resume" in query:
+            if len(query.multi_items()) != 1:
+                return _error()
+            query = QueryParams(await di.mcp_access.resume_login(issuer, query["resume"]))
+        if (
+            len(query) != len(query.multi_items())
+            or query["response_type"] != "code"
+            or query["code_challenge_method"] != "S256"
+            or query["resource"] != issuer + RESOURCE_PATH
+        ):
+            return _error()
+        propose = _requested_scope(query.get("scope", SCOPES)) == SCOPES
+        if propose:
+            methods.extend(review_definitions())
+        auth = Authorization(
+            scope=SCOPES if propose else SCOPE,
+            issuer=issuer,
+            client_id=query["client_id"],
+            company_id=scope.company_id,
+            user_id=scope.user_id,
+            redirect_uri=query["redirect_uri"],
+            challenge=query["code_challenge"],
+            state=query["state"],
+            namespace=require_context().active_namespace,
+            contracts={item.name: di.action_reviews.contracts[item.name] for item in methods},
+            targets={},
+        )
+        ticket, client_name = await di.mcp_access.begin(auth)
+    except ValueError, KeyError:
+        return _error()
+    return _consent_page(methods, auth, client_name, ticket)
+
+
+def _read_group(name: str) -> list[str]:
+    return [
+        op.definition.name
+        for domain in DOMAINS
+        if domain.name == name
+        for op in domain
+        if op.connected
+    ]
+
+
+def _consent_page(
+    methods: list[CapabilityDefinition], auth: Authorization, client_name: str, ticket: str
+) -> HTMLResponse:
+    limits = "".join(
+        f'<label>{_label(domain.target.field)}<input type="text" name="target.{escape(domain.name)}" maxlength="1024" autocomplete="off"></label>'
+        for domain in DOMAINS
+        if domain.target is not None
+    )
+    checks: dict[str, list[str]] = {}
+    for item in methods:
+        key = item.require_tool_id()
+        title = t("agent_access." + key)
+        if title == "agent_access." + key:
+            title = item.title
+        domain_name = item.sdk_namespace or ""
+        checks.setdefault(domain_name, []).append(
+            f'<div class="permission" data-inventory="{escape(_INVENTORIES.get(item.name, ""))}"><label><input type="checkbox" name="methods" value="{escape(item.name)}">'
+            + f"<span>{escape(title)}<small>{escape(item.name)}</small></span></label>"
+            + f'<button name="only" value="{escape(item.name)}" aria-label="{_label("only_label", action=title)}">{_label("only")}</button></div>'
+        )
+    groups: list[str] = []
+    for name, rows in checks.items():
+        label = _label("domain_" + name)
+        shortcut = ""
+        if len(_read_group(name)) > 1:
+            shortcut = f'<button name="read_group" value="{escape(name)}" aria-label="{_label("read_service", service=label)}">{_label("read_only")}</button>'
+        groups.append(
+            f"<section><header><h2>{label}</h2>{shortcut}</header>{''.join(rows)}</section>"
+        )
+    return _page(f"""<h1>{_label("question")} <bdi>{escape(client_name)}</bdi>?</h1>
+<p>{_label("warning")}</p>
+<small>{_label("return")} {escape(auth.redirect_uri)}</small>
+<form action="{OAUTH_PATH}/consent" method="post"><button type="submit" hidden disabled></button><input type="hidden" name="ticket" value="{ticket}">
+<p>{_label("policy")} {_label("namespace")} <bdi>{escape(auth.namespace)}</bdi>. {_label("scope")}</p>
+<details><summary>{_label("narrow")}</summary>
+<small>{_label("explain")}</small>{limits}</details>
+<div class="choices">{"".join(groups)}</div>
+<small>{_label("read")} <a href="{OAUTH_PATH}/connections" target="_blank" rel="noreferrer">{_label("portal")}</a>.</small>
+<footer><button name="decision" value="deny">{_label("cancel")}</button><button name="decision" value="allow">{_label("allow")}</button></footer></form>""")
+
+
+@router.post(OAUTH_PATH + "/consent")
+async def consent(request: Request, di: Di) -> Response:
+    if not _session(request):
+        return Response(status_code=403)
+    scope = await require_company_viewer(di.authz_service)
+    try:
+        issuer = mcp_issuer(request)
+        if request.headers.get("origin") != issuer:
+            return Response(status_code=403)
+        fields = await _form(request)
+        if len(fields.keys() & {"only", "read_group", "decision"}) != 1:
+            return _error()
+        if "read_group" in fields:
+            choices = _read_group(fields["read_group"][0])
+            if not choices:
+                return _error()
+        elif "only" in fields:
+            if not fields["only"][0]:
+                return _error()
+            choices = fields["only"]
+        elif fields.get("decision") == ["allow"] and fields.get("methods"):
+            choices = fields["methods"]
+        elif fields.get("decision") == ["deny"]:
+            choices = []
+        else:
+            return _error()
+        targets: dict[str, str] = {}
+        for domain in DOMAINS:
+            if domain.target is None:
+                continue
+            raw = fields.get("target." + domain.name, [""])[0].strip()
+            if not raw or not any(name.startswith(domain.name + ".") for name in choices):
+                continue
+            targets[domain.name] = domain.target.parse(raw)
+            choices = [name for name in choices if _INVENTORIES.get(name) != domain.name]
+        auth, code = await di.mcp_access.consent(
+            fields["ticket"][0],
+            issuer=issuer,
+            company_id=scope.company_id,
+            user_id=scope.user_id,
+            selected=choices,
+            propose=any(method.name in choices for method in review_definitions()),
+            targets=targets,
+        )
+    except ValueError, KeyError:
+        return _error()
+    params = {"state": auth.state, "iss": issuer}
+    if code:
+        params["code"] = code
+    else:
+        params["error"] = "access_denied"
+    return RedirectResponse(
+        auth.redirect_uri + "?" + urlencode(params), status_code=303, headers=_PRIVATE
+    )
+
+
+@router.post(OAUTH_PATH + "/token")
+async def token(request: Request, di: Di) -> Response:
+    try:
+        issuer = mcp_issuer(request)
+        fields = await _form(request)
+        requested_scope = _requested_scope(fields["scope"][0]) if "scope" in fields else None
+        if fields["resource"] != [issuer + RESOURCE_PATH]:
+            return _error("invalid_target")
+        client_id = fields["client_id"][0]
+        if fields["grant_type"] == ["authorization_code"]:
+            data = await di.mcp_access.exchange(
+                issuer=issuer,
+                client_id=client_id,
+                code=fields["code"][0],
+                verifier=fields["code_verifier"][0],
+                redirect=fields["redirect_uri"][0],
+                scope=requested_scope,
+            )
+        elif fields["grant_type"] == ["refresh_token"]:
+            data = await di.mcp_access.refresh(
+                issuer=issuer,
+                client_id=client_id,
+                refresh_token=fields["refresh_token"][0],
+                scope=requested_scope,
+            )
+        else:
+            return _error("unsupported_grant_type")
+    except ValueError, KeyError:
+        return _error("invalid_grant")
+    return JSONResponse(data, headers=_PRIVATE)
+
+
+@router.post(OAUTH_PATH + "/revoke")
+async def revoke(request: Request, di: Di) -> Response:
+    try:
+        fields = await _form(request)
+        await di.mcp_access.revoke(mcp_issuer(request), fields["client_id"][0], fields["token"][0])
+    except ValueError, KeyError:
+        return _error()
+    return Response(status_code=200, headers=_PRIVATE)
+
+
+@router.api_route(REVIEW_PATH + "{proposal}", methods=["GET", "POST"])
+async def review(request: Request, proposal: str, di: Di) -> Response:
+    if (
+        not _session(request)
+        or not request.cookies.get("auth_token")
+        or "authorization" in request.headers
+    ):
+        return Response(status_code=403)
+    _ = await require_company_viewer(di.authz_service)
+    issuer = mcp_issuer(request)
+    path = review_path(proposal, require_context().active_namespace)
+    try:
+        if request.method == "POST":
+            if request.headers.get("origin") != issuer:
+                return Response(status_code=403)
+            form = await _form(request)
+            if set(form) != {"version", "decision"} or form["decision"] not in (
+                ["approve"],
+                ["reject"],
+            ):
+                return _error()
+            _ = await di.action_reviews.decide(
+                issuer, proposal, form["version"][0], approve=form["decision"] == ["approve"]
+            )
+            return RedirectResponse(path, status_code=303, headers=_PRIVATE)
+        action = await di.action_reviews.inspect(issuer, proposal)
+        client = await di.mcp_access.client(issuer, str(action.target["client_id"]))
+    except ValueError, PermissionError:
+        response = _page(f"<h1>{_label('expired')}</h1>")
+        response.status_code = 410
+        return response
+    except ServiceClientError as exc:
+        if exc.status_code == 409:
+            response = _page(f"<h1>{_label('changed')}</h1><p>{_label('read_again')}</p>")
+            response.status_code = 409
+            return response
+        response = _page(f"<h1>{_label('failed')}</h1>")
+        response.status_code = 503
+        return response
+    key = action.operation.replace(".", "_")
+    body = action.payload[str(action.preview["body_field"])]
+    details = "".join(
+        f"<small>{_label('review_' + name)} <bdi>{escape(str(value))}</bdi></small>"
+        for name, value in action.preview.items()
+        if name not in {"subject", "body_field", "previous"}
+    )
+    if "previous" in action.preview:
+        details += (
+            f'<h3>{_label("previous")}</h3><pre>{escape(str(action.preview["previous"]))}</pre>'
+            f'<h3>{_label("replacement")}</h3>'
+        )
+    content = f"""<h1>{_label(key + "_" + action.status)}</h1>
+<small><bdi>{escape(client.name)}</bdi> · {_label("namespace")} <bdi>{escape(str(action.target["namespace"]))}</bdi></small>
+<p>{_label(key + "_audience")}</p>
+<article><h2><bdi>{escape(str(action.preview["subject"]))}</bdi></h2>
+{details}<pre>{escape(str(body))}</pre></article>"""
+    if action.status == "previewed":
+        content += f"""<small>{_label("duration", minutes=str(REVIEW_SECONDS // 60))}</small>
+<form method="post" action="{escape(path)}">
+<input type="hidden" name="version" value="{escape(action.action_id)}">
+<footer><button name="decision" value="reject">{_label("reject")}</button>
+<button name="decision" value="approve">{_label(key + "_publish")}</button></footer></form>"""
+    return _page(content)

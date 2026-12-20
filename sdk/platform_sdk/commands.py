@@ -15,10 +15,13 @@ import jsonschema
 import yaml
 from pydantic import TypeAdapter, ValidationError
 
+from platform_sdk import oauth
 from platform_sdk.bundle import SCHEMA_COMMENT, assemble_bundle, layout_bundle
 from platform_sdk.context_store import (
-    PlatformContext,
+    StoredContext,
+    contexts_path,
     list_contexts,
+    load_context,
     save_context,
     use_context,
 )
@@ -38,6 +41,7 @@ from platform_sdk.errors import (
 from platform_sdk.files_api import upload_file
 from platform_sdk.http import PlatformClient
 from platform_sdk.json_types import JsonObject, JsonValue, as_json, as_list, require_object
+from platform_sdk.mcp import AgentSession
 from platform_sdk.output import emit, emit_line, json_mode
 from platform_sdk.project import (
     publish_body,
@@ -61,6 +65,7 @@ from platform_sdk.wire import (
     LockFile,
     LogsView,
     NamedRecord,
+    OffsetPage,
     RecordPage,
     RubricCreated,
     RunEnvelope,
@@ -74,15 +79,34 @@ _INPUT = {"TASK_STATE_INPUT_REQUIRED", "TASK_STATE_AUTH_REQUIRED"}
 _GUIDE = Path(__file__).resolve().parent / "guide" / "SKILL.md"
 
 
-async def cmd_login(host: str, api_key: str, name: str) -> int:
-    context = PlatformContext(
-        name=name,
-        host=host if host.startswith("http") else f"https://{host}",
-        api_key=api_key,
-        company_subdomain=host.split("//")[-1].split("/")[0].split(".")[0],
-    )
-    path = save_context(context, make_current=True)
-    emit({"context": context.name, "host": context.host, "path": str(path)})
+async def cmd_login(host: str, name: str, *, no_browser: bool = False) -> int:
+    host = oauth.origin(host)
+    if not name.strip():
+        raise usage_error("Missing profile name")
+    if name in list_contexts()[1]:
+        current = await asyncio.to_thread(load_context, name, expected_host=host)
+        client = PlatformClient(current, timeout=20)
+        try:
+            _ = await AgentSession(client).tools()
+        except PlatformCliError as exc:
+            if exc.http_status in {401, 403}:
+                raise usage_error("Access expired. Sign out with platform logout --context-name and sign in again.") from None
+            raise
+        finally:
+            await client.close()
+        use_context(name)
+        emit({"context": name, "host": host, "path": str(contexts_path())})
+        return EXIT_OK
+    backend = oauth.vault()
+    session = await oauth.authorize(host, no_browser=no_browser)
+    account = uuid.uuid4().hex
+    await asyncio.to_thread(oauth.store, backend, host, account, session)
+    try:
+        path = save_context(name, StoredContext(host=host, oauth_account=account))
+    except (OSError, PlatformCliError, ValidationError):
+        await asyncio.to_thread(oauth.revoke, backend, host, account, contexts_path().parent)
+        raise usage_error("Could not save the profile. The new sign-in has been revoked.") from None
+    emit({"context": name, "host": host, "path": str(path)})
     return EXIT_OK
 
 
@@ -141,9 +165,10 @@ def cmd_init(directory: Path, flow_id: str, name: str) -> int:
     (directory / "AGENTS.md").write_text(
         "# Агент\n\n"
         "Источник правды — этот каталог. Цикл: правка, `platform validate`, "
-        "`platform push`, `platform run`, `platform sessions inspect`, `platform eval run --wait`.\n\n"
-        "Схема полей — `.platform/schema` после `platform schema pull`. "
-        "Секреты в bundle не хранятся: только `@var:`, значения — `platform vars set`.\n\n"
+        "`platform push`, `platform run --flow <flow_id>`, `platform sessions-inspect <session_id>`, "
+        "`platform eval-run --suite-id <suite_id> --wait`.\n\n"
+        "Схема полей — `.platform/schema` после `platform schema`. "
+        "Секреты в bundle не хранятся: только `@var:`, значения — `platform vars-set <key> <value>`.\n\n"
         "Полный контракт CLI: `platform guide`.\n",
         encoding="utf-8",
     )
@@ -169,9 +194,7 @@ async def cmd_explain(client: PlatformClient, topic: str, name: str | None) -> i
         cards = await client.request("GET", "/flows/api/v1/metadata/node-types", retry=True)
         payload = _find_named(cards, name, "type")
     elif topic == "tools":
-        payload = await client.request(
-            "GET", "/flows/api/v1/tools/all", params={"limit": 200}, retry=True
-        )
+        payload = await _catalog(client, "/flows/api/v1/tools/all", limit=20)
     elif topic == "tool":
         if name is None:
             raise usage_error("explain tool requires a tool_id")
@@ -190,9 +213,21 @@ async def cmd_explain(client: PlatformClient, topic: str, name: str | None) -> i
     return EXIT_OK
 
 
-async def cmd_flows_list(client: PlatformClient) -> int:
-    emit(await client.request("GET", "/flows/api/v1/flows", params={"limit": 200}, retry=True))
-    return EXIT_OK
+async def _catalog(client: PlatformClient, path: str, *, limit: int) -> JsonObject:
+    items: list[JsonValue] = []
+    while True:
+        page = parse(
+            OffsetPage,
+            await client.request("GET", path, params={"limit": limit, "offset": len(items)}, retry=True),
+            path,
+        )
+        if page.offset != len(items) or len(page.items) > page.limit:
+            raise PlatformCliError(error_code="invalid_page", error_detail=path, exit_code=EXIT_INVALID)
+        items.extend(page.items)
+        if len(items) == page.total:
+            return {"items": items, "total": len(items), "offset": 0, "limit": len(items)}
+        if not page.items or len(items) > page.total:
+            raise PlatformCliError(error_code="inconsistent_page", error_detail=path, exit_code=EXIT_INVALID)
 
 
 async def cmd_pull(client: PlatformClient, directory: Path, flow_id: str) -> int:
@@ -232,7 +267,7 @@ async def cmd_validate(client: PlatformClient, directory: Path) -> int:
     local_errors: list[JsonValue] = []
     if schema is None:
         emit_line(
-            "No .platform/schema/flow.schema.json. Run platform schema pull for local checks."
+            "No .platform/schema/flow.schema.json. Run platform schema for local checks."
         )
     else:
         validator = jsonschema.Draft202012Validator(schema)
@@ -260,27 +295,29 @@ async def cmd_validate(client: PlatformClient, directory: Path) -> int:
 
 
 async def cmd_push(client: PlatformClient, directory: Path, *, force_base: bool) -> int:
-    lock = read_lock(directory) if (directory / ".platform" / "lock.json").is_file() else {}
+    lock = (
+        parse(LockFile, read_lock(directory), "lock")
+        if (directory / ".platform" / "lock.json").is_file()
+        else None
+    )
     flow_id = parse(FlowIdentity, assemble_bundle(directory), "flow").flow_id
-    existing: JsonValue | None
-    created = False
-    try:
+    if lock is not None and (
+        lock.context != client.context.name
+        or lock.company_subdomain != client.context.company_subdomain
+        or lock.flow_id != flow_id
+    ):
+        raise usage_error("Lock belongs to a different profile, company or flow. Pull into a separate directory.")
+    # No lock is a create-only request. The owner checks absence atomically.
+    # Only an explicit rebase reads the latest version, and any denial stops the push.
+    created = lock is None and not force_base
+    base_version: str | None = None
+    if force_base:
         existing = await client.request("GET", f"/flows/api/v1/flows/{flow_id}", retry=True)
-    except PlatformCliError as exc:
-        if exc.http_status not in {403, 404}:
-            raise
-        existing = None
-        created = True
-    base_version: str | None
-    if created:
-        base_version = None
-    elif force_base:
         base_version = parse(Versioned, existing, "flow").version
-    else:
-        locked = parse(LockFile, lock, "lock").base_version
-        if locked == "":
+    elif lock is not None:
+        if not lock.base_version:
             raise usage_error("lock has no base_version. platform pull, or push --force-base")
-        base_version = locked
+        base_version = lock.base_version
     body = publish_body(directory, base_version=base_version)
     if created:
         saved = require_object(
@@ -1160,7 +1197,7 @@ async def _poll_run(client: PlatformClient, run_id: str, timeout: float) -> Json
         if _run_state(run) in {"passed", "failed", "error", "canceled"}:
             return run
         await asyncio.sleep(1)
-    emit_line(f"eval wait timed out; continue with platform eval report {run_id}")
+    emit_line(f"eval wait timed out; continue with platform eval-report {run_id}")
     return last
 
 

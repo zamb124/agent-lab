@@ -1,0 +1,44 @@
+[
+  {
+    "timestamp": "2026-12-19T11:59:19.319022Z",
+    "service.name": "frontend",
+    "http.path": "/login",
+    "http.status_code": 200,
+    "http.duration_ms": 398.566
+  },
+  {
+    "timestamp": "2026-12-19T11:59:22.810445Z",
+    "service.name": "frontend",
+    "http.path": "/frontend/api/auth/me",
+    "http.status_code": 200,
+    "http.duration_ms": 2566.003
+  },
+  {
+    "timestamp": "2026-12-19T11:59:24.345730Z",
+    "service.name": "frontend",
+    "http.path": "/dashboard",
+    "http.status_code": 200,
+    "http.duration_ms": 1487.979
+  },
+  {
+    "timestamp": "2026-12-19T11:59:27.565271Z",
+    "service.name": "frontend",
+    "http.path": "/frontend/api/auth/me",
+    "http.status_code": 200,
+    "http.duration_ms": 2250.737
+  },
+  {
+    "timestamp": "2026-12-19T11:59:29.329235Z",
+    "service.name": "flows",
+    "http.path": "/flows/",
+    "http.status_code": 200,
+    "http.duration_ms": 1565.272
+  },
+  {
+    "timestamp": "2026-12-19T11:59:35.899508Z",
+    "service.name": "flows",
+    "http.path": "/flows/api/auth/me",
+    "http.status_code": 200,
+    "http.duration_ms": 467.998
+  }
+]

@@ -6,7 +6,7 @@ import { fixture, html, expect, oneEvent } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { pickerGridStyles } from '@platform/lib/components/platform-picker-card.js';
 import '@platform/lib/components/platform-button.js';
-import { qs, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 describe('platform-picker-card', () => {
     beforeEach(() => {
@@ -115,5 +115,31 @@ describe('platform-picker-card', () => {
         (card as TestEl).click();
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect(fired).to.equal(false);
+    });
+
+    it('keeps the row action outside the hit area and text of a long entry', async () => {
+        await ensureTokensLoaded();
+        let selections = 0;
+        let settings = 0;
+        const el = await fixture<TestEl>(html`
+            <platform-picker-card row style="width:280px" icon="folder"
+                title="long_workspace_name_without_breaks" subtitle="Описание"
+                @select=${() => selections++}>
+                <platform-button slot="action" icon-only icon="settings" aria-label="Настройки"
+                    @click=${() => settings++}></platform-button>
+            </platform-picker-card>
+        `);
+        const root = shadow(el);
+        const card = qs(root, '.picker-card');
+        const action = qs(el, 'platform-button');
+        expect(card.hasAttribute('aria-pressed')).to.be.false;
+        expect(el.scrollWidth).to.be.at.most(el.clientWidth);
+        expect(qs(root, '.picker-title').getBoundingClientRect().right)
+            .to.be.at.most(action.getBoundingClientRect().left);
+        qs(shadow(action), 'button').click();
+        expect(settings).to.equal(1);
+        expect(selections).to.equal(0);
+        card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+        expect(selections).to.equal(1);
     });
 });

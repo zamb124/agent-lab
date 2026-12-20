@@ -16,7 +16,7 @@ from core.models.identity_models.contracts import MobileLogin
 async def test_mobile_return_is_bound_to_attempt_and_single_use(frontend_di):
     service = frontend_di.auth_service
     verifier = secrets.token_hex(32)
-    login = MobileLogin(app_id="io.linnex-agents.app", challenge=hashlib.sha256(verifier.encode()).hexdigest())
+    login = MobileLogin(app_id="io.linnex.agents.app", challenge=hashlib.sha256(verifier.encode()).hexdigest())
     pending = AuthRequest(provider=AuthProvider.APPLE, state="example-state", code="example-code",
                           oauth_first_login_user_json='{"name": "test"}')
     callback = urlsplit(await service.defer_mobile_login(pending, login))
@@ -51,7 +51,7 @@ async def test_mobile_login_entrypoints(frontend_app):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("app_id, path", [
     ("io.linnex.app", "/dashboard"),
-    ("io.linnex-agents.app", "/flows/"),
+    ("io.linnex.agents.app", "/flows/"),
     ("io.linnex.agents.app", "/flows/chat?thread=test"),
 ])
 async def test_mobile_completion_sets_session_without_navigation(frontend_app, monkeypatch, app_id, path):

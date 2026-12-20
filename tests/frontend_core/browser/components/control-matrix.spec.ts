@@ -67,6 +67,17 @@ describe('Linnex controls in context', () => {
                 expect(document.documentElement.scrollWidth).to.be.at.most(width);
                 const caption = qs(shadow(qs(shadow(qs(root, 'section > platform-field')), 'platform-field-shell')), '.field-pill-label');
                 expect(caption.scrollWidth).to.be.at.most(caption.clientWidth + 1);
+                const first = shadow(qs(root, 'platform-field'));
+                const field = qs(shadow(qs(first, 'platform-field-shell')), 'fieldset');
+                const input = qs<HTMLInputElement>(shadow(qs(first, 'platform-field-string')), 'input');
+                const before = field.getBoundingClientRect();
+                input.focus();
+                await Promise.allSettled(field.getAnimations().map(animation => animation.finished));
+                const focused = getComputedStyle(field);
+                expect(field.matches(':focus-within')).to.equal(true);
+                expect(focused.outlineOffset).to.equal('0px');
+                expect(focused.boxShadow).to.match(/0px 0px 0px 2px$/);
+                expect(field.getBoundingClientRect().toJSON()).to.deep.equal(before.toJSON());
                 const box = root.getBoundingClientRect();
                 await executeServerCommand('review-screenshot', {
                     path: `/tmp/linnex-controls-${theme}-${width}.png`,

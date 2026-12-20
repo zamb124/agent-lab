@@ -30,21 +30,17 @@ from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
 from core.billing.service import BillingService
 from core.config.models import CallsConfig
+from core.identity.flow_employee import is_flow_employee_user_id
 from core.models.identity_models import User
 from core.pagination import OffsetPage
 from core.short_links.models import PlatformShortLink
 from core.short_links.service import ShortLinkService
+from core.utils.time import ensure_utc
 from core.websocket import WsCommandError
 
 
-def _as_utc(value: datetime) -> datetime:
-    if value.tzinfo is None:
-        return value.replace(tzinfo=UTC)
-    return value.astimezone(UTC)
-
-
 def _ttl_hours_from_schedule(scheduled_end: datetime, now: datetime) -> int:
-    delta = _as_utc(scheduled_end) - _as_utc(now)
+    delta = ensure_utc(scheduled_end) - ensure_utc(now)
     hours = int(delta.total_seconds() / 3600.0) + 2
     return max(1, min(168, hours))
 
@@ -120,16 +116,23 @@ class SyncCallLinkService:
         *,
         user: User,
         company_id: str,
-    ) -> OffsetPage[CallScheduledLinkRead]:
-        rows = await SyncCallLink.list_unordered_scheduled_calendar_links_for_user(
+    ) -> OffsetPage[CallScheduledLinkRead] | OffsetPage[str]:
+        rows = await SyncCallLink.list_scheduled_calendar_links_for_user_by_start_at_asc(
             company_id,
             user.user_id,
             range_start=payload.start_at,
             range_end=payload.end_at,
             channel_id=payload.channel_id,
         )
+        page = rows[payload.offset : payload.offset + payload.limit]
+        if payload.ids_only:
+            return OffsetPage[str](
+                items=[item.calendar_event_id for item in page if item.calendar_event_id is not None],
+                total=len(rows), limit=payload.limit, offset=payload.offset,
+            )
         out: list[CallScheduledLinkRead] = []
-        for row in rows:
+        # Mint short URLs only for links on this page.
+        for row in page:
             if row.scheduled_start_at is None or row.scheduled_end_at is None:
                 continue
             if row.calendar_event_id is None:
@@ -142,16 +145,15 @@ class SyncCallLinkService:
                     link_token=row.link_token,
                     channel_id=row.channel_id,
                     title=row.title,
-                    scheduled_start_at=row.scheduled_start_at,
-                    scheduled_end_at=row.scheduled_end_at,
+                    scheduled_start_at=ensure_utc(row.scheduled_start_at),
+                    scheduled_end_at=ensure_utc(row.scheduled_end_at),
                     calendar_event_id=row.calendar_event_id,
                     join_url=join_url,
                     expires_at=row.expires_at,
                 )
             )
-        page = out[payload.offset : payload.offset + payload.limit]
         return OffsetPage[CallScheduledLinkRead](
-            items=page, total=len(out), limit=payload.limit, offset=payload.offset
+            items=out, total=len(rows), limit=payload.limit, offset=payload.offset
         )
 
     async def create_link(
@@ -377,8 +379,8 @@ class SyncCallLinkService:
                 "Link must have schedule bounds.",
                 error_code="ws_invalid_payload",
             )
-        scheduled_start = _as_utc(raw_start)
-        scheduled_end = _as_utc(raw_end)
+        scheduled_start = ensure_utc(raw_start)
+        scheduled_end = ensure_utc(raw_end)
         if scheduled_start >= scheduled_end:
             raise WsCommandError(
                 "ws_invalid_payload", "Invalid meeting interval.", error_code="ws_invalid_payload"
@@ -503,7 +505,10 @@ class SyncCallLinkService:
 
         participant_identity: str
         if is_authenticated:
+            if is_flow_employee_user_id(user.user_id):
+                raise WsCommandError("forbidden", "Cannot join as employee", error_code="forbidden")
             participant_identity = user.user_id
+            display_name = user.name
         else:
             if payload.body is None or not payload.body.guest_name.strip():
                 raise WsCommandError(
@@ -511,8 +516,8 @@ class SyncCallLinkService:
                     "guest_name is required for guest join.",
                     error_code="ws_invalid_payload",
                 )
-            safe_name = payload.body.guest_name.strip().replace(":", "_")
-            participant_identity = f"guest:{uuid4().hex[:8]}:{safe_name}"
+            display_name = payload.body.guest_name.strip().replace(":", "_")
+            participant_identity = f"guest:{uuid4().hex[:8]}:{display_name}"
 
         if link.call_id:
             call = await SyncCall.require_call(link.call_id)
@@ -568,7 +573,7 @@ class SyncCallLinkService:
             raise WsCommandError("internal", "Call has no LiveKit room.", error_code="internal")
 
         token = livekit_client(self._calls, self._billing_service).generate_token(
-            room_name=call.livekit_room_name, identity=participant_identity
+            room_name=call.livekit_room_name, identity=participant_identity, display_name=display_name
         )
         participant_names = await self._participant_names_for_call(call)
 

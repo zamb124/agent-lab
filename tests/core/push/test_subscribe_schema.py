@@ -5,7 +5,7 @@
 import pytest
 from pydantic import ValidationError
 
-from core.push.schemas import SubscribeRequest
+from core.push.schemas import PushTransport, SubscribeRequest
 
 
 def test_web_vapid_defaults_and_keys():
@@ -20,7 +20,7 @@ def test_web_vapid_defaults_and_keys():
 
 def test_web_vapid_rejects_non_https_endpoint():
     with pytest.raises(ValidationError):
-        SubscribeRequest(
+        _ = SubscribeRequest(
             transport="web_vapid",
             endpoint="http://wrong.example/push",
             keys={"p256dh": "a", "auth": "b"},
@@ -41,7 +41,7 @@ def test_ios_apns_normalizes_endpoint_and_keys():
 
 def test_ios_apns_rejects_invalid_token():
     with pytest.raises(ValidationError):
-        SubscribeRequest(
+        _ = SubscribeRequest(
             transport="ios_apns",
             keys={"device_token": "not-hex!!!"},
         )
@@ -74,7 +74,7 @@ def test_android_fcm_keeps_explicit_platform():
 
 def test_android_fcm_rejects_short_token():
     with pytest.raises(ValidationError):
-        SubscribeRequest(
+        _ = SubscribeRequest(
             transport="android_fcm",
             keys={"device_token": "short"},
         )
@@ -82,21 +82,43 @@ def test_android_fcm_rejects_short_token():
 
 def test_android_fcm_rejects_missing_token():
     with pytest.raises(ValidationError):
-        SubscribeRequest(
+        _ = SubscribeRequest(
             transport="android_fcm",
             keys={},
         )
 
 
 @pytest.mark.parametrize("transport, app_id", [
-    ("ios_apns", "io.linnex-agents.app"),
+    ("ios_apns", "io.linnex.agents.app"),
     ("android_fcm", "io.linnex.agents.app"),
 ])
-def test_native_subscription_preserves_app_id(transport, app_id):
+def test_native_subscription_preserves_app_id(transport: PushTransport, app_id: str) -> None:
     keys = {"device_token": "a" * 64, "app_id": app_id}
     assert SubscribeRequest(transport=transport, keys=keys).keys == keys
 
 
 def test_invalid_native_app_id_rejected():
     with pytest.raises(ValidationError):
-        SubscribeRequest(transport="ios_apns", keys={"device_token": "a" * 64, "app_id": "bad\napp"})
+        _ = SubscribeRequest(transport="ios_apns", keys={"device_token": "a" * 64, "app_id": "bad\napp"})
+
+
+def test_live_activity_registration_is_an_optional_pair_on_an_ios_device() -> None:
+    device = {"device_token": "ab" * 32, "app_id": "io.linnex.app"}
+    activity = {"activity_token": "cd" * 68, "timer_thread": "ef" * 32}
+    body = SubscribeRequest(transport="ios_apns", keys={**device, **activity})
+    assert body.keys == {**device, **activity}
+    assert body.endpoint == "apns:" + device["device_token"]
+    for invalid in (
+        {"timer_thread": activity["timer_thread"]},
+        {"activity_token": activity["activity_token"]},
+        {**activity, "activity_token": device["device_token"]},
+        {**activity, "activity_token": "../bad"},
+        {**activity, "timer_thread": "ef" * 31},
+        {**activity, "activity_token": "aa" * 257},
+    ):
+        with pytest.raises(ValidationError):
+            _ = SubscribeRequest(transport="ios_apns", keys={**device, **invalid})
+    with pytest.raises(ValidationError):
+        _ = SubscribeRequest(transport="android_fcm", keys={**device, **activity})
+    with pytest.raises(ValidationError):
+        _ = SubscribeRequest(transport="ios_apns", keys={"device_token": device["device_token"], **activity})

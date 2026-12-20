@@ -3,6 +3,7 @@
  */
 
 import '../../../../apps/flows/ui/components/evaluation/flows-evaluation-run-toolbar.js';
+import { setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded } from '../helpers/dom.js';
 import { fixture, html, expect, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
@@ -34,6 +35,77 @@ describe('flows evaluation layout rhythm', () => {
             expect(action.width).to.be.greaterThan(0);
             expect(action.right).to.be.at.most(bounds.right + 1);
             expect(bar.scrollWidth, `overflow at ${width}px`).to.be.at.most(bar.clientWidth + 1);
+        }
+    });
+
+    it('leaves run accessible and reveals both stepper controls without clipping on narrow screens', async () => {
+        await ensureTokensLoaded();
+        const el = await fixture<TestEl>(html`
+            <flows-evaluation-run-toolbar style="width: 296px; --flows-chrome-control-size: 32px"
+                .selectedSuite=${{ name: 'Support' }}></flows-evaluation-run-toolbar>`);
+        const root = shadow(el);
+        const toggle = qs(root, '.options-toggle');
+        const bar = qs(root, '.toolbar-shell');
+        expect(bar.clientHeight).to.be.at.most(64);
+        expect(qs(root, '.actions platform-button[variant="primary"]').clientWidth).to.be.greaterThan(0);
+        expect(qs(root, '.scope').clientHeight).to.equal(0);
+        const anchor = toggle.getBoundingClientRect();
+        toggle.click();
+        await elementUpdated(el);
+        expect(toggle.getAttribute('aria-expanded')).to.equal('true');
+        expect(toggle.getBoundingClientRect().left).to.equal(anchor.left);
+        expect(toggle.getBoundingClientRect().top).to.equal(anchor.top);
+        for (const width of [296, 370, 1060]) {
+            el.style.width = `${width}px`;
+            await elementUpdated(el);
+            expect(bar.scrollWidth).to.be.at.most(bar.clientWidth + 1);
+            for (const step of root.querySelectorAll('.stepper')) {
+                const bounds = step.getBoundingClientRect();
+                const controls = step.querySelectorAll('platform-button');
+                expect(controls.length).to.equal(2);
+                for (const control of controls) {
+                    const face = qs(shadow(control), 'button').getBoundingClientRect();
+                    expect(face.height).to.be.greaterThan(0);
+                    expect(face.bottom).to.be.at.most(bounds.bottom);
+                    expect(face.right).to.be.at.most(bounds.right);
+                }
+            }
+        }
+    });
+
+    it('uses a single create action in each empty list', async () => {
+        const sidebar = await fixture<TestEl>(html`<flows-evaluation-suite-sidebar></flows-evaluation-suite-sidebar>`);
+        expect(shadow(sidebar).querySelector('platform-modal-search-field')).to.equal(null);
+        const actions = shadow(sidebar).querySelectorAll<HTMLElement>('section:nth-child(-n+2) platform-button');
+        expect(actions.length).to.equal(2);
+        const created: string[] = [];
+        for (const event of ['suite-create', 'case-create']) {
+            sidebar.addEventListener(event, () => created.push(event));
+        }
+        for (const action of actions) {
+            expect(action.hasAttribute('icon-only')).to.equal(false);
+            qs(shadow(action), 'button').click();
+        }
+        expect(created).to.deep.equal(['suite-create', 'case-create']);
+    });
+
+    it('collapses the check catalog on phones and exposes the complete list on demand', async () => {
+        const viewport = { width: innerWidth, height: innerHeight };
+        try {
+            await ensureTokensLoaded();
+            await setViewport({ width: 320, height: 620 });
+            const el = await fixture<TestEl>(html`<flows-evaluation-suite-sidebar></flows-evaluation-suite-sidebar>`);
+            const root = shadow(el);
+            const toggle = qs(root, '.catalog-toggle');
+            const list = qs(root, '.catalog-list');
+            expect(list.clientHeight).to.equal(0);
+            expect(toggle.clientWidth).to.be.greaterThan(0);
+            qs(shadow(toggle), 'button').click();
+            await elementUpdated(el);
+            expect(toggle.getAttribute('aria-expanded')).to.equal('true');
+            expect(list.clientHeight).to.be.greaterThan(0);
+        } finally {
+            await setViewport(viewport);
         }
     });
 

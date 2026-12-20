@@ -31,6 +31,7 @@ class CalendarListRequest(BaseModel):
     start_at: datetime
     end_at: datetime
     include_sources: list[CalendarEventSource] | None = None
+    scheduled_meetings_only: bool = False
     limit: int = Field(default=1000, ge=1, le=5000)
 
 
@@ -84,6 +85,7 @@ async def list_calendar_events(payload: CalendarListRequest, di: Di) -> Calendar
             end_at=payload.end_at,
             include_sources=set(payload.include_sources) if payload.include_sources else None,
             limit=payload.limit,
+            scheduled_meetings_only=payload.scheduled_meetings_only,
         )
         integrations = await di.calendar_service.list_integrations(
             user_id=ctx.user.user_id,

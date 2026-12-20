@@ -1,0 +1,12 @@
+language = "generic"
+
+[build]
+executables = ["assemble.sh"]
+steps = [["./assemble.sh"]]
+outputs = ["app/"]
+
+[invoke]
+kind = "cli"
+argv = ["env", "LD_LIBRARY_PATH=./app", "LUA_CPATH=./app/?.so", "./app/lua", "app/report.luac"]
+input = "stdin_json"
+output = "json"

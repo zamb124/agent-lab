@@ -1,5 +1,5 @@
 import { html, css } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import './platform-icon.js';
 import './platform-popover.js';
@@ -11,14 +11,12 @@ export class PlatformIconPicker extends PlatformElement {
         placeholder: { type: String },
         disabled: { type: Boolean, reflect: true },
         _open: { state: true },
-        _anchor: { state: true },
     };
     declare value: string;
     declare icons: unknown[];
     declare placeholder: string;
     declare disabled: boolean;
     declare _open: unknown;
-    declare _anchor: unknown;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -98,13 +96,13 @@ export class PlatformIconPicker extends PlatformElement {
             }
 
             .option:hover {
-                border-color: var(--crm-selected-stroke);
+                border-color: var(--selection-stroke);
             }
 
             .option.active {
-                border-color: var(--crm-selected-stroke);
-                background: var(--crm-selected-bg);
-                color: var(--crm-selected-text);
+                border-color: var(--selection-stroke);
+                background: var(--selection-bg);
+                color: var(--selection-text);
             }
 
             .option-label {
@@ -122,18 +120,6 @@ export class PlatformIconPicker extends PlatformElement {
         this.placeholder = 'Выберите иконку';
         this.disabled = false;
         this._open = false;
-        /** @type {HTMLElement | null} */
-        this._anchor = null;
-    }
-
-    override willUpdate(changed: PropertyValues<this>): void {
-        super.willUpdate?.(changed);
-        if (this._anchor === null && this.hasUpdated) {
-            const trigger = this.renderRoot?.querySelector?.('.trigger');
-            if (trigger instanceof HTMLElement) {
-                this._anchor = trigger;
-            }
-        }
     }
 
     _onPopoverDismiss() {
@@ -186,7 +172,7 @@ export class PlatformIconPicker extends PlatformElement {
         return html`
             <button
                 type="button"
-                class="trigger"
+                class="trigger" aria-haspopup="listbox"
                 ?disabled=${this.disabled}
                 @click=${this._toggleOpen}
                 @keydown=${this._onTriggerKeyDown}
@@ -201,7 +187,7 @@ export class PlatformIconPicker extends PlatformElement {
                 role="listbox"
                 placement="bottom-start"
                 offset="8"
-                .anchor=${this._anchor}
+                .anchor=${this._open ? this.renderRoot.querySelector<HTMLElement>('.trigger') : null}
                 ?open=${this._open && !this.disabled}
                 @popover-dismiss=${this._onPopoverDismiss}
             >

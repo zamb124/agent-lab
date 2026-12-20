@@ -28,7 +28,7 @@
  *   - Сохранение ролей → useResource('frontend/team').update(userId, { roles }).
  *   - Футер: Save roles (если admin и роли изменены), Message in Sync,
  *     Открыть в Team, Close.
- *   - Копирование user id: иконка в шапке слева от Save.
+ *   - Копирование user id: иконка в шапке.
  *
  * Режим Other (member не найден):
  *   - Карточка только для чтения с user_chip.unknown.
@@ -1041,6 +1041,8 @@ export class PlatformUserInfoModal extends PlatformFormModal {
             error_i18n_key: 'platform:user_info_modal.toast_copy_failed',
         });
     }
+
+    protected override get saveInFooter(): boolean { return true; }
 
     override renderHeaderActions(): TemplateResult {
         if (typeof this.userId !== 'string' || this.userId.length === 0) {

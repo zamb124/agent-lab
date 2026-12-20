@@ -76,8 +76,7 @@ ignore = ["E501"]
 
 [tool.basedpyright]
 exclude = [
-    "apps/sandbox/guest/shim",
-    "apps/sandbox/guest/examples",
+    "sdk/sandbox/examples",
 ]
 
 [dependency-groups]
@@ -199,6 +198,7 @@ llm-model = [
 ]
 
 sync = [
+    "livekit>=1.4.0",
     "livekit-api>=1.2.2",
     "websockets>=17.3",
 ]

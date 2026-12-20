@@ -109,7 +109,7 @@ export class SyncJoinChannelPage extends PlatformPage {
         return html`
             <div class="card"><div class="card-inner">
                 <h2 class="title">${this.t('join_channel.title')}</h2>
-                <div><strong>${channelName || this.t('join_channel.channel_fallback')}</strong></div>
+                <div><strong>${channelName || this.t('chat_header.channel_fallback')}</strong></div>
                 ${companyName ? html`<div class="muted">${companyName}</div>` : ''}
                 ${this._join.error ? html`<div class="muted">${this.t('join_channel.join_failed')}</div>` : ''}
                 <platform-button

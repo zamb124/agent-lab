@@ -13,7 +13,6 @@ import { getPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js
 import '../components/landing/landing-header.js';
 import '../components/landing/landing-footer.js';
 import '../components/cosmic/cosmic-scope.js';
-import '../components/cosmic/scramble-text.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 
 const MAX_SUBJECT = 200;
@@ -131,7 +130,7 @@ export class SupportPage extends PlatformPage {
                 <section data-cosmic-chapter data-cosmic-hue="196" data-cosmic-label=${this.t('support_page.title')}>
                 <div class="marketing-content">
                     <header class="marketing-content-hero">
-                        <h1 class="marketing-content-title"><scramble-text .text=${this.t('support_page.title')}></scramble-text></h1>
+                        <h1 class="marketing-content-title motion-fade-in">${this.t('support_page.title')}</h1>
                         <p class="marketing-content-lede">${this.t('support_page.lede')}</p>
                     </header>
 

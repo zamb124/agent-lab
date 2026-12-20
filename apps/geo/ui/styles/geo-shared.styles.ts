@@ -12,7 +12,7 @@ export const mapBadge = css`
 
 export const geoDirectoryStyles = css`
     ${responsiveTableStyles}
-    :host { display: flex; flex-direction: column; height: 100%; min-width: 0; overflow-y: auto; }
+    :host { container-type: inline-size; display: flex; flex-direction: column; height: 100%; min-width: 0; overflow-y: auto; }
     .breadcrumbs-wrap { flex-shrink: 0; margin-bottom: var(--space-3); }
     .card {
         min-width: 0;
@@ -24,8 +24,8 @@ export const geoDirectoryStyles = css`
     table { width: 100%; font-size: var(--text-sm); }
     td { color: var(--text-primary); }
     .muted { color: var(--text-tertiary); }
-    .pill { ${mapBadge} }
-    @media (max-width: 767px) {
+    .pill { ${mapBadge} justify-self: start; }
+    @container (max-width: 767px) {
         .card { padding: var(--space-3); }
         .card:has(.records-table) { padding-inline: 0; background: transparent; border: none; }
     }

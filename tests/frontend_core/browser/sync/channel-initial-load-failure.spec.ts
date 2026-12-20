@@ -93,10 +93,13 @@ function seedSyncTranslations() {
 }
 
 describe('sync initial message load failure', () => {
+    let requests: string[];
     beforeEach(async () => {
         resetPlatformState();
         setDefaultI18nNamespace('sync');
+        requests = [];
         platformWs.request = (opts) => {
+            requests.push(opts.type);
             if (opts.type === 'sync/messages/list_requested') {
                 return new Promise((_resolve, reject) => {
                     setTimeout(() => reject(new WsTransportError(FAILURE, 'unavailable')), 400);
@@ -124,6 +127,22 @@ describe('sync initial message load failure', () => {
     afterEach(() => {
         platformWs.request = realRequest;
         fixtureCleanup();
+    });
+
+    it('у недоступного канала остаётся выход из чата без вечной загрузки и повторного предупреждения', async () => {
+        const page = await fixture<TestEl>(html`<sync-channel-page .channelId=${'missing'}></sync-channel-page>`);
+        const root = shadow(page);
+        const header = shadow(root.querySelector('sync-chat-header')!);
+        const list = shadow(root.querySelector('sync-message-list')!);
+        await waitUntil(() => !!list.querySelector('[role="alert"]'));
+        expect(header.querySelector('.back-btn')?.getBoundingClientRect().width).to.be.greaterThan(0);
+        expect(header.querySelector('.title')?.textContent).to.equal('Channel');
+        expect(header.querySelector('.motion-skeleton')).to.equal(null);
+        expect(root.querySelector('.read-error')).to.equal(null);
+        expect(root.querySelector('sync-message-composer')).to.equal(null);
+        expect(requests.filter(type => type === 'sync/channels/list_requested')).to.have.length(1);
+        expect(requests.filter(type => type === 'sync/company_members/list_requested')).to.have.length(1);
+        expect(requests).not.to.include('sync/channels/mark_read_requested');
     });
 
     it('отказ не выглядит пустым чатом и показывает причину', async () => {

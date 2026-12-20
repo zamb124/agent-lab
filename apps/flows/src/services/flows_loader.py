@@ -33,7 +33,8 @@ from apps.flows.src.services.bundle_upgrade import require_safe_bundle_update
 from apps.flows.src.services.flow_access_service import FlowAccessService
 from apps.flows.src.tools.decorator import FunctionTool
 from apps.flows.src.tools.json_schema_parameters import pydantic_model_to_parameters_schema
-from apps.flows.tools.builtin_specs import BUILTIN_TOOL_SPECS
+from apps.flows.tools.builtin_catalog import builtin_tools
+from apps.flows.tools.builtin_specs import builtin_tool_ids
 from core.context import get_context
 from core.files.file_ref import stored_file_ref
 from core.files.models import FileRecord
@@ -109,16 +110,6 @@ _INLINE_SELF_CONTAINED_TOOL_TYPES = frozenset(
         "resource",
     }
 )
-
-
-def _function_tool_template_code(tool_instance: FunctionTool) -> str:
-    """Маркер platform builtin для материализации FunctionTool в ToolRegistry."""
-    tool_name = tool_instance.name
-    return (
-        f"# platform:tool-capability:{tool_name}\n"
-        f"async def {tool_name}(args, state):\n"
-        f"    return await tools.call({tool_name!r}, **dict(args))\n"
-    )
 
 
 class FlowsLoader:
@@ -262,7 +253,7 @@ class FlowsLoader:
         for ref_id, tool_ref in resolved_tools.items():
             if tool_ref.tool_id.startswith("mcp:"):
                 continue
-            if not tool_ref.code:
+            if not tool_ref.code and ref_id not in builtin_tool_ids():
                 raise ValueError(
                     f"Tool '{tool_ref.tool_id}' in the database has no code. "
                     + "Custom code tools must have inline code for the isolated runner."
@@ -1474,7 +1465,6 @@ def builtin_tool_reference(tool_instance: FunctionTool) -> ToolReference:
         tool_id=tool_id,
         title=tool_id,
         description=tool_instance.description,
-        code=_function_tool_template_code(tool_instance),
         parameters_schema=parameters_schema_full,
         tags=tool_instance.tags,
         react_role=tool_instance.react_role,
@@ -1501,25 +1491,22 @@ async def load_tools_to_db(
     Возвращает:
         Список загруженных tool_id
     """
-    tool_attrs: list[tuple[str, str, FunctionTool]] = []
+    tools: list[FunctionTool]
     if modules is None:
-        for module_path, attr_name in BUILTIN_TOOL_SPECS:
-            module = importlib.import_module(module_path)
-            attr = module.__dict__.get(attr_name)
-            if isinstance(attr, FunctionTool):
-                tool_attrs.append((module_path, attr_name, attr))
+        tools = list(builtin_tools().values())
     else:
+        tools = []
         for module_path in modules:
             module = importlib.import_module(module_path)
             for attr_name in dir(module):
                 attr = module.__dict__.get(attr_name)
                 if isinstance(attr, FunctionTool):
-                    tool_attrs.append((module_path, attr_name, attr))
+                    tools.append(attr)
 
     loaded: list[str] = []
     loaded_ids: set[str] = set()
 
-    for _, _, tool_instance in tool_attrs:
+    for tool_instance in tools:
         tool_id = tool_instance.name
         if tool_id in loaded_ids:
             continue

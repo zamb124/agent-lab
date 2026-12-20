@@ -33,7 +33,7 @@ from core.scheduler.models import (
 )
 from core.tasks import platform_task
 from core.types import JsonObject, require_json_value
-from core.websocket.publisher import Notification, NotificationType, notify_user
+from core.websocket.publisher import Notification, NotificationType, PushPresentation, notify_user
 
 logger = get_logger(__name__)
 
@@ -218,6 +218,20 @@ async def _fail_schedule(company_id: str, schedule_task_id: str, e: Exception) -
             logger.warning("flows.schedule.delete_failed", error=str(del_error))
 
 
+def scheduled_completion_notification(
+    *, flow_id: str, session_id: str, task_id: str, response: str,
+) -> Notification:
+    return Notification(
+        type=NotificationType.TASK_COMPLETED,
+        presentation=PushPresentation(),
+        title="Задача выполнена",
+        message=response[:100] + ("..." if len(response) > 100 else ""),
+        service="flows",
+        action_url=f"/flows/{flow_id}/session/{session_id}",
+        data={"flow_id": flow_id, "session_id": session_id, "task_id": task_id},
+    )
+
+
 async def notify_scheduled_completion(
     *,
     flow_id: str,
@@ -226,24 +240,11 @@ async def notify_scheduled_completion(
     initiator_user_id: str,
     response: str,
 ) -> None:
-    notify_targets = await _resolve_escalation_targets(initiator_user_id)
-    preview = response[:100] + ("..." if len(response) > 100 else "")
-    for notify_target in notify_targets:
-        await notify_user(
-            user_id=notify_target,
-            notification=Notification(
-                type=NotificationType.TASK_COMPLETED,
-                title="Задача выполнена",
-                message=preview,
-                service="flows",
-                action_url=f"/flows/{flow_id}/session/{session_id}",
-                data={
-                    "flow_id": flow_id,
-                    "session_id": session_id,
-                    "task_id": task_id,
-                },
-            ),
-        )
+    notification = scheduled_completion_notification(
+        flow_id=flow_id, session_id=session_id, task_id=task_id, response=response,
+    )
+    for target in await _resolve_escalation_targets(initiator_user_id):
+        await notify_user(user_id=target, notification=notification)
 
 
 async def _execute_tool_call_task(

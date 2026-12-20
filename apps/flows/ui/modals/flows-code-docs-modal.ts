@@ -88,11 +88,9 @@ export class FlowsCodeDocsModal extends PlatformModal {
     static override properties: PropertyDeclarations = {
         ...PlatformModal.properties,
         language: { type: String },
-        documentationPerspective: { type: String },
         _search: { state: true },
     }
     declare language: string;
-    declare documentationPerspective: string;
     declare _search: string;
 
     static override styles: CSSResultGroup = [
@@ -101,13 +99,14 @@ export class FlowsCodeDocsModal extends PlatformModal {
         css`
             .docs-layout {
                 height: min(76dvh, 900px);
+                --split-stacked-side-size: clamp(35%, 12rem, 48%);
             }
             .docs-sidebar, .docs-main {
                 height: 100%;
                 box-sizing: border-box;
             }
             .docs-sidebar {
-                min-height: 0;
+                overflow-y: auto;
                 border-radius: var(--radius-md) 0 0 var(--radius-md);
             }
             .docs-sidebar-top {
@@ -116,7 +115,7 @@ export class FlowsCodeDocsModal extends PlatformModal {
                 justify-content: flex-start;
                 align-items: center;
                 gap: var(--space-2);
-                padding: var(--space-3);
+                padding: var(--space-2);
                 border-bottom: 1px solid var(--border-subtle);
                 flex-shrink: 0;
             }
@@ -125,7 +124,7 @@ export class FlowsCodeDocsModal extends PlatformModal {
             }
             .docs-toc {
                 flex: 1;
-                min-height: 0;
+                min-height: 5rem;
                 overflow: auto;
                 padding: var(--space-2) 0;
             }
@@ -148,6 +147,7 @@ export class FlowsCodeDocsModal extends PlatformModal {
                 padding: var(--space-3) var(--space-4);
             }
             .docs-md {
+                overflow-wrap: anywhere;
                 font-size: var(--text-sm);
                 line-height: 1.55;
                 color: var(--text-primary);
@@ -201,6 +201,8 @@ export class FlowsCodeDocsModal extends PlatformModal {
                 padding: 0;
             }
             .docs-md table {
+                display: block;
+                overflow-x: auto;
                 border-collapse: collapse;
                 width: 100%;
                 font-size: var(--text-xs);
@@ -237,7 +239,6 @@ export class FlowsCodeDocsModal extends PlatformModal {
         super();
         this.size = 'full';
         this.language = 'python';
-        this.documentationPerspective = 'editor';
         this._search = '';
         this._docsOp = this.useOp('flows/code_documentation');
     }
@@ -246,7 +247,7 @@ export class FlowsCodeDocsModal extends PlatformModal {
         super.willUpdate(changed);
         if (!this.open) return;
         if (changed.has('open')) this._search = '';
-        if (changed.has('open') || changed.has('language') || changed.has('documentationPerspective')) {
+        if (changed.has('open') || changed.has('language')) {
             void this._loadDocumentation();
         }
     }
@@ -255,16 +256,9 @@ export class FlowsCodeDocsModal extends PlatformModal {
         return normalizeFlowCodeLanguage(this.language);
     }
 
-    _documentationPerspective() {
-        return typeof this.documentationPerspective === 'string' && this.documentationPerspective.length > 0
-            ? this.documentationPerspective
-            : 'editor';
-    }
-
     async _loadDocumentation() {
         await this._docsOp.run({
             language: this._documentationLanguage(),
-            perspective: this._documentationPerspective(),
         });
     }
 

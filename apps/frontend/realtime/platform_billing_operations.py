@@ -116,6 +116,8 @@ def company_matches_billing_facet_query(company: Company, frag_lower: str) -> bo
 def validate_price_catalog(catalog: JsonObject) -> PriceCatalog:
     out: PriceCatalog = {}
     for category, resources in catalog.items():
+        if category == "sandbox":
+            raise_invalid(ValueError("Sandbox uses a fixed platform rate"))
         if category == "tool":
             raise_invalid(
                 ValueError("price catalog category 'tool' is not supported: tools are not billed")

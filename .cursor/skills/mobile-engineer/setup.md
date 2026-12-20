@@ -1,5 +1,7 @@
 # Доступы и первый выпуск
 
+Перед регистрацией сверь имя и ID с [каталогом](../../../mobile/config/products.json). Для одного приложения Bundle ID в Apple и applicationId в Google Play совпадают. У Linnex это `io.linnex.app`, у профильных приложений — `io.linnex.<ключ>.app`. Например, для Linnex Agents на обеих платформах используй `io.linnex.agents.app`. Выполни `make mobile-test` до создания карточек.
+
 ## Apple
 
 1. В [Developer](https://developer.apple.com/account/) проверь срок Membership, Team и соглашения владельца. Для каждого Bundle ID зарегистрируй explicit App ID, Push Notifications и Associated Domains. Создай [карточку](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-a-new-app/) в App Store Connect с отдельным SKU. [API создания карточек нет](https://developer.apple.com/documentation/appstoreconnectapi/apps).

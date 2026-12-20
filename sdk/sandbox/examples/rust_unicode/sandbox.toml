@@ -1,0 +1,11 @@
+language = "rust"
+
+[build]
+lock = { file = "Cargo.lock" }
+steps = [["cargo", "build", "--frozen"]]
+outputs = ["target/debug/normalize"]
+
+[invoke]
+kind = "cli"
+argv = ["./target/debug/normalize"]
+output = "text"

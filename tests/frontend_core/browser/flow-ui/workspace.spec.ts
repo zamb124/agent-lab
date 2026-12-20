@@ -1,4 +1,4 @@
-import { setViewport } from '@web/test-runner-commands';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { elementUpdated, expect, fixture, fixtureCleanup, html, waitUntil } from '../helpers/render.js';
 import { ensureTokensLoaded, qs, searchControl, shadow } from '../helpers/dom.js';
 import { bootstrapTestBus, resetPlatformState } from '../helpers/reset.js';
@@ -187,62 +187,6 @@ describe('общая навигация по личным диалогам', () 
             kind: 'merge', source: 'main', tip: 'target',
         } });
         dialog.close();
-    });
-
-    it('запрашивает каталог только для разрешённого чата и разделяет выбор между диалогами', async () => {
-        const original = window.fetch;
-        let catalogs = 0;
-        let enabled = false;
-        let autoOnly = true;
-        let authMode = 'platform';
-        window.fetch = async (input, init) => {
-            const url = new URL(input instanceof Request ? input.url : input, location.origin);
-            if (url.pathname.endsWith('/providers/values')) {
-                catalogs++;
-                return Response.json({ items: autoOnly ? ['linnex_llm'] : ['linnex_llm', 'corp'] });
-            }
-            if (url.pathname.endsWith('/models/values')) {
-                return Response.json({ items: url.searchParams.get('provider') === 'linnex_llm' ? ['auto'] : ['beta'] });
-            }
-            const response = await original(input, init);
-            if (!url.pathname.endsWith('/interface')) return response;
-            const body = await response.json();
-            return Response.json({ ...body,
-                capabilities: { ...body.capabilities, model_selection: enabled },
-                viewer: { ...body.viewer, auth_mode: authMode },
-            });
-        };
-        const mount = async () => {
-            const host = await fixture<PlatformFlowUI>(html`<platform-flow-ui locale="ru" profile="spa" model-picker
-                base-url="/flows" flow-id="a" branch-id="test" company-id="co" user-id="me"></platform-flow-ui>`);
-            await waitUntil(() => host._status === 'ready', 'chat not ready');
-            return host;
-        };
-        const selection = { provider: 'corp', model: 'beta' };
-        const locked = await mount();
-        locked.selectLlm(selection);
-        expect(locked.llmSelection).to.equal(null);
-        enabled = true;
-        for (authMode of ['embed', 'share']) expect((await mount()).modelOptions).to.be.empty;
-        expect(catalogs).to.equal(0);
-        authMode = 'platform';
-        const automatic = await mount();
-        expect(automatic.modelOptions).to.be.empty;
-        const conversation = () => blockElement(automatic, 'conversation')?.querySelector('flow-ui-conversation')?.shadowRoot;
-        await waitUntil(() => !!conversation()?.querySelector('textarea'), 'composer not ready');
-        expect(conversation()?.querySelector('flow-ui-model-picker')).to.equal(null);
-
-        autoOnly = false;
-        const host = await mount();
-        expect(catalogs).to.equal(2);
-        expect(host.modelOptions.map(option => option.selection)).to.deep.equal([selection]);
-        const first = host.contextId;
-        host.selectLlm(selection);
-        await host.startNewContext();
-        expect(host.llmSelection).to.equal(null);
-        await host.startNewContext(first);
-        expect(host.llmSelection).to.deep.equal(selection);
-        host.selectLlm(null);
     });
 
     it('запрашивает навыки по требованию и скрывает их за пределами личной сессии', async () => {
@@ -500,6 +444,130 @@ describe('общая навигация по личным диалогам', () 
         expect(conversation()?.querySelector('.composer-file-chip')?.textContent).to.include('report.txt');
     });
 
+    it('открывает историю при расширении чата без ошибки изменения размера HTML-блока', async () => {
+        const { workspace, panel } = await openWorkspace();
+        workspace.style.width = '390px';
+        await waitUntil(() => !panel.querySelector('aside'), 'compact mode');
+        const block = document.createElement('flow-ui-html-block');
+        Object.assign(block, { block: { type: 'html', block_id: 'test', source: '<p>Test</p>', height: 'auto' } });
+        workspace.append(block);
+        await waitUntil(() => (block.shadowRoot?.querySelector('iframe')?.offsetHeight ?? 0) > 24, 'frame ready');
+        workspace.style.width = '1100px';
+        await waitUntil(() => !!panel.querySelector('aside'), 'desktop history');
+        await elementUpdated(workspace);
+        expect(shadow(block).querySelector('.error')).to.equal(null);
+    });
+
+    it('на телефоне сохраняет порядок уточнения, показывает работу и сворачивает историю действий', async () => {
+        const { workspace, panel } = await openWorkspace();
+        const chat = qs<PlatformFlowUI>(workspace, 'platform-flow-ui');
+        const store = chat.store;
+        const contextId = chat.contextId;
+        if (!contextId) throw new Error('no context');
+        const settings = { show_reasoning: true, show_memory: true, tool_calls: 'detailed' };
+        const face = {
+            ...chat.interface, flow_identity: { title: 'Lara' }, memory_banks: [{ name: 'Проекты', namespace: 'projects' }],
+            viewer: { can_interact: true, can_share: true, auth_mode: 'platform' },
+            capabilities: { cancel: true, files: true, voice: false },
+            document: { start_page_id: 'p', pages: [{ page_id: 'p', title: 'Lara', blocks: [
+                { type: 'agent_identity', block_id: 'identity', title: 'Lara' },
+                { type: 'conversation', block_id: 'conversation', settings },
+            ] }] },
+        };
+        const title = document.createElement('strong');
+        title.slot = 'toolbar';
+        title.style.textAlign = 'center';
+        title.textContent = 'Lara';
+        workspace.append(title);
+        document.body.style.margin = '0';
+        document.body.style.background = 'var(--bg-primary)';
+        workspace.style.cssText = 'width:100vw;height:100dvh';
+        await setViewport({ width: 390, height: 844 });
+        await waitUntil(() => !panel.querySelector('aside'), 'mobile layout');
+        store.setInterface(face);
+        store.setStreaming(true);
+        const submit = () => chat.dispatchEvent(new CustomEvent('flow-ui-submit-start', { bubbles: true, composed: true }));
+        const input = { messageId: 'u1', role: 'ROLE_USER', parts: [{ text: 'Помоги составить план отпуска.' }] };
+        const intro = 'Начнём с дат. Затем подберём маршрут и рассчитаем бюджет.';
+        const question = 'Когда вы хотите поехать и на сколько дней?';
+        const answer = 'В июле на две недели';
+        const call = { id: 'a', name: 'ask_user', arguments: { question } };
+        const artifacts = [
+            { artifactId: 'm', name: 'memory:recall:m', parts: [{ data: { hit_count: 2, namespace: 'projects', namespaces: ['projects'] } }] },
+            { artifactId: 'r', name: 'response', parts: [{ text: intro }] },
+            { artifactId: 'a', name: 'tool_call:a', parts: [{ data: { tool: 'ask_user', tool_call_id: 'a', args: call.arguments } }] },
+        ];
+        const task = { id: 'turn', contextId, history: [input], artifacts,
+            status: { state: 'TASK_STATE_INPUT_REQUIRED', message: { parts: [{ text: question }] } } };
+        store.activeTaskId = task.id;
+        store.applyFrame({ result: { task } });
+        store.setStreaming(false);
+        submit();
+        await waitUntil(() => !!blockElement(chat, 'identity'), 'identity');
+        const block = blockElement(chat, 'conversation');
+        if (!block) throw new Error('no conversation');
+        const root = shadow(qs(block, 'flow-ui-conversation'));
+        const messages = () => [...root.querySelectorAll('.bubble')].map(el => el.textContent?.trim());
+        await waitUntil(() => messages().includes(question), 'first question');
+        expect(messages()).to.deep.equal([input.parts[0]?.text, intro, question]);
+        expect(blockElement(chat, 'identity')?.getBoundingClientRect().height).to.equal(0);
+        expect(root.querySelector('.typing')).to.equal(null);
+        expect(panel.querySelector('.resume-session')).to.equal(null);
+        const bar = shadow(chat);
+        for (const tag of ['flow-ui-skills', 'flow-ui-task-controls', 'flow-ui-memory-brains', 'flow-ui-share-menu']) {
+            const rect = qs(shadow(qs(bar, tag)), '.chrome-icon-btn').getBoundingClientRect();
+            expect([rect.width, rect.height], tag).to.deep.equal([48, 48]);
+        }
+        store.setStreaming(true);
+        store.setPending({ text: answer, messageId: 'u2', files: [] });
+        await waitUntil(() => !!root.querySelector('[data-pending] .typing'), 'pending');
+        const history = [input, { role: 'ROLE_AGENT', parts: [{ text: intro }], metadata: { tool_calls: [call] } },
+            { role: 'ROLE_USER', messageId: 'u2', parts: [{ text: answer }] }];
+        store.applyFrame({ result: { task: { ...task, history } } });
+        await waitUntil(() => !root.querySelector('[data-pending]'), 'ack');
+        expect(messages()).to.deep.equal([input.parts[0]?.text, intro, question, answer]);
+        expect(qs(root, '.typing').textContent).to.contain('Думаю');
+        const send = (artifactId: string, name: string, part: object) => store.applyFrame({ result: {
+            artifactUpdate: { taskId: task.id, contextId, artifact: { artifactId, name, parts: [part] } },
+        } });
+        send('thought', 'reasoning', { text: 'Сопоставляю даты поездки с доступными вариантами.' });
+        send('m2', 'memory:recall:m2', { data: { hit_count: 1, namespace: 'projects', namespaces: ['projects'] } });
+        send('t', 'tool_call:t', { data: { tool: 'search', tool_call_id: 't', args: { query: 'июль' } } });
+        await waitUntil(() => !!root.querySelector('[data-kind="tool"][open]'), 'detailed tool');
+        expect(qs<HTMLDetailsElement>(root, '.fu-activity').open).to.equal(false);
+        expect(qs(root, '[data-kind="tool"] .typing').textContent).to.contain('Поиск');
+        expect(qs(root, '[data-kind="tool"] pre').textContent).to.contain('июль');
+        send('res', 'tool_result:t', { data: { tool: 'search', tool_call_id: 't', result: 'Готово' } });
+        await waitUntil(() => !!root.querySelector('.fu-activity:not([open]) [data-kind="tool"][data-status="done"]'), 'collapsed');
+        const field = qs<HTMLTextAreaElement>(root, 'textarea');
+        field.focus();
+        const composer = qs(root, '.composer');
+        await Promise.allSettled(composer.getAnimations().map(animation => animation.finished));
+        expect(getComputedStyle(composer).boxShadow).to.contain('2px');
+        for (const width of [320, 390, 430]) {
+            await setViewport({ width, height: 844 });
+            const feed = qs(root, '.task-feed');
+            expect(feed.scrollWidth).to.be.at.most(feed.clientWidth);
+            expect(composer.scrollWidth).to.be.at.most(composer.clientWidth);
+            expect(bar.querySelector('.top-actions')?.getBoundingClientRect().width).to.be.at.most(width);
+            if (width === 390) await executeServerCommand('review-screenshot', { path: '/tmp/flows-mobile-thinking.png' });
+        }
+        qs<HTMLElement>(root, '.fu-activity > summary').click();
+        qs<HTMLElement>(root, '[data-kind="reasoning"] summary').click();
+        send('r2', 'response', { text: 'Предлагаю два варианта маршрута.' });
+        await waitUntil(() => qs(root, '.typing').textContent?.includes('Пишу ответ') === true, 'writing');
+        expect(qs<HTMLDetailsElement>(root, '[data-kind="reasoning"]').open).to.equal(true);
+        store.applyFrame({ result: { statusUpdate: { taskId: task.id, contextId, status: { state: 'TASK_STATE_COMPLETED' } } } });
+        store.setStreaming(false);
+        await waitUntil(() => !root.querySelector('.typing'), 'finished');
+        expect(messages().at(-1)).to.equal('Предлагаю два варианта маршрута.');
+        await executeServerCommand('review-screenshot', { path: '/tmp/flows-mobile-steps.png' });
+        settings.show_memory = settings.show_reasoning = false;
+        store.setInterface(face);
+        await waitUntil(() => !bar.querySelector('flow-ui-memory-brains'), 'hidden banks');
+        expect(root.querySelector('[data-kind="memory"], [data-kind="reasoning"]')).to.equal(null);
+    });
+
     it('при ширине 320px оставляет доступ к списку, поиску и папке с клавиатуры', async () => {
         const { workspace, panel } = await openWorkspace();
         await setViewport({ width: 320, height: 560 });
@@ -525,6 +593,10 @@ describe('общая навигация по личным диалогам', () 
         if (!search) throw new Error('search missing');
         await waitUntil(() => search.matches(':focus'), 'focus missing');
         expect(qs<HTMLElement>(panel, 'section').inert).to.equal(true);
+        const overlay = qs<HTMLElement>(panel, '.overlay');
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            expect(getComputedStyle(overlay).transitionProperty).to.equal('transform');
+        }
         key(search, 'ArrowDown');
         const first = qs<HTMLElement>(panel, '.session');
         expect(first.matches(':focus')).to.equal(true);

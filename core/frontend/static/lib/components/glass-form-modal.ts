@@ -2,6 +2,7 @@
  * Базовый класс для модальных окон с формой
  * Использует shared form стили (DRY)
  */
+import { MOBILE_SHELL_MQ } from '../utils/viewport-breakpoints.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformModal } from './glass-modal.js';
@@ -29,6 +30,19 @@ export class PlatformFormModal extends PlatformModal {
             }
             @media (max-width: 480px) {
                 .form-footer { gap: var(--space-2); }
+                .modal-content:has(+ .modal-actions > .form-footer) {
+                    padding-block-end: var(--space-3);
+                    scroll-padding-block-end: var(--space-3);
+                }
+                .modal-actions:has(> .form-footer)::before {
+                    content: '';
+                    position: absolute;
+                    inset-inline: 0;
+                    bottom: 100%;
+                    height: var(--space-5);
+                    background: linear-gradient(transparent, var(--bg-elevated) 60%);
+                    pointer-events: none;
+                }
             }
         `
     ];
@@ -47,14 +61,19 @@ export class PlatformFormModal extends PlatformModal {
 
     _unsavedCloseDialogActive: boolean;
 
-    private readonly _compact = window.matchMedia('(max-width: 767px)');
+    private readonly _compact = window.matchMedia(MOBILE_SHELL_MQ);
 
     override connectedCallback(): void {
         super.connectedCallback();
         this.useDomEvent(this._compact, 'change', () => this.requestUpdate());
     }
 
-    protected override get saveInFooter(): boolean { return this._compact.matches; }
+    /** Named actions stay in the footer at every width, including after a resize. */
+    protected footerSubmit?(): { label: string; disabled?: boolean; busy?: boolean };
+
+    protected override get saveInFooter(): boolean {
+        return this.footerSubmit !== undefined || this._compact.matches;
+    }
 
     constructor() {
         super();
@@ -183,7 +202,7 @@ export class PlatformFormModal extends PlatformModal {
         disabled?: boolean;
         error?: string;
         extra?: TemplateResult;
-        submit: () => Promise<void>;
+        submit: () => void | Promise<void>;
     }): TemplateResult {
         return html`
             <div class="form-footer">
@@ -201,6 +220,15 @@ export class PlatformFormModal extends PlatformModal {
     }
 
     override renderFooter(): TemplateResult {
+        if (this.footerSubmit) {
+            const action = this.footerSubmit();
+            return this.renderSubmitFooter({
+                ...action,
+                cancelLabel: this.t('form_modal.cancel'),
+                busy: this.loading || action.busy === true,
+                submit: () => this._performSave(),
+            });
+        }
         return html`
             <div class="form-footer">
                 <platform-button variant="secondary" @click=${this.close}>

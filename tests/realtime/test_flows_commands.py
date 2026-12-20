@@ -341,6 +341,28 @@ async def _setup_assistant_create(ctx: LiveCtx) -> JsonObject:
     return {"name": ctx.marker, "instructions": "Prepare project reports"}
 
 
+async def _setup_assistant_version(ctx: LiveCtx) -> JsonObject:
+    role = await _setup_assistant_create(ctx)
+    response = await ctx.client.post(f"{_API}/flows/assistants", headers=ctx.headers, json=role)
+    created = await _expect_json(response, ok=(200,), label="create_assistant")
+    return {
+        "flow_id": _str_field(created, "flow_id"),
+        "version": _str_field(created, "version"),
+    }
+
+
+async def _setup_assistant_trial(ctx: LiveCtx) -> JsonObject:
+    return {**await _setup_assistant_version(ctx), "message": "What should I report?"}
+
+
+async def _setup_assistant_revision(ctx: LiveCtx) -> JsonObject:
+    return {
+        **await _setup_assistant_version(ctx),
+        "instructions": "Compare revenue by month",
+        "preview": False,
+    }
+
+
 async def _setup_flow_create(ctx: LiveCtx) -> JsonObject:
     flow_id = f"live-flow-{_token(ctx)}"
     name = f"Live flow {_token(ctx)}"
@@ -578,7 +600,7 @@ async def _setup_trigger_test(ctx: LiveCtx) -> JsonObject:
 
 
 async def _setup_code_docs(_ctx: LiveCtx) -> JsonObject:
-    return {"language": "python", "perspective": "editor", "include_runtime_namespace_extras": False}
+    return {"language": "python"}
 
 
 async def _setup_code_templates(_ctx: LiveCtx) -> JsonObject:
@@ -600,7 +622,7 @@ async def _setup_code_functions(ctx: LiveCtx) -> JsonObject:
 
 
 async def _setup_code_tool_source(_ctx: LiveCtx) -> JsonObject:
-    return {"tool_path": "missing.tool.path"}
+    return {"tool_path": "missing.tool.path", "language": "python"}
 
 
 async def _setup_code_parse(_ctx: LiveCtx) -> JsonObject:
@@ -1540,6 +1562,12 @@ _CASES: dict[str, OpCase] = {
         "POST", f"{_API}/flows/assistants", "body", _setup_assistant_create, same=False,
         compare="succeeded_only",
     ),
+    "flows/flows/run_assistant_requested": _op(
+        "POST", f"{_API}/flows/assistants/trial", "body", _setup_assistant_trial, same=True,
+    ),
+    "flows/flows/revise_assistant_requested": _op(
+        "PATCH", f"{_API}/flows/assistants", "body", _setup_assistant_revision, same=False,
+    ),
     "flows/flows/create_requested": _op("POST", f"{_API}/flows/", "body", _setup_flow_create, same=False),
     "flows/flows/update_requested": _op(
         "PUT", f"{_API}/flows/{{flow_id}}", "body", _setup_flow_update, same=True,
@@ -1707,6 +1735,9 @@ _CASES: dict[str, OpCase] = {
     ),
     "flows/code/documentation_requested": _op(
         "GET", f"{_API}/code/documentation", "query", _setup_code_docs, same=True,
+    ),
+    "flows/code/allowance_requested": _op(
+        "GET", f"{_API}/code/allowance", "query", _empty, same=True,
     ),
     "flows/code/templates_requested": _op(
         "GET", f"{_API}/code/templates", "query", _setup_code_templates, same=True,
@@ -3038,6 +3069,13 @@ async def test_flows_op_ws_rest_identical(
         payload=rest_payload,
         expect=case.expect,
     )
+    if canonical_type == "flows/flows/revise_assistant_requested":
+        for request, result in ((ws_payload, ws_result), (rest_payload, rest_result)):
+            assert result["previous_instructions"] == "Prepare project reports"
+            assert result["version"] != request["version"]
+            saved = await _get_flow(ws_ctx, _str_field(request, "flow_id"))
+            assert saved["version"] == result["version"]
+            assert saved["description"] == request["instructions"]
     if canonical_type == "flows/flows/create_assistant_requested":
         assert _str_field(ws_result, "flow_id") != _str_field(rest_result, "flow_id")
         assert ws_result["name"] == ws_marker and rest_result["name"] == rest_marker

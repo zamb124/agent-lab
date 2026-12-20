@@ -1,0 +1,30 @@
+{
+  "ios-linnex": {
+    "first_utc": "2026-12-19T11:35:40.462501Z",
+    "last_utc": "2026-12-19T11:37:19.668622Z",
+    "published": {
+      "worktracker/work_items/mine_summary_succeeded": 5
+    }
+  },
+  "ios-agents": {
+    "first_utc": "2026-12-19T11:37:29.452503Z",
+    "last_utc": "2026-12-19T11:38:08.378979Z",
+    "published": {
+      "worktracker/work_items/mine_summary_succeeded": 5
+    }
+  },
+  "android16-linnex": {
+    "first_utc": "2026-12-19T11:38:26.630680Z",
+    "last_utc": "2026-12-19T11:39:35.004163Z",
+    "published": {
+      "worktracker/work_items/mine_summary_succeeded": 5
+    }
+  },
+  "android16-agents": {
+    "first_utc": "2026-12-19T11:40:26.909528Z",
+    "last_utc": "2026-12-19T11:41:38.534720Z",
+    "published": {
+      "worktracker/work_items/mine_summary_succeeded": 5
+    }
+  }
+}

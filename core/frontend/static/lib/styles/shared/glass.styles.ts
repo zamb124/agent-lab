@@ -72,8 +72,7 @@ export const catalogCardStyles = css`
     }
     a.catalog-card { text-decoration: none; }
     a.catalog-card:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: var(--space-1);
+        outline: var(--focus-outline);
     }
     .catalog-card .card-head {
         display: flex;

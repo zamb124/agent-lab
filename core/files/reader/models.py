@@ -228,10 +228,10 @@ class ReadFileInput(RecognitionOptions):
         default=True,
         description="При false запрещены OCR, описание, транскрибация и сводки. Остаются текст и ссылки на вложения.",
     )
-    mode: Literal["content", "overview"] = "content"
-    refs: list[FileSelection] = Field(default_factory=list, max_length=1000)
-    cursors: list[str] = Field(default_factory=list, max_length=1000)
-    page_offset: int = Field(default=0, ge=0)
+    mode: Literal["content", "overview"] = Field(default="content", description="overview возвращает сведения о страницах, content читает содержимое.")
+    refs: list[FileSelection] = Field(default_factory=list, max_length=1000, description="Ссылки на файлы или диапазоны страниц. Передавайте отдельно от имён и курсоров.")
+    cursors: list[str] = Field(default_factory=list, max_length=1000, description="Курсоры continuation.cursor из предыдущего ответа для продолжения чтения.")
+    page_offset: int = Field(default=0, ge=0, description="Сколько символов пропустить на первой странице.")
     page_start: int = Field(default=0, ge=0, description="Индекс первой страницы (0-based).")
     page_end: int = Field(default=-1, description="-1 = до конца.")
     page_summarizations: bool = Field(

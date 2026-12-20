@@ -9,6 +9,7 @@
  * Statuses: pending, paused, executed, cancelled, failed
  * (см. ScheduledTaskStatus в core/scheduler/models.py).
  */
+import '@platform/lib/components/platform-button.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { statusTagStyles } from '../styles/frontend-shared.styles.js';
 import { html, css } from 'lit';
@@ -61,6 +62,7 @@ function shownCount(value: unknown): number | string {
     return 0;
 }
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
+import '@platform/lib/components/platform-filter-bar.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
@@ -80,20 +82,6 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
         statusTagStyles,
         css`
             :host { display: block; container-type: inline-size; }
-
-            .filters {
-                display: grid;
-                grid-template-columns: repeat(3, minmax(0, 1fr));
-                gap: var(--space-2);
-                margin-bottom: var(--space-4);
-                padding: var(--space-3);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
-            }
-            @container (max-width: 640px) {
-                .filters { grid-template-columns: minmax(0, 1fr); }
-            }
 
             .records-table td { font-size: var(--text-sm); }
             @container (min-width: 768px) {
@@ -256,7 +244,7 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
 
     _renderFilters() {
         return html`
-            <div class="filters">
+            <platform-filter-bar grid .activeCount=${[this._filterStatus, this._filterService, this._filterTask].filter(Boolean).length}>
                 <platform-field
                     type="enum"
                     mode="edit"
@@ -299,7 +287,7 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
                         this._reload();
                     }}
                 ></platform-field>
-            </div>
+            </platform-filter-bar>
         `;
     }
 
@@ -398,9 +386,9 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
                 title=${this.t('scheduler_page.title')}
                 subtitle=${this.t('scheduler_page.subtitle')}
             >
-                <button slot="actions" class="btn btn-primary" @click=${this._create}>
-                    ${this.t('scheduler_page.create')}
-                </button>
+                <platform-button slot="actions" icon="plus"
+                    aria-label=${this.t('scheduler_page.create')}
+                    variant="primary" @click=${this._create}></platform-button>
             </page-header>
             ${this._renderFilters()}
             ${loading && list.length === 0

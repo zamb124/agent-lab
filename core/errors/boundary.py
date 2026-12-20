@@ -12,6 +12,10 @@ from typing import ClassVar
 from core.types import JsonObject
 
 
+class InvalidOperationArguments(ValueError):
+    """Ошибки ввода с безопасным для клиента сообщением без значений аргументов."""
+
+
 class PlatformBoundaryError(Exception):
     """Общие поля машинного кода для UI `platform:errors.*`."""
 

@@ -5,6 +5,7 @@
 import { fixture, html, expect, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/platform-icon.js';
+import type { PlatformIcon } from '@platform/lib/components/platform-icon.js';
 import { getPlatformBus } from '@platform/lib/events/index.js';
 import { ICON_EVENTS } from '@platform/lib/events/reducers/icon.js';
 import { shadow, type TestEl } from '../helpers/dom.js';
@@ -19,6 +20,31 @@ describe('platform-icon', () => {
         const requests = events.filter(e => e.type === ICON_EVENTS.UI_LOAD_REQUESTED);
         expect(requests).to.have.length(1);
         expect(requests[0]).to.have.nested.property('payload.name', 'plus');
+    });
+
+    it('объединяет запросы одинаковых значков и пропускает рендер при загрузке чужого', async () => {
+        const bus = getPlatformBus();
+        let requests = 0;
+        bus.subscribeAny(event => {
+            if (event.type === ICON_EVENTS.UI_LOAD_REQUESTED) requests++;
+        });
+        const row = await fixture<HTMLElement>(html`<div>
+            <platform-icon name="plus"></platform-icon><platform-icon name="plus"></platform-icon>
+        </div>`);
+        const icons = Array.from(row.querySelectorAll<PlatformIcon>('platform-icon'));
+        await Promise.all(icons.map(icon => elementUpdated(icon)));
+        expect(requests).to.equal(1);
+        const first = icons[0]!;
+        const render = first.render.bind(first);
+        let renders = 0;
+        first.render = () => { renders++; return render(); };
+        bus.dispatch(ICON_EVENTS.UI_LOADED, { name: 'minus', svg: '<svg id="minus"></svg>' });
+        await elementUpdated(first);
+        expect(renders).to.equal(0);
+        bus.dispatch(ICON_EVENTS.UI_LOADED, { name: 'plus', svg: '<svg id="plus"></svg>' });
+        await Promise.all(icons.map(icon => elementUpdated(icon)));
+        expect(renders).to.equal(1);
+        for (const icon of icons) expect(icon.shadowRoot?.querySelector('#plus')).to.exist;
     });
 
     it('renders an uploaded logo at the requested size without an icon request', async () => {

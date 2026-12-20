@@ -10,7 +10,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from apps.flows.src.tools.decorator import tool
+from apps.flows.src.tools.sandbox_tool import SandboxTool
 from core.clients.pravo import PravoClient
 from core.clients.rag_client import RagClient
 from core.platform_brand.resolver import require_brand_resolver
@@ -78,7 +78,7 @@ class PravoDocumentRagSearchArgs(BaseModel):
     )
 
 
-@tool(
+@SandboxTool.declare(
     name="pravo_catalog_search",
     description=_PRAVO_CATALOG_SEARCH_DESCRIPTION,
     tags=["knowledge"],
@@ -97,7 +97,7 @@ async def pravo_catalog_search(keyword: str, page: int = 1) -> JsonObject:
     }
 
 
-@tool(
+@SandboxTool.declare(
     name="pravo_document_rag_search",
     description=_PRAVO_DOCUMENT_RAG_SEARCH_DESCRIPTION,
     tags=["knowledge"],

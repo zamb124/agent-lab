@@ -57,7 +57,7 @@ async def test_rag_first_namespace(
     await rag_ui.expect_shell(page)
     namespace_name = f"kb-{unique_id[:6]}"
     await expect(page.locator("rag-namespaces-page")).to_be_visible(timeout=30000)
-    await page.locator("rag-namespaces-page page-header .btn-primary").first.click()
+    await page.locator("rag-namespaces-page page-header platform-button[icon=plus]").first.click()
     modal = page.locator("rag-namespace-create-modal")
     await expect(modal).to_be_visible(timeout=15000)
     await ui_set_platform_field(
@@ -67,7 +67,7 @@ async def test_rag_first_namespace(
     await expect(create_btn).to_be_enabled(timeout=10000)
     await create_btn.click()
     await expect(modal).to_be_hidden(timeout=30000)
-    created_card = page.locator("namespace-card", has_text=namespace_name).first
+    created_card = page.locator("rag-namespaces-page platform-picker-card", has_text=namespace_name).first
     await expect(created_card).to_be_visible(timeout=15000)
     await scenario.step(
         "Создайте пространство знаний",
@@ -87,20 +87,17 @@ async def test_rag_first_namespace(
         details_en="Verify the space name. You will search this space for answers after uploading the document.",
         focus=None,
     )
-    card = page.locator("namespace-card", has_text=namespace_name).first
+    card = page.locator("rag-namespaces-page platform-picker-card", has_text=namespace_name).first
     await expect(card).to_be_visible(timeout=15000)
     errors: list[str] = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    nav = await card.evaluate(
-        "(el) => {\n            try {\n                el.shadowRoot.querySelector('.card').click();\n                return { ok: true, url: location.href };\n            } catch (err) {\n                return { ok: false, error: String(err) };\n            }\n        }"
-    )
-    await page.wait_for_timeout(300)
+    await card.locator(".picker-card").click()
     try:
         await expect(page.locator("rag-namespace-page")).to_be_visible(timeout=15000)
     except AssertionError:
         state = await page.evaluate("() => location.href")
         raise AssertionError(
-            f"namespace_detail not mounted: nav={nav} url={state} errors={errors[:5]}"
+            f"namespace_detail not mounted: url={state} errors={errors[:5]}"
         )
     doc_path = tmp_path / "ustav.txt"
     doc_path.write_text(_DOC_TEXT, encoding="utf-8")

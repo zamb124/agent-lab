@@ -113,7 +113,7 @@ export class CompanyStorageSettings extends PlatformElement {
         .state { font-size: var(--text-sm); font-weight: var(--font-medium); }
         .state[data-state='active'] { color: var(--success); }
         .state[data-state='draining'] { color: var(--warning); }
-        .state[data-state='verifying'] { color: var(--info); }
+        .state[data-state='verifying'] { color: var(--text-blue); }
         .state[data-state='retired'] { color: var(--text-tertiary); }
         .actions, .move-form {
             display: flex;

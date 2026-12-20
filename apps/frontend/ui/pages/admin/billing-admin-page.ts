@@ -271,8 +271,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 box-shadow: 0 10px 22px color-mix(in srgb, var(--accent) 32%, transparent);
             }
             .field-search-btn:focus-visible {
-                outline: 2px solid color-mix(in srgb, var(--accent) 38%, white);
-                outline-offset: 2px;
+                outline: var(--focus-outline);
             }
             .field-search-btn:disabled {
                 opacity: 0.55;
@@ -453,8 +452,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 padding: var(--space-2);
             }
             .rule-card:focus {
-                outline: 2px solid color-mix(in srgb, var(--accent) 36%, transparent);
-                outline-offset: 2px;
+                outline: var(--focus-outline);
             }
             .rule-card-head {
                 display: flex;

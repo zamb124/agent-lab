@@ -43,6 +43,26 @@ from core.imports import module_sdk
 from core.types import JsonObject
 
 
+class DeleteFileArgs(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    file_id: str = Field(..., min_length=1, description="ID файла, который нужно удалить.")
+
+
+class _FileQuery(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", strict=True)
+
+    limit: int = Field(default=50, ge=1, le=100, description="Сколько файлов вернуть.")
+
+
+class ListFilesArgs(_FileQuery):
+    name: str = Field(default="", description="Подстрока имени. Пустая строка не фильтрует.")
+
+
+class GlobFilesArgs(_FileQuery):
+    pattern: str = Field(..., min_length=1, description="Шаблон fnmatch по имени файла.")
+
+
 @dataclass(frozen=True)
 class MarkdownSource:
     ref: FileSelection
@@ -210,8 +230,8 @@ class GrepFilesArgs(ArchiveOptions):
         default="markdown",
         description="markdown ищет с разметкой, text по видимому тексту, name по имени файла без чтения содержимого.",
     )
-    pattern: str | list[str]
-    refs: list[FileSelection] | None = Field(default=None, min_length=1, max_length=1000)
+    pattern: str | list[str] = Field(description="Искомая строка или список шаблонов поиска.")
+    refs: list[FileSelection] | None = Field(default=None, min_length=1, max_length=1000, description="Файлы или страницы для поиска по ссылкам из Документов.")
     exclude: list[str] = Field(
         default_factory=list, max_length=64, description="Маски исключаемых путей внутри архивов."
     )
@@ -224,23 +244,23 @@ class GrepFilesArgs(ArchiveOptions):
         ge=1,
         description="Остановиться после указанного числа результатов в каждом файле.",
     )
-    name: str = ""
-    glob: str | None = Field(default=None, min_length=1)
-    company: bool = False
-    catalog_id: str | None = Field(default=None, min_length=1)
-    mode: Literal["literal", "regex"] = "literal"
-    ignore_case: bool = False
-    whole_word: bool = False
-    whole_line: bool = False
+    name: str = Field(default="", description="Имя файла для поиска.")
+    glob: str | None = Field(default=None, min_length=1, description="Маска имён файлов, например *.md.")
+    company: bool = Field(default=False, description="Искать во всех доступных документах компании.")
+    catalog_id: str | None = Field(default=None, min_length=1, description="Идентификатор каталога для поиска.")
+    mode: Literal["literal", "regex"] = Field(default="literal", description="literal ищет буквальный текст, regex применяет регулярное выражение.")
+    ignore_case: bool = Field(default=False, description="Искать без учёта регистра.")
+    whole_word: bool = Field(default=False, description="Совпадение должно занимать целое слово.")
+    whole_line: bool = Field(default=False, description="Совпадение должно занимать всю строку.")
     join_lines: bool = Field(
         default=False,
         description="При буквальном поиске пробел во фразе может совпасть с переносом строки или границей абзацев внутри файла.",
     )
-    invert: bool = False
-    before: int = Field(default=0, ge=0, le=10)
-    after: int = Field(default=0, ge=0, le=10)
-    limit: int = Field(default=50, ge=1, le=100)
-    offset: int = Field(default=0, ge=0)
+    invert: bool = Field(default=False, description="Выбрать строки без совпадений.")
+    before: int = Field(default=0, ge=0, le=10, description="Число строк контекста до совпадения.")
+    after: int = Field(default=0, ge=0, le=10, description="Число строк контекста после совпадения.")
+    limit: int = Field(default=50, ge=1, le=100, description="Максимальное число результатов в ответе.")
+    offset: int = Field(default=0, ge=0, description="Сколько результатов пропустить с начала выдачи.")
 
     @model_validator(mode="after")
     def validate_scope(self) -> Self:

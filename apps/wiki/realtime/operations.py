@@ -25,7 +25,6 @@ from apps.wiki.models.api import (
     WikiMarkdownImportResponse,
     WikiMarkdownParseRequest,
     WikiMarkdownParseResponse,
-    WikiMarkdownResponse,
     WikiMemberUpsertRequest,
     WikiPageContentUpdateRequest,
     WikiPageCreateRequest,
@@ -50,8 +49,13 @@ from apps.wiki.models.domain import (
 from apps.wiki.models.revision import WikiRevision
 from core.authz.errors import AuthzDenied
 from core.authz.models import AuthzObject
+from core.clients.wiki_models import WikiMarkdownResponse, WikiPageIdArgs
 from core.context import require_active_company
-from core.errors.boundary import PlatformAccessDeniedError, PlatformNotFoundError
+from core.errors.boundary import (
+    PlatformAccessDeniedError,
+    PlatformConflictError,
+    PlatformNotFoundError,
+)
 from core.models import StrictBaseModel
 from core.models.i18n_models import Language
 from core.models.identity_models import User
@@ -65,6 +69,7 @@ from core.request_scope import (
 from core.websocket import (
     EmptyPayload,
     WsCommandError,
+    raise_conflict,
     raise_forbidden,
     raise_invalid,
     raise_not_found,
@@ -74,10 +79,6 @@ from core.websocket import (
 class WikiCompanyInitPayload(StrictBaseModel):
     company_id: str = Field(min_length=1)
     language: Language
-
-
-class WikiPageIdPayload(StrictBaseModel):
-    wiki_page_id: str = Field(min_length=1)
 
 
 class WikiPageContentUpdatePayload(WikiPageContentUpdateRequest):
@@ -235,6 +236,7 @@ async def op_pages_create(
             parent_page_id=payload.parent_page_id,
             content=content,
             icon=payload.icon,
+            request_id=payload.request_id,
         )
     except WikiSchemaError as exc:
         raise_invalid(exc)
@@ -248,7 +250,7 @@ async def op_pages_create(
 
 
 async def op_pages_get(
-    payload: WikiPageIdPayload,
+    payload: WikiPageIdArgs,
     *,
     user: User,
     di: Di,
@@ -267,7 +269,7 @@ async def op_pages_get(
 
 
 async def op_pages_markdown(
-    payload: WikiPageIdPayload,
+    payload: WikiPageIdArgs,
     *,
     user: User,
     di: Di,
@@ -284,13 +286,14 @@ async def op_pages_markdown(
         raise WsCommandError("forbidden", "No access to page", error_code='forbidden') from exc
     return WikiMarkdownResponse(
         wiki_page_id=page.wiki_page_id,
+        updated_at=page.updated_at,
         title=page.title,
         markdown=page.text_markdown,
     )
 
 
 async def op_pages_markdown_file(
-    payload: WikiPageIdPayload,
+    payload: WikiPageIdArgs,
     *,
     user: User,
     di: Di,
@@ -401,7 +404,11 @@ async def op_pages_content_update(
             content=content,
             title=payload.title,
             create_revision=payload.create_revision,
+            expected_updated_at=payload.expected_updated_at,
+            request_id=payload.request_id,
         )
+    except PlatformConflictError as exc:
+        raise_conflict(exc)
     except WikiSchemaError as exc:
         raise_invalid(exc)
     except PlatformNotFoundError as exc:
@@ -497,7 +504,7 @@ async def op_pages_move_namespace(
 
 
 async def op_pages_remove(
-    payload: WikiPageIdPayload,
+    payload: WikiPageIdArgs,
     *,
     user: User,
     di: Di,
@@ -515,7 +522,7 @@ async def op_pages_remove(
 
 
 async def op_pages_restore(
-    payload: WikiPageIdPayload,
+    payload: WikiPageIdArgs,
     *,
     user: User,
     di: Di,
@@ -555,7 +562,7 @@ async def op_pages_children_list(
 
 
 async def op_pages_access(
-    payload: WikiPageIdPayload,
+    payload: WikiPageIdArgs,
     *,
     user: User,
     di: Di,
@@ -735,7 +742,7 @@ async def op_revisions_restore(
 
 
 async def op_pages_comments_list(
-    payload: WikiPageIdPayload,
+    payload: WikiPageIdArgs,
     *,
     user: User,
     di: Di,

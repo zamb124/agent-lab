@@ -70,6 +70,7 @@ async def test_get_thread_reads_local_bodies(
             uid="9",
         ),
         company_id=company_id,
+        mark_seen=True,
     )
     assert len(thread.items) == 1
     assert thread.items[0].body_text == "hello local thread"

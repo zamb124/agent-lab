@@ -131,6 +131,39 @@ describe('conversation send disabled opacity', function () {
         fixtureCleanup();
     });
 
+    it('объединяет перемещения ассистента за кадр и откатывает отменённый жест', async () => {
+        const drawer = await fixture<TestEl>(html`
+            <flow-ui-drawer .config=${{ flowId: 'flow-1', baseUrl: '/flows', profile: 'embed_public' }}></flow-ui-drawer>
+        `);
+        drawer.setPointerCapture = () => {};
+        const launcher = qs(shadow(drawer), '.launcher');
+        const drag = (type: string, x: number) =>
+            launcher.dispatchEvent(new PointerEvent(type, { pointerId: 17, clientX: x, clientY: 800, bubbles: true, composed: true }));
+        const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        const initial = launcher.style.left;
+        drag('pointerdown', 1000);
+        await elementUpdated(drawer);
+        drag('pointermove', 980);
+        drag('pointermove', 920);
+        expect(drawer.isUpdatePending).to.equal(false);
+        await frame();
+        expect(parseFloat(launcher.style.left)).to.equal(parseFloat(initial) - 80);
+        drag('pointermove', 900);
+        drag('pointercancel', 900);
+        await frame();
+        expect(launcher.style.left).to.equal(initial);
+        expect(drawer.open).to.equal(false);
+        drag('pointerdown', 1000);
+        drag('pointermove', 960);
+        drag('pointerup', 940);
+        await frame();
+        expect(parseFloat(launcher.style.left)).to.equal(parseFloat(initial) - 60);
+        drag('pointerdown', 940);
+        drag('pointercancel', 940);
+        await elementUpdated(drawer);
+        expect(drawer.open).to.equal(false);
+    });
+
     it('на телефоне клавиатура и launcher не закрывают отправку, закрытие остаётся сверху', async () => {
         await setViewport({ width: 402, height: 795 });
         const drawer = await fixture<TestEl>(html`
@@ -188,6 +221,32 @@ describe('conversation send disabled opacity', function () {
             Reflect.deleteProperty(viewport, 'offsetTop');
             viewport.dispatchEvent(new Event('resize'));
         }
+    });
+
+    it('на узком экране обычный ввод занимает одну строку и сжимается после очистки', async () => {
+        await setViewport({ width: 320, height: 600 });
+        const doc = structuredClone(CHAT_DOCUMENT);
+        const settings = doc.pages[0]?.blocks.find(block => block.block_id === 'conversation')?.settings;
+        if (!settings) throw new Error('conversation settings required');
+        settings.placeholder = '';
+        const host = await fixture<TestEl>(html`
+            <platform-flow-ui locale="ru" flow-id="flow-1" base-url="/flows" .initialDocument=${doc}></platform-flow-ui>
+        `);
+        await waitUntil(() => host._status === 'ready' && !!blockElement(host, 'conversation')?.querySelector('flow-ui-conversation'), 'composer');
+        const root = conversationOf(host);
+        const field = composerField(root);
+        const card = composerCard(root);
+        const initial = card.offsetHeight;
+        expect(initial).to.be.at.most(60);
+        expect(field.getBoundingClientRect().right).to.be.at.most(sendButton(root).getBoundingClientRect().left);
+        typeComposer(field, 'Проверка длинного сообщения. '.repeat(24));
+        await elementUpdated(root);
+        expect(card.offsetHeight).to.be.above(initial);
+        expect(field.scrollHeight).to.be.above(field.clientHeight);
+        expect(card.scrollWidth).to.equal(card.clientWidth);
+        typeComposer(field, '');
+        await elementUpdated(root);
+        expect(card.offsetHeight).to.equal(initial);
     });
 
     it('сохраняет неотправленный черновик и не затирает новую реплику', async () => {

@@ -2,7 +2,6 @@
 description: "Stock/WMS (apps/stock): леджер StockMove, проекция StockQuant, append-only StockValueLayer, lane-сериализация команд, движок, оценка, рефлекс StockDecision. Читать при правке apps/stock"
 globs:
   - "apps/stock/**"
-  - "core/clients/stock_client.py"
   - "apps/flows/tools/stock/**"
   - "tests/stock/**"
 alwaysApply: false
@@ -90,7 +89,7 @@ alwaysApply: false
 ## Интеграции
 
 - WorkItem links — `WorkItemLinkKind.STOCK_TRANSFER`/`STOCK_LOCATION` (`core/worktracker/models/types.py`).
-- Tools `stock_*` (`apps/flows/tools/stock/`) — тонкие над `core/clients/stock_client.py`, без записи quant и слоёв.
+- Tools `stock_*` (`apps/flows/tools/stock/`) — операции через `apps/sandbox/src/tools.rs`, без записи quant и слоёв.
 
 ## Запреты
 

@@ -35,8 +35,7 @@ const formAuxStyles = css`
     }
 
     :where(input[type="checkbox"], input[type="radio"], input[type="range"], input[type="color"]):focus-visible {
-        outline: 2px solid var(--border-focus);
-        outline-offset: 2px;
+        outline: var(--focus-outline);
     }
 
     :where(input[type="checkbox"], input[type="radio"], input[type="range"], input[type="color"]):disabled {

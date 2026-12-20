@@ -2018,7 +2018,7 @@ export class FlowsMcpServersModal extends PlatformModal {
             : this.t('mcp_servers_modal.action_add');
         const disabled = !this._formCanSave() || this._saving;
         return html`
-            <platform-button ?disabled=${this._saving} @click=${() => this._goList()}>${this.t('common.action_cancel')}</platform-button>
+            <platform-button variant="ghost" ?disabled=${this._saving} @click=${() => this._goList()}>${this.t('common.action_cancel')}</platform-button>
             <platform-button variant="primary" ?disabled=${disabled} @click=${() => { this._save(); }}>
                 ${saveLabel}
             </platform-button>

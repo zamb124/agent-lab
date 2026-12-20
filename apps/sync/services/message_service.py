@@ -66,6 +66,7 @@ from core.models.identity_models import User
 from core.pagination import CursorPage, OffsetPage
 from core.tasks import enqueue
 from core.types import JsonObject, parse_json_object
+from core.utils.ids import request_entity_id
 from core.websocket import WsCommandError
 
 
@@ -471,7 +472,7 @@ async def send_message(
     forwarded_from_channel_id: str | None = None,
     forwarded_from_channel_name: str | None = None,
 ) -> MessageRead:
-    message_id = uuid4().hex
+    message_id = _message_id(company_id, actor_user_id, body) if body.request_id else uuid4().hex
     sent_at = datetime.now(tz=UTC)
     row = await SyncMessage.create_with_contents(
         message_id=message_id,
@@ -488,6 +489,50 @@ async def send_message(
         forwarded_from_channel_name=forwarded_from_channel_name,
     )
     return await message_read_from_db(row, resolve_user=resolve_user)
+
+
+def _message_id(company_id: str, user_id: str, body: MessageCreate) -> str:
+    if body.request_id is None:
+        raise ValueError("Missing request id")
+    return request_entity_id(body.request_id, "sync", company_id, user_id)
+
+
+async def _existing_reply(
+    company_id: str, actor_id: str, channel_id: str, body: MessageCreate
+) -> MessageRead | None:
+    """Check the exact conversation after authorizing the sender, before notifying anyone."""
+    if (
+        not body.thread_id or not body.parent_message_id or body.call_id or body.mentioned_user_ids
+        or len(body.contents) != 1 or not isinstance(body.contents[0].data, TextPlainContent)
+        or body.contents[0].data.mentions
+    ):
+        raise ValueError("A retryable reply requires a thread, its root and plain text")
+    thread = await SyncThread.get(body.thread_id)
+    if (
+        thread is None or thread.company_id != company_id or thread.channel_id != channel_id
+        or thread.root_message_id != body.parent_message_id
+    ):
+        raise ValueError("Invalid reply destination")
+    root = await SyncMessage.by_message_id(thread.root_message_id)
+    if (
+        root is None or root.deleted_at is not None or root.company_id != company_id
+        or root.channel_id != channel_id or root.thread_id is not None
+    ):
+        raise ValueError("Reply source unavailable")
+    previous = await SyncMessage.by_message_id(_message_id(company_id, actor_id, body))
+    if previous is None:
+        return None
+    if (
+        previous.company_id != company_id or previous.sender_user_id != actor_id
+        or previous.channel_id != channel_id or previous.thread_id != body.thread_id
+        or previous.parent_message_id != body.parent_message_id or previous.deleted_at is not None
+        or previous.edited_at is not None
+    ):
+        raise ValueError("Reply no longer matches the request")
+    result = await message_read_from_db(previous, resolve_user=True)
+    if len(result.contents) != 1 or result.contents[0].data != body.contents[0].data:
+        raise ValueError("Reply text no longer matches the request")
+    return result
 
 
 async def send_message_with_side_effects(
@@ -520,6 +565,11 @@ async def send_message_with_side_effects(
         actor_user_id=user.user_id,
         channel_access=channel_access,
     )
+    if body.request_id is not None:
+        normalized_body.request_id = body.request_id
+        existing = await _existing_reply(company_id, user.user_id, channel_id, normalized_body)
+        if existing is not None:
+            return existing
     message = await send_message(
         channel_id,
         normalized_body,

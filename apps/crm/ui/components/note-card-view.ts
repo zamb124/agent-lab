@@ -38,6 +38,7 @@
  * Markdown: edit через `<platform-markdown-editor>`; view — `markdownToHtml` + mention chips.
  */
 
+import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { attachmentAction, attachmentCount, attachmentMenu, attachmentMeta, attachmentName, attachmentRow } from '../styles/attachments.styles.js';
 import { html, css, nothing, render } from 'lit';
@@ -262,8 +263,10 @@ export class CRMNoteCardView extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         relatedEntityCardSharedStyles,
+        progressStyles,
         css`
             :host {
+                container: note / inline-size;
                 display: block;
                 width: 100%;
                 height: 100%;
@@ -285,9 +288,10 @@ export class CRMNoteCardView extends PlatformElement {
             .layout.edit-mode {
                 grid-template-columns: minmax(0, 1fr);
             }
-            @media (max-width: 1023px) {
+            @container note (max-width: 960px) {
                 .layout {
-                    grid-template-columns: 1fr;
+                    grid-template-columns: minmax(0, 1fr);
+                    grid-auto-rows: max-content;
                     align-content: start;
                     gap: var(--space-4);
                     overflow-y: auto;
@@ -311,7 +315,7 @@ export class CRMNoteCardView extends PlatformElement {
                 overflow-y: auto;
                 padding-right: var(--space-1);
             }
-            @media (max-width: 1023px) {
+            @container note (max-width: 960px) {
                 .main,
                 .sidebar {
                     overflow: visible;
@@ -322,6 +326,7 @@ export class CRMNoteCardView extends PlatformElement {
             /* ================== note header ================== */
             .header {
                 display: flex;
+                flex-wrap: wrap;
                 align-items: flex-start;
                 justify-content: space-between;
                 gap: var(--space-4);
@@ -332,7 +337,7 @@ export class CRMNoteCardView extends PlatformElement {
                 flex-direction: column;
                 gap: var(--space-2);
                 min-width: 0;
-                flex: 1;
+                flex: 1 1 min(100%, 16rem);
             }
             .title {
                 margin: 0;
@@ -367,6 +372,8 @@ export class CRMNoteCardView extends PlatformElement {
 
             .header-actions {
                 display: inline-flex;
+                flex-wrap: wrap;
+                max-width: 100%;
                 gap: var(--space-3);
                 flex-shrink: 0;
                 align-items: center;
@@ -396,8 +403,7 @@ export class CRMNoteCardView extends PlatformElement {
                 background: var(--crm-note-action-bg);
             }
             .attachments-popover-row:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: 2px;
+                outline: var(--focus-outline);
             }
             .attachments-popover-info {
                 min-width: 0;
@@ -557,36 +563,6 @@ export class CRMNoteCardView extends PlatformElement {
                 font-size: var(--text-xs);
                 color: var(--text-secondary);
                 font-weight: 600;
-            }
-            .note-markdown-format-banner-line {
-                width: 100%;
-                height: 6px;
-                border-radius: var(--radius-full);
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--glass-solid-subtle);
-                overflow: hidden;
-            }
-            .note-markdown-format-banner-line > span {
-                display: block;
-                height: 100%;
-                background: var(--accent);
-                transition: width var(--motion-duration-micro);
-            }
-            .note-markdown-format-banner-line.indeterminate {
-                position: relative;
-            }
-            .note-markdown-format-banner-line.indeterminate > span {
-                position: absolute;
-                left: 0;
-                top: 0;
-                width: 32%;
-                min-width: 48px;
-                transition: none;
-                animation: noteMarkdownProgressIndeterminate 1.15s ease-in-out infinite;
-            }
-            @keyframes noteMarkdownProgressIndeterminate {
-                0% { transform: translateX(-100%); }
-                100% { transform: translateX(420%); }
             }
             .note-text-scroll.markdown-format-status-active .markdown {
                 opacity: 0.55;
@@ -820,20 +796,6 @@ export class CRMNoteCardView extends PlatformElement {
                 font-size: var(--text-xs);
                 font-weight: var(--font-medium);
             }
-            .summary-progress-line {
-                width: 100%;
-                height: 6px;
-                border-radius: var(--radius-full);
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--glass-solid-subtle);
-                overflow: hidden;
-            }
-            .summary-progress-line > span {
-                display: block;
-                height: 100%;
-                background: var(--accent);
-                transition: width var(--motion-duration-micro);
-            }
             .summary-tags {
                 display: flex;
                 flex-wrap: wrap;
@@ -958,6 +920,7 @@ export class CRMNoteCardView extends PlatformElement {
                     align-items: stretch;
                     gap: var(--space-3);
                 }
+                .title-block { flex: none; }
                 .title {
                     font-size: 24px;
                     line-height: 30px;
@@ -968,7 +931,6 @@ export class CRMNoteCardView extends PlatformElement {
                 }
                 .header-actions {
                     width: 100%;
-                    max-width: 100%;
                     gap: var(--space-2);
                     overflow: visible;
                     padding-bottom: 2px;
@@ -3429,9 +3391,7 @@ export class CRMNoteCardView extends PlatformElement {
                         }</span>
                         ${progress !== null ? html`<span class="note-markdown-format-banner-pct">${progress.pct}%</span>` : ''}
                     </div>
-                    ${progress !== null
-                        ? html`<div class="note-markdown-format-banner-line"><span style="width:${progress.pct}%;"></span></div>`
-                        : html`<div class="note-markdown-format-banner-line indeterminate"><span></span></div>`}
+                    ${renderProgress(this.t('note_view.markdown_formatting'), progress?.pct ?? null)}
                 </div>
             </div>
         `;
@@ -3628,9 +3588,7 @@ export class CRMNoteCardView extends PlatformElement {
                                 <span class="summary-progress-stage">${stageOrStatus}</span>
                                 <span class="summary-progress-pct">${progressPct}%</span>
                             </div>
-                            <div class="summary-progress-line">
-                                <span style="width:${progressPct}%;"></span>
-                            </div>
+                            ${renderProgress(stageOrStatus, progressPct)}
                         </div>
                     `
                     : nothing}

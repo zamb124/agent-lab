@@ -1,10 +1,11 @@
-import { html, css, unsafeCSS, nothing } from 'lit';
+import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import type { SelectController } from '../events/select-controller.js';
 import { PlatformElement } from '../platform-element/index.js';
 import { isPlainRecord } from '../events/payload.js';
 import { PlatformPopover } from './platform-popover.js';
 import './platform-icon.js';
+import './fields/platform-field-shell.js';
 
 function timeInputValue(event: Event): string {
     const target = event.composedPath()[0];
@@ -13,7 +14,6 @@ function timeInputValue(event: Event): string {
     }
     return target.value;
 }
-import './fields/platform-field-shell.js';
 
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATETIME_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
@@ -164,18 +164,18 @@ function toRangeValue(startValue: unknown, endValue: unknown, valueFormat: strin
     };
 }
 
-const DATE_PICKER_POPUP_CSS = `
+const datePickerPopupStyles = css`
+        platform-popover::part(surface) {
+            background: var(--platform-date-picker-popup-bg);
+            border-color: var(--platform-date-picker-popup-border);
+        }
         .dp-portal-popup {
             width: 320px;
-            max-width: min(90vw, 360px);
-            background: var(--platform-date-picker-popup-bg);
-            border: 1px solid var(--platform-date-picker-popup-border);
-            border-radius: var(--radius-xl);
-            box-shadow: 0 8px 32px rgba(0,0,0,0.18);
-            padding: 12px;
+            max-width: calc(100vw - 2 * var(--space-3));
+            padding: var(--space-3);
             display: flex;
             flex-direction: column;
-            gap: 12px;
+            gap: var(--space-2);
             pointer-events: auto;
             font-family: var(--font-sans);
             color: var(--text-primary);
@@ -190,7 +190,7 @@ const DATE_PICKER_POPUP_CSS = `
         }
         .dp-portal-popup .nav-buttons { display: flex; align-items: center; gap: 4px; }
         .dp-portal-popup .icon-btn {
-            width: 30px; height: 30px; border-radius: var(--radius-md);
+            width: var(--control-height-dense); height: var(--control-height-dense); border-radius: var(--radius-md);
             border: 1px solid var(--border-default); background: var(--glass-solid-medium);
             color: var(--text-secondary); display: inline-flex; align-items: center; justify-content: center;
             cursor: pointer; font-size: 16px; line-height: 1;
@@ -204,7 +204,7 @@ const DATE_PICKER_POPUP_CSS = `
             font-weight: 600; padding-bottom: 4px; text-transform: uppercase;
         }
         .dp-portal-popup .day-btn {
-            height: 34px; border: 1px solid transparent; border-radius: var(--radius-md);
+            height: var(--control-height-compact); border: 1px solid transparent; border-radius: var(--radius-md);
             background: transparent; color: var(--text-primary); font-size: var(--text-sm);
             cursor: pointer;
         }
@@ -223,14 +223,30 @@ const DATE_PICKER_POPUP_CSS = `
         .dp-portal-popup .footer-row {
             display: flex; align-items: center; justify-content: space-between; gap: 8px;
         }
-        .dp-portal-popup .footer-actions { display: inline-flex; align-items: center; gap: 8px; }
+        .dp-portal-popup .footer-actions {
+            display: inline-flex;
+            gap: var(--space-1);
+            margin-inline-start: auto;
+        }
         .dp-portal-popup .text-btn {
             border: 1px solid var(--border-default); background: var(--glass-solid-medium);
             color: var(--text-secondary); border-radius: var(--radius-md);
-            padding: 4px 8px; font-size: var(--text-xs); cursor: pointer;
+            min-height: var(--control-height-dense);
+            padding: 0 var(--space-2); font-size: var(--text-xs); cursor: pointer;
         }
         .dp-portal-popup .text-btn:hover { color: var(--text-primary); border-color: var(--accent); }
-        .dp-portal-popup .range-label { font-size: var(--text-xs); color: var(--text-tertiary); }
+        .dp-portal-popup .range-label {
+            font-size: var(--text-xs);
+            line-height: 1.25;
+            color: var(--text-secondary);
+        }
+        .dp-portal-popup .range-label:empty { display: none; }
+        @media (max-height: 720px), (max-width: 480px) {
+            .dp-portal-popup { padding: var(--space-2); }
+            .dp-portal-popup .calendar-grid { gap: 2px; }
+            .dp-portal-popup .day-btn { height: var(--control-height-dense); }
+            .dp-portal-popup .weekday { padding-bottom: 0; }
+        }
         .dp-portal-popup .time-layout { display: grid; gap: 8px; }
         .dp-portal-popup .time-label { font-size: var(--text-xs); color: var(--text-tertiary); text-transform: uppercase; }
         .dp-portal-popup .time-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -322,7 +338,7 @@ export class PlatformDatePicker extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
-        unsafeCSS(DATE_PICKER_POPUP_CSS),
+        datePickerPopupStyles,
         css`
             :host {
                 display: inline-block;
@@ -336,16 +352,22 @@ export class PlatformDatePicker extends PlatformElement {
                 min-width: 0;
             }
 
+            :host([compact]:not([embedded])) { min-width: 120px; }
+
+            /* Внешний вид поля задаёт platform-field-shell либо родительский platform-field. */
             .trigger {
                 width: 100%;
-                min-height: 42px;
-                border: 1px solid var(--border-default);
-                background: var(--glass-solid-subtle);
-                border-radius: var(--radius-lg);
-                color: var(--text-primary);
-                font-size: var(--text-sm);
-                line-height: 1;
-                padding: var(--space-2) var(--space-3);
+                min-width: 0;
+                min-height: var(--field-pill-number-spin-height);
+                border: none;
+                border-radius: 0;
+                background: transparent;
+                padding: 0;
+                color: var(--field-pill-input-color);
+                font: inherit;
+                font-size: var(--field-pill-input-size);
+                font-weight: var(--field-pill-input-weight);
+                line-height: var(--field-pill-input-line);
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
@@ -353,74 +375,10 @@ export class PlatformDatePicker extends PlatformElement {
                 cursor: pointer;
             }
 
-            /* Триггер внутри platform-field-shell (label у shell): голый, как embedded. */
-            .trigger.in-shell {
-                width: 100%;
-                min-height: var(--field-pill-number-spin-height);
-                border: none;
-                border-radius: 0;
-                background: transparent;
-                padding: 0;
-                box-shadow: none;
-                font-size: var(--field-pill-input-size);
-            }
-
-            .trigger.in-shell:focus-visible {
-                box-shadow: none;
-                border-color: transparent;
-            }
-
-            .trigger.in-shell .trigger-text {
-                font-size: var(--field-pill-input-size);
-                font-weight: var(--field-pill-input-weight);
-                line-height: var(--field-pill-input-line);
-            }
-
-            :host([embedded]) .trigger {
-                min-height: var(--field-pill-number-spin-height);
-                border: none;
-                border-radius: 0;
-                background: transparent;
-                padding: 0;
-                box-shadow: none;
-                font-size: var(--field-pill-input-size);
-            }
-
-            :host([embedded]) .trigger-text.trigger-placeholder {
-                font-size: var(--field-pill-input-size);
-                font-weight: var(--font-normal);
-                color: var(--text-disabled);
-            }
-
-            :host([compact]) {
-                min-width: 120px;
-            }
-
-            :host([compact]) .trigger {
-                min-height: 28px;
-                padding: 3px var(--space-2);
-                font-size: var(--text-xs);
-                border-radius: var(--radius-md);
-            }
-
-            :host([compact]) .trigger.in-shell {
-                min-height: var(--field-pill-number-spin-height);
-                --field-pill-input-size: var(--field-pill-compact-input-size);
-                --field-pill-input-weight: var(--field-pill-compact-input-weight);
-            }
-
-            .trigger:focus-visible {
-                outline: none;
-                box-shadow: var(--focus-ring);
-                border-color: var(--accent);
-            }
-
-            .trigger[aria-expanded='true'] {
-                border-color: var(--accent);
-            }
-
-            :host([embedded]) .trigger[aria-expanded='true'] {
-                border-color: transparent;
+            :host([compact]:not([embedded])) .trigger {
+                min-height: calc(var(--control-height-compact) - 2px);
+                font-size: var(--field-pill-compact-input-size);
+                font-weight: var(--field-pill-compact-input-weight);
             }
 
             :host([disabled]) .trigger {
@@ -431,12 +389,14 @@ export class PlatformDatePicker extends PlatformElement {
             .trigger-text {
                 flex: 1;
                 min-width: 0;
-                display: flex;
-                align-items: center;
                 text-align: left;
                 overflow: hidden;
                 text-overflow: ellipsis;
                 white-space: nowrap;
+            }
+
+            .trigger:focus-visible {
+                outline: none; /* Общую рамку фокуса рисует fieldset:focus-within. */
             }
 
             .trigger-placeholder {
@@ -1290,12 +1250,11 @@ export class PlatformDatePicker extends PlatformElement {
     override render(): TemplateResult {
         const displayValue = this._displayValue();
         const hasLabel = typeof this.label === 'string' && this.label.trim().length > 0;
-        const inShell = hasLabel && !this.embedded;
         const showTrailingIcon = !this.hideTriggerIcon && !hasLabel;
         const trigger = html`
             <button
                 type="button"
-                class="trigger ${inShell ? 'in-shell' : ''}"
+                class="trigger"
                 aria-label=${this.ariaLabel || (hasLabel ? this.label : this.t('date_picker.select_date'))}
                 @click=${this._togglePopup}
                 aria-expanded=${this.open ? 'true' : 'false'}
@@ -1322,7 +1281,7 @@ export class PlatformDatePicker extends PlatformElement {
                 ${this._renderPopup()}
             </platform-popover>
         `;
-        if (inShell) {
+        if (!this.embedded) {
             return html`
                 <platform-field-shell
                     .label=${this.label}
@@ -1330,12 +1289,12 @@ export class PlatformDatePicker extends PlatformElement {
                     ?disabled=${this.disabled}
                     density=${this.compact ? 'compact' : 'default'}
                 >
-                    <platform-icon
+                    ${hasLabel ? html`<platform-icon
                         slot="prefix"
                         class="leading-icon"
                         name=${this.leadingIcon || 'calendar'}
                         size=${this.compact ? '16' : '22'}
-                    ></platform-icon>
+                    ></platform-icon>` : nothing}
                     ${trigger}
                 </platform-field-shell>
                 ${popover}

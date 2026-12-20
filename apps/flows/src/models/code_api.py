@@ -12,8 +12,6 @@ from core.types import JsonObject, JsonValue
 
 class CodeDocumentationPayload(BaseModel):
     language: str = "python"
-    perspective: str = "editor"
-    include_runtime_namespace_extras: bool = False
 
 
 class CodeDocumentationResponse(BaseModel):
@@ -70,6 +68,7 @@ class FlowFunctionsResponse(BaseModel):
 
 
 class CodeToolSourcePayload(BaseModel):
+    language: str = Field(min_length=1)
     tool_path: str = Field(min_length=1)
 
 

@@ -89,22 +89,15 @@ export class FlowUIPage extends LitElement {
         .page[data-fill='true'] { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
         .page[data-fill='true'] > .content { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 0; max-width: none; }
         .page[data-fill='true'] .fu-block[data-block-type='conversation'] { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
-        .page[data-fill='true'] .fu-block[data-block-type='agent_identity'] {
-            position: sticky; top: 0; z-index: 2; flex: none;
-            display: flex; justify-content: center;
-            padding: 12px max(16px, min(96px, 12vw)) 8px;
-            background: color-mix(in srgb, var(--flow-ui-page-background, transparent) 88%, transparent);
-            backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+        :host(:not([editing])) .page[data-fill='true'] > .content > .fu-block[data-block-type='agent_identity'] { display: none; }
+        :host([editing]) .page[data-fill='true'] .fu-block[data-block-type='agent_identity'] {
+            display: flex; justify-content: center; padding: 12px max(16px, min(96px, 12vw)) 8px;
         }
         :host(:not([editing], [fluid])) .page[data-fill='true'] > .content > .fu-block[data-block-type='html'] {
             flex: 0 1 auto; min-height: 0; max-height: 40%; overflow: auto;
             width: min(100% - 24px, var(--flow-ui-feed-width)); align-self: center;
         }
         .page[data-fill='true'] .fu-identity { justify-content: center; }
-        /* Пустая лента уже показывает mark в hero — полоса identity не дублирует логотип. */
-        :host(:not([editing])) .page[data-fill='true']:has(flow-ui-conversation[data-empty]) .fu-block[data-block-type='agent_identity'] {
-            display: none;
-        }
         .content { display: grid; gap: var(--flow-ui-space-4); max-width: var(--flow-ui-content-medium, 960px); margin: 0 auto; width: 100%; box-sizing: border-box; }
         /* Холст редактора и live-тест в рамке: страница растёт с блоками, иначе overflow:hidden срезает html/form. */
         :host([editing]), :host([editing]) .page,
@@ -120,8 +113,6 @@ export class FlowUIPage extends LitElement {
         :host([fluid]) .page[data-fill='true'] .fu-block[data-block-type='conversation'] {
             flex: none; min-height: 0; height: auto;
         }
-        :host([editing]) .page[data-fill='true'] .fu-block[data-block-type='agent_identity'],
-        :host([fluid]) .page[data-fill='true'] .fu-block[data-block-type='agent_identity'] { position: relative; }
         h1.page-title { margin: 0 0 8px; font-size: var(--flow-ui-font-size-hero, 22px); font-weight: 650; letter-spacing: -.02em; color: var(--flow-ui-heading); }
     `];
 

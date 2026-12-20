@@ -139,27 +139,36 @@ export class FlowsInterfaceHtmlEditorModal extends PlatformModal {
     declare _panels: HtmlPanels;
 
     static override styles: CSSResultGroup = [PlatformModal.styles, htmlEditorStageStyles, htmlEditorInspectorStyles, css`
-        .modal-content { overflow: hidden; display: flex; flex-direction: column; }
         .workspace {
-            display: grid; grid-template-rows: auto minmax(220px, 1fr) minmax(160px, 280px); gap: var(--space-3);
-            flex: 1 1 auto; height: 100%; min-height: 60vh; min-width: 0; overflow: hidden; isolation: isolate;
+            container: html-editor / inline-size;
+            display: flex; flex-direction: column; gap: var(--space-3);
+            height: 100%; min-width: 0; isolation: isolate;
         }
-        .workspace[data-inspector='off'] { grid-template-rows: auto minmax(220px, 1fr); }
-        .workspace[data-preview='off'][data-source='off'] { grid-template-rows: auto minmax(220px, 1fr); }
+        .workspace .inspector { flex: 0 0 clamp(200px, 30dvh, 280px); }
+        .workspace[data-preview='off'][data-source='off'] .inspector { flex-grow: 1; }
         .panel-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-        .panel-switch .panel-toggle.is-on {
-            background: color-mix(in srgb, var(--accent) 18%, transparent);
-            color: var(--accent);
+        .panes {
+            display: grid; gap: var(--space-3); flex: 1 0 320px; min-width: 0; overflow: hidden;
+            grid-auto-rows: minmax(0, 1fr);
+            grid-template-columns: minmax(0, 1fr);
         }
-        .panes { display: grid; gap: var(--space-3); min-height: 0; overflow: hidden; max-height: 100%; }
-        .workspace[data-layout='preview'] .panes { grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr); }
-        .workspace[data-layout='split'] .panes { grid-template-columns: 1fr 1fr; }
-        .workspace[data-preview='off'] .panes,
-        .workspace[data-source='off'] .panes,
-        .workspace[data-preview='off'][data-layout='preview'] .panes,
-        .workspace[data-source='off'][data-layout='preview'] .panes,
-        .workspace[data-preview='off'][data-layout='split'] .panes,
-        .workspace[data-source='off'][data-layout='split'] .panes { grid-template-columns: minmax(0, 1fr); }
+        @container html-editor (min-width: 800px) {
+            .workspace[data-preview='on'][data-source='on'] .panes {
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            }
+            .workspace[data-preview='on'][data-source='on'][data-layout='preview'] .panes {
+                grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr);
+            }
+        }
+        @container html-editor (width < 800px) {
+            .panes {
+                --pane-height: clamp(380px, 60dvh, 520px);
+                flex-basis: var(--pane-height);
+            }
+            .workspace[data-preview='on'][data-source='on'] .panes {
+                flex-basis: calc(2 * var(--pane-height) + var(--space-3));
+            }
+        }
         .workspace[data-preview='off'] .preview-pane { display: none; }
         .workspace[data-source='off'] .pane { display: none; }
         .workspace[data-inspector='off'] .inspector { display: none; }
@@ -176,13 +185,6 @@ export class FlowsInterfaceHtmlEditorModal extends PlatformModal {
         .snippets { display: grid; gap: 4px; width: min(280px, 90vw); padding: 8px; }
         .snippets platform-button { width: 100%; }
         .dirty { margin-right: 6px; color: var(--warning); }
-        @media (max-width: 1200px) {
-            .workspace { grid-template-rows: auto minmax(220px, 1fr) auto; }
-            .workspace[data-inspector='off'], .workspace[data-preview='off'][data-source='off'] { grid-template-rows: auto minmax(220px, 1fr); }
-        }
-        @media (max-width: 900px) {
-            .panes, .workspace[data-layout='preview'] .panes, .workspace[data-layout='split'] .panes { grid-template-columns: 1fr; }
-        }
     `];
     private _lastGoodState: Record<string, unknown>;
     private _cachedPreview: (Record<string, unknown> & { source?: unknown }) | null;
@@ -461,8 +463,8 @@ export class FlowsInterfaceHtmlEditorModal extends PlatformModal {
             ${PANEL_NAMES.map((name) => {
                 const on = this._panels[name] === true;
                 const label = t(`interface_editor.html_panel_${name}`);
-                return html`<platform-button ghost density="compact"
-                    class="panel-toggle ${on ? 'is-on' : ''}"
+                return html`<platform-button density="compact"
+                    class="panel-toggle" variant=${on ? 'secondary' : 'ghost'} aria-pressed=${String(on)}
                     data-panel=${name} data-on=${on ? 'true' : 'false'}
                     ?disabled=${last && on}
                     title=${t(on ? 'interface_editor.html_panel_hide' : 'interface_editor.html_panel_show', { name: label })}

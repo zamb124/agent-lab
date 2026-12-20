@@ -1,3 +1,4 @@
+import { chromeIconButtonStyles } from './chrome-icon-button.styles.js';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import type { FlowUIClient } from '../runtime/flow-ui-client.js';
 import { flowUIGlyph } from '../utils/glyph.js';
@@ -19,13 +20,10 @@ export class FlowUISkills extends LitElement {
     private declare _query: string;
     private _request?: AbortController;
 
-    static override styles = css`
+    static override styles = [chromeIconButtonStyles, css`
         :host { display: block; pointer-events: auto; }
-        button { display: grid; place-items: center; height: 36px; width: 36px; border: 1px solid var(--flow-ui-border);
-            border-radius: 50%; background: var(--flow-ui-surface); color: var(--flow-ui-text); cursor: pointer; }
-        button:hover { background: var(--flow-ui-surface-hover); }
         .fu-glyph { filter: var(--flow-ui-glyph-filter); }
-        :focus-visible { outline: 2px solid var(--flow-ui-accent); outline-offset: 2px; }
+        summary:focus-visible { outline: var(--flow-ui-focus-outline); }
         dialog { width: min(480px, 88vw); max-height: 82dvh; overflow: auto; color: var(--flow-ui-text);
             background: var(--flow-ui-panel-strong); border: 1px solid var(--flow-ui-border); box-sizing: border-box;
             border-radius: var(--radius-xl); box-shadow: var(--flow-ui-panel-shadow); padding: var(--space-4);
@@ -40,8 +38,7 @@ export class FlowUISkills extends LitElement {
         details[open] summary .fu-glyph { transform: rotate(180deg); }
         code { display: inline-block; max-width: 100%; margin: 0 var(--space-1) var(--space-1) 0;
             padding: var(--space-1); border-radius: var(--radius-sm); background: var(--flow-ui-surface-hover); }
-        @media (pointer: coarse) { button { width: 44px; height: 44px; } }
-    `;
+    `];
 
     private get _dialog() { return this.renderRoot.querySelector('dialog'); }
 
@@ -80,12 +77,12 @@ export class FlowUISkills extends LitElement {
         const query = this._query?.trim().toLowerCase();
         const skills = catalog?.skills.filter(skill => !query || [skill.name, ...skill.actions]
             .some(name => name.toLowerCase().includes(query))) ?? [];
-        return html`<button class="trigger" aria-label=${skillText('skills_title')} title=${skillText('skills_title')}
+        return html`<button class="trigger chrome-icon-btn" aria-label=${skillText('skills_title')} title=${skillText('skills_title')}
             aria-haspopup="dialog" @click=${this._load}>${flowUIGlyph('list', 18)}</button>
             <dialog aria-labelledby="skills-heading" @close=${this._clear}>
                 <header><h2 id="skills-heading">${skillText('skills_title')}</h2>
-                    <button aria-label=${skillText('sessions_refresh')} @click=${this._load}>${flowUIGlyph('refresh')}</button>
-                    <button aria-label=${skillText('project_cancel')} @click=${() => this._dialog?.close()}>${flowUIGlyph('close')}</button>
+                    <button class="chrome-icon-btn" aria-label=${skillText('sessions_refresh')} @click=${this._load}>${flowUIGlyph('refresh')}</button>
+                    <button class="chrome-icon-btn" aria-label=${skillText('project_cancel')} @click=${() => this._dialog?.close()}>${flowUIGlyph('close')}</button>
                 </header>
                 ${this._error ? html`<p role="alert">${skillText('skills_failed')}</p>` : !catalog
                     ? html`<p role="status">${skillText('skills_loading')}</p>` : html`

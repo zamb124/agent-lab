@@ -30,7 +30,7 @@ export const blockStyles = css`
         justify-self: stretch;
     }
     .fu-block[data-block-type='conversation'] { align-self: stretch; }
-    .fu-block[data-selected='true'] { outline: 2px solid var(--flow-ui-accent); outline-offset: 3px; border-radius: var(--flow-ui-radius-sm); }
+    .fu-block[data-selected='true'] { outline: var(--flow-ui-focus-outline); border-radius: var(--flow-ui-radius-sm); }
     :host([editing]) .fu-block { cursor: pointer; }
     :host([editing]) .fu-button,
     :host([editing]) .fu-link,
@@ -135,7 +135,7 @@ export const blockStyles = css`
     }
     .fu-field input::placeholder, .fu-field textarea::placeholder { color: var(--flow-ui-muted); }
     .fu-field input:hover, .fu-field textarea:hover, .fu-field select:hover { border-color: color-mix(in srgb, var(--flow-ui-text) 22%, var(--flow-ui-border)); }
-    .fu-field input:focus-visible, .fu-field textarea:focus-visible, .fu-field select:focus-visible { border-color: var(--flow-ui-accent); box-shadow: var(--flow-ui-focus-ring); }
+    .fu-field input:focus-visible, .fu-field textarea:focus-visible, .fu-field select:focus-visible { border-color: var(--flow-ui-focus-border); box-shadow: var(--flow-ui-field-ring); }
     .fu-field[data-invalid='true'] input, .fu-field[data-invalid='true'] textarea, .fu-field[data-invalid='true'] select { border-color: color-mix(in srgb, var(--flow-ui-danger) 65%, transparent); }
     .fu-field textarea { min-height: 96px; resize: vertical; }
     .fu-field output { min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--flow-ui-text-secondary); font-size: var(--flow-ui-font-size-sm); }
@@ -215,55 +215,63 @@ export const blockStyles = css`
     .fu-section, .fu-tabs, .fu-tab-panel, .fu-slot { display: grid; gap: var(--flow-ui-space-3); }
     .fu-slot > .title { font-size: var(--flow-ui-font-size-xs); font-weight: 650; color: var(--flow-ui-muted); text-transform: uppercase; letter-spacing: .06em; }
     .fu-slot-empty { padding: 18px; border: 1px dashed var(--flow-ui-border); border-radius: var(--flow-ui-radius-lg); color: var(--flow-ui-muted); font-size: var(--flow-ui-font-size-sm); text-align: center; }
-    .fu-chips { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px; }
-    .fu-chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: var(--flow-ui-radius-full); background: var(--flow-ui-card); border: 1px solid var(--flow-ui-border); color: var(--flow-ui-text-secondary); font-size: var(--flow-ui-font-size-xs); font-family: inherit; line-height: 1.4; }
-    .fu-chip[data-status='running'] { color: var(--flow-ui-text); border-color: color-mix(in srgb, var(--flow-ui-accent) 40%, var(--flow-ui-border)); }
-    .fu-chip[data-status='running']::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--flow-ui-accent); animation: fu-pulse 1.1s ease-in-out infinite; }
-    .fu-chip[data-status='error'] { background: color-mix(in srgb, var(--flow-ui-danger) 10%, transparent); border-color: color-mix(in srgb, var(--flow-ui-danger) 35%, transparent); color: var(--flow-ui-danger); }
-    .fu-chip[data-status='done']::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--flow-ui-success); }
-    .fu-chip .detail { color: var(--flow-ui-muted); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .fu-chip[data-kind='local_tool'] { background: color-mix(in srgb, var(--flow-ui-accent) 9%, var(--flow-ui-card)); border-color: color-mix(in srgb, var(--flow-ui-accent) 42%, var(--flow-ui-border)); color: var(--flow-ui-text); font-weight: 550; }
-    .fu-chip[data-kind='local_tool'] .devicon { flex: none; color: var(--flow-ui-accent); }
-    .fu-chip[data-kind='local_tool'][data-status='done'] { border-color: color-mix(in srgb, var(--flow-ui-success) 45%, var(--flow-ui-border)); }
-    .fu-chip[data-kind='memory'], .fu-chip[data-kind='memory_retain'] {
-        background: color-mix(in srgb, #7c3aed 10%, var(--flow-ui-card));
-        border-color: color-mix(in srgb, #7c3aed 42%, var(--flow-ui-border));
-        color: var(--flow-ui-text);
-        font-weight: 550;
+    .fu-activity, .fu-chips, .typing {
+        min-width: 0; max-width: 100%; box-sizing: border-box; font-size: var(--flow-ui-font-size-sm);
+        color: var(--flow-ui-text-secondary); line-height: 1.5; overflow-wrap: anywhere;
     }
-    .fu-chip[data-kind='memory']::before, .fu-chip[data-kind='memory_retain']::before {
-        content: '';
-        width: 7px; height: 7px; border-radius: 50%;
-        background: #7c3aed;
-        box-shadow: 0 0 6px color-mix(in srgb, #7c3aed 70%, transparent);
+    .fu-activity, .fu-chips { width: fit-content; }
+    .fu-activity[open] { width: 100%; }
+    .fu-activity > summary, .fu-chip:not(details), details.fu-chip summary, .typing {
+        display: flex; align-items: center; gap: var(--flow-ui-space-2); min-height: 34px;
     }
-    .fu-chip[data-kind='memory'] .detail { white-space: pre-line; max-width: 320px; }
-    .fu-chip .brain-icon { flex: none; color: #7c3aed; display: inline-flex; }
-    details.fu-memory-chip { position: relative; cursor: pointer; user-select: none; }
-    details.fu-memory-chip summary { display: inline-flex; align-items: center; gap: 7px; list-style: none; outline: none; }
-    details.fu-memory-chip summary::-webkit-details-marker { display: none; }
-    details.fu-memory-chip summary::after {
-        content: '';
-        width: 5px; height: 5px;
-        border-right: 1.6px solid #7c3aed; border-bottom: 1.6px solid #7c3aed;
-        transform: rotate(45deg);
-        margin-left: 2px;
-        transition: transform .22s ease;
+    .fu-activity summary, details.fu-chip summary { cursor: pointer; list-style: none; border-radius: var(--flow-ui-radius-sm); }
+    .fu-activity summary::-webkit-details-marker, details.fu-chip summary::-webkit-details-marker { display: none; }
+    .fu-activity summary:focus-visible, details.fu-chip summary:focus-visible { outline: var(--flow-ui-focus-outline); }
+    .fu-activity summary::after, details.fu-chip summary::after {
+        content: ''; flex: none; width: 6px; height: 6px; margin: 0 5px 3px 2px;
+        border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: var(--flow-ui-transition);
     }
-    details.fu-memory-chip[open] summary::after { transform: rotate(225deg); }
-    details.fu-memory-chip summary:focus-visible { box-shadow: var(--flow-ui-focus-ring); }
-    details.fu-memory-chip[open] {
-        display: block; max-width: 100%; box-sizing: border-box;
-        border-radius: var(--flow-ui-radius-lg, 14px);
-        background: color-mix(in srgb, #7c3aed 15%, var(--flow-ui-card));
-        border-color: color-mix(in srgb, #7c3aed 60%, var(--flow-ui-border));
+    .fu-activity[open] > summary::after, details.fu-chip[open] summary::after { transform: rotate(225deg); margin-block: 3px 0; }
+    .step-marks { display: flex; padding-inline-start: 5px; color: var(--flow-ui-accent); }
+    .step-marks span {
+        display: grid; place-items: center; width: 22px; height: 22px; margin-inline-start: -5px;
+        border-radius: 50%; background: var(--flow-ui-panel-strong); border: 1px solid var(--flow-ui-border);
     }
-    .fu-memory-chip .memory-detail {
-        margin-top: 6px; overflow-wrap: anywhere; padding: 10px 0;
-        cursor: default; user-select: text;
+    .fu-chip svg { flex: none; color: var(--flow-ui-accent); }
+    .step-count {
+        font-size: var(--flow-ui-font-size-xs); font-variant-numeric: tabular-nums; padding: 1px 7px;
+        border-radius: var(--flow-ui-radius-full); background: var(--flow-ui-accent-muted); color: var(--flow-ui-accent);
+    }
+    .fu-activity[open] > .fu-chips {
+        width: auto; border-inline-start: 1px solid var(--flow-ui-border); margin-inline-start: 9px;
+        padding-inline-start: var(--flow-ui-space-4); animation: fu-reveal var(--flow-ui-enter);
+    }
+    .fu-chip { min-width: 0; max-width: 100%; box-sizing: border-box; }
+    .fu-chip[data-status='running'], .typing, .fu-chip .brain-icon, .devicon { color: var(--flow-ui-accent); }
+    .fu-chip[data-status='error'], .fu-activity[data-error] > summary { color: var(--flow-ui-danger); }
+    .fu-chip .detail { color: var(--flow-ui-muted); }
+    .fu-chip:is(span):not(:has(svg, .wave))::before {
+        content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor;
+    }
+    .fu-chip pre { white-space: pre-wrap; }
+    .fu-chip pre, .memory-detail {
+        font: inherit; margin: 0; padding: var(--flow-ui-space-3);
+        background: var(--flow-ui-card); border-radius: var(--flow-ui-radius-md); animation: fu-reveal var(--flow-ui-enter);
+    }
+    .typing { font-weight: 550; }
+    .wave { display: inline-flex; flex: none; align-items: center; gap: 2px; height: 18px; }
+    .wave i { width: 3px; height: 12px; border-radius: 2px; background: currentColor; animation: fu-wave var(--flow-ui-pulse) ease-in-out infinite; }
+    .wave i:nth-child(even) { height: 16px; }
+    .wave i:nth-child(2) { animation-delay: calc(var(--flow-ui-pulse) * -.85); }
+    .wave i:nth-child(3) { animation-delay: calc(var(--flow-ui-pulse) * -.7); }
+    .phase { animation: fu-reveal var(--flow-ui-enter); }
+    @keyframes fu-wave { 0%, 100% { transform: scaleY(.35); opacity: .55; } 45% { transform: scaleY(1); opacity: 1; } }
+    @keyframes fu-reveal { from { transform: translateY(-4px); opacity: 0; } }
+    @media (max-width: 520px), (pointer: coarse) {
+        .fu-activity summary, details.fu-chip summary { min-height: var(--flow-ui-tap); }
     }
     .memory-entities { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
-    .memory-entity { display: flex; align-items: center; gap: 7px; font-size: var(--flow-ui-font-size-xs); }
+    .memory-entity { display: flex; align-items: center; gap: 7px; }
     .memory-entity .entity-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #c084fc; box-shadow: 0 0 6px currentColor; }
     .memory-entity .entity-dot[data-type='fact'] { background: #38bdf8; }
     .memory-entity .entity-dot[data-type='note'] { background: #a78bfa; }
@@ -273,10 +281,9 @@ export const blockStyles = css`
     .memory-entity a.entity-name { text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
     .memory-entity .entity-score { flex: 0 1 64px; height: 4px; border-radius: 99px; background: color-mix(in srgb, #7c3aed 14%, transparent); overflow: hidden; min-width: 40px; }
     .memory-entity .score-bar { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #a78bfa, #7c3aed); }
-    .memory-entity .entity-type { color: var(--flow-ui-muted); font-size: 10px; flex: none; }
-    .memory-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 10px; color: var(--flow-ui-muted); border-top: 1px solid color-mix(in srgb, #7c3aed 18%, transparent); padding-top: 7px; }
-    .memory-meta .meta-ns { color: var(--flow-ui-text-secondary); }
-    @keyframes fu-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+    .memory-entity .entity-type { color: var(--flow-ui-muted); font-size: var(--flow-ui-font-size-xs); flex: none; }
+    .memory-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: var(--flow-ui-font-size-xs); color: var(--flow-ui-text-secondary); }
+    .memory-entities + .memory-meta { border-top: 1px solid var(--flow-ui-border); padding-top: 7px; }
     .fu-prompts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
     .fu-prompts button { padding: 9px 16px; border-radius: var(--flow-ui-radius-full); border: 1px solid var(--flow-ui-border); background: var(--flow-ui-card); color: var(--flow-ui-text); font: inherit; font-size: var(--flow-ui-font-size-sm); line-height: 1.4; text-align: left; cursor: pointer; transition: var(--flow-ui-transition); }
     .fu-prompts button:hover:not(:disabled) { background: var(--flow-ui-surface-hover); border-color: color-mix(in srgb, var(--flow-ui-text) 20%, var(--flow-ui-border)); }
@@ -297,7 +304,8 @@ export const blockStyles = css`
     .fu-trace .kind { color: var(--flow-ui-muted); min-width: 92px; font-family: var(--font-mono); font-size: 11.5px; }
     .fu-trace ol { margin: 0; padding: 0; list-style: none; }
     @media (prefers-reduced-motion: reduce) {
-        .fu-chip[data-status='running']::before { animation: none; }
+        .fu-activity[open] > .fu-chips, .memory-detail, .fu-chip pre, .phase, .wave i { animation: none; }
+        .fu-activity summary::after, details.fu-chip summary::after { transition: none; }
         .fu-tabs > nav button, .fu-field input, .fu-field textarea, .fu-field select, .fu-switch-track, .fu-switch-track::after, .fu-upload, .fu-button, .fu-file, .fu-prompts button { transition: none; }
     }
 `;

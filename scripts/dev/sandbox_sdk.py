@@ -4,10 +4,30 @@ from __future__ import annotations
 
 import argparse
 import shutil
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from scripts.dev.sandbox_environment import assemble
+from core.capabilities.runtime_executables import resolve_runtime_executable
+from scripts.testing.sandbox_kata import sandbox_binary
+
+
+def csharp_launcher(staging: Path) -> Path:
+    """Compile only trusted launcher sources once per SDK release, without a package feed."""
+    dotnet = resolve_runtime_executable("dotnet")
+    if dotnet is None:
+        raise RuntimeError("The .NET 10 SDK is required to package the C# launcher")
+    output = staging / "csharp"
+    _ = subprocess.run(
+        [
+            dotnet, "build", "apps/sandbox/sdk/launcher.csproj", "--configuration", "Release",
+            "--artifacts-path", staging / "artifacts", "--output", output,
+        ],
+        check=True,
+    )
+    if {p.name for p in output.iterdir()} != {"launcher.dll", "launcher.runtimeconfig.json"}:
+        raise RuntimeError("Unexpected C# launcher contents")
+    return output
 
 
 def build(kit: Path, *, python: Path, node_modules: Path, destination: Path) -> None:
@@ -23,9 +43,14 @@ def build(kit: Path, *, python: Path, node_modules: Path, destination: Path) -> 
         )
         packages = staging / "python"
         _ = shutil.copytree(python, packages, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
-        _ = shutil.copyfile(Path("apps/sandbox/sdk/linnex.py"), packages / "linnex.py")
-        assemble(base / "python", packages, release / "python")
-        assemble(base / "javascript", modules.parent, release / "javascript")
+        _ = shutil.copyfile(Path("sdk/sandbox/linnex.py"), packages / "linnex.py")
+        binary = sandbox_binary()
+        for language, source in (
+            ("python", packages), ("javascript", modules.parent), ("csharp", csharp_launcher(staging)),
+        ):
+            _ = subprocess.run(
+                [binary, "bundle", base / language, source, release / language], check=True,
+            )
         for name in ("typescript", "node"):
             (release / name).symlink_to("javascript", target_is_directory=True)
         for folder in base.iterdir():

@@ -35,7 +35,6 @@ export class OfficeDocumentEditorPage extends PlatformPage {
         embedded: { type: Boolean },
         _editorError: { state: true },
         _dirty: { state: true },
-        _savePulse: { state: true },
         _viewMode: { state: true },
         _viewModeFileId: { state: true },
     }
@@ -43,7 +42,6 @@ export class OfficeDocumentEditorPage extends PlatformPage {
     declare embedded: boolean;
     declare _editorError: string;
     declare _dirty: boolean;
-    declare _savePulse: boolean;
     declare _viewMode: '' | 'preview' | 'source';
     declare _viewModeFileId: string;
 
@@ -59,15 +57,14 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                 min-width: 0;
                 min-height: 0;
                 background: var(--documents-stage-ambient);
-                animation: stage-enter 220ms var(--motion-ease-standard) both;
             }
-            @keyframes stage-enter {
-                from { opacity: 0; transform: translateY(6px); }
-                to { opacity: 1; transform: translateY(0); }
-            }
-            @keyframes chip-pulse {
-                0%, 100% { transform: scale(1); opacity: 1; }
-                40% { transform: scale(1.04); opacity: 0.92; }
+            @media (prefers-reduced-motion: no-preference) {
+                :host { animation: platformMotionEnterUp var(--motion-duration-enter) var(--motion-ease-decelerate); }
+                .stage-back, .stage-chip, .stage-view-btn {
+                    transition-property: background-color, color;
+                    transition-duration: var(--motion-duration-micro);
+                    transition-timing-function: var(--motion-ease-standard);
+                }
             }
             .stage-bar {
                 display: flex;
@@ -77,8 +74,6 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                 padding: var(--space-2) var(--space-3);
                 background: var(--documents-stage-bar-bg);
                 border-bottom: 1px solid var(--documents-stage-bar-border);
-                backdrop-filter: blur(16px) saturate(140%);
-                -webkit-backdrop-filter: blur(16px) saturate(140%);
                 flex-shrink: 0;
                 min-width: 0;
                 z-index: 2;
@@ -95,7 +90,6 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                 color: var(--text-secondary);
                 cursor: pointer;
                 flex-shrink: 0;
-                transition: background 160ms ease, color 160ms ease;
             }
             .stage-back:hover {
                 background: var(--documents-stage-chip-bg);
@@ -120,14 +114,10 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                 font-weight: var(--font-medium);
                 background: var(--documents-stage-chip-bg);
                 color: var(--text-secondary);
-                transition: background 180ms ease, color 180ms ease;
             }
             .stage-chip[data-dirty='true'] {
                 background: var(--documents-stage-chip-dirty);
                 color: var(--documents-stage-chip-dirty-text);
-            }
-            .stage-chip[data-pulse='true'] {
-                animation: chip-pulse 420ms ease;
             }
             .stage-type-actions {
                 display: inline-flex;
@@ -156,7 +146,6 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                 font: inherit;
                 font-size: var(--text-xs);
                 font-weight: var(--font-semibold);
-                transition: background 160ms ease, color 160ms ease;
             }
             .stage-view-btn:hover {
                 background: var(--documents-stage-chip-bg);
@@ -165,6 +154,12 @@ export class OfficeDocumentEditorPage extends PlatformPage {
             .stage-view-btn[aria-pressed='true'] {
                 background: var(--documents-stage-chip-bg);
                 color: var(--text-primary);
+            }
+            @media (max-width: 767px), (max-height: 480px) {
+                .stage-bar { gap: var(--space-2); padding: 0 var(--space-2); }
+                .stage-back, .stage-view-btn { min-width: var(--control-height); height: var(--control-height); }
+                :host .editor-area { padding: 0; }
+                :host .editor-area platform-document-viewer-host { border-radius: 0; box-shadow: none; }
             }
             .editor-area {
                 flex: 1;
@@ -201,30 +196,20 @@ export class OfficeDocumentEditorPage extends PlatformPage {
         this.embedded = false;
         this._editorError = '';
         this._dirty = false;
-        this._savePulse = false;
-        this._pulseTimer = null;
+        this.protectPendingChanges(() => this._dirty);
         this._viewMode = '';
         this._viewModeFileId = '';
         this._editor = this.useOp('office/document_editor_config');
         this._routerSearchSel = this.select((s) => s.router.search);
         this._accessModalOpened = false;
     }
-    private _pulseTimer: ReturnType<typeof setTimeout> | null;
     private _editor: OpController;
     private _routerSearchSel: SelectController<unknown>;
     private _accessModalOpened: boolean;
 
 
-    override disconnectedCallback(): void {
-        if (this._pulseTimer != null) {
-            clearTimeout(this._pulseTimer);
-            this._pulseTimer = null;
-        }
-        super.disconnectedCallback();
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated && super.updated(changed);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (changed.has('fileId')) {
             this._accessModalOpened = false;
             this._editorError = '';
@@ -347,18 +332,7 @@ export class OfficeDocumentEditorPage extends PlatformPage {
     }
 
     private _onDocumentState(e: CustomEvent<{ dirty?: unknown }>) {
-        const detail = e.detail === undefined || e.detail === null ? {} : e.detail;
-        const dirty = detail.dirty === true;
-        const wasDirty = this._dirty;
-        this._dirty = dirty;
-        if (wasDirty && !dirty) {
-            this._savePulse = true;
-            if (this._pulseTimer != null) clearTimeout(this._pulseTimer);
-            this._pulseTimer = setTimeout(() => {
-                this._pulseTimer = null;
-                this._savePulse = false;
-            }, 420);
-        }
+        this._dirty = e.detail?.dirty === true;
     }
 
     private _docTitle() {
@@ -417,7 +391,7 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                 <span
                     class="stage-chip"
                     data-dirty=${this._dirty ? 'true' : 'false'}
-                    data-pulse=${this._savePulse ? 'true' : 'false'}
+                    role="status"
                 >${this._dirty ? this.t('editor.stage.saving') : this.t('editor.stage.saved')}</span>
             </div>
         `;

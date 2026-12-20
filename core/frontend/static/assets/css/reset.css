@@ -16,6 +16,11 @@
     --app-vw: 100vw;
 }
 
+/* The keyboard already covers the home indicator below the visual viewport. */
+:root[data-keyboard-visual="1"] {
+    --platform-safe-bottom: 0px;
+}
+
 @supports (height: 100dvh) {
     :root {
         --app-vh: 100dvh;
@@ -211,6 +216,10 @@ table {
     box-shadow: var(--focus-ring);
 }
 
+@media (forced-colors: active) {
+    :focus-visible { outline: 2px solid Highlight; }
+}
+
 /* Selection */
 ::selection {
     background: var(--accent);
@@ -251,9 +260,13 @@ table {
 /* Уменьшенное движение */
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
-        animation-duration: 0.01ms !important;
+        animation-duration: 0s !important;
+        animation-delay: 0s !important;
+        scroll-behavior: auto !important;
         animation-iteration-count: 1 !important;
-        transition-duration: 0.01ms !important;
+        /* При ненулевой длительности даже body анимирует все свойства.
+           Тогда текст наследует старую тему на первом кадре новой поверхности. */
+        transition: none !important;
     }
     
     body::before,

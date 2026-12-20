@@ -6,9 +6,12 @@ from typing import ClassVar, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from core.capabilities.discovery import rank_capabilities
 from core.capabilities.models import (
     CODE_SANDBOX_DEFAULT_WALL_TIME_LIMIT_SECONDS,
     CapabilityLanguage,
+    CapabilityManifest,
+    CapabilitySdkUsage,
 )
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
 
@@ -16,13 +19,58 @@ from core.types import JsonObject, JsonValue, parse_json_object, require_json_ob
 CODEGEN_MAX_GATEWAY_CALLS = 129
 
 
+class CodegenSnapshot(BaseModel):
+    """Задание и справка строятся из одного ответа Sandbox."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+    manifest: CapabilityManifest
+    methods: dict[str, CapabilitySdkUsage]
+
+    def documentation(self, *, task: str, limit: int) -> str:
+        methods = self.methods
+        # Keep signatures of explicitly requested methods ahead of all extended examples.
+        entries: list[str] = []
+        remaining = limit
+        ranked = rank_capabilities(self.manifest.capabilities, task, {name: doc.label for name, doc in methods.items()})
+        explicit_count = sum(not score[0] for score, _ in ranked)
+        details: list[tuple[int, CapabilitySdkUsage]] = []
+        others: list[str] = []
+        for (implicit, negative_weight, _), cap in ranked:
+            label = methods[cap.name].label
+            if implicit and (negative_weight == 0 or len(details) >= 16):
+                others.append(label)
+                continue
+            doc = methods[cap.name]
+            signature = doc.signature
+            cost = len(signature) + (2 if entries else 0)
+            if cost > remaining:
+                continue
+            details.append((len(entries), doc))
+            entries.append(signature)
+            remaining -= cost
+        for index, doc in details[:max(explicit_count, 4)]:
+            for extra in (doc.insert_text, doc.documentation):
+                if len(extra) + 1 <= remaining:
+                    entries[index] += "\n" + extra
+                    remaining -= len(extra) + 1
+        for label in others:
+            cost = len(label) + (2 if entries else 0)
+            if cost <= remaining:
+                entries.append(label)
+                remaining -= cost
+        return "\n\n".join(entries)
+
 class CodegenParameters(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     task: str | None = Field(None, min_length=1, description="What the generated code must do.")
     code: str | None = Field(
         None, min_length=1,
-        description="Complete SDK function for a pure calculation on run_args, without tools or LLM. Supply exactly one of task and code.",
+        description="Complete SDK function on run_args. No LLM, session state or implicit SDK access. Supply exactly one of task and code.",
+    )
+    uses: list[str] = Field(
+        default_factory=list, max_length=16,
+        description="For code only. Exact read method names from the signed grant. Empty means pure computation.",
     )
     language: CapabilityLanguage = Field(
         "python",
@@ -89,6 +137,8 @@ class CodegenParameters(BaseModel):
     def validate_source(self) -> Self:
         if (self.task is None) == (self.code is None):
             raise ValueError("Supply exactly one of task and code")
+        if self.uses and (self.code is None or len(set(self.uses)) != len(self.uses)):
+            raise ValueError("uses requires ready code and distinct read methods")
         if self.task is not None and not self.task.strip():
             raise ValueError("task must not be blank")
         if self.code is not None and not self.code.strip():

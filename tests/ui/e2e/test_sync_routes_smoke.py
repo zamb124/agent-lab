@@ -41,11 +41,12 @@ async def test_sync_calls_scheduled_route_renders(
     await sync_ui.expect_shell(ui_page_system)
     await ui_page_system.goto(f"{sync_ui.origin}/sync/calls/scheduled", wait_until="domcontentloaded")
     await sync_ui.expect_shell(ui_page_system)
-    await expect(ui_page_system.locator("sync-calls-scheduled-page page-header .title")).to_have_text(
+    await expect(ui_page_system.locator("platform-calendar[meetings-only] .calendar-main")).to_have_attribute(
+        "aria-label",
         re.compile(r"Scheduled meetings|Запланированные встречи"),
         timeout=30_000,
     )
-    create_meeting = ui_page_system.get_by_role("button", name="Создать встречу").or_(
+    create_meeting = ui_page_system.get_by_role("button", name="Новая встреча").or_(
         ui_page_system.get_by_role("button", name="New meeting")
     )
     await expect(create_meeting).to_be_visible()

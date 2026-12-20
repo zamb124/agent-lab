@@ -7,6 +7,7 @@
  * Поле `lastSecret` живёт в том же slice (extraReducer ресурса) и показывается в
  * баннере до явного `dismissSecret()`.
  */
+import '@platform/lib/components/platform-button.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -198,9 +199,9 @@ export class FrontendApiKeysPage extends PlatformPage {
                 title=${this.t('api_keys_page.title')}
                 subtitle=${this.t('api_keys_page.subtitle')}
             >
-                <button slot="actions" class="btn btn-primary" @click=${this._create}>
-                    ${this.t('api_keys_page.create')}
-                </button>
+                <platform-button slot="actions" icon="plus"
+                    aria-label=${this.t('api_keys_page.create')}
+                    variant="primary" @click=${this._create}></platform-button>
             </page-header>
             ${this._renderInfoBanner()}
             ${this._renderSecretBanner(lastSecret)}

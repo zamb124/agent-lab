@@ -6,13 +6,20 @@ import WebKit
 import os
 
 final class ShellController: CAPBridgeViewController, ASWebAuthenticationPresentationContextProviding {
+    fileprivate var pushActions: PushActions?
     private let cover = UIView()
     private let progress = UIActivityIndicatorView(style: .large)
     private let message = UILabel()
+    private let hint = UILabel()
     private let retry = UIButton(type: .system)
     private var timers: [Timer] = []
     private var navigation = 0
     private let start = ProcessInfo.processInfo.systemUptime
+    private var elapsed: Int { Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
+    private var panelMs = 0
+    private var entryMs = 0
+    private var remoteMs = 0
+    private var retryMs = 0
     private var first = true
     private var auth: ASWebAuthenticationSession?
     private let events = NavigationEvents()
@@ -24,7 +31,12 @@ final class ShellController: CAPBridgeViewController, ASWebAuthenticationPresent
 
     override func capacitorDidLoad() {
         guard let bridge, let webView else { preconditionFailure("Missing bridge") }
-        bridge.registerPluginInstance(ShellPlugin())
+        let shell = ShellPlugin()
+        bridge.registerPluginInstance(shell)
+        if let handler = bridge.notificationRouter.pushNotificationHandler {
+            pushActions = PushActions(handler, shell: shell)
+            bridge.notificationRouter.pushNotificationHandler = pushActions
+        }
         events.host = self
         events.delegate = webView.navigationDelegate
         webView.navigationDelegate = events
@@ -51,25 +63,45 @@ final class ShellController: CAPBridgeViewController, ASWebAuthenticationPresent
         view.addSubview(cover)
         progress.color = UIColor(red: 0.65, green: 0.69, blue: 1, alpha: 1)
         progress.accessibilityLabel = "Открываем приложение"
-        message.font = .preferredFont(forTextStyle: .body)
-        message.adjustsFontForContentSizeCategory = true
+        for label in [message, hint] {
+            label.adjustsFontForContentSizeCategory = true
+            label.numberOfLines = 0
+            label.textAlignment = .center
+        }
+        message.font = UIFontMetrics(forTextStyle: .title2).scaledFont(for: .systemFont(ofSize: 22, weight: .bold))
         message.textColor = .white
-        message.numberOfLines = 0
-        message.textAlignment = .center
-        retry.configuration = .filled()
-        retry.setTitle("Повторить", for: .normal)
+        hint.font = .preferredFont(forTextStyle: .callout)
+        hint.textColor = UIColor(red: 0.75, green: 0.76, blue: 0.81, alpha: 1)
+        var action = UIButton.Configuration.filled()
+        action.title = bridge?.config.getPluginConfig("LinnexShell").getString("retryTitle")
+        action.image = UIImage(systemName: "arrow.clockwise", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold))
+        action.imagePadding = 10
+        action.cornerStyle = .capsule
+        action.contentInsets = .init(top: 14, leading: 32, bottom: 14, trailing: 32)
+        action.baseForegroundColor = UIColor(red: 0.10, green: 0.10, blue: 0.20, alpha: 1)
+        action.baseBackgroundColor = UIColor(red: 0.73, green: 0.74, blue: 1, alpha: 1)
+        action.background.strokeColor = UIColor.white.withAlphaComponent(0.38)
+        action.background.strokeWidth = 1
+        retry.configuration = action
+        retry.layer.shadowColor = progress.color?.cgColor
+        retry.layer.shadowOpacity = 0.16
+        retry.layer.shadowOffset = CGSize(width: 0, height: 5)
+        retry.layer.shadowRadius = 14
         retry.addTarget(self, action: #selector(restart), for: .touchUpInside)
-        let stack = UIStackView(arrangedSubviews: [progress, message, retry])
+        let stack = UIStackView(arrangedSubviews: [progress, message, hint, retry])
         stack.axis = .vertical
         stack.alignment = .center
-        stack.spacing = 18
+        stack.spacing = 16
+        stack.setCustomSpacing(8, after: message)
+        stack.setCustomSpacing(24, after: hint)
         stack.translatesAutoresizingMaskIntoConstraints = false
         cover.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.centerXAnchor.constraint(equalTo: cover.centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: cover.centerYAnchor),
             stack.widthAnchor.constraint(lessThanOrEqualTo: cover.safeAreaLayoutGuide.widthAnchor, constant: -40),
-            retry.heightAnchor.constraint(greaterThanOrEqualToConstant: 48)
+            hint.widthAnchor.constraint(lessThanOrEqualToConstant: 284),
+            retry.heightAnchor.constraint(greaterThanOrEqualToConstant: 54)
         ])
         begin()
     }
@@ -85,23 +117,30 @@ final class ShellController: CAPBridgeViewController, ASWebAuthenticationPresent
         })
     }
 
-    func begin() {
+    func entryRequested() {
+        if entryMs == 0 { entryMs = elapsed }
+    }
+
+    func begin(remote: Bool = false) {
         guard let config = bridge?.config.getPluginConfig("LinnexShell") else { return }
         navigation += 1
-        cancelTimers()
+        if remote && remoteMs == 0 { remoteMs = elapsed }
+        // Invalidate the previous frame on each hop, keep one user-visible deadline.
+        guard timers.isEmpty else { return }
+        if panelMs == 0 { panelMs = elapsed }
         retry.isHidden = true
         message.isHidden = true
+        hint.isHidden = true
         progress.startAnimating()
         if first { cover.isHidden = false }
         else { after(0.25) { $0.cover.isHidden = false } }
         after(Double(config.getInt("progressMs", 0)) / 1000) {
-            $0.message.text = "Подключаемся…"
+            $0.message.text = config.getString("loadingTitle")
             $0.message.isHidden = false
         }
         after(Double(config.getInt("retryMs", 0)) / 1000) {
-            $0.message.text = "Загрузка занимает больше времени, чем обычно"
-            $0.retry.isHidden = false
-            UIAccessibility.post(notification: .screenChanged, argument: $0.message)
+            $0.showRetry(title: "slowTitle", detail: "slowHint")
+            if $0.first && $0.retryMs == 0 { $0.retryMs = $0.elapsed }
         }
         // A slow response is not a navigation failure. Keep waiting for the
         // current document and leave retry available, as on Android.
@@ -110,22 +149,30 @@ final class ShellController: CAPBridgeViewController, ASWebAuthenticationPresent
                 host.failed()
                 return
             }
-            host.message.text = "Загрузка продолжается. Проверьте подключение к интернету."
-            UIAccessibility.post(notification: .announcement, argument: host.message.text)
+            host.hint.text = config.getString("connectionHint")
+            UIAccessibility.post(notification: .announcement, argument: host.hint.text)
         }
+    }
+
+    private func showRetry(title: String, detail: String) {
+        guard let config = bridge?.config.getPluginConfig("LinnexShell") else { return }
+        message.text = config.getString(title)
+        hint.text = config.getString(detail)
+        message.isHidden = false
+        hint.isHidden = false
+        retry.isHidden = false
+        UIAccessibility.post(notification: .screenChanged, argument: message)
     }
 
     func failed() {
         cancelTimers()
         cover.isHidden = false
         progress.stopAnimating()
-        message.text = "Не удалось открыть приложение"
-        message.isHidden = false
-        retry.isHidden = false
-        UIAccessibility.post(notification: .screenChanged, argument: message)
+        showRetry(title: "failedTitle", detail: "connectionHint")
     }
 
     @objc private func restart() {
+        cancelTimers()
         begin()
         loadWebView()
     }
@@ -139,8 +186,7 @@ final class ShellController: CAPBridgeViewController, ASWebAuthenticationPresent
             self.cover.isHidden = true
             self.progress.stopAnimating()
             if self.first {
-                let duration = Int((ProcessInfo.processInfo.systemUptime - self.start) * 1000)
-                Logger().info("first_route_ms=\(duration)")
+                Logger().info("first_route_ms=\(self.elapsed) panel_ms=\(self.panelMs) remote_ms=\(self.remoteMs) retry_ms=\(self.retryMs) entry_ms=\(self.entryMs)")
                 self.first = false
             }
         }
@@ -188,7 +234,7 @@ private final class NavigationEvents: NSObject, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         delegate?.webView?(webView, didStartProvisionalNavigation: navigation)
-        host?.begin()
+        host?.begin(remote: webView.url?.scheme == "https")
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -206,7 +252,7 @@ private final class NavigationEvents: NSObject, WKNavigationDelegate {
 final class ShellPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "ShellPlugin"
     let jsName = "LinnexShell"
-    let pluginMethods: [CAPPluginMethod] = ["frame", "modal", "authenticate"].map {
+    let pluginMethods: [CAPPluginMethod] = ["frame", "modal", "authenticate", "timerRegistration", "clearTimer"].map {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
 
@@ -221,6 +267,7 @@ final class ShellPlugin: CAPPlugin, CAPBridgedPlugin {
               let url = action.request.url, url.scheme == "https", let host = url.host,
               let bridge, let webView = bridge.webView, bridge.config.shouldAllowNavigation(to: host)
         else { return nil }
+        (bridge.viewController as? ShellController)?.entryRequested()
         if action.navigationType == .other && pendingLoad == url {
             pendingLoad = nil
             return nil
@@ -234,6 +281,20 @@ final class ShellPlugin: CAPPlugin, CAPBridgedPlugin {
         pendingLoad = request.url
         webView.load(request)
         return true
+    }
+
+    @objc func timerRegistration(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let actions = (self.bridge?.viewController as? ShellController)?.pushActions
+            call.resolve(actions?.registration() ?? [:])
+        }
+    }
+
+    @objc func clearTimer(_ call: CAPPluginCall) {
+        Task { @MainActor in
+            await (self.bridge?.viewController as? ShellController)?.pushActions?.clear()
+            call.resolve()
+        }
     }
 
     @objc func frame(_ call: CAPPluginCall) {

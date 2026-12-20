@@ -77,7 +77,8 @@ async def platform_redis_stores() -> AsyncIterator[None]:
     )
     install_token_service(TokenService(settings.auth))
     install_invite_token_service(InviteTokenService(settings.auth, client))
-    install_push_channels(build_push_channels(settings))
+    channels = build_push_channels(settings)
+    install_push_channels(channels)
     install_brand_resolver(
         BrandResolver(
             platform_brands=settings.platform_brands,
@@ -103,3 +104,4 @@ async def platform_redis_stores() -> AsyncIterator[None]:
         reset_egress_route_preference()
         reset_file_extract_cache()
         await client.close()
+        await channels.aclose()

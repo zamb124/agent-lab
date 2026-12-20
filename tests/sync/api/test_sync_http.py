@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import pytest
+from httpx2 import AsyncClient
 
+from core.types import parse_json_object
 from tests.sync.api._helpers import seed_namespace_via_repo
 from tests.sync.conftest import require_sync_di
 
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("sync_db_clean")]
 
-@pytest.mark.asyncio
+
 async def test_http_list_namespaces_returns_default(
-    sync_client,
-    sync_auth_headers,
-    sync_db_clean: None,
+    sync_client: AsyncClient,
+    sync_auth_headers: dict[str, str],
 ) -> None:
     """`GET /sync/api/v1/namespaces` возвращает namespace из shared.
 
@@ -21,20 +23,19 @@ async def test_http_list_namespaces_returns_default(
     """
     r = await sync_client.get("/sync/api/v1/namespaces", headers=sync_auth_headers)
     assert r.status_code == 200
-    body = r.json()
-    assert any(item["name"] == "default" for item in body["items"])
+    items = parse_json_object(r.content)["items"]
+    assert isinstance(items, list)
+    assert any(isinstance(item, dict) and item["name"] == "default" for item in items)
 
 
-@pytest.mark.asyncio
 async def test_http_put_namespace_sync_settings(
-    sync_client,
-    sync_auth_headers,
-    sync_db_clean: None,
+    sync_client: AsyncClient,
+    sync_auth_headers: dict[str, str],
     company_id: str,
     unique_id: str,
 ) -> None:
     name = f"ns_{unique_id}_settings"
-    await seed_namespace_via_repo(require_sync_di(), company_id, name)
+    _ = await seed_namespace_via_repo(require_sync_di(), company_id, name)
     r = await sync_client.put(
         f"/sync/api/v1/namespaces/{name}",
         headers=sync_auth_headers,
@@ -46,17 +47,17 @@ async def test_http_put_namespace_sync_settings(
         },
     )
     assert r.status_code == 200, r.text
-    body = r.json()
+    body = parse_json_object(r.content)
     assert body["name"] == name
-    assert body["sync_settings"]["transcribe_voice_messages"] is True
-    assert body["sync_settings"]["speech_to_chat_enabled"] is False
+    settings = body["sync_settings"]
+    assert isinstance(settings, dict)
+    assert settings["transcribe_voice_messages"] is True
+    assert settings["speech_to_chat_enabled"] is False
 
 
-@pytest.mark.asyncio
 async def test_http_put_namespace_not_found(
-    sync_client,
-    sync_auth_headers,
-    sync_db_clean: None,
+    sync_client: AsyncClient,
+    sync_auth_headers: dict[str, str],
     unique_id: str,
 ) -> None:
     r = await sync_client.put(
@@ -67,12 +68,23 @@ async def test_http_put_namespace_not_found(
     assert r.status_code == 404
 
 
-@pytest.mark.asyncio
+async def test_topic_without_namespace_is_rejected(
+    sync_client: AsyncClient,
+    sync_auth_headers: dict[str, str],
+) -> None:
+    response = await sync_client.post(
+        "/sync/api/v1/channels/",
+        headers=sync_auth_headers,
+        json={"type": "topic", "name": "Missing namespace"},
+    )
+    assert response.status_code == 422, response.text
+    assert "topic requires namespace" in response.text
+
+
 async def test_http_list_channels_empty(
-    sync_client,
-    sync_auth_headers,
-    sync_db_clean: None,
+    sync_client: AsyncClient,
+    sync_auth_headers: dict[str, str],
 ) -> None:
     r = await sync_client.get("/sync/api/v1/channels/", headers=sync_auth_headers)
     assert r.status_code == 200
-    assert r.json()["items"] == []
+    assert parse_json_object(r.content)["items"] == []

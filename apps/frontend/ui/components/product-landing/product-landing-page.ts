@@ -12,7 +12,6 @@ import '@platform/lib/components/platform-button.js';
 import '../landing/landing-header.js';
 import '../landing/landing-footer.js';
 import '../cosmic/cosmic-scope.js';
-import '../cosmic/scramble-text.js';
 import { applyPublicDocumentMeta, PublicDocumentMetaSyncController } from '../../_helpers/public-document-meta.js';
 import { getPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js';
 import type {CSSResultGroup, TemplateResult} from 'lit';
@@ -166,7 +165,7 @@ export class ProductLandingPage extends PlatformPage {
         return html`
             <section class="marketing-hero" data-cosmic-chapter data-cosmic-hue="196" data-cosmic-label=${this._t('hero_badge')}>
                 <span class="marketing-hero-badge">${this._t('hero_badge')}</span>
-                <h1 class="marketing-hero-title"><scramble-text .text=${this._t('hero_title')}></scramble-text></h1>
+                <h1 class="marketing-hero-title motion-fade-in">${this._t('hero_title')}</h1>
                 ${this._renderHeroVisual()}
                 <p class="marketing-hero-description">${this._t('hero_description')}</p>
                 <div class="marketing-hero-cta">

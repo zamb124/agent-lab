@@ -73,7 +73,7 @@ async def test_crm_first_entity(
         ),
     )
 
-    create_btn = page.locator("crm-namespaces-page .btn-primary").first
+    create_btn = page.locator("crm-namespaces-page page-header platform-button[icon=plus]").first
     await create_btn.click()
     modal = page.locator("crm-namespace-modal")
     await expect(modal).to_be_visible(timeout=15_000)
@@ -107,7 +107,7 @@ async def test_crm_first_entity(
     await expect(save_btn).to_be_enabled(timeout=10_000)
     await save_btn.click()
     await expect(modal).to_be_hidden(timeout=30_000)
-    ns_card = page.locator("crm-namespaces-page article.card").filter(has_text=space_name)
+    ns_card = page.locator("crm-namespaces-page platform-picker-card").filter(has_text=space_name)
     await expect(ns_card).to_be_visible(timeout=30_000)
     await scenario.step(
         "Пространство создано",
@@ -117,16 +117,16 @@ async def test_crm_first_entity(
         label_en="Space created",
         details=(
             f"Пространство «{space_name}» появилось в списке — внутри "
-            "уже есть типы записей из шаблона. Нажмите «Открыть», чтобы "
+            "уже есть типы записей из шаблона. Нажмите на карточку, чтобы "
             "войти в него."
         ),
         details_en=(
             f"The space {space_name} appeared in the list — it already "
-            "has record types from the template. Click Open to enter it."
+            "has record types from the template. Select the card to enter it."
         ),
     )
 
-    open_btn = ns_card.locator(".card-actions .btn").last
+    open_btn = ns_card.locator(".picker-card").last
     await expect(open_btn).to_be_visible(timeout=15_000)
     await open_btn.click()
 

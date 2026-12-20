@@ -236,6 +236,7 @@ export class CRMNamespaceDetailPage extends PlatformPage {
                 padding: 0;
             }
             .namespace-detail-stack {
+                container: namespace / inline-size;
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-3);
@@ -247,7 +248,7 @@ export class CRMNamespaceDetailPage extends PlatformPage {
                 grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
                 align-items: start;
             }
-            @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+            @container namespace (max-width: 740px) { .layout { grid-template-columns: minmax(0, 1fr); } }
 
             .namespace-detail-left-col {
                 display: flex;
@@ -259,6 +260,7 @@ export class CRMNamespaceDetailPage extends PlatformPage {
             .panel { ${detailPanel} }
             .panel-header {
                 display: flex;
+                flex-wrap: wrap;
                 align-items: center;
                 justify-content: space-between;
                 gap: var(--space-2);
@@ -299,7 +301,7 @@ export class CRMNamespaceDetailPage extends PlatformPage {
                 align-items: center;
                 margin-bottom: var(--space-1);
             }
-            @media (max-width: 720px) {
+            @container namespace (max-width: 720px) {
                 .stage-header-row {
                     display: none;
                 }
@@ -333,6 +335,8 @@ export class CRMNamespaceDetailPage extends PlatformPage {
             }
             .type-card {
                 display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                overflow-wrap: anywhere;
                 gap: var(--space-1);
                 padding: var(--space-3);
                 border: 1px solid var(--crm-stroke);
@@ -352,6 +356,7 @@ export class CRMNamespaceDetailPage extends PlatformPage {
             .hint { color: var(--text-tertiary); font-size: var(--text-xs); }
             .hint.mono { font-family: var(--font-mono); }
 
+            .panel-header .actions-row { align-items: center; }
             .actions-row {
                 display: flex;
                 flex-wrap: wrap;
@@ -399,9 +404,9 @@ export class CRMNamespaceDetailPage extends PlatformPage {
                 gap: var(--space-2);
                 align-items: center;
             }
-            @media (max-width: 720px) {
+            @container namespace (max-width: 720px) {
                 .stage-row {
-                    grid-template-columns: 1fr;
+                    grid-template-columns: minmax(0, 1fr);
                 }
             }
             .stage-row-actions {
@@ -1287,7 +1292,7 @@ export class CRMNamespaceDetailPage extends PlatformPage {
                         <platform-icon name="list" size="18"></platform-icon>
                         ${this.t('namespace_detail_page.types_section')}
                     </span>
-                    <span class="actions-row" style="flex-wrap: nowrap; align-items: center;">
+                    <span class="actions-row">
                         <span class="hint">
                             ${this.t('namespace_detail_page.allowed_count', {
                                 allowed: String(this._allowedTypeIds.length),
@@ -1380,7 +1385,7 @@ export class CRMNamespaceDetailPage extends PlatformPage {
                         <platform-icon name="list" size="18"></platform-icon>
                         ${this.t('namespace_detail_page.types_section')}
                     </span>
-                    <span class="actions-row" style="flex-wrap: nowrap; align-items: center;">
+                    <span class="actions-row">
                         <button
                             class="btn btn-secondary"
                             type="button"

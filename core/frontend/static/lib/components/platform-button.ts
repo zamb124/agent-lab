@@ -4,6 +4,7 @@ import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import './platform-spinner.js';
+import './platform-icon.js';
 
 export class PlatformButton extends PlatformElement {
     static override styles: CSSResultGroup = [buttonStyles, css`
@@ -15,6 +16,11 @@ export class PlatformButton extends PlatformElement {
 
         :host([icon-only]) {
             flex: 0 0 auto;
+        }
+
+        button.ghost[aria-expanded="true"] {
+            background: var(--glass-solid-medium);
+            color: var(--text-primary);
         }
 
         :host([block]) {
@@ -42,15 +48,32 @@ export class PlatformButton extends PlatformElement {
             max-width: 100%;
         }
 
-        button[aria-busy="true"] slot {
+        button[aria-busy="true"] > :not(platform-spinner) {
             opacity: 0;
+        }
+
+        button[aria-busy="true"] slot {
             display: flex;
             align-items: center;
             gap: var(--space-2);
         }
 
+        .command-label {
+            display: var(--platform-command-label, inline);
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        :host([icon]:not([icon-only])) button {
+            padding: var(--platform-command-padding, var(--btn-padding));
+            width: var(--platform-command-width, auto);
+        }
+
         platform-spinner {
             position: absolute;
+            inset: 0;
+            overflow: clip;
+            pointer-events: none;
         }
 
         button ::slotted(span) {
@@ -108,6 +131,11 @@ export class PlatformButton extends PlatformElement {
             -webkit-text-fill-color: currentColor;
         }
 
+        @media (max-width: 767px) {
+            :host([icon-only][density="default"]) {
+                --platform-button-icon-size: var(--control-height);
+            }
+        }
         @media (pointer: coarse), (hover: none) {
             :host([icon-only]) button {
                 min-width: var(--control-height);
@@ -117,6 +145,7 @@ export class PlatformButton extends PlatformElement {
     `];
 
     static override properties: PropertyDeclarations = {
+        icon: { type: String, reflect: true },
         variant: { type: String },
         disabled: { type: Boolean },
         loading: { type: Boolean },
@@ -133,6 +162,7 @@ export class PlatformButton extends PlatformElement {
         ghost: { type: Boolean, reflect: true },
     };
 
+    declare icon: string | null;
     declare variant: string;
     declare disabled: boolean;
     declare loading: boolean;
@@ -150,6 +180,7 @@ export class PlatformButton extends PlatformElement {
 
     constructor() {
         super();
+        this.icon = null;
         this.variant = 'primary';
         this.disabled = false;
         this.loading = false;
@@ -218,11 +249,18 @@ export class PlatformButton extends PlatformElement {
         return this.variant;
     }
 
+    override focus(options?: FocusOptions): void {
+        this.renderRoot.querySelector('button')?.focus(options);
+    }
+
     override render(): TemplateResult {
         const label =
             typeof this.ariaLabel === 'string' && this.ariaLabel.length > 0
                 ? this.ariaLabel
                 : (typeof this.title === 'string' && this.title.length > 0 ? this.title : '');
+        if (this.icon && !label.trim()) {
+            throw new Error('platform-button: icon requires aria-label or title');
+        }
         return html`
             <button 
                 type="${this.type}"
@@ -233,8 +271,11 @@ export class PlatformButton extends PlatformElement {
                 title=${label.length > 0 ? label : nothing}
                 ?disabled=${this.disabled || this.loading}
             >
-                ${this.loading ? html`<platform-spinner size="xs"></platform-spinner>` : ''}
-                <slot></slot>
+                ${this.loading ? html`<platform-spinner size="20"></platform-spinner>` : ''}
+                ${this.icon ? html`
+                    <platform-icon name=${this.icon} size="18" aria-hidden="true"></platform-icon>
+                    ${this.iconOnly ? nothing : html`<span class="command-label">${label}</span>`}
+                ` : html`<slot></slot>`}
             </button>
         `;
     }

@@ -54,6 +54,8 @@ from core.billing.service import BillingService
 from core.config.models import CallsConfig
 from core.events import publish_events
 from core.events.contract import PlatformEvent
+from core.identity.flow_employee import is_flow_employee_user_id
+from core.models.identity_models import User
 from core.pagination import ListResponse
 from core.websocket import WsCommandError
 
@@ -162,7 +164,7 @@ class SyncCallService:
                 channel_type=invite_channel.channel_type,
             ),
         )
-        if len(member_ids) <= 1:
+        if sum(not is_flow_employee_user_id(uid) for uid in member_ids) <= 1:
             now = datetime.now(UTC)
             await SyncCall.mark_call_status(out.call_id, "active", started_at=now)
             solo_call = await SyncCall.require_call(out.call_id)
@@ -184,6 +186,8 @@ class SyncCallService:
         company_id: str,
     ) -> CallRead:
         try:
+            if is_flow_employee_user_id(user_id):
+                raise PermissionError("Employee cannot accept a human call")
             out, events, became_active = await handle_call_accept(
                 payload,
                 actor_user_id=user_id,
@@ -313,13 +317,13 @@ class SyncCallService:
         self,
         *,
         call_id: str,
-        user_id: str,
+        user: User,
     ) -> tuple[str, str]:
         try:
             call = await SyncCall.require_call(call_id)
         except ValueError as exc:
             raise WsCommandError("not_found", str(exc), error_code="not_found") from exc
-        if call.mode != "sfu":
+        if call.mode != "sfu" or call.status == "ended" or is_flow_employee_user_id(user.user_id):
             raise WsCommandError(
                 "forbidden",
                 f"Call {call_id} is not an SFU call.",
@@ -332,7 +336,7 @@ class SyncCallService:
                 error_code="forbidden",
             )
         if not await self._authz.can_view(
-            AuthzObject.sync_channel(call.channel_id), user_id=user_id
+            AuthzObject.sync_channel(call.channel_id), user_id=user.user_id
         ):
             raise WsCommandError(
                 "forbidden",
@@ -340,7 +344,7 @@ class SyncCallService:
                 error_code="forbidden",
             )
         access_token = livekit_client(self._calls, self._billing_service).generate_token(
-            room_name=call.livekit_room_name, identity=user_id
+            room_name=call.livekit_room_name, identity=user.user_id, display_name=user.name
         )
         return access_token, livekit_public_url(self._calls)
 
@@ -362,8 +366,7 @@ class SyncCallService:
         company_id: str,
     ) -> CallRead:
         call = await SyncCall.require_call(call_id)
-        company_id = call.company_id
-        if call.created_by_user_id != user_id:
+        if call.company_id != company_id or call.status == "ended" or call.created_by_user_id != user_id:
             raise WsCommandError(
                 "forbidden",
                 "Only the current meeting admin can transfer admin.",
@@ -379,9 +382,9 @@ class SyncCallService:
             raise WsCommandError(
                 "forbidden", "New admin is not a channel member.", error_code="forbidden"
             )
-        if target_user_id.startswith("guest:"):
+        if target_user_id.startswith("guest:") or is_flow_employee_user_id(target_user_id):
             raise WsCommandError(
-                "forbidden", "Cannot assign a guest as meeting admin.", error_code="forbidden"
+                "forbidden", "Only a human member can be meeting admin.", error_code="forbidden"
             )
         participants = await SyncCallParticipant.list_unordered_for_call(call.call_id)
         target_participant = next(

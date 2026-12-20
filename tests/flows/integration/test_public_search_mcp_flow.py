@@ -15,8 +15,6 @@ from apps.flows.src.services.mcp_sync import sync_mcp_server_tools
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.builtin_specs import builtin_tool_ids
 from apps.flows.tools.web.index_search import web_search
-from core.clients.search_client import SearchClient
-from core.clients.service_client import ServiceClient
 from core.integrations.mcp import mcp_tool_reference_id
 from core.search import PUBLIC_SEARCH_WALL_TIME_SECONDS
 from core.ui_document.json_patch import apply_json_patch
@@ -29,9 +27,6 @@ from core.ui_document.protocol import (
 from tests.flows._flow_ui_session import a2a_send, text_message
 from tests.search.conftest import make_search_index_slug
 from tests.search.integration.snippet_support import strip_snippet_highlight
-
-_PEER_CLIENTS = (SearchClient(ServiceClient()),)
-
 
 # Search MCP system context требует bootstrap system-admin (ensure_platform_search_worker_prerequisites
 # — autouse session fixture в tests/search/conftest.py). Без регистрации плагина autouse-фикстура не
@@ -111,6 +106,11 @@ async def _ingest_runet_marker(
     assert rag_search.json().get("results")
 
     return doc_text
+
+
+def _assert_completed(payload: dict[str, Any]) -> None:
+    status = payload["status"]
+    assert isinstance(status, dict) and status.get("state") == "TASK_STATE_COMPLETED", payload
 
 
 def _task_response_text(data: dict[str, Any]) -> str:
@@ -325,7 +325,7 @@ async def test_public_search_flow_calls_search_mcp_without_monkeypatches(
         flow_id='public_search',
         message=text_message(context_id=f'search-mcp-{unique_id}', text=query),
     )
-    assert payload["status"]["state"] == "TASK_STATE_COMPLETED", payload
+    _assert_completed(payload)
     search_artifact = json.loads(_task_response_text(payload))
     assert search_artifact["kind"] == "public_search_serp"
     assert search_artifact["version"] == 1
@@ -402,7 +402,7 @@ async def test_public_search_resolves_followup_for_retrieval(
         message=text_message(context_id=f"followup-{unique_id}", text=clarification),
         metadata={"variables": {"search_history": [{"question": query, "answer": "SEARCH_FLOW_STREAM_OK"}]}},
     )
-    assert followup["status"]["state"] == "TASK_STATE_COMPLETED", followup
+    _assert_completed(followup)
     artifact = json.loads(_task_response_text(followup))
     assert artifact["query"] == clarification
     assert artifact["effective_query"] == query
@@ -507,7 +507,7 @@ def test_quick_disables_reasoning_for_every_llm_step() -> None:
     for name, node in quick.items():
         if node["node_type"] == "llm_node":
             config = NodeLLMConfig.model_validate(node["llm"])
-            assert stream_kwargs_from_llm_config(config)["reasoning_effort"] == "none", name
+            assert stream_kwargs_from_llm_config(config).get("reasoning_effort") == "none", name
             assert node["llm"] == {**base[name]["llm"], "reasoning_effort": "none"}
             assert deep[name]["llm"] == base[name]["llm"]
 
@@ -669,7 +669,7 @@ async def test_public_search_source_branch_calls_browser_tool_without_builtin_by
         message=text_message(context_id=f'source-ai-{unique_id}', text='AI по источнику https://example.com/source-ai'),
         branch_id='source',
     )
-    assert payload["status"]["state"] == "TASK_STATE_COMPLETED", payload
+    _assert_completed(payload)
     response_text = _task_response_text(payload)
     assert "SOURCE_AI_OK" in response_text
     assert "Capability is not declared in manifest" not in response_text
@@ -737,7 +737,7 @@ async def test_public_search_runet_empty_index_honest(
         message=text_message(context_id=f'empty-runet-{unique_id}', text=query),
         metadata={'variables': {'search_providers': [f'index:{search_index_id}']}},
     )
-    assert payload["status"]["state"] == "TASK_STATE_COMPLETED", payload
+    _assert_completed(payload)
     search_artifact = json.loads(_task_response_text(payload))
     assert search_artifact["results"] == []
     assert search_artifact["providers"]["index"]["ok"] is False
@@ -813,7 +813,7 @@ async def test_public_search_research_branch_runs_agentic_loop(
         metadata={'variables': {'search_providers': ['runet']}},
         branch_id='research',
     )
-    assert payload["status"]["state"] == "TASK_STATE_COMPLETED", payload
+    _assert_completed(payload)
     artifact = json.loads(_task_response_text(payload))
     assert artifact["kind"] == "public_search_research_report"
     assert artifact["version"] == 1
@@ -839,6 +839,7 @@ async def test_public_search_research_branch_runs_agentic_loop(
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(180, func_only=True)
 async def test_web_search_builtin_returns_runet_results(
+    sandbox_client,
     search_service,
     rag_service,
     rag_client,
@@ -859,11 +860,11 @@ async def test_web_search_builtin_returns_runet_results(
     state = ExecutionState(
         task_id=f"web-search-{unique_id}",
         context_id=f"ctx-{unique_id}",
-        user_id="test-user",
+        user_id=search_system_context.user.user_id,
         session_id=f"public_search:web-search-{unique_id}",
         content=query,
     )
-    raw = await web_search.with_dependencies(_PEER_CLIENTS).run(
+    raw = await web_search.with_dependencies((sandbox_client,)).run(
         {
             "query": query,
             "providers": ["runet"],

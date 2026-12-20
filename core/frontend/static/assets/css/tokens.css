@@ -110,6 +110,9 @@
     --accent: #BCC4FF;
     --accent-hover: #D4D9FF;
     --accent-active: #E4E8FF;
+    --selection-bg: rgba(153, 166, 249, 0.2);
+    --selection-stroke: var(--text-primary);
+    --selection-text: var(--text-primary);
     --accent-subtle: #303553;
     --accent-glow: 0 0 24px rgba(153, 166, 249, 0.4);
     --accent-gradient: linear-gradient(258.06deg, #FAD17A 13.41%, #FF9A76 50.99%, #99A6F9 95.5%);
@@ -182,7 +185,7 @@
     --border-subtle: rgba(255, 255, 255, 0.06);
     --border-default: rgba(255, 255, 255, 0.1);
     --border-strong: rgba(255, 255, 255, 0.15);
-    --border-focus: var(--accent);
+    --border-focus: color-mix(in srgb, var(--accent) 85%, var(--text-secondary));
 
     /* ========== PLATFORM DATE PICKER ========== */
 
@@ -208,6 +211,9 @@
     --success-bg: rgba(16, 185, 129, 0.12);
     --success-border: rgba(16, 185, 129, 0.3);
     
+    --text-blue: #93C9FF;
+    --text-purple: #CFB5FF;
+    --text-pink: #FFAED9;
     --info: #3b82f6;
     --info-bg: rgba(59, 130, 246, 0.12);
     --info-border: rgba(59, 130, 246, 0.3);
@@ -264,6 +270,7 @@
 
     --service-sidebar-width: 320px;
     --service-sidebar-collapsed-width: 72px;
+    --graph-rail-width: 56px;
     --island-gutter: var(--space-4);
     --workspace-bg: var(--bg-gradient);
     --island-bg: var(--glass-solid-medium);
@@ -386,7 +393,6 @@
         background-color var(--motion-duration-micro) var(--motion-ease-standard),
         border-color var(--motion-duration-micro) var(--motion-ease-standard),
         color var(--motion-duration-micro) var(--motion-ease-standard),
-        box-shadow var(--motion-duration-micro) var(--motion-ease-standard),
         opacity var(--motion-duration-micro) var(--motion-ease-standard),
         transform var(--motion-duration-micro) var(--motion-ease-standard);
     --motion-transition-surface:
@@ -398,7 +404,6 @@
     --platform-modal-md-body-min-block-size: 6rem;
     --platform-modal-lg-body-min-block-size: 12rem;
     --platform-modal-xl-body-min-block-size: 16rem;
-    --platform-modal-full-body-min-block-size: 0px;
 
     /* Модальные окна: overlay + панель (glass-modal, modal.styles, кастомные .backdrop/.modal) */
     --modal-overlay-duration: var(--motion-duration-enter);
@@ -486,7 +491,7 @@
 
     --field-pill-tag-chip-bg: var(--glass-tint-strong);
     --field-pill-tag-count-bg: var(--accent-subtle);
-    --field-pill-tag-count-color: var(--accent);
+    --field-pill-tag-count-color: var(--selection-text);
     --field-pill-tag-count-size: 12px;
 
     /* Компактная плашка (сайдбар namespace, узкие строки) */
@@ -521,7 +526,9 @@
     
     /* Hover glow для интерактивных элементов */
     --hover-glow: 0 0 0 4px rgba(153, 166, 249, 0.15);
-    --focus-ring: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--accent);
+    --focus-ring: 0 0 0 2px color-mix(in srgb, var(--border-focus) 78%, transparent);
+    --focus-outline: 2px solid var(--border-focus);
+    --field-focus-ring: 0 0 0 2px color-mix(in srgb, var(--border-focus) 30%, transparent);
 
     /* ========== PLATFORM BUTTON TOKENS ========== */
 
@@ -577,9 +584,6 @@
     --crm-stroke: var(--glass-border-subtle);
     --crm-stroke-strong: var(--glass-border-medium);
 
-    --crm-selected-bg: rgba(153, 166, 249, 0.2);
-    --crm-selected-stroke: var(--crm-button-primary-bg);
-    --crm-selected-text: var(--crm-button-primary-bg);
 
     --crm-info-bg: rgba(59, 130, 246, 0.12);
     --crm-info-stroke: rgba(59, 130, 246, 0.28);
@@ -639,8 +643,8 @@
     --crm-note-checkbox-checked-bg: var(--accent);
     --crm-note-checkbox-checked-mark: #FFFFFF;
     --crm-note-input-bg: rgba(255, 255, 255, 0.05);
-    --crm-note-text-muted: var(--text-tertiary);
-    --crm-note-text-strikethrough: rgba(255, 255, 255, 0.25);
+    --crm-note-text-muted: var(--text-secondary);
+    --crm-note-text-strikethrough: var(--text-tertiary);
     --crm-note-icon-gradient: linear-gradient(80.46deg, #FAD17A 9.08%, #FF9A76 44.12%, #99A6F9 85.61%);
     --crm-note-related-icon-gradient: linear-gradient(312.35deg, #FAD17A 18.71%, #FF9A76 82.25%, #99A6F9 157.48%);
     --crm-note-summary-spark-mask: var(--crm-summary-spark-mask);
@@ -816,11 +820,35 @@
     }
 }
 
+/* Short phones, including landscape. Keep the 48px hit area inside the rim. */
+@media (max-width: 767px) and (max-height: 600px) {
+    :root {
+        --platform-bottom-nav-height: calc(var(--platform-bottom-nav-tap-target) + 2 * var(--space-1) + 2px);
+        --platform-bottom-nav-inset: var(--space-1);
+    }
+}
+
 /*
  * Flows CodeMirror tooltips (parent #flows-cm-tooltip-mount). Инжект CM (@codemirror/view baseTheme)
  * часто идёт после tokens.css и перебивает EditorView.theme у портала — задаём оболочку здесь.
  * !important только на фон/рамку/типографику контейнеров, не на позицию (inline из autocomplete positionInfo).
  */
+#flows-cm-tooltip-mount {
+    position: relative;
+}
+
+#flows-cm-tooltip-mount:popover-open {
+    position: fixed;
+    inset: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+    width: 0;
+    height: 0;
+    overflow: visible;
+    background: transparent;
+}
+
 #flows-cm-tooltip-mount .cm-tooltip {
     pointer-events: auto;
     box-sizing: border-box;
@@ -1007,6 +1035,9 @@
     --warning: #805000;
     --success: #176749;
     --error: #B42334;
+    --text-blue: #15568B;
+    --text-purple: #6435A8;
+    --text-pink: #9C2861;
     --platform-btn-secondary-bg-hover: #E3E5EA;
     --platform-btn-secondary-bg: #EEEFF2;
     --platform-btn-primary-text: #FFFFFF;
@@ -1015,6 +1046,8 @@
     --platform-btn-primary-bg: #191B21;
     --text-on-accent: #FFFFFF;
     --accent-active: #354097;
+    --selection-bg: rgba(153, 166, 249, 0.26);
+    --selection-text: color-mix(in srgb, var(--accent) 80%, var(--text-primary));
     --control-border: #818691;
     /* Фоновые цвета */
     
@@ -1162,14 +1195,10 @@
     --crm-stroke: var(--glass-border-subtle);
     --crm-stroke-strong: var(--glass-border-medium);
 
-    --crm-selected-bg: rgba(153, 166, 249, 0.26);
-    --crm-selected-stroke: var(--crm-button-primary-bg);
-    --crm-selected-text: #6f7ee8;
 
     --field-pill-label-color: var(--text-secondary);
     --field-pill-hint-color: var(--text-secondary);
     --field-pill-muted-color: var(--text-secondary);
-    --field-pill-tag-count-color: var(--crm-selected-text);
 
     --crm-info-bg: rgba(59, 130, 246, 0.1);
     --crm-info-stroke: rgba(59, 130, 246, 0.22);
@@ -1224,8 +1253,6 @@
     --crm-note-checkbox-checked-bg: var(--accent);
     --crm-note-checkbox-checked-mark: #FFFFFF;
     --crm-note-input-bg: rgba(34, 34, 34, 0.05);
-    --crm-note-text-muted: rgba(34, 34, 34, 0.3);
-    --crm-note-text-strikethrough: rgba(34, 34, 34, 0.2);
 
     /* Documents / Office (light) */
     --documents-selected-bg: #dff3f9;
@@ -1344,7 +1371,6 @@
 .glass-interactive {
     transition:
         border-color var(--motion-duration-micro, var(--duration-fast)) var(--motion-ease-standard, var(--easing-default)),
-        box-shadow var(--motion-duration-micro, var(--duration-fast)) var(--motion-ease-standard, var(--easing-default)),
         transform var(--motion-duration-micro, var(--duration-fast)) var(--motion-ease-standard, var(--easing-default));
 }
 

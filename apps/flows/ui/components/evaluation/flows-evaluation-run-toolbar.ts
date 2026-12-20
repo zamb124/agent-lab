@@ -4,6 +4,7 @@ import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { toolbarShellStyles } from '@platform/lib/styles/shared/toolbar-shell.styles.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-button.js';
+import { iconCommandStyles } from '@platform/lib/styles/shared/button.styles.js';
 import '@platform/lib/components/platform-help-hint.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
@@ -60,6 +61,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
         trials: { type: Number },
         maxConcurrency: { type: Number },
         busy: { type: Boolean },
+        _optionsOpen: { state: true },
         _templatesOpen: { state: true },
     }
     declare branchId: string;
@@ -71,6 +73,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
     declare trials: number;
     declare maxConcurrency: number;
     declare busy: boolean;
+    declare _optionsOpen: boolean;
     declare _templatesOpen: boolean;
 
     static override styles: CSSResultGroup = [
@@ -78,6 +81,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
         toolbarShellStyles,
         css`
             :host {
+                container: evaluation-toolbar / inline-size;
                 display: block;
                 min-width: 0;
                 color: var(--text-primary);
@@ -113,6 +117,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
             }
 
             .sub { ${rowMeta} }
+            .context .options-toggle { display: none; }
 
             .templates {
                 position: relative;
@@ -150,13 +155,13 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
             }
 
             .stepper {
-                height: var(--flows-chrome-control-size);
-                min-width: 92px;
+                min-height: var(--flows-chrome-control-size);
+                min-width: 0;
                 display: grid;
                 grid-template-columns: minmax(0, 1fr) auto;
                 align-items: center;
-                gap: 6px;
-                padding: 0 4px 0 10px;
+                gap: var(--space-1);
+                padding-inline-start: var(--space-2);
                 border-radius: 18px;
                 border: 1px solid var(--border-subtle);
                 background: var(--glass-solid-subtle);
@@ -175,11 +180,9 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
 
             .step-label {
                 color: var(--text-tertiary);
-                font-size: 9px;
+                font-size: var(--text-xs);
                 line-height: 1;
                 font-weight: var(--font-semibold);
-                text-transform: uppercase;
-                letter-spacing: 0;
             }
 
             .step-value {
@@ -190,15 +193,12 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
             }
 
             .step-actions {
-                display: grid;
-                grid-template-rows: 1fr 1fr;
+                display: flex;
                 align-items: center;
-                gap: 0;
-                height: 26px;
             }
 
             .step-actions platform-button {
-                color: var(--text-tertiary);
+                color: var(--text-secondary);
             }
 
             .docs-link {
@@ -267,8 +267,6 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                 color: var(--text-tertiary);
                 font-size: 10px;
                 font-weight: var(--font-semibold);
-                text-transform: uppercase;
-                letter-spacing: 0;
             }
 
             .template-item {
@@ -330,6 +328,36 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                 border-color: color-mix(in srgb, var(--warning), transparent 58%);
             }
 
+            @container evaluation-toolbar (max-width: 767px) {
+                .toolbar-shell > .context {
+                    flex-basis: 100%;
+                    padding: 0;
+                }
+                .context .options-toggle {
+                    display: inline-flex;
+                    margin-inline-start: auto;
+                    flex: none;
+                }
+                .context > platform-icon, .context .sub:not([data-case]),
+                .toolbar-shell:not([data-options-open]) :is(.templates, .scope) {
+                    display: none;
+                }
+                .toolbar-shell .toolbar-group { gap: var(--space-1); }
+                .toolbar-shell .scope { flex: 1 1 100%; }
+                .scope-segment, .numbers { flex: 1 1 calc(100% - var(--control-height)); }
+                .stepper { flex: 1 1 8.5rem; }
+                .toolbar-shell > .actions { flex: 1 1 100%; }
+                .toolbar-shell { gap: var(--space-1); }
+                .toolbar-shell > :is(.templates, .scope) { order: 1; }
+                .toolbar-shell:not(:has(.status-pill)) > .actions { flex: none; }
+                .toolbar-shell:not(:has(.status-pill)) > .context { flex: 1 1 0; }
+                .actions platform-button, .context .options-toggle {
+                    ${iconCommandStyles}
+                    width: var(--control-height);
+                }
+                .status-pill { margin-inline-end: auto; }
+            }
+
             @media (max-width: 767px) {
                 .template-menu {
                     position: fixed;
@@ -352,6 +380,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
         this.trials = 1;
         this.maxConcurrency = 1;
         this.busy = false;
+        this._optionsOpen = false;
         this._templatesOpen = false;
     }
 
@@ -404,6 +433,11 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
         this.emit('reload-request', null);
     }
 
+    _toggleOptions() {
+        this._optionsOpen = !this._optionsOpen;
+        this._closeTemplates();
+    }
+
     _toggleTemplates() {
         this._templatesOpen = !this._templatesOpen;
     }
@@ -428,16 +462,22 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
         const passed = numberValue(this.selectedRun, 'passed_cases');
         const failed = numberValue(this.selectedRun, 'failed_cases');
         return html`
-            <div class="toolbar-shell">
+            <div class="toolbar-shell" ?data-options-open=${this._optionsOpen}>
                 <div class="context toolbar-context">
                     <platform-icon name="science" size="18"></platform-icon>
                     <div class="context-main">
                         <div class="title">${suiteName.length > 0 ? suiteName : this.t('evaluation.toolbar.no_suite')}</div>
-                        <div class="sub">
+                        <div class="sub" ?data-case=${caseName.length > 0}>
                             ${this.t('evaluation.toolbar.branch')} ${this.branchId}
                             ${caseName.length > 0 ? html` · ${caseName}` : ''}
                         </div>
                     </div>
+                    <platform-button class="options-toggle" variant="secondary" density="compact"
+                        aria-expanded=${String(this._optionsOpen)}
+                        aria-label=${this.t('evaluation.toolbar.options')}
+                        title=${this.t('evaluation.toolbar.options')}
+                        icon=${this._optionsOpen ? 'chevron-up' : this.runScope === 'selected_case' ? 'target' : 'settings'} icon-only
+                        @click=${this._toggleOptions}></platform-button>
                 </div>
 
                 <div class="templates toolbar-group">
@@ -463,7 +503,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                     ${this._templatesOpen ? this._renderTemplatesMenu() : ''}
                 </div>
 
-                <div class="scope toolbar-group">
+                <div class="scope toolbar-group motion-fade-in">
                     <div class="scope-segment">
                         <platform-segmented-control
                             full-width
@@ -507,15 +547,11 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                         <platform-icon name="refresh" size="14"></platform-icon>
                     </platform-button>
                     ${runActive ? html`
-                        <platform-button variant="danger" density="compact" ?disabled=${this.busy} @click=${this._cancel}>
-                            <platform-icon name="square" size="14"></platform-icon>
-                            ${this.t('evaluation.toolbar.cancel')}
-                        </platform-button>
+                        <platform-button variant="danger" density="compact" icon="square"
+                            aria-label=${this.t('evaluation.toolbar.cancel')} ?disabled=${this.busy} @click=${this._cancel}></platform-button>
                     ` : html`
-                        <platform-button variant="primary" density="compact" ?disabled=${suiteDisabled || this.busy} @click=${this._run}>
-                            <platform-icon name="play" size="14"></platform-icon>
-                            ${this.t('evaluation.toolbar.run')}
-                        </platform-button>
+                        <platform-button variant="primary" density="compact" icon="play"
+                            aria-label=${this.t('evaluation.toolbar.run')} ?disabled=${suiteDisabled || this.busy} @click=${this._run}></platform-button>
                     `}
                 </div>
             </div>
@@ -596,11 +632,11 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                     <span class="step-value">${value}</span>
                 </span>
                 <span class="step-actions">
-                    <platform-button variant="ghost" icon-only title=${label} aria-label=${label} @click=${increment}>
-                        <platform-icon name="chevron-up" size="10"></platform-icon>
+                    <platform-button variant="ghost" icon-only aria-label=${this.t('evaluation.toolbar.decrease', { label })} @click=${decrement}>
+                        <platform-icon name="minus" size="14"></platform-icon>
                     </platform-button>
-                    <platform-button variant="ghost" icon-only title=${label} aria-label=${label} @click=${decrement}>
-                        <platform-icon name="chevron-down" size="10"></platform-icon>
+                    <platform-button variant="ghost" icon-only aria-label=${this.t('evaluation.toolbar.increase', { label })} @click=${increment}>
+                        <platform-icon name="plus" size="14"></platform-icon>
                     </platform-button>
                 </span>
             </div>

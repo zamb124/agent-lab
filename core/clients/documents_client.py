@@ -35,6 +35,7 @@ from core.clients.documents_models import (
 from core.clients.service_client import NAMESPACE_HEADER, ServiceClient
 from core.context import resolve_namespace_or_raise
 from core.documents.placement import DocumentEnsureRequest, DocumentEnsureResult
+from core.errors.boundary import InvalidOperationArguments
 from core.rag.models import RAGFileSelections
 from core.rag.rag_http_namespace_search import build_namespace_search_json_body
 from core.types import JsonObject, JsonValue, require_json_array, require_json_object
@@ -525,7 +526,7 @@ class DocumentsClient:
                 hits = self._as_objects(body.get("items"), "documents.semantic_search.items")
                 return {**body, "mode_used": "semantic", "catalog_id": resolved_catalog, "items": hits}
             if args.mode == "semantic" or args.refs is not None:
-                raise ValueError("rag_index_disabled: selected content requires an indexed catalog")
+                raise InvalidOperationArguments("rag_index_disabled: selected content requires an indexed catalog")
 
         if resolved_catalog is not None:
             docs = await self._list_documents_in_catalog(resolved_catalog, query=q)

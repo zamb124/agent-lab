@@ -103,7 +103,7 @@ class SyncCallLink(PlatformModel):
         )
 
     @classmethod
-    async def list_unordered_scheduled_calendar_links_for_user(
+    async def list_scheduled_calendar_links_for_user_by_start_at_asc(
         cls,
         company_id: str,
         user_id: str,
@@ -112,7 +112,7 @@ class SyncCallLink(PlatformModel):
         range_end: datetime,
         channel_id: str | None,
     ) -> list[Self]:
-        """Календарные ссылки каналов, где пользователь участник, пересекающие [range_start, range_end) по строгому неравенству. channel_id None — все такие каналы. Чужой channel_id и пустое членство — []. Порядка и limit нет."""
+        """Календарные ссылки каналов, где пользователь участник, пересекающие [range_start, range_end) по строгому неравенству. channel_id None — все такие каналы. Чужой channel_id и пустое членство — []. ORDER BY scheduled_start_at ASC, link_token ASC без limit."""
         member_rows = await SyncChannelMember.objects.filter(
             company_id=company_id,
             user_id=user_id,
@@ -132,7 +132,7 @@ class SyncCallLink(PlatformModel):
             scheduled_end_at__isnull=False,
             scheduled_start_at__lt=range_end,
             scheduled_end_at__gt=range_start,
-        ).all()
+        ).order_by("scheduled_start_at", "link_token").all()
 
     @classmethod
     async def find_by_calendar_event(cls, company_id: str, calendar_event_id: str) -> Self | None:

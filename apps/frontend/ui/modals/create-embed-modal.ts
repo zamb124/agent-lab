@@ -15,7 +15,7 @@ import { html, css, nothing } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/fields/platform-field.js';
-import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/platform-segmented-control.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
 import type { OpController, ResourceController} from '@platform/lib/base/use-resource.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -64,19 +64,22 @@ export class FrontendCreateEmbedModal extends PlatformFormModal {
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
         css`
-            .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
-            .form-grid > .full { grid-column: 1 / -1; }
-            .hint { font-size: var(--text-xs); color: var(--text-tertiary); margin-top: 4px; }
-            .radio-row { display: flex; gap: var(--space-2); flex-wrap: wrap; }
-            .radio-row label {
-                padding: var(--space-2) var(--space-3);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
-                cursor: pointer; font-size: var(--text-sm);
-                display: flex; align-items: center; gap: var(--space-2);
+            .form-grid {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: var(--space-3);
             }
-            .radio-row label.checked { background: var(--glass-solid-medium); border-color: var(--accent); }
+            .form-grid > .full, .form-grid > .form-error { grid-column: 1 / -1; }
+            .hint { font-size: var(--text-xs); color: var(--text-tertiary); }
+            #embed-color {
+                width: 100%;
+                height: var(--control-height);
+                box-sizing: border-box;
+                background: var(--glass-solid-medium);
+                border: 1px solid var(--border-subtle);
+                border-radius: var(--radius-md);
+                cursor: pointer;
+            }
         `,
     ];
 
@@ -468,19 +471,28 @@ export class FrontendCreateEmbedModal extends PlatformFormModal {
         this.closeAfterSave();
     }
 
-    _renderRadioRow(name: string, items: readonly { value: string; key: string }[], current: string, onPick: (v: string) => void, namespace = 'embed_create_modal') {
+    private _renderChoice(
+        name: 'presentation' | 'position' | 'theme',
+        items: readonly { value: string; key: string }[],
+        current: string,
+        onPick: (value: string) => void,
+    ) {
+        const label = this.t(`embed_create_modal.${name}_label`);
         return html`
-            <div class="radio-row" role="radiogroup" aria-label=${this.t(`${namespace}.${name}_label`)}>
-                ${items.map((item: { value: string; key: string }) => html`
-                    <label class=${current === item.value ? 'checked' : ''}>
-                        <input
-                            type="radio" name=${name} value=${item.value}
-                            .checked=${current === item.value}
-                            @change=${() => { onPick(item.value); this.isDirty = true; }}
-                        />
-                        ${this.t(`${namespace}.${item.key}`)}
-                    </label>
-                `)}
+            <div class="form-group full">
+                <span class="form-label">${label}</span>
+                <platform-segmented-control
+                    full-width
+                    density="compact"
+                    aria-label=${label}
+                    .value=${current}
+                    .items=${items.map(({ value, key }) => ({ value, label: this.t(`embed_create_modal.${key}`) }))}
+                    @change=${(e: CustomEvent<{ value: string }>) => {
+                        onPick(e.detail.value);
+                        this.isDirty = true;
+                    }}
+                ></platform-segmented-control>
+                ${name === 'presentation' ? html`<div class="hint">${this.t('embed_create_modal.presentation_hint')}</div>` : nothing}
             </div>
         `;
     }
@@ -619,28 +631,11 @@ export class FrontendCreateEmbedModal extends PlatformFormModal {
                           `
                         : ''}
 
-                    <div class="form-group full">
-                        <label class="form-label">${this.t('embed_create_modal.presentation_label')}</label>
-                        ${this._renderRadioRow('presentation', PRESENTATIONS, this._presentation, (v: string) => {
-                            this._presentation = v;
-                            if (v === 'page') this._showLauncher = false;
-                        })}
-                        <div class="hint">${this.t('embed_create_modal.presentation_hint')}</div>
-                    </div>
-
-                    ${this._presentation === 'drawer' ? html`
-                    <div class="form-group full">
-                        <label class="form-label">${this.t('embed_create_modal.position_label')}</label>
-                        ${this._renderRadioRow('position', POSITIONS, this._launcherPosition, (v: string) => { this._launcherPosition = v; })}
-                    </div>
-                    ` : nothing}
-
-                    <div class="form-group full">
-                        <label class="form-label" aria-label=${this.t('embed_create_modal.theme_group_aria')}>
-                            ${this.t('embed_create_modal.theme_label')}
-                        </label>
-                        ${this._renderRadioRow('theme', THEMES, this._theme, (v: string) => { this._theme = v; })}
-                    </div>
+                    ${this._renderChoice('presentation', PRESENTATIONS, this._presentation, v => { this._presentation = v; })}
+                    ${this._presentation === 'drawer'
+                        ? this._renderChoice('position', POSITIONS, this._launcherPosition, v => { this._launcherPosition = v; })
+                        : nothing}
+                    ${this._renderChoice('theme', THEMES, this._theme, v => { this._theme = v; })}
 
                     <platform-field
                         type="string"
@@ -651,20 +646,6 @@ export class FrontendCreateEmbedModal extends PlatformFormModal {
                         .hint=${this.t('embed_create_modal.assistant_title_hint')}
                         @change=${(e: CustomEvent) => { this._assistantTitle = e.detail.value; this.isDirty = true; }}
                     ></platform-field>
-
-
-                    <div class="full">
-                        <platform-field
-                            type="string"
-                            mode="edit"
-                            .label=${this.t('embed_create_modal.label_message_placeholder')}
-                            .value=${this._placeholder}
-                            .placeholder=${this.t('embed_create_modal.default_message_placeholder')}
-                            .hint=${this.t('embed_create_modal.message_placeholder_hint')}
-                            .error=${this.fieldError('placeholder')}
-                            @change=${(e: CustomEvent) => { this._placeholder = e.detail.value; this.isDirty = true; }}
-                        ></platform-field>
-                    </div>
 
                     <platform-field
                         type="enum"
@@ -680,6 +661,19 @@ export class FrontendCreateEmbedModal extends PlatformFormModal {
                         .hint=${this.t('embed_create_modal.interface_locale_hint')}
                         @change=${(e: CustomEvent) => { this._interfaceLocale = e.detail.value; this.isDirty = true; }}
                     ></platform-field>
+
+                    <div class="full">
+                        <platform-field
+                            type="string"
+                            mode="edit"
+                            .label=${this.t('embed_create_modal.label_message_placeholder')}
+                            .value=${this._placeholder}
+                            .placeholder=${this.t('embed_create_modal.default_message_placeholder')}
+                            .hint=${this.t('embed_create_modal.message_placeholder_hint')}
+                            .error=${this.fieldError('placeholder')}
+                            @change=${(e: CustomEvent) => { this._placeholder = e.detail.value; this.isDirty = true; }}
+                        ></platform-field>
+                    </div>
 
                     <div class="form-group full">
                         <label class="form-label">${this.t('embed_create_modal.section_voice')}</label>
@@ -734,7 +728,7 @@ export class FrontendCreateEmbedModal extends PlatformFormModal {
                         ></platform-field>
                     </div>
 
-                    <div>
+                    <div class="full">
                         <platform-field
                             type="integer"
                             mode="edit"
@@ -747,7 +741,7 @@ export class FrontendCreateEmbedModal extends PlatformFormModal {
                         ></platform-field>
                     </div>
 
-                    <div class="form-group">
+                    <div class="form-group full">
                         <label for="embed-color" class="form-label">${this.t('embed_create_modal.primary_color')}</label>
                         <input
                             id="embed-color" type="color"
@@ -757,7 +751,7 @@ export class FrontendCreateEmbedModal extends PlatformFormModal {
                     </div>
 
                     ${this._presentation === 'drawer' ? html`
-                    <div class="form-group">
+                    <div class="form-group full">
                         <platform-field
                             type="boolean"
                             mode="edit"
@@ -773,27 +767,11 @@ export class FrontendCreateEmbedModal extends PlatformFormModal {
         `;
     }
 
-    override renderFooter() {
-        const isEdit = !!this.embedConfig;
-        const canSubmit = this._name.trim().length > 0 && !!this._flowId && !this.loading;
-        const submitLabel = isEdit
-            ? (this.loading ? this.t('embed_create_modal.saving') : this.t('embed_create_modal.save'))
-            : (this.loading ? this.t('embed_create_modal.creating') : this.t('embed_create_modal.submit'));
-        return html`
-            <div class="form-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('embed_create_modal.cancel')}
-                </button>
-                <button
-                    type="button"
-                    class="btn btn-primary"
-                    ?disabled=${!canSubmit}
-                    @click=${() => this._performSave()}
-                >
-                    ${submitLabel}
-                </button>
-            </div>
-        `;
+    protected override footerSubmit() {
+        return {
+            label: this.embedConfig ? this.t('embed_create_modal.save') : this.t('embed_create_modal.submit'),
+            disabled: !this._name.trim() || !this._flowId,
+        };
     }
 }
 

@@ -11,6 +11,7 @@ import {
 } from '@platform/lib/a2a/a2a-codec.js';
 import { A2A_PROTOCOL_VERSION, INTERRUPTED_TASK_STATES, TERMINAL_TASK_STATES } from '@platform/lib/a2a/constants.js';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
+import { MOBILE_MAX_WIDTH_PX, MOBILE_SHELL_MQ } from '@platform/lib/utils/viewport-breakpoints.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { buildScenarioDocumentationUrl } from '@platform/lib/utils/documentation-url.js';
 import '@platform/lib/components/platform-button.js';
@@ -506,6 +507,7 @@ export class FlowsApiConsoleModal extends PlatformModal {
                 max-height: 420px;
             }
             .table-wrap {
+                container: api-table / inline-size;
                 border: 1px solid var(--border-subtle);
                 border-radius: var(--radius-md);
                 overflow: hidden;
@@ -518,6 +520,7 @@ export class FlowsApiConsoleModal extends PlatformModal {
             }
             th,
             td {
+                overflow-wrap: anywhere;
                 padding: var(--space-2);
                 border-bottom: 1px solid var(--border-subtle);
                 text-align: left;
@@ -541,7 +544,21 @@ export class FlowsApiConsoleModal extends PlatformModal {
                 font-family: var(--font-mono);
                 font-size: var(--text-xs);
                 color: var(--text-primary);
-                overflow-wrap: anywhere;
+            }
+            @container api-table (max-width: 26rem) {
+                thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+                table, tbody, tr, td { display: block; }
+                tr { padding: var(--space-3); }
+                tr + tr { border-top: 1px solid var(--border-subtle); }
+                td { border: 0; padding: 0; }
+                td + td { margin-top: var(--space-2); }
+                td::before {
+                    display: block;
+                    content: attr(data-label);
+                    color: var(--text-tertiary);
+                    font-size: var(--text-xs);
+                    font-weight: var(--font-semibold);
+                }
             }
             .pill-row {
                 display: flex;
@@ -764,7 +781,20 @@ export class FlowsApiConsoleModal extends PlatformModal {
                     grid-column: 1 / -1;
                 }
             }
-            @media (max-width: 760px) {
+            @media (max-width: ${MOBILE_MAX_WIDTH_PX}px) {
+                .api-side {
+                    gap: var(--space-2);
+                    padding: 0;
+                    background: transparent;
+                    border: 0;
+                }
+                .api-side summary {
+                    padding-inline: var(--space-3);
+                    line-height: var(--control-height);
+                    cursor: pointer;
+                    font-size: var(--text-sm);
+                    color: var(--text-secondary);
+                }
                 .header-btn.docs-link {
                     width: var(--platform-bottom-nav-tap-target);
                     padding: 0;
@@ -797,6 +827,13 @@ export class FlowsApiConsoleModal extends PlatformModal {
             }
         `,
     ];
+    private readonly _mobile = window.matchMedia(MOBILE_SHELL_MQ);
+
+    override connectedCallback(): void {
+        super.connectedCallback();
+        this.useDomEvent(this._mobile, 'change', () => this.requestUpdate());
+    }
+
     private _editor: ControllerFor<'flows/editor'>;
     private _run: OpController;
     private _localeSelect: SelectController<string>;
@@ -1234,13 +1271,13 @@ ${jsRequest}${asyncJsSuffix}`,
         return html`
             <platform-segmented-control
                 class="api-nav"
-                orientation="vertical"
+                orientation=${this._mobile.matches ? 'horizontal' : 'vertical'}
                 full-width
                 density="compact"
                 .value=${this._activeTab}
                 .items=${TAB_KEYS.map((key) => ({
                     value: key,
-                    icon: this._navIcon(key),
+                    icon: this._mobile.matches ? '' : this._navIcon(key),
                     label: this.t(`api_console.tab_${key}`),
                     title: this.t(`api_console.tab_${key}`),
                 }))}
@@ -1456,16 +1493,16 @@ ${jsRequest}${asyncJsSuffix}`,
         `;
     }
 
-    _renderRowsTable(headers: readonly unknown[], rows: readonly (readonly unknown[])[]) {
+    _renderRowsTable(headers: readonly string[], rows: readonly (readonly unknown[])[]) {
         return html`
             <div class="table-wrap">
                 <table>
                     <thead>
-                        <tr>${headers.map((header) => html`<th>${header}</th>`)}</tr>
+                        <tr>${headers.map((header) => html`<th scope="col">${header}</th>`)}</tr>
                     </thead>
                     <tbody>
                         ${rows.map((row) => html`
-                            <tr>${row.map((cell) => html`<td>${cell}</td>`)}</tr>
+                            <tr>${row.map((cell, index) => html`<td data-label=${headers[index]}>${cell}</td>`)}</tr>
                         `)}
                     </tbody>
                 </table>
@@ -1894,7 +1931,12 @@ ${jsRequest}${asyncJsSuffix}`,
         return html`
             <div class=${shellClass}>
                 <aside class="api-side">
-                    ${this._renderEndpointCard()}
+                    ${this._mobile.matches ? html`
+                        <details>
+                            <summary>${this.t('api_console.connection_details')}</summary>
+                            ${this._renderEndpointCard()}
+                        </details>
+                    ` : this._renderEndpointCard()}
                     ${this._renderNav()}
                 </aside>
                 <main class="api-main">

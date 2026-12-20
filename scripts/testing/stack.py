@@ -45,7 +45,6 @@ from core.capabilities import (
     CapabilityManifest,
     CodeValidationRequest,
     CodeValidationResponse,
-    active_execution_token_public_key_b64,
     execution_token_exp,
     issue_execution_token,
     locked_down_code_sandbox_policy,
@@ -58,8 +57,9 @@ from core.types import (
     parse_json_value,
     require_json_object,
 )
+from mobile.scripts.firebase_profile import stack_fcm_env
 from scripts.testing.process_preflight_cleanup import TEST_HTTP_HOST, ProcessCatalog, cleanup
-from scripts.testing.stack_lock import acquire_stack
+from scripts.testing.stack_lock import STACK_LOCK_FD, acquire_stack
 from tests.fixtures.test_database_env import (
     TEST_CRM_PORT,
     TEST_DATABASE_ENV,
@@ -118,6 +118,7 @@ COMMON_TEST_ENV: dict[str, str] = {
     "SERVER__FLOWS_SERVICE_URL": "http://localhost:9001",
     "SERVER__FRONTEND_SERVICE_URL": "http://localhost:9004",
     "SERVER__SYNC_SERVICE_URL": "http://localhost:9005",
+    "SERVER__WIKI_SERVICE_URL": "http://localhost:9023",
     "SERVER__SEARCH_SERVICE_URL": "http://localhost:9010",
     "SERVER__VOICE_SERVICE_URL": "http://localhost:9015",
     "SERVER__PROVIDER_LITSERVE_SERVICE_URL": "http://localhost:9014",
@@ -183,10 +184,10 @@ class GranianService:
     """HTTP-сервис стека: granian + ASGI app + readiness по /health."""
 
     name: str
-    app_path: str
+    app_path: str | None
     port: int
     readiness_timeout: float
-    env: dict[str, str] = field(default_factory=dict)
+    env: dict[str, str] = field(default_factory=dict, repr=False)
     readiness_path: str = "/health"
     workers: int = 1
 
@@ -338,8 +339,10 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
     sandbox_env: dict[str, str] = {
         **local_sandbox_env(testing=True),
         "SANDBOX_EXEC__BUILD_CONCURRENCY": str(concurrency),
-        "SANDBOX_EXEC__EXECUTION_TOKEN_PUBLIC_KEY": active_execution_token_public_key_b64(),
+        "SERVER__HOST": TEST_HTTP_HOST,
+        "SERVER__PORT": str(TEST_SANDBOX_PORT),
     }
+    fcm_env = stack_fcm_env()
     return (
     GranianService(
         name="secrets",
@@ -370,6 +373,7 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         port=9004,
         readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
         env={
+            **fcm_env,
             "HOSTNAME": "frontend-e2e-pod",
         },
     ),
@@ -409,7 +413,7 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
     GranianService(name="voice", app_path="apps.voice.main:app", port=9015, readiness_timeout=STACK_READINESS_TIMEOUT_SEC),
     GranianService(
         name="sandbox",
-        app_path="apps.sandbox.main:app",
+        app_path=None,
         port=TEST_SANDBOX_PORT,
         readiness_timeout=max(STACK_READINESS_TIMEOUT_SEC, 300.0),
         env=sandbox_env,
@@ -436,6 +440,7 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         name="realtime",
         app_path="apps.realtime.main:app",
         port=9025,
+        env=fcm_env,
         readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
     ),
     GranianService(
@@ -643,7 +648,11 @@ def _build_process_env(service_env: dict[str, str]) -> dict[str, str]:
     return process_env
 
 
-def _granian_command(service: GranianService) -> list[str]:
+def _http_command(service: GranianService) -> list[str]:
+    if service.app_path is None:
+        from scripts.testing.sandbox_kata import sandbox_binary
+
+        return [str(sandbox_binary()), "serve"]
     return [
         sys.executable,
         "-m",
@@ -739,7 +748,7 @@ def _probe_sandbox_capabilities_manifest() -> str | None:
 def _probe_sandbox_python_execute() -> str | None:
     claims = CapabilityExecutionTokenClaims(
         company_id="system",
-        user_id="test_stack_probe_user",
+        user_id="system",
         flow_id="test_stack_probe_flow",
         branch_id="main",
         session_id="test_stack_probe_flow:test_stack_probe_context",
@@ -799,27 +808,15 @@ def _probe_sandbox_python_execute() -> str | None:
     return None
 
 
-def _warm_sandbox_caches() -> list[str]:
-    """Прогрев sandbox-кэшей до pytest: npm/pip install под flock
-    здесь идёт один раз серийно — в параллельных тестах только fast-path,
-    иначе первый попавшийся тест держит лок минуты, а остальные висят в setup."""
-    from apps.sandbox.services.libraries import (
-        ensure_node_lsp_modules,
-        ensure_node_sandbox_modules,
-        ensure_python_sandbox_site,
-    )
+def _prepare_editor_packages() -> list[str]:
+    """Установить пакеты редактора один раз до запуска параллельных тестов."""
+    from scripts.dev.editor_packages import ensure_editor_packages
 
-    errors: list[str] = []
-    for name, ensure in (
-        ("python_sandbox_site", ensure_python_sandbox_site),
-        ("node_sandbox_modules", ensure_node_sandbox_modules),
-        ("node_lsp_modules", ensure_node_lsp_modules),
-    ):
-        try:
-            _ = ensure()
-        except Exception as exc:  # noqa: BLE001 — сбор ошибок для отчёта стека
-            errors.append(f"sandbox cache {name}: {exc}")
-    return errors
+    try:
+        ensure_editor_packages()
+    except (OSError, RuntimeError, ValueError) as exc:
+        return [f"editor packages: {exc}"]
+    return []
 
 
 def _run_sandbox_execute_probes() -> list[str]:
@@ -887,7 +884,7 @@ def _spawn_granian(service: GranianService) -> tuple[subprocess.Popen[bytes], St
     log_handle = open(log_path, "w", buffering=1, encoding="utf-8", errors="replace")
     err_handle = open(err_path, "w", buffering=1, encoding="utf-8", errors="replace")
     process = subprocess.Popen(
-        _granian_command(service),
+        _http_command(service),
         stdout=log_handle,
         stderr=err_handle,
         env=_build_process_env(service.env),
@@ -969,8 +966,15 @@ def _wait_taskiq_ready(
                     f"stderr tail:\n{_tail_file(err_path)}\n"
                     f"stdout tail:\n{_tail_file(log_path)}"
                 )
-            if _taskiq_stream_ready(client, service.stream_name):
-                return None
+            try:
+                if _taskiq_stream_ready(client, service.stream_name):
+                    return None
+            except (redis_exceptions.TimeoutError, redis_exceptions.ConnectionError):
+                # A transient Redis probe failure during cold startup is not
+                # readiness. Keep the same deadline and check the worker on every pass.
+                if cancel.wait(1.0):
+                    break
+                continue
             time.sleep(0.25)
         if cancel.is_set():
             return f"{service.name}: readiness прерван"
@@ -1111,7 +1115,7 @@ def _cleanup(*, dry_run: bool = False) -> int:
     services = build_granian_services()
     catalog = ProcessCatalog(
         ports={service.port for service in services},
-        granian=tuple(service.app_path for service in services),
+        granian=tuple(service.app_path for service in services if service.app_path is not None),
         taskiq=(*(item.worker_module for item in build_taskiq_worker_services()), "apps.scheduler.scheduler:scheduler"),
     )
     return cleanup(catalog, dry_run=dry_run)
@@ -1180,7 +1184,7 @@ def cmd_up(*, infra: bool) -> int:
             max_workers=len(processes) + len(EXTERNAL_READINESS) + 1
         ) as pool:
             futures: list[Future[str | None]] = []
-            cache_future = pool.submit(_warm_sandbox_caches)
+            cache_future = pool.submit(_prepare_editor_packages)
             for granian_service in granian_services:
                 futures.append(
                     pool.submit(
@@ -1316,6 +1320,8 @@ class _Args(argparse.Namespace):
     command: str = ""
     infra: bool = False
     dry_run: bool = False
+    wait_for_stack: bool = False
+    pytest_after: list[str] | None = None
 
 
 def main() -> int:
@@ -1323,21 +1329,35 @@ def main() -> int:
     _ = parser.add_argument("command", choices=("preflight", "up", "down", "status", "cleanup"))
     _ = parser.add_argument("--infra", action="store_true", help="Управлять также контейнерами стенда")
     _ = parser.add_argument("--dry-run", action="store_true")
+    _ = parser.add_argument("--wait-for-stack", action="store_true", help="Дождаться освобождения стенда")
+    _ = parser.add_argument("--pytest-after", nargs=argparse.REMAINDER, help="Запустить pytest без смены владельца стенда")
     args = parser.parse_args(namespace=_Args())
+    if args.pytest_after is not None and (args.command != "up" or not args.pytest_after):
+        parser.error("--pytest-after requires up and pytest arguments")
     if args.dry_run:
         if args.command != "cleanup":
             parser.error("--dry-run requires cleanup")
         return _cleanup(dry_run=True)
     if args.command == "status":
         return cmd_status()
-    with acquire_stack():
+    with acquire_stack(wait=args.wait_for_stack) as lease:
         if args.command == "cleanup":
             return _cleanup()
         if args.command == "preflight":
             _preflight()
             return 0
         if args.command == "up":
-            return cmd_up(infra=args.infra)
+            result = cmd_up(infra=args.infra)
+            if result != 0 or args.pytest_after is None:
+                return result
+            # Keep the configured providers and migrations intact until the suite finishes.
+            fd = lease.fileno()
+            return subprocess.run(
+                [sys.executable, "-m", "pytest", *args.pytest_after],
+                env={**os.environ, STACK_LOCK_FD: str(fd)},
+                pass_fds=(fd,),
+                check=False,
+            ).returncode
         result = cmd_down()
         if result == 0 and args.infra:
             _ = subprocess.run(["make", "--no-print-directory", "_test-infra-down"], check=True)

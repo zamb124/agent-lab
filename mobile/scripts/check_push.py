@@ -1,7 +1,6 @@
 """По умолчанию офлайн. PUSH_CHECK_OAUTH=1 проверяет FCM без отправки уведомлений."""
 
 import asyncio
-import base64
 import os
 import sys
 from pathlib import Path
@@ -12,33 +11,24 @@ from core.config import get_settings
 from core.push.channels import build_push_channels
 from core.push.fcm_credentials import resolve_fcm_credentials
 from core.push.products import product_catalog
-from core.types import parse_json_object, require_json_array, require_json_object
-
-
-def firebase_status(package: str, project: str | None, from_env: bool) -> str:
-    path = Path.home() / ".android-keys" / package / "google-services.json"
-    encoded = os.environ.get("ANDROID_GOOGLE_SERVICES_JSON_BASE64") if from_env else None
-    if not encoded and not path.is_file():
-        return "нет google-services.json"
-    raw = base64.b64decode(encoded) if encoded else path.read_bytes()
-    config = parse_json_object(raw, "google-services.json")
-    packages: set[str] = set()
-    for entry in require_json_array(config["client"]):
-        client = require_json_object(require_json_object(entry)["client_info"])
-        android = client.get("android_client_info")
-        if isinstance(android, dict) and isinstance(name := android.get("package_name"), str):
-            packages.add(name)
-    if package not in packages:
-        return "нет пакета в Firebase"
-    if not project:
-        return "нет серверного ключа"
-    if require_json_object(config["project_info"])["project_id"] != project:
-        return "разные проекты Firebase на сервере и устройстве"
-    return "OK"
+from mobile.scripts.firebase_profile import (
+    RELEASE_CLIENTS,
+    TEST_ROOT,
+    android_settings,
+    firebase_status,
+)
 
 
 async def main() -> int:
-    settings = get_settings()
+    clients = RELEASE_CLIENTS
+    profile_name = os.environ.get("PUSH_PROFILE")
+    if profile_name not in (None, "test", "production"):
+        raise ValueError("Unknown push profile")
+    if os.environ.get("PUSH_TEST_FCM_FILE") or profile_name == "test" or (not profile_name and TEST_ROOT.exists()):
+        settings, clients = android_settings()
+        print("FCM ·", "тестовый профиль" if clients == TEST_ROOT else "изолированная проверка")
+    else:
+        settings = get_settings().model_copy(deep=True)
     if os.environ.get("PUSH_PROFILE") == "production":
         root = Path.home() / ".config/linnex/push/production"
         key, = root.glob("AuthKey_*.p8")
@@ -67,13 +57,16 @@ async def main() -> int:
             apns = "нет ключа"
         credentials = resolve_fcm_credentials(profile)
         project = credentials.project_id if credentials else None
-        android = firebase_status(app.android, project, bool(requested))
+        android = firebase_status(app.android, project, bool(requested) and clients == RELEASE_CLIENTS, clients)
         print(name, "·", provider, "·", ", ".join(app.push.routes), "· APNs", apns, "· Android", android)
-        ready &= active.apns_push is not None and android == "OK"
-        if os.environ.get("PUSH_CHECK_OAUTH") == "1" and active.fcm_push and provider not in checked:
+        ready &= active.apns_push is not None and android == "OK" and active.fcm_push is not None
+        if os.environ.get("PUSH_CHECK_OAUTH") == "1" and active.fcm_push and provider not in checked and android == "OK":
             checked.add(provider)
             try:
                 await active.fcm_push.check_authorization()
+            except PermissionError as exc:
+                print(provider, "· FCM ·", exc)
+                ready = False
             except httpx2.HTTPError:
                 print(provider, "· FCM · ошибка соединения с Google")
                 ready = False
@@ -81,10 +74,10 @@ async def main() -> int:
                 print(provider, "· FCM · не удалось получить токен Google, проверьте сервисный аккаунт")
                 ready = False
             else:
-                print(provider, "· FCM · получен токен Google")
+                print(provider, "· FCM · Google подтвердил права отправителя (validate_only)")
             finally:
                 await active.fcm_push.aclose()
-    print("Проверены локальные параметры. Права провайдеров и получение на устройстве требуют тестового push.")
+    print("Для подтверждения получения на устройстве нужен тестовый push.")
     return 0 if ready else 1
 
 

@@ -28,6 +28,7 @@
 
 import { flowCodeLanguageIconName } from '../../_helpers/flows-code-languages.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
+import { resourcesBundleResource } from '../../events/resources/resources-bundle.resource.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -424,7 +425,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                 font-size: var(--text-sm); color: var(--text-secondary);
             }
             .memory-card + .memory-card, flows-memory-catalog {
-                border-top: 1px solid var(--border);
+                border-top: 1px solid var(--border-default);
                 padding-top: var(--space-3);
             }
             .focus-stage .memory-block { width: min(100%, 52rem); margin-inline: auto; }
@@ -436,10 +437,10 @@ export class FlowsLlmNodeEditor extends PlatformElement {
             }
             .memory-options [data-memory-catalog] { justify-self: stretch; }
             .memory-empty-card[data-memory-catalog] {
-                background: var(--bg-secondary); border: 1px solid var(--border);
+                background: var(--bg-secondary); border: 1px solid var(--border-default);
             }
             .memory-empty-card[data-memory-catalog]:hover { border-color: var(--accent); }
-            .memory-empty-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+            .memory-empty-card:focus-visible { outline: var(--focus-outline); }
             .memory-card {
                 min-width: 0;
                 display: flex; flex-direction: column; gap: var(--space-2);
@@ -470,13 +471,13 @@ export class FlowsLlmNodeEditor extends PlatformElement {
             }
             .memory-full-editor {
                 margin-top: var(--space-2);
-                border-top: 1px solid var(--border);
+                border-top: 1px solid var(--border-default);
                 padding-top: var(--space-2);
             }
         `,
     ];
     private _editor: ControllerFor<'flows/editor'>;
-    private _resources: ResourceController;
+    private readonly _resourceItems;
     private _agentSkills: ResourceController;
     private _llmContextParent: OpController;
     private _memoryAggregateOp: ControllerFor<'crm/entity_aggregate'> | null;
@@ -507,7 +508,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         this.focusMode = false;
         this.focusSection = 'prompt';
         this._editor = this.useOp('flows/editor');
-        this._resources = this.useResource('flows/resources');
+        this._resourceItems = this.select(resourcesBundleResource.selectors.all);
         this._agentSkills = this.useResource('flows/agent_skills', { autoload: true });
         this._llmContextParent = this.useOp('flows/llm_context_resolve_parent');
         this._memoryAggregateOp = null;
@@ -546,11 +547,15 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         });
     }
 
+    override willUpdate(changedProperties: PropertyValues): void {
+        super.willUpdate(changedProperties);
+        this._scheduleParentContextRefresh();
+        this._scheduleMemoryPulseRefresh();
+    }
+
     override updated(changedProperties: PropertyValues): void {
         super.updated(changedProperties);
         this._consumePendingCanvasTool();
-        this._scheduleParentContextRefresh();
-        this._scheduleMemoryPulseRefresh();
     }
 
     override connectedCallback(): void {
@@ -784,7 +789,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
 
     _llmContextResourceOptions() {
         const values = [{ value: '', label: this.t('llm_node_editor.context_resource_auto') }];
-        const catalog = Array.isArray(this._resources.items) ? this._resources.items : [];
+        const catalog = this._resourceItems.value;
         const flowRes = this._flowBranchResources();
         const nodeResources = this.nodeConfig?.resources && typeof this.nodeConfig.resources === 'object'
             ? this.nodeConfig.resources
@@ -833,7 +838,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
     }
 
     _modelResource(key: string) {
-        const items = Array.isArray(this._resources.items) ? this._resources.items : [];
+        const items = this._resourceItems.value;
         const resources: Record<string, unknown> = { ...this._flowBranchResources() };
         for (const [id, ref] of Object.entries(asObject(this.nodeConfig?.resources))) {
             if (id in resources && isPlainObject(ref) && ref.resource_id === id && !ref.config) continue;
@@ -1507,7 +1512,6 @@ export class FlowsLlmNodeEditor extends PlatformElement {
             return;
         }
         this._memoryPulseLoadedFor = namespace;
-        this._memoryPulse = null;
         void this._loadMemoryPulse(namespace);
     }
 

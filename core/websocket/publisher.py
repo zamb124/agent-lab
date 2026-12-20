@@ -18,7 +18,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from enum import StrEnum
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 from core.events import (
     assert_platform_event_type,
@@ -61,6 +61,27 @@ class NotificationAction(BaseModel):
     data: JsonObject = Field(default_factory=dict)
 
 
+class PushPresentation(BaseModel, extra="forbid", frozen=True):
+    """Данные для общедоступного баннера. Переход всегда берётся из action_url."""
+
+    image_url: str | None = Field(
+        default=None, max_length=256,
+        pattern=r"^https://linnex\.io/static/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:png|jpg|jpeg)$",
+    )
+    countdown_until: AwareDatetime | None = None
+    timer_id: str | None = Field(default=None, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$")
+    end_timer: bool = False
+
+    @model_validator(mode="after")
+    def validate_timer(self) -> "PushPresentation":
+        if self.end_timer:
+            if not self.timer_id or self.countdown_until is not None:
+                raise ValueError("Ending a timer requires its ID and no new deadline")
+        elif self.timer_id and self.countdown_until is None:
+            raise ValueError("A timer ID needs a deadline or an explicit end")
+        return self
+
+
 class Notification(BaseModel):
     """Уведомление для пользователя — `PlatformEvent(notify/…)` + системный push."""
 
@@ -74,6 +95,7 @@ class Notification(BaseModel):
     data: JsonObject = Field(default_factory=dict)
     service: str
     priority: str = "normal"
+    presentation: PushPresentation | None = None
     push_products: list[str] | None = None
     action_url: str | None = None
     action_label: str | None = None
@@ -91,11 +113,11 @@ def _notification_payload(notification: Notification) -> JsonObject:
     return parse_json_object(notification.model_dump_json(by_alias=True), "Notification")
 
 
-async def notify_user(user_id: str, notification: Notification) -> None:
+async def notify_user(user_id: str, notification: Notification, *, company_id: str | None = None) -> None:
     """Одна публикация для центра уведомлений и подписанных устройств."""
     event_type = _event_type_for(notification)
     payload = _notification_payload(notification)
-    await publish_event_to_user(user_id, event_type, payload)
+    await publish_event_to_user(user_id, event_type, payload, company_id=company_id)
     logger.info(
         "websocket.notification.published.user.service.kind",
         user=user_id,

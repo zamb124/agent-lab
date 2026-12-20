@@ -15,6 +15,13 @@ import { storageGet } from './platform-storage.js';
 export const LAST_NAMESPACE_STORAGE_KEY = platformStorageKey('crm', 'last_namespace_by_company');
 const ALL_NAMESPACES_SENTINEL = '__ALL__';
 
+export function requireNamespaceName(value: unknown): string {
+    if (typeof value !== 'string' || !value.trim() || value === ALL_NAMESPACES_SENTINEL) {
+        throw new Error('A namespace card requires a namespace name');
+    }
+    return value;
+}
+
 /**
  * @returns {Record<string, string> | null}
  */

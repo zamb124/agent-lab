@@ -8,16 +8,12 @@ from apps.flows.src.services.tool_definition_backfill import (
     BUILTIN_TOOL_DEFINITION_VERSION,
     iter_builtin_tool_definitions,
 )
-from apps.flows.tools.builtin_specs import BUILTIN_TOOL_SPECS
+from apps.flows.tools.builtin_catalog import builtin_tools
 
 
 def test_iter_builtin_tool_definitions_count_matches_specs() -> None:
     definitions = iter_builtin_tool_definitions()
-    expected = [
-        spec
-        for spec in BUILTIN_TOOL_SPECS
-        if not spec[1].startswith("stock_")
-    ]
+    expected = [key for key in builtin_tools() if not key.startswith("stock_")]
     assert len(definitions) == len(expected)
 
 

@@ -270,17 +270,10 @@ export class FrontendCrawlProfileSettingsModal extends PlatformFormModal {
         `;
     }
 
-    override renderFooter() {
-        return html`
-            <div class="form-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('crawl_report_page.cancel')}
-                </button>
-                <button type="button" class="btn btn-primary" ?disabled=${this.loading} @click=${() => this._performSave()}>
-                    ${this.t('crawl_report_page.save')}
-                </button>
-            </div>
-        `;
+    protected override footerSubmit() {
+        return {
+            label: this.t('crawl_report_page.save'),
+        };
     }
 }
 

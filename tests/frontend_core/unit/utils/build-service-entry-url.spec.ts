@@ -16,6 +16,15 @@ describe('buildFrontendPublicPath', () => {
         }
     };
 
+    it('keeps Capacitor on the unified gateway even on a local development domain', () => {
+        withWindow({ hostname: 'tenant.lvh.me', port: '19493', protocol: 'https:' }, () => {
+            window.Capacitor = { isNativePlatform: () => true };
+            expect(buildServiceEntryUrl('flows')).toBe('/flows');
+            expect(buildServiceEntryUrl('frontend')).toBe('/dashboard');
+            expect(buildFrontendPublicPath('/agent')).toBe('/agent');
+        });
+    });
+
     it('routes a desktop product through the frontend without a service port', () => {
         withWindow({ hostname: 'localhost', port: '8001', protocol: 'http:' }, () => {
             expect(buildServiceEntryUrl('linnex-agent')).toBe('http://localhost:8002/products/linnex-agent');

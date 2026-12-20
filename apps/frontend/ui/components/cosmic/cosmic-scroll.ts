@@ -12,6 +12,7 @@
  * нативный instant scrollIntoView).
  */
 import type Lenis from 'lenis';
+import type { PlatformElement } from '@platform/lib/platform-element/index.js';
 import type { CosmicScene } from './cosmic-scene.js';
 import type { CosmicRail } from './cosmic-rail.js';
 
@@ -25,7 +26,7 @@ interface ChapterSection {
 }
 
 export class CosmicScrollController {
-    private _root: HTMLElement;
+    private _root: PlatformElement;
     private _scene: CosmicScene;
     private _rail: CosmicRail;
     private _lenis: Lenis | null = null;
@@ -34,10 +35,11 @@ export class CosmicScrollController {
     private _mutationObserver: MutationObserver | null = null;
     private _raf = 0;
     private _running = false;
+    private _dirty = false;
     private _reduced = false;
     private _activeChapter = -1;
 
-    constructor(root: HTMLElement, scene: CosmicScene, rail: CosmicRail) {
+    constructor(root: PlatformElement, scene: CosmicScene, rail: CosmicRail) {
         this._root = root;
         this._scene = scene;
         this._rail = rail;
@@ -49,14 +51,18 @@ export class CosmicScrollController {
 
     async start(): Promise<void> {
         this._reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        if (!this._reduced) {
+        this._running = true;
+        if (!this._reduced && window.matchMedia('(pointer: fine)').matches) {
             const { default: LenisCtor } = await import('lenis');
+            if (!this._running) return;
             this._lenis = new LenisCtor({
                 lerp: 0.09,
                 smoothWheel: true,
                 wheelMultiplier: 1,
             });
         }
+        this._root.useDomEvent(window, 'scroll', this._schedule, { passive: true });
+        this._root.useDomEvent(window, 'resize', this._schedule);
         this._collectChapters();
         this._resizeObserver = new ResizeObserver(() => this._collectChapters());
         this._resizeObserver.observe(this._root);
@@ -68,13 +74,12 @@ export class CosmicScrollController {
             attributeFilter: ['data-cosmic-label', 'data-cosmic-hue'],
             subtree: true,
         });
-        this._running = true;
-        this._raf = requestAnimationFrame(this._frame);
     }
 
     stop(): void {
         this._running = false;
         cancelAnimationFrame(this._raf);
+        this._raf = 0;
         if (this._lenis !== null) {
             this._lenis.destroy();
             this._lenis = null;
@@ -118,7 +123,14 @@ export class CosmicScrollController {
         this._chapters = found;
         this._rail.chapterCount = found.length;
         this._activeChapter = -1;
+        this._schedule();
     }
+
+    // Нативная прокрутка не требует цикла кадров в покое.
+    private _schedule = (): void => {
+        this._dirty = true;
+        if (this._running && !this._raf) this._raf = requestAnimationFrame(this._frame);
+    };
 
     private _frame = (time: number): void => {
         if (!this._running) {
@@ -127,6 +139,9 @@ export class CosmicScrollController {
         if (this._lenis !== null) {
             this._lenis.raf(time);
         }
+        this._raf = this._lenis ? requestAnimationFrame(this._frame) : 0;
+        if (!this._dirty) return;
+        this._dirty = false;
         const vh = window.innerHeight;
         const scrollY = window.scrollY;
         const doc = Math.max(1, this._root.scrollHeight - vh);
@@ -160,7 +175,5 @@ export class CosmicScrollController {
             this._rail.chapterIndex = activeIndex;
             this._rail.chapterLabel = chapter.label;
         }
-
-        this._raf = requestAnimationFrame(this._frame);
     };
 }

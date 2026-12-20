@@ -1,3 +1,4 @@
+import { MOBILE_MAX_WIDTH_PX } from '../utils/viewport-breakpoints.js';
 import type { ClientToolsHandler } from '../flow-ui/runtime/flow-ui-client.js';
 import { prepareChatStorage } from '../utils/platform-storage.js';
 import { mobileShell, reportRenderedRoute } from '../utils/mobile-shell.js';
@@ -49,7 +50,7 @@ import type { PlatformEvent } from '../events/contract.js';
 import { isI18nBundleReady, translate } from '../events/effects/i18n.effect.js';
 import { mergePlatformI18nVars } from '../utils/platform-i18n-vars.js';
 import { CoreAuthEvents } from '../events/effects/auth.effect.js';
-import { redirectToLogin } from '../utils/auth-redirect.js';
+import { mobileLauncherTarget, redirectToLogin } from '../utils/auth-redirect.js';
 import { nextModalLayerZIndex } from '../utils/modal-z-stack.js';
 import type { PlatformFactory } from '../events/factory-registry.js';
 import { collectFactories } from '../events/factories/register.js';
@@ -273,7 +274,7 @@ export class PlatformApp extends PlatformElement {
                 display: contents;
             }
             /* The frame owns system insets even when a full-screen route hides both bars. */
-            @media (max-width: 767px), (pointer: coarse) {
+            @media (max-width: ${MOBILE_MAX_WIDTH_PX}px), (pointer: coarse) {
                 .route-frame[data-workspace] {
                     box-sizing: border-box;
                     display: flex;
@@ -296,7 +297,7 @@ export class PlatformApp extends PlatformElement {
                     min-height: 0;
                 }
             }
-            @media (max-width: 767px) {
+            @media (max-width: ${MOBILE_MAX_WIDTH_PX}px) {
                 /* Safari после фокуса может оставить layout viewport больше visualViewport.
                    Вкладки и закрытый launcher привязаны к размерам одной оболочки. */
                 :host { position: relative; background: var(--bg-primary); }
@@ -476,6 +477,8 @@ export class PlatformApp extends PlatformElement {
     getServiceEffects(): EventEffect[] { return []; }
     rendersUnauthenticated(): boolean { return false; }
     shouldRenderPlatformAssistant(_routeKey: string | null, _params: Record<string, string>): boolean { return true; }
+    /** Скрывает только плавающую кнопку. Ассистент остаётся доступен из шапки. */
+    shouldShowAssistantLauncher(_routeKey: string | null): boolean { return true; }
     async getPlatformAssistantContextVariables(_routeKey: string, _params: Record<string, string>): Promise<Record<string, unknown>> { return {}; }
 
     /** Подкласс: false — не дергать GET /api/auth/me при connect (публичные страницы). */
@@ -505,7 +508,7 @@ export class PlatformApp extends PlatformElement {
         this._ensureRouteMotionSubscription();
         if (this._userLoadDispatched) return;
         this._userLoadDispatched = true;
-        if (mobileShell && window.Capacitor?.getPlatform?.() === 'android') {
+        if (mobileShell && !mobileLauncherTarget(new URL(location.href))) {
             try {
                 await prepareChatStorage();
             } catch (error) {
@@ -711,7 +714,7 @@ export class PlatformApp extends PlatformElement {
                     branchId: config.branchId,
                     baseUrl: '/flows',
                     profile: 'spa',
-                    showLauncher: config.showLauncher,
+                    showLauncher: config.showLauncher && this.shouldShowAssistantLauncher(routeKey),
                     launcherPosition,
                     getRequestHeaders: async () => ({}),
                     serviceId: config.serviceId,
@@ -733,15 +736,13 @@ export class PlatformApp extends PlatformElement {
         const auth = this._authSelect ? this._authSelect.value : null;
         const route = this._routerSelect ? this._routerSelect.value : null;
 
-        if (!auth || auth.status === 'unknown' || auth.status === 'validating') {
+        if (!auth || auth.status === 'unknown' || auth.status === 'validating'
+            || (auth.status === 'unauthenticated' && !this.rendersUnauthenticated())) {
             return html`
-                <div class="loading-container">
+                <div class="loading-container" aria-busy="true">
                     <platform-spinner size="xl"></platform-spinner>
                 </div>
             `;
-        }
-        if (auth.status === 'unauthenticated' && !this.rendersUnauthenticated()) {
-            return html`<div>Redirecting...</div>`;
         }
         if (auth.status === 'error') {
             return html`<platform-shell-page kind="server-error"></platform-shell-page>`;

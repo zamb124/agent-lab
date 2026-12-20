@@ -19,7 +19,7 @@
 | Поле | Значение |
 |------|----------|
 | **applicationId** (package name) | `io.linnex.app` (тот же, что iOS bundle id; не менять после первого релиза). |
-| **App name** | `Linnex` (≤30 символов). |
+| **App name** | [Экспорт ASO](ASO.md) → `linnex/play/<локаль>/title.txt`. |
 | **Default language** | Russian (ru-RU). Дополнительно — English (en-US). |
 | **Category** | Productivity (основная) или Business. |
 | **Tags** | `Productivity`, `Business`, `Communication`. |
@@ -28,64 +28,18 @@
 
 ---
 
-## Main store listing — тексты (Russian)
+## Main store listing
 
-| Поле | Лимит | Черновик (RU) |
-|------|-------|----------------|
-| **App name** | 30 | `Linnex` |
-| **Short description** | 80 | `AI-агенты, чаты, видеозвонки, граф контактов и база знаний — в одном клиенте.` |
-| **Full description** | 4000 | См. ниже. |
+Для русского и английского языков возьмите `title.txt`, `short_description.txt` и `full_description.txt` из [экспорта ASO](ASO.md). Для Google Play используйте `linnex/play/ru-RU` и `linnex/play/en-US`.
 
-### Full description (RU, черновик)
+При проверке английской локали учитывайте ограничения клиента.
 
-```
-Linnex — платформа для автоматизации бизнеса и совместной работы команд.
-
-В одном клиенте:
-• AI Studio — конструктор AI-агентов и сценариев (flows)
-• Sync — чаты, треды, голосовые, видеозвонки и совместная работа
-• NetWorkle — CRM на базе графа контактов и связей
-• Knowledge Base — умная база знаний с семантическим поиском
-• Documents — совместное редактирование документов
-
-Android-клиент Linnex — нативная оболочка для платформы. Логин, выбор компании, управление ролями и биллингом — там же, что и в браузере; приложение добавляет нативные уведомления, оффлайн-заглушку и быстрый доступ через иконку в системе.
-
-Подходит для команд от 3 человек: тех, кто строит AI-ассистентов на базе своих данных и общается в единой среде, не разнося чаты, агенты и базу знаний по разным сервисам.
-
-Узнать больше: https://linnex.io
-```
+> The Linnex Android client is a native shell over the platform: sign in, switch companies, check usage and receive native push notifications. Billing is read-only. The app does not offer purchases, balance top-ups or plan changes.
 
 ### Tags / Categorization
 
 - Primary category: **Productivity**
 - Tags (выбрать из списка Google): **Productivity tools**, **Communication**, **Project management**
-
----
-
-## Main store listing — тексты (English, опционально)
-
-| Поле | Лимит | Черновик (EN) |
-|------|-------|----------------|
-| **App name** | 30 | `Linnex` |
-| **Short description** | 80 | `AI agents, chat, video calls, CRM and knowledge base in one client.` |
-| **Full description** | 4000 | См. ниже. |
-
-```
-Linnex is a platform for business automation and team collaboration.
-
-In a single app:
-• AI Studio — visual builder for AI agents and workflows
-• Sync — chat, threads, voice messages, and video calls
-• NetWorkle — CRM with a contact graph
-• Knowledge Base — smart documents with semantic search
-• Documents — collaborative editing
-
-The Linnex Android client is a native shell over the platform: the same login, company switch, roles, and billing as in the browser, plus native push notifications, an offline screen, and a system app icon for quick access.
-
-Built for teams of 3+ who build AI assistants on top of their own data and want chats, agents, and knowledge in one place.
-
-Learn more: https://linnex.io
-```
 
 ---
 
@@ -130,7 +84,7 @@ Learn more: https://linnex.io
 
 ```
 Первая публичная сборка Linnex для Android: чаты Sync с голосом и видеозвонками, AI-агенты, CRM, база знаний.
-Поддержка push-уведомлений (FCM) и App Links на linnex.io, linnex.io, humanetic.ru и agents-lab.ru.
+Поддержка push-уведомлений (FCM) и App Links на linnex.io.
 ```
 
 ---

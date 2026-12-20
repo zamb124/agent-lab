@@ -9,3 +9,10 @@ def utcnow() -> datetime:
 
 def utcnow_iso() -> str:
     return utcnow().isoformat()
+
+
+def ensure_utc(value: datetime) -> datetime:
+    """База возвращает UTC без смещения, внешние календари могут указывать свой пояс."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)

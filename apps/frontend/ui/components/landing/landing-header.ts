@@ -2,6 +2,7 @@
  * Шапка лендинга — шапка лендинга с навигацией
  */
 import { html, css } from 'lit';
+import { prefersReducedMotion } from '@platform/lib/utils/motion.js';
 import '@platform/lib/components/platform-icon.js';
 import { classMap } from 'lit/directives/class-map.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -63,29 +64,6 @@ export class LandingHeader extends PlatformElement {
                 overflow: visible;
             }
             
-            .logo-icon {
-                width: 32px;
-                height: 32px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-            }
-            
-            .logo-icon img {
-                width: 100%;
-                height: 100%;
-                object-fit: contain;
-            }
-            
-            .logo-text {
-                font-family: var(--font-sans); letter-spacing: var(--tracking-tight);
-                font-size: 18px;
-                font-weight: 500;
-                color: var(--text-secondary);
-                overflow: hidden;
-                text-overflow: ellipsis;
-            }
-
             .logo-wordmark {
                 height: 40px;
                 width: auto;
@@ -107,7 +85,7 @@ export class LandingHeader extends PlatformElement {
                 font-family: var(--font-sans);
                 font-size: 16px;
                 text-decoration: none;
-                transition: color 0.3s;
+                transition: color var(--motion-duration-micro) var(--motion-ease-standard);
                 white-space: nowrap;
             }
 
@@ -136,7 +114,7 @@ export class LandingHeader extends PlatformElement {
                 font-family: var(--font-sans);
                 font-weight: 400;
                 text-decoration: none;
-                transition: color 0.3s;
+                transition: color var(--motion-duration-micro) var(--motion-ease-standard);
                 white-space: nowrap;
                 cursor: pointer;
                 background: none;
@@ -147,7 +125,7 @@ export class LandingHeader extends PlatformElement {
             .nav-dropdown-trigger svg {
                 width: 12px;
                 height: 12px;
-                transition: transform 0.3s;
+                transition: transform var(--motion-duration-micro) var(--motion-ease-standard);
             }
             
             .nav-dropdown.open .nav-dropdown-trigger svg {
@@ -161,18 +139,20 @@ export class LandingHeader extends PlatformElement {
                 transform: translateX(-50%) translateY(8px) scale(0.97);
                 transform-origin: top center;
                 margin-top: 16px;
-                min-width: 620px;
+                width: min(860px, 75vw);
                 max-width: calc(100vw - 48px);
                 background: var(--glass-solid-strong);
                 backdrop-filter: blur(var(--glass-blur-subtle));
                 border: 1px solid var(--glass-border-medium);
                 border-radius: var(--radius-lg);
                 padding: 14px;
-                display: none;
-                grid-template-columns: repeat(4, 1fr);
+                display: grid;
+                visibility: hidden;
+                pointer-events: none;
+                grid-template-columns: repeat(4, minmax(0, 1fr));
                 gap: 8px;
                 box-shadow: var(--glass-shadow-strong), 0 0 40px color-mix(in srgb, var(--marketing-cosmic-cyan) 8%, transparent);
-                max-height: calc(100vh - 96px);
+                max-height: calc(100dvh - var(--marketing-header-height) - var(--space-6));
                 overflow-y: auto;
                 opacity: 0;
             }
@@ -187,15 +167,11 @@ export class LandingHeader extends PlatformElement {
             }
 
             .nav-dropdown.open .nav-dropdown-menu {
-                display: grid;
-                animation: nav-menu-in var(--motion-duration-layout) var(--motion-ease-emphasized) forwards;
-            }
-
-            @keyframes nav-menu-in {
-                to {
-                    opacity: 1;
-                    transform: translateX(-50%) translateY(0) scale(1);
-                }
+                opacity: 1;
+                visibility: visible;
+                pointer-events: auto;
+                transform: translateX(-50%);
+                transition-delay: 0s;
             }
 
             .product-nav-card {
@@ -212,44 +188,6 @@ export class LandingHeader extends PlatformElement {
                 background: var(--marketing-cosmic-glass);
                 overflow: hidden;
                 transition: var(--motion-transition-interactive);
-                opacity: 0;
-            }
-
-            .nav-dropdown.open .product-nav-card,
-            .mobile-menu.active .product-nav-card {
-                animation: nav-tile-in var(--motion-duration-layout) var(--motion-ease-emphasized) both;
-            }
-
-            .nav-dropdown.open .product-nav-card:nth-child(1),
-            .mobile-menu.active .product-nav-card:nth-child(1) { animation-delay: 0.02s; }
-            .nav-dropdown.open .product-nav-card:nth-child(2),
-            .mobile-menu.active .product-nav-card:nth-child(2) { animation-delay: 0.05s; }
-            .nav-dropdown.open .product-nav-card:nth-child(3),
-            .mobile-menu.active .product-nav-card:nth-child(3) { animation-delay: 0.08s; }
-            .nav-dropdown.open .product-nav-card:nth-child(4),
-            .mobile-menu.active .product-nav-card:nth-child(4) { animation-delay: 0.11s; }
-            .nav-dropdown.open .product-nav-card:nth-child(5),
-            .mobile-menu.active .product-nav-card:nth-child(5) { animation-delay: 0.14s; }
-            .nav-dropdown.open .product-nav-card:nth-child(6),
-            .mobile-menu.active .product-nav-card:nth-child(6) { animation-delay: 0.17s; }
-            .nav-dropdown.open .product-nav-card:nth-child(7),
-            .mobile-menu.active .product-nav-card:nth-child(7) { animation-delay: 0.20s; }
-            .nav-dropdown.open .product-nav-card:nth-child(8),
-            .mobile-menu.active .product-nav-card:nth-child(8) { animation-delay: 0.23s; }
-            .nav-dropdown.open .product-nav-card:nth-child(9),
-            .mobile-menu.active .product-nav-card:nth-child(9) { animation-delay: 0.26s; }
-            .nav-dropdown.open .product-nav-card:nth-child(10),
-            .mobile-menu.active .product-nav-card:nth-child(10) { animation-delay: 0.29s; }
-
-            @keyframes nav-tile-in {
-                from {
-                    opacity: 0;
-                    transform: translateY(10px) scale(0.94);
-                }
-                to {
-                    opacity: 1;
-                    transform: translateY(0) scale(1);
-                }
             }
 
             .product-nav-card::before {
@@ -258,7 +196,7 @@ export class LandingHeader extends PlatformElement {
                 inset: 0;
                 border-radius: inherit;
                 background: radial-gradient(
-                    120px circle at var(--tile-glow-x, 50%) var(--tile-glow-y, 0%),
+                    120px circle at 50% 0%,
                     color-mix(in srgb, var(--marketing-cosmic-cyan) 14%, transparent),
                     transparent 70%
                 );
@@ -330,13 +268,6 @@ export class LandingHeader extends PlatformElement {
                 color: var(--marketing-cosmic-muted);
             }
 
-            @media (max-width: 1400px) {
-                .nav-dropdown-menu {
-                    min-width: 480px;
-                    grid-template-columns: repeat(2, 1fr);
-                }
-            }
-            
             .header-actions {
                 display: flex;
                 align-items: center;
@@ -362,8 +293,7 @@ export class LandingHeader extends PlatformElement {
                 color: var(--accent);
             }
             .theme-toggle:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: 1px;
+                outline: var(--focus-outline);
             }
             .lang-switcher {
                 display: flex;
@@ -377,13 +307,14 @@ export class LandingHeader extends PlatformElement {
             }
             
             .lang-option {
+                min-height: var(--control-height);
                 border: 0;
                 background: transparent;
                 padding: 4px 8px;
                 color: var(--text-secondary);
                 font: inherit;
                 cursor: pointer;
-                transition: color 0.3s;
+                transition: color var(--motion-duration-micro) var(--motion-ease-standard);
             }
             
             .lang-option.active {
@@ -395,38 +326,16 @@ export class LandingHeader extends PlatformElement {
                 color: var(--accent);
             }
             
-            .lang-separator {
-                color: var(--text-disabled);
-            }
-
-            .login-btn {
-                display: flex;
-                padding: 8px 20px;
-                background: var(--platform-btn-primary-bg);
-                border: none;
+            .login-btn, .dashboard-btn {
+                box-sizing: border-box;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                min-height: var(--control-height);
+                padding: 0 var(--space-5);
+                border: 1px solid transparent;
                 border-radius: 0;
                 clip-path: var(--marketing-cosmic-btn-clip);
-                color: var(--platform-btn-primary-text);
-                font-family: var(--font-sans);
-                font-size: 14px;
-                font-weight: 500;
-                cursor: pointer;
-                transition: background 0.3s;
-                white-space: nowrap;
-            }
-
-            .login-btn:hover {
-                background: var(--platform-btn-primary-bg-hover);
-            }
-
-            .dashboard-btn {
-                display: flex;
-                padding: 8px 20px;
-                background: transparent;
-                border: 1px solid var(--accent);
-                border-radius: 0;
-                clip-path: var(--marketing-cosmic-btn-clip);
-                color: var(--text-secondary);
                 font-family: var(--font-sans);
                 font-size: 14px;
                 font-weight: 500;
@@ -435,7 +344,22 @@ export class LandingHeader extends PlatformElement {
                 white-space: nowrap;
                 text-decoration: none;
             }
-            
+
+            .login-btn {
+                background: var(--platform-btn-primary-bg);
+                color: var(--platform-btn-primary-text);
+            }
+
+            .login-btn:hover {
+                background: var(--platform-btn-primary-bg-hover);
+            }
+
+            .dashboard-btn {
+                background: transparent;
+                border-color: var(--accent);
+                color: var(--text-secondary);
+            }
+
             .dashboard-btn:hover {
                 background: var(--accent);
                 color: var(--text-on-accent);
@@ -444,6 +368,10 @@ export class LandingHeader extends PlatformElement {
             .burger {
                 display: flex;
                 flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                width: var(--control-height);
+                height: var(--control-height);
                 gap: 4px;
                 background: none;
                 border: none;
@@ -495,6 +423,9 @@ export class LandingHeader extends PlatformElement {
                 visibility: hidden;
                 pointer-events: none;
                 transform: translate3d(0, -0.5rem, 0);
+            }
+
+            .mobile-menu, .nav-dropdown-menu {
                 transition:
                     opacity var(--motion-duration-enter) var(--motion-ease-decelerate),
                     transform var(--motion-duration-enter) var(--motion-ease-decelerate),
@@ -607,7 +538,6 @@ export class LandingHeader extends PlatformElement {
 
             .mobile-product-card {
                 min-width: 0;
-                min-height: 9.25rem;
                 padding: var(--space-3);
                 gap: var(--space-2);
                 border-radius: var(--radius-lg);
@@ -688,13 +618,8 @@ export class LandingHeader extends PlatformElement {
 
             .mobile-menu .login-btn,
             .mobile-menu .dashboard-btn {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                box-sizing: border-box;
                 width: 100%;
                 min-height: 3.25rem;
-                padding: 0 var(--space-5);
                 font-size: var(--text-lg);
                 text-align: center;
             }
@@ -702,51 +627,64 @@ export class LandingHeader extends PlatformElement {
             .mobile-menu a:focus-visible,
             .mobile-menu button:focus-visible {
                 outline: 2px solid var(--marketing-cosmic-cyan);
-                outline-offset: 2px;
             }
 
             @media (prefers-reduced-motion: reduce) {
-                .mobile-menu,
+                .login-btn, .dashboard-btn, .lang-option, .burger-line,
+                .mobile-menu, .nav-dropdown-menu, .nav-dropdown-trigger svg,
                 .product-nav-card,
-                .nav-dropdown.open .product-nav-card,
-                .mobile-menu.active .product-nav-card,
                 .product-nav-card::before,
                 .product-nav-card-icon,
                 .mobile-primary-link,
                 .mobile-primary-link platform-icon,
                 .mobile-secondary-link {
-                    animation: none;
                     transition: none;
-                }
-
-                .product-nav-card {
-                    opacity: 1;
-                    transform: none;
                 }
             }
 
             @media (max-width: 400px) {
                 .lang-separator, .lang-option.active { display: none; }
-                .lang-option { min-height: var(--control-height); }
                 .logo-wordmark { height: var(--space-8); }
             }
-            @media (max-width: 390px) {
+            @media (max-width: 639px), (max-width: 1023px) and (max-height: 480px) {
+                :host {
+                    background: var(--marketing-cosmic-bg);
+                    backdrop-filter: none;
+                }
                 .mobile-menu-panel {
-                    gap: var(--space-4);
+                    padding: var(--space-2);
+                    gap: var(--space-3);
                     border-radius: var(--radius-xl);
                 }
-
-                .mobile-products-grid {
+                .mobile-menu-primary, .mobile-products-grid, .mobile-products-group {
                     gap: var(--space-2);
                 }
-
+                .mobile-secondary-link, .mobile-primary-link {
+                    min-height: var(--control-height);
+                    padding-inline: var(--space-1);
+                    justify-content: center;
+                    text-align: center;
+                    font-size: var(--text-sm);
+                    overflow-wrap: anywhere;
+                }
+                .mobile-primary-link platform-icon,
+                .mobile-product-card .product-nav-card-desc { display: none; }
                 .mobile-product-card {
-                    min-height: 8.75rem;
-                    padding: var(--space-2);
+                    min-height: var(--control-height);
+                    flex-direction: row;
+                    align-items: center;
+                    gap: var(--space-1);
+                    padding: var(--space-1);
+                    border-radius: var(--radius-md);
+                    overflow-wrap: anywhere;
+                }
+                .mobile-product-card .product-nav-card-icon {
+                    width: var(--control-height-dense);
+                    height: var(--control-height-dense);
                 }
             }
 
-            @media (min-width: 640px) {
+            @media (min-width: 640px) and (height > 480px) {
                 .mobile-menu-primary {
                     gap: var(--space-4);
                 }
@@ -785,7 +723,7 @@ export class LandingHeader extends PlatformElement {
             @media (max-width: 480px) {
                 .header-container {
                     gap: 8px;
-                    padding-block: max(16px, var(--platform-safe-top)) max(16px, var(--platform-safe-bottom));
+                    padding-block: max(var(--space-2), var(--platform-safe-top)) var(--space-2);
                     padding-inline: max(
                         12px,
                         var(--platform-safe-left),
@@ -799,7 +737,7 @@ export class LandingHeader extends PlatformElement {
 
                 .header-actions > .login-btn,
                 .header-actions > .dashboard-btn {
-                    padding: 6px 12px;
+                    padding: 0 var(--space-2);
                     font-size: 12px;
                 }
             }
@@ -809,25 +747,20 @@ export class LandingHeader extends PlatformElement {
                     padding: 24px 40px;
                 }
                 
-                .logo-icon {
-                    width: 36px;
-                    height: 36px;
-                }
-                
-                .logo-text {
-                    font-size: 20px;
-                }
-                
                 .lang-switcher {
                     display: flex;
                 }
-                
-                .login-btn,
-                .dashboard-btn {
-                    display: block;
-                }
             }
             
+            @media (max-width: 1023px) and (max-height: 480px) {
+                .header-container {
+                    padding-block: max(var(--space-1), var(--platform-safe-top)) var(--space-1);
+                }
+                .mobile-products-grid, .mobile-secondary-grid {
+                    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+                }
+            }
+
             @media (min-width: 1500px) {
                 .nav {
                     display: flex;
@@ -979,7 +912,7 @@ export class LandingHeader extends PlatformElement {
         if (!target) {
             return;
         }
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        target.scrollIntoView({ behavior: prefersReducedMotion() ? 'instant' : 'smooth', block: 'start' });
     }
 
     _handleNavClick(e: Event) {
@@ -1022,33 +955,23 @@ export class LandingHeader extends PlatformElement {
         this.productsDropdownOpen = false;
     }
 
-    _onDropdownPointerMove(e: PointerEvent) {
-        const item = (e.target as Element).closest?.('.product-nav-card');
-        if (!(item instanceof HTMLElement)) return;
-        const r = item.getBoundingClientRect();
-        item.style.setProperty('--tile-glow-x', `${e.clientX - r.left}px`);
-        item.style.setProperty('--tile-glow-y', `${e.clientY - r.top}px`);
-    }
-
     override connectedCallback(): void {
         super.connectedCallback();
         this._handleOutsideClick = this._handleOutsideClick.bind(this);
         this._handleKeydown = this._handleKeydown.bind(this);
         this.useDomEvent(document, 'click', this._handleOutsideClick);
         this.useDomEvent(document, 'keydown', this._handleKeydown);
-        this.useDomEvent(window, 'resize', () => {
-            if (window.innerWidth >= 1500) {
-                this._closeMobileMenu();
+        this._headerResizeObserver = new ResizeObserver(([entry]) => {
+            const box = entry?.borderBoxSize[0];
+            if (!this.isConnected || !box || box.blockSize <= 0) return;
+            if (this.mobileMenuOpen && window.innerWidth >= 1500) this._closeMobileMenu();
+            const height = `${Math.ceil(box.blockSize)}px`;
+            const style = document.documentElement.style;
+            if (style.getPropertyValue('--marketing-header-height') !== height) {
+                style.setProperty('--marketing-header-height', height);
             }
         });
-    }
-
-    override firstUpdated() {
-        this._headerResizeObserver = new ResizeObserver(() => {
-            this._syncLandingHeaderHeight();
-        });
-        this._headerResizeObserver.observe(this);
-        this._syncLandingHeaderHeight();
+        this._headerResizeObserver.observe(this, { box: 'border-box' });
     }
 
     override disconnectedCallback(): void {
@@ -1058,13 +981,6 @@ export class LandingHeader extends PlatformElement {
         }
         document.documentElement.style.removeProperty('--marketing-header-height');
         super.disconnectedCallback();
-    }
-
-    _syncLandingHeaderHeight() {
-        const headerHeightPx = Math.ceil(this.getBoundingClientRect().height);
-        // Во время смены страницы слот ещё скрыт. ResizeObserver повторит замер после показа.
-        if (!this.isConnected || headerHeightPx <= 0) return;
-        document.documentElement.style.setProperty('--marketing-header-height', `${headerHeightPx}px`);
     }
 
     _handleOutsideClick(e: Event) {
@@ -1182,7 +1098,7 @@ export class LandingHeader extends PlatformElement {
                             ${h('solutions')}
                             <platform-icon name="arrow-down" size="12"></platform-icon>
                         </button>
-                        <div id="landing-products-menu" class="nav-dropdown-menu" @pointermove=${this._onDropdownPointerMove}>
+                        <div id="landing-products-menu" class="nav-dropdown-menu">
                             ${this._renderProductNavCards(false)}
                             ${this._renderIndustryLinks(false)}
                         </div>
@@ -1205,7 +1121,7 @@ export class LandingHeader extends PlatformElement {
                             class=${classMap({ 'lang-option': true, active: uiLocale === 'en' })}
                             @click=${() => void this._setLang('en')}
                         >en</button>
-                        <span class="lang-separator">|</span>
+                        <span class="lang-separator" aria-hidden="true">|</span>
                         <button
                             type="button"
                             class=${classMap({ 'lang-option': true, active: uiLocale === 'ru' })}
@@ -1259,7 +1175,7 @@ export class LandingHeader extends PlatformElement {
                             <span class="mobile-section-title">${h('solutions')}</span>
                             <span class="mobile-section-line"></span>
                         </div>
-                        <div class="mobile-products-grid" @pointermove=${this._onDropdownPointerMove}>
+                        <div class="mobile-products-grid">
                             ${this._renderProductNavCards(true)}
                             ${this._renderIndustryLinks(true)}
                         </div>

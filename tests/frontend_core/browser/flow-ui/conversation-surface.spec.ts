@@ -49,6 +49,14 @@ function conversationEl(host: TestEl) {
 describe('flow-ui conversation surface', () => {
     afterEach(() => fixtureCleanup());
 
+    it('explains an access refusal without exposing internal HTTP diagnostics', async () => {
+        const error = Object.assign(new Error('flow-ui: interface HTTP 403'), { status: 403 });
+        const boundary = await fixture<TestEl>(html`<flow-ui-error-boundary locale="ru" .error=${error}></flow-ui-error-boundary>`);
+        const message = qs(shadow(boundary), '[role="alert"]').textContent;
+        expect(message).to.include('владельца агента');
+        expect(message).not.to.include('HTTP');
+    });
+
     it('centers identity, greeting hero and composer on the editing canvas', async () => {
         const element = await fixture<TestEl>(html`<platform-flow-ui editing locale="en" .initialDocument=${CHAT_DOCUMENT}></platform-flow-ui>`);
         await waitUntil(() => conversationEl(element)?.shadowRoot?.querySelector('.greeting') !== null, 'conversation did not render');

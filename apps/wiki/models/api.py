@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from uuid import UUID
 
 from pydantic import Field
 
@@ -21,22 +22,26 @@ from apps.wiki.models.domain import (
     WikiPageSummary,
 )
 from apps.wiki.models.page import WikiPage
+from core.clients.wiki_models import WikiMarkdown
 
 
 class WikiPageCreateRequest(WikiBaseModel):
+    request_id: UUID | None = Field(None, description="Stable key for retrying the same page creation.")
     title: str = Field("", max_length=500)
     parent_page_id: str | None = None
     icon: str = Field("", max_length=64)
     content: ProseMirrorNode | None = None
-    markdown: str | None = Field(
+    markdown: WikiMarkdown | None = Field(
         default=None,
         description="Начальное содержимое в markdown. Взаимоисключимо с content.",
     )
 
 
 class WikiPageContentUpdateRequest(WikiBaseModel):
+    expected_updated_at: datetime | None = None
+    request_id: UUID | None = None
     content: ProseMirrorNode | None = None
-    markdown: str | None = Field(
+    markdown: WikiMarkdown | None = Field(
         default=None,
         description="Новое содержимое в markdown. Взаимоисключимо с content.",
     )
@@ -155,14 +160,6 @@ class WikiPublicTreeResponse(WikiBaseModel):
 
     root_page_id: str
     items: list[WikiPublicPageSummary] = Field(default_factory=list)
-
-
-class WikiMarkdownResponse(WikiBaseModel):
-    """Markdown-представление страницы для экспорта и агентов."""
-
-    wiki_page_id: str
-    title: str = ""
-    markdown: str = ""
 
 
 class WikiMarkdownImportRequest(WikiBaseModel):

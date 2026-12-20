@@ -21,7 +21,10 @@ import {
     htmlToPlainText,
     MARKDOWN_EDITOR_MAX_ATTACHMENT_BYTES,
 } from '../utils/markdown-html.js';
-import { createVariableExtensions, isCmModule, refreshVariableDecorations } from '../codemirror/variable-extensions.js';
+import { EditorFullscreenController, editorFullscreenStyles } from '../codemirror/editor-fullscreen.js';
+import { EditorThemeController } from '../codemirror/editor-theme.js';
+import { loadCodeMirror } from '../codemirror/load.js';
+import { createVariableExtensions, refreshVariableDecorations } from '../codemirror/variable-extensions.js';
 import type { CmCompartmentLike, CmEditorViewLike, CmModule, CmViewUpdateLike } from '../codemirror/variable-extensions.js';
 import { isPlainRecord } from '../events/payload.js';
 
@@ -57,18 +60,6 @@ function stringList(value: unknown, label: string): string[] {
     });
 }
 
-function iconCache(icon: unknown): { uiCache: Record<string, string> } | undefined {
-    if (!isPlainRecord(icon) || !isPlainRecord(icon.uiCache)) return undefined;
-    const uiCache: Record<string, string> = {};
-    for (const [key, value] of Object.entries(icon.uiCache)) {
-        if (typeof value !== 'string') {
-            throw new Error(`platform-markdown-editor: icon cache ${key} must be a string`);
-        }
-        uiCache[key] = value;
-    }
-    return { uiCache };
-}
-
 function attachmentChip(value: unknown): { filename?: string; size?: number } {
     if (!isPlainRecord(value)) {
         throw new Error('platform-markdown-editor: attachment must be an object');
@@ -78,7 +69,6 @@ function attachmentChip(value: unknown): { filename?: string; size?: number } {
     if (typeof value.size === 'number') chip.size = value.size;
     return chip;
 }
-import type { SelectController } from '../events/select-controller.js';
 import { lookupPreviewValue } from '../variables/variable-refs.js';
 import { variableRefsStyles } from '../styles/shared/variable-refs.styles.js';
 import { uploadPlatformFile } from '../utils/platform-file-upload.js';
@@ -118,37 +108,21 @@ export class PlatformMarkdownEditor extends PlatformElement {
     declare compact: boolean;
     declare previewMode: boolean;
     declare splitMode: boolean;
-    declare fullscreenMode: boolean;
+    declare fullscreen: boolean;
     declare acceptFileDrop: boolean;
     declare attachments: unknown[];
     declare _formatOpen: boolean;
     _editorView: CmEditorViewLike | null = null;
     _editorEl: HTMLElement | null = null;
     _skipNextHtmlSync = false;
-    _iconCacheSelect: SelectController<{ uiCache: Record<string, string> } | undefined>;
-    _cmModules: Pick<
-        CmModule,
-        | 'EditorState'
-        | 'Compartment'
-        | 'EditorView'
-        | 'keymap'
-        | 'history'
-        | 'defaultKeymap'
-        | 'historyKeymap'
-        | 'autocompletion'
-        | 'oneDark'
-        | 'syntaxHighlighting'
-        | 'defaultHighlightStyle'
-        | 'lineNumbers'
-        | 'highlightActiveLine'
-        | 'highlightActiveLineGutter'
-    > | null = null;
-    _cmBundle: CmModule | null = null;
+    private readonly _fullscreen = new EditorFullscreenController(this);
+    private readonly _editorTheme = new EditorThemeController(this, () => this._editorView);
+    _cmModules: CmModule | null = null;
     _readonlyCompartment: CmCompartmentLike | null = null;
     _fileDropCleanup: (() => void) | null = null;
     _variablesFingerprint = '';
     _variablesRefreshInProgress = false;
-    _boundEscapeHandler: (event: Event) => void = () => {};
+
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -243,35 +217,35 @@ export class PlatformMarkdownEditor extends PlatformElement {
             }
             
             .editor-wrapper {
+                container: markdown / inline-size;
                 position: relative;
                 flex: 1 1 auto;
                 display: flex;
                 flex-direction: column;
                 min-height: 0;
                 height: 100%;
-                border-radius: var(--radius-md);
                 overflow: hidden;
-                border: 1px solid var(--border-default);
-                background: var(--glass-solid-subtle);
+                border-radius: var(--radius-xl);
+                border: 1px solid var(--border-subtle);
+                background: color-mix(in srgb, var(--glass-solid-subtle) 94%, transparent);
+                box-shadow: var(--glass-shadow-subtle);
+                transition: border-color var(--motion-duration-micro) ease, box-shadow var(--motion-duration-micro) ease;
             }
 
-            :host([compact]) .editor-wrapper {
-                height: auto;
-                flex: 0 1 auto;
-            }
-            
             .editor-wrapper:focus-within {
-                border-color: var(--accent);
-                box-shadow: var(--focus-ring);
+                border-color: color-mix(in srgb, var(--accent) 72%, transparent);
+                box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent), var(--glass-shadow-medium);
             }
-            
+
             .editor-header {
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
                 flex-shrink: 0;
-                padding: var(--space-2) var(--space-3);
-                background: var(--glass-tint-medium);
+                min-height: 48px;
+                padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+                gap: var(--space-3);
+                background: color-mix(in srgb, var(--glass-tint-medium) 72%, transparent);
                 border-bottom: 1px solid var(--border-subtle);
             }
 
@@ -280,6 +254,10 @@ export class PlatformMarkdownEditor extends PlatformElement {
             }
             
             .editor-label {
+                overflow: hidden;
+                white-space: nowrap;
+                text-overflow: ellipsis;
+                letter-spacing: -0.01em;
                 font-size: var(--text-sm);
                 font-weight: var(--font-medium);
                 color: var(--text-primary);
@@ -288,36 +266,14 @@ export class PlatformMarkdownEditor extends PlatformElement {
             .editor-label-wrap {
                 display: inline-flex;
                 align-items: center;
-                gap: var(--space-1);
+                gap: var(--space-2);
                 min-width: 0;
             }
             
             .editor-actions {
                 display: flex;
-                gap: var(--space-2);
-            }
-            
-            .editor-btn {
-                padding: var(--space-1) var(--space-2);
-                font-size: var(--text-xs);
-                color: var(--text-secondary);
-                background: var(--glass-tint-subtle);
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-sm);
-                cursor: pointer;
-                transition: var(--motion-transition-interactive);
-            }
-            
-            .editor-btn:hover {
-                color: var(--text-primary);
-                border-color: var(--accent);
-                background: var(--accent-subtle);
-            }
-            
-            .editor-btn.active {
-                background: var(--accent-subtle);
-                border-color: var(--accent);
-                color: var(--accent);
+                align-items: center;
+                gap: var(--space-1);
             }
             
             /*
@@ -342,18 +298,19 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 align-self: stretch;
                 height: 100%;
                 min-height: var(--editor-min-height, 150px);
-                font-size: 14px;
-                line-height: 1.6;
+                font-size: var(--text-sm);
+                line-height: 1.72;
             }
             
             #codemirror-container .cm-scroller {
                 flex: 1 1 auto;
                 min-height: 0;
-                padding: var(--space-3);
+                padding: 0;
             }
-            
+
             #codemirror-container .cm-content {
-                font-family: var(--font-sans);
+                padding-block: var(--space-3);
+                font-family: var(--font-mono);
             }
             
             .preview-container {
@@ -458,23 +415,6 @@ export class PlatformMarkdownEditor extends PlatformElement {
             }
             
             /* Fullscreen mode */
-            :host([fullscreen]) {
-                position: fixed !important;
-                top: 0 !important;
-                left: 0 !important;
-                right: 0 !important;
-                bottom: 0 !important;
-                z-index: 9999 !important;
-                padding: var(--space-4);
-                background: var(--bg-primary);
-            }
-            
-            :host([fullscreen]) .editor-wrapper {
-                height: 100%;
-                display: flex;
-                flex-direction: column;
-            }
-            
             :host([fullscreen]) #codemirror-container,
             :host([fullscreen]) .split-container {
                 flex: 1;
@@ -493,70 +433,6 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 overflow-y: auto;
             }
             
-            /* Иконки-кнопки */
-            .icon-btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 28px;
-                height: 28px;
-                padding: 0;
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-sm);
-                background: var(--glass-tint-subtle);
-                color: var(--text-secondary);
-                cursor: pointer;
-                transition: var(--motion-transition-interactive);
-            }
-            
-            .icon-btn:hover {
-                color: var(--text-primary);
-                border-color: var(--accent);
-                background: var(--accent-subtle);
-            }
-            
-            .icon-btn.active {
-                background: var(--accent-subtle);
-                border-color: var(--accent);
-                color: var(--accent);
-            }
-            
-            .icon-btn svg {
-                width: 16px;
-                height: 16px;
-                fill: currentColor;
-            }
-
-            /* Prompt workspace */
-            .editor-wrapper {
-                border-radius: var(--radius-xl);
-                border-color: var(--border-subtle);
-                background: color-mix(in srgb, var(--glass-solid-subtle) 94%, transparent);
-                box-shadow: var(--glass-shadow-subtle);
-                transition: border-color var(--motion-duration-micro) ease, box-shadow var(--motion-duration-micro) ease;
-            }
-
-            .editor-wrapper:focus-within {
-                border-color: color-mix(in srgb, var(--accent) 72%, transparent);
-                box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent), var(--glass-shadow-medium);
-            }
-
-            .editor-header {
-                min-height: 48px;
-                padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
-                gap: var(--space-3);
-                background: color-mix(in srgb, var(--glass-tint-medium) 72%, transparent);
-            }
-
-            .editor-label-wrap {
-                gap: var(--space-2);
-            }
-
-            .editor-label {
-                font-weight: var(--font-semibold);
-                letter-spacing: -0.01em;
-            }
-
             .document-meta {
                 display: inline-flex;
                 align-items: center;
@@ -574,11 +450,6 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 background: var(--border-strong);
             }
 
-            .editor-actions {
-                align-items: center;
-                gap: var(--space-1);
-            }
-
             .mode-switch {
                 display: inline-flex;
                 align-items: center;
@@ -590,7 +461,11 @@ export class PlatformMarkdownEditor extends PlatformElement {
             }
 
             .mode-tab {
-                min-height: 28px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: var(--space-1);
+                min-height: var(--control-height-dense);
                 padding: 0 var(--space-2);
                 border: 0;
                 border-radius: calc(var(--radius-md) - 3px);
@@ -625,15 +500,9 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 overflow-x: auto;
             }
 
-            .format-toolbar:not(.compose-fmt),
-            .tool-group {
-                flex-wrap: wrap;
-            }
-
             .tool-group {
                 display: inline-flex;
-                min-width: 0;
-                max-width: 100%;
+                flex: none;
                 align-items: center;
                 gap: 2px;
                 padding-right: var(--space-2);
@@ -649,17 +518,14 @@ export class PlatformMarkdownEditor extends PlatformElement {
 
             .tool-group.voice-dictation-group {
                 margin-left: auto;
-                border-right: 0;
-                padding-right: 0;
-                margin-right: 0;
             }
 
             .tool-btn {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                min-width: 28px;
-                height: 28px;
+                min-width: var(--control-height-dense);
+                height: var(--control-height-dense);
                 padding: 0 var(--space-2);
                 border: 0;
                 border-radius: var(--radius-sm);
@@ -686,39 +552,15 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 color: var(--accent);
             }
 
-            #codemirror-container .cm-editor {
-                font-size: 14px;
-                line-height: 1.72;
-                background: transparent;
-            }
-
-            #codemirror-container .cm-content {
-                padding-block: var(--space-3);
-                font-family: var(--font-mono);
-                caret-color: var(--accent);
-            }
-
-            #codemirror-container .cm-scroller {
-                padding: 0;
-            }
-
             #codemirror-container .cm-gutters {
                 min-width: 42px;
                 padding-top: var(--space-3);
-                border-right: 1px solid var(--border-subtle);
-                background: color-mix(in srgb, var(--glass-tint-subtle) 45%, transparent);
-                color: var(--text-disabled);
             }
 
             #codemirror-container .cm-lineNumbers .cm-gutterElement {
                 padding: 0 var(--space-3) 0 var(--space-2);
                 font-family: var(--font-mono);
                 font-size: var(--text-xs);
-            }
-
-            #codemirror-container .cm-activeLine,
-            #codemirror-container .cm-activeLineGutter {
-                background: color-mix(in srgb, var(--accent) 6%, transparent);
             }
 
             .syntax-footer {
@@ -765,7 +607,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
             .syntax-chip[data-source="input"] { color: var(--success); }
             .syntax-chip[data-source="upstream"],
             .syntax-chip[data-source="preview"],
-            .syntax-chip[data-source="interface"] { color: var(--info); }
+            .syntax-chip[data-source="interface"] { color: var(--text-blue); }
 
             .syntax-chip:hover {
                 color: var(--accent);
@@ -788,7 +630,9 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 background: color-mix(in srgb, var(--glass-solid-subtle) 88%, transparent);
             }
 
-            @media (max-width: 720px) {
+            .tool-short { display: none; }
+
+            @container markdown (max-width: 720px) {
                 .document-meta,
                 .mode-tab-label,
                 .syntax-list {
@@ -796,13 +640,34 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 }
 
                 .editor-header {
-                    padding-inline: var(--space-3);
+                    padding: var(--space-1) var(--space-2);
+                    gap: var(--space-1);
                 }
 
                 .mode-tab {
-                    min-width: 30px;
+                    min-width: var(--control-height-dense);
                     padding-inline: var(--space-1);
                 }
+            }
+
+            @container markdown (max-width: 520px) {
+                .format-toolbar {
+                    padding-inline: var(--space-1);
+                    overscroll-behavior-inline: contain;
+                }
+                .tool-group {
+                    padding-right: var(--space-1);
+                    margin-right: 0;
+                    gap: 0;
+                }
+                .tool-btn { padding-inline: 2px; }
+                .tool-long { display: none; }
+                .tool-short { display: inline; }
+            }
+
+            @container markdown (max-width: 282px) {
+                .format-toolbar { gap: 0; }
+                .tool-btn { min-width: 28px; }
             }
 
             /* compose / wysiwyg surface */
@@ -920,7 +785,8 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 gap: var(--space-1);
             }
             .file-input { display: none; }
-        `
+        `,
+        editorFullscreenStyles,
     ];
 
     static override properties: PropertyDeclarations = {
@@ -964,7 +830,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
         compact: { type: Boolean, reflect: true },
         previewMode: { type: Boolean },
         splitMode: { type: Boolean },
-        fullscreenMode: { type: Boolean },
+        fullscreen: { type: Boolean, reflect: true },
         acceptFileDrop: { type: Boolean, attribute: 'accept-file-drop' },
         attachments: { type: Array, attribute: false },
         _formatOpen: { state: true },
@@ -1002,16 +868,12 @@ export class PlatformMarkdownEditor extends PlatformElement {
         this.compact = false;
         this.previewMode = false;
         this.splitMode = false;
-        this.fullscreenMode = false;
+        this.fullscreen = false;
         this.acceptFileDrop = false;
         this.attachments = [];
         this._formatOpen = false;
         this._editorEl = null;
         this._skipNextHtmlSync = false;
-        this._iconCacheSelect = this.select(
-            (s) => iconCache(s.icon),
-        );
-        this._cmModules = null;
         this._readonlyCompartment = null;
         this._fileDropCleanup = null;
         this._variablesFingerprint = '';
@@ -1049,8 +911,6 @@ export class PlatformMarkdownEditor extends PlatformElement {
     }
 
     override async firstUpdated(): Promise<void> {
-        this._boundEscapeHandler = this._handleEscape.bind(this);
-        this.useDomEvent(document, 'keydown', this._boundEscapeHandler);
         if (this._isComposeSurface()) {
             this._editorEl = this.renderRoot.querySelector('.editor-body');
             this._syncWysiwygFromProp();
@@ -1059,30 +919,9 @@ export class PlatformMarkdownEditor extends PlatformElement {
         if (this.viewMode === 'preview' && this.readonly) {
             return;
         }
-        this._loadIcons();
         await this._initCodeMirror();
     }
     
-    _handleEscape(e: Event): void {
-        if (e instanceof KeyboardEvent && e.key === 'Escape' && this.fullscreenMode) {
-            this._toggleFullscreen();
-        }
-    }
-    
-    _loadIcons(): void {
-        const iconNames = ['fullscreen', 'minimize', 'list'];
-        for (const name of iconNames) {
-            this.dispatch('icon/ui_asset/load_requested', { name });
-        }
-    }
-
-    _icon(name: string): string {
-        const cache = this._iconCacheSelect.value;
-        if (!cache) return '';
-        const icon = cache.uiCache[name];
-        return icon === undefined ? '' : icon;
-    }
-
     _variablesFingerprintValue(variables: unknown): string {
         if (!variables || typeof variables !== 'object' || Array.isArray(variables)) {
             return '';
@@ -1177,39 +1016,8 @@ export class PlatformMarkdownEditor extends PlatformElement {
     }
 
     async _initCodeMirror(): Promise<void> {
-        const loaded: unknown = await import('../codemirror/codemirror-lazy.js');
-        if (!isCmModule(loaded)) {
-            throw new Error('platform-markdown-editor: CodeMirror bundle is incomplete');
-        }
-        const cm = loaded;
-        
-        this._cmBundle = cm;
-        this._cmModules = {
-            EditorState: cm.EditorState,
-            Compartment: cm.Compartment,
-            EditorView: cm.EditorView,
-            keymap: cm.keymap,
-            history: cm.history,
-            defaultKeymap: cm.defaultKeymap,
-            historyKeymap: cm.historyKeymap,
-            autocompletion: cm.autocompletion,
-            oneDark: cm.oneDark,
-            syntaxHighlighting: cm.syntaxHighlighting,
-            defaultHighlightStyle: cm.defaultHighlightStyle,
-            lineNumbers: cm.lineNumbers,
-            highlightActiveLine: cm.highlightActiveLine,
-            highlightActiveLineGutter: cm.highlightActiveLineGutter,
-        };
-
+        this._cmModules = await loadCodeMirror();
         this._createEditor();
-    }
-
-    _requireCmBundle(): CmModule {
-        const bundle = this._cmBundle;
-        if (bundle === null) {
-            throw new Error('platform-markdown-editor: CodeMirror bundle required');
-        }
-        return bundle;
     }
 
     _createEditor(): void {
@@ -1218,12 +1026,11 @@ export class PlatformMarkdownEditor extends PlatformElement {
 
         const cm = this._cmModules;
         if (!cm) return;
-        const isDarkTheme = document.documentElement.getAttribute('data-theme') !== 'light';
         
         this._readonlyCompartment = new cm.Compartment();
         
         const variableExtensions = this.enableVariables
-            ? createVariableExtensions(this._requireCmBundle(), {
+            ? createVariableExtensions(cm, {
                 syntax: this.variableSyntax === 'at-ref' ? 'at-ref' : 'both',
                 getValues: () => (this.variables && typeof this.variables === 'object' ? this.variables : {}),
                 getStatePreview: () => (this.statePreview && typeof this.statePreview === 'object' ? this.statePreview : {}),
@@ -1237,17 +1044,6 @@ export class PlatformMarkdownEditor extends PlatformElement {
             })
             : [];
 
-        const themeExtensions = isDarkTheme 
-            ? [cm.oneDark]
-            : [
-                cm.syntaxHighlighting(cm.defaultHighlightStyle, { fallback: true }),
-                cm.EditorView.theme({
-                    "&": { backgroundColor: "transparent", color: "#383a42" },
-                    ".cm-content": { caretColor: "#7c8af4" },
-                    ".cm-cursor": { borderLeftColor: "#7c8af4" },
-                }, { dark: false })
-            ];
-
         const extensions = [
             cm.history(),
             cm.lineNumbers(),
@@ -1260,10 +1056,12 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 ...cm.historyKeymap,
             ]),
             ...variableExtensions,
-            ...themeExtensions,
+            this._editorTheme.extension(cm),
             cm.EditorView.updateListener.of((update: CmViewUpdateLike) => {
                 if (update.docChanged && !this._variablesRefreshInProgress) {
                     const markdown = update.state.doc.toString();
+                    // Обновление свойства родителем не является вводом пользователя.
+                    if (markdown === this.value) return;
                     this._emitUnifiedChange(this._changeDetailFromMarkdown(markdown));
                     if (this.enableMentions) {
                         this._maybeEmitMentionQuery(update);
@@ -1364,17 +1162,6 @@ export class PlatformMarkdownEditor extends PlatformElement {
         this.splitMode = !this.splitMode;
     }
     
-    _toggleFullscreen(): void {
-        this.fullscreenMode = !this.fullscreenMode;
-        if (this.fullscreenMode) {
-            this.setAttribute('fullscreen', '');
-            document.body.style.overflow = 'hidden';
-        } else {
-            this.removeAttribute('fullscreen');
-            document.body.style.overflow = '';
-        }
-    }
-
     _renderPreview(): TemplateResult {
         if (!this.value) {
             return html`<div class="preview-container" style="color: var(--text-tertiary);">${this.t('markdown_editor.empty_preview')}</div>`;
@@ -1776,8 +1563,6 @@ export class PlatformMarkdownEditor extends PlatformElement {
             changes: { from, to, insert: text },
             selection: { anchor: from + text.length, head: from + text.length },
         });
-        const markdown = this._editorView.state.doc.toString();
-        this._emitUnifiedChange(this._changeDetailFromMarkdown(markdown));
     }
 
     insertMention({ name, entityId }: { name: unknown; entityId: unknown }): void {
@@ -1812,9 +1597,6 @@ export class PlatformMarkdownEditor extends PlatformElement {
         if (this._editorView) {
             this._editorView.destroy();
             this._editorView = null;
-        }
-        if (this.fullscreenMode) {
-            document.body.style.overflow = '';
         }
     }
 
@@ -1939,6 +1721,15 @@ export class PlatformMarkdownEditor extends PlatformElement {
         `;
     }
 
+    private _variableButton(label: string, compact: string, title = label, snippet = label): TemplateResult {
+        return html`
+            <button type="button" class="tool-btn mono" ?disabled=${this.readonly}
+                @click=${() => this.insertTextAtCursor(snippet)} title=${title} aria-label=${title}>
+                <span class="tool-long">${label}</span><span class="tool-short">${compact}</span>
+            </button>
+        `;
+    }
+
     override render(): TemplateResult {
         if (this._isComposeSurface()) {
             return this._renderCompose();
@@ -1949,9 +1740,6 @@ export class PlatformMarkdownEditor extends PlatformElement {
         const style = `--editor-min-height: ${this.minHeight}px`;
         const hasLabelRow = this._hasLabelRow();
         const headerClass = hasLabelRow ? 'editor-header' : 'editor-header actions-only';
-        const fullscreenTitle = this.fullscreenMode
-            ? this.t('markdown_editor.fullscreen_exit')
-            : this.t('markdown_editor.fullscreen_enter');
         const mode = this.splitMode ? 'split' : (this.previewMode ? 'preview' : 'edit');
         const stats = this._documentStats();
         const availableVariables = this.enableVariables ? this._availableVariableEntries() : [];
@@ -1994,19 +1782,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
                                     </button>
                                 </div>
                             ` : nothing}
-                            ${this.variant === 'embed' && !this.showPreview ? nothing : html`
-                            <button
-                                type="button"
-                                class="icon-btn ${this.fullscreenMode ? 'active' : ''}"
-                                @click=${this._toggleFullscreen}
-                                title=${fullscreenTitle}
-                            >
-                                ${this.fullscreenMode
-                                    ? (this._icon('minimize') ? unsafeHTML(this._icon('minimize')) : '⊠')
-                                    : (this._icon('fullscreen') ? unsafeHTML(this._icon('fullscreen')) : '⊡')
-                                }
-                            </button>
-                            `}
+                            ${this.variant === 'embed' && !this.showPreview ? nothing : this._fullscreen.renderButton()}
                         </div>
                     </div>
                 ` : nothing}
@@ -2021,26 +1797,19 @@ export class PlatformMarkdownEditor extends PlatformElement {
                                 @click=${() => this._wrapSelection('**', '**', this.t('markdown_editor.placeholder_text'))}
                                 title=${this.t('markdown_editor.format_bold')}><strong>B</strong></button>
                             <button type="button" class="tool-btn" ?disabled=${this.readonly}
-                                @click=${() => this._prefixSelectedLines('- ')} title=${this.t('markdown_editor.format_list')}>☷</button>
+                                @click=${() => this._prefixSelectedLines('- ')} title=${this.t('markdown_editor.format_list')}><platform-icon name="list" size="16"></platform-icon></button>
                             <button type="button" class="tool-btn" ?disabled=${this.readonly}
                                 @click=${() => this._wrapSelection('`', '`', 'code')} title=${this.t('markdown_editor.format_code')}>&lt;/&gt;</button>
                         </div>
                         ${this.enableVariables ? html`
                         <div class="tool-group">
                             ${this.variableSyntax === 'at-ref' ? html`
-                            <button type="button" class="tool-btn mono" ?disabled=${this.readonly}
-                                @click=${() => this.insertTextAtCursor('@state:path')}
-                                title=${this.t('markdown_editor.insert_state_ref')}>${'@state:path'}</button>
-                            <button type="button" class="tool-btn mono" ?disabled=${this.readonly}
-                                @click=${() => this.insertTextAtCursor('@var:name')}
-                                title=${this.t('markdown_editor.insert_var_ref')}>${'@var:name'}</button>
+                                ${this._variableButton('@state:path', '@s', this.t('markdown_editor.insert_state_ref'))}
+                                ${this._variableButton('@var:name', '@v', this.t('markdown_editor.insert_var_ref'))}
                             ` : html`
-                            <button type="button" class="tool-btn mono" ?disabled=${this.readonly}
-                                @click=${() => this.insertTextAtCursor('{variable}')}>${'{variable}'}</button>
-                            <button type="button" class="tool-btn mono" ?disabled=${this.readonly}
-                                @click=${() => this.insertTextAtCursor('{?optional}')}>${'{?optional}'}</button>
-                            <button type="button" class="tool-btn mono" ?disabled=${this.readonly}
-                                @click=${() => this.insertTextAtCursor('{for item in list}\n{item}\n{endfor}')}>${this.t('markdown_editor.insert_loop')}</button>
+                                ${this._variableButton('{variable}', '{x}')}
+                                ${this._variableButton('{?optional}', '{?}')}
+                                ${this._variableButton(this.t('markdown_editor.insert_loop'), 'for', this.t('markdown_editor.insert_loop'), '{for item in list}\n{item}\n{endfor}')}
                             `}
                         </div>
                         ` : nothing}
@@ -2048,7 +1817,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
                         ${this.enableVoiceDictation && !this.readonly ? html`
                         <div class="tool-group voice-dictation-group">
                             <platform-voice-dictation
-                                density="dense"
+                                density="compact"
                                 @transcribed=${this._onVoiceDictationTranscribed}
                             ></platform-voice-dictation>
                         </div>
@@ -2072,7 +1841,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
                     ${this.previewMode ? this._renderPreview() : ''}
                 `}
 
-                ${this.showHint && !this.fullscreenMode ? html`
+                ${this.showHint && !this.fullscreen ? html`
                     <div class="syntax-footer">
                         ${this.enableVariables ? html`
                         <div class="syntax-list" aria-label=${this.t('markdown_editor.syntax_help')}>

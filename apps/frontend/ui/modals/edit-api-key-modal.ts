@@ -113,23 +113,11 @@ export class FrontendEditApiKeyModal extends PlatformFormModal {
         `;
     }
 
-    override renderFooter() {
-        const canSubmit = this._name.trim().length > 0 && !this.loading;
-        return html`
-            <div class="form-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('api_key_modal.cancel')}
-                </button>
-                <button
-                    type="button"
-                    class="btn btn-primary"
-                    ?disabled=${!canSubmit}
-                    @click=${() => this._performSave()}
-                >
-                    ${this.loading ? this.t('api_key_edit_modal.saving') : this.t('api_key_edit_modal.submit')}
-                </button>
-            </div>
-        `;
+    protected override footerSubmit() {
+        return {
+            label: this.t('api_key_edit_modal.submit'),
+            disabled: !this._name.trim(),
+        };
     }
 }
 

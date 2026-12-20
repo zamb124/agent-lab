@@ -169,7 +169,11 @@ describe('flows agent-memory resource — привязка памяти имен
             revision: 2, publisher_id: 'system',
         };
         let published = 0;
-        bus.subscribeType(memoryPublishOp.events.REQUESTED, () => { published += 1; });
+        bus.subscribeType(memoryPublishOp.events.REQUESTED, event => {
+            published += 1;
+            queueMicrotask(() => bus.dispatch(memoryPublishOp.events.FAILED,
+                { message: 'Unavailable' }, { causation_id: event.id, source: 'http' }));
+        });
         bus.subscribeType(memoryCatalogOp.events.REQUESTED, event => {
             queueMicrotask(() => bus.dispatch(memoryCatalogOp.events.SUCCEEDED, { result: {
                 publications: [publication], banks: [], can_publish: true, can_manage: true,
@@ -192,6 +196,13 @@ describe('flows agent-memory resource — привязка памяти имен
         expect(root.textContent).to.contain('First article');
         expect(root.textContent).to.contain('https://example.org/terms');
         expect(published).to.equal(0);
+        button('Publish for everyone')?.click();
+        await waitUntil(() => !!root.querySelector('[role=alert]'), 'failed publication');
+        expect(published).to.equal(1);
+        expect(root.textContent).to.contain('First article');
+        root.querySelector<HTMLElement>('.actions platform-button')?.click();
+        await waitUntil(() => !!button('Review edition'), 'back to the draft');
+        expect(root.querySelector('[role=alert]')).to.equal(null);
     });
 
     afterEach(() => {

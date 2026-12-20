@@ -1,4 +1,12 @@
 import { mobileChatEntry, mobileChatFor, mobileResumeHash } from './mobile-chat.js';
+import { extractSubdomainFromHostname } from './company-host-guard.js';
+
+/** The launcher origin has no company data. Only these two entries can bypass tenant bootstrap. */
+export function mobileLauncherTarget(page: URL): string | null {
+    if (page.pathname !== '/login' || page.hash !== mobileResumeHash || extractSubdomainFromHostname(page.hostname)) return null;
+    const entry = mobileSessionRedirect(page, null, null);
+    return entry?.endsWith(mobileResumeHash) ? entry : null;
+}
 
 /** The login modal and the restored session must agree on the same local destination. */
 export function loginReturnPath(page: URL): string | null {

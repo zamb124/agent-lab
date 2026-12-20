@@ -16,6 +16,7 @@ import { html, css } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/platform-cron-field.js';
+import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-timezone-picker.js';
 import '@platform/lib/components/fields/platform-field.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
@@ -27,22 +28,6 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
         css`
-            .type-row { display: flex; gap: var(--space-2); }
-            .type-btn {
-                flex: 1;
-                padding: var(--space-2) var(--space-3);
-                border: 1px solid var(--glass-border-subtle);
-                background: transparent;
-                color: var(--text-secondary);
-                border-radius: var(--radius-md);
-                cursor: pointer;
-                font-size: var(--text-sm);
-            }
-            .type-btn[data-active="true"] {
-                border-color: var(--accent);
-                background: var(--accent-subtle);
-                color: var(--text-primary);
-            }
             .json-textarea {
                 font-family: var(--font-mono);
                 font-size: var(--text-xs);
@@ -162,21 +147,20 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
 
     _renderTypeSelector() {
         const types = [
-            { id: 'cron', label: this.t('scheduler_modal.type_cron') },
-            { id: 'interval', label: this.t('scheduler_modal.type_interval') },
-            { id: 'one_time', label: this.t('scheduler_modal.type_one_time') },
+            { value: 'cron', label: this.t('scheduler_modal.type_cron') },
+            { value: 'interval', label: this.t('scheduler_modal.type_interval') },
+            { value: 'one_time', label: this.t('scheduler_modal.type_one_time') },
         ];
         return html`
             <div class="form-group">
                 <label class="form-label">${this.t('scheduler_modal.label_type')}</label>
-                <div class="type-row">
-                    ${types.map((t) => html`
-                        <button type="button" class="type-btn"
-                            data-active=${this._scheduleType === t.id ? 'true' : 'false'}
-                            @click=${() => this._setType(t.id)}
-                        >${t.label}</button>
-                    `)}
-                </div>
+                <platform-segmented-control
+                    full-width density="compact"
+                    aria-label=${this.t('scheduler_modal.label_type')}
+                    .items=${types}
+                    .value=${this._scheduleType}
+                    @change=${(event: CustomEvent<{ value: string }>) => this._setType(event.detail.value)}
+                ></platform-segmented-control>
             </div>
         `;
     }
@@ -323,23 +307,11 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
         `;
     }
 
-    override renderFooter() {
-        const canSubmit = this._targetService.trim() && this._taskName.trim() && !this.loading;
-        return html`
-            <div class="form-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('scheduler_modal.cancel')}
-                </button>
-                <button type="button" class="btn btn-primary"
-                    ?disabled=${!canSubmit}
-                    @click=${() => this._performSave()}
-                >
-                    ${this.loading
-                        ? this.t('scheduler_modal.creating')
-                        : this.t('scheduler_modal.submit')}
-                </button>
-            </div>
-        `;
+    protected override footerSubmit() {
+        return {
+            label: this.t('scheduler_modal.submit'),
+            disabled: !this._targetService.trim() || !this._taskName.trim(),
+        };
     }
 }
 

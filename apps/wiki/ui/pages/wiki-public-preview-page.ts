@@ -175,8 +175,9 @@ export class WikiPublicPreviewPage extends PlatformPage {
                 font-size: var(--text-xs);
             }
 
-            .spacer {
+            .topbar platform-breadcrumbs {
                 flex: 1;
+                min-width: 0;
             }
 
             .nav-btn {
@@ -238,7 +239,7 @@ export class WikiPublicPreviewPage extends PlatformPage {
             .state-hint {
                 margin-top: var(--space-2);
                 font-size: var(--text-sm);
-                color: var(--text-disabled);
+                color: var(--text-secondary);
             }
 
             /* Узкий экран: дерево уходит в bottom-sheet по кнопке в шапке —
@@ -419,7 +420,6 @@ export class WikiPublicPreviewPage extends PlatformPage {
                             current-label=${this._pageTitle()}
                             .trail=${this._breadcrumbTrail()}
                         ></platform-breadcrumbs>
-                        <span class="spacer"></span>
                         <button
                             class="nav-btn"
                             type="button"

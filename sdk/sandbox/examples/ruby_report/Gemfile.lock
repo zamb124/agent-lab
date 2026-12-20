@@ -1,0 +1,23 @@
+GEM
+  remote: https://rubygems.org/
+  specs:
+    asciidoctor (2.0.23)
+    asciidoctor-html5s (0.5.1)
+      asciidoctor (>= 1.5.7, < 3.0)
+      thread_safe (~> 0.3.4)
+    thread_safe (0.3.6)
+
+PLATFORMS
+  ruby
+
+DEPENDENCIES
+  asciidoctor (= 2.0.23)
+  asciidoctor-html5s (= 0.5.1)
+
+CHECKSUMS
+  asciidoctor (2.0.23) sha256=52208807f237dfa0ca29882f8b13d60b820496116ad191cf197ca56f2b7fddf3
+  asciidoctor-html5s (0.5.1) sha256=416b7a71d81bd59c556f6ef4a3edbaa50e49d6785619519a5d68eaec3173cbfd
+  thread_safe (0.3.6) sha256=9ed7072821b51c57e8d6b7011a8e282e25aeea3a4065eab326e43f66f063b05a
+
+BUNDLED WITH
+   2.6.8

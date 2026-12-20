@@ -46,6 +46,11 @@ on:
         required: false
         default: false
         type: boolean
+      draft_listing:
+        description: "Черновик RuStore или временная проверка Play без отправки AAB"
+        type: choice
+        options: [none, play, rustore, 'play,rustore']
+        default: none
       release_status:
         description: "Статус релиза в Play (draft публикует черновик; completed раскатывает)"
         required: false
@@ -83,6 +88,10 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
+      - run: make mobile-test
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+
       - name: Prepare product
         id: product
         env:
@@ -91,7 +100,6 @@ jobs:
           BUILD: ${{ inputs.build }}
           ANDROID_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          node --test mobile/scripts/prepare.test.ts mobile/scripts/discovery.test.ts
           sdkmanager "platforms;android-36" "build-tools;35.0.0"
           work=$(REQUIRE_PUSH=1 node mobile/scripts/prepare.ts "$PRODUCT" android "$VERSION" "$BUILD")
           cd "$work"
@@ -124,6 +132,42 @@ jobs:
           bundle=app/build/outputs/bundle/release/app-release.aab
           jarsigner -verify "$bundle"
           keytool -printcert -rfc -jarfile "$bundle" | grep -F 'BEGIN CERTIFICATE' >/dev/null
+
+      - name: Generate store listing
+        id: listing
+        env:
+          PRODUCT: ${{ inputs.product }}
+          WORK: ${{ steps.product.outputs.dir }}
+          ASO_DRAFT: ${{ inputs.draft_listing != 'none' && inputs.draft_listing || '' }}
+          UPLOAD: ${{ inputs.upload_to_play }}
+          PLAY_KEY: ${{ contains(inputs.draft_listing, 'play') && secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64 || '' }}
+          RUSTORE_TOKEN: ${{ contains(inputs.draft_listing, 'rustore') && secrets.RUSTORE_TOKEN || '' }}
+          DRAFT_ID: ${{ vars.RUSTORE_DRAFT_ID }}
+          MAIN_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [[ -n $ASO_DRAFT && $UPLOAD == true ]]; then
+            echo "::error::Для черновика отключите upload_to_play"
+            exit 1
+          fi
+          if [[ -n $ASO_DRAFT && $GITHUB_REF_NAME != "$MAIN_BRANCH" ]]; then exit 1; fi
+          if [[ $ASO_DRAFT == *play* ]]; then
+            umask 077
+            export PLAY_JSON="$RUNNER_TEMP/aso-key.json"
+            trap 'rm -f "$PLAY_JSON"' EXIT
+            printf '%s' "$PLAY_KEY" | base64 -d > "$PLAY_JSON"
+            unset PLAY_KEY
+          fi
+          if [[ $ASO_DRAFT == *rustore* ]]; then export "RUSTORE_DRAFT_${PRODUCT^^}=$DRAFT_ID"; fi
+          node mobile/scripts/aso.ts "$PRODUCT" android "$WORK"
+
+      - name: Store listing and screenshots
+        if: steps.listing.outputs.aso != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.product }}-android-${{ inputs.build }}-aso
+          path: ${{ steps.listing.outputs.aso }}
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload AAB artifact
         uses: actions/upload-artifact@v7

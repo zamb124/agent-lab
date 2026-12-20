@@ -1,4 +1,4 @@
-import { loginReturnPath, mobileSessionRedirect } from '@platform/lib/utils/auth-redirect.js';
+import { loginReturnPath, mobileLauncherTarget, mobileSessionRedirect } from '@platform/lib/utils/auth-redirect.js';
 import { EventBus } from '@platform/lib/events/bus.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
 import { createRouterEffect } from '@platform/lib/events/effects/router.effect.js';
@@ -18,6 +18,23 @@ describe('Холодный запуск мобильного диалога', ()
 
     const login = new URL('https://team.example.test/login#linnex-resume');
     const flows = '/flows/#linnex-resume';
+
+    it('пропускает открытие хранилища только при запуске с иконки на общем домене', () => {
+        rememberMobileChat(chat);
+        const entry = new URL('https://lvh.me:19483/login#linnex-resume');
+        expect(mobileLauncherTarget(entry)).to.equal('/dashboard#linnex-resume');
+        entry.searchParams.set('redirect_uri', entry.origin + '/flows/');
+        expect(mobileLauncherTarget(entry)).to.equal(flows);
+        for (const path of ['/login', '/dashboard#linnex-resume', flows, '/login?redirect_uri=invalid#linnex-resume',
+            'https://team.lvh.me:19483/login#linnex-resume']) {
+            expect(mobileLauncherTarget(new URL(path, entry))).to.equal(null);
+        }
+        for (const url of [entry.origin + '/flows/a/session/b', 'https://other.lvh.me:19483/flows/']) {
+            entry.searchParams.set('redirect_uri', url);
+            expect(mobileLauncherTarget(entry)).to.equal(null);
+        }
+        expect(mobileChatFor('user', 'team')).to.deep.equal(chat);
+    });
 
     it('при запуске обоих приложений сразу выбирает Flows и не зацикливает сам Flows', () => {
         rememberMobileChat(chat);

@@ -20,6 +20,17 @@ export function renderLoadError(title: string, retryLabel: string, onRetry: () =
     `;
 }
 
+/** Only for an empty collection. Keep existing rows mounted during a refresh. */
+export function renderEmptyCollection(
+    state: { readonly loading: boolean; readonly error: string | null },
+    labels: { icon: string; empty: string; loading: string; failed: string; retry: string },
+    onRetry: () => void,
+): TemplateResult {
+    if (state.loading) return html`<platform-empty-state loading title=${labels.loading}></platform-empty-state>`;
+    if (state.error !== null) return renderLoadError(labels.failed, labels.retry, onRetry);
+    return html`<platform-empty-state icon=${labels.icon} title=${labels.empty}></platform-empty-state>`;
+}
+
 /** A denied read needs an explanation of how to regain access before retrying. */
 export function renderAccessDenied(title: string, hint: string, retryLabel: string, onRetry: () => void): TemplateResult {
     return html`
@@ -44,27 +55,15 @@ export class PlatformEmptyState extends PlatformElement {
                 box-sizing: border-box;
                 overflow-wrap: anywhere;
                 text-align: center;
-                animation: platform-empty-state-enter
-                    var(--motion-duration-enter)
-                    var(--motion-ease-decelerate)
-                    both;
             }
-            @keyframes platform-empty-state-enter {
-                from {
-                    opacity: 0;
-                    transform: translateY(var(--motion-enter-offset-y));
-                }
-                to {
-                    opacity: 1;
-                    transform: translateY(0);
+            @media (prefers-reduced-motion: no-preference) {
+                :host(:not([loading])) {
+                    animation: platformMotionFadeIn var(--motion-duration-enter) var(--motion-ease-decelerate);
                 }
             }
             :host([compact]) {
                 padding: var(--space-4) var(--space-2);
                 gap: var(--space-2);
-            }
-            :host([loading]) {
-                animation: none;
             }
             .rows {
                 display: grid;
@@ -133,10 +132,15 @@ export class PlatformEmptyState extends PlatformElement {
                 gap: var(--space-2);
             }
             :host(:empty) .actions { display: none; }
-            @media (prefers-reduced-motion: reduce) {
-                :host {
-                    animation: none;
+            @media (max-height: 480px) {
+                :host(:not([compact])) {
+                    padding-block: var(--space-3);
                 }
+                :host(:not([compact])) .icon {
+                    padding: var(--space-2);
+                    margin-bottom: 0;
+                }
+                .actions { margin-top: 0; }
             }
         `,
     ];
@@ -177,7 +181,7 @@ export class PlatformEmptyState extends PlatformElement {
     override render(): TemplateResult {
         return html`
             ${this.loading
-                ? html`<div class="rows" aria-hidden="true">${this._row()}${this._row()}${this._row()}</div>`
+                ? html`<div class="rows motion-skeleton-group" aria-hidden="true">${this._row()}${this._row()}${this._row()}</div>`
                 : this.icon
                   ? html`<span class="icon" aria-hidden="true"><platform-icon name=${this.icon} size=${this.compact ? '18' : '28'}></platform-icon></span>`
                   : nothing}

@@ -91,17 +91,10 @@ export class FrontendBalanceGrantModal extends PlatformFormModal {
         `;
     }
 
-    override renderFooter() {
-        return html`
-            <div class="form-actions">
-                <button type="button" class="btn btn-secondary" @click=${() => this.close()}>
-                    ${this.t('platform_billing_page.cancel')}
-                </button>
-                <button type="button" class="btn btn-primary" @click=${() => this._performSave()}>
-                    ${this.t('platform_billing_page.balance_grant_submit')}
-                </button>
-            </div>
-        `;
+    protected override footerSubmit() {
+        return {
+            label: this.t('platform_billing_page.balance_grant_submit'),
+        };
     }
 }
 

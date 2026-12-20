@@ -147,8 +147,8 @@ _MUTATORS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         ("authz.delete",),
     ),
     (
-        "persist_flow_with_authz",
-        "apps/flows/realtime/operations.py",
+        "persist",
+        "apps/flows/src/services/flow_write_service.py",
         ("sync_flow_saved",),
     ),
     (
@@ -307,28 +307,37 @@ def _check_symbol(
 
 def _check_flow_publications(errors: list[str]) -> None:
     """Синхронизация прав должна исполняться внутри компенсируемой публикации."""
-    for path, symbol, operation in (
-        ("realtime/operations.py", "persist_flow_with_authz", "_sync_flow_authz"),
-        ("realtime/operations.py", "op_flows_branch_remove", "sync_branch_deleted"),
-        ("src/services/flow_factory.py", "create_flow", "sync_flow_saved"),
-        ("src/services/flows_loader.py", "_load_flow_bundle", "_sync_loaded_flow"),
-        ("src/services/flow_write_service.py", "_persist", "sync_flow_saved"),
+    writer = "src/services/flow_write_service.py"
+    operations = "realtime/operations.py"
+    for path, symbol, operation, inside_publication in (
+        (operations, "persist_flow_with_authz", "di.flow_write_service.persist", False),
+        (writer, "publish_revision", "self.persist", False),
+        (writer, "persist", "self.sync_access", True),
+        (writer, "sync_access", "self._flow_access_service.sync_flow_saved", False),
+        (operations, "op_flows_branch_remove", "sync_branch_deleted", True),
+        (operations, "op_flows_branch_remove", "di.flow_write_service.sync_access", True),
+        ("src/services/flow_factory.py", "create_flow", "sync_flow_saved", True),
+        ("src/services/flows_loader.py", "_load_flow_bundle", "_sync_loaded_flow", True),
     ):
         tree = ast.parse((_ROOT / "apps/flows" / path).read_text(encoding="utf-8"))
         found = any(
             fn.name == symbol
-            and isinstance(block, ast.AsyncWith)
-            and any(isinstance(item.context_expr, ast.Call)
-                    and ast.unparse(item.context_expr.func) == "FlowConfig.publication"
-                    for item in block.items)
+            and (not inside_publication or (
+                isinstance(block, ast.AsyncWith)
+                and any(isinstance(item.context_expr, ast.Call)
+                        and ast.unparse(item.context_expr.func) == "FlowConfig.publication"
+                        for item in block.items)
+            ))
             and any(isinstance(node, ast.Await) and isinstance(node.value, ast.Call)
-                    and ast.unparse(node.value.func).split(".")[-1] == operation
+                    and (ast.unparse(node.value.func) == operation
+                         or ast.unparse(node.value.func).endswith("." + operation))
                     for node in ast.walk(block))
             for fn in ast.walk(tree) if isinstance(fn, ast.AsyncFunctionDef)
             for block in fn.body
         )
         if not found:
-            errors.append(f"{path}: {symbol} must await {operation} within FlowConfig.publication")
+            where = " within FlowConfig.publication" if inside_publication else ""
+            errors.append(f"{path}: {symbol} must await {operation}{where}")
 
 
 def main() -> int:

@@ -48,9 +48,9 @@ _UI_JWT_ADMIN_GATE = re.compile(
     r"""|raw\.roles\.includes\(\s*['"](?:admin|owner)['"]\s*\)"""
 )
 _TEST_MEMBERS_ASSIGN = re.compile(
-    r"""company\.members\[[^\]]+\]\s*="""
-    r"""|company\.members\s*="""
-    r"""|Company\s*\([^)]{0,400}members\s*="""
+    r"""company\.members\[[^\]]+\]\s*=(?!=)"""
+    r"""|company\.members\s*=(?!=)"""
+    r"""|Company\s*\([^)]{0,400}members\s*=(?!=)"""
 )
 _TEST_SYNC_MARKERS = (
     "sync_company_member_roles",

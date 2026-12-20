@@ -23,8 +23,8 @@ from apps.flows.src.tools.decorator import FunctionTool
 from apps.flows.src.tools.materialize import ToolMaterializeInput
 from apps.flows.src.tools.mcp_wrapper import MCPTool
 from apps.flows.src.tools.node_wrapper import NodeAsToolWrapper
-from apps.flows.tools.builtin_specs import builtin_tool_ids, builtin_tools
-from core.capabilities.source_sanitize import reject_forbidden_platform_imports
+from apps.flows.tools.builtin_catalog import builtin_tools
+from apps.flows.tools.builtin_specs import builtin_tool_ids
 from core.logging import get_logger
 from core.types import JsonObject, model_json_object
 
@@ -85,14 +85,7 @@ class ToolRegistry:
 
         catalog = builtin_tools()
         for tool in catalog.values():
-            if not isinstance(tool, BaseTool):
-                raise TypeError(f"Builtin tool {tool.name} must be a BaseTool instance")
-            registered = (
-                tool.with_dependencies(self._clients)
-                if isinstance(tool, FunctionTool) and self._clients
-                else tool
-            )
-            self.register(registered)
+            self.register(tool.with_dependencies(self._clients))
 
         self._initialized = True
         logger.info("flows.tool.builtins_registered", count=len(catalog))
@@ -137,16 +130,6 @@ class ToolRegistry:
                 data["node_id"] = raw_tool_id
         return NodeConfig.model_validate(data)
 
-    @staticmethod
-    def _is_generated_platform_tool_template(config: ToolReference) -> bool:
-        code = config.code
-        if code is None:
-            return False
-        source = code.lstrip()
-        return source.startswith(f"# platform:builtin:{config.tool_id}") or source.startswith(
-            f"# platform:tool-capability:{config.tool_id}"
-        )
-
     def _registered_builtin_tool(self, tool_id: str) -> BaseTool:
         if not self._initialized:
             self.register_builtin_tools()
@@ -160,21 +143,7 @@ class ToolRegistry:
     # =========================================================================
 
     async def materialize(self, tool_ref: str | ToolMaterializeInput) -> BaseTool:
-        """
-        Единая материализация runnable tool.
-
-        Исполнение кода идёт через CodeTool/remote runner, если в ref или
-        tool_repository есть непустое поле ``code``. Builtin ids из
-        ``BUILTIN_TOOL_SPECS`` — bootstrap seed для загрузки в БД.
-
-        Порядок веток:
-        1. ``code_mode=mcp_tool`` → MCPTool
-        2. ``tool_id`` из builtin ids без inline source или со сгенерированным platform-шаблоном → зарегистрированный platform tool
-        3. ``tool_id`` без ``code``/``prompt`` (не ``mcp:``), тип не нода-as-tool → template из ``tool_repository``
-        4. Поле ``node_type`` (flow / llm_node / …) или ``prompt`` → NodeAsToolWrapper
-        5. Непустой ``code`` → CodeTool.
-        6. иначе ValueError
-        """
+        """Материализует контракт инструмента. Исполняемый исходник принадлежит пользователю."""
         if isinstance(tool_ref, str):
             raise ValueError(f"Tool '{tool_ref}' passed as string. Use a structured tool reference.")
         if isinstance(tool_ref, NodeConfig):
@@ -208,9 +177,7 @@ class ToolRegistry:
         tid = ref.tool_id
         has_inline_code = bool(ref.code and ref.code.strip())
 
-        if tid and tid in builtin_tool_ids() and (
-            not has_inline_code or self._is_generated_platform_tool_template(ref)
-        ):
+        if not has_inline_code and tid in builtin_tool_ids():
             tool = self._registered_builtin_tool(tid)
             if not ref.params:
                 return tool
@@ -264,7 +231,6 @@ class ToolRegistry:
         code = config.code
         if not code:
             raise ValueError(f"Code tool '{tool_id}' requires 'code' field")
-        code = reject_forbidden_platform_imports(code)
 
         tool = CodeTool(
             sandbox_runner=self._sandbox_runner,

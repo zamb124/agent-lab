@@ -109,6 +109,16 @@ export default {
         {
             name: 'review-screenshot',
             executeCommand: async ({ command, payload, session }) => {
+                if (command === 'motion-preference') {
+                    if (!(session.browser instanceof PlaywrightLauncher)) {
+                        throw new Error('motion-preference requires a Playwright page');
+                    }
+                    if (payload !== 'reduce' && payload !== 'no-preference') {
+                        throw new Error('motion-preference requires a reduced-motion value');
+                    }
+                    await session.browser.getPage(session.id).emulateMedia({ reducedMotion: payload });
+                    return payload;
+                }
                 if (command !== 'review-screenshot') return undefined;
                 if (typeof payload !== 'object' || payload === null) {
                     throw new Error('review-screenshot: path required');

@@ -5,15 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="dark">
     <title>__PRODUCT__</title>
-    <style>
-        html { background: #141519; color: #e8eaf1; font: 1rem system-ui; }
-        body { margin: 0; height: 100dvh; display: grid; place-items: center; }
-        progress { accent-color: #979eff; max-width: 42vw; }
-    </style>
+    <link rel="preconnect" href="__ENTRY_ORIGIN__">
+    <style>html { background: #141519; }</style>
 </head>
 <body>
-    <progress aria-label="Открываем приложение"></progress>
     <script>
+        const paymentPath = __PAYMENT_PATH__;
         function launchDestination(url) {
             const start = new URL("__START_URL__");
             if (!url) {
@@ -21,7 +18,7 @@
             } else {
                 const link = new URL(url);
                 const root = '/' + link.pathname.split('/')[1];
-                if (link.protocol === 'https:' && !link.username && !link.password && !link.port
+                if (!paymentPath(link.pathname) && link.protocol === 'https:' && !link.username && !link.password && !link.port
                     && __LINK_ROOTS__.includes(root) && (root !== '/' || link.pathname === '/')
                     && __HOSTS__.some(host => link.hostname === host || link.hostname.endsWith('.' + host))) {
                     // A dedicated product restores its session before opening a private route.

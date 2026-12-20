@@ -17,8 +17,8 @@ from apps.idle.tasks.task_names import (
     TASK_CALENDAR_SYNC_TICK,
 )
 from core.calendar.events import CALENDAR_EVENT_CREATED
+from core.calendar.reminders import SYNC_LINK_TOKEN_META
 from core.calendar.service import (
-    SYNC_LINK_TOKEN_META,
     CalendarReauthRequiredError,
     CalendarService,
     calendar_integration_from_credential,
@@ -362,38 +362,11 @@ async def calendar_sync_meeting_reminder_tick(
     for event in events:
         action_url = event.deep_link
         if action_url is None or action_url == "":
-            if SYNC_LINK_TOKEN_META not in event.metadata:
-                raise ValueError(
-                    f"Event {event.event_id} has no {SYNC_LINK_TOKEN_META} in metadata."
-                )
             token = event.metadata[SYNC_LINK_TOKEN_META]
-            if token == "":
-                raise ValueError(
-                    f"Event {event.event_id} has no {SYNC_LINK_TOKEN_META} in metadata."
-                )
             action_url = await di.short_link_service.mint_sync_call_join(
                 token, event.end_at, event.company_id
             )
-        recipients = await calendar_service.sync_meeting_reminder_recipient_user_ids(event)
-        for user_id in recipients:
-            await notify_user(
-                user_id=user_id,
-                notification=Notification(
-                    type=NotificationType.CALENDAR_SYNC_MEETING_REMINDER,
-                    title="Скоро встреча Sync",
-                    message=f"Через 15 минут: «{event.title}». Перейдите по ссылке, чтобы подключиться.",
-                    service="calendar",
-                    priority="normal",
-                    data={
-                        "event_id": event.event_id,
-                        "company_id": event.company_id,
-                        "start_at": event.start_at.isoformat(),
-                    },
-                    action_url=action_url,
-                ),
-            )
-            sent += 1
-        await calendar_service.mark_sync_meeting_reminder_sent(event.event_id, event.company_id)
+        sent += await calendar_service.send_sync_meeting_reminder(event, action_url)
 
     logger.info(
         "idle.calendar_sync_meeting_reminder_tick",

@@ -45,7 +45,7 @@ with socket.socket() as sock:
     print(sock.getsockname()[1])
 PY
 )"
-PF_LOG="$(mktemp -t desktop-release-port-forward)"
+PF_LOG="$(mktemp "${TMPDIR:-/tmp}/desktop-release-port-forward.XXXXXXXX")"
 
 kubectl port-forward -n "$NAMESPACE" "service/$SERVICE" "${LOCAL_PORT}:${REMOTE_PORT}" >"$PF_LOG" 2>&1 &
 PF_PID=$!

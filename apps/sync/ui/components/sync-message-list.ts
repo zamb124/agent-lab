@@ -22,7 +22,9 @@ import type { SelectController } from '@platform/lib/events/select-controller.js
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
+import { skeletonStyles } from '@platform/lib/styles/shared/motion.styles.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
+import { prefersReducedMotion } from '@platform/lib/utils/motion.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-icon.js';
@@ -53,6 +55,7 @@ export class SyncMessageList extends PlatformElement {
     declare channelType: string;
 
     static override styles: CSSResultGroup = css`
+        ${skeletonStyles}
         :host {
             display: flex;
             flex-direction: column;
@@ -97,6 +100,7 @@ export class SyncMessageList extends PlatformElement {
         }
         platform-empty-state { margin: auto; }
         .initial-error {
+            overflow-wrap: anywhere;
             margin: auto;
             max-width: 28rem;
             padding: var(--space-4);
@@ -118,6 +122,7 @@ export class SyncMessageList extends PlatformElement {
             padding: 0 var(--space-3);
         }
         .loading-banner {
+            margin: 0;
             text-align: center;
             padding: var(--space-2);
             font-size: var(--text-xs);
@@ -128,6 +133,8 @@ export class SyncMessageList extends PlatformElement {
             gap: var(--space-2);
         }
         .skeleton {
+            min-height: 0;
+            overflow: clip;
             display: flex;
             flex-direction: column;
             gap: var(--space-3);
@@ -135,17 +142,9 @@ export class SyncMessageList extends PlatformElement {
         }
         .skeleton-row {
             height: 48px;
-            background: linear-gradient(90deg, var(--glass-tint-medium) 0%, var(--glass-tint-strong) 50%, var(--glass-tint-medium) 100%);
-            background-size: 200% 100%;
-            border-radius: var(--radius-md);
-            animation: skeleton-shimmer 1.4s ease-in-out infinite;
         }
         .skeleton-row.short { width: 50%; }
         .skeleton-row.own { align-self: flex-end; width: 60%; }
-        @keyframes skeleton-shimmer {
-            0% { background-position: 200% 0; }
-            100% { background-position: -200% 0; }
-        }
         .unread-jump {
             position: absolute;
             right: var(--space-6);
@@ -173,13 +172,11 @@ export class SyncMessageList extends PlatformElement {
     private _channelsSel: SelectController<SyncChannelsSlice | undefined>;
     private _members: ResourceController;
     private _loadOlder: OpController;
-    private _loadNewer: OpController;
-    private _channelMembers: readonly any[];
     private _stickToBottom: boolean;
     private _lastItemsLength: number;
     private _lastItemId: string;
-    private _scrollEl: any;
-    private _observer: any;
+    private _scrollEl: Element | null;
+    private _observer: ResizeObserver | null;
 
     constructor() {
         super();
@@ -187,7 +184,6 @@ export class SyncMessageList extends PlatformElement {
         this.threadId = '';
         this.myUserId = '';
         this.channelType = '';
-        this._channelMembers = [];
         this._store = this.useSlice('sync/messages_store');
         this._messagesStoreSel = this.select((s) => {
             const store = s.syncMessagesStore;
@@ -197,9 +193,8 @@ export class SyncMessageList extends PlatformElement {
             const channels = s.syncChannels;
             return isChannelsSlice(channels) ? channels : undefined;
         });
-        this._members = this.useResource('sync/company_members', { autoload: true });
+        this._members = this.useResource('sync/company_members');
         this._loadOlder = this.useOp('sync/messages_load_older');
-        this._loadNewer = this.useOp('sync/messages_load_newer');
         this._stickToBottom = true;
         this._lastItemsLength = 0;
         this._lastItemId = '';
@@ -214,6 +209,8 @@ export class SyncMessageList extends PlatformElement {
 
     override disconnectedCallback(): void {
         this.removeEventListener('jump-to-message', this._onJumpToMessage);
+        this._scrollEl?.removeEventListener('scroll', this._onScroll);
+        this._scrollEl = null;
         if (this._observer) {
             this._observer.disconnect();
             this._observer = null;
@@ -301,8 +298,10 @@ export class SyncMessageList extends PlatformElement {
         if (!channelData.pagination || channelData.pagination.hasOlder !== true) return;
         const oldestCursor = channelData.pagination.oldestCursor;
         if (typeof oldestCursor !== 'string' || oldestCursor === '') return;
-        const prevHeight = this._scrollEl.scrollHeight;
-        const prevTop = this._scrollEl.scrollTop;
+        const scroll = this._scrollEl;
+        if (!scroll) return;
+        const prevHeight = scroll.scrollHeight;
+        const prevTop = scroll.scrollTop;
         this._store.startOlder({ channelId: this.channelId });
         await this._loadOlder.run({
             channel_id: this.channelId,
@@ -335,20 +334,21 @@ export class SyncMessageList extends PlatformElement {
             oldestCursor: oldestCursorNext,
         });
         await this.updateComplete;
-        const nextHeight = this._scrollEl.scrollHeight;
+        if (this._scrollEl !== scroll) return;
+        const nextHeight = scroll.scrollHeight;
         this._scrollEl.scrollTop = prevTop + (nextHeight - prevHeight);
     }
 
     _maybeStickBottom() {
         if (!this._scrollEl) return;
         if (!this._stickToBottom) return;
-        this._scrollEl.scrollTo({ top: this._scrollEl.scrollHeight, behavior: 'smooth' });
+        this._scrollEl.scrollTo({ top: this._scrollEl.scrollHeight, behavior: prefersReducedMotion() ? 'instant' : 'smooth' });
     }
 
     _scrollToBottomSmooth() {
         if (!this._scrollEl) return;
         this._stickToBottom = true;
-        this._scrollEl.scrollTo({ top: this._scrollEl.scrollHeight, behavior: 'smooth' });
+        this._maybeStickBottom();
     }
 
     _channelUnread() {
@@ -411,7 +411,7 @@ export class SyncMessageList extends PlatformElement {
             await this.updateComplete;
             const el = this.renderRoot.querySelector(`sync-message-bubble[data-id="${CSS.escape(messageId)}"]`);
             if (el) {
-                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                el.scrollIntoView({ behavior: prefersReducedMotion() ? 'instant' : 'smooth', block: 'center' });
                 this._store.flash({ messageId });
                 window.setTimeout(() => this._store.clearFlash(null), 1800);
                 return;
@@ -427,12 +427,12 @@ export class SyncMessageList extends PlatformElement {
         const items = this._items();
         if (!channelData || (channelData.loading && items.length === 0)) {
             return html`
-                <div class="skeleton" role="status">
-                    <p class="loading-banner">${this.t('message_list.loading_messages')}</p>
-                    <div class="skeleton-row"></div>
-                    <div class="skeleton-row own"></div>
-                    <div class="skeleton-row short"></div>
-                    <div class="skeleton-row own"></div>
+                <p class="loading-banner" role="status">${this.t('message_list.loading_messages')}</p>
+                <div class="skeleton motion-skeleton-group" aria-hidden="true">
+                    <div class="motion-skeleton skeleton-row"></div>
+                    <div class="motion-skeleton skeleton-row own"></div>
+                    <div class="motion-skeleton skeleton-row short"></div>
+                    <div class="motion-skeleton skeleton-row own"></div>
                 </div>
             `;
         }

@@ -30,6 +30,7 @@ from apps.frontend.api.desktop_auth import router as desktop_auth_router
 from apps.frontend.api.embed_configs import router as embed_configs_router
 from apps.frontend.api.invites import router as invites_router
 from apps.frontend.api.leads import lead_requests_router, leads_router
+from apps.frontend.api.mcp_oauth import router as mcp_oauth_router
 from apps.frontend.api.namespaces import router as namespaces_router
 from apps.frontend.api.payments_webhook import router as payments_webhook_router
 from apps.frontend.api.platform_billing import router as platform_billing_router
@@ -72,6 +73,10 @@ from core.app.spa import mount_core_frontend, resolve_ui_static_dir
 from core.app_state import get_request_correlation_ids
 from core.authz.service import AuthzService
 from core.billing.service import BillingService
+from core.capabilities import CapabilityCallResponse
+from core.capabilities.catalog import invoke_connected
+from core.capabilities.models import DelegatedRead
+from core.capabilities.operations import admitted_action
 from core.clients.payment import PaymentProviderFactory
 from core.clients.rag_client import RagClient
 from core.clients.redis_client import RedisClient
@@ -324,7 +329,17 @@ app = create_service_app(
 
 # Т-Банк шлёт уведомления на URL без префикса сервиса (`/api/v1/payments/...`).
 # Иначе POST попадает на SPA `GET /{full_path:path}` и даёт 405.
+@app.post("/frontend/api/internal/capabilities", include_in_schema=False)
+async def perform_operation(body: Request, di: Di) -> CapabilityCallResponse:
+    command = await admitted_action(body, di.redis_client, di.authz_service, "frontend")
+    if isinstance(command, DelegatedRead):
+        method = di.platform_domains.connected[command.operation.replace(".", "_")]
+        return await invoke_connected(command, "frontend", di.mcp_access, method)
+    return await di.platform_operations.invoke(command.target())
+
+
 app.include_router(payments_webhook_router, tags=["payments-webhook-root"])
+app.include_router(mcp_oauth_router)
 app.include_router(public_site_router)
 app.include_router(public_desktop_downloads_router)
 

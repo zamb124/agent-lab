@@ -1,10 +1,15 @@
 """Публичная часть уведомления для системного баннера на любом устройстве."""
 
+import hashlib
+import json
+import time
 from dataclasses import dataclass
 from enum import StrEnum
 
 from core.types import JsonObject
-from core.websocket.publisher import Notification
+from core.websocket.publisher import Notification, PushPresentation
+
+PUSH_LIFETIME_SECONDS = 3600
 
 
 class PushOutcome(StrEnum):
@@ -26,12 +31,26 @@ class PushMessage:
     products: tuple[str, ...] | None = None
     company_id: str | None = None
     recipient_id: str | None = None
+    presentation: PushPresentation | None = None
+    expires_at: int | None = None
+    created_ms: int | None = None
+
+    def ttl(self) -> int:
+        if self.expires_at is None:
+            return PUSH_LIFETIME_SECONDS
+        return max(0, min(PUSH_LIFETIME_SECONDS, self.expires_at - int(time.time())))
 
     @classmethod
     def from_notification(
         cls, event_id: str, notification: Notification, *, company_id: str, recipient_id: str,
     ) -> "PushMessage":
+        expires_at = int(notification.created_at.timestamp()) + PUSH_LIFETIME_SECONDS
+        if notification.presentation and notification.presentation.countdown_until:
+            expires_at = min(expires_at, int(notification.presentation.countdown_until.timestamp()))
         return cls(
+            presentation=notification.presentation,
+            expires_at=expires_at,
+            created_ms=int(notification.created_at.timestamp() * 1000),
             event_id=event_id,
             company_id=company_id,
             recipient_id=recipient_id,
@@ -63,13 +82,56 @@ class PushMessage:
         metadata = self.metadata()
         if self.company_id and self.recipient_id:
             metadata.update(company_id=self.company_id, recipient_id=self.recipient_id)
+        if self.presentation and (timer := self.timer_thread()):
+            metadata["timer_thread"] = timer
+            if self.created_ms is not None:
+                metadata["timer_version"] = str(self.created_ms)
+            if self.presentation.end_timer:
+                metadata["timer_end"] = "1"
         return metadata
 
+    def presentation_fields(self) -> dict[str, str]:
+        fields: dict[str, str] = {}
+        if self.presentation:
+            if self.presentation.image_url:
+                fields["image"] = self.presentation.image_url
+            if self.presentation.countdown_until:
+                fields["countdown"] = str(int(self.presentation.countdown_until.timestamp()))
+        return fields
+
+    def timer_thread(self) -> str | None:
+        if not self.presentation or not self.presentation.timer_id or not self.recipient_id or not self.company_id:
+            return None
+        scope = (self.recipient_id, self.company_id, self.service, self.presentation.timer_id)
+        return hashlib.sha256(json.dumps(scope, separators=(",", ":")).encode()).hexdigest()
+
+    def activity_payload(self, now: int) -> JsonObject | None:
+        visual = self.presentation
+        if not visual or not visual.timer_id:
+            return None
+        timestamp = self.created_ms // 1000 if self.created_ms is not None else now
+        if visual.end_timer:
+            return {"aps": {"event": "end", "timestamp": timestamp, "dismissal-date": now - 1,
+                            "content-state": {"deadlineUnix": now}}}
+        if not visual.countdown_until:
+            return None
+        deadline = int(visual.countdown_until.timestamp())
+        if not now < deadline <= now + 8 * 3600:
+            return None
+        return {"aps": {"event": "update", "timestamp": timestamp, "stale-date": deadline,
+                        "content-state": {"deadlineUnix": deadline}}}
+
     def apns_payload(self) -> JsonObject:
-        return {
-            **self.native_metadata(),
-            "aps": {"alert": {"title": self.title, "body": self.message}, "sound": "default"},
-        }
+        aps: JsonObject = {"alert": {"title": self.title, "body": self.message}, "sound": "default"}
+        visual = self.presentation_fields()
+        if self.presentation:
+            thread = f"{self.recipient_id}/{self.company_id}/{self.service}/{self.url}"
+            aps["thread-id"] = hashlib.sha256(thread.encode()).hexdigest()
+            if self.url != "/":
+                aps["category"] = "LINNEX_OPEN"
+            if visual:
+                aps["mutable-content"] = 1
+        return {**self.native_metadata(), **visual, "aps": aps}
 
     def web_payload(self) -> JsonObject:
-        return {**self.metadata(), "title": self.title, "message": self.message}
+        return {**self.metadata(), **self.presentation_fields(), "title": self.title, "message": self.message}

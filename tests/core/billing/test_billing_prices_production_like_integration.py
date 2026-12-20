@@ -67,12 +67,6 @@ PRODUCTION_LIKE_BASE: dict[str, dict[str, float]] = {
         "tavily": 0.05,
         "*": 0.01,
     },
-    "guest": {
-        "start": 0.05,
-        "runtime_second": 0.001,
-        "build_second": 0.002,
-        "*": 0.0,
-    },
 }
 
 
@@ -404,7 +398,7 @@ async def test_settle_span_rule_charge_cost_matches_unit_times_quantity_livekit(
     rule = SettlementRule(
         rule_id=f"rule_cost_{unique_id}",
         resource_name="livekit:room_minute",
-        usage_type="tool_call",
+        usage_type=UsageType.TOOL_CALL,
         quantity_from=f"const:{qty}",
         match=SettlementRuleMatch(operation_name_prefix=f"prod.{unique_id}."),
     )
@@ -458,7 +452,7 @@ async def test_settle_span_rule_charge_llm_tokens_attr_production_base(
     rule = SettlementRule(
         rule_id=f"tok_rule_{unique_id}",
         resource_name="llm:*",
-        usage_type="llm_request",
+        usage_type=UsageType.LLM_REQUEST,
         quantity_from=f"attr:{tok_attr}",
         match=SettlementRuleMatch(operation_name_prefix=f"llmjob.{unique_id}."),
     )
@@ -513,7 +507,7 @@ async def test_settle_pending_first_win_single_usage_high_priority_rule(
                 rule_id=f"r_lo_{unique_id}",
                 priority=50,
                 resource_name="livekit:*",
-                usage_type="tool_call",
+                usage_type=UsageType.TOOL_CALL,
                 quantity_from="const:1",
                 match=SettlementRuleMatch(operation_name_prefix=f"fw.{unique_id}."),
             ),
@@ -521,7 +515,7 @@ async def test_settle_pending_first_win_single_usage_high_priority_rule(
                 rule_id=f"r_hi_{unique_id}",
                 priority=5,
                 resource_name="livekit:room_minute",
-                usage_type="tool_call",
+                usage_type=UsageType.TOOL_CALL,
                 quantity_from="const:1",
                 match=SettlementRuleMatch(operation_name_prefix=f"fw.{unique_id}."),
             ),

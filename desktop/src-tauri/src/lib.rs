@@ -6,6 +6,7 @@ mod commands;
 mod e2e_input;
 mod host;
 mod lifecycle;
+mod sign_in;
 
 use std::sync::Mutex;
 
@@ -46,6 +47,27 @@ pub fn run() -> Result<(), tauri::Error> {
         }
         context
     };
+    let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+        commands::get_session,
+        commands::login,
+        commands::logout,
+        commands::get_device_name,
+        commands::get_workspace,
+        commands::revoke_workspace,
+        commands::workspace_repository,
+        commands::pick_workspace_folder,
+        commands::get_permission_mode,
+        commands::set_permission_mode,
+        commands::execute_local_tools,
+        commands::cancel_local_tools,
+        commands::resolve_approval,
+        commands::list_agents,
+        commands::mcp_clients,
+        commands::connect_mcp,
+        commands::manage_mcp,
+        commands::set_tray_labels,
+        commands::restart_app,
+    ];
     let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -60,24 +82,15 @@ pub fn run() -> Result<(), tauri::Error> {
             lifecycle::setup(app)
         })
         .on_window_event(lifecycle::on_window_event)
-        .invoke_handler(tauri::generate_handler![
-            commands::get_session,
-            commands::login,
-            commands::logout,
-            commands::get_device_name,
-            commands::get_workspace,
-            commands::revoke_workspace,
-            commands::workspace_repository,
-            commands::pick_workspace_folder,
-            commands::get_permission_mode,
-            commands::set_permission_mode,
-            commands::execute_local_tools,
-            commands::cancel_local_tools,
-            commands::resolve_approval,
-            commands::list_agents,
-            commands::set_tray_labels,
-            commands::restart_app,
-        ])
+        .invoke_handler(move |invoke| {
+            if invoke.message.webview_ref().label() != lifecycle::MAIN_WINDOW {
+                invoke
+                    .resolver
+                    .reject("Desktop IPC is restricted to the main window");
+                return true;
+            }
+            handler(invoke)
+        })
         .build(context)?;
     app.run(lifecycle::on_run_event);
     Ok(())

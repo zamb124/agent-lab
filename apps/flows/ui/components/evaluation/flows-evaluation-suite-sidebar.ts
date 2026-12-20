@@ -3,6 +3,7 @@ import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-button.js';
+import { iconCommandStyles } from '@platform/lib/styles/shared/button.styles.js';
 import '@platform/lib/components/platform-help-hint.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import '@platform/lib/components/platform-empty-state.js';
@@ -49,6 +50,7 @@ export class FlowsEvaluationSuiteSidebar extends PlatformElement {
         selectedCaseId: { type: String },
         activePanel: { type: String },
         _query: { state: true },
+        _catalogOpen: { state: true },
     }
     declare suites: unknown[];
     declare cases: unknown[];
@@ -57,6 +59,7 @@ export class FlowsEvaluationSuiteSidebar extends PlatformElement {
     declare selectedCaseId: string;
     declare activePanel: string;
     declare _query: string;
+    declare private _catalogOpen: boolean;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -73,7 +76,7 @@ export class FlowsEvaluationSuiteSidebar extends PlatformElement {
                 width: var(--flows-side-panel-width);
                 min-width: var(--flows-side-panel-min-width);
                 max-width: var(--flows-side-panel-max-width);
-                flex: 0 0 var(--flows-side-panel-width);
+                flex: 0 0 auto;
                 display: flex;
                 flex-direction: column;
                 gap: 12px;
@@ -117,15 +120,13 @@ export class FlowsEvaluationSuiteSidebar extends PlatformElement {
 
             .suite-list,
             .case-list,
-            .panel-list,
-            .catalog-list {
+            .panel-list {
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-1);
             }
 
-            article.row,
-            article.empty-action {
+            article.row {
                 appearance: none;
                 margin: 0;
                 font: inherit;
@@ -193,6 +194,9 @@ export class FlowsEvaluationSuiteSidebar extends PlatformElement {
                 font-weight: var(--font-semibold);
             }
 
+            .section-head .catalog-toggle { display: none; }
+            .catalog-head .badge { margin-inline-start: auto; }
+
             .catalog-list {
                 display: flex;
                 flex-direction: column;
@@ -219,43 +223,6 @@ export class FlowsEvaluationSuiteSidebar extends PlatformElement {
                 white-space: nowrap;
             }
 
-            .empty {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
-                min-height: 42px;
-                justify-content: center;
-                padding: 0 var(--space-3);
-                border: 1px solid color-mix(in srgb, var(--border-subtle), transparent 34%);
-                border-radius: 12px;
-                background: color-mix(in srgb, var(--bg-surface), transparent 24%);
-                color: var(--text-tertiary);
-                font-size: var(--text-sm);
-            }
-
-            .empty-action {
-                width: 100%;
-                align-items: center;
-                color: var(--text-secondary);
-                cursor: pointer;
-                transition: var(--motion-transition-interactive);
-            }
-
-            .empty-action:hover {
-                color: var(--text-primary);
-                border-color: color-mix(in srgb, var(--accent), transparent 58%);
-                background: color-mix(in srgb, var(--accent), transparent 91%);
-            }
-
-            .empty-action span:last-child {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                gap: var(--space-1);
-                color: var(--accent);
-                font-weight: var(--font-semibold);
-            }
-
             @media (max-width: 1024px) {
                 .rail {
                     width: var(--flows-side-panel-min-width);
@@ -266,11 +233,42 @@ export class FlowsEvaluationSuiteSidebar extends PlatformElement {
             @media (max-width: 767px) {
                 .rail {
                     width: 100%;
+                    min-width: 0;
                     max-width: none;
                     border-right: 0;
                     border-bottom: 1px solid var(--border-subtle);
-                    max-height: 42vh;
+                    max-height: 42dvh;
+                    padding: var(--space-2);
+                    gap: var(--space-2);
                 }
+                .section-head .catalog-toggle { display: inline-flex; }
+                .catalog-head:not([data-open]) + .catalog-list { display: none; }
+                .catalog-chip span { white-space: normal; overflow-wrap: anywhere; }
+                .scroll { gap: var(--space-2); }
+                .scroll[data-empty] {
+                    display: grid;
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                    grid-auto-rows: max-content;
+                }
+                .scroll[data-empty] section:nth-child(n+3) { grid-column: 1 / -1; }
+                .section-head { gap: var(--space-1); }
+                .section-title { gap: var(--space-1); }
+                .section-head platform-button {
+                    ${iconCommandStyles}
+                    flex: 0 0 var(--control-height);
+                }
+                .panel-list {
+                    display: grid;
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                }
+                .panel-list .row {
+                    grid-template-columns: auto minmax(0, 1fr);
+                    gap: var(--space-1);
+                    padding-inline: var(--space-1);
+                    min-height: var(--control-height);
+                }
+                .panel-list .row > platform-icon:last-child { display: none; }
+                .panel-list .row-title { white-space: normal; overflow-wrap: anywhere; }
             }
         `,
     ];
@@ -284,6 +282,7 @@ export class FlowsEvaluationSuiteSidebar extends PlatformElement {
         this.selectedCaseId = '';
         this.activePanel = 'case';
         this._query = '';
+        this._catalogOpen = false;
     }
 
     _filteredCases() {
@@ -337,17 +336,17 @@ export class FlowsEvaluationSuiteSidebar extends PlatformElement {
     override render(): TemplateResult {
         const suites = asArray(this.suites);
         const cases = this._filteredCases();
-        const catalog = asArray(this.catalog).slice(0, 6);
+        const catalog = asArray(this.catalog);
         return html`
             <aside class="rail">
-                <platform-modal-search-field
+                ${this.cases.length || this._query ? html`<platform-modal-search-field
                     layout="fill"
                     .value=${this._query}
                     placeholder=${this.t('evaluation.sidebar.search')}
                     @change=${this._onSearchChange}
-                ></platform-modal-search-field>
+                ></platform-modal-search-field>` : nothing}
 
-                <div class="scroll">
+                <div class="scroll" ?data-empty=${!suites.length && !this.cases.length && !this._query}>
                     <section>
                         <div class="section-head">
                             <div class="section-title">
@@ -359,18 +358,10 @@ export class FlowsEvaluationSuiteSidebar extends PlatformElement {
                                     placement="bottom"
                                 ></platform-help-hint>
                             </div>
-                            <platform-button
-                                variant="ghost"
-                                icon-only
-                                density="dense"
-                                aria-label=${this.t('evaluation.sidebar.new_suite')}
-                                @click=${this._createSuite}
-                            >
-                                <platform-icon name="plus" size="15"></platform-icon>
-                            </platform-button>
+                            ${this._renderCreateAction(this.t('evaluation.sidebar.new_suite'), suites.length === 0, this._createSuite)}
                         </div>
                         <div class="suite-list">
-                            ${suites.length > 0 ? suites.map((suite) => this._renderSuite(suite)) : this._renderEmptyAction(this.t('evaluation.sidebar.empty_suites'), this.t('evaluation.sidebar.new_suite'), this._createSuite)}
+                            ${suites.map((suiteItem) => this._renderSuite(suiteItem))}
                         </div>
                     </section>
 
@@ -385,18 +376,11 @@ export class FlowsEvaluationSuiteSidebar extends PlatformElement {
                                     placement="bottom"
                                 ></platform-help-hint>
                             </div>
-                            <platform-button
-                                variant="ghost"
-                                icon-only
-                                density="dense"
-                                aria-label=${this.t('evaluation.sidebar.new_case')}
-                                @click=${this._createCase}
-                            >
-                                <platform-icon name="plus" size="15"></platform-icon>
-                            </platform-button>
+                            ${this._renderCreateAction(this.t('evaluation.sidebar.new_case'), cases.length === 0, this._createCase)}
                         </div>
                         <div class="case-list">
-                            ${cases.length > 0 ? cases.map((testCase) => this._renderCase(testCase)) : this._renderEmptyAction(this.t('evaluation.sidebar.empty_cases'), this.t('evaluation.sidebar.new_case'), this._createCase)}
+                            ${!cases.length && this._query.trim() ? this._renderEmpty(this.t('evaluation.sidebar.no_matches')) : nothing}
+                            ${cases.map((caseItem) => this._renderCase(caseItem))}
                         </div>
                     </section>
 
@@ -421,7 +405,7 @@ export class FlowsEvaluationSuiteSidebar extends PlatformElement {
                     </section>
 
                     <section>
-                        <div class="section-head">
+                        <div class="section-head catalog-head" ?data-open=${this._catalogOpen}>
                             <div class="section-title">
                                 <platform-icon name="sparkles" size="14"></platform-icon>
                                 ${this.t('evaluation.sidebar.evaluator_pack')}
@@ -431,9 +415,15 @@ export class FlowsEvaluationSuiteSidebar extends PlatformElement {
                                     placement="bottom"
                                 ></platform-help-hint>
                             </div>
-                            <span class="badge">${asArray(this.catalog).length}</span>
+                            <span class="badge">${catalog.length}</span>
+                            <platform-button class="catalog-toggle" variant="ghost" icon-only
+                                icon=${this._catalogOpen ? 'chevron-up' : 'chevron-down'}
+                                aria-label=${this.t('evaluation.sidebar.evaluator_pack')}
+                                aria-expanded=${String(this._catalogOpen)} aria-controls="catalog"
+                                @click=${() => { this._catalogOpen = !this._catalogOpen; }}
+                            ></platform-button>
                         </div>
-                        <div class="catalog-list">
+                        <div class="catalog-list motion-fade-in" id="catalog">
                             ${catalog.length > 0 ? catalog.map((item) => this._renderCatalogChip(item)) : this._renderEmpty(this.t('evaluation.sidebar.empty_catalog'))}
                         </div>
                     </section>
@@ -537,18 +527,10 @@ export class FlowsEvaluationSuiteSidebar extends PlatformElement {
         return html`<platform-empty-state title=${message}></platform-empty-state>`;
     }
 
-    _renderEmptyAction(message: string, label: string, handler: (this: FlowsEvaluationSuiteSidebar) => void) {
+    private _renderCreateAction(label: string, empty: boolean, create: () => void) {
         return html`
-            <article
-                class="empty empty-action"
-                tabindex="0"
-                role="button"
-                @click=${() => handler.call(this)}
-                @keydown=${(event: KeyboardEvent) => this._onSelectableKeydown(event, handler)}
-            >
-                <span>${message}</span>
-                <span><platform-icon name="plus" size="13"></platform-icon>${label}</span>
-            </article>
+            <platform-button variant=${empty ? 'secondary' : 'ghost'} density="compact"
+                icon="plus" ?icon-only=${!empty} aria-label=${label} @click=${create}></platform-button>
         `;
     }
 }

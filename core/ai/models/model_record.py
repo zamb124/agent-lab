@@ -19,6 +19,12 @@ from core.models.platform_model import PlatformModel
 from core.types import JsonObject
 
 
+class _CatalogEntry(BaseModel):
+    provider: str
+    model_id: str
+    capabilities: tuple[AICapability, ...]
+
+
 class AIModelRecord(PlatformModel):
     """Модель провайдера. Глобальная таблица ``ai_models`` в ``platform_shared``."""
 
@@ -85,6 +91,27 @@ class AIModelRecord(PlatformModel):
     async def list_unordered_by_provider(cls, provider: str) -> list[Self]:
         """Строки одного provider. Порядка и предела нет."""
         return await cls.objects.filter(provider=provider).all()
+
+    @classmethod
+    async def model_ids_by_providers_asc(
+        cls, providers: list[str], capability: AICapability,
+    ) -> dict[str, list[str | JsonObject]]:
+        """One projection for the requested providers, excluding model payloads and pricing."""
+        groups: dict[str, list[str | JsonObject]] = {provider: [] for provider in providers}
+        if not providers:
+            return groups
+        # Keep the editor and chat in the same order even when their query plans differ.
+        rows = await (
+            cls.objects.filter(provider__in=providers)
+            .order_by("provider", "model_id")
+            .values("provider", "model_id", "capabilities")
+            .all()
+        )
+        for row in rows:
+            entry = _CatalogEntry.model_validate(row)
+            if capability in entry.capabilities:
+                groups[entry.provider].append(entry.model_id)
+        return groups
 
     @classmethod
     async def list_unordered_by_provider_and_capability(

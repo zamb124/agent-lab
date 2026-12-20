@@ -7,6 +7,7 @@ globs:
   - "core/frontend/static/assets/**"
   - "tests/ui/design-system/**"
   - "apps/*/ui/modals/**"
+  - "apps/*/ui/components/sheets/**"
 alwaysApply: false
 ---
 
@@ -30,7 +31,7 @@ alwaysApply: false
 ### Модалки
 
 - В `renderHeader` дополнительная строка — `span.modal-subtitle`. В `renderHeaderActions` поиск `platform-modal-search-field[layout="header"]` ставится прямым потомком. На узком экране базовая модалка переносит поиск под заголовок.
-- В `PlatformFormModal` штатную кнопку сохранения включает реализация `handleSubmit`. Мастер без общего submit описывает действия шага, пустой override заголовка не нужен. Для формы с основной кнопкой внизу — `renderSubmitFooter` (статус операции, ошибка, отмена, submit). Переход из формы с изменениями — только после положительного `await this.closeWithConfirmation()`.
+- В `PlatformFormModal` штатную кнопку сохранения включает реализация `handleSubmit`. Мастер без общего submit описывает действия шага, пустой override заголовка не нужен. Для постоянной кнопки внизу формы с `handleSubmit` задай `footerSubmit()` с подписью и условиями доступности. База убирает дубль из шапки и вызывает `_performSave` с валидацией. Для действий мастера или отдельной операции — `renderSubmitFooter` (статус операции, ошибка, отмена, submit). Переход из формы с изменениями — только после положительного `await this.closeWithConfirmation()`.
 
 - База — `PlatformModal` (`core/frontend/static/lib/components/glass-modal.ts`) или `PlatformFormModal` (`core/frontend/static/lib/components/glass-form-modal.ts`); `static modalKind = '<scope>.<entity>'` (`[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*`) и рядом `registerModalKind(kind, tag)` (`core/frontend/static/lib/utils/modal-registry.ts`); дубль kind — `throw`.
 - Открытие — `this.openModal(kindOrClass, props?, { replaceKinds?, skipEnterMotion? })`: `replaceKinds` мгновенно снимает указанные kinds (mail ↔ calendar), `skipEnterMotion` гасит вход. Закрытие — `this.close()` внутри, `this.closeModal(kind | { id })` снаружи; форма — `PlatformFormModal.closeAfterSave()` (сброс `isDirty` → `UI_MODAL_CLOSE`).
@@ -53,17 +54,22 @@ alwaysApply: false
 - Активный таб — первый ключ цепочки «маршрут → `parent`», совпавший с `routeKey` таба; таб только с `sheet` по маршруту не активен. Top-bar: back при `parent` у маршрута, заголовок — `routes.<routeKey>`, edge-swipe назад.
 - Профиль и меню — sheet `platform.service_switcher` (`core/frontend/static/lib/components/sheets/platform-service-switcher-sheet.ts`): пользователь и смена компании, launcher сервисов, консольные ссылки, уведомления, тема, logout; открывается табом `{ sheet: 'platform.service_switcher' }`.
 - Размеры, радиусы и z-index — токены `--platform-bottom-nav-*`, `--platform-top-bar-*`, `--platform-bottom-sheet-*`; tap target ≥ `--platform-bottom-nav-tap-target`. Safe area — `viewport-fit=cover` (`PLATFORM_MOBILE_VIEWPORT_CONTENT`, `core/frontend/static/lib/utils/platform-viewport-meta.ts`) и токены `--platform-safe-*`; `PlatformApp` резервирует верх и боковые отступы на уровне `.route-frame` рабочего пространства даже на полноэкранных маршрутах. При видимой навигации оболочка один раз вычитает `--app-content-bottom-padding-mobile` из высоты рабочей области. Вложенные страницы занимают доступную высоту и не дублируют этот отступ.
+- В переписке Sync (маршрут `channel`) и при открытой панели узла Flows переопределяй `shouldShowAssistantLauncher` в корне приложения. Lara открывается через `openPlatformLaraAssistant()` из шапки. Поле отправки не резервирует место под плавающую кнопку.
 - При видимой навигации и отключённом перетаскивании кнопка ассистента занимает место в капсуле рядом с вкладками. Вкладки получают всю ширину, если ассистент недоступен. Конфигурацию вкладок, зависящую от контекста, возвращает `getBottomNavItems()`. Маршрут с обязательным параметром появляется вместе с этим параметром.
 - На ширине до 480px обычная модалка `GlassModal` раскрывается от нижнего края. Переход в полноэкранный режим сохраняет содержимое. Отдельный мобильный экземпляр формы запрещён.
 - `platform-resizable-split` при ширине контейнера до 640px размещает боковую панель над основной и скрывает разделитель без изменения сохранённой ширины. Если панель доступна через sheet, сервис скрывает `::part(side)` и `::part(handle)` одновременно.
 - Проверка геометрии и переходов — `tests/ui/e2e/test_ui_audit_screenshots.py` и `tests/ui/e2e/test_mobile_navigation.py`.
-- Запрещены компоненты `*-mobile-app-header`, свой `<platform-bottom-nav>`, `<platform-top-bar>`, `<platform-bottom-sheet-stack>` в `apps/**` и `this.openSidebar()` вне sidebar-компонента.
+- Запрещены компоненты `*-mobile-app-header`, свой `<platform-bottom-nav>`, `<platform-top-bar>`, `<platform-bottom-sheet-stack>` в `apps/**`. Сайдбар используется только на десктопе.
 - Гамбургер в любой шапке и локальная навигация `position: fixed; bottom: 0` запрещены. `[без гейта]`
 
 ### Motion
 
+- Общая пульсация загрузки задаётся классом `.motion-skeleton-group` на контейнере декоративных элементов `.motion-skeleton`. Подписи и кнопки остаются снаружи. Одиночный элемент анимируется самостоятельно. При сокращённом движении пульсация отключена.
+
 - Motion-слой — `core/frontend/static/lib/styles/shared/motion.styles.ts` в `PlatformElement.styles`: интерактивный transition — `--motion-transition-interactive` или класс `.motion-*`; `transition: all` запрещён в `core/frontend/static/**` и `apps/*/ui/**`.
-- Анимируются `opacity`, `transform`, `background-color`, `border-color`, `color`, `box-shadow`; layout-свойство (`width`, `height`, `max-height`, `padding`, `top`) — только явный локальный override с причиной. `[без гейта]`
+- Движение использует `transform` или `translate` и `opacity`. Смена `background-color`, `border-color` и `color` ограничена малой областью с проверкой перерисовки. Интерполяция тени, размытия и геометрии раскладки запрещена, в том числе внутри составных токенов. `[без гейта]`
+- Системное сокращение движения действует на фактическую цель во всех shadow roots, порталах и отдельных документах. При нулевой длительности, отмене и смене предпочтения завершай переход ровно один раз без зависимости от события окончания. Сохраняй смысл, фокус и доступность действия. `[без гейта]`
+- Для появления модалок и нижних панелей используйте CSS `@starting-style`. При закрытии `waitForPlatformMotion` ждёт завершения собственных конечных анимаций панели и подложки. Во время перетаскивания меняйте только `transform` или `translate`, геометрию измеряйте в начале жеста, состояние фиксируйте при отпускании.
 - Модалка и sheet закрываются в два шага: `*_CLOSE(_REQUESTED)` → `closing` → CSS exit-motion → `*_CLOSED` → удаление DOM. Смена маршрута — View Transition API в `PlatformApp` (отключение — `static routeMotionEnabled = false`). JS-анимация по кадрам запрещена: только `requestPlatformClose()` и `waitForPlatformMotion()`. `[без гейта]`
 
 ### Пользователь
@@ -77,6 +83,8 @@ alwaysApply: false
 
 ### WorkItem в чужом UI
 
+- Доска, строка и инспектор используют одну проекцию задачи и её ожидания. Цель переноса → `worktracker.mdc` § Инварианты. Корреляция → `ui_factories.mdc` § Намерение и исход. `[без гейта]`
+
 - Задача вне `apps/worktracker/ui/**` — только core `<platform-work-item-badge|preview|row|board|detail>` → `worktracker.mdc`; `.item` без HTTP — форма `WorkItem`, иначе ленивая загрузка `worktracker/work_item_get`.
 - Ссылка на задачу — `buildWorkItemUrl` (`core/frontend/static/lib/utils/work-item-deeplink.ts`) → `/worktracker/tasks/{work_item_id}`. Цвет статуса — только по `WorkItem.state` (`--work-item-state-*`); приоритет — вторичный `--work-item-priority-*`, в meta только для `high` и `urgent`. `[без гейта]`
 
@@ -85,12 +93,16 @@ alwaysApply: false
 - Только фиксированная оболочка с внутренней прокруткой ставит `body.platform-shell`. Вне неё `viewport-app-vh.ts` обновляет CSS-переменные и сохраняет прокрутку документа при изменении высоты адресной строки. Проверка — `test_public_scroll_survives_mobile_toolbar`.
 
 - Межкомпонентные команды слева и сверху идут через bus; `window.dispatchEvent`/`window.addEventListener` для `platform-sidebar-open`, `platform-sidebar-mobile-change`, `office-documents-list-reload` и `new CustomEvent('navigate')` запрещены.
+- Навигация сервисов наследует `PlatformServiceNavigation`. Метод `renderServiceSidebar` собирает общий логотип, меню и профиль с уведомлениями и версией. При ширине от 768 до 1024 px (не включая 1024) сайдбар по умолчанию свёрнут до иконок. Ручной выбор сохраняется отдельно для узких и широких окон во всех сервисах.
 - Оболочка сайдбара — одна `<platform-service-sidebar>` (`core/frontend/static/lib/components/layout/platform-service-sidebar.ts`), иерархия пунктов — опционально `<platform-sidebar-nav-tree>`; состояние — `state.ui.sidebar`, его пишет `platform-sidebar`. Длинный список в default-слоте — flex-элемент со скроллом внутренней ленты; прозрачный sticky-хром поверх ленты запрещён. Колокольчик — `<platform-notification-manager slot="user-toolbar">` внутри `<platform-user>`.
 - Рабочую область сервиса создаёт `PlatformApp.renderIsland` (`core/frontend/static/lib/base/PlatformApp.ts`). Сервис передаёт содержимое, сайдбар, режим внутренних полей, прокрутку и нижнюю безопасную зону. Внешний отступ, ширина сайдбара, фон и подсветка принадлежат `core/frontend/static/assets/css/tokens.css`. Полноразмерное содержимое оставляет поверхность острова видимой. В Wiki `platform-resizable-split[service-sidebar]` применяет сохранённую ширину дерева поверх начальной ширины сайдбара.
 - Шапка страницы во всех сервисах принадлежит Core UI Kit — `page-header` (`core/frontend/static/lib/components/layout/page-header.ts`). Сервис передаёт заголовок и исходные действия по приоритету. Отдельная мобильная шапка, локальный расчёт ширин и копии действий запрещены.
+- Цепочку предков для крошек и вкладок возвращает `routeChain` из `events/reducers/router.ts`. При высоте до 600 px капсула уменьшает отступы, сохраняя цель нажатия 48 px. На 600–767 px при высоте до 480 px подписи идут справа от иконок.
 - На телефоне сверху одна строка `platform-breadcrumbs` (`core/frontend/static/lib/components/platform-breadcrumbs.ts`) высотой 20 px без внешних полей, в том числе на корневых страницах и в Sync. Ниже в одном ряду заголовок и действия. Вторая цепочка рядом с шапкой запрещена.
 - В узком контейнере действия вместе с промежутками и кнопкой ⋮ занимают не более половины строки. `PageHeaderActions` (`core/frontend/static/lib/components/layout/page-header-actions.ts`) размещает остаток в `platform-popover`. Перенос на другую строку и горизонтальная прокрутка действий запрещены.
+- Для однозначного действия передаём в `page-header` напрямую `<platform-button slot="actions" icon="plus" aria-label=${t(...)}></platform-button>`. Подпись видна на широком экране и в меню ⋮, в узкой шапке остаётся иконка с доступным именем. Атрибут `icon-only` оставляет иконку при любой ширине.
 - На телефоне текст заголовка 20 px, высота действий 32 px, кнопки-иконки и ⋮ квадратные. Боковые поля и промежутки секций по 8 px с учётом безопасной зоны. Размеры задаёт только `core/frontend/static/assets/css/tokens.css`. Повторный внешний отступ контента внутри острова запрещён.
+- Фильтры списка — `platform-filter-bar`. Строка поиска в `slot="search"` всегда видна. В узком контейнере остальные поля сворачиваются без размонтирования, `.activeCount` показывает число применённых условий. Для формы с сеткой — `grid`, слоты `hint` и `actions`. После применения вызывайте `collapse()`, чтобы вернуть фокус на кнопку фильтров.
 - Источник крошек — только slice `state.router`: `routes` (`{ key, path, parent? }` из `ROUTER_ROUTES_REGISTERED`, `createRouterEffect`), `routeKey` и `params` (`ROUTER_ROUTE_CHANGED`); цепочка — подъём по `parent`, подпись — `routes.<routeKey>`, динамический хвост — `current-label`; prop `.items` и локальная сборка крошек запрещены. `[без гейта]`
 - Вложенность внутри одного маршрута (дерево wiki, папки) — prop `.trail` из `{ label, routeKey, params }` между маршрутами и текущей подписью; неполный элемент — `throw`.
 - Клик по неактивной крошке — `ROUTER_NAVIGATE_REQUESTED` с path-params текущего маршрута, пересечёнными с `:param` целевого; `{}` — только без пересечения.
@@ -99,12 +111,20 @@ alwaysApply: false
 
 ### Плавающие слои
 
+- Одна команда закрытия имеет одного верхнего получателя в документе. Учитывай незавершённую композицию ввода, обработанный Escape, запрет закрытия и незавершённый выход. Повторная обработка на нижнем уровне и одновременный переход по истории запрещены. `[без гейта]`
+- Модальный контекст удерживает фокус с дочерними слоями, изолирует фон и освобождает прокрутку после последнего владельца. При закрытии верни фокус к живому инициатору, при его удалении к доступному соседу, при навигации к назначению. `[без гейта]`
+- Для результата с видимым объектом используй статус у объекта. Глобальное уведомление не дублирует его, не перехватывает фокус и не перекрывает команды. Отмена требует доступной обратной операции с повторной проверкой прав. `[без гейта]`
+
 - Единственный владелец плавающего слоя — `<platform-popover>` (`core/frontend/static/lib/components/platform-popover.ts`): top layer через Popover API, слой остаётся в DOM владельца; поверх него — `<platform-menu>` и `<platform-hover-card>`.
+- Позицию открытого слоя при прокрутке и изменении размера обновляет сам `platform-popover` один раз за кадр. Сервис не дублирует обработчики и анимацию открытия. Якорь берём из `renderRoot` при открытии. Не храним DOM-узел в реактивном состоянии.
 - Позиция — чистая функция `computeFloatingPosition` (`core/frontend/static/lib/utils/floating-position.ts`): flip, clamp, `matchWidth`, `maxHeight`; якорь — живой элемент, прямоугольник или точка `{x, y}`.
 - `reposition()` сбрасывает `top/left: 0`, замеряет origin и ставит координаты viewport минус origin: предок с `transform`, `filter` или `contain: layout` остаётся containing block для `position: fixed`.
 - Запрещены свой портал в `document.body`, `position: fixed` с ручным расчётом координат, локальный `z-index` для dropdown и второй hover-preview в `core/**` и `apps/**`. `[без гейта]`
 
 ### Один компонент на задачу
+
+- За состояния отвечает общая интерактивная цель с нативной семантикой и доступным именем. Наведение доступно только у поддерживающего его указателя. Нажатие видно с первого доступного кадра и сильнее наведения. Выбор, ошибка и клавиатурный фокус различимы одновременно. `[без гейта]`
+- Одна активация мышью, касанием, клавишей или вспомогательной технологией даёт одну команду. Отмена жеста, уход с отпусканием снаружи и отключённое действие дают ноль команд. Вложенная команда не активирует родителя. Временное нажатие не меняет данные и геометрию. `[без гейта]`
 
 - Новая страница, модалка и нижняя панель получают браузерный тест. Открой экран в штатной оболочке, проверь видимый контент и доступность действий. У диалога проверь закрытие и отсутствие перекрытий с навигацией и ассистентом. Скрытый узел в DOM и кадр во время загрузки не подтверждают покрытие. `[без гейта]`
 - Сервис задаёт данные, порядок и раскладку. Вариант общего контрола реализует ядро вместе с состояниями, примером UIKDS и проверкой. Копия примитива под локальным именем запрещена. `[без гейта]`
@@ -113,6 +133,8 @@ alwaysApply: false
 
 | Задача | Только |
 |---|---|
+| длительность с момента подключения | `<platform-elapsed-time .startedAt=${timestampMs}>` — часы Core останавливают обновления в скрытой вкладке |
+| расписание и редактирование встреч в Sync | `<platform-calendar meetings-only>` из Core. Тот же компонент внутри `platform.calendar`. Доступные встречи определяются по членству в каналах Sync. |
 | дерево или timeline spans одного trace | `<platform-trace-viewer>` (`core/frontend/static/lib/components/platform-trace-viewer.ts`) |
 | список записей лога | `<platform-log-viewer>` (`core/frontend/static/lib/components/platform-log-viewer.ts`) |
 | дерево JSON-значения (ключи, листья, base64-картинки) | `<platform-json-tree>` (`core/frontend/static/lib/components/platform-json-tree.ts`) |
@@ -131,10 +153,12 @@ alwaysApply: false
 | вкладки редактируемых страниц | `workspaceTabStyles` из `styles/shared/panel-shell.styles.ts`. |
 | список с деталями, панель и её действия | `masterDetailStyles`, `workspacePanelStyles`, `inspectorPanelStyles` (инспектор с закреплённым заголовком), `panelActionStyles` из `styles/shared/panel-shell.styles.ts`. |
 | таблица с компактным представлением строки | `responsiveTableStyles` из `styles/shared/records.styles.ts`. |
+| метрика, сумма или период | `platform-metric-card`, число в `.value`, готовый текст в `.displayValue`, пояснение в основном слоте. |
+| индикатор прогресса | `renderProgress(label, percent, tone)` и `progressStyles` из `components/progress.ts`. При неизвестном проценте передаём `null`. |
 | перенос контекста и действий панели инструментов | `toolbarShellStyles` из `styles/shared/toolbar-shell.styles.ts`, группы `.toolbar-context`, `.toolbar-group`, `.toolbar-actions`. |
 | обложка карточки и строки каталога | `renderCatalogCover` и `catalogCoverStyles` из `components/catalog-cover.ts`, изображение или инициалы рядом с названием. |
 | сетка каталога с независимыми действиями или ссылкой | `catalogCardStyles` из `styles/shared/glass.styles.ts`, `.catalog-grid` и `article.catalog-card` или `a.catalog-card`. |
-| выбор карточками | `<platform-picker-card>` с `@select` и `pickerGridStyles` из того же модуля. Живое превью в `slot="preview"` с `inert` и `aria-hidden="true"`. Независимая кнопка в `slot="action"`, без вложенных интерактивных областей |
+| выбор карточками | `<platform-picker-card>` с `@select` и `pickerGridStyles` из того же модуля. Живое превью в `slot="preview"` с `inert` и `aria-hidden="true"`. Для строк каталога используем атрибут `row` и сетку `.picker-grid.picker-grid--rows`. Независимая кнопка в `slot="action"`, без вложенных интерактивных областей |
 | кнопка действия | `<platform-button>` (для раскрытия панели передавать `aria-expanded`) или классы `buttonStyles` (`.btn`, `.btn-primary`, …) из `PlatformElement.styles`; во flows UI — только `<platform-button>` → `flows.mdc` |
 | дерево, палитра команд, эмодзи, разделитель панелей | `<platform-tree>`, `<platform-command-palette>`, `<platform-emoji-picker>`, `<platform-resizable-split>` |
 | витрина сервисов | `<platform-services-launcher>`, модалка `platform.services` |
@@ -150,6 +174,8 @@ alwaysApply: false
 
 ### UI Kit Documentation System
 
+Поведенческое покрытие и подтверждение варианта → `testing.mdc` § UI-тесты.
+
 - Каждый `platform-*` с `customElements.define` в `core/frontend/static/lib/components/**` имеет `tests/ui/design-system/components/<tag>/` с `README.md`, `README.en.md`, `manifest.yaml`, `contract.spec.ts` (WTR), `playwright.spec.py`; реестр — `tests/ui/design-system/catalog.yaml`.
 - Документация генерируется в `docs/scenarios/platform/ui-kit/<tag>/` (`scripts/docs/ui_kit_docs.py`, `make doc-ui-kit`); playground — `GET /frontend/design-system/preview?component=<tag>&variant=<id>` только для компонентов каталога; страница грузит модуль карточки (`import` манифеста) из `/static/core/lib/`, его собирает `scripts/build/ui.ts` (`buildPageModules`).
 
@@ -164,6 +190,7 @@ alwaysApply: false
 
 - `test_screen_selectors` в `tests/ui/e2e/test_ui_audit_screenshots.py` сверяет регистрации страниц, окон и нижних панелей с селекторами браузерных тестов. Наличие селектора — предварительная проверка. Для приёмки нужен видимый экран с содержимым и работающими действиями.
 
+- `css_undefined_tokens` проверяет ссылки на CSS-переменные. Объявляйте токены в общей теме, для необязательных внешних значений задавайте fallback в `var()`.
 - `scripts/gates/frontend/ui_kit_canon.py` — `css_duplicates` запрещает повтор визуального блока из пяти и более объявлений в разных файлах сервисов. Общие стили живут в UI Kit, доменные — в одном модуле сервиса.
 
 - `scripts/gates/frontend/field_canon.sh` — запрет локального оформления кнопки через токены в TS, HTML и CSS.

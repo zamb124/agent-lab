@@ -4,6 +4,7 @@ import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { panelShellStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import '@platform/lib/components/platform-icon.js';
+import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-help-hint.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 
@@ -356,16 +357,6 @@ export class FlowsEvaluationResultsMatrix extends PlatformElement {
                 font-size: var(--text-xs);
             }
 
-            .empty {
-                flex: 1;
-                min-height: 220px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                color: var(--text-tertiary);
-                font-size: var(--text-sm);
-            }
-
             .empty-workbench {
                 flex: 1;
                 min-height: 0;
@@ -442,109 +433,13 @@ export class FlowsEvaluationResultsMatrix extends PlatformElement {
                 background: color-mix(in srgb, var(--accent), transparent 91%);
             }
 
-            .cockpit {
+            .content-panel > platform-empty-state {
                 flex: 1;
-                min-height: 0;
-                display: grid;
-                grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.4fr);
-                overflow: auto;
-                overflow-wrap: anywhere;
-                gap: var(--space-4);
-                padding: var(--space-5);
-                box-sizing: border-box;
-            }
-
-            .cockpit-copy {
-                min-width: 0;
-                display: flex;
-                flex-direction: column;
-                justify-content: center;
-                gap: var(--space-3);
-            }
-
-            .eyebrow {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                width: fit-content;
-                padding: 6px 10px;
-                border-radius: var(--radius-full);
-                border: 1px solid color-mix(in srgb, var(--accent), transparent 64%);
-                color: var(--accent);
-                background: color-mix(in srgb, var(--accent), transparent 91%);
-                font-size: var(--text-xs);
-                font-weight: var(--font-semibold);
-            }
-
-            .cockpit-title {
-                max-width: 440px;
-                margin: 0;
-                color: var(--text-primary);
-                font-size: 30px;
-                line-height: 1.06;
-                font-weight: var(--font-semibold);
-                letter-spacing: 0;
-            }
-
-            .cockpit-sub {
-                max-width: 460px;
-                margin: 0;
-                color: var(--text-tertiary);
-                line-height: 1.5;
-                font-size: var(--text-sm);
-            }
-
-            .pipeline {
-                min-width: 0;
-                display: grid;
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-                gap: var(--space-3);
-                align-content: center;
-            }
-
-            .pipeline-card {
-                min-height: 112px;
-                display: flex;
-                flex-direction: column;
-                justify-content: space-between;
-                gap: var(--space-3);
-                padding: var(--space-4);
-                border-radius: var(--radius-lg);
-                border: 1px solid var(--border-subtle);
-                background:
-                    linear-gradient(180deg, color-mix(in srgb, var(--glass-solid-strong), transparent 10%), color-mix(in srgb, var(--bg-surface), transparent 8%));
-                box-shadow: 0 12px 34px color-mix(in srgb, var(--shadow-color), transparent 88%);
-            }
-
-            .pipeline-icon {
-                width: 34px;
-                height: 34px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: 10px;
-                color: var(--text-primary);
-                background: color-mix(in srgb, var(--accent), transparent 86%);
-            }
-
-            .pipeline-title {
-                color: var(--text-primary);
-                font-weight: var(--font-semibold);
-            }
-
-            .pipeline-meta {
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
+                padding-inline: var(--space-8);
             }
 
             @container (max-width: 620px) {
-                .cockpit { padding: var(--space-3); gap: var(--space-3); }
-                .cockpit-title { font-size: var(--text-2xl); }
-                .pipeline-card { padding: var(--space-3); min-height: 0; }
                 .empty-flow { grid-template-columns: 1fr 1fr; }
-            }
-            @container (max-width: 480px) {
-                .cockpit { grid-template-columns: minmax(0, 1fr); }
             }
         `,
     ];
@@ -581,22 +476,10 @@ export class FlowsEvaluationResultsMatrix extends PlatformElement {
         if (matrix === null) {
             return html`
                 <section class="content-panel">
-                    <div class="cockpit">
-                        <div class="cockpit-copy">
-                            <span class="eyebrow">
-                                <platform-icon name="ai" size="14"></platform-icon>
-                                ${this.t('evaluation.matrix.empty')}
-                            </span>
-                            <h2 class="cockpit-title">${this.t('evaluation.matrix.empty_title')}</h2>
-                            <p class="cockpit-sub">${this.t('evaluation.matrix.empty_subtitle')}</p>
-                        </div>
-                        <div class="pipeline">
-                            ${this._renderPipelineCard('database', this.t('evaluation.matrix.empty_suite'), 'Dataset')}
-                            ${this._renderPipelineCard('checklist', this.t('evaluation.matrix.empty_cases'), 'Test suite')}
-                            ${this._renderPipelineCard('play', this.t('evaluation.matrix.empty_runs'), 'Experiment')}
-                            ${this._renderPipelineCard('check-square', this.t('evaluation.matrix.empty_judges'), 'Scorers')}
-                        </div>
-                    </div>
+                    <platform-empty-state compact icon="science"
+                        title=${this.t('evaluation.matrix.empty_title')}
+                        hint=${this.t('evaluation.matrix.empty_subtitle')}
+                    ></platform-empty-state>
                 </section>
             `;
         }
@@ -665,18 +548,6 @@ export class FlowsEvaluationResultsMatrix extends PlatformElement {
                     <span class="empty-step" data-active=${caseCount > 0 ? 'true' : 'false'}><platform-icon name="checklist" size="13"></platform-icon>${this.t('evaluation.matrix.empty_cases')}</span>
                     <span class="empty-step" data-active=${runCount > 0 ? 'true' : 'false'}><platform-icon name="play" size="13"></platform-icon>${this.t('evaluation.matrix.empty_runs')}</span>
                     <span class="empty-step"><platform-icon name="trace-timeline" size="13"></platform-icon>${this.t('evaluation.matrix.empty_results')}</span>
-                </div>
-            </div>
-        `;
-    }
-
-    _renderPipelineCard(icon: string, title: string, meta: string) {
-        return html`
-            <div class="pipeline-card">
-                <span class="pipeline-icon"><platform-icon name=${icon} size="17"></platform-icon></span>
-                <div>
-                    <div class="pipeline-title">${title}</div>
-                    <div class="pipeline-meta">${meta}</div>
                 </div>
             </div>
         `;

@@ -4,6 +4,7 @@
  * действия CRUD) справа. Маршруты `stock_locations` / `stock_location`.
  */
 
+import { stockStateLabel } from '../_helpers/stock-names.js';
 import { stockBadge } from '../styles/stock-shared.styles.js';
 import { html, css } from 'lit';
 import type { PropertyValues } from 'lit';
@@ -190,7 +191,7 @@ export class StockLocationsPage extends PlatformPage {
         if (this._quants.loading) return html`<platform-empty-state loading></platform-empty-state>`;
         if (quants.length === 0) return html`<platform-empty-state title=${this.t('explorer.empty_contents')}></platform-empty-state>`;
         return html`
-            <div class="table-card"><div class="scroll"><table><thead><tr>
+            <div class="records-table-scroll"><table class="records-table"><thead><tr>
                 <th>${this.t('explorer.col_product')}</th>
                 <th>${this.t('explorer.col_lot')}</th>
                 <th>${this.t('explorer.col_owner')}</th>
@@ -200,15 +201,15 @@ export class StockLocationsPage extends PlatformPage {
                 <th>${this.t('explorer.col_in_date')}</th>
             </tr></thead><tbody>
                 ${quants.map((q) => html`<tr>
-                    <td>${this._productName(q.product_id)}</td>
-                    <td>${q.lot_id ?? '—'}</td>
-                    <td>${q.owner_entity_id ?? '—'}</td>
-                    <td class="num">${q.quantity}</td>
-                    <td class="num">${q.reserved_quantity}</td>
-                    <td class="num">${Number(q.quantity) - Number(q.reserved_quantity)}</td>
-                    <td>${q.in_date ?? '—'}</td>
+                    <td data-label=${this.t('explorer.col_product')}>${this._productName(q.product_id)}</td>
+                    <td data-label=${this.t('explorer.col_lot')}>${q.lot_id ?? '—'}</td>
+                    <td data-label=${this.t('explorer.col_owner')}>${q.owner_entity_id ?? '—'}</td>
+                    <td class="num" data-label=${this.t('explorer.col_qty')}>${q.quantity}</td>
+                    <td class="num" data-label=${this.t('explorer.col_reserved')}>${q.reserved_quantity}</td>
+                    <td class="num" data-label=${this.t('explorer.col_available')}>${Number(q.quantity) - Number(q.reserved_quantity)}</td>
+                    <td data-label=${this.t('explorer.col_in_date')}>${q.in_date ?? '—'}</td>
                 </tr>`)}
-            </tbody></table></div></div>
+            </tbody></table></div>
         `;
     }
 
@@ -230,7 +231,7 @@ export class StockLocationsPage extends PlatformPage {
         const items = this._moves.items;
         const body = items.length === 0
             ? html`<platform-empty-state title=${this.t('explorer.empty_moves')}></platform-empty-state>`
-            : html`<div class="table-card"><div class="scroll"><table><thead><tr>
+            : html`<div class="records-table-scroll"><table class="records-table"><thead><tr>
                     <th>${this.t('moves.col_date')}</th>
                     <th>${this.t('moves.col_product')}</th>
                     <th>${this.t('moves.col_from_to')}</th>
@@ -238,13 +239,13 @@ export class StockLocationsPage extends PlatformPage {
                     <th>${this.t('moves.col_state')}</th>
                 </tr></thead><tbody>
                     ${items.slice(0, 10).map((m) => html`<tr>
-                        <td>${String(m.date).slice(0, 16).replace('T', ' ')}</td>
-                        <td>${this._productName(m.product_id)}</td>
-                        <td>${this._locationName(m.location_id)} → ${this._locationName(m.location_dest_id)}</td>
-                        <td class="num">${m.product_qty}</td>
-                        <td>${this.t(`moves.state_${m.state ?? 'draft'}`)}</td>
+                        <td data-label=${this.t('moves.col_date')}>${String(m.date).slice(0, 16).replace('T', ' ')}</td>
+                        <td data-label=${this.t('moves.col_product')}>${this._productName(m.product_id)}</td>
+                        <td data-label=${this.t('moves.col_from_to')}>${this._locationName(m.location_id)} → ${this._locationName(m.location_dest_id)}</td>
+                        <td class="num" data-label=${this.t('moves.col_qty')}>${m.product_qty}</td>
+                        <td data-label=${this.t('moves.col_state')}>${stockStateLabel(this, m.state)}</td>
                     </tr>`)}
-                </tbody></table></div></div>`;
+                </tbody></table></div>`;
         return html`
             ${body}
             <div style="margin-top: var(--space-3)">
@@ -293,12 +294,12 @@ export class StockLocationsPage extends PlatformPage {
         return html`
             <page-header title=${loc?.name ?? this.t('routes.stock_locations')} subtitle=${loc?.complete_name ?? ''}>
                 ${loc ? html`
-                    <platform-button slot="actions" variant="secondary" density="compact"
-                        @click=${() => this.openModal(StockLocationModal, { locationId: loc.location_id })}
-                    ><platform-icon name="edit" size="14"></platform-icon> ${this.t('explorer.edit')}</platform-button>
-                    <platform-button slot="actions" variant="primary" density="compact"
-                        @click=${() => this.openModal(StockLocationModal, { parentId: loc.location_id })}
-                    ><platform-icon name="plus" size="14"></platform-icon> ${this.t('explorer.create_child')}</platform-button>
+                    <platform-button slot="actions" icon="edit"
+                        aria-label=${this.t('explorer.edit')}
+                        variant="secondary" density="compact" @click=${() => this.openModal(StockLocationModal, { locationId: loc.location_id })}></platform-button>
+                    <platform-button slot="actions" icon="plus"
+                        aria-label=${this.t('explorer.create_child')}
+                        variant="primary" density="compact" @click=${() => this.openModal(StockLocationModal, { parentId: loc.location_id })}></platform-button>
                 ` : ''}
             </page-header>
             <platform-resizable-split storage-key="locations" storage-scope="stock" min-size="240" max-size="520">

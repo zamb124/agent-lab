@@ -5,6 +5,8 @@ c35716994aee5d9654b430f9b7bc9694d70318319be2be3718b9017f42fffd91  /opt/linnex/bi
 4b43f4f6de6500203b01214a790314eea4182f5f110594ddb28ae2805622f06f  /opt/kata/libexec/virtiofsd
 daa09cde28472ee6afad203a20c94a6ce1c96c9d8dffafdd4c0e87c59262d64a  /opt/kata/share/kata-containers/vmlinux.container
 aacb04a5efb8ca8dd78cd07f81d233234e7af604bfbab01de102b50dda192d14  /opt/kata/share/kata-containers/kata-containers.img
-d4ae7508fea1f2a704ca9f7362db324c629c28f544d04d97d48a3bdfdddb4470  /opt/linnex/worker.py
 cf2d4d2aa55e0974e75fcd0f0f930786567426e15e911d4ea4184fb1ce35a57a  /etc/linnex/capacity.toml
 951265cc056c9d0fbc19903d79b5a55b1970c2dee728ce716b9351735720ea92  /etc/kata-containers/runtime-rs/configuration.toml
+ad228a1e2ce065e99202b49613f52ec5c4e64b5ee83e0977cd81ca8be469e115  /opt/linnex/bin/sandbox-controller
+ebe6c07952b449f059177efdc83ac39add1c04a9bc14fb0cecf8b9c3e0470594  /etc/systemd/system/linnex-worker.service
+39c9dc2710849425f8a6e738c105fc243c1f1700e0b5843dc87108365a97202b  /etc/systemd/system/linnex-worker.socket

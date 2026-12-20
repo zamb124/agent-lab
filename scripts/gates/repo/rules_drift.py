@@ -650,6 +650,8 @@ def collect(root: Path = REPO_ROOT) -> tuple[list[str], list[str]]:
         errors += script_name_errors(label, text, scan.basenames)
         if path.name == "SKILL.md":
             errors += skill_frontmatter_errors(root, path)
+            if "`main.mdc` § Единый контракт действия" not in FENCE_RE.sub("", text):
+                errors.append(f"{label}: нет ссылки на единый контракт действия")
     errors += symbol_errors("AGENTS.md", _file_text(root / "AGENTS.md"), scan.idents)
     for name, text in rule_texts.items():
         errors += ref_errors(name, text, rule_names, headings)

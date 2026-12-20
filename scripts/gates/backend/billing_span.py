@@ -8,7 +8,7 @@ CI-gate: деньги проходят только через billing spans.
    (`operation_name_prefix` / `operation_name_equals`); operation_name с f-строкой
    проверяется по литеральному префиксу до первой `{`.
 3. `require_balance_for_billable_operation` и `record_llm_response` — только в
-   allowlist (LLMClient, billing, speech/embedding/rerank/livekit/guest/search).
+   allowlist (LLMClient, billing, speech/embedding/rerank/livekit/sandbox/search).
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ REQUIRE_BALANCE_ALLOWLIST: frozenset[str] = frozenset(
         "core/clients/llm/billing.py",
         "core/ai/embedding_client.py",
         "apps/sync/services/livekit_client.py",
-        "core/sandbox/guest/billing.py",
+        "core/billing/sandbox.py",
         "apps/search/services/meta.py",
         "apps/voice/api/session.py",
     }
@@ -129,7 +129,7 @@ def main() -> int:
             if name == "require_balance_for_billable_operation" and rel not in REQUIRE_BALANCE_ALLOWLIST:
                 errors.append(
                     f"{rel}:{node.lineno}: require_balance_for_billable_operation вне allowlist "
-                    + "(LLM — core/clients/llm/billing.py; остальные — speech/embedding/livekit/guest/search)"
+                    + "(LLM — core/clients/llm/billing.py; остальные — speech/embedding/livekit/sandbox/search)"
                 )
             if name == "record_llm_response" and rel not in RECORD_LLM_RESPONSE_ALLOWLIST:
                 errors.append(

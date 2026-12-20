@@ -10,104 +10,30 @@
  * в CRM / frontend console.
  *
  * Слоты `<platform-service-sidebar>`:
- *   - default (nav): <sync-chat-list mode="sidebar"> (поиск, секция «Чаты», лента).
+ *   - default (nav): <sync-chat-list mode="sidebar"
+                    ?compact=${this.collapsed}> (поиск, секция «Чаты», лента).
  *   - footer: <platform-user block>.
  */
 
-import { html, css } from 'lit';
-import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
-import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import {
-    sidebarStyles,
-    sidebarNavItemStyles,
-    sidebarSectionStyles,
-} from '@platform/lib/styles/shared/sidebar.styles.js';
-import { readShellSidebarCollapsed } from '@platform/lib/utils/shell-sidebar-preference.js';
-import { PlatformServiceSidebar } from '@platform/lib/components/layout/platform-service-sidebar.js';
-import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/platform-user.js';
-import '@platform/lib/components/platform-notification-manager.js';
+import { html } from 'lit';
+import type {TemplateResult} from 'lit';
+import { PlatformServiceNavigation } from '@platform/lib/components/layout/platform-service-navigation.js';
 import './sync-chat-list.js';
 
-export class SyncSidebar extends PlatformElement {
+export class SyncSidebar extends PlatformServiceNavigation {
     static i18nNamespace = 'sync';
 
-    static override properties: PropertyDeclarations = {
-        collapsed: { type: Boolean, reflect: true },
-        mobileOpen: { type: Boolean, reflect: true, attribute: 'mobile-open' },
-    };
-    declare collapsed: boolean;
-    declare mobileOpen: boolean;
-
-    static override styles: CSSResultGroup = [
-        PlatformElement.styles,
-        sidebarStyles,
-        sidebarNavItemStyles,
-        sidebarSectionStyles,
-        css`
-            :host {
-                display: block;
-                height: 100%;
-            }
-
-            sync-chat-list {
-                flex: 1;
-                min-height: 0;
-            }
-
-            .user-section {
-                display: flex;
-                flex-direction: column;
-                gap: 0;
-                width: 100%;
-                min-width: 0;
-                margin-top: 0;
-                box-sizing: border-box;
-            }
-
-            platform-service-sidebar[collapsed] sync-chat-list { display: none; }
-        `,
-    ];
-
-    constructor() {
-        super();
-        this.collapsed = readShellSidebarCollapsed();
-        this.mobileOpen = false;
-    }
-
-    _onAdhocCallStarted() {
-        const root = this.renderRoot;
-        if (!root) return;
-        const shell = root.querySelector('platform-service-sidebar');
-        if (shell === null) return;
-        if (!(shell instanceof PlatformServiceSidebar)) {
-            throw new Error('sync-sidebar: service sidebar required');
-        }
-        shell.closeMobile();
-    }
-
     override render(): TemplateResult {
-        return html`
-            <platform-service-sidebar
-                logo-src="/static/core/assets/service_logos/sync_logo.svg"
-                logo-text="Sync"
-                ?logo-opens-services=${true}
-                ?collapsed=${this.collapsed}
-                ?mobile-open=${this.mobileOpen}
-                @collapse-change=${(e: CustomEvent<{ collapsed: boolean }>) => { this.collapsed = e.detail.collapsed; }}
-                @mobile-change=${(e: CustomEvent<{ open: boolean }>) => { this.mobileOpen = e.detail.open; }}
-            >
+        return this.renderServiceSidebar(
+            '/static/core/assets/service_logos/sync_logo.svg',
+            'Sync',
+            html`
                 <sync-chat-list
                     mode="sidebar"
-                    @adhoc-call-started=${this._onAdhocCallStarted}
+                    ?compact=${this.collapsed}
                 ></sync-chat-list>
-                <div slot="footer" class="user-section">
-                    <platform-user block>
-                        <platform-notification-manager slot="user-toolbar"></platform-notification-manager>
-                    </platform-user>
-                </div>
-            </platform-service-sidebar>
-        `;
+            `,
+        );
     }
 }
 

@@ -241,7 +241,7 @@ rg -n '^class (InMemory|Fake|Stub)\w+' tests -g '*.py'
 
 ## F — frontend
 
-**F1. Нарушения UI-канона.** Нормы: `frontend.mdc`, `ui_factories.mdc`, `ui_components.mdc`, `ui_fields.mdc`. Детекторы: `make check-events-canon`, `make check-field-canon`, пункты `scripts/gates/frontend/ui_canon.sh`. Цель: фабрика, helper базы, core-компонент.
+**F1. Нарушения UI-канона.** Правила → `frontend.mdc` § Дизайн. Запусти `make lint-ts`. У одинакового жеста с разной вёрсткой сравни получателя, число команд, возврат фокуса и отмену. Сведи механику к общему владельцу, оставь доменные права и переходы у сервиса. Проверка совпадения CSS не выявляет два разных обработчика.
 
 **F2. Текст вне i18n.** Норма: `frontend.mdc`.
 

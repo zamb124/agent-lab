@@ -96,6 +96,7 @@ export const inspectorPanelStyles = [panelShellStyles, css`
 
 /** Both panes stay mounted so search and scroll survive navigation on phones. */
 export const masterDetailStyles = css`
+    :host { container: master-detail / inline-size; }
     .master-detail {
         display: grid;
         grid-template-columns: minmax(17.5rem, 22.5rem) minmax(0, 1fr);
@@ -111,7 +112,7 @@ export const masterDetailStyles = css`
         flex-direction: column;
     }
     .master-detail .detail-back { display: none; }
-    @media (max-width: 900px) {
+    @container master-detail (max-width: 48rem) {
         .master-detail { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
         .master-detail[data-selected="true"] > .master,
         .master-detail[data-selected="false"] > .detail { display: none; }
@@ -185,7 +186,7 @@ export const workspacePanelStyles = css`
         border-radius: var(--radius-xl);
         background: var(--bg-elevated);
         box-shadow:
-            0 26px 80px color-mix(in srgb, var(--shadow-color), transparent 54%),
+            var(--glass-shadow-ultra),
             0 0 0 999vmax color-mix(in srgb, var(--bg-primary), transparent 18%);
         box-sizing: border-box;
     }
@@ -347,9 +348,8 @@ export const floatingToolbarStyles = css`
     .divider { width: 1px; height: var(--space-5); background: var(--border-subtle); margin: 0 var(--space-1); }
     @container workspace (max-width: 767px) {
         :host {
-            left: var(--space-2);
-            transform: none;
-            max-width: calc(100% - 5rem);
+            max-width: calc(100% - 2 * var(--space-2));
+            bottom: max(var(--space-2), env(safe-area-inset-bottom));
         }
     }
 `;

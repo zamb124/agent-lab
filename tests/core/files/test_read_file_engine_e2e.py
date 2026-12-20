@@ -171,7 +171,7 @@ async def test_read_file_tool_missing_name_returns_error_result(
 @pytest.mark.timeout(180)
 @pytest.mark.usefixtures("file_reader_billing_service")
 async def test_capability_files_read_returns_single_file_result(
-    sandbox_di,
+    sandbox_client,
     frontend_di,
     system_user_id: str,
     unique_id: str,
@@ -183,8 +183,7 @@ async def test_capability_files_read_returns_single_file_result(
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     assert file_ref.file_id is not None
 
-    registry = sandbox_di.capability_registry
-    response = await registry.call(
+    response = await sandbox_client.call(
         capability_files_read_request(
             user_id=system_user_id,
             file_ids=[file_ref.file_id],

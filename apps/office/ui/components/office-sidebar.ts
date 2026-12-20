@@ -26,8 +26,7 @@
 import { html, css } from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
-import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import { sidebarStyles, sidebarNavItemStyles } from '@platform/lib/styles/shared/sidebar.styles.js';
+import { PlatformServiceNavigation } from '@platform/lib/components/layout/platform-service-navigation.js';
 import {
     getPlatformNamespaceSidebarSelection,
     setPlatformNamespaceSelection,
@@ -36,52 +35,25 @@ import {
     documentsExplorerPageQuery,
     documentsExplorerQueryNamespace,
 } from '../_helpers/documents-explorer-query.js';
-import { readShellSidebarCollapsed } from '@platform/lib/utils/shell-sidebar-preference.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
-import { PlatformServiceSidebar } from '@platform/lib/components/layout/platform-service-sidebar.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/platform-user.js';
-import '@platform/lib/components/platform-notification-manager.js';
-import '@platform/lib/components/platform-deployment-version.js';
 import '@platform/lib/components/layout/platform-sidebar-namespace-select.js';
 import './office-explorer-nav-rail.js';
 import './office-explorer-tree.js';
-import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
+import type {CSSResultGroup, TemplateResult} from 'lit';
 
 const NAMESPACES_NAME = 'office/namespaces';
 const CATALOGS_NAME = 'office/catalogs';
 const INTEGRATION_OP = 'office/integration_status';
 const DOCUMENTS_OP = 'office/documents';
 
-export class OfficeSidebar extends PlatformElement {
+export class OfficeSidebar extends PlatformServiceNavigation {
     static i18nNamespace = 'documents';
 
-    static override properties: PropertyDeclarations = {
-        collapsed: { type: Boolean, reflect: true },
-        mobileOpen: { type: Boolean, reflect: true, attribute: 'mobile-open' },
-    };
-    declare collapsed: boolean;
-    declare mobileOpen: boolean;
-
     static override styles: CSSResultGroup = [
-        PlatformElement.styles,
-        sidebarStyles,
-        sidebarNavItemStyles,
+        PlatformServiceNavigation.styles,
         css`
-            :host {
-                display: block;
-                height: 100%;
-            }
-            .office-sidebar-footer {
-                display: flex;
-                flex-direction: column;
-                align-items: stretch;
-                gap: 6px;
-                width: 100%;
-                min-width: 0;
-                box-sizing: border-box;
-            }
             .explorer-shell {
                 display: flex;
                 flex-direction: column;
@@ -92,9 +64,6 @@ export class OfficeSidebar extends PlatformElement {
                 border-top: 1px solid var(--glass-border-subtle);
             }
             .nav-label {
-                flex: 1;
-                font-size: var(--text-base);
-                font-weight: 500;
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
@@ -103,18 +72,9 @@ export class OfficeSidebar extends PlatformElement {
                 flex: 1;
                 min-height: 0;
             }
-            platform-service-sidebar[collapsed] .nav-label { display: none; }
-            platform-service-sidebar[collapsed] .nav-item {
-                justify-content: center;
-                padding: var(--space-2);
-            }
-            platform-service-sidebar[collapsed] .nav-item:hover { transform: none; }
             platform-service-sidebar[collapsed] platform-sidebar-namespace-select { display: none; }
             platform-service-sidebar[collapsed] office-explorer-tree { display: none; }
             platform-service-sidebar[collapsed] .editor-back { display: none; }
-            platform-service-sidebar[collapsed] .office-sidebar-footer {
-                align-items: center;
-            }
             platform-service-sidebar[collapsed] .explorer-shell {
                 margin-top: 0;
                 padding-top: 0;
@@ -125,8 +85,6 @@ export class OfficeSidebar extends PlatformElement {
 
     constructor() {
         super();
-        this.collapsed = readShellSidebarCollapsed();
-        this.mobileOpen = false;
         this._namespaces = this.useResource(NAMESPACES_NAME, { autoload: true });
         this._catalogs = this.useResource(CATALOGS_NAME, { autoload: true });
         this._integration = this.useOp(INTEGRATION_OP);
@@ -145,26 +103,11 @@ export class OfficeSidebar extends PlatformElement {
     private _routerSearchSel: SelectController<unknown>;
     private _authSel: SelectController<unknown>;
 
-
     override connectedCallback(): void {
         super.connectedCallback();
         if (!this._integration.lastResult && !this._integration.busy) {
             this._integration.run(null);
         }
-    }
-
-    private _shell(): PlatformServiceSidebar | null {
-        const shell = this.renderRoot.querySelector('platform-service-sidebar');
-        if (shell === null) return null;
-        if (!(shell instanceof PlatformServiceSidebar)) {
-            throw new Error('office sidebar: platform-service-sidebar required');
-        }
-        return shell;
-    }
-    closeMobile() {
-        const shell = this._shell();
-        if (shell === null) return;
-        shell.closeMobile();
     }
 
     private _routeKey() {
@@ -268,11 +211,6 @@ export class OfficeSidebar extends PlatformElement {
 
     private _openCreateNamespaceModal() {
         this.openModal('office.namespace_create');
-    }
-
-    private _navigateTo(routeKey: string) {
-        this.navigate(routeKey);
-        this.closeMobile();
     }
 
     private _onExplorerViewChange(e: CustomEvent<{ explorerView?: unknown }>) {
@@ -422,16 +360,10 @@ export class OfficeSidebar extends PlatformElement {
         const noNamespaces = items.length === 0;
         const nsValue = this._namespaceFieldValue(sidebarSel, items);
         const nsConfig = this._namespaceEnumConfig(items, noNamespaces);
-        return html`
-            <platform-service-sidebar
-                logo-src="/static/core/assets/service_logos/documents_logo.svg"
-                logo-text=${this.t('sidebar.title')}
-                ?logo-opens-services=${true}
-                ?collapsed=${this.collapsed}
-                ?mobile-open=${this.mobileOpen}
-                @collapse-change=${(e: CustomEvent<{ collapsed?: unknown }>) => { this.collapsed = e.detail.collapsed === true; }}
-                @mobile-change=${(e: CustomEvent<{ open?: unknown }>) => { this.mobileOpen = e.detail.open === true; }}
-            >
+        return this.renderServiceSidebar(
+            '/static/core/assets/service_logos/documents_logo.svg',
+            this.t('sidebar.title'),
+            html`
                 <div slot="header">
                     <platform-sidebar-namespace-select
                         .label=${this.t('sidebar.namespace_label')}
@@ -447,20 +379,14 @@ export class OfficeSidebar extends PlatformElement {
                 ${isEditor ? html`
                     <button class="nav-item editor-back"
                             type="button"
-                            @click=${() => this._navigateTo('documents_list')}>
+                            @click=${() => this.navigate('documents_list')}>
                         <platform-icon name="chevron-left" size="18"></platform-icon>
                         <span class="nav-label">${this.t('sidebar.navBack')}</span>
                     </button>
                 ` : ''}
                 ${this._renderExplorerNav()}
-                <div slot="footer" class="office-sidebar-footer">
-                    <platform-user block>
-                        <platform-notification-manager slot="user-toolbar"></platform-notification-manager>
-                    </platform-user>
-                    <platform-deployment-version base-url="/documents" footer></platform-deployment-version>
-                </div>
-            </platform-service-sidebar>
-        `;
+            `,
+        );
     }
 }
 

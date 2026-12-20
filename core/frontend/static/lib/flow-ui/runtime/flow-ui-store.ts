@@ -12,7 +12,7 @@
 
 import type { TaskWorkspace } from '../../utils/created-task-catalog.js';
 import { isPlainRecord, recordField } from '../../events/payload.js';
-import { isSettledTaskState, isTerminalTaskState } from '../../a2a/a2a-stream.js';
+import { isInterruptedTaskState, isSettledTaskState, isTerminalTaskState } from '../../a2a/a2a-stream.js';
 import type { A2aFileSource, A2aUiActionInput } from '../../a2a/a2a-codec.js';
 import { historyHasUserMessage } from '../../a2a/a2a-task-queries.js';
 import { applyA2AFrame, createA2ATaskAccumulator } from '../../a2a/a2a-task-accumulator.js';
@@ -148,6 +148,7 @@ export class FlowUIStore {
     deliveryUnconfirmed = false;
     checkingDelivery = false;
     streaming = false;
+    resumingTaskId: string | null = null;
     offline = false;
     executingDevice: string | null = null;
     cancelling = false;
@@ -330,6 +331,7 @@ export class FlowUIStore {
     setStreaming(streaming: boolean): void {
         if (this.streaming === streaming) return;
         this.streaming = streaming;
+        if (!streaming) this.resumingTaskId = null;
         this.emitChange();
     }
 
@@ -370,6 +372,7 @@ export class FlowUIStore {
         this.contextId = contextId;
         this.revealTaskId = null;
         this.activeTaskId = null;
+        this.resumingTaskId = null;
         this.cancelling = false;
         this._cancelFailedFor = null;
         this.executingDevice = null;
@@ -402,6 +405,7 @@ export class FlowUIStore {
      * или перезагрузки стрима может не быть, а Task всё ещё выполняется, и наоборот.
      */
     get taskRunning(): boolean {
+        if (this.resumingTaskId !== null && this.activeTaskId === this.resumingTaskId) return true;
         const task = this.task(this.activeTaskId);
         const status = task?.status;
         return task !== null && !isSettledTaskState(
@@ -464,9 +468,16 @@ export class FlowUIStore {
         if (applied.changedTaskId) {
             const task = this.tasks.tasksById[applied.changedTaskId];
             if (task && this.contextId === null) this.contextId = task.contextId;
+            if (this.resumingTaskId === applied.changedTaskId && (applied.frameKind === 'statusUpdate' || applied.frameKind === 'task')) {
+                this.resumingTaskId = null;
+            }
             // Локальный ход живёт, пока сервер не отдал Task-снимок с history: status/artifact
             // кадры не несут сообщение пользователя, и лента потеряла бы его до конца стрима.
             if (this.pending !== null && applied.frameKind === 'task' && task !== undefined && historyHasUserMessage(task.history, this.pending.messageId)) {
+                // Ingress уже принял ответ, но snapshot до запуска воркера ещё содержит прежний interrupt.
+                if (this.streaming && isPlainRecord(task.status) && isInterruptedTaskState(task.status.state)) {
+                    this.resumingTaskId = task.id;
+                }
                 this.pending = null;
             }
         }

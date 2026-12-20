@@ -339,11 +339,11 @@ describe('sync chat list section tracking', function () {
         input.value = 'zzzz';
         input.dispatchEvent(new Event('input', { bubbles: true }));
         await elementUpdated(list());
-        await waitUntil(() => text().includes('No chats yet.') && subheader() === null, 'empty search', { timeout: 4000 });
+        await waitUntil(() => text().includes('No results') && subheader() === null, 'empty search', { timeout: 4000 });
         expect(list().shadowRoot?.querySelector('sync-channel-row')).to.equal(null);
         const emptySearch = list().shadowRoot?.querySelector('platform-empty-state');
         if (!(emptySearch instanceof HTMLElement)) throw new Error('empty search state required');
-        expect(emptySearch.getAttribute('title')).to.equal('No chats yet.');
+        expect(emptySearch.getAttribute('title')).to.equal('No results');
         const idleGroups = scopeButton('Search in groups and channels');
         const idleDirect = scopeButton('Search in direct messages');
         expect(idleGroups.getAttribute('aria-pressed')).to.equal('false');

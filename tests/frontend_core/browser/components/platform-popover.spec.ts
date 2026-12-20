@@ -5,7 +5,7 @@
  * контракт, на который эти компоненты будут опираться.
  */
 
-import { fixture, html, expect, oneEvent, elementUpdated, aTimeout } from '../helpers/render.js';
+import { fixture, html, expect, oneEvent, elementUpdated, aTimeout, nextFrame } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/platform-popover.js';
 import { qs, shadow, type TestEl } from '../helpers/dom.js';
@@ -248,5 +248,52 @@ describe('platform-popover', () => {
 
         expect(popover.matches(':popover-open')).to.be.false;
         expect(host.contains(popover)).to.be.false;
+    });
+
+    it('coalesces viewport events and never resets coordinates on stationary frames', async () => {
+        const { popover } = await mountPopover();
+        popover.show();
+        await elementUpdated(popover);
+        await nextFrame();
+        await nextFrame();
+        const surface = qs(shadow(popover), '.surface');
+        const changes: MutationRecord[] = [];
+        const observer = new MutationObserver(records => changes.push(...records));
+        for (const node of [popover, surface]) observer.observe(node, { attributes: true });
+        const measure = popover.reposition.bind(popover);
+        let calls = 0;
+        popover.reposition = () => { calls++; measure(); };
+        for (let i = 0; i < 12; i++) window.dispatchEvent(new Event('scroll'));
+        window.dispatchEvent(new Event('resize'));
+        await nextFrame();
+        observer.disconnect();
+        expect(calls).to.equal(1);
+        expect(changes).to.have.length(0);
+        window.dispatchEvent(new Event('scroll'));
+        popover.hide();
+        await elementUpdated(popover);
+        await nextFrame();
+        expect(calls).to.equal(1);
+    });
+
+    it('keeps oversized menus in the viewport and releases a previous anchor width', async () => {
+        const { popover, anchor } = await mountPopover({ matchWidth: true, closeOnScroll: true });
+        popover.show();
+        await elementUpdated(popover);
+        const content = qs(popover, 'div');
+        const surface = qs(shadow(popover), '.surface');
+        content.style.width = '150vw';
+        content.style.height = '150vh';
+        popover.matchWidth = false;
+        await elementUpdated(popover);
+        expect(surface.offsetWidth).to.be.greaterThan(anchor.offsetWidth);
+        expect(surface.getBoundingClientRect().right).to.be.at.most(innerWidth - popover.viewportPadding);
+        expect(surface.getBoundingClientRect().bottom).to.be.at.most(innerHeight - popover.viewportPadding);
+        content.dispatchEvent(new Event('scroll'));
+        await nextFrame();
+        expect(popover.open).to.equal(true);
+        popover.constrainHeight = false;
+        await elementUpdated(popover);
+        expect(surface.style.maxHeight).to.equal('');
     });
 });

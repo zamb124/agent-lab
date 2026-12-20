@@ -331,6 +331,7 @@ export class OpController<
     op: AsyncOpFactory<TResult, S, ActionMap>;
     private _slice: SelectController<unknown>;
     private _failureStatus: number | null = null;
+    private _failureCode: string | null = null;
 
     constructor(host: ControllerHost, op: AsyncOpFactory<TResult, S, ActionMap>) {
         _requireFactory(op, 'async-op', 'OpController');
@@ -345,11 +346,20 @@ export class OpController<
     get error(): string | null { return this.state.error; }
     /** HTTP-статус последнего FAILED этого контроллера; у успеха и не-HTTP отказа — null. */
     get failureStatus(): number | null { return this._failureStatus; }
+    get failureCode(): string | null { return this._failureCode; }
     get lastResult(): S['lastResult'] { return this.state.lastResult; }
     get lastRequestId(): string | null { return this.state.lastRequestId; }
 
+    /** Ответ на предыдущий запрос. Внешние обновления без causation_id принимаем. */
+    isStaleResult(event: PlatformEvent): boolean {
+        const source = event.meta.causation_id;
+        const latest = this.lastRequestId;
+        return typeof source === 'string' && latest !== null && source !== latest;
+    }
+
     run(payload?: unknown): Promise<TResult | null> {
         this._failureStatus = null;
+        this._failureCode = null;
         const okType = this.op.events.SUCCEEDED;
         const failType = this.op.events.FAILED;
         const requested = this.bus.dispatch(
@@ -377,12 +387,16 @@ export class OpController<
                     ? pl.result
                     : null;
                 this._failureStatus = null;
+                this._failureCode = null;
                 resolve(out as TResult | null);
             });
             unsubFail = this.bus.subscribeType(failType, (event) => {
                 if (!event || !event.meta || event.meta.causation_id !== requestedId) return;
                 cleanup();
                 this._failureStatus = _httpStatus(event.payload);
+                this._failureCode = isPlainRecord(event.payload) && typeof event.payload.code === 'string'
+                    ? event.payload.code
+                    : null;
                 resolve(null);
             });
         });

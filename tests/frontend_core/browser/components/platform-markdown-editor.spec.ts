@@ -16,7 +16,7 @@ import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { seedPlatformMarkdownEditorI18n, platformEn } from '../helpers/seed-platform-i18n.js';
 import '@platform/lib/components/platform-markdown-editor.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import {ensureTokensLoaded, q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
 
 async function prepare() {
     resetPlatformState();
@@ -108,9 +108,15 @@ describe('platform-markdown-editor document API', () => {
         expect(editor.getValue()).to.equal('beta');
         expect((editor as TestEl).value).to.equal('beta');
 
+        let changes = 0;
+        editor.addEventListener('change', () => { changes++; });
         (editor as TestEl).value = 'gamma';
         await elementUpdated(editor);
         expect(editor.getValue()).to.equal('gamma');
+        expect(changes).to.equal(0);
+        editor.insertTextAtCursor('!');
+        await elementUpdated(editor);
+        expect(changes).to.equal(1);
     });
 
     it('insertTextAtCursor emits unified change detail', async () => {
@@ -214,8 +220,9 @@ describe('platform-markdown-editor document API', () => {
     it('disconnectedCallback destroys CodeMirror and removes escape listener', async () => {
         const editor = await mountDocument({ value: 'x' });
         expect(editor._editorView).to.not.equal(null);
-        editor._toggleFullscreen();
-        expect(editor.fullscreenMode).to.equal(true);
+        qs(shadow(editor), '.editor-header-trailing').click();
+        await elementUpdated(editor);
+        expect(editor.fullscreen).to.equal(true);
         editor.remove();
         expect(editor._editorView).to.equal(null);
         expect(document.body.style.overflow).to.equal('');
@@ -275,14 +282,35 @@ describe('platform-markdown-editor modes & chrome', () => {
 
     it('Escape exits fullscreen', async () => {
         const editor = await mountDocument({ value: 'x' });
-        editor._toggleFullscreen();
+        qs(shadow(editor), '.editor-header-trailing').click();
+        await elementUpdated(editor);
+        expect(qs(shadow(editor), '.editor-header-trailing platform-icon').getAttribute('name')).to.equal('collapse');
         expect(editor.hasAttribute('fullscreen')).to.equal(true);
         expect(document.body.style.overflow).to.equal('hidden');
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         await elementUpdated(editor);
-        expect(editor.fullscreenMode).to.equal(false);
+        expect(editor.fullscreen).to.equal(false);
+        expect(qs(shadow(editor), '.editor-header-trailing platform-icon').getAttribute('name')).to.equal('fullscreen');
         expect(editor.hasAttribute('fullscreen')).to.equal(false);
         expect(document.body.style.overflow).to.equal('');
+    });
+
+    it('keeps formatting, variables and voice on one row in a narrow editor', async () => {
+        await ensureTokensLoaded();
+        const editor = await mountDocument({ label: 'Prompt', enableVariables: true });
+        editor.style.width = '284px';
+        const root = shadow(editor);
+        const toolbar = qs(root, '.format-toolbar');
+        expect(toolbar.scrollWidth).to.equal(toolbar.clientWidth);
+        expect(toolbar.offsetHeight).to.be.at.most(48);
+        expect(qs(root, '.mode-tab-label').offsetWidth).to.equal(0);
+        const insert = qs(root, '.tool-btn.mono');
+        expect(insert.innerText.trim()).to.equal('{x}');
+        expect(insert.getAttribute('aria-label')).to.equal('{variable}');
+        insert.click();
+        await waitUntil(() => editor.getValue().includes('{variable}'), 'full snippet inserted');
+        editor.style.width = '800px';
+        expect(insert.innerText.trim()).to.equal('{variable}');
     });
 
     it('showHeader=false hides header; format toolbar is independent', async () => {

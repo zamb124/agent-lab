@@ -36,7 +36,8 @@ export class FlowsCanvasHelpModal extends PlatformModal {
             .section-title { ${sectionCaption} }
             .row {
                 display: grid;
-                grid-template-columns: minmax(0, 11rem) minmax(0, 1fr);
+                grid-template-columns: minmax(0, min(42%, 11rem)) minmax(0, 1fr);
+                overflow-wrap: anywhere;
                 gap: var(--space-3);
                 align-items: center;
                 font-size: var(--text-sm);

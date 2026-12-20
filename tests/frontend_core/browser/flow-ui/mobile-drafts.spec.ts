@@ -81,6 +81,28 @@ describe('текст мобильного диалога в хранилище �
         return { host, chat, root, field, send, pick };
     }
 
+    it('при отправке снимает фокус только с открытой экранной клавиатурой', async () => {
+        const { host, root, field, chat, send } = await openChat('ru');
+        const sent: string[] = [];
+        host.sendText = async text => { sent.push(text); };
+        const page = document.documentElement;
+        try {
+            for (const keyboard of [false, true]) {
+                if (keyboard) page.dataset.keyboardVisual = '1';
+                field.focus();
+                field.value = keyboard ? 'Телефон' : 'Ноутбук';
+                field.dispatchEvent(new InputEvent('input'));
+                await elementUpdated(chat);
+                send.click();
+                await elementUpdated(chat);
+                expect(root.activeElement).to.equal(keyboard ? null : field);
+            }
+            expect(sent).to.deep.equal(['Ноутбук', 'Телефон']);
+        } finally {
+            delete page.dataset.keyboardVisual;
+        }
+    });
+
     it('без текста и сети сохраняет предупреждение, отказ очищает черновик без отправки', async () => {
         const first = await openChat('ru');
         await first.pick(new File(['one'], 'a.txt'));

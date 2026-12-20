@@ -22,16 +22,22 @@ from apps.sync.realtime.operations import (
 def test_channels_create_payload_requires_type() -> None:
     """Без `type` payload не валидируется (zero-fallback canon)."""
     with pytest.raises(ValidationError):
-        ChannelCreate.model_validate({})
+        _ = ChannelCreate.model_validate({})
 
 
-def test_channels_create_payload_topic_requires_namespace_at_runtime() -> None:
-    """`namespace` для topic — обязательное поле канала (валидируется в `_create_channel`).
+@pytest.mark.parametrize("field", ["namespace", "name"])
+@pytest.mark.parametrize("value", [None, "", "  "])
+def test_topic_requires_nonempty_fields(field: str, value: str | None) -> None:
+    payload = {"type": "topic", "name": "t", "namespace": "default"}
+    if value is None:
+        del payload[field]
+    else:
+        payload[field] = value
+    with pytest.raises(ValidationError, match=f"topic requires {field}"):
+        _ = ChannelCreate.model_validate(payload)
 
-    Pydantic-уровень валидации `ChannelCreate` допускает опциональный
-    `namespace` (для DM/calendar_meeting); проверка обязательности для
-    topic — в бизнес-логике handler'а.
-    """
+
+def test_topic_with_namespace_and_name() -> None:
     p = ChannelCreate.model_validate({"type": "topic", "name": "t", "namespace": "default"})
     assert p.namespace == "default"
 
@@ -45,7 +51,7 @@ def test_channels_typing_payload_valid() -> None:
 
 def test_channels_typing_payload_missing_channel_raises() -> None:
     with pytest.raises(ValidationError):
-        ChannelsTypingPayload.model_validate({"typing": True})
+        _ = ChannelsTypingPayload.model_validate({"typing": True})
 
 
 def test_calls_recording_start_payload_valid() -> None:
@@ -55,7 +61,7 @@ def test_calls_recording_start_payload_valid() -> None:
 
 def test_calls_recording_start_payload_missing_call_id_raises() -> None:
     with pytest.raises(ValidationError):
-        CallsRecordingStartPayload.model_validate({})
+        _ = CallsRecordingStartPayload.model_validate({})
 
 
 def test_calls_join_accept_payload_body_guest_name() -> None:

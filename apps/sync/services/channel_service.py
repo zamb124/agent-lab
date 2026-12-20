@@ -136,12 +136,6 @@ async def _create_channel_row(
     Возвращает (ChannelRead, created_new). Для direct с тем же собеседником
     и namespace возвращается существующий канал с created_new=False (без дублей).
     """
-    if body.type == ChannelType.TOPIC:
-        if body.namespace is None or body.namespace == "":
-            raise ValueError("topic requires namespace.")
-        if body.name is None:
-            raise ValueError("topic requires name.")
-
     if body.type == ChannelType.DIRECT:
         mids = body.member_ids
         if mids is None or len(mids) != 1:

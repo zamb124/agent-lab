@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.gates.backend.sandbox_exec_isolation import check_kata_profile
+from scripts.gates.backend.sandbox_exec_isolation import check_guest_release, check_kata_profile
 from scripts.testing.sandbox_kata import read_project
 
 
@@ -60,3 +60,25 @@ def test_profile_gate_rejects_changes(setting: bytes, replacement: bytes) -> Non
     profile = Path("deploy/sandbox/configuration-clh-runtime-rs.toml").read_bytes()
     assert check_kata_profile(profile) == []
     assert check_kata_profile(profile.replace(setting, replacement))
+
+
+def test_guest_release_requires_one_binary_across_catalogs(tmp_path: Path) -> None:
+    guest = tmp_path / "apps/sandbox/guest"
+    (guest / "src").mkdir(parents=True)
+    (guest / "Cargo.toml").touch()
+    (guest / "src/main.rs").touch()
+    docs = tmp_path / "docs/research/sandbox"
+    docs.mkdir(parents=True)
+    sdk = docs / "sdk-arm64.sha256"
+    environments = docs / "environments.sha256"
+    digest = "a" * 64
+    _ = sdk.write_text(f"{digest}  sdk/python/task-arm64\n")
+    _ = environments.write_text(f"{digest}  environments/go/task-arm64\n")
+    assert check_guest_release(tmp_path) == []
+    (guest / "go.mod").touch()
+    assert check_guest_release(tmp_path)
+    (guest / "go.mod").unlink()
+    _ = sdk.write_text(f"{'b' * 64}  sdk/python/task-arm64\n")
+    assert check_guest_release(tmp_path)
+    _ = sdk.write_text(f"{digest}  sdk/python/runtime.tar\n")
+    assert check_guest_release(tmp_path)

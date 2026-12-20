@@ -167,6 +167,9 @@ export class FlowEditorPage extends PlatformPage {
                 isolation: isolate;
                 z-index: 0;
             }
+            .canvas-host > flows-execution-panel:not([data-layout-expanded], [data-floating]) {
+                bottom: calc(max(var(--space-4), env(safe-area-inset-bottom)) + var(--control-height) + var(--space-3));
+            }
             .canvas-host > flows-floating-panel {
                 z-index: 20;
             }

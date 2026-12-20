@@ -6,7 +6,7 @@ import { toolsAllOp, toolsResource } from '../../../../apps/flows/ui/events/reso
 import { toolTagGroupsOp } from '../../../../apps/flows/ui/events/resources/tool-tag-groups.resource.js';
 import {
     codeDebugOp, codeLspSessionOp,
-    codeTemplatesOp,
+    codeTemplatesOp, codeToolSourceOp,
     codeParseSignatureOp,
 } from '../../../../apps/flows/ui/events/resources/code.resource.js';
 import { mcpServersResource, mcpServerSyncOp, mcpServerTestOp } from '../../../../apps/flows/ui/events/resources/mcp.resource.js';
@@ -18,7 +18,7 @@ const FACTORIES = [
     toolsResource,
     toolTagGroupsOp,
     codeDebugOp, codeLspSessionOp,
-    codeTemplatesOp,
+    codeTemplatesOp, codeToolSourceOp,
     codeParseSignatureOp,
     mcpServersResource,
     mcpServerSyncOp,

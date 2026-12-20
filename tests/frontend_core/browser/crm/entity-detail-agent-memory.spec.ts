@@ -176,7 +176,11 @@ function seedCrm(): void {
 describe('crm entity detail — memory observation page', function () {
     this.timeout(20_000);
 
+    let graphRequests: number;
+    let relationshipRequests: number;
     beforeEach(async () => {
+        graphRequests = 0;
+        relationshipRequests = 0;
         resetPlatformState();
         setDefaultI18nNamespace('crm');
         platformWs.request = (opts) => {
@@ -190,9 +194,11 @@ describe('crm entity detail — memory observation page', function () {
                 return Promise.resolve({ items: ENTITY_TYPES, total: ENTITY_TYPES.length, limit: 200, offset: 0 });
             }
             if (opts.type === 'crm/entities/influence_graph_requested') {
+                graphRequests++;
                 return Promise.resolve(INFLUENCE_GRAPH);
             }
             if (opts.type === 'crm/relationship_types/list_requested') {
+                relationshipRequests++;
                 return Promise.resolve({ items: REL_TYPES, total: REL_TYPES.length, limit: 200, offset: 0 });
             }
             if (opts.type.endsWith('/list_requested')) {
@@ -212,6 +218,17 @@ describe('crm entity detail — memory observation page', function () {
     afterEach(() => {
         platformWs.request = realRequest;
         fixtureCleanup();
+    });
+
+    it('показывает локализованную подсказку при отказе загрузки карточки', async () => {
+        const request = platformWs.request;
+        platformWs.request = opts => opts.type === 'crm/entities/card_requested'
+            ? Promise.reject(new WsTransportError('load_failed', 'unavailable'))
+            : request(opts);
+        const page = await fixture<TestEl>(html`<crm-entity-detail-page itemId="obs-new-1"></crm-entity-detail-page>`);
+        const hint = () => page.shadowRoot?.querySelector('platform-empty-state[icon="warning"]')?.getAttribute('hint');
+        await waitUntil(() => Boolean(hint()));
+        expect(hint()).to.equal(crmEn.entity_modal.load_failed);
     });
 
     it('страница наблюдения показывает убеждение, тип и цепочку доказательств человеческими именами', async () => {
@@ -312,6 +329,8 @@ describe('crm entity detail — memory observation page', function () {
         }, 'mini graph mounted with mindmap', { timeout: 8000 });
         seedCrm();
 
+        expect(relationshipRequests, 'карточка и граф используют один справочник связей').to.equal(1);
+        expect(graphRequests, 'один запрос графа при открытии вкладки').to.equal(1);
         const host = page.shadowRoot.querySelector('.entity-graph-preview-host');
         if (!(host instanceof HTMLElement)) throw new Error('graph host required');
         const box = host.getBoundingClientRect();

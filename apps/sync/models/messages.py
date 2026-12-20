@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from enum import Enum
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -239,6 +240,8 @@ class MessageRead(BaseModel):
 
 class MessageCreate(BaseModel):
     """Тело запроса для создания сообщения."""
+
+    request_id: UUID | None = Field(default=None, description="Stable identifier for a retry of the same text reply.")
 
     thread_id: str | None = Field(
         default=None,

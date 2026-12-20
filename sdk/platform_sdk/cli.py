@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import sys
 from pathlib import Path
 
@@ -24,7 +25,6 @@ from platform_sdk.commands import (
     cmd_files_download,
     cmd_files_get,
     cmd_files_upload,
-    cmd_flows_list,
     cmd_guide,
     cmd_init,
     cmd_login,
@@ -55,16 +55,20 @@ from platform_sdk.commands import (
     cmd_wait,
     cmd_whoami,
 )
-from platform_sdk.context_store import load_context
+from platform_sdk.context_store import load_context, logout
 from platform_sdk.errors import EXIT_INTERNAL, PlatformCliError, usage_error
 from platform_sdk.http import PlatformClient
-from platform_sdk.json_types import JsonObject
-from platform_sdk.output import configure_output, emit_error
+from platform_sdk.json_types import JsonObject, require_object
+from platform_sdk.mcp import AgentSession
+from platform_sdk.output import configure_output, emit, emit_error
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = _parser()
+    argv = sys.argv[1:] if argv is None else argv
+    parser = _parser(argv)
     args = parser.parse_args(argv)
+    if hasattr(args, "arguments"):
+        _, args.arguments = _common_flags().parse_known_args(args.arguments, namespace=args)
     configure_output(force_json=args.json)
     try:
         code = asyncio.run(_dispatch(args))
@@ -81,7 +85,10 @@ def main(argv: list[str] | None = None) -> None:
 async def _dispatch(args: argparse.Namespace) -> int:
     command = args.command
     if command == "login":
-        return await cmd_login(args.host, args.api_key, args.name)
+        return await cmd_login(args.host, args.name, no_browser=args.no_browser)
+    if command == "logout":
+        emit({"disconnected": await asyncio.to_thread(logout, args.context_name)})
+        return 0
     if command == "context-ls":
         return cmd_context_list()
     if command == "context-use":
@@ -90,7 +97,7 @@ async def _dispatch(args: argparse.Namespace) -> int:
         return cmd_guide()
     if command == "init":
         return cmd_init(Path(args.directory), args.flow_id, args.name)
-    client = _client(args)
+    client = await asyncio.to_thread(_client, args)
     try:
         return await _with_client(client, args)
     finally:
@@ -100,14 +107,29 @@ async def _dispatch(args: argparse.Namespace) -> int:
 async def _with_client(client: PlatformClient, args: argparse.Namespace) -> int:
     command = args.command
     directory = Path(args.directory) if hasattr(args, "directory") else Path(".")
+    if command == "help":
+        request: JsonObject = {
+            key: value for key, value in require_object(vars(args), "help").items()
+            if key in {"query", "method", "cursor"} and value is not None
+        }
+        if "cursor" in request and "method" in request:
+            raise usage_error("--cursor requires a search query.")
+        emit(await AgentSession(client).call("linnex_help", request))
+        return 0
+    if hasattr(args, "arguments"):
+        return await _action(AgentSession(client), args)
+    if command == "whoami" and client.context.oauth_account:
+        tools = await AgentSession(client).tools()
+        emit({"context":client.context.name, "host":client.context.host, "methods":[t.name for t in tools]})
+        return 0
+    if client.context.oauth_account:
+        raise usage_error("Browser profiles support published MCP methods only. See platform help <query>.")
     if command == "whoami":
         return await cmd_whoami(client)
     if command == "schema":
         return await cmd_schema_pull(client, directory)
     if command == "explain":
         return await cmd_explain(client, args.topic, args.name)
-    if command == "ls":
-        return await cmd_flows_list(client)
     if command == "pull":
         return await cmd_pull(client, directory, args.flow_id)
     if command == "diff":
@@ -257,20 +279,60 @@ def _upload_spec(args: argparse.Namespace) -> JsonObject:
     }
 
 
-def _parser() -> argparse.ArgumentParser:
-    common = argparse.ArgumentParser(add_help=False)
+async def _action(session: AgentSession, args: argparse.Namespace) -> int:
+    canonical = f"{args.command}.{args.action}".replace("-", "_")
+    matches = [tool for tool in await session.tools() if tool.meta.get("linnex/method") == canonical]
+    if len(matches) != 1:
+        raise usage_error(f"Unavailable method {canonical}. See platform help <query>.")
+    tool = matches[0]
+    parser = argparse.ArgumentParser(prog=f"platform {args.command} {args.action}", description=tool.description)
+    parser.add_argument("--args", metavar="JSON", help="JSON object or - for stdin")
+    fields = require_object(tool.input_schema.get("properties"), canonical)
+    for field, schema in fields.items():
+        if not field.isidentifier() or field in {"help", "args"}:
+            continue
+        prop = require_object(schema, field)
+        parser.add_argument("--" + field.replace("_", "-"), dest=field, help=str(prop.get("description", "")))
+    values = vars(parser.parse_args(args.arguments))
+    raw = values.pop("args")
+    try:
+        payload: JsonObject = {} if raw is None else require_object(json.loads(_input_text(raw)), "--args")
+        for key, value in values.items():
+            if value is None:
+                continue
+            if key in payload:
+                raise usage_error(f"Duplicate value for {key}")
+            kind = require_object(fields[key], key).get("type")
+            payload[key] = json.loads(value) if kind in ("array", "object", "number", "integer", "boolean") else value
+    except ValueError as exc:
+        raise usage_error(f"Invalid JSON argument for {canonical}") from exc
+    if set(payload) - fields.keys():
+        raise usage_error(f"Unknown fields for {canonical}")
+    emit(await session.call(tool.name, payload))
+    return 0
+
+
+def _common_flags() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False, argument_default=argparse.SUPPRESS, allow_abbrev=False)
     common.add_argument("--json", action="store_true")
-    common.add_argument("--timeout", type=float, default=120)
-    common.add_argument("--namespace", default=None)
-    common.add_argument("--context-name", default=None)
-    parser = argparse.ArgumentParser(prog="platform", parents=[common])
+    common.add_argument("--timeout", type=float)
+    common.add_argument("--namespace")
+    common.add_argument("--context-name")
+    return common
+
+
+def _parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="platform", parents=[_common_flags()], allow_abbrev=False)
+    parser.set_defaults(json=False, timeout=120, namespace=None, context_name=None)
+    common = _common_flags()
     sub = parser.add_subparsers(dest="command", required=True)
 
     login = sub.add_parser("login", parents=[common])
     login.add_argument("--host", required=True)
-    login.add_argument("--api-key", required=True)
     login.add_argument("--name", default="default")
+    login.add_argument("--no-browser", action="store_true", help="Print the local sign-in URL instead of launching a browser")
 
+    sub.add_parser("logout", parents=[common], help="Revoke browser access and remove the profile")
     sub.add_parser("context-ls", parents=[common])
     use = sub.add_parser("context-use", parents=[common])
     use.add_argument("name")
@@ -301,8 +363,6 @@ def _parser() -> argparse.ArgumentParser:
         ],
     )
     explain.add_argument("name", nargs="?")
-
-    sub.add_parser("ls", parents=[common])
 
     pull = sub.add_parser("pull", parents=[common])
     pull.add_argument("flow_id")
@@ -423,6 +483,21 @@ def _parser() -> argparse.ArgumentParser:
     search.add_argument("--provider", default=None)
     search.add_argument("--limit", type=int, default=10)
     sub.add_parser("search-providers", parents=[common])
+    help_parser = sub.add_parser("help", parents=[common], help="Find available actions or inspect a method")
+    query = help_parser.add_mutually_exclusive_group(required=True)
+    _ = query.add_argument("query", nargs="?")
+    _ = query.add_argument("--method")
+    _ = help_parser.add_argument("--cursor", help="Continue the same search using nextCursor")
+    # Local commands never contact the server. Unknown domain methods are resolved
+    # against the authenticated catalog before parsing their schema-specific flags.
+    probe = argparse.ArgumentParser(add_help=False, parents=[common], allow_abbrev=False)
+    probe.add_argument("domain", nargs="?")
+    candidate, _ = probe.parse_known_args(argv or [])
+    domain = candidate.domain
+    if domain and domain.replace("-", "_").isidentifier() and domain not in sub.choices:
+        action = sub.add_parser(domain, parents=[common])
+        action.add_argument("action")
+        action.add_argument("arguments", nargs=argparse.REMAINDER)
     return parser
 
 

@@ -1,43 +1,35 @@
 /**
  * Helpers для отображения каналов и пользователей в sync UI.
- * Чистые функции без зависимостей от bus/state.
  *
  * Все выборы-источника — через явные `typeof`-проверки, не `||`-фолбеки
  * (см. `frontend.mdc` — zero-fallback canon).
  */
 
-import { resolveChannelTitle, resolveDisplayName } from '../../_helpers/sync-id-resolvers.js';
+import { renderEmptyCollection } from '@platform/lib/components/platform-empty-state.js';
+import type { ResourceController } from '@platform/lib/base/use-resource.js';
 import { getTypingIndicatorLine } from '../../_helpers/sync-typing.js';
 import { findCompanyMember } from '../../_helpers/sync-presence.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
-/**
- * Заголовок канала. Тонкая обёртка над `resolveChannelTitle` для
- * совместимости со старым именем.
- */
-export function channelDisplayTitle(channel: Record<string, unknown> | null | undefined) {
-    return resolveChannelTitle(channel);
-}
-
-/**
- * Метка справа от канала в sidebar (namespace / Личный / Встреча).
- */
-export function channelRowMetaLabel(channel: Record<string, unknown> | null | undefined, t: (key: string, vars?: Record<string, string | number> | null) => string) {
-    if (!channel) return '';
-    if (channel.type === 'direct') return t('sidebar.meta_direct');
-    if (channel.type === 'calendar_meeting') return t('sidebar.meta_meeting');
-    if (typeof channel.namespace === 'string' && channel.namespace !== '') {
-        return channel.namespace;
-    }
-    return t('sidebar.meta_group');
-}
-
-/**
- * Нормализация channel_id для сравнения (убрать query-часть).
- */
-export function normalizeSyncChannelId(channelId: unknown) {
-    if (typeof channelId !== 'string') return '';
-    return channelId.split('?')[0];
+export function renderChannelListState(
+    channels: Pick<ResourceController, 'loading' | 'error' | 'load'>,
+    members: ResourceController | null,
+    connecting: boolean,
+    empty: string,
+    t: (key: string) => string,
+) {
+    return renderEmptyCollection({
+        loading: connecting || channels.loading || members?.loading === true,
+        error: channels.error || (members ? members.error : null),
+    }, {
+        icon: 'chat', empty,
+        loading: t('sidebar.loading'),
+        failed: t('sidebar.load_failed'),
+        retry: t('sidebar.retry'),
+    }, () => {
+        if (channels.error) channels.load();
+        if (members?.error) members.load();
+    });
 }
 
 /**
@@ -83,5 +75,3 @@ export function buildChatSubtitle({
     }
     return '';
 }
-
-export { resolveChannelTitle, resolveDisplayName };

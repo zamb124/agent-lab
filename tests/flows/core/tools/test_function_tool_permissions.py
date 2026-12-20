@@ -16,7 +16,6 @@ from tests.fixtures.auth import set_test_company_member_roles
 async def test_function_tool_permission_denied_without_company_membership(
     di, unique_id
 ) -> None:
-    _ = di
     state = ExecutionState(
         task_id="perm-task",
         context_id="perm-context",
@@ -24,7 +23,7 @@ async def test_function_tool_permission_denied_without_company_membership(
         session_id="perm-flow:perm-context",
         user_groups=[],
     )
-    result = await calculator.run({"expression": "2 + 2"}, state)
+    result = await calculator.with_dependencies([di.sandbox_client]).run({"expression": "2 + 2"}, state)
     assert isinstance(result, str)
     assert "нет прав" in result.lower()
     assert "calculator" in result
@@ -71,6 +70,6 @@ async def test_function_tool_permission_granted_for_company_member(
         session_id="perm-flow:perm-context",
         user_groups=[],
     )
-    result = await calculator.run({"expression": "2 + 2"}, state)
+    result = await calculator.with_dependencies([di.sandbox_client]).run({"expression": "2 + 2"}, state)
     assert isinstance(result, str)
     assert "4" in result

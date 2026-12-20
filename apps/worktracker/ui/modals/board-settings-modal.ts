@@ -9,7 +9,7 @@ import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-spinner.js';
-import '../components/worktracker-icon-action.js';
+import '@platform/lib/components/platform-button.js';
 import { reorderByInsertIndex } from '@platform/lib/utils/reorder-by-insert-index.js';
 import type { CSSResultGroup, PropertyValues, TemplateResult } from 'lit';
 import type { PlatformEvent } from '@platform/lib/events/contract.js';
@@ -436,12 +436,12 @@ export class WorktrackerBoardSettingsModal extends PlatformFormModal {
                         <span class="column-index">${this.t('board_settings_modal.column_index', { index: index + 1 })}</span>
                     </div>
                     <div class="column-actions">
-                        <worktracker-icon-action
+                        <platform-button icon-only density="compact" variant="ghost"
                             icon="trash"
-                            .title=${this.t('board_settings_modal.remove_column')}
+                            aria-label=${this.t('board_settings_modal.remove_column')}
                             ?disabled=${this._saving || this._columns.length <= 1}
-                            @action=${() => this._removeColumn(index)}
-                        ></worktracker-icon-action>
+                            @click=${() => this._removeColumn(index)}
+                        ></platform-button>
                     </div>
                 </div>
                 <div class="column-fields">
@@ -522,12 +522,12 @@ export class WorktrackerBoardSettingsModal extends PlatformFormModal {
                 <div class="columns-section">
                     <div class="columns-head">
                         <div class="columns-title">${this.t('board_settings_modal.columns')}</div>
-                        <worktracker-icon-action
+                        <platform-button icon-only density="compact" variant="ghost"
                             icon="plus"
-                            .title=${this.t('board_settings_modal.add_column')}
+                            aria-label=${this.t('board_settings_modal.add_column')}
                             ?disabled=${this._saving}
-                            @action=${() => this._addColumn()}
-                        ></worktracker-icon-action>
+                            @click=${() => this._addColumn()}
+                        ></platform-button>
                     </div>
                     ${this._columns.flatMap((column, index) => [
                         this._renderColumnInsertMarker(index),

@@ -88,7 +88,7 @@
             "livekit_room": "комната звонка",
             "livekit_egress": "запись звонка",
             "search": "веб-поиск",
-            "sandbox_guest": "агент из кода"
+            "sandbox": "исполнение кода"
         }
     }
 }

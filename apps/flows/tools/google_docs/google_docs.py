@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from apps.flows.src.services.google_workspace_client import GoogleWorkspaceClient
 from apps.flows.src.state import ExecutionState
-from apps.flows.src.tools.decorator import tool
+from apps.flows.src.tools.sandbox_tool import SandboxTool
 from core.clients.files_client import FilesClient
 from core.clients.google_docs_client import GoogleDocsClient
 from core.types import JsonObject, require_json_array, require_json_object
@@ -172,7 +172,7 @@ async def _get_docs_client(
 # ── тулы ─────────────────────────────────────────────────────────
 
 
-@tool(
+@SandboxTool.declare(
     name="gdocs_create_document",
     effects=["create"],
     confirmation_floor="preview",
@@ -214,7 +214,7 @@ async def gdocs_create_document(
     }
 
 
-@tool(
+@SandboxTool.declare(
     name="gdocs_read_document",
     effects=["read"],
     description=_READ_DESCRIPTION,
@@ -233,7 +233,7 @@ async def gdocs_read_document(
     return {"document_id": document_id, "text": text}
 
 
-@tool(
+@SandboxTool.declare(
     name="gdocs_append_text",
     effects=["update"],
     confirmation_floor="preview",
@@ -254,7 +254,7 @@ async def gdocs_append_text(
     return {"document_id": document_id}
 
 
-@tool(
+@SandboxTool.declare(
     name="gdocs_insert_text",
     effects=["update"],
     confirmation_floor="preview",
@@ -276,7 +276,7 @@ async def gdocs_insert_text(
     return {"document_id": document_id}
 
 
-@tool(
+@SandboxTool.declare(
     name="gdocs_find_replace",
     effects=["update"],
     confirmation_floor="preview",
@@ -317,7 +317,7 @@ async def gdocs_find_replace(
     }
 
 
-@tool(
+@SandboxTool.declare(
     name="gdocs_delete_range",
     effects=["delete"],
     confirmation_floor="approval",
@@ -339,7 +339,7 @@ async def gdocs_delete_range(
     return {"document_id": document_id}
 
 
-@tool(
+@SandboxTool.declare(
     name="gdocs_share_document",
     effects=["update"],
     confirmation_floor="approval",

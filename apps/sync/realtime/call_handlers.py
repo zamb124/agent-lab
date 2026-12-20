@@ -45,6 +45,7 @@ from core.authz.service import AuthzService
 from core.billing.service import BillingService
 from core.config.models import CallsConfig
 from core.events.contract import PlatformEvent
+from core.identity.flow_employee import is_flow_employee_user_id
 from core.logging import get_logger
 from core.models.identity_models import User
 
@@ -141,6 +142,8 @@ async def handle_call_invite(
         raise ValueError(f"Channel {payload.channel_id} not found.")
     company_id = invite_channel_row.company_id
 
+    if is_flow_employee_user_id(actor_user_id):
+        raise PermissionError("Employee cannot initiate a human call")
     existing = await SyncCall.find_open_in_channel(payload.channel_id)
     if existing is not None:
         now = datetime.now(UTC)
@@ -155,7 +158,7 @@ async def handle_call_invite(
                 )
 
     member_rows = await channel_access.list_member_rows_by_user_id_asc(payload.channel_id)
-    member_ids = [user_id for user_id, _role in member_rows]
+    member_ids = [uid for uid, _role in member_rows if not is_flow_employee_user_id(uid)]
     mode = "p2p" if len(member_ids) <= P2P_MAX else "sfu"
 
     livekit_room_name: str | None = None

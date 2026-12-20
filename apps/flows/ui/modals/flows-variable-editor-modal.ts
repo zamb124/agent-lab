@@ -200,12 +200,13 @@ export class FlowsVariableEditorModal extends PlatformFormModal {
 
     override renderFooter() {
         const valid = this._key.trim().length > 0;
-        return html`
-            <platform-button @click=${() => this.close()}>${this.t('common.action_cancel')}</platform-button>
-            <platform-button variant="primary" ?disabled=${!valid} @click=${this._onSubmit}>
-                ${this.t('common.action_save')}
-            </platform-button>
-        `;
+        return this.renderSubmitFooter({
+            label: this.t('common.action_save'),
+            cancelLabel: this.t('common.action_cancel'),
+            busy: this.loading,
+            disabled: !valid,
+            submit: () => this._onSubmit(),
+        });
     }
 
     override async _onSubmit(): Promise<void> {

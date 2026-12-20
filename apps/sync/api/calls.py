@@ -17,6 +17,7 @@ from apps.sync.models.calls import (
     CallsAcceptPayload,
     CallScheduledLinkRead,
     CallsDeclinePayload,
+    CallsEmployeeInvitePayload,
     CallsHangupPayload,
     CallsInvitePayload,
     CallsJoinAcceptPayload,
@@ -42,6 +43,7 @@ from apps.sync.realtime.operations import (
     op_calls_accept,
     op_calls_admin_transfer,
     op_calls_decline,
+    op_calls_employee_invite,
     op_calls_get,
     op_calls_hangup,
     op_calls_invite,
@@ -77,21 +79,23 @@ async def create_call_link(body: CallLinkCreate, di: Di) -> CallLinkRead:
     return await op_calls_links_create(body, user=user, di=di)
 
 
-@router.get("/links/scheduled", response_model=OffsetPage[CallScheduledLinkRead])
+@router.get("/links/scheduled", response_model=OffsetPage[CallScheduledLinkRead] | OffsetPage[str])
 async def list_scheduled_call_links(
     start_at: datetime,
     end_at: datetime,
     di: Di,
     channel_id: str | None = None,
+    ids_only: bool = False,
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
     offset: Annotated[int, Query(ge=0)] = 0,
-) -> OffsetPage[CallScheduledLinkRead]:
+) -> OffsetPage[CallScheduledLinkRead] | OffsetPage[str]:
     user = require_context().user
     return await op_calls_links_list(
         CallsLinksListPayload(
             start_at=start_at,
             end_at=end_at,
             channel_id=channel_id,
+            ids_only=ids_only,
             limit=limit,
             offset=offset,
         ),
@@ -213,6 +217,13 @@ async def stop_call_recording(di: Di, call_id: str) -> CallRecordingRead:
         user=user,
         di=di,
     )
+
+
+@router.post("/{call_id}/employees", status_code=204)
+async def invite_call_employee(di: Di, call_id: str, body: CallsEmployeeInvitePayload) -> None:
+    if body.call_id != call_id:
+        raise WsCommandError("ws_invalid_payload", "call_id mismatch", error_code="ws_invalid_payload")
+    return await op_calls_employee_invite(body, user=require_context().user, di=di)
 
 
 @router.post("/{call_id}/admin/transfer", response_model=CallRead)

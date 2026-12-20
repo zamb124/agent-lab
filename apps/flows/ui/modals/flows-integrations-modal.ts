@@ -137,8 +137,8 @@ export class FlowsIntegrationsModal extends PlatformModal {
         }));
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (changed.has('open') && this.open) void this._reload();
     }
 

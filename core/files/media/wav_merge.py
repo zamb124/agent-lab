@@ -13,6 +13,14 @@ import wave
 from core.files.media.pcm_to_wav import pcm_s16le_mono_to_wav
 
 
+def wav_s16le_mono_to_pcm(blob: bytes) -> tuple[bytes, int]:
+    """Validate a mono PCM16 WAV and return headerless samples with their native rate."""
+    with wave.open(io.BytesIO(blob), "rb") as audio:
+        if audio.getnchannels() != 1 or audio.getsampwidth() != 2:
+            raise ValueError("Expected PCM16 mono voice")
+        return audio.readframes(audio.getnframes()), audio.getframerate()
+
+
 def merge_wav_s16le_mono_files(wav_chunks: list[bytes]) -> bytes:
     if not wav_chunks:
         raise ValueError("merge_wav_s16le_mono_files: wav_chunks is empty.")
@@ -21,25 +29,13 @@ def merge_wav_s16le_mono_files(wav_chunks: list[bytes]) -> bytes:
     for idx, blob in enumerate(wav_chunks):
         if len(blob) < 12 or blob[:4] != b"RIFF" or blob[8:12] != b"WAVE":
             raise ValueError(f"merge_wav_s16le_mono_files: chunk {idx} is not RIFF/WAV.")
-        with wave.open(io.BytesIO(blob), "rb") as w:
-            channels = w.getnchannels()
-            sampwidth = w.getsampwidth()
-            framerate = w.getframerate()
-            if channels != 1:
-                raise ValueError(
-                    f"merge_wav_s16le_mono_files: expected mono, chunk {idx} channels={channels}."
-                )
-            if sampwidth != 2:
-                raise ValueError(
-                    f"merge_wav_s16le_mono_files: expected s16le, chunk {idx} sampwidth={sampwidth}."
-                )
-            if sample_rate is None:
-                sample_rate = framerate
-            elif framerate != sample_rate:
-                raise ValueError(
-                    f"merge_wav_s16le_mono_files: sample_rate {sample_rate} != {framerate} in chunk {idx}."
-                )
-            frames = w.readframes(w.getnframes())
+        frames, framerate = wav_s16le_mono_to_pcm(blob)
+        if sample_rate is None:
+            sample_rate = framerate
+        elif framerate != sample_rate:
+            raise ValueError(
+                f"merge_wav_s16le_mono_files: sample_rate {sample_rate} != {framerate} in chunk {idx}."
+            )
         if frames:
             pcm_parts.append(frames)
     if sample_rate is None:
@@ -50,4 +46,4 @@ def merge_wav_s16le_mono_files(wav_chunks: list[bytes]) -> bytes:
     return pcm_s16le_mono_to_wav(merged_pcm, sample_rate=sample_rate)
 
 
-__all__ = ["merge_wav_s16le_mono_files"]
+__all__ = ["wav_s16le_mono_to_pcm", "merge_wav_s16le_mono_files"]

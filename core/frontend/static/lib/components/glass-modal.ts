@@ -5,7 +5,7 @@
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
-import { nextModalLayerZIndex } from '../utils/modal-z-stack.js';
+import { nextModalLayerZIndex, trackModalLayer } from '../utils/modal-z-stack.js';
 import { CoreEvents } from '../events/contract.js';
 import { prefersReducedMotion, waitForPlatformMotion } from '../utils/motion.js';
 import './platform-icon.js';
@@ -24,9 +24,7 @@ export class GlassModal extends PlatformElement {
         _isFullscreen: { type: Boolean, state: true },
         _isDragging: { type: Boolean, state: true },
         _position: { type: Object, state: true },
-        _panelEnterActive: { type: Boolean, state: true },
         _fullscreenMotionActive: { type: Boolean, state: true },
-        _fullscreenMotionRun: { type: Boolean, state: true },
         hideHeaderClose: { type: Boolean },
         headerSavePrimary: { type: Boolean },
         skipEnterMotion: { type: Boolean, reflect: true, attribute: 'skip-enter-motion' },
@@ -35,50 +33,6 @@ export class GlassModal extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         css`
-            /*
-             * Вход через @keyframes + both: transition
-             * с open + порталом в body часто не рисует «до», панель появляется мгновенно.
-             */
-            @keyframes glassModalBackdropIn {
-                from {
-                    opacity: 0;
-                }
-                to {
-                    opacity: 1;
-                }
-            }
-
-            @keyframes glassModalPanelIn {
-                from {
-                    opacity: 0;
-                    transform: translate(-50%, calc(var(--panel-shift-y) + 12px)) scale(0.97);
-                }
-                to {
-                    opacity: 1;
-                    transform: translate(-50%, var(--panel-shift-y)) scale(1);
-                }
-            }
-
-            @keyframes glassModalBackdropOut {
-                from {
-                    opacity: 1;
-                }
-                to {
-                    opacity: 0;
-                }
-            }
-
-            @keyframes glassModalPanelOut {
-                from {
-                    opacity: 1;
-                    transform: translate(-50%, var(--panel-shift-y)) scale(1);
-                }
-                to {
-                    opacity: 0;
-                    transform: translate(-50%, calc(var(--panel-shift-y) + 8px)) scale(0.98);
-                }
-            }
-
             :host {
                 display: none;
                 box-sizing: border-box;
@@ -114,32 +68,12 @@ export class GlassModal extends PlatformElement {
                     max(var(--space-3), env(safe-area-inset-bottom, 0px))
                     max(var(--space-3), env(safe-area-inset-left, 0px));
                 box-sizing: border-box;
+                transition: opacity var(--modal-overlay-duration) var(--modal-enter-easing);
+            }
+
+            :host([closing]) .modal-overlay {
                 opacity: 0;
-                visibility: hidden;
-            }
-
-            :host([open]) .modal-overlay,
-            :host([closing]) .modal-overlay {
-                visibility: visible;
-            }
-
-            :host([open]:not([closing])) .modal-overlay {
-                animation: glassModalBackdropIn var(--modal-overlay-duration) var(--modal-enter-easing) both;
-            }
-
-            :host([open][skip-enter-motion]:not([closing])) .modal-overlay {
-                animation: none;
-                opacity: 1;
-            }
-
-            :host([open][skip-enter-motion]:not([closing])) .modal {
-                animation: none !important;
-                opacity: 1;
-                transform: translate(-50%, var(--panel-shift-y)) scale(1);
-            }
-
-            :host([closing]) .modal-overlay {
-                animation: glassModalBackdropOut var(--modal-overlay-exit-duration) var(--modal-exit-easing) both;
+                transition: opacity var(--modal-overlay-exit-duration) var(--modal-exit-easing);
                 pointer-events: none;
             }
 
@@ -150,10 +84,6 @@ export class GlassModal extends PlatformElement {
                 background: var(--modal-scrim);
             }
 
-            /*
-             * Центр панели: left/top 50% + translate(-50%,-50%). Тогда анимация width/height
-             * идёт симметрично от центра (не из левого верхнего угла как у flex-центровки).
-             */
             .modal {
                 position: absolute;
                 --panel-shift-y: -50%;
@@ -179,56 +109,43 @@ export class GlassModal extends PlatformElement {
 
                 box-shadow: var(--glass-shadow-strong);
 
-                transform: translate(-50%, calc(var(--panel-shift-y) + 12px)) scale(0.97);
-                opacity: 0;
+                transform: translate(-50%, var(--panel-shift-y));
                 contain: layout paint style;
-                transition:
-                    border-radius var(--motion-duration-layout) var(--motion-ease-standard);
             }
 
-            /*
-             * Вход только пока висит .panel-enter-active; после animationend класс снимаем,
-             * иначе при снятии .dragging анимация снова запускается с начала.
-             */
-            :host([open]:not([closing])) .modal.panel-enter-active {
-                animation: glassModalPanelIn var(--modal-panel-duration) var(--modal-enter-easing) both;
+            /* Reverse an interrupted entrance from its current position. */
+            :host([open]:not([skip-enter-motion])) .modal {
+                transition: transform var(--modal-panel-duration) var(--modal-enter-easing);
             }
 
-            :host([open]:not([closing])) .modal:not(.panel-enter-active) {
-                opacity: 1;
-                transform: translate(-50%, var(--panel-shift-y)) scale(1);
+            @starting-style {
+                :host([open]:not([skip-enter-motion])) .modal-overlay { opacity: 0; }
+                :host([open]:not([skip-enter-motion])) .modal {
+                    transform: translate(-50%, calc(var(--panel-shift-y) + var(--motion-enter-offset-y))) scale(0.98);
+                }
             }
 
             :host([closing]) .modal {
-                animation: glassModalPanelOut var(--modal-panel-exit-duration) var(--modal-exit-easing) both;
-                pointer-events: none;
+                transform: translate(-50%, calc(var(--panel-shift-y) + var(--motion-exit-offset-y))) scale(0.98);
+                transition: transform var(--modal-panel-exit-duration) var(--modal-exit-easing);
             }
 
-            .modal.fullscreen-morph {
-                animation: none !important;
-                transform-origin: center center;
-                transform:
-                    translate(-50%, var(--panel-shift-y))
-                    translate3d(var(--modal-flip-x, 0px), var(--modal-flip-y, 0px), 0)
-                    scale(var(--modal-flip-scale-x, 1), var(--modal-flip-scale-y, 1));
-                transition:
-                    transform var(--motion-duration-layout) var(--motion-ease-emphasized),
-                    border-radius var(--motion-duration-layout) var(--motion-ease-emphasized);
-                will-change: transform;
+            @keyframes glassModalResize {
+                from {
+                    transform: translate(-50%, var(--panel-shift-y))
+                        translate3d(var(--modal-flip-x), var(--modal-flip-y), 0)
+                        scale(var(--modal-flip-scale-x), var(--modal-flip-scale-y));
+                }
+                to { transform: translate(-50%, var(--panel-shift-y)); }
             }
 
-            .modal.fullscreen-morph.fullscreen-morph-run {
-                transform: translate(-50%, var(--panel-shift-y)) translate3d(0, 0, 0) scale(1);
+            :host([open]) .modal.fullscreen-morph {
+                animation: glassModalResize var(--motion-duration-layout) var(--motion-ease-emphasized);
+                transform-origin: center;
             }
 
             :host([open]) .modal.dragging {
-                animation: none !important;
-                opacity: 1;
-            }
-
-            .modal.dragging {
-                transition:
-                    border-radius var(--motion-duration-layout) var(--motion-ease-standard);
+                transition: none;
                 user-select: none;
             }
 
@@ -317,8 +234,8 @@ export class GlassModal extends PlatformElement {
             }
 
             .header-btn {
-                width: var(--control-height-dense);
-                height: var(--control-height-dense);
+                width: var(--control-height-compact);
+                height: var(--control-height-compact);
                 display: flex;
                 align-items: center;
                 justify-content: center;
@@ -330,6 +247,13 @@ export class GlassModal extends PlatformElement {
                 cursor: pointer;
                 transition: var(--motion-transition-interactive);
                 flex-shrink: 0;
+            }
+
+            @media (max-width: 767px), (pointer: coarse), (hover: none) {
+                .header-btn {
+                    width: var(--control-height);
+                    height: var(--control-height);
+                }
             }
 
             .header-btn:hover {
@@ -366,6 +290,7 @@ export class GlassModal extends PlatformElement {
                 min-width: 0;
                 overflow-y: auto;
                 overflow-x: hidden;
+                overscroll-behavior: contain;
                 -webkit-overflow-scrolling: touch;
                 padding: var(--space-4);
                 margin: 0 var(--modal-content-inset) var(--modal-content-inset);
@@ -374,25 +299,24 @@ export class GlassModal extends PlatformElement {
                 isolation: isolate;
             }
 
-            .modal.sm .modal-content {
-                min-block-size: var(--modal-body-min-block-size, var(--platform-modal-sm-body-min-block-size));
-            }
+            /* В невысоком окне тело прокручивается между шапкой и кнопками.
+               Минимальная высота нужна только при достаточном месте. */
+            @media (width > 480px) and (height > 560px) {
+                .modal.sm .modal-content {
+                    min-block-size: var(--modal-body-min-block-size, var(--platform-modal-sm-body-min-block-size));
+                }
 
-            .modal.md .modal-content {
-                min-block-size: var(--modal-body-min-block-size, var(--platform-modal-md-body-min-block-size));
-            }
+                .modal.md .modal-content {
+                    min-block-size: var(--modal-body-min-block-size, var(--platform-modal-md-body-min-block-size));
+                }
 
-            .modal.lg .modal-content {
-                min-block-size: var(--modal-body-min-block-size, var(--platform-modal-lg-body-min-block-size));
-            }
+                .modal.lg .modal-content {
+                    min-block-size: var(--modal-body-min-block-size, var(--platform-modal-lg-body-min-block-size));
+                }
 
-            .modal.xl .modal-content {
-                min-block-size: var(--modal-body-min-block-size, var(--platform-modal-xl-body-min-block-size));
-            }
-
-            .modal.full .modal-content,
-            .modal.fullscreen .modal-content {
-                min-block-size: var(--modal-body-min-block-size, var(--platform-modal-full-body-min-block-size));
+                .modal.xl .modal-content {
+                    min-block-size: var(--modal-body-min-block-size, var(--platform-modal-xl-body-min-block-size));
+                }
             }
 
             .modal.fullscreen .modal-content,
@@ -438,7 +362,8 @@ export class GlassModal extends PlatformElement {
                 padding-top: var(--space-4);
             }
 
-            .modal-actions:empty {
+            .modal-actions:empty,
+            .modal-actions:has(> slot[name="actions"]:only-child:not([data-populated])) {
                 display: none;
             }
 
@@ -521,11 +446,6 @@ export class GlassModal extends PlatformElement {
                     transform-origin: bottom center;
                 }
 
-                .modal .modal-content {
-                    min-block-size: 0;
-                    overscroll-behavior: contain;
-                }
-
                 .header-buttons {
                     gap: var(--space-1);
                     flex-wrap: wrap;
@@ -533,24 +453,21 @@ export class GlassModal extends PlatformElement {
                     max-width: 100%;
                 }
 
-                .header-btn {
-                    width: var(--platform-bottom-nav-tap-target);
-                    height: var(--platform-bottom-nav-tap-target);
-                }
-
                 .modal.fullscreen {
                     border-radius: 0;
                 }
 
                 .modal-header {
-                    padding: var(--space-3) var(--space-4) 0;
+                    padding: var(--space-2) var(--space-2) 0 var(--space-4);
                     gap: var(--space-2);
                     cursor: default;
                     flex-wrap: wrap;
+                    justify-content: flex-end;
                 }
 
                 .modal-title {
-                    flex: 1 1 8rem;
+                    flex: 1 1 6rem;
+                    line-height: 1.25;
                     font-size: var(--text-lg);
                 }
 
@@ -570,7 +487,14 @@ export class GlassModal extends PlatformElement {
                 }
 
                 .modal-actions {
-                    padding: var(--space-3) var(--space-2) var(--space-4);
+                    padding: 0 var(--space-2) var(--space-2);
+                }
+
+                .modal-actions > .form-actions {
+                    padding-top: var(--space-2);
+                }
+
+                .modal-actions:not(:has(> platform-button)) {
                     flex-direction: column;
                 }
 
@@ -578,29 +502,16 @@ export class GlassModal extends PlatformElement {
                     padding: 0 max(var(--space-2), var(--platform-safe-right))
                         max(var(--space-2), var(--platform-safe-bottom))
                         max(var(--space-2), var(--platform-safe-left));
-                    flex-direction: column;
                 }
 
             }
 
             @media (prefers-reduced-motion: reduce) {
-                :host([open]) .modal-overlay {
-                    animation-duration: 1ms !important;
-                }
-
-                :host([open]) .modal.panel-enter-active,
-                :host([closing]) .modal,
-                :host([closing]) .modal-overlay,
-                .modal.fullscreen-morph {
-                    animation-duration: 1ms !important;
-                    transition-duration: 1ms !important;
-                }
-
-                .modal {
-                    transition-duration: 1ms !important;
+                .modal-overlay, .modal {
+                    animation: none !important;
+                    transition: none !important;
                 }
             }
-
         `,
     ];
 
@@ -617,18 +528,21 @@ export class GlassModal extends PlatformElement {
     declare _isFullscreen: boolean;
     declare _isDragging: boolean;
     declare _position: { x: number | null; y: number | null };
-    declare _panelEnterActive: boolean;
     declare _fullscreenMotionActive: boolean;
-    declare _fullscreenMotionRun: boolean;
 
-    _dragStart: { x: number; y: number };
+    private _drag: {
+        panel: HTMLElement;
+        rect: DOMRect;
+        startX: number;
+        startY: number;
+        dx: number;
+        dy: number;
+    } | null = null;
     private _dragUnsubs: Array<() => void> = [];
     _boundMouseMove: (e: MouseEvent) => void;
     _boundMouseUp: () => void;
-    _boundEscape: (e: KeyboardEvent) => void;
     _portalRestoreParent: ParentNode | null;
     _portalRestoreNext: ChildNode | null;
-    _portalTransitionCleanup: (() => void) | null;
     _portalRestoreFallbackTimer: ReturnType<typeof setTimeout> | null;
     _closeMotionPromise: Promise<void> | null;
     _fullscreenMotionPromise: Promise<void> | null;
@@ -644,17 +558,13 @@ export class GlassModal extends PlatformElement {
         this._modalKind = null;
         this._isFullscreen = false;
         this._isDragging = false;
-        this._panelEnterActive = false;
         this._fullscreenMotionActive = false;
-        this._fullscreenMotionRun = false;
         this._position = { x: null, y: null };
-        this._dragStart = { x: 0, y: 0 };
         this._boundMouseMove = this._handleMouseMove.bind(this);
         this._boundMouseUp = this._handleMouseUp.bind(this);
-        this._boundEscape = this._handleEscape.bind(this);
+        trackModalLayer(this, () => this.close());
         this._portalRestoreParent = null;
         this._portalRestoreNext = null;
-        this._portalTransitionCleanup = null;
         this._portalRestoreFallbackTimer = null;
         this._closeMotionPromise = null;
         this._fullscreenMotionPromise = null;
@@ -681,14 +591,14 @@ export class GlassModal extends PlatformElement {
         }
         this.closing = true;
         this.open = false;
-        this._panelEnterActive = false;
-        this._isDragging = false;
+        this._fullscreenMotionActive = false;
+        this._handleMouseUp();
         this.requestUpdate();
         this._closeMotionPromise = (async () => {
             await this.updateComplete;
             const overlay = this.shadowRoot?.querySelector('.modal-overlay');
             const modal = this.shadowRoot?.querySelector('.modal');
-            await waitForPlatformMotion([modal, overlay], { fallbackMs: 180 });
+            await waitForPlatformMotion([this, modal, overlay]);
         })();
         try {
             await this._closeMotionPromise;
@@ -708,7 +618,7 @@ export class GlassModal extends PlatformElement {
     }
 
     async _toggleFullscreenWithMotion(): Promise<void> {
-        const modal = this.shadowRoot?.querySelector('.modal');
+        const modal = this.shadowRoot?.querySelector<HTMLElement>('.modal');
         const shouldAnimate = Boolean(
             modal
             && this.open
@@ -725,7 +635,7 @@ export class GlassModal extends PlatformElement {
             return;
         }
 
-        if (!(modal instanceof Element)) {
+        if (!modal) {
             throw new Error('glass-modal: modal element missing');
         }
         const first = modal.getBoundingClientRect();
@@ -733,9 +643,8 @@ export class GlassModal extends PlatformElement {
         if (this._isFullscreen) {
             this._position = { x: null, y: null };
         }
-        this._fullscreenMotionActive = false;
-        this._fullscreenMotionRun = false;
-        this.requestUpdate();
+        // Measure the destination without a competing entry transition.
+        modal.style.transition = 'none';
         await this.updateComplete;
 
         const nextModal = this.shadowRoot?.querySelector('.modal');
@@ -743,6 +652,8 @@ export class GlassModal extends PlatformElement {
             return;
         }
         const last = nextModal.getBoundingClientRect();
+        modal.style.removeProperty('transition');
+        if (this.closing || !this.open) return;
         if (first.width <= 0 || first.height <= 0 || last.width <= 0 || last.height <= 0) {
             return;
         }
@@ -769,29 +680,15 @@ export class GlassModal extends PlatformElement {
         this.style.setProperty('--modal-flip-scale-x', String(scaleX));
         this.style.setProperty('--modal-flip-scale-y', String(scaleY));
         this._fullscreenMotionActive = true;
-        this._fullscreenMotionRun = false;
-        this.requestUpdate();
         await this.updateComplete;
-        await new Promise((resolve) => requestAnimationFrame(resolve));
-
-        this._fullscreenMotionRun = true;
-        this.requestUpdate();
-        await this.updateComplete;
-        await waitForPlatformMotion(nextModal, { fallbackMs: 260 });
+        await waitForPlatformMotion(nextModal);
 
         this._fullscreenMotionActive = false;
-        this._fullscreenMotionRun = false;
         this.style.removeProperty('--modal-flip-x');
         this.style.removeProperty('--modal-flip-y');
         this.style.removeProperty('--modal-flip-scale-x');
         this.style.removeProperty('--modal-flip-scale-y');
         this.requestUpdate();
-    }
-
-    _handleEscape(e: KeyboardEvent): void {
-        if (e.key === 'Escape' && this.open) {
-            this.close();
-        }
     }
 
     _handleOverlayClick(e: MouseEvent): void {
@@ -824,31 +721,27 @@ export class GlassModal extends PlatformElement {
             }
         }
 
-        const modal = this.shadowRoot?.querySelector('.modal');
-        if (!modal) return;
+        const panel = this.shadowRoot?.querySelector<HTMLElement>('.modal');
+        if (!panel || this._drag || this._fullscreenMotionActive) return;
 
-        this._isDragging = true;
-        const rect = modal.getBoundingClientRect();
-
-        if (this._position.x === null) {
-            this._position = {
-                x: rect.left + rect.width / 2,
-                y: rect.top + rect.height / 2,
-            };
-        }
-
-        this._dragStart = {
-            x: e.clientX - (this._position.x as number),
-            y: e.clientY - (this._position.y as number),
+        this._drag = {
+            panel, rect: panel.getBoundingClientRect(),
+            startX: e.clientX, startY: e.clientY,
+            dx: 0, dy: 0,
         };
-
-        this._dragUnsubs = [this.useDomEvent(document, 'mousemove', this._boundMouseMove),
-        this.useDomEvent(document, 'mouseup', this._boundMouseUp),
-        this.useDomEvent(window, 'blur', this._boundMouseUp)];
+        this._isDragging = true;
+        this._dragUnsubs = [
+            this.useDomEvent(document, 'mousemove', this._boundMouseMove),
+            this.useDomEvent(document, 'mouseup', this._boundMouseUp),
+            this.useDomEvent(window, 'blur', this._boundMouseUp),
+        ];
     }
 
+    protected get dragViewportMargin(): number | null { return null; }
+
     _handleMouseMove(e: MouseEvent): void {
-        if (!this._isDragging) return;
+        const drag = this._drag;
+        if (!drag) return;
         /*
          * mouseup может не дойти до document (отпуск за краем окна, над iframe,
          * после blur). Без проверки buttons drag «застревает»: панель следует за
@@ -859,14 +752,29 @@ export class GlassModal extends PlatformElement {
             return;
         }
 
-        this._position = {
-            x: e.clientX - this._dragStart.x,
-            y: e.clientY - this._dragStart.y,
-        };
-        this.requestUpdate();
+        const margin = this.dragViewportMargin;
+        drag.dx = e.clientX - drag.startX;
+        drag.dy = e.clientY - drag.startY;
+        if (margin !== null) {
+            drag.dx = Math.max(margin - drag.rect.left, Math.min(innerWidth - margin - drag.rect.right, drag.dx));
+            drag.dy = Math.max(margin - drag.rect.top, Math.min(innerHeight - margin - drag.rect.bottom, drag.dy));
+        }
+        // Keep layout and the Lit subtree stable until the button is released.
+        drag.panel.style.translate = `${drag.dx}px ${drag.dy}px`;
     }
 
     _handleMouseUp(): void {
+        const drag = this._drag;
+        if (drag) {
+            drag.panel.style.removeProperty('translate');
+            if (drag.dx || drag.dy) {
+                this._position = {
+                    x: drag.rect.left + drag.rect.width / 2 + drag.dx,
+                    y: drag.rect.top + drag.rect.height / 2 + drag.dy,
+                };
+            }
+            this._drag = null;
+        }
         this._isDragging = false;
         for (const unsub of this._dragUnsubs) {
             unsub();
@@ -874,25 +782,8 @@ export class GlassModal extends PlatformElement {
         this._dragUnsubs = [];
     }
 
-    _handlePanelEnterAnimationEnd(e: AnimationEvent): void {
-        if (e.animationName !== 'glassModalPanelIn') {
-            return;
-        }
-        if (!this.open) {
-            return;
-        }
-        this._panelEnterActive = false;
-    }
-
     override willUpdate(changedProperties: PropertyValues<this>): void {
         super.willUpdate(changedProperties);
-        if (changedProperties.has('open') || changedProperties.has('closing')) {
-            if (this.open && !this.closing && this.skipEnterMotion !== true) {
-                this._panelEnterActive = true;
-            } else {
-                this._panelEnterActive = false;
-            }
-        }
         if ((changedProperties.has('open') || changedProperties.has('closing')) && (this.open || this.closing)) {
             this._clearPortalCloseHooks();
             const z = this.style.getPropertyValue('--platform-modal-layer-z').trim();
@@ -917,10 +808,6 @@ export class GlassModal extends PlatformElement {
     }
 
     _clearPortalCloseHooks(): void {
-        if (typeof this._portalTransitionCleanup === 'function') {
-            this._portalTransitionCleanup();
-            this._portalTransitionCleanup = null;
-        }
         if (this._portalRestoreFallbackTimer !== null) {
             clearTimeout(this._portalRestoreFallbackTimer);
             this._portalRestoreFallbackTimer = null;
@@ -984,18 +871,10 @@ export class GlassModal extends PlatformElement {
         this.removeAttribute('data-portal');
     }
 
-    override connectedCallback(): void {
-        super.connectedCallback();
-        this.useDomEvent(document, 'keydown', this._boundEscape);
-    }
-
     override disconnectedCallback(): void {
         super.disconnectedCallback();
         this._clearPortalCloseHooks();
-        for (const unsub of this._dragUnsubs) {
-            unsub();
-        }
-        this._dragUnsubs = [];
+        if (this._drag) this._handleMouseUp();
         if (this.parentNode === document.body && this._portalRestoreParent?.isConnected) {
             this._restorePortalToOriginalParent();
         }
@@ -1045,7 +924,10 @@ export class GlassModal extends PlatformElement {
     }
 
     renderFooter(): unknown {
-        return html`<slot name="actions"></slot>`;
+        return html`<slot name="actions" @slotchange=${(event: Event) => {
+            const slot = event.currentTarget as HTMLSlotElement;
+            slot.toggleAttribute('data-populated', slot.assignedElements().length > 0);
+        }}></slot>`;
     }
 
     _getModalStyle(): string {
@@ -1061,9 +943,7 @@ export class GlassModal extends PlatformElement {
             this.size,
             this._isFullscreen ? 'fullscreen' : '',
             this._isDragging ? 'dragging' : '',
-            this.open && !this.closing && this._panelEnterActive ? 'panel-enter-active' : '',
             this._fullscreenMotionActive ? 'fullscreen-morph' : '',
-            this._fullscreenMotionActive && this._fullscreenMotionRun ? 'fullscreen-morph-run' : '',
         ].filter(Boolean).join(' ');
 
         const tm = (key: string): string => (this.t(key) || key);
@@ -1073,7 +953,6 @@ export class GlassModal extends PlatformElement {
                 <div
                     class="${modalClasses}"
                     style="${this._getModalStyle()}"
-                    @animationend=${this._handlePanelEnterAnimationEnd}
                     @click=${(e: Event) => e.stopPropagation()}
                 >
                     <div class="modal-header" @mousedown=${this._handleMouseDown}>
@@ -1087,7 +966,7 @@ export class GlassModal extends PlatformElement {
                                 title="${this._isFullscreen ? tm('modal.fullscreen_exit') : tm('modal.fullscreen_enter')}"
                             >
                                 <platform-icon
-                                    name="${this._isFullscreen ? 'minimize' : 'maximize'}"
+                                    name="${this._isFullscreen ? 'collapse' : 'maximize'}"
                                     size="16"
                                 ></platform-icon>
                             </button>

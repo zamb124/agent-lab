@@ -48,6 +48,34 @@ describe('Отраслевые решения', function () {
     for (const locale of ['ru', 'en']) {
         const prefix = locale === 'en' ? '/en' : '';
 
+        it(`Меню помещается на экране 320 px и возвращает фокус по Escape (${locale})`, async () => {
+            localStorage.setItem(PLATFORM_LOCALE_STORAGE_KEY, locale);
+            await ensureTokensLoaded();
+            await setViewport({ width: 320, height: 740 });
+            try {
+                const bus = bootstrapTestBus({ factories: [publicSiteBundleOp, cookieConsentSlice] });
+                await waitUntil(() => Boolean(bus.getState().i18n.translations[locale]?.frontend_products));
+                const header = await fixture<HTMLElement>(html`<landing-header></landing-header>`);
+                const root = shadow(header);
+                const burger = qs(root, '.burger');
+                burger.click();
+                await waitUntil(() => burger.getAttribute('aria-expanded') === 'true');
+                await document.fonts.ready;
+                const menu = qs(root, '.mobile-menu');
+                expect(menu.scrollWidth).to.equal(menu.clientWidth);
+                expect(qs(root, '.login-btn').offsetHeight).to.equal(burger.offsetHeight);
+                for (const link of menu.querySelectorAll('a')) {
+                    expect(link.scrollWidth, link.textContent ?? '').to.be.at.most(link.clientWidth + 1);
+                }
+                document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+                await nextFrame();
+                expect(burger.getAttribute('aria-expanded')).to.equal('false');
+                expect(root.activeElement).to.equal(burger);
+            } finally {
+                await setViewport({ width: 1360, height: 900 });
+            }
+        });
+
         it(`Продукты и оба меню ведут в решения через маршруты SPA (${locale})`, async () => {
             localStorage.setItem(PLATFORM_LOCALE_STORAGE_KEY, locale);
             history.replaceState({}, '', `${prefix}/products/shop`);

@@ -98,7 +98,7 @@ export class SyncChannelCreateModal extends PlatformFormModal {
             .toggle-row .toggle-label {
                 display: flex;
                 flex-direction: column;
-                gap: var(--space-0_5);
+                gap: calc(var(--space-1) / 2);
             }
             .toggle-row .toggle-title {
                 font-weight: 500;

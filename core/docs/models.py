@@ -114,6 +114,7 @@ class CodeTemplate(BaseModel):
     """Шаблон кода."""
 
     id: str
+    tool_id: str | None = None
     name: str
     description: str
     code: str

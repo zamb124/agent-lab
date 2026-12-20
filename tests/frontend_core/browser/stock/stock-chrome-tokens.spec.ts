@@ -16,12 +16,21 @@ import {
     stockLocationsResource,
     stockWarehousesResource,
     stockQuantsResource,
+    stockWarehousePulseOp,
+    stockTransferItemOp,
+    stockTransferConfirmOp,
+    stockTransferAssignOp,
+    stockTransferCancelOp,
+    stockTransferValidateOp,
+    stockTransferReturnOp,
     stockContainersListOp,
     stockContainerItemOp,
     stockContainerMoveOp,
     stockValuationReportOp,
     stockValuationLayersListOp,
 } from '../../../../apps/stock/ui/events/resources/stock.resource.js';
+import '../../../../apps/stock/ui/pages/stock-home-page.js';
+import '../../../../apps/stock/ui/pages/stock-transfer-page.js';
 import '../../../../apps/stock/ui/pages/stock-stock-report-page.js';
 import '../../../../apps/stock/ui/pages/stock-packages-page.js';
 import '../../../../apps/stock/ui/pages/stock-valuation-page.js';
@@ -93,6 +102,13 @@ describe('stock report chrome tokens', function () {
                 stockLocationsResource,
                 stockWarehousesResource,
                 stockQuantsResource,
+                stockWarehousePulseOp,
+                stockTransferItemOp,
+                stockTransferConfirmOp,
+                stockTransferAssignOp,
+                stockTransferCancelOp,
+                stockTransferValidateOp,
+                stockTransferReturnOp,
                 stockContainersListOp,
                 stockContainerItemOp,
                 stockContainerMoveOp,
@@ -127,6 +143,12 @@ describe('stock report chrome tokens', function () {
                     items: [{ warehouse_id: 'wh-yard', name: 'Северная верфь', code: 'SV' }],
                     total: 1,
                 });
+            }
+            if (opts.type === 'stock/warehouse/pulse_requested') {
+                return Promise.resolve({ quants: [], transfers: [{ name: 'Отгрузка', state: 'draft' }] });
+            }
+            if (opts.type === 'stock/transfers/item_requested') {
+                return Promise.resolve({ transfer: { name: 'Отгрузка', state: 'assigned' }, lines: [] });
             }
             if (opts.type === 'stock/quants/list_requested') {
                 return Promise.resolve({
@@ -185,6 +207,29 @@ describe('stock report chrome tokens', function () {
     afterEach(() => {
         platformWs.request = realRequest;
         fixtureCleanup();
+    });
+
+    it('на 320px пустой раздел не оставляет шапку таблицы, а соседний сохраняет перевод', async () => {
+        await setViewport({ width: 320, height: 560 });
+        const home = await fixture<TestEl>(html`<stock-home-page></stock-home-page>`);
+        seedStock();
+        const root = shadow(home);
+        await waitUntil(() => !!root.querySelector('tbody tr'));
+        expect(root.querySelectorAll('table').length).to.equal(1);
+        expect(root.querySelector('platform-empty-state')?.getAttribute('title')).to.equal(stockRu.home.empty_quants);
+        expect(root.querySelector('tbody')?.textContent).to.contain(stockRu.moves.state_draft);
+        expect(home.scrollWidth).to.be.at.most(320);
+    });
+
+    it('в пустом переводе видны статус и пояснение без шапки таблицы', async () => {
+        await setViewport({ width: 320, height: 560 });
+        const detail = await fixture<TestEl>(html`<stock-transfer-page transfer-id="82"></stock-transfer-page>`);
+        seedStock();
+        const root = shadow(detail);
+        await waitUntil(() => !!root.querySelector('page-header'));
+        expect(root.querySelector('table')).to.equal(null);
+        expect(root.querySelector('platform-empty-state')?.getAttribute('title')).to.equal(stockRu.transfer.empty_lines);
+        expect(root.querySelector('page-header')?.getAttribute('subtitle')).to.contain(stockRu.moves.state_assigned);
     });
 
     it('группа остатков и ссылка ячейки стоят на общих токенах острова', async () => {
@@ -308,30 +353,27 @@ describe('stock report chrome tokens', function () {
         await shoot(wrap, VALUE_SHOT);
     });
 
-    it('подпись группировки журнала стоит на общем трекинге', async () => {
+    it('группировка журнала обновляет фильтр и счётчик без перезагрузки', async () => {
         await fixture<TestEl>(html`
-            <span id="track" style="display:none;font-size:var(--text-xs);letter-spacing:var(--tracking-wide);"></span>
             <div style="width:1040px;">
                 <stock-valuation-journal-page></stock-valuation-journal-page>
             </div>
         `);
-        const track = document.querySelector('#track');
-        if (!(track instanceof HTMLElement)) throw new Error('journal probe required');
         const page = pageOf('stock-valuation-journal-page');
         await elementUpdated(page);
         seedStock();
-        await waitUntil(
-            () => shadow(page).textContent?.includes('Группировка') === true,
-            'valuation journal',
-            { timeout: 4000 },
-        );
-        const wrap = shadow(page).querySelector('.wrap');
-        const label = shadow(page).querySelector('.grouping-label');
-        if (!(wrap instanceof HTMLElement) || !(label instanceof HTMLElement)) {
-            throw new Error('journal grouping required');
-        }
+        const root = shadow(page);
+        const wrap = root.querySelector('.wrap');
+        const group = root.querySelector<TestEl>('[data-group-by]');
+        const bar = root.querySelector<TestEl>('platform-filter-bar');
+        if (!(wrap instanceof HTMLElement) || !group || !bar) throw new Error('journal grouping required');
+        await waitUntil(() => group.label === 'Группировка', 'valuation journal');
         expect(getComputedStyle(wrap).paddingTop).to.equal('24px');
-        expect(getComputedStyle(label).letterSpacing).to.equal(getComputedStyle(track).letterSpacing);
+        expect(bar.activeCount).to.equal(0);
+        group.dispatchEvent(new CustomEvent('change', { detail: { value: 'day' } }));
+        await elementUpdated(page);
+        expect(group.value).to.equal('day');
+        expect(bar.activeCount).to.equal(1);
         await shoot(wrap, JOURNAL_SHOT);
     });
 });

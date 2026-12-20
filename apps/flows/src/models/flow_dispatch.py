@@ -49,6 +49,7 @@ class FlowRun(StrictBaseModel):
     trace_context: JsonObject | None = None
     initiator_user_id: str | None = None
     schedule_task_id: str | None = None
+    trial_version: str | None = Field(default=None, min_length=1)
 
 
 class FlowDispatch(PlatformModel):

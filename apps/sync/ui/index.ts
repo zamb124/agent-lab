@@ -28,7 +28,7 @@ import './app/sync-app.js';
 import './pages/sync-join-channel-page.js';
 import './pages/sync-shell-page.js';
 import './pages/sync-channel-page.js';
-import './pages/sync-calls-scheduled-page.js';
+import '@platform/lib/components/platform-calendar.js';
 import './pages/sync-call-join-page.js';
 
 import './components/sync-sidebar.js';
@@ -49,8 +49,6 @@ import './modals/sync-channel-create-modal.js';
 import './modals/sync-channel-edit-modal.js';
 import './modals/sync-channel-notifications-modal.js';
 import './modals/sync-channel-members-add-modal.js';
-import './modals/sync-call-link-create-modal.js';
-import './modals/sync-call-link-edit-modal.js';
 import './modals/sync-call-incoming-modal.js';
 import './modals/sync-call-overlay-modal.js';
 import './modals/sync-forward-modal.js';

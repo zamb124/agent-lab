@@ -8,18 +8,18 @@ variants:
   - id: default
     props:
       items:
-            - id: "home"
-              label: "Главная"
-              icon: "check"
-              routeKey: "home"
-            - id: "docs"
-              label: "Документы"
-              icon: "check"
-              routeKey: "documents"
-            - id: "profile"
-              label: "Профиль"
-              icon: "check"
-              routeKey: "home"
+        - key: home
+          labelKey: platform.menu.apps
+          icon: box
+          routeKey: home
+        - key: docs
+          labelKey: platform.apps.documents.name
+          icon: book-open
+          routeKey: documents
+        - key: profile
+          labelKey: platform.mobile_nav.profile
+          icon: user
+          sheet: platform.service_switcher
     viewport: { width: 390, height: 844 }
     scenarios: [render]
 playwright:

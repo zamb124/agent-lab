@@ -18,6 +18,7 @@ from core.ai.company_settings import CapabilityLiteral
 from core.ai.llm_config import LLMCallConfig
 from core.billing.settlement_rules import SettlementRulesDocument
 from core.config.models import LegalConfig, PublicSiteConfig
+from core.models.sandbox_month import SandboxAllowance
 from core.tracing.models import Span
 from core.types import JsonObject
 
@@ -327,6 +328,7 @@ class BillingSubscription(BaseModel):
     monthly_budget: float
     current_month_spent: float
     billing_period_start: datetime
+    sandbox: SandboxAllowance
 
 
 class BillingUsageResourceBucket(BaseModel):

@@ -277,7 +277,7 @@ export class PlatformRichEditor extends PlatformElement {
          *
          * Хозяин обычно связывает `.value` со своим состоянием и перерисовывается
          * по другим причинам — индикатор сохранения, оглавление. Если он при этом
-         * пришлёт то же значение, применять его нельзя: `updated()` у Lit
+         * пришлёт то же значение, применять его нельзя: `willUpdate()` у Lit
          * асинхронный, к его вызову набранный символ уже в документе, и повторная
          * установка состояния стёрла бы ввод.
          */
@@ -318,7 +318,8 @@ export class PlatformRichEditor extends PlatformElement {
         }
     }
 
-    override updated(changed: PropertyValues<this>): void {
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (changed.has('value') && this._view && this.value !== this._emittedValue) {
             this._applyExternalValue();
         }
@@ -327,11 +328,9 @@ export class PlatformRichEditor extends PlatformElement {
                 editable: () => !this.readonly,
                 nodeViews: this._nodeViews(),
             });
-            this._view.dispatch(this._view.state.tr);
         }
-        // Подсказка живёт в decoration, а не в атрибуте: пустая транзакция
-        // пересчитывает её при смене локали.
-        if (changed.has('placeholder') && this._view) {
+        // Одна пустая транзакция обновляет и режим правки, и подсказку в decoration.
+        if (this._view && (changed.has('placeholder') || changed.has('readonly') || changed.has('fileUrlBase'))) {
             this._view.dispatch(this._view.state.tr);
         }
     }
@@ -349,6 +348,7 @@ export class PlatformRichEditor extends PlatformElement {
             return;
         }
 
+        if (!this.isConnected) return;
         const { pm, schema } = runtime;
         this._pm = pm;
         this._schema = schema;
@@ -404,6 +404,7 @@ export class PlatformRichEditor extends PlatformElement {
         this.querySelector('.pm-shell')?.addEventListener('pointerleave', this._onShellPointerLeave);
 
         this._ready = true;
+        this.emit('editor-ready', {});
         if (this.autofocus && !this.readonly) {
             this._view.focus();
             this._syncHandleToSelection();

@@ -89,7 +89,7 @@ async def test_flows_agent_triggers_overview(
             "On the Flows home the catalog is on the left. Triggers belong to a specific "
             "agent, so create or open the store assistant first."
         ),
-        focus=page.locator("flows-home-page .catalog-actions"),
+        focus=page.locator("flows-home-page page-header"),
     )
 
     create_button = page.locator("flows-catalog-list [data-action='create-flow']").first

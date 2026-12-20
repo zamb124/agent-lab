@@ -183,17 +183,24 @@ export class FlowCard extends PlatformElement {
             }
 
             :host([collapsed]) .flow-info,
-            :host([collapsed]) .flow-actions > platform-button[icon-only],
+            :host([collapsed]) .flow-actions > platform-button:not(.flow-header),
             :host([collapsed]) .flow-details {
                 display: none;
             }
 
+            :host([collapsed]) .flow-actions {
+                padding: 0;
+                justify-content: center;
+            }
+            :host([collapsed]) .flow-header {
+                flex: none;
+            }
 
             :host([collapsed]) .flow-card {
                 border-radius: var(--radius-lg);
                 box-sizing: border-box;
-                width: 44px;
-                max-width: 44px;
+                width: 100%;
+                max-width: calc(var(--platform-bottom-nav-tap-target) + 2px);
                 margin-inline: auto;
                 overflow: visible;
             }
@@ -262,7 +269,9 @@ export class FlowCard extends PlatformElement {
         return html`
             <div class=${cardClass} data-flow-id=${this.flow.flow_id}>
                 <div class="flow-actions">
-                    <platform-button class="flow-header" variant="ghost" density="compact" block
+                    <platform-button class="flow-header" variant="ghost" density=${this.collapsed ? 'touch' : 'compact'}
+                        ?block=${!this.collapsed} ?icon-only=${this.collapsed}
+                        title=${this.flow.name}
                         data-action="open-chat" aria-label=${chatTitle + ' · ' + this.flow.name}
                         @click=${(e: Event) => this._emitAction('chat', e)}>
                         ${renderCatalogCover({

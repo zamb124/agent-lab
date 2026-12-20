@@ -1,6 +1,6 @@
 # Frontend Recipes — пошаговые сценарии на TS
 
-Рецепт — путь от фабрики до компонента. Нормы — `ui_factories.mdc`, `ui_components.mdc`, `ui_fields.mdc`, `frontend.mdc`; после любого рецепта — гейты `SKILL.md` § Гейты перед «готово». Живые файлы фабрик и страниц содержат остаток (`.cursor/skills/frontend-engineer/scripts/ui_audit.py`): форма берётся из рецепта, живой файл — только пример API.
+Рецепт — путь от фабрики до компонента. Нормы — `ui_factories.mdc`, `ui_components.mdc`, `ui_fields.mdc`, `frontend.mdc`; после любого рецепта — гейты `SKILL.md` § Гейты перед «готово». Живые файлы фабрик и страниц содержат остаток (`scripts/tools/ui_audit.py`): форма берётся из рецепта, живой файл — только пример API.
 
 ## Типизация во всех рецептах
 
@@ -40,6 +40,8 @@ declare module '@platform/lib/events/factory-registry.js' {
 
 3. `apps/<svc>/ui/app/<svc>-app.ts`: импорт и `static factories = [widgetsResource, …]`.
 4. Страница: `private readonly _widgets = this.useResource('<svc>/widgets', { autoload: true })`; список — `this._widgets.items` (`readonly Widget[]`), строка занята — `this._widgets.isBusy(id)`, кнопка «создать» — `?disabled=${this._widgets.createInFlight}`.
+   Проверь место результата перед включением `toastKeys`. При статусе в строке убери дублирующее уведомление. Пройди команду с клавиатуры в двух сервисах, проверь отказ у объекта и восстановление фокуса.
+
 5. Ключи toast — парой в `core/i18n/translations/{ru,en}/<svc>.json` (§ 12).
 6. Нестандартный путь операции — `restMirror: { update: { method: 'PUT', path: '/<svc>/api/widgets/:widget_id' } }`; операция вне CRUD — отдельный `createAsyncOp` (§ 2).
 

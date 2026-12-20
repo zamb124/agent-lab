@@ -27,12 +27,13 @@ rg -n '"worktracker/[a-z_]+/[a-z_]+_requested"' apps/worktracker/realtime/comman
 rg -n "register_platform_event\(" -A 2 core/worktracker/events.py               # push
 rg -n "key: '" apps/worktracker/ui/app/worktracker-app.ts                       # маршруты и навигация
 rg -n "name: 'worktracker/" core/frontend/static/lib/events/resources apps/worktracker/ui/events/resources   # фабрики
-rg -n "@tool\(" -A 2 apps/flows/tools/worktracker                               # builtin tools
+rg -n "publish\(" apps/worktracker/realtime/command_router.py
+rg -n "sandbox_tool" -A 2 apps/flows/tools/worktracker                               # builtin tools
 ls migrations/worktracker tests/worktracker/unit tests/worktracker/integration tests/worktracker/api
 ```
 
 - Вызывающие и потребители — граф `codebase-memory-mcp` (проект `Users-viktor-shved-PycharmProjects-agent-lab`): `search_graph` по `WorkItemService`, `WorkItem`, `WorkQueue`, `Board`, затем `trace_path` к вызывающим. Без MCP — `rg -n "WorkItemService|work_item_service|WorkItem\b" apps core --type py`.
-- UI-находки границы — `uv run python .cursor/skills/frontend-engineer/scripts/ui_audit.py --json /tmp/wt_evolution_ui_audit.json`, строки с `apps/worktracker/ui` и `platform-work-item`.
+- UI-находки границы — `uv run python -m scripts.tools.ui_audit --json /tmp/wt_evolution_ui_audit.json`, строки с `apps/worktracker/ui` и `platform-work-item`.
 - Тесты домена — `make test-up` один раз за запуск, затем `uv run pytest tests/worktracker/ -q`.
 
 ### Отклонения от канона
@@ -74,7 +75,7 @@ rg -n "platformConfirm" apps/worktracker/ui core/frontend/static/lib/components/
 rg -n "@keydown|'keydown'" apps/worktracker/ui core/frontend/static/lib/components/platform-work-item-*.ts -g '*.ts'   # локальный хоткей вместо реестра
 ```
 
-- Честность состояния — секция «Намерение» `.cursor/skills/frontend-engineer/scripts/ui_audit.py`; находки в `apps/worktracker/ui`, `core/frontend/static/lib/components/platform-work-item-*.ts` и `core/frontend/static/lib/events/resources/work-items.resource.ts` — граница worktracker.
+- Честность состояния — секция «Намерение» `scripts/tools/ui_audit.py`; находки в `apps/worktracker/ui`, `core/frontend/static/lib/components/platform-work-item-*.ts` и `core/frontend/static/lib/events/resources/work-items.resource.ts` — граница worktracker.
 - Замер каждого экрана — раздел «Замер» общей планки, сценарии — `ui-bar.md`, раздел «Сценарии замера»: один раз за запуск и после каждого среза с экраном.
 - Находка ниже планки — P2, регрессия планки относительно прошлого замера — P0.
 

@@ -14,53 +14,34 @@ files_materialize_image_regions — capability files.materialize_image_regions (
 """
 
 from pathlib import Path
-from typing import ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
-
-from apps.flows.config import get_settings as get_flows_settings
-from apps.flows.src.files.state_file_refs import upsert_state_file
-from apps.flows.src.runners.capability_context import capability_execution_context
-from apps.flows.src.services.flow_ui_cards import show_files
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.state_utils import find_file
-from apps.flows.src.tools.decorator import tool
+from apps.flows.src.tools.sandbox_tool import sandbox_tool
 from apps.flows.tools.tool_access import STANDARD_USER_TOOL_GROUPS
-from core.capabilities import CapabilityCallRequest
-from core.clients.sandbox_client import SandboxClient
-from core.files.comparison import CompareFilesArgs, ComparisonAnalysis
+from core.files.comparison import CompareFilesArgs
 from core.files.file_ref import FileRef
 from core.files.image_region import LocateImageRegionsArgs, MaterializeImageRegionsArgs
 from core.files.operations import (
     CreateFileArgs,
+    DeleteFileArgs,
     EditFileArgs,
-    FilePart,
+    GlobFilesArgs,
     GrepFilesArgs,
+    ListFilesArgs,
     ReplaceFileArgs,
-    SearchOutput,
-    SearchTarget,
 )
 from core.files.reader.models import (
-    MAX_NESTED_DEFAULT,
-    MAX_READ_BUDGET,
-    CompressionMode,
     Continuation,
     FileReadKind,
     FileResult,
-    NestedMode,
     PageLayout,
     PageLayoutKind,
-    ReadFileEnvelope,
     ReadFileInput,
     ReadLane,
-    RecognitionOptions,
     StopReason,
 )
-from core.files.selection import FileSelection
 from core.files.writer.exceptions import FileWriteError
-from core.files.writer.models import DEFAULT_LAYOUT, ContentMode
-from core.models.i18n_models import Language
-from core.types import JsonArray, JsonObject, require_json_array, require_json_object
+from core.types import JsonObject
 
 _FILES_READ = "files.read"
 _FILES_LIST = "files.list"
@@ -117,11 +98,10 @@ file_size, checksum (если есть), is_public.
 
 
 def _resolve_file_refs_for_read(
-    state: ExecutionState,
+    all_files: list[FileRef],
     names: list[str],
 ) -> tuple[list[FileRef], dict[int, FileResult]]:
     """Разрешает имена в FileRefs. Возвращает (найденные, ошибки для ненайденных)."""
-    all_files = state.files
     file_refs: list[FileRef] = []
     errors: dict[int, FileResult] = {}
     for index, name in enumerate(names):
@@ -145,36 +125,63 @@ def _resolve_file_refs_for_read(
     return file_refs, errors
 
 
-def _upsert_nested_refs(state: ExecutionState, files: list[FileResult]) -> None:
-    for file_result in files:
-        for item in file_result.nested:
-            if item.file_id is None or not item.file_id.strip():
-                continue
-            file_size = 0
-            if item.bytes_b64 is not None and item.bytes_b64.strip():
-                # приблизительный размер из base64; точный — после persist в FilesService
-                file_size = max((len(item.bytes_b64) * 3) // 4, 0)
-            upsert_state_file(
-                state,
-                FileRef(
-                    file_id=item.file_id,
-                    original_name=item.original_name,
-                    content_type=item.content_type,
-                    file_size=file_size,
-                    checksum=item.checksum,
-                ),
+def _bind_read(arguments: JsonObject, files: list[FileRef]) -> JsonObject:
+    args = ReadFileInput.model_validate(arguments)
+    if args.refs or args.cursors:
+        if args.names:
+            raise ValueError("Choose names, refs or cursors")
+        _ = arguments.pop("names")
+        return arguments
+    if not files:
+        raise ValueError("No files to read")
+    if args.names:
+        file_refs, errors = _resolve_file_refs_for_read(files, args.names)
+    else:
+        file_refs, errors = files, {}
+    if not file_refs and errors:
+        raise ValueError(
+            "; ".join(
+                err.error if err.error else f"File '{err.file_name}' not found"
+                for err in errors.values()
             )
+        )
+
+    file_ids: list[str] = []
+    for file_ref in file_refs:
+        file_id = file_ref.file_id
+        if file_id is None or not file_id.strip():
+            raise ValueError(
+                f"File {file_ref.original_name!r} has no file_id; "
+                + "read_file requires persisted FileRef"
+            )
+        file_ids.append(file_id.strip())
+
+    _ = arguments.pop("names")
+    arguments["file_ids"] = list(file_ids)
+    if errors:
+        arguments["missing"] = {str(index): item.model_dump(mode="json") for index, item in errors.items()}
+        arguments["names"] = list(args.names)
+    return arguments
 
 
-def _read_file_capability_kwargs(args: ReadFileInput, file_ids: list[str]) -> JsonObject:
-    dumped = require_json_object(args.model_dump(mode="json"), "ReadFileInput")
-    _ = dumped.pop("names", None)
-    if not args.refs and not args.cursors:
-        dumped["file_ids"] = file_ids
-    return dumped
+def _bind_create(arguments: JsonObject, files: list[FileRef]) -> JsonObject:
+    _ = files
+    original_name = arguments["original_name"]
+    if not isinstance(original_name, str):
+        raise FileWriteError("original_name must be text")
+    name = original_name.strip()
+    if not name:
+        raise FileWriteError("original_name is required (file name with an extension)")
+    if not Path(name).suffix:
+        raise FileWriteError(
+            f"original_name must include the target file extension, got: {original_name!r}"
+        )
+    return arguments
 
 
-@tool(
+read_file = sandbox_tool(
+    timeout_seconds=None,
+    bind_files=_bind_read,
     name="read_file",
     codegen_capability=_FILES_READ,
     effects=["read"],
@@ -198,127 +205,11 @@ def _read_file_capability_kwargs(args: ReadFileInput, file_ids: list[str]) -> Js
     parameters_model=ReadFileInput,
     permission=list(STANDARD_USER_TOOL_GROUPS),
 )
-async def read_file(
-    refs: list[FileSelection] | None = None,
-    cursors: list[str] | None = None,
-    allow_models: bool = True,
-    mode: Literal["content", "overview"] = "content",
-    page_offset: int = 0,
-    names: list[str] | None = None,
-    page_start: int = 0,
-    page_end: int = -1,
-    page_summarizations: bool = False,
-    summarization_prompt: str = "",
-    summarization_schema: JsonObject | None = None,
-    summarization_model: str = "",
-    vision_prompt: str = "",
-    vision_model: str | None = None,
-    compression: CompressionMode | None = None,
-    forced_lane: ReadLane | None = None,
-    budget: int = MAX_READ_BUDGET,
-    nested_mode: NestedMode = NestedMode.REFS,
-    max_depth: int = 0,
-    image_mode: Literal["refs", "ocr", "describe"] = "refs",
-    pin_ocr: bool = False,
-    max_nested: int = MAX_NESTED_DEFAULT,
-    *,
-    state: ExecutionState,
-    sandbox_client: SandboxClient,
-) -> JsonObject:
-    all_files = state.files
-    if not all_files and not (refs or cursors):
-        raise ValueError("No files to read")
-
-    resolved_compression = compression if compression is not None else CompressionMode.NEVER
-    if refs or cursors:
-        if names:
-            raise ValueError("Choose names, refs or cursors")
-        file_refs = []
-        errors = {}
-        resolved_names = []
-    elif names:
-        file_refs, errors = _resolve_file_refs_for_read(state, names)
-        resolved_names = names
-    else:
-        file_refs = list(all_files)
-        errors = {}
-        resolved_names = [file_ref.original_name for file_ref in file_refs]
-
-    args = ReadFileInput(
-        allow_models=allow_models,
-        names=resolved_names,
-        refs=refs if refs is not None else [],
-        cursors=cursors if cursors is not None else [],
-        mode=mode,
-        page_offset=page_offset,
-        page_start=page_start,
-        page_end=page_end,
-        page_summarizations=page_summarizations,
-        summarization_prompt=summarization_prompt,
-        summarization_schema=summarization_schema,
-        summarization_model=summarization_model,
-        vision_prompt=vision_prompt,
-        vision_model=vision_model,
-        compression=resolved_compression,
-        forced_lane=forced_lane,
-        budget=budget,
-        nested_mode=nested_mode,
-        max_depth=max_depth,
-        image_mode=image_mode,
-        pin_ocr=pin_ocr,
-        max_nested=max_nested,
-    )
-
-    if not file_refs and errors:
-        raise ValueError(
-            "; ".join(
-                err.error if err.error else f"File '{err.file_name}' not found"
-                for err in errors.values()
-            )
-        )
-    if not file_refs and not (refs or cursors):
-        raise ValueError("No files to read")
-
-    file_ids: list[str] = []
-    for file_ref in file_refs:
-        file_id = file_ref.file_id
-        if file_id is None or not file_id.strip():
-            raise ValueError(
-                f"File {file_ref.original_name!r} has no file_id; "
-                + "read_file requires persisted FileRef"
-            )
-        file_ids.append(file_id.strip())
-
-    timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
-    execution_context = capability_execution_context(
-        state,
-        allowed_capabilities=[_FILES_READ],
-    )
-    response = await sandbox_client.call(
-        CapabilityCallRequest(
-            context=execution_context,
-            name=_FILES_READ,
-            kwargs=_read_file_capability_kwargs(args, file_ids),
-        ),
-        timeout=timeout,
-    )
-    if response.result is None:
-        raise RuntimeError("files.read returned empty result")
-    envelope = ReadFileEnvelope.model_validate(response.result)
-    if errors:
-        found = iter(envelope.files)
-        envelope.files = [
-            errors[i] if i in errors else next(found) for i in range(len(resolved_names))
-        ]
-        envelope.names = resolved_names
-        envelope.files_processed = len(envelope.files)
-
-    _upsert_nested_refs(state, envelope.files)
-    # bytes nested остаются в envelope для llm_runner → Part(raw); activity JSON strip'ится там.
-    return require_json_object(envelope.model_dump(mode="json"), "read_file.result")
 
 
-@tool(
+create_file = sandbox_tool(
+    timeout_seconds=None,
+    bind_files=_bind_create, present_files=True,
     name="create_file",
     effects=["create"],
     confirmation_floor="preview",
@@ -327,74 +218,10 @@ async def read_file(
     parameters_model=CreateFileArgs,
     permission=list(STANDARD_USER_TOOL_GROUPS),
 )
-async def create_file(
-    original_name: str,
-    content: str | None = None,
-    parts: list[FilePart] | None = None,
-    source: FileSelection | None = None,
-    replace_with: FileSelection | None = None,
-    search: GrepFilesArgs | None = None,
-    recognition: RecognitionOptions | None = None,
-    docx_language: Language | None = None,
-    docx_image_width_inches: float = DEFAULT_LAYOUT.docx_image_width_inches,
-    pdf_max_image_width_pt: float = DEFAULT_LAYOUT.pdf_max_image_width_pt,
-    content_mode: ContentMode = "auto",
-    delivery_id: str | None = None,
-    *,
-    state: ExecutionState,
-    sandbox_client: SandboxClient,
-) -> JsonObject:
-    """Создаёт файл в хранилище через capability files.create. Подробное описание и примеры JSON — в description tool (см. _CREATE_FILE_TOOL_DESCRIPTION)."""
-    name = original_name.strip()
-    if not name:
-        raise FileWriteError("original_name is required (file name with an extension)")
-    if not Path(name).suffix:
-        raise FileWriteError(
-            f"original_name must include the target file extension, got: {original_name!r}"
-        )
-    timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
-    execution_context = capability_execution_context(
-        state,
-        allowed_capabilities=["files.create"],
-    )
-    response = await sandbox_client.call(
-        CapabilityCallRequest(
-            context=execution_context,
-            name="files.create",
-            kwargs=require_json_object(
-                CreateFileArgs(
-                    delivery_id=delivery_id,
-                    content=content,
-                    parts=parts,
-                    source=source,
-                    replace_with=replace_with,
-                    search=search,
-                    recognition=recognition,
-                    docx_language=docx_language,
-                    docx_image_width_inches=docx_image_width_inches,
-                    pdf_max_image_width_pt=pdf_max_image_width_pt,
-                    original_name=original_name,
-                    content_mode=content_mode,
-                ).model_dump(mode="json", exclude_none=True),
-                "files.create",
-            ),
-        ),
-        timeout=timeout,
-    )
-    file_item = FileRef.model_validate(response.result)
-    payload = require_json_object(file_item.model_dump(mode="json"), "create_file.response")
-    upsert_state_file(state, file_item)
-    _ = show_files(state, [file_item])
-    return payload
 
 
-class DeleteFileArgs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    file_id: str = Field(..., min_length=1, description="ID файла, который нужно удалить.")
-
-
-@tool(
+replace_file = sandbox_tool(
+    timeout_seconds=None,
     name="replace_file",
     effects=["update"],
     confirmation_floor="approval",
@@ -403,49 +230,11 @@ class DeleteFileArgs(BaseModel):
     parameters_model=ReplaceFileArgs,
     permission=list(STANDARD_USER_TOOL_GROUPS),
 )
-async def replace_file(
-    file_id: str,
-    content: str,
-    content_mode: ContentMode = "raw",
-    expected_checksum: str | None = None,
-    docx_language: Language | None = None,
-    docx_image_width_inches: float = DEFAULT_LAYOUT.docx_image_width_inches,
-    pdf_max_image_width_pt: float = DEFAULT_LAYOUT.pdf_max_image_width_pt,
-    *,
-    state: ExecutionState,
-    sandbox_client: SandboxClient,
-) -> JsonObject:
-    timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
-    execution_context = capability_execution_context(
-        state,
-        allowed_capabilities=["files.replace"],
-    )
-    response = await sandbox_client.call(
-        CapabilityCallRequest(
-            context=execution_context,
-            name="files.replace",
-            kwargs=require_json_object(
-                ReplaceFileArgs(
-                    file_id=file_id,
-                    content=content,
-                    content_mode=content_mode,
-                    expected_checksum=expected_checksum,
-                    docx_language=docx_language,
-                    docx_image_width_inches=docx_image_width_inches,
-                    pdf_max_image_width_pt=pdf_max_image_width_pt,
-                ).model_dump(mode="json", exclude_none=True),
-                "files.replace",
-            ),
-        ),
-        timeout=timeout,
-    )
-    file_item = FileRef.model_validate(response.result)
-    payload = require_json_object(file_item.model_dump(mode="json"), "replace_file.response")
-    upsert_state_file(state, file_item)
-    return payload
 
 
-@tool(
+edit_file = sandbox_tool(
+    timeout_seconds=None,
+    file_ids_argument="file_id",
     name="edit_file",
     effects=["update"],
     confirmation_floor="preview",
@@ -457,60 +246,9 @@ async def replace_file(
     parameters_model=EditFileArgs,
     permission=list(STANDARD_USER_TOOL_GROUPS),
 )
-async def edit_file(
-    file_id: str,
-    search_text: str,
-    replacement_text: str,
-    replace_all: bool = False,
-    occurrence: int | None = None,
-    expected_checksum: str | None = None,
-    *,
-    state: ExecutionState,
-    sandbox_client: SandboxClient,
-) -> JsonObject:
-    timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
-    execution_context = capability_execution_context(
-        state,
-        allowed_capabilities=["files.edit"],
-    )
-    response = await sandbox_client.call(
-        CapabilityCallRequest(
-            context=execution_context,
-            name="files.edit",
-            kwargs={
-                "expected_checksum": expected_checksum,
-                "file_id": file_id,
-                "search_text": search_text,
-                "replacement_text": replacement_text,
-                "replace_all": replace_all,
-                "occurrence": occurrence,
-            },
-        ),
-        timeout=timeout,
-    )
-    if response.result is None:
-        raise RuntimeError("files.edit returned empty result")
-    result = require_json_object(response.result, "edit_file.response")
-    for current in state.files:
-        if current.file_id == file_id:
-            upsert_state_file(
-                state,
-                current.model_copy(
-                    update={"checksum": result["checksum"], "file_size": result["file_size"]}
-                ),
-            )
-            break
-    return result
 
 
-class ListFilesArgs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    name: str = Field(default="", description="Подстрока имени. Пустая строка не фильтрует.")
-    limit: int = Field(default=50, ge=1, le=100, description="Сколько файлов вернуть.")
-
-
-@tool(
+list_files = sandbox_tool(
     name="list_files",
     codegen_capability=_FILES_LIST,
     effects=["read"],
@@ -521,39 +259,9 @@ class ListFilesArgs(BaseModel):
     parameters_model=ListFilesArgs,
     permission=list(STANDARD_USER_TOOL_GROUPS),
 )
-async def list_files(
-    name: str = "",
-    limit: int = 50,
-    *,
-    state: ExecutionState,
-    sandbox_client: SandboxClient,
-) -> JsonObject:
-    timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
-    execution_context = capability_execution_context(
-        state,
-        allowed_capabilities=[_FILES_LIST],
-    )
-    response = await sandbox_client.call(
-        CapabilityCallRequest(
-            context=execution_context,
-            name=_FILES_LIST,
-            kwargs={"name": name, "limit": limit},
-        ),
-        timeout=timeout,
-    )
-    if response.result is None:
-        raise RuntimeError("files.list returned empty result")
-    return require_json_object(response.result, "list_files.response")
 
 
-class GlobFilesArgs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    pattern: str = Field(..., min_length=1, description="Шаблон fnmatch по имени файла.")
-    limit: int = Field(default=50, ge=1, le=100, description="Сколько файлов вернуть.")
-
-
-@tool(
+glob_files = sandbox_tool(
     name="glob_files",
     codegen_capability=_FILES_GLOB,
     effects=["read"],
@@ -562,32 +270,11 @@ class GlobFilesArgs(BaseModel):
     parameters_model=GlobFilesArgs,
     permission=list(STANDARD_USER_TOOL_GROUPS),
 )
-async def glob_files(
-    pattern: str,
-    limit: int = 50,
-    *,
-    state: ExecutionState,
-    sandbox_client: SandboxClient,
-) -> JsonObject:
-    timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
-    execution_context = capability_execution_context(
-        state,
-        allowed_capabilities=[_FILES_GLOB],
-    )
-    response = await sandbox_client.call(
-        CapabilityCallRequest(
-            context=execution_context,
-            name=_FILES_GLOB,
-            kwargs={"pattern": pattern, "limit": limit},
-        ),
-        timeout=timeout,
-    )
-    if response.result is None:
-        raise RuntimeError("files.glob returned empty result")
-    return require_json_object(response.result, "glob_files.response")
 
 
-@tool(
+compare_files = sandbox_tool(
+    timeout_seconds=None,
+    present_files=True,
     name="compare_files",
     effects=["create"],
     confirmation_floor="preview",
@@ -596,43 +283,10 @@ async def glob_files(
     parameters_model=CompareFilesArgs,
     permission=list(STANDARD_USER_TOOL_GROUPS),
 )
-async def compare_files(
-    left: FileSelection,
-    right: FileSelection,
-    original_name: str = "comparison.txt",
-    archive_depth: int = 0,
-    recognition: RecognitionOptions | None = None,
-    analysis: ComparisonAnalysis | None = None,
-    mode: Literal["exact", "semantic", "both"] = "exact",
-    *,
-    state: ExecutionState,
-    sandbox_client: SandboxClient,
-) -> JsonObject:
-    args = CompareFilesArgs(
-        archive_depth=archive_depth,
-        left=left,
-        right=right,
-        original_name=original_name,
-        mode=mode,
-        recognition=recognition,
-        analysis=analysis,
-    )
-    response = await sandbox_client.call(
-        CapabilityCallRequest(
-            context=capability_execution_context(state, allowed_capabilities=["files.compare"]),
-            name="files.compare",
-            kwargs=require_json_object(args.model_dump(mode="json"), "compare_files"),
-        ),
-        timeout=float(get_flows_settings().node_execution_wall_time_cap_seconds),
-    )
-    result = require_json_object(response.result, "compare_files.response")
-    report = FileRef.model_validate(result["file"])
-    upsert_state_file(state, report)
-    _ = show_files(state, [report])
-    return result
 
 
-@tool(
+grep_files = sandbox_tool(
+    timeout_seconds=None,
     name="grep_files",
     codegen_capability=_FILES_GREP,
     effects=["read"],
@@ -647,74 +301,9 @@ async def compare_files(
     parameters_model=GrepFilesArgs,
     permission=list(STANDARD_USER_TOOL_GROUPS),
 )
-async def grep_files(
-    pattern: str | list[str],
-    archive_depth: int = 0,
-    exclude: list[str] | None = None,
-    output: SearchOutput = "lines",
-    target: SearchTarget = "markdown",
-    max_per_file: int | None = None,
-    recognition: RecognitionOptions | None = None,
-    name: str = "",
-    glob: str | None = None,
-    limit: int = 50,
-    refs: list[FileSelection] | None = None,
-    company: bool = False,
-    catalog_id: str | None = None,
-    mode: Literal["literal", "regex"] = "literal",
-    ignore_case: bool = False,
-    whole_word: bool = False,
-    whole_line: bool = False,
-    join_lines: bool = False,
-    invert: bool = False,
-    before: int = 0,
-    after: int = 0,
-    offset: int = 0,
-    *,
-    state: ExecutionState,
-    sandbox_client: SandboxClient,
-) -> JsonObject:
-    timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
-    execution_context = capability_execution_context(state, allowed_capabilities=[_FILES_GREP])
-    args = GrepFilesArgs(
-        recognition=recognition,
-        pattern=pattern,
-        refs=refs,
-        output=output,
-        target=target,
-        archive_depth=archive_depth,
-        exclude=exclude or [],
-        max_per_file=max_per_file,
-        company=company,
-        catalog_id=catalog_id,
-        mode=mode,
-        ignore_case=ignore_case,
-        whole_word=whole_word,
-        whole_line=whole_line,
-        join_lines=join_lines,
-        invert=invert,
-        before=before,
-        after=after,
-        offset=offset,
-        name=name,
-        glob=glob,
-        limit=limit,
-    )
-    kwargs = require_json_object(args.model_dump(mode="json", exclude_none=True), "grep_files")
-    response = await sandbox_client.call(
-        CapabilityCallRequest(
-            context=execution_context,
-            name=_FILES_GREP,
-            kwargs=kwargs,
-        ),
-        timeout=timeout,
-    )
-    if response.result is None:
-        raise RuntimeError("files.grep returned empty result")
-    return require_json_object(response.result, "grep_files.response")
 
 
-@tool(
+delete_file = sandbox_tool(
     name="delete_file",
     effects=["delete"],
     confirmation_floor="approval",
@@ -723,28 +312,9 @@ async def grep_files(
     parameters_model=DeleteFileArgs,
     permission=list(STANDARD_USER_TOOL_GROUPS),
 )
-async def delete_file(
-    file_id: str, *, state: ExecutionState, sandbox_client: SandboxClient
-) -> JsonObject:
-    timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
-    execution_context = capability_execution_context(
-        state,
-        allowed_capabilities=["files.delete"],
-    )
-    response = await sandbox_client.call(
-        CapabilityCallRequest(
-            context=execution_context,
-            name="files.delete",
-            kwargs={"file_id": file_id},
-        ),
-        timeout=timeout,
-    )
-    if response.result is None:
-        raise RuntimeError("files.delete returned empty result")
-    return require_json_object(response.result, "delete_file.response")
 
 
-@tool(
+files_locate_image_regions = sandbox_tool(
     name="files_locate_image_regions",
     description=(
         "Crop dish photos via image edit (resolved image_edit model). "
@@ -759,40 +329,9 @@ async def delete_file(
     permission=list(STANDARD_USER_TOOL_GROUPS),
     effects=["create"],
 )
-async def files_locate_image_regions(
-    *,
-    state: ExecutionState,
-    sections: JsonArray,
-    crop_prompt_template: str,
-    model: str | None = None,
-    studio_prompt_template: str = "",
-    include_bytes_b64: bool = False,
-    sandbox_client: SandboxClient,
-) -> JsonObject:
-    _ = require_json_array(sections, "files_locate_image_regions.sections")
-    timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
-    execution_context = capability_execution_context(
-        state,
-        allowed_capabilities=["files.locate_image_regions"],
-    )
-    response = await sandbox_client.call(
-        CapabilityCallRequest(
-            context=execution_context,
-            name="files.locate_image_regions",
-            kwargs={
-                "sections": list(sections),
-                "crop_prompt_template": crop_prompt_template,
-                "model": model,
-                "studio_prompt_template": studio_prompt_template,
-                "include_bytes_b64": include_bytes_b64,
-            },
-        ),
-        timeout=timeout,
-    )
-    return require_json_object(response.result, "files_locate_image_regions.result")
 
 
-@tool(
+files_materialize_image_regions = sandbox_tool(
     name="files_materialize_image_regions",
     description=(
         "Crop photo regions from attachments by normalized bbox "
@@ -805,31 +344,3 @@ async def files_locate_image_regions(
     permission=list(STANDARD_USER_TOOL_GROUPS),
     effects=["create"],
 )
-async def files_materialize_image_regions(
-    *,
-    state: ExecutionState,
-    sections: JsonArray,
-    attachment_file_ids: list[str] | None = None,
-    include_bytes_b64: bool = False,
-    sandbox_client: SandboxClient,
-) -> JsonObject:
-    _ = require_json_array(sections, "files_materialize_image_regions.sections")
-    ids = attachment_file_ids if attachment_file_ids is not None else []
-    timeout = float(get_flows_settings().node_execution_wall_time_cap_seconds)
-    execution_context = capability_execution_context(
-        state,
-        allowed_capabilities=["files.materialize_image_regions"],
-    )
-    response = await sandbox_client.call(
-        CapabilityCallRequest(
-            context=execution_context,
-            name="files.materialize_image_regions",
-            kwargs={
-                "sections": list(sections),
-                "attachment_file_ids": list(ids),
-                "include_bytes_b64": include_bytes_b64,
-            },
-        ),
-        timeout=timeout,
-    )
-    return require_json_object(response.result, "files_materialize_image_regions.result")

@@ -70,6 +70,29 @@ describe('flows-chat-page Flow UI mount', () => {
         expect(surface!.getAttribute('company-id')).to.equal('cmp-chat');
     });
 
+    for (const event of [CoreEvents.AUTH_LOGGED_OUT, CoreEvents.AUTH_UNAUTHORIZED]) {
+        it(`unmounts a private chat without interrupting ${event}`, async () => {
+            const page = await fixture<TestEl>(html`
+                <flows-chat-page flow-id="demo-flow" session-id="demo-flow:private"></flows-chat-page>
+            `);
+            const surface = qs(shadow(page), 'platform-flow-ui');
+            expect(surface.getAttribute('context-id')).to.equal('private');
+            const bus = getPlatformBus();
+            const observed: string[] = [];
+            const stop = bus.subscribeType(event, item => observed.push(item.type));
+            try {
+                bus.dispatch(event, null);
+                await elementUpdated(page);
+                expect(observed).to.deep.equal([event]);
+                expect(bus.getState().auth.user).to.equal(null);
+                expect(surface.isConnected).to.equal(false);
+                expect(q(shadow(page), 'flow-ui-workspace')).to.equal(null);
+            } finally {
+                stop();
+            }
+        });
+    }
+
     it('shows the full support title without growing the phone toolbar', async () => {
         await ensureTokensLoaded();
         const name = 'Поддержка по возвратам';

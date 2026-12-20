@@ -11,6 +11,10 @@ export function validateLinks(products: Record<string, Product>): void {
     const pages = new Set<string>();
     const owners = new Set<string>();
     for (const [key, profile] of Object.entries(products)) {
+        const appId = key === 'linnex' ? 'io.linnex.app' : `io.linnex.${key}.app`;
+        if (key === 'web' || !/^[a-z][a-z0-9]*$/.test(key) || profile.ios !== appId || profile.android !== appId) {
+            throw new Error('Expected the same iOS and Android ID: ' + appId);
+        }
         if (!/^[A-Z0-9]{10}$/.test(profile.appleTeam) || !/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(profile.playSha256)) {
             throw new Error('Invalid signing identity for ' + key);
         }
@@ -40,10 +44,8 @@ export function validateLinks(products: Record<string, Product>): void {
         }
         if (!profile.links.includes('/' + profile.entry.split('/')[1])) throw new Error('Unowned entry: ' + key);
     }
-    for (const os of ['ios', 'android', 'appStoreId'] as const) {
-        const ids = Object.values(products).map(profile => profile[os]);
-        if (new Set(ids).size !== ids.length) throw new Error('Duplicate app ID for ' + os);
-    }
+    const ids = Object.values(products).map(profile => profile.appStoreId);
+    if (new Set(ids).size !== ids.length) throw new Error('Duplicate app ID for appStoreId');
 }
 
 export function mobileProducts(): Record<string, Product> {

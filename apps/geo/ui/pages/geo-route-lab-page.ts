@@ -97,77 +97,61 @@ export class GeoRouteLabPage extends PlatformPage {
                 display: flex;
             }
             platform-map { flex: 1; min-height: 0; }
-            .map-modes {
-                position: absolute;
-                top: 12px;
-                left: 12px;
-                z-index: 6;
+            .route-toolbar {
+                container: routes / inline-size;
                 display: flex;
+                flex-wrap: wrap;
                 align-items: center;
-                gap: var(--space-1);
-                padding: 4px;
-                background: var(--glass-solid-medium);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-full, 999px);
-                backdrop-filter: blur(12px);
-                -webkit-backdrop-filter: blur(12px);
+                gap: var(--space-2);
+                padding: 0 var(--island-page-inset) var(--space-2);
             }
-            .map-tools {
-                position: absolute;
-                top: 12px;
-                left: 50%;
-                transform: translateX(-50%);
-                z-index: 6;
+            .map-tools, .map-modes {
                 display: flex;
-                align-items: center;
+                flex-wrap: wrap;
                 gap: var(--space-1);
-                padding: 4px;
+                padding: var(--space-1);
                 background: var(--glass-solid-medium);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-full, 999px);
-                backdrop-filter: blur(12px);
-                -webkit-backdrop-filter: blur(12px);
+                border-radius: var(--radius-lg);
             }
             .mode-btn {
+                flex: 1 0 auto;
+                min-height: var(--control-height-compact);
                 border: 1px solid transparent;
                 background: transparent;
                 color: var(--text-secondary);
                 border-radius: var(--radius-full, 999px);
-                padding: var(--space-1) var(--space-3);
+                padding: var(--space-1) var(--space-2);
                 font: inherit;
                 font-size: var(--text-sm);
                 cursor: pointer;
                 transition: background 0.15s ease, color 0.15s ease;
             }
+            @container routes (max-width: 360px) {
+                .map-tools, .map-modes { width: 100%; box-sizing: border-box; }
+                .mode-btn { padding-inline: var(--space-1); font-size: var(--text-xs); }
+            }
             .mode-btn:hover { color: var(--text-primary); }
             .mode-btn.active {
-                color: var(--accent);
+                color: var(--text-primary);
                 background: var(--accent-subtle);
                 border-color: color-mix(in srgb, var(--accent) 40%, transparent);
             }
             .map-hint {
-                position: absolute;
-                top: 56px;
-                left: 12px;
-                z-index: 6;
-                padding: var(--space-1) var(--space-3);
-                background: var(--glass-solid-medium);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md, 10px);
-                backdrop-filter: blur(12px);
-                -webkit-backdrop-filter: blur(12px);
-                font-size: var(--text-xs, 12px);
-                color: var(--text-tertiary);
-                pointer-events: none;
+                font-size: var(--text-xs);
+                color: var(--text-secondary);
             }
             .map-metrics {
                 position: absolute;
-                bottom: 12px;
-                left: 12px;
+                bottom: var(--space-8);
+                left: var(--space-3);
                 z-index: 6;
                 display: flex;
-                gap: var(--space-4);
-                padding: var(--space-2) var(--space-4);
+                flex-wrap: wrap;
+                right: 12px;
+                width: fit-content;
+                gap: var(--space-2);
+                padding: var(--space-2) var(--space-3);
                 background: var(--glass-solid-medium);
                 border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-md, 10px);
@@ -180,7 +164,7 @@ export class GeoRouteLabPage extends PlatformPage {
             .map-metrics strong { color: var(--text-primary); font-weight: var(--font-semibold); }
             .map-actions {
                 position: absolute;
-                bottom: 12px;
+                bottom: var(--space-8);
                 right: 12px;
                 z-index: 6;
                 display: flex;
@@ -191,7 +175,8 @@ export class GeoRouteLabPage extends PlatformPage {
                 top: 56px;
                 right: 12px;
                 z-index: 6;
-                width: 320px;
+                width: min(320px, 100% - 24px);
+                box-sizing: border-box;
                 max-height: calc(100% - 140px);
                 overflow: auto;
                 padding: var(--space-3) var(--space-4);
@@ -248,7 +233,6 @@ export class GeoRouteLabPage extends PlatformPage {
             overlays.push({ name: 'order', data: this._orderGeometry, color: '#8b5cf6', width: 5 });
         }
         return {
-            scheme: 'platform',
             interactive: true,
             controls: { zoom: true, layers: true, locate: true },
             layers: { fetch: true },
@@ -433,16 +417,13 @@ export class GeoRouteLabPage extends PlatformPage {
             <page-header
                 title=${this.t('route_lab.header_title')}
             ></page-header>
-            <div class="map-wrap">
-                <platform-map
-                    .config=${this._mapConfig}
-                    @pm-click=${(e: CustomEvent<{ lngLat: LngLat }>) => this._onMapClick(e)}
-                ></platform-map>
+            <div class="route-toolbar">
                 <div class="map-tools">
                     ${TOOLS.map((tool) => html`
                         <button
                             class="mode-btn ${this._tool === tool ? 'active' : ''}"
                             data-tool=${tool}
+                            aria-pressed=${this._tool === tool}
                             @click=${() => this._setTool(tool)}
                         >${this.t(`route_lab.tool_${tool}`)}</button>
                     `)}
@@ -451,11 +432,18 @@ export class GeoRouteLabPage extends PlatformPage {
                     ${MODES.map((mode) => html`
                         <button
                             class="mode-btn ${this._mode === mode ? 'active' : ''}"
+                            aria-pressed=${this._mode === mode}
                             @click=${() => this._setMode(mode)}
                         >${this.t(`route_lab.mode_${mode}`)}</button>
                     `)}
                 </div>
                 ${showHint ? html`<div class="map-hint">${this.t(hintKey)}</div>` : nothing}
+            </div>
+            <div class="map-wrap">
+                <platform-map
+                    .config=${this._mapConfig}
+                    @pm-click=${(e: CustomEvent<{ lngLat: LngLat }>) => this._onMapClick(e)}
+                ></platform-map>
                 ${this._result
                     ? html`
                         <div class="map-metrics">

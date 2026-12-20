@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from PIL import Image
 
 from tests.ui.desktop.native import NativeApp, native_window_lock, start_native_app
+from tests.ui.desktop.sign_in_smoke import check_sign_in
 
 _THEME = """
     const shell = document.querySelector('companion-shell')?.shadowRoot;
@@ -39,6 +40,7 @@ async def _theme(app: NativeApp, previous: str | None = None) -> tuple[str, floa
 async def check_window(folder: Path, output: Path) -> None:
     async with native_window_lock():
         await _check_window(folder, output)
+        await check_sign_in(folder / "sign-in")
 
 
 async def _check_window(folder: Path, output: Path) -> None:

@@ -20,17 +20,17 @@ The component provides the shared platform interface for bottom nav. The impleme
 ## Public contract
 
 - Public reactive properties: `items`, `hideOnRoutes`.
-- Internal render state: `_routeKey`, `_routes`.
+- The nearest matching route in the router hierarchy determines the active tab.
 - The implementation emits no component-specific DOM events.
 - Significant rendered elements: `button`, `platform-icon`.
 
 ## Variants and states
 
-- `default` — the manifest passes no properties; scenarios: `render`.
+- The `default` variant shows two routes and a profile button.
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Tests cover parent selection, hidden routes, route cycles and viewport rotation.
 
 ## Keyboard and accessibility
 
@@ -38,12 +38,16 @@ There is no component-specific `keydown` handler. The template uses a native `<b
 
 ## Mobile
 
-The implementation contains responsive rules for `(max-width: 767px)`. Those conditions change CSS layout only; properties and events remain the same.
+The bar appears up to 767 px wide. Spacing tightens at heights up to 600 px. At 600 px wide or more and up to 480 px high, labels sit beside icons. Tap targets remain at least 48 px high.
 
 ## Short example
 
 ```js
 const element = document.createElement('platform-bottom-nav');
+element.items = [
+    {key: 'home', routeKey: 'home', icon: 'box', labelKey: 'platform.menu.apps'},
+    {key: 'profile', sheet: 'platform.service_switcher', icon: 'user', labelKey: 'platform.mobile_nav.profile'},
+];
 container.append(element);
 ```
 

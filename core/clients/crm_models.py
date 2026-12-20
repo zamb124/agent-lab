@@ -518,8 +518,8 @@ class CrmMemoryImportArgs(BaseModel):
     """Preview or confirm exactly the same source selection in a private bank."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    namespace: str = Field(min_length=1, max_length=100)
-    selections: list[MemoryFactSelection] = Field(min_length=1, max_length=100)
+    namespace: str = Field(min_length=1, max_length=100, description="Пространство памяти с правом записи.")
+    selections: list[MemoryFactSelection] = Field(min_length=1, max_length=100, description="Подтверждённые фрагменты страниц с точными границами текста и темами.")
     preview_digest: str | None = Field(
         default=None, pattern=r"^[a-f0-9]{64}$",
         description="Оставьте пустым для просмотра. После подтверждения передайте отпечаток из просмотра.",

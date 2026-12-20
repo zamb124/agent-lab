@@ -1734,6 +1734,7 @@ class MailService:
         uid: str,
         folder: str = "INBOX",
         company_id: str,
+        mark_seen: bool,
     ) -> InboundMailMessage:
         if not uid.strip():
             raise ValueError("uid is required")
@@ -1752,7 +1753,7 @@ class MailService:
         )
         if stored is None:
             raise MailMessageNotFoundError(mailbox_binding_id, uid)
-        if stored.unread:
+        if mark_seen and stored.unread:
             _ = await StoredMailMessage.update_flags(
                 mailbox_binding_id,
                 folder=folder,
@@ -1767,6 +1768,7 @@ class MailService:
         payload: MailThreadPayload,
         *,
         company_id: str,
+        mark_seen: bool,
     ) -> MailThreadResult:
         if not payload.uid.strip():
             raise ValueError("uid is required")
@@ -1800,7 +1802,7 @@ class MailService:
         participants: set[str] = set()
         subject: str | None = anchor.subject if anchor.subject.strip() else None
         for row in thread_rows:
-            if row.folder == payload.folder and row.unread:
+            if mark_seen and row.folder == payload.folder and row.unread:
                 _ = await StoredMailMessage.update_flags(
                     payload.mailbox_binding_id,
                     folder=payload.folder,

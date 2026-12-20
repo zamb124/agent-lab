@@ -21,7 +21,7 @@ from apps.flows.src.flow_ui.runtime import (
 )
 from apps.flows.src.runtime.flow_interface_context import current_flow_interface
 from apps.flows.src.state.state_path import assign_state_path
-from apps.flows.src.tools.decorator import tool
+from apps.flows.src.tools.sandbox_tool import SandboxTool
 from core.types import JsonObject, JsonValue
 from core.ui_document.document import FlowUIBlock, FlowUIBlockId, FlowUIPageId
 from core.ui_document.protocol import FlowUINavigate, FlowUIRender
@@ -67,7 +67,7 @@ class StateSetArgs(BaseModel):
     value: JsonValue = Field(..., description="Новое значение (любой JSON).")
 
 
-@tool(
+@SandboxTool.declare(
     name="ui_render",
     description=(
         "Показывает блоки интерфейса пользователю: в slot страницы (заменяя его содержимое) "
@@ -92,7 +92,7 @@ async def ui_render(
     }
 
 
-@tool(
+@SandboxTool.declare(
     name="ui_navigate",
     description="Переключает пользователя на другую страницу интерфейса flow.",
     tags=["flows"],
@@ -105,7 +105,7 @@ async def ui_navigate(page_id: str, *, state: "ExecutionState") -> JsonObject:
     return {"page_id": navigate.page_id}
 
 
-@tool(
+@SandboxTool.declare(
     name="state_set",
     description=(
         "Записывает значение в поле state по dotted-пути. Интерфейс показывает поля state "

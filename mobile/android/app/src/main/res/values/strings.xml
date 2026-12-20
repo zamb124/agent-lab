@@ -4,4 +4,9 @@
     <string name="title_activity_main">Linnex</string>
     <string name="package_name">io.linnex.app</string>
     <string name="custom_url_scheme">io.linnex.app</string>
+    <string name="push_open">Open</string>
+    <string name="push_channel">Updates</string>
+    <string name="push_track">Start timer</string>
+    <string name="push_open_track">Open with timer</string>
+    <string name="push_stop">Stop timer</string>
 </resources>

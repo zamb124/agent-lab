@@ -11,6 +11,7 @@ user/company/session/namespace при успешной авторизации; �
 import hashlib
 from datetime import datetime, timedelta, timezone
 from typing import override
+from urllib.parse import urlencode
 
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -30,6 +31,13 @@ from core.context.job_context import resolve_user_roles_in_company
 from core.di.boundary import require_di
 from core.di.platform import PlatformDi
 from core.frontend.mobile_discovery import guest_destination
+from core.identity.mcp_access import (
+    ACCESS_PREFIX,
+    PROTECTED_METADATA,
+    REVIEW_PATH,
+    review_path,
+)
+from core.identity.mcp_clients import OAUTH_PATH, RESOURCE_PATH
 from core.identity.runtime_users import ensure_persisted_runtime_user
 from core.internal_context_headers import parse_internal_context_headers
 from core.logging import bind_log_context, get_logger
@@ -52,7 +60,7 @@ from .company_access_error_page import (
     build_company_access_error_response,
     http_exception_detail_to_str,
 )
-from .company_resolver import CompanyResolver
+from .company_resolver import CompanyResolver, mcp_issuer
 from .context_factory import ContextFactory
 from .platform_handlers import get_platform_handler
 from .route_config import (
@@ -74,6 +82,29 @@ class CompanyCreationRequired(Exception):
     pass
 
 
+async def _mcp_login(request: Request, path: str) -> Response:
+    try:
+        issuer = mcp_issuer(request)
+        target = issuer + path
+        if path.startswith(REVIEW_PATH):
+            target = issuer + review_path(path.removeprefix(REVIEW_PATH),request.query_params["namespace"])
+        if path == OAUTH_PATH + "/authorize":
+            query = request.query_params
+            access = require_di(request, PlatformDi).mcp_access
+            if "resume" in query and len(query.multi_items()) == 1:
+                ticket = query["resume"]
+            else:
+                ticket = await access.remember_login(issuer, str(query), query["client_id"])
+            target += "?" + urlencode({"resume": ticket})
+    except ValueError, KeyError:
+        return Response(status_code=400)
+    return RedirectResponse(
+        url="/login?" + urlencode({"redirect_uri": target}),
+        status_code=302,
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+    )
+
+
 class AuthMiddleware(BaseHTTPMiddleware):
     """Middleware для создания контекста запроса"""
 
@@ -92,6 +123,19 @@ class AuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         path = request.url.path
         trace_id = self._trace_id_from_state(request)
+
+        if path == RESOURCE_PATH:
+            origins = request.headers.getlist("origin")
+            if origins:
+                try:
+                    if origins != [mcp_issuer(request)]:
+                        return Response(status_code=403)
+                except ValueError:
+                    return Response(status_code=403)
+            # Stateless Streamable HTTP has no SSE stream or session to close.
+            # Returning an OAuth challenge here makes clients rotate valid tokens.
+            if request.method != "POST":
+                return Response(status_code=405, headers={"Allow": "POST"})
 
         if self.route_matcher.should_skip(path):
             return await call_next(request)
@@ -174,7 +218,19 @@ class AuthMiddleware(BaseHTTPMiddleware):
             return RedirectResponse(url="/select-company", status_code=307)
         except HTTPException as e:
             accept = request.headers.get("accept", "")
+            if e.status_code == 401 and path == RESOURCE_PATH:
+                try:
+                    metadata = mcp_issuer(request) + PROTECTED_METADATA
+                except ValueError:
+                    return Response(status_code=400)
+                return JSONResponse(status_code=401, content={"detail": "Unauthorized"},
+                                    headers={"WWW-Authenticate": f'Bearer resource_metadata="{metadata}"'})
             if e.status_code == 401 and "text/html" in accept:
+                if request.method == "GET" and (path in {
+                    OAUTH_PATH + "/authorize",
+                    OAUTH_PATH + "/connections",
+                } or path.startswith(REVIEW_PATH)):
+                    return await _mcp_login(request, path)
                 return RedirectResponse(url=guest_destination(request), status_code=302)
             if e.status_code in (403, 404) and browser_request_accepts_company_access_error_html(
                 request
@@ -539,6 +595,17 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         if not token:
             return None, None
+
+        if token.startswith(ACCESS_PREFIX):
+            if not token_from_authorization or path != RESOURCE_PATH or request.method != "POST":
+                return None, None
+            try:
+                issuer = mcp_issuer(request)
+            except ValueError:
+                return None, None
+            access = require_di(request, PlatformDi).mcp_access
+            claims = await access.claims(token,issuer)
+            return claims, token if claims else None
 
         if token_from_authorization and token.count(".") != 2:
             if path.startswith("/v1/"):

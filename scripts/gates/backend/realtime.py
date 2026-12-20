@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from scripts.gates.kit import REPO_ROOT as ROOT
+from scripts.gates.kit import source_files
 
 ERRORS: list[str] = []
 
@@ -16,18 +17,8 @@ CONNECTION_TOKEN_RE = re.compile(r"connection_token")
 CENTRIFUGO_HTTP_RE = re.compile(r"/api/(?:publish|presence_stats|presence)\b")
 CONNECT_PROXY_RE = re.compile(r"connect.proxy|connect_proxy", re.I)
 
-SCAN_DIRS = (
-    ROOT / "apps",
-    ROOT / "core",
-    ROOT / "core" / "frontend" / "static" / "lib",
-)
-
-SKIP_PARTS = {
-    "node_modules",
-    "dist",
-    "vendor",
-    "__pycache__",
-}
+SCAN_DIRS = ("apps", "core")
+SKIP_PARTS = frozenset({"dist", "vendor"})
 
 ALLOWED_CENTRIFUGO_HTTP = {
     ROOT / "core" / "realtime" / "centrifugo_client.py",
@@ -41,40 +32,12 @@ def fail(message: str) -> None:
     ERRORS.append(message)
 
 
-def _skip(path: Path) -> bool:
-    return any(part in SKIP_PARTS for part in path.parts)
-
-
 def _is_allowed_cf_http(path: Path) -> bool:
-    for allowed in ALLOWED_CENTRIFUGO_HTTP:
-        try:
-            path.relative_to(allowed)
-            return True
-        except ValueError:
-            continue
-        except OSError:
-            continue
-    return path == ROOT / "core" / "realtime" / "centrifugo_client.py"
-
-
-def _iter_source() -> list[Path]:
-    files: list[Path] = []
-    for root in SCAN_DIRS:
-        if not root.exists():
-            continue
-        for path in root.rglob("*"):
-            if _skip(path):
-                continue
-            if path.suffix not in {".py", ".js", ".ts", ".tsx"}:
-                continue
-            if not path.is_file():
-                continue
-            files.append(path)
-    return files
+    return any(path.is_relative_to(allowed) for allowed in ALLOWED_CENTRIFUGO_HTTP)
 
 
 def main() -> int:
-    for path in _iter_source():
+    for path in source_files(SCAN_DIRS, {".py", ".js", ".ts", ".tsx"}, exclude=SKIP_PARTS):
         text = path.read_text(encoding="utf-8")
         rel = path.relative_to(ROOT)
         for match in USER_WS_RE.finditer(text):
@@ -102,6 +65,12 @@ def main() -> int:
         if 'RouteRule("/sync/ws"' in text:
             fail(f"{rel}: leftover FastAPI /sync/ws route")
 
+        if path.suffix == ".py" and rel.parts[0] == "apps":
+            if "is_user_sync_ws_online" in text:
+                fail(f"{rel}: use core.realtime.presence.is_user_connected, not is_user_sync_ws_online")
+            if re.search(r"^class Operation\b", text, re.M):
+                fail(f"{rel}: class Operation живёт только в core/websocket/operation.py")
+
     factory = ROOT / "core" / "app" / "factory.py"
     factory_text = factory.read_text(encoding="utf-8")
     if "ws_router" in factory_text or "create_ws_router" in factory_text:
@@ -114,22 +83,6 @@ def main() -> int:
     if "user WebSocket /realtime must not be proxied" not in proxy_text:
         fail("dev_inter_service_proxy.py must refuse user WSS /realtime")
 
-    for path in (ROOT / "apps").rglob("*.py"):
-        if _skip(path):
-            continue
-        text = path.read_text(encoding="utf-8")
-        rel = path.relative_to(ROOT)
-        if "is_user_sync_ws_online" in text:
-            fail(f"{rel}: use core.realtime.presence.is_user_connected, not is_user_sync_ws_online")
-        if "sync/presence/changed" in text:
-            fail(f"{rel}: leftover unpublished event sync/presence/changed")
-        if "sync:ws:presence:" in text:
-            fail(f"{rel}: leftover Redis key sync:ws:presence")
-        if 'RouteRule("/sync/ws"' in text:
-            fail(f"{rel}: leftover FastAPI /sync/ws route")
-        if re.search(r"^class Operation\b", text, re.M):
-            fail(f"{rel}: class Operation живёт только в core/websocket/operation.py")
-
     for path in (ROOT / ".cursor" / "rules").rglob("*.mdc"):
         text = path.read_text(encoding="utf-8")
         rel = path.relative_to(ROOT)
@@ -138,9 +91,7 @@ def main() -> int:
         if "{request_id, type, payload}" in text:
             fail(f"{rel}: WS кадр = PlatformEvent, не {{request_id, type, payload}}")
 
-    for path in (ROOT / "tests").rglob("*.py"):
-        if _skip(path):
-            continue
+    for path in source_files(("tests",), {".py"}, exclude=SKIP_PARTS):
         text = path.read_text(encoding="utf-8")
         rel = path.relative_to(ROOT)
         if "platform_notification_manager_redis" in text:
@@ -154,13 +105,7 @@ def main() -> int:
         if "sync/presence/changed" in text:
             fail(f"{rel}: leftover unpublished event sync/presence/changed")
 
-    realtime_tests = ROOT / "tests" / "realtime"
-    if realtime_tests.exists():
-        for path in realtime_tests.rglob("*.py"):
-            if _skip(path):
-                continue
-            text = path.read_text(encoding="utf-8")
-            rel = path.relative_to(ROOT)
+        if rel.parts[:2] == ("tests", "realtime"):
             for needle in (
                 "monkeypatch",
                 "MagicMock",

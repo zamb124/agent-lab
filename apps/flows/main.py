@@ -28,6 +28,7 @@ from starlette.middleware.sessions import SessionMiddleware  # noqa: E402
 from apps.flows.config import FlowSettings, get_settings  # noqa: E402
 from apps.flows.di import Di, FlowsDi, bind_browser_preview_sessions  # noqa: E402
 from apps.flows.realtime.command_router import FLOWS_OPERATIONS  # noqa: E402
+from apps.flows.realtime.tool_runtime_operations import AuthorizedTool, execute_graph_tool  # noqa: E402
 from apps.flows.src.api import a2a_router  # noqa: E402
 from apps.flows.src.api.v1 import api_v1_router  # noqa: E402
 from apps.flows.src.api.v1.llm_proxy import router as llm_proxy_router  # noqa: E402
@@ -46,6 +47,8 @@ from core.a2a.client_tools import LINNEX_AGENT_WEBVIEW_ORIGINS  # noqa: E402
 from core.api.integrations import FlowResumeContext, set_flow_resume_handler  # noqa: E402
 from core.app import create_service_app  # noqa: E402
 from core.app.spa import mount_core_frontend, resolve_ui_static_dir  # noqa: E402
+from core.capabilities import CapabilityCallResponse  # noqa: E402
+from core.capabilities.operations import admitted_operation  # noqa: E402
 from core.clients.redis_client import RedisClient  # noqa: E402
 from core.config.testing import is_testing  # noqa: E402
 from core.di import recipe  # noqa: E402
@@ -200,6 +203,12 @@ app = create_service_app(
 
 # Core frontend — раньше общего /static: иначе Mount("/static") забирает /static/core/... и ищет
 # core/... внутри apps/flows/static (404 на tokens.css, import map и т.д.).
+@app.post("/flows/api/internal/capabilities", include_in_schema=False)
+async def perform_operation(body: Request, di: Di) -> CapabilityCallResponse | AuthorizedTool:
+    command = await admitted_operation(body, di.redis_client, di.authz_service, "flows")
+    return await execute_graph_tool(command.request, di, apply=command.operation == "flows.apply")
+
+
 mount_core_frontend(app)
 
 # Статические файлы для чата (остальное под /static, кроме уже смонтированного /static/core)

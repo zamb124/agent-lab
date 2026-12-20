@@ -279,14 +279,13 @@ export class WorkItemDetailEditor extends PlatformElement {
         this._ensureTeamMembers();
     }
 
-    override updated(changed: PropertyValues<this>) {
-        super.updated(changed);
+    override willUpdate(changed: PropertyValues<this>) {
+        super.willUpdate(changed);
         const validLayouts = new Set(['panel', 'page', 'inspector-only']);
         if (!validLayouts.has(this.layout)) {
             throw new Error(`WorkItemDetailEditor: invalid layout "${this.layout}"`);
         }
         if ((changed.has('workItemId') || changed.has('active')) && this.active && this.workItemId) {
-            this._ensureTeamMembers();
             this._load();
         }
         if (changed.has('workItemId')) {

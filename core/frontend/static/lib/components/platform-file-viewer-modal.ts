@@ -123,11 +123,11 @@ export class PlatformFileViewerModal extends PlatformModal {
                 min-width: 0;
                 min-height: 42px;
                 padding: 6px;
-                border: 1px solid rgba(255, 255, 255, 0.16);
+                border: 1px solid var(--border-default);
                 border-radius: 999px;
-                background: rgba(18, 24, 38, 0.58);
-                color: rgba(255, 255, 255, 0.94);
-                box-shadow: 0 12px 34px rgba(15, 23, 42, 0.24);
+                background: var(--documents-stage-bar-bg);
+                color: var(--text-primary);
+                box-shadow: var(--glass-shadow-strong);
                 backdrop-filter: blur(22px) saturate(140%);
                 -webkit-backdrop-filter: blur(22px) saturate(140%);
                 pointer-events: auto;
@@ -197,14 +197,14 @@ export class PlatformFileViewerModal extends PlatformModal {
                 max-width: 100%;
                 margin-right: 2px;
                 padding-right: 8px;
-                border-right: 1px solid rgba(255, 255, 255, 0.18);
+                border-right: 1px solid var(--border-default);
             }
 
             .header-btn {
                 width: 30px;
                 height: 30px;
-                color: rgba(255, 255, 255, 0.78);
-                background: rgba(255, 255, 255, 0.08);
+                color: var(--text-secondary);
+                background: var(--glass-tint-medium);
             }
 
             .header-btn.header-btn-label {
@@ -217,13 +217,13 @@ export class PlatformFileViewerModal extends PlatformModal {
             }
 
             .header-btn.header-btn-active {
-                color: #fff;
-                background: rgba(255, 255, 255, 0.22);
+                color: var(--text-primary);
+                background: var(--accent-subtle);
             }
 
             .header-btn:hover {
-                color: #fff;
-                background: rgba(255, 255, 255, 0.16);
+                color: var(--text-primary);
+                background: var(--glass-tint-strong);
             }
 
             .header-btn:disabled {
@@ -281,11 +281,11 @@ export class PlatformFileViewerModal extends PlatformModal {
                 left: 50%;
                 z-index: 6;
                 transform: translateX(-50%);
-                border: 1px solid rgba(255, 255, 255, 0.18);
+                border: 1px solid var(--border-default);
                 border-radius: 999px;
-                background: rgba(18, 24, 38, 0.72);
-                color: rgba(255, 255, 255, 0.92);
-                box-shadow: 0 14px 38px rgba(15, 23, 42, 0.26);
+                background: var(--documents-stage-bar-bg);
+                color: var(--text-primary);
+                box-shadow: var(--glass-shadow-strong);
                 backdrop-filter: blur(18px) saturate(140%);
                 -webkit-backdrop-filter: blur(18px) saturate(140%);
                 pointer-events: none;
@@ -315,10 +315,10 @@ export class PlatformFileViewerModal extends PlatformModal {
                 max-width: min(320px, calc(100vw - 32px)) !important;
                 height: 56px !important;
                 max-height: 56px !important;
-                border: 1px solid rgba(255, 255, 255, 0.16);
+                border: 1px solid var(--border-default);
                 border-radius: 16px;
-                background: rgba(18, 24, 38, 0.72);
-                box-shadow: 0 16px 44px rgba(15, 23, 42, 0.28);
+                background: var(--documents-stage-bar-bg);
+                box-shadow: var(--glass-shadow-strong);
                 backdrop-filter: blur(22px) saturate(140%);
                 -webkit-backdrop-filter: blur(22px) saturate(140%);
                 pointer-events: auto;
@@ -363,33 +363,6 @@ export class PlatformFileViewerModal extends PlatformModal {
                 opacity: 0;
                 overflow: hidden;
                 pointer-events: none;
-            }
-
-            :host-context([data-theme="light"]) .modal-header,
-            :host-context([data-theme="light"]):host([minimized]) .modal {
-                background: rgba(255, 255, 255, 0.72);
-                color: rgba(15, 23, 42, 0.94);
-                border-color: rgba(15, 23, 42, 0.12);
-                box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
-            }
-
-            :host-context([data-theme="light"]) .header-type-actions {
-                border-right-color: rgba(15, 23, 42, 0.14);
-            }
-
-            :host-context([data-theme="light"]) .header-btn {
-                color: rgba(15, 23, 42, 0.68);
-                background: rgba(15, 23, 42, 0.06);
-            }
-
-            :host-context([data-theme="light"]) .header-btn.header-btn-active {
-                color: rgba(15, 23, 42, 0.95);
-                background: rgba(15, 23, 42, 0.14);
-            }
-
-            :host-context([data-theme="light"]) .header-btn:hover {
-                color: rgba(15, 23, 42, 0.95);
-                background: rgba(15, 23, 42, 0.12);
             }
 
             @media (max-width: 640px) {
@@ -585,28 +558,7 @@ export class PlatformFileViewerModal extends PlatformModal {
         this.style.setProperty('--file-viewer-header-right', 'auto');
     }
 
-    override _handleMouseMove(event: MouseEvent): void {
-        if (this.minimized && this._isDragging) {
-            const modal = this.shadowRoot?.querySelector('.modal');
-            const rect = modal instanceof HTMLElement ? modal.getBoundingClientRect() : null;
-            const halfW = rect && rect.width > 0 ? rect.width / 2 : 160;
-            const halfH = rect && rect.height > 0 ? rect.height / 2 : 28;
-            const margin = 8;
-            const minX = halfW + margin;
-            const maxX = Math.max(minX, window.innerWidth - halfW - margin);
-            const minY = halfH + margin;
-            const maxY = Math.max(minY, window.innerHeight - halfH - margin);
-            const nextX = event.clientX - this._dragStart.x;
-            const nextY = event.clientY - this._dragStart.y;
-            this._position = {
-                x: Math.min(maxX, Math.max(minX, nextX)),
-                y: Math.min(maxY, Math.max(minY, nextY)),
-            };
-            this.requestUpdate();
-            return;
-        }
-        super._handleMouseMove(event);
-    }
+    protected override get dragViewportMargin(): number { return 8; }
 
     _handleHeaderMouseUp(): void {
         this._endHeaderDrag();

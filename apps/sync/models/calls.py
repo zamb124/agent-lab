@@ -29,6 +29,11 @@ class CallsInvitePayload(BaseModel):
     channel_id: str = Field(min_length=1)
 
 
+class CallsEmployeeInvitePayload(BaseModel):
+    call_id: str = Field(min_length=1)
+    employee_user_id: str = Field(min_length=1)
+
+
 class CallsAcceptPayload(BaseModel):
     call_id: str = Field(min_length=1)
 
@@ -189,6 +194,7 @@ class GuestJoinRequest(BaseModel):
 
 
 class CallsLinksListPayload(BaseModel):
+    ids_only: bool = False
     start_at: datetime
     end_at: datetime
     channel_id: str | None = Field(default=None)

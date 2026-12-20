@@ -22,6 +22,17 @@ from core.calendar.caldav_discovery import (
     resolve_caldav_target,
 )
 from core.calendar.events import CALENDAR_EVENT_CREATED
+from core.calendar.reminders import (
+    SYNC_CHANNEL_ID_META,
+    SYNC_LINK_TOKEN_META,
+    SYNC_MEETING_FLAG_META,
+    SYNC_METADATA,
+    SYNC_REMINDER_SENT_META,
+    finish_reminder,
+    has_reminder,
+    meeting_change,
+    meeting_reminder,
+)
 from core.clients.service_client import ServiceClient, ServiceClientError
 from core.config.models import CalendarSyncConfig, ServerConfig
 from core.events import publish_event_to_users
@@ -47,13 +58,10 @@ from core.models import (
 )
 from core.models.base import FlexibleBaseModel, StrictBaseModel
 from core.models.identity_models import Company, User
+from core.pagination import OffsetPage
 from core.types import JsonObject, JsonValue, require_json_array, require_json_object
+from core.utils.time import ensure_utc
 from core.websocket.publisher import Notification, NotificationType, notify_user
-
-SYNC_LINK_TOKEN_META = "sync_link_token"
-SYNC_CHANNEL_ID_META = "sync_channel_id"
-SYNC_MEETING_FLAG_META = "sync_meeting"
-SYNC_REMINDER_SENT_META = "sync_join_reminder_sent_at"
 
 logger = get_logger(__name__)
 
@@ -145,18 +153,12 @@ class CalendarReauthRequiredError(RuntimeError):
     """Интеграция требует повторной OAuth авторизации пользователя."""
 
 
-def _ensure_utc(value: datetime) -> datetime:
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
-
-
 def _iso_datetime(value: datetime) -> str:
-    return _ensure_utc(value).isoformat().replace("+00:00", "Z")
+    return ensure_utc(value).isoformat().replace("+00:00", "Z")
 
 
 def _ical_datetime(value: datetime, all_day: bool) -> str:
-    utc_value = _ensure_utc(value)
+    utc_value = ensure_utc(value)
     if all_day:
         return utc_value.strftime("%Y%m%d")
     return utc_value.strftime("%Y%m%dT%H%M%SZ")
@@ -634,7 +636,7 @@ class CalendarService:
     def _is_google_access_token_expired(credentials: CalendarIntegrationCredentials) -> bool:
         if credentials.expires_at is None:
             return False
-        expires_at = _ensure_utc(credentials.expires_at)
+        expires_at = ensure_utc(credentials.expires_at)
         return expires_at <= datetime.now(timezone.utc) + timedelta(minutes=2)
 
     async def start_google_oauth(
@@ -696,9 +698,16 @@ class CalendarService:
         end_at: datetime,
         include_sources: set[CalendarEventSource] | None = None,
         limit: int = 1000,
+        *,
+        scheduled_meetings_only: bool = False,
     ) -> list[CalendarEvent]:
-        if _ensure_utc(start_at) >= _ensure_utc(end_at):
+        start_at = ensure_utc(start_at)
+        end_at = ensure_utc(end_at)
+        if start_at >= end_at:
             raise ValueError("Calendar list range start_at must be before end_at")
+        if scheduled_meetings_only:
+            events, _ = await self.visible_meetings(company_id, start_at, end_at, limit=limit)
+            return events
         local_events = await CalendarEvent.list_overlapping_by_start_at_asc(
             company_id=company_id,
             start_at=start_at,
@@ -736,6 +745,7 @@ class CalendarService:
                         start_at=start_at,
                         end_at=end_at,
                         exclude_platform_event_ids=platform_event_ids,
+                        limit=limit,
                     )
                 )
             except ServiceClientError as exc:
@@ -748,6 +758,10 @@ class CalendarService:
         filtered_events = merged_events
         if include_sources:
             filtered_events = [item for item in merged_events if item.source in include_sources]
+        # В одном списке встречаются записи из БД и события CRM/Sync.
+        for event in filtered_events:
+            event.start_at = ensure_utc(event.start_at)
+            event.end_at = ensure_utc(event.end_at)
         filtered_events.sort(key=lambda item: item.start_at)
         return filtered_events[:limit]
 
@@ -841,7 +855,6 @@ class CalendarService:
         self,
         *,
         want_sync: bool,
-        current: CalendarEvent | None,
         event_id: str,
         title: str,
         start_at: datetime,
@@ -852,8 +865,6 @@ class CalendarService:
         metadata: dict[str, str],
     ) -> tuple[bool, str | None]:
         prev_token = metadata.get(SYNC_LINK_TOKEN_META)
-        if not prev_token and current is not None:
-            prev_token = current.metadata.get(SYNC_LINK_TOKEN_META)
 
         if want_sync:
             public_base = self._server.platform_public_base_url
@@ -866,49 +877,19 @@ class CalendarService:
                 organizer_user_id=organizer_user_id,
                 attendees=attendees,
             )
-            if not prev_token:
-                body: JsonObject = {
-                    "calendar_event_id": event_id,
-                    "scheduled_title": title,
-                    "scheduled_start_at": _iso_datetime(start_at),
-                    "scheduled_end_at": _iso_datetime(end_at),
-                    "calendar_member_user_ids": invited,
-                }
-                data = require_json_object(
-                    await self._service_client.post(
-                        "sync",
-                        "/sync/api/v1/calls/links",
-                        json=body,
-                    ),
-                    "Sync call link create response",
-                )
-                token = data.get("link_token")
-                if not isinstance(token, str) or token == "":
-                    raise ValueError("sync calls/links response has no link_token")
-                channel_id = data.get("channel_id")
-                if not isinstance(channel_id, str) or channel_id == "":
-                    raise ValueError("sync calls/links response has no channel_id")
-                metadata[SYNC_LINK_TOKEN_META] = token
-                metadata[SYNC_CHANNEL_ID_META] = channel_id
-                metadata[SYNC_MEETING_FLAG_META] = "1"
-                join = data.get("join_url")
-                if not isinstance(join, str) or join == "":
-                    raise ValueError("sync calls/links response has no join_url")
-                return True, join
-            patch_body: JsonObject = {
+            body: JsonObject = {
                 "scheduled_title": title,
                 "scheduled_start_at": _iso_datetime(start_at),
                 "scheduled_end_at": _iso_datetime(end_at),
                 "calendar_member_user_ids": invited,
             }
-            data = require_json_object(
-                await self._service_client.patch(
-                    "sync",
-                    f"/sync/api/v1/calls/links/{prev_token}",
-                    json=patch_body,
-                ),
-                "Sync call link update response",
-            )
+            path = "/sync/api/v1/calls/links"
+            if prev_token:
+                response = await self._service_client.patch("sync", f"{path}/{prev_token}", json=body)
+            else:
+                body["calendar_event_id"] = event_id
+                response = await self._service_client.post("sync", path, json=body)
+            data = require_json_object(response, "Sync call link response")
             token = data.get("link_token")
             if not isinstance(token, str) or token == "":
                 raise ValueError("sync calls/links response has no link_token")
@@ -928,10 +909,8 @@ class CalendarService:
                 "sync",
                 f"/sync/api/v1/calls/links/{prev_token}",
             )
-            _ = metadata.pop(SYNC_LINK_TOKEN_META, None)
-            _ = metadata.pop(SYNC_CHANNEL_ID_META, None)
-            _ = metadata.pop(SYNC_MEETING_FLAG_META, None)
-            _ = metadata.pop(SYNC_REMINDER_SENT_META, None)
+            for key in SYNC_METADATA:
+                _ = metadata.pop(key, None)
             return True, None
 
         return False, None
@@ -958,14 +937,15 @@ class CalendarService:
             created_at = current.created_at
             created_by = current.created_by_user_id
 
-        start_at = _ensure_utc(payload.start_at)
-        end_at = _ensure_utc(payload.end_at)
+        start_at = ensure_utc(payload.start_at)
+        end_at = ensure_utc(payload.end_at)
         if start_at >= end_at:
             raise ValueError("Calendar event start_at must be before end_at")
 
         attendees = list(payload.attendees)
 
-        md: dict[str, str] = dict(payload.metadata)
+        # Sync owns its identifiers. Only the scheduler may mark a reminder sent.
+        md = {key: value for key, value in payload.metadata.items() if key not in SYNC_METADATA}
         if current is not None:
             for meta_key, meta_val in current.metadata.items():
                 if meta_key not in md:
@@ -994,7 +974,6 @@ class CalendarService:
         if source == CalendarEventSource.PLATFORM:
             handled, dl = await self._reconcile_platform_sync_meeting(
                 want_sync=want_sync,
-                current=current,
                 event_id=final_event_id,
                 title=payload.title,
                 start_at=start_at,
@@ -1035,13 +1014,34 @@ class CalendarService:
             created_at=created_at,
             updated_at=now,
         )
+        change = meeting_change(current, event, now) if current else None
+        active = current is not None and has_reminder(current, now)
+        if not active or (change and change.presentation and change.presentation.end_timer):
+            _ = event.metadata.pop(SYNC_REMINDER_SENT_META, None)
         await CalendarEvent.merge_by_event_id(event)
+        # Persistence can strip tzinfo. Return the same instants as a subsequent list.
+        event.start_at = start_at
+        event.end_at = end_at
         if event_id is None and event.source == CalendarEventSource.PLATFORM:
             await self._notify_attendees_about_event_invite(
                 event=event,
                 organizer_user_id=user_id,
             )
+        if current and active and (change or current.attendees != attendees):
+            await self._notify_reminder_change(current, event, change)
         return event
+
+    async def _notify_reminder_change(
+        self, previous: CalendarEvent, current: CalendarEvent | None, change: Notification | None,
+    ) -> None:
+        recipients = await self._reminder_recipients(previous)
+        retained = set(recipients)
+        if current and previous.attendees != current.attendees:
+            retained.intersection_update(await self._reminder_recipients(current))
+        for recipient in recipients:
+            notification = change if recipient in retained else finish_reminder(previous)
+            if notification is not None:
+                await notify_user(recipient, notification, company_id=previous.company_id)
 
     async def delete_event(self, event_id: str, company_id: str) -> None:
         event = await CalendarEvent.by_event_id(event_id=event_id, company_id=company_id)
@@ -1059,8 +1059,11 @@ class CalendarService:
         )
         if not deleted:
             raise RuntimeError(f"Failed to delete calendar event {event_id}")
+        change = meeting_change(event, None, datetime.now(timezone.utc))
+        if change:
+            await self._notify_reminder_change(event, None, change)
 
-    async def sync_meeting_reminder_recipient_user_ids(self, event: CalendarEvent) -> list[str]:
+    async def _reminder_recipients(self, event: CalendarEvent) -> list[str]:
         organizer = event.created_by_user_id
         if organizer is None or organizer == "":
             raise ValueError("Sync reminder requires created_by_user_id on the event.")
@@ -1073,16 +1076,15 @@ class CalendarService:
         recipients.add(organizer)
         return sorted(recipients)
 
-    async def mark_sync_meeting_reminder_sent(self, event_id: str, company_id: str) -> None:
-        event = await CalendarEvent.by_event_id(event_id=event_id, company_id=company_id)
-        if event is None:
-            return
+    async def send_sync_meeting_reminder(self, event: CalendarEvent, action_url: str) -> int:
+        recipients = await self._reminder_recipients(event)
+        notification = meeting_reminder(event, action_url)
+        for user_id in recipients:
+            await notify_user(user_id, notification, company_id=event.company_id)
         md = dict(event.metadata)
         md[SYNC_REMINDER_SENT_META] = _iso_datetime(datetime.now(timezone.utc))
-        updated = event.model_copy(
-            update={"metadata": md, "updated_at": datetime.now(timezone.utc)}
-        )
-        await CalendarEvent.merge_by_event_id(updated)
+        await event.update_metadata_if_unchanged(md)
+        return len(recipients)
 
     async def list_integrations(self, user_id: str, company_id: str) -> list[CalendarIntegration]:
         credentials = await IntegrationCredential.list_by_created_at_for_user_asc(
@@ -1283,7 +1285,9 @@ class CalendarService:
         end_at: datetime,
         integration_id: str,
     ) -> dict[str, int]:
-        if _ensure_utc(start_at) >= _ensure_utc(end_at):
+        start_at = ensure_utc(start_at)
+        end_at = ensure_utc(end_at)
+        if start_at >= end_at:
             raise ValueError("Calendar sync range start_at must be before end_at")
         credential = await IntegrationCredential.find_for_user(
             company_id=company_id,
@@ -1412,8 +1416,8 @@ class CalendarService:
                     break
             if item.start is None or item.end is None:
                 continue
-            start_value = _ensure_utc(_parse_google_datetime(item.start))
-            end_value = _ensure_utc(_parse_google_datetime(item.end))
+            start_value = ensure_utc(_parse_google_datetime(item.start))
+            end_value = ensure_utc(_parse_google_datetime(item.end))
             if start_value >= end_value:
                 continue
             raw_status = item.status or CalendarEventStatus.CONFIRMED.value
@@ -1501,8 +1505,8 @@ class CalendarService:
                         break
                 if matched:
                     break
-            start_value = _ensure_utc(item.start_at)
-            end_value = _ensure_utc(item.end_at)
+            start_value = ensure_utc(item.start_at)
+            end_value = ensure_utc(item.end_at)
             if start_value >= end_value:
                 logger.warning(
                     "calendar.caldav_event_skipped_bad_range",
@@ -1882,6 +1886,53 @@ class CalendarService:
             updated_at=now,
         )
 
+    async def _scheduled_links[T](
+        self,
+        start_at: datetime,
+        end_at: datetime,
+        limit: int,
+        *,
+        offset: int,
+        ids_only: bool,
+        page_type: type[OffsetPage[T]],
+    ) -> tuple[list[T], int | None]:
+        items: list[T] = []
+        while len(items) < limit:
+            page = page_type.model_validate(
+                await self._service_client.get(
+                    "sync",
+                    "/sync/api/v1/calls/links/scheduled",
+                    params={
+                        "start_at": _iso_datetime(start_at),
+                        "end_at": _iso_datetime(end_at),
+                        "limit": str(min(1000, limit - len(items))),
+                        "offset": str(offset + len(items)),
+                        "ids_only": "true" if ids_only else "false",
+                    },
+                )
+            )
+            items.extend(page.items)
+            if not page.items or offset + len(items) >= page.total:
+                return items, None
+        return items, offset + len(items)
+
+    async def visible_meetings(
+        self, company_id: str, start_at: datetime, end_at: datetime, *, limit: int, offset: int = 0
+    ) -> tuple[list[CalendarEvent], int | None]:
+        """Page by the authorized Sync selection, even when a linked event has been removed."""
+        start_at, end_at = ensure_utc(start_at), ensure_utc(end_at)
+        event_ids, next_offset = await self._scheduled_links(
+            start_at, end_at, limit, offset=offset, ids_only=True, page_type=OffsetPage[str]
+        )
+        events = await CalendarEvent.list_overlapping_by_start_at_asc(
+            company_id=company_id,
+            start_at=start_at,
+            end_at=end_at,
+            limit=limit,
+            meeting_ids=set(event_ids),
+        )
+        return events, next_offset
+
     async def _fetch_sync_events(
         self,
         company_id: str,
@@ -1889,23 +1940,14 @@ class CalendarService:
         start_at: datetime,
         end_at: datetime,
         exclude_platform_event_ids: set[str],
+        limit: int,
     ) -> list[CalendarEvent]:
-        params: dict[str, str] = {
-            "start_at": _iso_datetime(_ensure_utc(start_at)),
-            "end_at": _iso_datetime(_ensure_utc(end_at)),
-        }
-        rows = await self._service_client.get(
-            "sync",
-            "/sync/api/v1/calls/links/scheduled",
-            params=params,
-        )
         events: list[CalendarEvent] = []
         now = datetime.now(timezone.utc)
-        if not isinstance(rows, list):
-            return events
-        for item in rows:
-            if not isinstance(item, dict):
-                continue
+        links, _ = await self._scheduled_links(
+            start_at, end_at, limit, offset=0, ids_only=False, page_type=OffsetPage[JsonObject]
+        )
+        for item in links:
             cal_id = item.get("calendar_event_id")
             if not isinstance(cal_id, str) or cal_id == "":
                 continue
@@ -1915,8 +1957,8 @@ class CalendarService:
             raw_end = item.get("scheduled_end_at")
             if not isinstance(raw_start, str) or not isinstance(raw_end, str):
                 continue
-            start_value = _ensure_utc(datetime.fromisoformat(raw_start.replace("Z", "+00:00")))
-            end_value = _ensure_utc(datetime.fromisoformat(raw_end.replace("Z", "+00:00")))
+            start_value = ensure_utc(datetime.fromisoformat(raw_start.replace("Z", "+00:00")))
+            end_value = ensure_utc(datetime.fromisoformat(raw_end.replace("Z", "+00:00")))
             if start_value >= end_at or end_value <= start_at:
                 continue
             title_raw = item.get("title")

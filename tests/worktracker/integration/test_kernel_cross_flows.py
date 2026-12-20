@@ -21,6 +21,7 @@ from apps.flows.src.models.hitl_schemas import HitlHandoffCommand
 from apps.flows.src.runtime.a2a_messages import build_user_message
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import HandoffMode
+from core.clients.service_client import ServiceClientError
 from core.files.file_ref import FileRef
 from core.identity.flow_employee import flow_employee_user_id
 from core.variables.models import normalize_variables_map
@@ -586,7 +587,7 @@ async def test_hitl_operator_chat_rejects_unauthorized_and_non_takeover_send(
 # ============================ Агентские тулы (fire-and-forget / self) ============================
 
 
-async def test_agent_tool_creates_self_assigned_job(app, di, unique_id):
+async def test_agent_tool_creates_self_assigned_job(app, di, unique_id, signed_tool_actor):
     flow_id = f"agent_{unique_id}"
     await provision_flow_employee_for_tests(
         di=di,
@@ -597,7 +598,7 @@ async def test_agent_tool_creates_self_assigned_job(app, di, unique_id):
         state = ExecutionState(
             task_id=f"t-{unique_id}",
             context_id=f"c-{unique_id}",
-            user_id="test_user",
+            user_id=signed_tool_actor,
             session_id=f"{flow_id}:c-{unique_id}",
         )
         created = await (await di.tool_registry.materialize({"tool_id": "work_item_create"})).run(
@@ -628,15 +629,15 @@ async def test_agent_tool_creates_self_assigned_job(app, di, unique_id):
         await cleanup_flow_employee_for_tests(di=di, flow_id=flow_id)
 
 
-async def test_agent_tool_queue_assignment_requires_existing_queue(app, di, unique_id):
+async def test_agent_tool_queue_assignment_requires_existing_queue(app, di, unique_id, signed_tool_actor):
     flow_id = f"agent2_{unique_id}"
     state = ExecutionState(
         task_id=f"t2-{unique_id}",
         context_id=f"c2-{unique_id}",
-        user_id="test_user",
+        user_id=signed_tool_actor,
         session_id=f"{flow_id}:c2-{unique_id}",
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(ServiceClientError) as exc:
         await (await di.tool_registry.materialize({"tool_id": "work_item_create"})).run(
             {
                 "title": f"q-job-{unique_id}",
@@ -645,6 +646,7 @@ async def test_agent_tool_queue_assignment_requires_existing_queue(app, di, uniq
             },
             state,
         )
+    assert exc.value.status_code == 404
 
 
 # ============================ Сосед CRM (Networkle) ============================

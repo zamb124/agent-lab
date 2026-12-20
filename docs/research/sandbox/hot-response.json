@@ -1,0 +1,146 @@
+{
+  "architecture": "arm64",
+  "vcpus": 4,
+  "memory_gib": 4,
+  "slots": 2,
+  "guest_digest": "sha256:5219dab96e6181fee7db29d4ba42efbae62e7a64bb82859c16a41bf05e56e3a4",
+  "controller_digest": "sha256:237168eba3f70834c0f386183d9f1109d13e46106a16e248305dc9545fc4b8df",
+  "command": "uv run python -m scripts.testing.sandbox_latency --wait-for-stack --hot --count 3",
+  "samples": [
+    {
+      "frame": 187.86091599999997,
+      "hot": true,
+      "name": "python",
+      "refill": 13776.929250000001,
+      "reserve": 25.074167000000003,
+      "run": 0,
+      "total": 212.935083
+    },
+    {
+      "frame": 76.402375,
+      "hot": true,
+      "name": "python",
+      "refill": 13887.118708,
+      "reserve": 1.6935419999999999,
+      "run": 1,
+      "total": 78.095917
+    },
+    {
+      "frame": 142.03125,
+      "hot": true,
+      "name": "python",
+      "refill": 9127.305083,
+      "reserve": 12.255749999999999,
+      "run": 2,
+      "total": 154.287
+    },
+    {
+      "frame": 76.40579100000001,
+      "hot": true,
+      "name": "javascript",
+      "refill": 8653.743125,
+      "reserve": 0.914042,
+      "run": 0,
+      "total": 77.319833
+    },
+    {
+      "frame": 75.39620899999998,
+      "hot": true,
+      "name": "javascript",
+      "refill": 8923.581584000001,
+      "reserve": 13.125916,
+      "run": 1,
+      "total": 88.52212499999999
+    },
+    {
+      "frame": 149.043583,
+      "hot": true,
+      "name": "javascript",
+      "refill": 11829.82975,
+      "reserve": 4.1964999999999995,
+      "run": 2,
+      "total": 153.240083
+    },
+    {
+      "frame": 105.18525,
+      "hot": true,
+      "name": "typescript",
+      "refill": 15257.7045,
+      "reserve": 30.941959,
+      "run": 0,
+      "total": 136.127209
+    },
+    {
+      "frame": 51.056,
+      "hot": true,
+      "name": "typescript",
+      "refill": 13196.084541999999,
+      "reserve": 1.0243749999999998,
+      "run": 1,
+      "total": 52.080375
+    },
+    {
+      "frame": 49.885833000000005,
+      "hot": true,
+      "name": "typescript",
+      "refill": 6663.397625,
+      "reserve": 0.8494579999999999,
+      "run": 2,
+      "total": 50.735291000000004
+    },
+    {
+      "frame": 210.758625,
+      "hot": true,
+      "name": "go",
+      "refill": 2792.554209,
+      "reserve": 0.713,
+      "run": 0,
+      "total": 211.471625
+    },
+    {
+      "frame": 417.2265,
+      "hot": true,
+      "name": "go",
+      "refill": 4263.186250000001,
+      "reserve": 2.7287909999999997,
+      "run": 1,
+      "total": 419.955291
+    },
+    {
+      "frame": 424.23562499999997,
+      "hot": true,
+      "name": "go",
+      "refill": 4427.7291669999995,
+      "reserve": 6.650291,
+      "run": 2,
+      "total": 430.88591599999995
+    },
+    {
+      "frame": 631.869417,
+      "hot": true,
+      "name": "csharp",
+      "refill": 6756.920042,
+      "reserve": 0.7977909999999999,
+      "run": 0,
+      "total": 632.667208
+    },
+    {
+      "frame": 610.4294579999998,
+      "hot": true,
+      "name": "csharp",
+      "refill": 6546.173291,
+      "reserve": 0.601834,
+      "run": 1,
+      "total": 611.0312919999999
+    },
+    {
+      "frame": 613.7460420000001,
+      "hot": true,
+      "name": "csharp",
+      "refill": 6413.162917000001,
+      "reserve": 0.769916,
+      "run": 2,
+      "total": 614.5159580000001
+    }
+  ]
+}

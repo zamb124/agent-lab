@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from apps.flows.di import Di
 from apps.flows.realtime.code_operations import (
+    op_flows_code_allowance,
     op_flows_code_debug,
     op_flows_code_documentation,
     op_flows_code_editor_state,
@@ -36,8 +37,10 @@ from apps.flows.src.models.code_api import (
 )
 from core.capabilities.debug import DebugCommand, DebugStatus
 from core.context import require_context
+from core.models.sandbox_month import SandboxAllowance
 from core.types import JsonObject
 from core.websocket import (
+    EmptyPayload,
     raise_invalid,
 )
 
@@ -48,15 +51,9 @@ router = APIRouter(tags=["code"])
 async def get_code_documentation(
     di: Di,
     language: str = "python",
-    perspective: str = "editor",
-    include_runtime_namespace_extras: bool = False,
 ) -> CodeDocumentationResponse:
     return await op_flows_code_documentation(
-        CodeDocumentationPayload(
-            language=language,
-            perspective=perspective,
-            include_runtime_namespace_extras=include_runtime_namespace_extras,
-        ),
+        CodeDocumentationPayload(language=language),
         user=require_context().user,
         di=di,
     )
@@ -80,6 +77,11 @@ async def get_code_templates(
         user=require_context().user,
         di=di,
     )
+
+
+@router.get("/allowance", response_model=SandboxAllowance)
+async def get_code_allowance(di: Di) -> SandboxAllowance:
+    return await op_flows_code_allowance(EmptyPayload(), user=require_context().user, di=di)
 
 
 @router.get("/editor-state")
@@ -116,9 +118,9 @@ async def get_flow_functions(di: Di, flow_id: str) -> FlowFunctionsResponse:
 
 
 @router.get("/tool-source")
-async def get_tool_source(di: Di, tool_path: str) -> SourceResponse:
+async def get_tool_source(di: Di, tool_path: str, language: str) -> SourceResponse:
     try:
-        payload = CodeToolSourcePayload.model_validate({"tool_path": tool_path})
+        payload = CodeToolSourcePayload.model_validate({"tool_path": tool_path, "language": language})
     except ValidationError as exc:
         raise_invalid(exc)
     return await op_flows_code_tool_source(

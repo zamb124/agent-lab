@@ -517,20 +517,13 @@ export class FlowsEmployeeSettingsModal extends PlatformFormModal {
     override renderFooter() {
         const busy = this._update.busy === true;
         const canSubmit = this._canSubmit();
-        return html`
-            <platform-button @click=${() => this.close()}>
-                ${this.t('common.action_cancel')}
-            </platform-button>
-            <platform-button
-                variant="primary"
-                ?disabled=${!canSubmit || busy}
-                @click=${() => {
-                    void this._onSubmit();
-                }}
-            >
-                ${this.t('employee_settings_modal.action_save')}
-            </platform-button>
-        `;
+        return this.renderSubmitFooter({
+            label: this.t('employee_settings_modal.action_save'),
+            cancelLabel: this.t('common.action_cancel'),
+            busy: busy,
+            disabled: !canSubmit,
+            submit: () => this._onSubmit(),
+        });
     }
 
     override async _onSubmit() {

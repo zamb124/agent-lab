@@ -12,7 +12,7 @@ from apps.flows.src.runtime.agent_skill_runtime import (
     require_agent_skill_runtime_host,
 )
 from apps.flows.src.services.flow_ui_cards import show_skill_activity
-from apps.flows.src.tools.decorator import tool
+from apps.flows.src.tools.sandbox_tool import SandboxTool
 from apps.flows.tools.tool_access import STANDARD_USER_TOOL_GROUPS
 from core.clients.files_client import FilesClient
 from core.files.file_ref import FileRef
@@ -87,7 +87,7 @@ async def activate_agent_skill(host: AgentSkillRuntimeHost, skill_id: str) -> bo
     return True
 
 
-@tool(
+@SandboxTool.declare(
     name="load_agent_skill",
     description=(
         "Load full Agent Skill instructions into context and unlock that skill's tools. "
@@ -133,7 +133,7 @@ async def load_agent_skill(agent_skill_id: str, *, state: "ExecutionState") -> J
     return result
 
 
-@tool(
+@SandboxTool.declare(
     name="read_agent_skill_reference",
     description=(
         "Read a Tier-3 methodology/asset file listed in a loaded Agent Skill "

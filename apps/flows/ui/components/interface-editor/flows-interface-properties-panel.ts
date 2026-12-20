@@ -101,7 +101,7 @@ export class FlowsInterfacePropertiesPanel extends PlatformElement {
             box-shadow: var(--accent-glow);
         }
         .html-open:hover { filter: brightness(1.06); }
-        .html-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .html-open:focus-visible { outline: var(--focus-outline); }
         .html-open-mark {
             width: 36px; height: 36px; flex: none; display: grid; place-items: center;
             border-radius: 11px; background: var(--glass-tint-strong);
@@ -124,7 +124,7 @@ export class FlowsInterfacePropertiesPanel extends PlatformElement {
             border: 1px solid var(--border-subtle); background: var(--bg-primary);
             display: grid; place-items: center; cursor: pointer; overflow: hidden; color: var(--text-tertiary);
         }
-        .image-preview:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+        .image-preview:focus-visible { outline: var(--focus-outline); }
         .image-preview img { width: 100%; height: 100%; object-fit: contain; }
         .image-actions { display: flex; flex-wrap: wrap; gap: 6px; }
         .align-field { display: grid; gap: 6px; }

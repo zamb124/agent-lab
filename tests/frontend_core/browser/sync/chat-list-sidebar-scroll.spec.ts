@@ -100,6 +100,47 @@ describe('Sync channel list and sidebar', () => {
 
     afterEach(() => fixtureCleanup());
 
+    it('distinguishes a pending channel list from a confirmed empty result', async () => {
+        const list = await fixture<TestEl>(html`<sync-chat-list></sync-chat-list>`);
+        const picker = await fixture<TestEl>(html`<sync-channel-picker></sync-channel-picker>`);
+        getPlatformBus().dispatch(channelsResource.events.LIST_REQUESTED, null);
+        for (const view of [list, picker]) {
+            await elementUpdated(view);
+            expect(shadow(view).querySelector('platform-empty-state[loading]')).to.exist;
+        }
+        getPlatformBus().dispatch(channelsResource.events.LIST_FAILED, { message: 'unavailable' });
+        await elementUpdated(picker);
+        const retry = qs(shadow(picker), 'platform-empty-state[icon="alert-circle"] platform-button');
+        qs(shadow(retry), 'button').click();
+        await elementUpdated(picker);
+        expect(shadow(picker).querySelector('platform-empty-state[loading]')).to.exist;
+        seedChannels(0);
+        for (const view of [list, picker]) {
+            await elementUpdated(view);
+            expect(shadow(view).querySelector('platform-empty-state:not([loading])')).to.exist;
+        }
+    });
+
+    it('keeps channels accessible in the collapsed navigation', async () => {
+        await ensureTokensLoaded();
+        seedChannels(12);
+        const list = await fixture<TestEl>(html`<sync-chat-list compact style="width:56px;height:220px"></sync-chat-list>`);
+        const content = qs(shadow(list), '.section-content');
+        await waitUntil(() => content.scrollHeight > content.clientHeight);
+        const rows = qsa(content, 'sync-channel-row');
+        expect(rows).to.have.length(12);
+        const first = rows[0];
+        if (!first) throw new Error('Missing first channel in compact navigation');
+        const shortcut = qs(shadow(first), 'button.shortcut');
+        expect(shortcut.title).to.include('Meeting');
+        expect(shortcut.offsetWidth).to.be.greaterThan(0);
+        expect(content.scrollWidth).to.equal(content.clientWidth);
+        list.compact = false;
+        await elementUpdated(list);
+        await elementUpdated(first);
+        expect(qs(shadow(first), '.title').textContent).to.equal(shortcut.title);
+    });
+
     it('показывает список каналов с общей шапкой на поверхности острова в обеих темах', async () => {
         await ensureTokensLoaded();
         const viewport = { width: innerWidth, height: innerHeight };

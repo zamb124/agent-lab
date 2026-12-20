@@ -4,23 +4,16 @@
 
 import { navigationHeading } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
-import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import { sidebarStyles, sidebarNavItemStyles } from '@platform/lib/styles/shared/sidebar.styles.js';
-import { readShellSidebarCollapsed } from '@platform/lib/utils/shell-sidebar-preference.js';
+import { PlatformServiceNavigation } from '@platform/lib/components/layout/platform-service-navigation.js';
 import { getPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js';
-import { PlatformServiceSidebar } from '@platform/lib/components/layout/platform-service-sidebar.js';
 import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/platform-user.js';
-import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
+import type {CSSResultGroup, TemplateResult} from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 
-export class FrontendSidebar extends PlatformElement {
+export class FrontendSidebar extends PlatformServiceNavigation {
     static override styles: CSSResultGroup = [
-        PlatformElement.styles,
-        sidebarStyles,
-        sidebarNavItemStyles,
+        PlatformServiceNavigation.styles,
         css`
-            :host { display: block; height: 100%; }
             .nav-icon {
                 width: 32px; height: 32px;
                 display: flex; align-items: center; justify-content: center;
@@ -30,7 +23,6 @@ export class FrontendSidebar extends PlatformElement {
             }
             .nav-item.active .nav-icon, .nav-item:hover .nav-icon { color: inherit; }
             .nav-icon platform-icon { display: flex; }
-            .nav-label { flex: 1; }
             .services-section {
                 padding-top: var(--space-4);
                 border-top: 1px solid var(--glass-border-subtle);
@@ -53,28 +45,15 @@ export class FrontendSidebar extends PlatformElement {
                 border-color: var(--glass-border-subtle);
                 color: var(--text-primary); transform: translateX(4px);
             }
-            platform-service-sidebar[collapsed] .nav-label,
             platform-service-sidebar[collapsed] .section-title,
             platform-service-sidebar[collapsed] .service-link span:not(.nav-icon) { display: none; }
-            platform-service-sidebar[collapsed] .nav-item,
             platform-service-sidebar[collapsed] .service-link { justify-content: center; padding: var(--space-3); }
-            platform-service-sidebar[collapsed] .nav-item:hover,
             platform-service-sidebar[collapsed] .service-link:hover { transform: none; }
         `,
     ];
 
-    static override properties: PropertyDeclarations = {
-        collapsed: { type: Boolean, reflect: true },
-        mobileOpen: { type: Boolean, reflect: true, attribute: 'mobile-open' },
-    }
-    declare collapsed: boolean;
-    declare mobileOpen: boolean;
-;
-
     constructor() {
         super();
-        this.collapsed = readShellSidebarCollapsed();
-        this.mobileOpen = false;
         this._routeKeySel = this.select((s) => s.router && s.router.routeKey);
         this._authSel = this.select((s) => ({
             activeCompanyId: s.auth.activeCompanyId,
@@ -82,24 +61,6 @@ export class FrontendSidebar extends PlatformElement {
     }
     private _routeKeySel: SelectController<any>;
     private _authSel: SelectController<any>;
-
-
-    _shell() {
-        const root = this.renderRoot;
-        if (!root) return null;
-        const shell = root.querySelector('platform-service-sidebar');
-        if (shell === null) return null;
-        if (!(shell instanceof PlatformServiceSidebar)) {
-            throw new Error('frontend-sidebar: service sidebar required');
-        }
-        return shell;
-    }
-    closeMobile() { this._shell()?.closeMobile(); }
-
-    _navigate(routeKey: string) {
-        this.navigate(routeKey);
-        this.closeMobile();
-    }
 
     override render(): TemplateResult {
         const currentView = this._routeKeySel.value || 'dashboard';
@@ -109,16 +70,10 @@ export class FrontendSidebar extends PlatformElement {
         const brand = getPlatformBrandBootstrap();
         const logoText = (brand === undefined || brand === null || typeof brand.platformName !== 'string' ? '' : brand.platformName).toUpperCase();
 
-        return html`
-            <platform-service-sidebar
-                logo-src="/static/core/assets/service_logos/frontend_logo.svg"
-                logo-text=${logoText}
-                ?logo-opens-services=${true}
-                ?collapsed=${this.collapsed}
-                ?mobile-open=${this.mobileOpen}
-                @collapse-change=${(e: CustomEvent) => { this.collapsed = e.detail.collapsed; }}
-                @mobile-change=${(e: CustomEvent) => { this.mobileOpen = e.detail.open; }}
-            >
+        return this.renderServiceSidebar(
+            '/static/core/assets/service_logos/frontend_logo.svg',
+            logoText,
+            html`
                 <nav>
                     ${this._renderNavItem('dashboard', 'chart', t('console_sidebar.dashboard', 'Dashboard'), currentView)}
                     ${this._renderNavItem('team', 'user', t('console_sidebar.team', 'Team'), currentView)}
@@ -152,18 +107,13 @@ export class FrontendSidebar extends PlatformElement {
                         <span>${t('console_sidebar.docs_link', 'Documentation')}</span>
                     </a>
                 </div>
-
-                <div slot="footer">
-                    <platform-user block></platform-user>
-                    <platform-deployment-version base-url="/frontend" footer></platform-deployment-version>
-                </div>
-            </platform-service-sidebar>
-        `;
+            `,
+        );
     }
 
     _renderNavItem(view: string, icon: string, label: string, currentView: string) {
         return html`
-            <button class="nav-item ${currentView === view ? 'active' : ''}" @click=${() => this._navigate(view)}>
+            <button class="nav-item ${currentView === view ? 'active' : ''}" @click=${() => this.navigate(view)}>
                 <span class="nav-icon"><platform-icon name=${icon} size="18"></platform-icon></span>
                 <span class="nav-label">${label}</span>
             </button>

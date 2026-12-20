@@ -5,6 +5,7 @@
  * (detail = { startPercent, endPercent }).
  */
 
+import { compactGraphPanel } from '../styles/crm-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
@@ -156,7 +157,7 @@ export class CRMGraphTimeline extends PlatformElement {
                 .slider { width: 160px; }
             }
 
-            @media (max-width: 767px) {
+            ${compactGraphPanel(css`
                 :host {
                     width: auto;
                     display: grid;
@@ -179,7 +180,7 @@ export class CRMGraphTimeline extends PlatformElement {
                     width: var(--platform-bottom-nav-tap-target);
                     height: var(--platform-bottom-nav-tap-target);
                 }
-            }
+            `)}
         `,
     ];
 

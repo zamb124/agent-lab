@@ -273,6 +273,76 @@ describe('conversationTurn', () => {
         ]);
     });
 
+    it('keeps each response and its activity before the corresponding ask_user answer on resume and reload', () => {
+        const store = new FlowUIStore();
+        store.resetContext('c1');
+        const ask = { id: 'ask', name: 'ask_user', arguments: { question: 'When?' } };
+        const history = [
+            { messageId: 'first', role: 'ROLE_USER', parts: [{ text: 'Plan' }] },
+            { messageId: 'q', role: 'ROLE_AGENT', parts: [{ text: 'First step' }], metadata: { tool_calls: [ask] } },
+            { messageId: 'reply', role: 'ROLE_USER', parts: [{ text: 'July' }] },
+        ];
+        const artifacts = [
+            dataArtifact('memory:recall:m', { hit_count: 2 }),
+            textArtifact('response', 'First step'),
+            dataArtifact('tool_call:ask', { tool: 'ask_user', tool_call_id: 'ask', args: ask.arguments }),
+        ];
+        store.setStreaming(true);
+        store.setPending({ text: 'July', files: [], action: null, messageId: 'reply' });
+        store.applyFrame({ result: { task: task({
+            status: { state: 'TASK_STATE_INPUT_REQUIRED', message: { parts: [{ text: 'When?' }] } }, history, artifacts,
+        }) } });
+        store.activeTaskId = 't1';
+        const resumed = conversationTurns(store, DEFAULT_SETTINGS, 'en')[0];
+        expect(resumed).toMatchObject({ settled: false, interrupt: null, text: '', activity: [] });
+        expect(resumed?.entries.map(e => e.text)).toEqual(['Plan', 'First step', 'When?', 'July']);
+        expect(resumed?.entries[1]?.activity?.map(item => item.kind)).toEqual(['memory']);
+        store.applyFrame({ result: { statusUpdate: { taskId: 't1', contextId: 'c1', status: { state: 'TASK_STATE_COMPLETED' } } } });
+        expect(store.taskRunning).toBe(false);
+        const restored = conversationTurn(task({
+            history: [...history, { role: 'ROLE_AGENT', parts: [{ text: 'July' }], metadata: { tool_call_id: 'ask' } },
+                { role: 'ROLE_AGENT', parts: [{ text: 'Ready' }] }],
+            artifacts: [...artifacts, textArtifact('response', 'Ready', { artifactId: 'second' })],
+        }), DEFAULT_SETTINGS, 'en');
+        expect([...restored.entries.map(e => e.text), restored.text]).toEqual(['Plan', 'First step', 'When?', 'July', 'Ready']);
+    });
+
+    it('preserves repeated answers, separate questions and matching activity through multiple interruptions', () => {
+        const first = { id: 'a', name: 'ask_user', arguments: { question: 'Dates?' } };
+        const second = { id: 'b', name: 'ask_user', arguments: { question: 'Flights?' } };
+        const history = [
+            { role: 'ROLE_USER', parts: [{ text: 'Trip' }] },
+            ...[first, second].flatMap(call => [
+                { role: 'ROLE_AGENT', metadata: { tool_calls: [call] } },
+                { role: 'ROLE_USER', parts: [{ text: 'Yes' }] },
+                { role: 'ROLE_AGENT', parts: [{ text: 'Yes' }], metadata: { tool_call_id: call.id } },
+            ]),
+        ];
+        const artifacts = [
+            ...[first, second].flatMap(({ id, arguments: args }) => [
+                textArtifact('reasoning', id, { artifactId: 'thought-' + id }),
+                textArtifact('response', 'Next', { artifactId: 'response-' + id }),
+                dataArtifact('tool_call:' + id, { tool: 'ask_user', tool_call_id: id, args }),
+            ]),
+            textArtifact('response', 'Ready'),
+        ];
+        const turn = conversationTurn(task({ history, artifacts }), { show_reasoning: true }, 'en');
+        expect([...turn.entries.map(e => e.text), turn.text]).toEqual(['Trip', 'Next', 'Dates?', 'Yes', 'Next', 'Flights?', 'Yes', 'Ready']);
+        expect(turn.entries.flatMap(e => e.activity?.map(a => a.detail) ?? [])).toEqual(['a', 'b']);
+        expect(turn.reasoning).toBe('');
+        expect(conversationTurn(task({ history, artifacts }), {}, 'en').entries.flatMap(e => e.activity ?? [])).toEqual([]);
+    });
+
+    it('hides memory independently from tools and keeps repeated replies in different exchanges', () => {
+        const result = conversationTurn(task({
+            history: ['A', 'B', 'A'].map((text, i) => ({ role: i === 1 ? 'ROLE_AGENT' : 'ROLE_USER', parts: [{ text }] })),
+            artifacts: [dataArtifact('memory:retain:m', { written_count: 1 }),
+                dataArtifact('tool_call:t', { tool: 'search', tool_call_id: 't' }), textArtifact('response', 'B')],
+        }), { show_memory: false }, 'en');
+        expect(result.activity.map(item => item.label)).toEqual(['search']);
+        expect([...result.entries.map(e => e.text), result.text]).toEqual(['A', 'B', 'A', 'B']);
+    });
+
     it('keeps the user message of a streaming turn: SUBMITTED snapshot first, then status/artifact frames', () => {
         const store = new FlowUIStore();
         store.resetContext('c1');

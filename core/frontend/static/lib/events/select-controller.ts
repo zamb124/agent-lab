@@ -16,24 +16,14 @@ import type { PlatformBusLike } from './bus-singleton.js';
 import type { PlatformBusState } from './bus-state.js';
 import { isPlainRecord } from './payload.js';
 
-function unknownItems(value: unknown): unknown[] | null {
-    if (!Array.isArray(value)) return null;
-    const items: unknown[] = [];
-    for (const item of value) items.push(item);
-    return items;
-}
-
 function _shallowEqual(a: unknown, b: unknown): boolean {
     if (a === b) return true;
     if (a === null || b === null || a === undefined || b === undefined) return false;
     if (typeof a !== 'object' || typeof b !== 'object') return false;
-    const leftItems = unknownItems(a);
-    const rightItems = unknownItems(b);
-    if (leftItems !== null || rightItems !== null) {
-        if (leftItems === null || rightItems === null) return false;
-        if (leftItems.length !== rightItems.length) return false;
-        for (let index = 0; index < leftItems.length; index += 1) {
-            if (leftItems[index] !== rightItems[index]) return false;
+    if (Array.isArray(a) || Array.isArray(b)) {
+        if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+        for (let index = 0; index < a.length; index += 1) {
+            if (a[index] !== b[index]) return false;
         }
         return true;
     }

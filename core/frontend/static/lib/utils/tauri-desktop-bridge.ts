@@ -11,12 +11,14 @@ import type { ApprovalDecision } from './desktop-ipc/ApprovalDecision.js';
 import type { ApprovalRequest } from './desktop-ipc/ApprovalRequest.js';
 import type { Credentials } from './desktop-ipc/Credentials.js';
 import type { FlowSummary } from './desktop-ipc/FlowSummary.js';
+import type { McpNext } from './desktop-ipc/McpNext.js';
+import type { McpClient } from './desktop-ipc/McpClient.js';
 import type { PermissionMode } from './desktop-ipc/PermissionMode.js';
 import type { RepositoryAction } from './desktop-ipc/RepositoryAction.js';
 import type { RepositoryReview } from './desktop-ipc/RepositoryReview.js';
 import type { WorkspaceInfo } from './desktop-ipc/WorkspaceInfo.js';
 
-export type { ApprovalDecision, ApprovalRequest, Credentials, FlowSummary, PermissionMode, WorkspaceInfo, RepositoryAction, RepositoryReview };
+export type { ApprovalDecision, ApprovalRequest, Credentials, FlowSummary, McpClient, McpNext, PermissionMode, WorkspaceInfo, RepositoryAction, RepositoryReview };
 
 /** `app.withGlobalTauri` манифеста Tauri: API окна без npm-пакетов в бандле. */
 interface TauriGlobal {
@@ -89,6 +91,9 @@ export const desktopIpc = {
     cancelLocalTools: (leaseId: string) => invoke<void>('cancel_local_tools', { leaseId }),
     resolveApproval: (approvalId: string, decision: ApprovalDecision) =>
         invoke<void>('resolve_approval', { approvalId, decision }),
+    manageMcp: () => invoke<void>('manage_mcp'),
+    mcpClients: () => invoke<McpClient[]>('mcp_clients'),
+    connectMcp: (client: McpClient) => invoke<McpNext>('connect_mcp', { client }),
     listAgents: () => invoke<FlowSummary[]>('list_agents'),
     setTrayLabels: (open: string, quit: string) => invoke<void>('set_tray_labels', { open, quit }),
     restartApp: () => invoke<void>('restart_app'),

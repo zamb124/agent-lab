@@ -10,7 +10,7 @@ import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/fields/platform-field.js';
-import '../components/worktracker-icon-action.js';
+import '@platform/lib/components/platform-button.js';
 
 export class WorktrackerQueuesPage extends PlatformPage {
     static i18nNamespace = 'worktracker';
@@ -157,13 +157,11 @@ export class WorktrackerQueuesPage extends PlatformPage {
         const queues = this._queues.items;
         return html`
             <page-header .title=${this.t('queues_page.title')}>
-                <worktracker-icon-action
-                    slot="actions"
-                    icon="plus"
-                    .title=${this.t('queues_page.create')}
-                    ?active=${this._showCreate}
-                    @action=${() => this._toggleCreate()}
-                ></worktracker-icon-action>
+                <platform-button slot="actions" icon="plus" variant="primary"
+                    aria-label=${this.t('queues_page.create')}
+                    aria-expanded=${this._showCreate}
+                    @click=${() => this._toggleCreate()}
+                ></platform-button>
             </page-header>
             ${this._showCreate ? html`
                 <section class="create-card">

@@ -40,6 +40,15 @@ class A2AClientError(Exception):
     """A2A client protocol or transport error."""
 
 
+class A2ATaskFailed(A2AClientError):
+    """The peer returned a valid task in a failed terminal state."""
+
+    def __init__(self, task: JsonObject) -> None:
+        self.task: JsonObject = task
+        status = require_json_object(task["status"], "A2A result.status")
+        super().__init__(f"A2A task failed: {_extract_task_status_message(status) or 'unknown error'}")
+
+
 def _extract_task_status_message(status_obj: JsonObject) -> str | None:
     message_value = status_obj.get("message")
     if not isinstance(message_value, dict):
@@ -352,8 +361,7 @@ class A2AClient:
             ) from exc
 
         if status == "failed":
-            error_msg = _extract_task_status_message(status_obj)
-            raise A2AClientError(f"A2A task failed: {error_msg or 'unknown error'}")
+            raise A2ATaskFailed(task_result)
 
         artifacts = _require_artifacts(task_result)
         response_text = task_response_text(task_result) or ""

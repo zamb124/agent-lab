@@ -71,8 +71,8 @@ def _execution_context(*, namespace: str) -> CapabilityExecutionContext:
     )
 
 
-async def test_documents_capabilities_in_manifest(sandbox_di) -> None:
-    manifest = await sandbox_di.capability_registry.manifest()
+async def test_documents_capabilities_in_manifest(sandbox_client) -> None:
+    manifest = await sandbox_client.manifest()
     names = {item.name for item in manifest.capabilities}
     assert "documents.create_catalog" in names
     assert "documents.create_empty" in names
@@ -84,7 +84,7 @@ async def test_documents_capabilities_in_manifest(sandbox_di) -> None:
 async def test_documents_capability_create_catalog_and_empty(
     frontend_di,
     unique_id: str,
-sandbox_di) -> None:
+sandbox_client) -> None:
     company = await Company.get("system")
     assert company is not None
     user = await User.get("system")
@@ -92,11 +92,10 @@ sandbox_di) -> None:
     namespace = f"docs-cap-{unique_id}"
     await seed_namespace_via_repo(frontend_di, "system", namespace)
 
-    registry = sandbox_di.capability_registry
     context = _execution_context(namespace=namespace)
 
     with _namespace_context(user=user, company=company, namespace=namespace):
-        catalog_response = await registry.call(
+        catalog_response = await sandbox_client.call(
             CapabilityCallRequest(
                 context=context,
                 name="documents.create_catalog",
@@ -109,7 +108,7 @@ sandbox_di) -> None:
     catalog_id = catalog.get("catalog_id")
     assert isinstance(catalog_id, str) and catalog_id.strip()
 
-    empty_response = await registry.call(
+    empty_response = await sandbox_client.call(
         CapabilityCallRequest(
             context=context,
             name="documents.create_empty",

@@ -25,8 +25,10 @@
 | Шаг | Где | Что сделать |
 |-----|-----|-------------|
 | 2.1.1 | **Identifiers** → **+** | Тип **App IDs** → **App**. |
-| 2.1.2 | **Bundle ID**: явный (Explicit), например `com.company.app` — **должен совпадать** с тем, что в Xcode / Capacitor для iOS. |
+| 2.1.2 | **Bundle ID** выберите явный (Explicit). Скопируйте ID из [каталога](../config/products.json). Он должен совпадать в Xcode, Capacitor и Android. Для Linnex Agents это `io.linnex.agents.app`. |
 | 2.1.3 | Возможности (Capabilities) | Включить то, что реально использует **нативный** код: **Push Notifications**, **Associated Domains**. **Sign in with Apple** на App ID — только если есть нативный вход Apple; **веб-логин Apple** внутри WKWebView настраивается через **Services ID** + домен/return URL у Apple, не через «Primary App ID». |
+
+Для каждого приложения также нужны отдельные идентификаторы и профили расширений `<bundle>.NotificationService` и `<bundle>.LiveTimer`. До отправки проверь наличие обоих расширений в архиве и совпадение их версии и номера сборки с приложением. [Проверки уведомлений](PUSH_PARITY.md).
 
 ### 2.1a Services ID (Sign in with Apple для веба, OAuth на бэкенде)
 

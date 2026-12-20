@@ -166,7 +166,7 @@ export class PlatformWorkItemBoard extends PlatformElement {
             throw new Error('platform-work-item-board: item.work_item_id required');
         }
         const pending = moves.pendingMoves[item.work_item_id];
-        if (pending !== undefined && pending.state !== item.state) {
+        if (pending?.state !== undefined) {
             return pending.state;
         }
         if (typeof item.state !== 'string' || item.state.length === 0) {
@@ -280,9 +280,9 @@ export class PlatformWorkItemBoard extends PlatformElement {
                                     ? html`<div class="empty">${this.t('work_item.board_empty')}</div>`
                                     : colItems.map((item) => {
                                         const pending = moves === null ? undefined : moves.pendingMoves[item.work_item_id];
-                                        const moving = pending !== undefined && pending.state !== item.state;
+                                        const moving = pending !== undefined;
                                         const failure = moves === null || moving ? undefined : moves.moveErrors[item.work_item_id];
-                                        const shown = moving ? { ...item, state: pending.state } : item;
+                                        const shown = pending?.state !== undefined ? { ...item, state: pending.state } : item;
                                         return html`
                                             <div
                                                 class="card-wrap ${this._draggingId === item.work_item_id ? 'dragging' : ''}"

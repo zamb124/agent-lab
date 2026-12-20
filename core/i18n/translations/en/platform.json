@@ -1,4 +1,11 @@
 {
+    "sandbox_time": {
+        "resource": "Code builds and runs",
+        "title": "Code · {minutes} free minutes every month",
+        "remaining": "{minutes} min {seconds} s left",
+        "empty": "Free time used up",
+        "terms": "Then ₽{price}/s. All builds and runs share one company allowance. Resets on {date} at 00:00 UTC."
+    },
     "agent_plan": {
         "status": {
             "completed": "completed",
@@ -333,6 +340,8 @@
         "barcode_empty": "Barcode value is empty",
         "barcode_not_found": "Barcode not found",
         "below_min_order": "Order total is below the minimum",
+        "program_capacity_exceeded": "Your company has reached its program image storage limit. Reduce build outputs or free up space.",
+        "sandbox_slot_busy": "Your company is already running code. Retry when that task finishes.",
         "billing_balance_blocked": "Insufficient company balance",
         "bot_token_required": "Bot token is required",
         "categories_reorder_incomplete": "Category order must include every shop category",
@@ -806,8 +815,6 @@
         "format_list": "Bulleted list",
         "format_toggle": "Show formatting",
         "format_toolbar": "Formatting",
-        "fullscreen_enter": "Fullscreen",
-        "fullscreen_exit": "Exit fullscreen",
         "insert_loop": "loop",
         "insert_state_ref": "Insert @state:path",
         "insert_var_ref": "Insert @var:name",
@@ -847,6 +854,8 @@
         "view_modes": "View mode"
     },
     "menu": {
+        "show_description": "Show description",
+        "hide_description": "Collapse description",
         "more_actions": "More actions",
         "agent_download": "Download {platformName} Desktop",
         "apps": "Apps",
@@ -980,6 +989,7 @@
         "type_object": "Object",
         "type_string": "Text"
     },
+    "filters": "Filters",
     "segmented_close": "Remove segment",
     "service_switcher": {
         "close": "Close",

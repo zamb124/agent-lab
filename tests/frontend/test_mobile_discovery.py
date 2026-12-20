@@ -91,7 +91,7 @@ class MobileDiscoveryTest(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(payload["prefer_related_applications"])
 
     def test_apple(self) -> None:
-        body = '{"resultCount":1,"results":[{"trackId":6847119804,"bundleId":"io.linnex-agents.app"}]}'
+        body = '{"resultCount":1,"results":[{"trackId":6849604780,"bundleId":"io.linnex.agents.app"}]}'
         self.assertEqual(listing(AGENTS, "apple", 200, body), "live")
         self.assertEqual(listing(HOME, "apple", 200, body), "unknown")
         self.assertEqual(listing(HOME, "apple", 200, '{"resultCount":0,"results":[]}'), "absent")

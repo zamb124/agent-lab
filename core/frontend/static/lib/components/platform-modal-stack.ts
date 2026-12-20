@@ -1,4 +1,5 @@
 import { mobileShell } from '../utils/mobile-shell.js';
+import { observeModalLayers } from '../utils/modal-z-stack.js';
 /**
  * platform-modal-stack — единственное место, где модалка попадает в DOM.
  *
@@ -45,23 +46,22 @@ export class PlatformModalStack extends PlatformElement {
         this._closing = new Set();
     }
 
-    private _nativeOpen = false;
-    private readonly _nativeBack = () => {
-        const top = this._stackSel.value.at(-1);
-        if (top && !top.closing) this.dispatch(CoreEvents.UI_MODAL_CLOSE, { id: top.id });
-    };
+    private _stopObserving: (() => void) | undefined;
 
-    override disconnectedCallback(): void {
-        if (this._nativeOpen) this._setNativeOpen(false);
-        super.disconnectedCallback();
+    override connectedCallback(): void {
+        super.connectedCallback();
+        const shell = mobileShell;
+        if (shell) {
+            this._stopObserving = observeModalLayers(this.ownerDocument, open => {
+                void shell.modal({ open });
+            });
+        }
     }
 
-    private _setNativeOpen(open: boolean): void {
-        if (!mobileShell || open === this._nativeOpen) return;
-        this._nativeOpen = open;
-        if (open) window.addEventListener('linnex-back', this._nativeBack);
-        else window.removeEventListener('linnex-back', this._nativeBack);
-        void mobileShell.modal({ open });
+    override disconnectedCallback(): void {
+        this._stopObserving?.();
+        this._stopObserving = undefined;
+        super.disconnectedCallback();
     }
 
     override createRenderRoot(): this {
@@ -70,7 +70,6 @@ export class PlatformModalStack extends PlatformElement {
 
     override updated(): void {
         const stack = this._stackSel.value;
-        this._setNativeOpen(stack.length > 0);
         const wantIds = new Set(stack.map((m) => m.id));
 
         for (const [id, el] of Array.from(this._mounted.entries())) {
@@ -131,7 +130,8 @@ export class PlatformModalStack extends PlatformElement {
                     await el.requestPlatformClose();
                 } else {
                     el.open = false;
-                    await waitForPlatformMotion(el, { fallbackMs: 180 });
+                    if (el instanceof PlatformElement) await el.updateComplete;
+                    await waitForPlatformMotion(el);
                 }
             } finally {
                 this._closing.delete(id);

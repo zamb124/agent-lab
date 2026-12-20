@@ -20,7 +20,7 @@ The component provides the shared platform interface for resizable split. The im
 ## Public contract
 
 - Public reactive properties: `size`, `minSize`, `maxSize`, `side`, `storageKey`, `storageScope`, `disabled`, `collapsed`, `collapsedSize`.
-- DOM events emitted by the implementation: `split-resize`.
+- DOM events emitted by the implementation: `split-resize`. During a drag, the splitter applies the latest pointer movement once per frame. Releasing the pointer applies any pending movement and saves the width. Escape, pointer cancellation and window blur restore the initial width.
 - Significant rendered elements: `platform-resizable-split`.
 
 ## Variants and states

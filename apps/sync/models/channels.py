@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from apps.sync.models.common import UserBrief
 
@@ -145,6 +145,15 @@ class ChannelCreate(BaseModel):
             "Иначе берётся `Namespace.sync_settings.speech_to_chat_enabled` или false."
         ),
     )
+
+    @model_validator(mode="after")
+    def validate_topic(self) -> Self:
+        if self.type == ChannelType.TOPIC:
+            if not self.namespace or not self.namespace.strip():
+                raise ValueError("topic requires namespace")
+            if not self.name or not self.name.strip():
+                raise ValueError("topic requires name")
+        return self
 
 
 class ChannelUpdate(BaseModel):

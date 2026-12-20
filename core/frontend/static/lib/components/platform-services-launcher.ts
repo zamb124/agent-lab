@@ -11,7 +11,8 @@ import './platform-icon.js';
 import { PLATFORM_SERVICES } from '../utils/platform-services-catalog.js';
 import type { PlatformServiceEntry } from '../utils/platform-services-catalog.js';
 import type { SelectController } from '../events/select-controller.js';
-import { buildServiceEntryUrl, isStandalonePwaMode } from '../utils/build-service-entry-url.js';
+import { isStandaloneOrNativeAppShell, openUrlSameWindowOrTab } from '../utils/native-app-shell.js';
+import { buildServiceEntryUrl } from '../utils/build-service-entry-url.js';
 
 const HEALTH_DOT: Readonly<Record<string, string>> = {
     healthy: 'var(--success)',
@@ -140,8 +141,7 @@ export class PlatformServicesLauncher extends PlatformElement {
             }
             a.tile:focus-visible,
             button.tile:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: 3px;
+                outline: var(--focus-outline);
             }
             a.tile:focus-visible:not(:active),
             button.tile:focus-visible:not(:active) {
@@ -325,11 +325,7 @@ export class PlatformServicesLauncher extends PlatformElement {
             return;
         }
         const url = buildServiceEntryUrl(serviceId);
-        if (isStandalonePwaMode()) {
-            window.location.href = url;
-        } else {
-            window.open(url, '_blank', 'noopener,noreferrer');
-        }
+        openUrlSameWindowOrTab(url);
     }
 
     _onTileClick(e: Event, serviceId: string): void {
@@ -405,7 +401,7 @@ export class PlatformServicesLauncher extends PlatformElement {
                 style=${brandStyle}
                 @click=${(e: Event) => {
                     e.stopPropagation();
-                    if (isStandalonePwaMode()) {
+                    if (isStandaloneOrNativeAppShell()) {
                         e.preventDefault();
                         this._onTileClick(e, id);
                     }

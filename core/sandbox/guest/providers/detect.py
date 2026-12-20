@@ -17,17 +17,20 @@ from core.sandbox.guest.models import DetectionResult, GuestInvokeKind, GuestLan
 from core.sandbox.guest.providers.models import (
     SANDBOX_TOML_NAME,
     ComposerJson,
+    LockfileName,
     SandboxToml,
 )
 from core.sandbox.guest.providers.toml import parse_sandbox_toml
 
-_PYTHON_MARKERS = ("uv.lock", "pyproject.toml", "requirements.txt", "poetry.lock", "pipfile.lock")
-_NODE_MARKERS = ("package.json",)
-_GO_MARKERS = ("go.mod",)
-_RUST_MARKERS = ("Cargo.toml",)
-_JAVA_MARKERS = ("pom.xml", "build.gradle", "build.gradle.kts")
-_RUBY_MARKERS = ("Gemfile",)
-_PHP_MARKERS = ("composer.json",)
+_MARKERS = {
+    GuestLanguage.PYTHON: (LockfileName.UV.value, "pyproject.toml", "requirements.txt", "poetry.lock", "Pipfile.lock"),
+    GuestLanguage.NODE: ("package.json",),
+    GuestLanguage.GO: ("go.mod",),
+    GuestLanguage.RUST: ("Cargo.toml",),
+    GuestLanguage.JAVA: ("pom.xml", "build.gradle", "build.gradle.kts"),
+    GuestLanguage.RUBY: ("Gemfile",),
+    GuestLanguage.PHP: ("composer.json",),
+}
 _DOTNET_MARKERS_RE = re.compile(r"\.(csproj|fsproj|sln)$")
 
 
@@ -38,10 +41,14 @@ def detect_language(tree: Mapping[str, bytes]) -> DetectionResult:
     evidence: list[str] = []
     warnings: list[str] = []
 
-    if language is None:
-        language, evidence = _detect_marker_language(root)
-    else:
+    lock = manifest.build.lock if manifest else None
+    if language is not None:
         evidence.append(f"{SANDBOX_TOML_NAME}: language={language}")
+    elif lock:
+        language = lock.language
+        evidence.append(f"{SANDBOX_TOML_NAME}: build.lock.file={lock.file}")
+    else:
+        language, evidence = _detect_marker_language(root)
 
     if language is None:
         if manifest is not None and manifest.invoke.argv:
@@ -55,8 +62,21 @@ def detect_language(tree: Mapping[str, bytes]) -> DetectionResult:
             )
             raise ValueError(message)
 
-    result = _suggest_for_language(language, tree, root, warnings)
-    return _merge_manifest(result, manifest, evidence, warnings)
+    if manifest is not None and manifest.invoke.argv:
+        evidence.append(f"{SANDBOX_TOML_NAME}: invoke.argv override")
+        result = _result(language, list(manifest.invoke.argv))
+    else:
+        result = _suggest_for_language(language, tree, root, warnings)
+    warnings = [*result.warnings, *_dependency_warnings(language, root, manifest)]
+    return DetectionResult(
+        language=language,
+        evidence=[*evidence, *result.evidence],
+        suggested_argv=result.suggested_argv,
+        suggested_kind=manifest.invoke.kind if manifest and manifest.invoke.kind else result.suggested_kind,
+        suggested_listen_port=manifest.invoke.listen_port if manifest else result.suggested_listen_port,
+        apt=list(dict.fromkeys([*manifest.build.apt, *manifest.runtime.apt])) if manifest else [],
+        warnings=warnings,
+    )
 
 
 def _sandbox_manifest(tree: Mapping[str, bytes]) -> SandboxToml | None:
@@ -70,27 +90,46 @@ def _root_file_names(tree: Mapping[str, bytes]) -> frozenset[str]:
     return frozenset(path for path in tree if "/" not in path)
 
 
+def _project_marker(language: GuestLanguage, root: frozenset[str]) -> str | None:
+    if language == GuestLanguage.DOTNET:
+        return min((name for name in root if _DOTNET_MARKERS_RE.search(name)), default=None)
+    return next((name for name in _MARKERS.get(language, ()) if name in root), None)
+
+
+def _dependency_warnings(
+    language: GuestLanguage, root: frozenset[str], manifest: SandboxToml | None
+) -> list[str]:
+    if manifest and (lock := manifest.build.lock):
+        required = (lock.file,) if lock.file == LockfileName.UV else (lock.file, *_MARKERS[language])
+        return [f"Для сборки добавьте {name} в корень проекта." for name in required if name not in root]
+    if manifest and (manifest.build.steps or manifest.runtime.dependencies):
+        return []
+    supported = next((name for name in LockfileName if name.language == language), None)
+    if supported and supported in root:
+        roots = " Для Python перечислите пакеты в build.lock.roots." if supported == LockfileName.UV else ""
+        return [
+            f"Файл {supported} найден. Для установки зависимостей укажите в sandbox.toml "
+            + f'build.lock.file = "{supported}" и перечислите результаты сборки в build.outputs.' + roots
+        ]
+    marker = _project_marker(language, root)
+    if not marker:
+        return []
+    hint = (
+        f'Добавьте {supported} и укажите build.lock.file = "{supported}" в sandbox.toml.'
+        if supported
+        else "Укажите файлы в build.dependencies и команды сборки в build.steps или приложите готовую программу."
+    )
+    return [f"Зависимости из {marker} автоматически не устанавливаются. {hint}"]
+
+
 def _detect_marker_language(
     root: frozenset[str],
 ) -> tuple[GuestLanguage | None, list[str]]:
-    checks: tuple[tuple[GuestLanguage, tuple[str, ...]], ...] = (
-        (GuestLanguage.PYTHON, _PYTHON_MARKERS),
-        (GuestLanguage.NODE, _NODE_MARKERS),
-        (GuestLanguage.GO, _GO_MARKERS),
-        (GuestLanguage.RUST, _RUST_MARKERS),
-        (GuestLanguage.JAVA, _JAVA_MARKERS),
-        (GuestLanguage.RUBY, _RUBY_MARKERS),
-        (GuestLanguage.PHP, _PHP_MARKERS),
-    )
-    hits: list[tuple[GuestLanguage, str]] = []
-    for language, markers in checks:
-        for marker in markers:
-            if marker in root:
-                hits.append((language, marker))
-                break
-    dotnet = sorted(name for name in root if _DOTNET_MARKERS_RE.search(name))
-    if dotnet:
-        hits.append((GuestLanguage.DOTNET, dotnet[0]))
+    hits = [
+        (language, marker)
+        for language in (*_MARKERS, GuestLanguage.DOTNET)
+        if (marker := _project_marker(language, root))
+    ]
     if not hits:
         return None, []
     first_language, first_marker = hits[0]
@@ -118,49 +157,6 @@ def _suggest_for_language(
         GuestLanguage.GENERIC: _suggest_generic,
     }
     return suggesters[language](tree, root, warnings)
-
-
-def _merge_manifest(
-    result: DetectionResult,
-    manifest: SandboxToml | None,
-    evidence: list[str],
-    warnings: list[str],
-) -> DetectionResult:
-    merged_evidence = [*evidence, *result.evidence]
-    argv = result.suggested_argv
-    kind = result.suggested_kind
-    listen_port = result.suggested_listen_port
-    apt = list(result.apt)
-    merged_warnings = [*result.warnings, *warnings]
-    if manifest is None:
-        return DetectionResult(
-            language=result.language,
-            evidence=merged_evidence,
-            suggested_argv=argv,
-            suggested_kind=kind,
-            suggested_listen_port=listen_port,
-            apt=apt,
-            warnings=merged_warnings,
-        )
-    if manifest.invoke.argv:
-        argv = list(manifest.invoke.argv)
-        merged_evidence.append(f"{SANDBOX_TOML_NAME}: invoke.argv override")
-    if manifest.invoke.kind is not None:
-        kind = manifest.invoke.kind
-    if manifest.invoke.listen_port is not None:
-        listen_port = manifest.invoke.listen_port
-    for package in manifest.build.apt:
-        if package not in apt:
-            apt.append(package)
-    return DetectionResult(
-        language=result.language,
-        evidence=merged_evidence,
-        suggested_argv=argv,
-        suggested_kind=kind,
-        suggested_listen_port=listen_port,
-        apt=apt,
-        warnings=merged_warnings,
-    )
 
 
 def _result(
@@ -287,15 +283,15 @@ def _suggest_go(
     )
     if len(cmd_dirs) == 1:
         evidence.append(f"cmd/{cmd_dirs[0]} — один командный пакет")
-        return _result(GuestLanguage.GO, ["/app/server"], evidence=evidence)
+        return _result(GuestLanguage.GO, ["./server"], evidence=evidence, warnings=["Опишите сборку server в sandbox.toml."])
     if "main.go" in root:
         evidence.append("main.go в корне")
-        return _result(GuestLanguage.GO, ["/app/server"], evidence=evidence)
+        return _result(GuestLanguage.GO, ["./server"], evidence=evidence, warnings=["Опишите сборку server в sandbox.toml."])
     if cmd_dirs:
         warnings.append(
-            f"несколько cmd-пакетов ({', '.join(cmd_dirs)}): сборка берёт первый, укажите invoke_argv явно"
+            f"Найдено несколько пакетов в cmd ({', '.join(cmd_dirs)}). Укажите build.steps, build.outputs и invoke.argv."
         )
-        return _result(GuestLanguage.GO, ["/app/server"], evidence=evidence, warnings=warnings)
+        return _result(GuestLanguage.GO, [], evidence=evidence, warnings=warnings)
     warnings.append("go-пакет не найден (ни main.go в корне, ни cmd/<name>/): укажите invoke_argv вручную")
     return _result(GuestLanguage.GO, [], evidence=evidence, warnings=warnings)
 
@@ -312,7 +308,7 @@ def _suggest_rust(
             name = parsed.package.name
     if name:
         evidence.append(f"Cargo.toml package.name={name}")
-        return _result(GuestLanguage.RUST, [f"/app/{name}"], evidence=evidence)
+        return _result(GuestLanguage.RUST, [f"./{name}"], evidence=evidence, warnings=[f"Опишите сборку {name} в sandbox.toml."])
     warnings.append("Cargo.toml package.name не найден: укажите invoke_argv вручную")
     return _result(GuestLanguage.RUST, [], evidence=evidence, warnings=warnings)
 
@@ -330,7 +326,7 @@ def _suggest_java(
     )
     return _result(
         GuestLanguage.JAVA,
-        ["java", "-jar", "/app/app.jar"],
+        ["java", "-jar", "./app.jar"],
         evidence=evidence,
         warnings=warnings,
     )
@@ -448,7 +444,7 @@ def _suggest_dotnet(
             evidence.append(f"csproj вложенный: {project.rsplit('/', 1)[0]}/, не в корне")
         return _result(
             GuestLanguage.DOTNET,
-            ["dotnet", f"/app/{assembly}.dll"],
+            ["dotnet", f"./{assembly}.dll"],
             evidence=evidence,
             warnings=["dotnet: проверьте имя dll, при отличии укажите invoke_argv вручную"],
         )
@@ -460,6 +456,6 @@ def _suggest_generic(
     _tree: Mapping[str, bytes], _root: frozenset[str], warnings: list[str]
 ) -> DetectionResult:
     warnings.append(
-        "generic: язык не определён — runtime-окружение только debian slim + apt из sandbox.toml"
+        "Укажите команду invoke.argv и готовые Linux-файлы в runtime.executables или опишите сборку."
     )
     return _result(GuestLanguage.GENERIC, [], warnings=warnings)

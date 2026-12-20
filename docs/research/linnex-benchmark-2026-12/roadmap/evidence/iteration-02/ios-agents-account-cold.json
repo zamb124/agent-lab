@@ -1,0 +1,108 @@
+{
+  "foreground": 1376,
+  "inspector_start": 1496,
+  "/login": 1887,
+  "/static/frontend/index.js": 2442,
+  "/frontend/api/auth/me": 2662,
+  "/frontend/api/companies/me": 2818,
+  "/flows/": 2996,
+  "/flows/static/index.js": 3247,
+  "/flows/api/auth/me": 3614,
+  "/flows/api/companies/me": 3759,
+  "switch": 3814,
+  "destination": 4042,
+  "interactive": 5370,
+  "requests": [
+    {
+      "route": "/login",
+      "start_ms": 1887,
+      "status": 200,
+      "headers_ms": 50,
+      "body_ms": 50
+    },
+    {
+      "route": "/static/frontend/index.js",
+      "start_ms": 2442,
+      "status": 304,
+      "headers_ms": 6,
+      "body_ms": 7
+    },
+    {
+      "route": "/frontend/api/auth/me",
+      "start_ms": 2662,
+      "status": 200,
+      "headers_ms": 144,
+      "body_ms": 145
+    },
+    {
+      "route": "/frontend/api/companies/me",
+      "start_ms": 2818,
+      "status": 200,
+      "headers_ms": 103,
+      "body_ms": 103
+    },
+    {
+      "route": "/flows/",
+      "start_ms": 2996,
+      "status": 200,
+      "headers_ms": 76,
+      "body_ms": 76
+    },
+    {
+      "route": "/flows/static/index.js",
+      "start_ms": 3247,
+      "status": 304,
+      "headers_ms": 42,
+      "body_ms": 43
+    },
+    {
+      "route": "/flows/api/auth/me",
+      "start_ms": 3614,
+      "status": 200,
+      "headers_ms": 124,
+      "body_ms": 124
+    },
+    {
+      "route": "/flows/api/companies/me",
+      "start_ms": 3759,
+      "status": 200,
+      "headers_ms": 90,
+      "body_ms": 90
+    },
+    {
+      "route": "switch",
+      "start_ms": 3814,
+      "status": 200,
+      "headers_ms": 195,
+      "body_ms": 195
+    },
+    {
+      "route": "destination",
+      "start_ms": 4042,
+      "status": 200,
+      "headers_ms": 64,
+      "body_ms": 64
+    },
+    {
+      "route": "/flows/static/index.js",
+      "start_ms": 4173,
+      "status": 304,
+      "headers_ms": 141,
+      "body_ms": 141
+    },
+    {
+      "route": "/flows/api/auth/me",
+      "start_ms": 4655,
+      "status": 200,
+      "headers_ms": 231,
+      "body_ms": 232
+    },
+    {
+      "route": "/flows/api/companies/me",
+      "start_ms": 4904,
+      "status": 200,
+      "headers_ms": 100,
+      "body_ms": 100
+    }
+  ]
+}

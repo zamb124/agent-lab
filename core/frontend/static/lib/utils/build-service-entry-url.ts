@@ -2,9 +2,10 @@
  * Построение URL входа в сервисный UI (тот же контракт, что и в platform-user).
  */
 
+import { isCapacitorNativePlatform } from './native-app-shell.js';
 import { PLATFORM_SERVICES } from './platform-services-catalog.js';
 
-const SERVICE_DEV_PORTS = Object.freeze({
+const SERVICE_DEV_PORTS: Readonly<Record<string, string>> = Object.freeze({
     flows: '8001',
     frontend: '8002',
     crm: '8003',
@@ -20,35 +21,6 @@ const SERVICE_DEV_PORTS = Object.freeze({
     grafana: '3000',
 });
 
-function devPort(serviceId: string): string {
-    switch (serviceId) {
-        case 'flows': return SERVICE_DEV_PORTS.flows;
-        case 'frontend': return SERVICE_DEV_PORTS.frontend;
-        case 'crm': return SERVICE_DEV_PORTS.crm;
-        case 'rag': return SERVICE_DEV_PORTS.rag;
-        case 'sync': return SERVICE_DEV_PORTS.sync;
-        case 'worktracker': return SERVICE_DEV_PORTS.worktracker;
-        case 'documents': return SERVICE_DEV_PORTS.documents;
-        case 'wiki': return SERVICE_DEV_PORTS.wiki;
-        case 'stock': return SERVICE_DEV_PORTS.stock;
-        case 'shop': return SERVICE_DEV_PORTS.shop;
-        case 'geo': return SERVICE_DEV_PORTS.geo;
-        case 'litserve': return SERVICE_DEV_PORTS.litserve;
-        case 'grafana': return SERVICE_DEV_PORTS.grafana;
-        default:
-            throw new Error(`buildServiceEntryUrl: unknown service id "${serviceId}"`);
-    }
-}
-
-function navigatorStandalone(navigator: Navigator): boolean {
-    const nav: unknown = navigator;
-    if (typeof nav !== 'object' || nav === null) {
-        throw new Error('isStandalonePwaMode: navigator is required');
-    }
-    if (!('standalone' in nav)) return false;
-    return nav.standalone === true;
-}
-
 function isLocalHost(hostname: string): boolean {
     return (
         hostname === 'localhost'
@@ -56,6 +28,16 @@ function isLocalHost(hostname: string): boolean {
         || hostname.endsWith('.localhost')
         || hostname.endsWith('.lvh.me')
     );
+}
+
+function serviceUrl(serviceId: string, path: string): string {
+    const { hostname, port, protocol } = window.location;
+    if (isCapacitorNativePlatform() || !isLocalHost(hostname)) return path;
+    const targetPort = SERVICE_DEV_PORTS[serviceId];
+    if (!Object.hasOwn(SERVICE_DEV_PORTS, serviceId) || !targetPort) {
+        throw new Error(`buildServiceEntryUrl: unknown service id "${serviceId}"`);
+    }
+    return port === targetPort ? path : `${protocol}//${hostname}:${targetPort}${path}`;
 }
 
 /**
@@ -71,7 +53,7 @@ export function buildServiceEntryUrl(serviceId: string): string {
     if (serviceId === 'grafana') {
         const hostname = window.location.hostname;
         if (isLocalHost(hostname)) {
-            return `${window.location.protocol}//${hostname}:${SERVICE_DEV_PORTS.grafana}/`;
+            return `${window.location.protocol}//${hostname}:${SERVICE_DEV_PORTS['grafana']}/`;
         }
         const hostParts = hostname.split('.');
         if (hostParts.length >= 2) {
@@ -80,17 +62,7 @@ export function buildServiceEntryUrl(serviceId: string): string {
         }
         return `${window.location.protocol}//grafana.${hostname}/`;
     }
-    const servicePath =
-        serviceId === 'frontend' ? '/dashboard' : serviceId === 'documents' ? '/documents' : `/${serviceId}`;
-    const hostname = window.location.hostname;
-    if (!isLocalHost(hostname)) {
-        return servicePath;
-    }
-    const targetPort = devPort(serviceId);
-    if (window.location.port === targetPort) {
-        return servicePath;
-    }
-    return `${window.location.protocol}//${hostname}:${targetPort}${servicePath}`;
+    return serviceUrl(serviceId, serviceId === 'frontend' ? '/dashboard' : `/${serviceId}`);
 }
 
 /**
@@ -123,19 +95,5 @@ export function buildFrontendPublicPath(path: string): string {
     if (typeof path !== 'string' || path.length === 0 || !path.startsWith('/')) {
         throw new Error('buildFrontendPublicPath: path must be a non-empty string starting with /');
     }
-    const hostname = window.location.hostname;
-    if (!isLocalHost(hostname)) {
-        return path;
-    }
-    const targetPort = SERVICE_DEV_PORTS.frontend;
-    if (window.location.port === targetPort) {
-        return path;
-    }
-    return `${window.location.protocol}//${hostname}:${targetPort}${path}`;
-}
-
-export function isStandalonePwaMode(): boolean {
-    const mq = window.matchMedia('(display-mode: standalone)');
-    if (mq && mq.matches) return true;
-    return navigatorStandalone(window.navigator);
+    return serviceUrl('frontend', path);
 }

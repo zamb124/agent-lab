@@ -177,7 +177,7 @@ export class FlowsCodeExamplesModal extends PlatformModal {
                 font-size: var(--text-sm);
                 cursor: pointer;
                 user-select: none;
-                transition: background var(--motion-fast), color var(--motion-fast);
+                transition: background var(--motion-duration-micro), color var(--motion-duration-micro);
             }
             .examples-category:hover {
                 background: var(--glass-tint-medium);
@@ -235,7 +235,7 @@ export class FlowsCodeExamplesModal extends PlatformModal {
                 color: var(--text-primary);
                 cursor: pointer;
                 user-select: none;
-                transition: border-color var(--motion-fast), background var(--motion-fast), transform var(--motion-fast);
+                transition: border-color var(--motion-duration-micro), background var(--motion-duration-micro), transform var(--motion-duration-micro);
             }
             .examples-card:hover {
                 border-color: var(--accent);

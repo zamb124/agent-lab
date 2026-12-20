@@ -1,0 +1,262 @@
+{
+  "/login": 1536,
+  "/static/frontend/index.js": 1646,
+  "frontend_api": 1662,
+  "/frontend/api/auth/me": 2444,
+  "/flows/": 6892,
+  "/flows/static/index.js": 8046,
+  "/flows/api/auth/me": 8587,
+  "/flows/api/companies/me": 8650,
+  "interface": 8736,
+  "ListTasks": 8847,
+  "registry": 9220,
+  "sessions": 9314,
+  "launch_return": 9663,
+  "inspector_start": 9663,
+  "interactive": 9694,
+  "document_frame_ms": 6224,
+  "document_composer_ms": 6832,
+  "document_sample_ms": 7210,
+  "composer_lower_ms": 9315,
+  "composer_upper_ms": 9321,
+  "/login_body_ms": 17,
+  "/flows/_body_ms": 56,
+  "/flows/api/auth/me_body_ms": 29,
+  "interface_body_ms": 48,
+  "ListTasks_body_ms": 115,
+  "registry_body_ms": 47,
+  "model_options": 1,
+  "launch_reads": 1,
+  "native_first_route_ms": 8515,
+  "streaming_at_result": 0,
+  "result_to_verified_ms": 26,
+  "switch": 10085,
+  "requests": [
+    {
+      "route": "/login",
+      "start_ms": 1536,
+      "status": 200,
+      "headers_ms": 17,
+      "body_ms": 17
+    },
+    {
+      "route": "/static/frontend/index.js",
+      "start_ms": 1646,
+      "status": 304,
+      "headers_ms": 6,
+      "body_ms": 6
+    },
+    {
+      "route": "frontend_api",
+      "start_ms": 1662,
+      "status": 200,
+      "headers_ms": 12,
+      "body_ms": 12
+    },
+    {
+      "route": "/frontend/api/auth/me",
+      "start_ms": 2444,
+      "status": 200,
+      "headers_ms": 34,
+      "body_ms": 34
+    },
+    {
+      "route": "/flows/",
+      "start_ms": 6892,
+      "status": 200,
+      "headers_ms": 56,
+      "body_ms": 56
+    },
+    {
+      "route": "/flows/static/index.js",
+      "start_ms": 8046,
+      "status": 304,
+      "headers_ms": 52,
+      "body_ms": 52
+    },
+    {
+      "route": "frontend_api",
+      "start_ms": 8167,
+      "status": 200,
+      "headers_ms": 35,
+      "body_ms": 36
+    },
+    {
+      "route": "/flows/api/auth/me",
+      "start_ms": 8587,
+      "status": 200,
+      "headers_ms": 29,
+      "body_ms": 29
+    },
+    {
+      "route": "/flows/api/companies/me",
+      "start_ms": 8650,
+      "status": 200,
+      "headers_ms": 25,
+      "body_ms": 25
+    },
+    {
+      "route": "interface",
+      "start_ms": 8736,
+      "status": 200,
+      "headers_ms": 47,
+      "body_ms": 48
+    },
+    {
+      "route": "ListTasks",
+      "start_ms": 8847,
+      "status": 200,
+      "headers_ms": 115,
+      "body_ms": 115
+    },
+    {
+      "route": "registry",
+      "start_ms": 9220,
+      "status": 200,
+      "headers_ms": 47,
+      "body_ms": 47
+    },
+    {
+      "route": "sessions",
+      "start_ms": 9314,
+      "status": 200,
+      "headers_ms": 26,
+      "body_ms": 27
+    },
+    {
+      "route": "/flows/api/companies/me",
+      "start_ms": 9916,
+      "status": 200,
+      "headers_ms": 14,
+      "body_ms": 14
+    },
+    {
+      "route": "switch",
+      "start_ms": 10085,
+      "status": 200,
+      "headers_ms": 28,
+      "body_ms": 28
+    },
+    {
+      "route": "/flows/",
+      "start_ms": 10314,
+      "status": 200,
+      "headers_ms": 15,
+      "body_ms": 15
+    },
+    {
+      "route": "/flows/static/index.js",
+      "start_ms": 10483,
+      "status": 304,
+      "headers_ms": 8,
+      "body_ms": 8
+    },
+    {
+      "route": "frontend_api",
+      "start_ms": 10539,
+      "status": 200,
+      "headers_ms": 10,
+      "body_ms": 10
+    },
+    {
+      "route": "/flows/api/auth/me",
+      "start_ms": 10782,
+      "status": 200,
+      "headers_ms": 22,
+      "body_ms": 22
+    },
+    {
+      "route": "/flows/api/companies/me",
+      "start_ms": 10843,
+      "status": 200,
+      "headers_ms": 16,
+      "body_ms": 16
+    },
+    {
+      "route": "interface",
+      "start_ms": 10912,
+      "status": 200,
+      "headers_ms": 22,
+      "body_ms": 22
+    },
+    {
+      "route": "ListTasks",
+      "start_ms": 10969,
+      "status": 200,
+      "headers_ms": 105,
+      "body_ms": 105
+    },
+    {
+      "route": "sessions",
+      "start_ms": 11134,
+      "status": 200,
+      "headers_ms": 35,
+      "body_ms": 35
+    }
+  ],
+  "scenario_disconnects": [],
+  "cold_runs": [
+    {
+      "/login": 2303,
+      "/static/frontend/index.js": 2657,
+      "frontend_api": 2823,
+      "/frontend/api/auth/me": 3123,
+      "/flows/": 3719,
+      "/flows/static/index.js": 3991,
+      "/flows/api/auth/me": 4269,
+      "/flows/api/companies/me": 4325,
+      "interface": 4365,
+      "ListTasks": 4416,
+      "registry": 4620,
+      "sessions": 4687,
+      "launch_return": 5409,
+      "inspector_start": 5409,
+      "interactive": 5506,
+      "document_frame_ms": 1174,
+      "document_composer_ms": 1498,
+      "document_sample_ms": 2335,
+      "composer_lower_ms": 4680,
+      "composer_upper_ms": 4693,
+      "/login_body_ms": 22,
+      "/flows/_body_ms": 25,
+      "/flows/api/auth/me_body_ms": 25,
+      "interface_body_ms": 37,
+      "ListTasks_body_ms": 45,
+      "registry_body_ms": 29,
+      "model_options": 1,
+      "launch_reads": 1,
+      "native_first_route_ms": 3901
+    },
+    {
+      "/login": 1536,
+      "/static/frontend/index.js": 1646,
+      "frontend_api": 1662,
+      "/frontend/api/auth/me": 2444,
+      "/flows/": 6892,
+      "/flows/static/index.js": 8046,
+      "/flows/api/auth/me": 8587,
+      "/flows/api/companies/me": 8650,
+      "interface": 8736,
+      "ListTasks": 8847,
+      "registry": 9220,
+      "sessions": 9314,
+      "launch_return": 9663,
+      "inspector_start": 9663,
+      "interactive": 9694,
+      "document_frame_ms": 6224,
+      "document_composer_ms": 6832,
+      "document_sample_ms": 7210,
+      "composer_lower_ms": 9315,
+      "composer_upper_ms": 9321,
+      "/login_body_ms": 17,
+      "/flows/_body_ms": 56,
+      "/flows/api/auth/me_body_ms": 29,
+      "interface_body_ms": 48,
+      "ListTasks_body_ms": 115,
+      "registry_body_ms": 47,
+      "model_options": 1,
+      "launch_reads": 1,
+      "native_first_route_ms": 8515
+    }
+  ]
+}

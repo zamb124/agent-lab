@@ -1,6 +1,17 @@
 /** Единые состояния действий в кнопке, ссылке и нативной форме. */
 import { css } from 'lit';
 
+/** A labelled platform-button becomes a square icon in a constrained toolbar. */
+export const iconCommandStyles = css`
+    --platform-button-icon-size: var(--control-height);
+    --platform-button-icon-radius: var(--radius-md);
+    --button-height: var(--control-height);
+    --platform-command-label: none;
+    --platform-command-padding: 0;
+    --platform-command-width: 100%;
+    --btn-radius: var(--radius-md);
+`;
+
 export const buttonStyles = css`
     .btn {
         box-sizing: border-box;
@@ -128,8 +139,7 @@ export const buttonStyles = css`
     }
 
     .btn:focus-visible, .btn-icon:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 2px;
+        outline: var(--focus-outline);
     }
 
     /* Sizes */

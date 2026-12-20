@@ -708,18 +708,7 @@ applications:
     port: 8029
     replicas: 1
     serviceName: sandbox
-    command:
-      - granian
-      - --interface
-      - asgi
-      - apps.sandbox.main:app
-      - --host
-      - "0.0.0.0"
-      - --port
-      - "8029"
-      - --http
-      - auto
-      - --ws
+    command: ["/usr/local/bin/sandbox", "serve"]
     resources:
       requests:
         cpu: 500m

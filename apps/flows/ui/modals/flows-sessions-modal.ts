@@ -13,7 +13,7 @@ import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import '@platform/lib/components/platform-button.js';
-import '@platform/lib/components/platform-icon.js';
+import { PlatformFilterBar } from '@platform/lib/components/platform-filter-bar.js';
 import { renderLoadError } from '@platform/lib/components/platform-empty-state.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -49,7 +49,6 @@ export class FlowsSessionsModal extends PlatformModal {
         css`
             :host {
                 --modal-width: min(1180px, calc(100vw - 24px));
-                --flows-sessions-filter-gap: var(--space-2);
             }
             .flows-sessions-body {
                 min-width: 0;
@@ -59,45 +58,13 @@ export class FlowsSessionsModal extends PlatformModal {
                 flex-direction: column;
                 gap: var(--space-3);
             }
-            .flows-sessions-filters {
-                min-width: 0;
-                padding: var(--space-3);
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-xl);
-                background: var(--glass-solid-subtle);
-            }
-            .flows-sessions-filters-one-row {
+            platform-filter-bar { flex-shrink: 0; margin-bottom: 0; }
+            .filter-actions {
                 display: flex;
-                flex-wrap: wrap;
-                gap: var(--flows-sessions-filter-gap);
-                align-items: stretch;
-                min-width: 0;
-            }
-            .flows-sessions-filter {
-                min-width: 0;
-                flex: 1 1 13rem;
-            }
-            .flows-sessions-filter--branch {
-                flex: 0.8 1 10rem;
-            }
-            .flows-sessions-filter--date {
-                flex: 1 1 12rem;
-            }
-            .flows-sessions-filter platform-field,
-            .flows-sessions-filter platform-date-picker,
-            .flows-sessions-filter platform-searchable-combobox {
-                width: 100%;
-                min-width: 0;
-                max-width: 100%;
-                display: block;
-            }
-            .flows-sessions-filter-actions {
-                flex: 0 0 auto;
-                display: inline-flex;
                 align-items: center;
-                justify-content: center;
                 gap: var(--space-2);
-                margin-left: auto;
+                justify-content: flex-end;
+                flex-wrap: wrap;
             }
             .flows-sessions-col-session {
                 width: 40%;
@@ -110,20 +77,6 @@ export class FlowsSessionsModal extends PlatformModal {
             }
             .flows-sessions-col-actions {
                 width: 18%;
-            }
-            @media (max-width: 760px) {
-                .flows-sessions-filters {
-                    padding: var(--space-2);
-                    border-radius: var(--radius-lg);
-                }
-                .flows-sessions-filter {
-                    flex-basis: 100%;
-                }
-                .flows-sessions-filter-actions {
-                    width: 100%;
-                    margin-left: 0;
-                    justify-content: flex-end;
-                }
             }
         `,
     ];
@@ -209,6 +162,11 @@ export class FlowsSessionsModal extends PlatformModal {
         }
     }
 
+    private get filterCount(): number {
+        return [this._filterUserId, this._filterFlowId !== this.flowId, this._filterBranchId,
+            this._dateFromValue, this._dateToValue].filter(Boolean).length;
+    }
+
     _buildLoadPayload() {
         const payload: Record<string, string | number> = { limit: 200 };
         if (this._filterUserId.length > 0) {
@@ -233,6 +191,11 @@ export class FlowsSessionsModal extends PlatformModal {
         this._sessions.load(this._buildLoadPayload());
     }
 
+    private _collapseFilters() {
+        const filters = this.renderRoot.querySelector('platform-filter-bar');
+        if (filters instanceof PlatformFilterBar) filters.collapse();
+    }
+
     _applyFromUi() {
         const root = this.renderRoot;
         if (root) {
@@ -243,6 +206,7 @@ export class FlowsSessionsModal extends PlatformModal {
                 el.flush();
             }
         }
+        this._collapseFilters();
         this._loadSessions();
     }
 
@@ -252,11 +216,12 @@ export class FlowsSessionsModal extends PlatformModal {
         this._filterBranchId = '';
         this._dateFromValue = null;
         this._dateToValue = null;
+        this._collapseFilters();
         this._loadSessions();
     }
 
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
+    override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
         if (changed.has('flowId')) {
             this._filterFlowId = this.flowId;
             this._loadSessions();
@@ -351,7 +316,7 @@ export class FlowsSessionsModal extends PlatformModal {
             </td></tr>`;
         }
         if (!items.length) {
-            const filtered = this._filterUserId || this._filterBranchId || this._dateFromValue || this._dateToValue || this._filterFlowId !== this.flowId;
+            const filtered = this.filterCount > 0;
             return html`<tr><td colspan="4">
                 <platform-empty-state compact icon="chat" title=${this.t(filtered ? 'sessions_modal.no_matches' : 'sessions_modal.empty')}>
                     ${filtered ? html`<platform-button variant="secondary" @click=${this._resetFilters}>${this.t('sessions_modal.filter_reset')}</platform-button>` : nothing}
@@ -382,36 +347,27 @@ export class FlowsSessionsModal extends PlatformModal {
                 <td class="record-controls flows-sessions-col-actions" data-label=${this.t('sessions_modal.col_actions')}>
                     <div class="record-actions">
                         <platform-button
-                            icon-only
+                            icon-only icon="chat"
                             variant="primary"
-                            title=${this.t('sessions_modal.continue_aria')}
                             aria-label=${this.t('sessions_modal.continue_aria')}
                             data-action="resume"
                             ?disabled=${!route}
                             @click=${() => this._open(s)}
-                        >
-                            <platform-icon name="chat" size="18"></platform-icon>
-                        </platform-button>
+                        ></platform-button>
                         <platform-button
-                            icon-only
+                            icon-only icon="trace-timeline"
                             variant="secondary"
-                            title=${this.t('sessions_modal.history_aria')}
                             aria-label=${this.t('sessions_modal.history_aria')}
                             ?disabled=${!id}
                             @click=${() => this._openDurableHistory(s)}
-                        >
-                            <platform-icon name="trace-timeline" size="18"></platform-icon>
-                        </platform-button>
+                        ></platform-button>
                         <platform-button
-                            icon-only
+                            icon-only icon="trash"
                             variant="ghost"
-                            title=${this.t('sessions_modal.delete_btn')}
                             aria-label=${this.t('sessions_modal.delete_btn')}
                             ?disabled=${!id}
                             @click=${() => this._delete(s)}
-                        >
-                            <platform-icon name="trash" size="14"></platform-icon>
-                        </platform-button>
+                        ></platform-button>
                     </div>
                 </td>
             </tr>
@@ -426,80 +382,71 @@ export class FlowsSessionsModal extends PlatformModal {
     override renderBody() {
         return html`
             <div class="flows-sessions-body">
-                <div class="flows-sessions-filters" part="filters">
-                    <div class="flows-sessions-filters-one-row">
-                        <platform-searchable-combobox
-                            class="flows-sessions-filter"
-                            density="compact"
-                            .value=${this._filterUserId}
-                            .options=${this._userFilterOptions()}
-                            .label=${this.t('sessions_modal.filter_user')}
-                            placeholder=${this.t('sessions_modal.filter_empty')}
-                            emptyLabel=${this.t('sessions_modal.filter_empty')}
-                            aria-label=${this.t('sessions_modal.filter_user_aria')}
-                            @change=${this._onUserFilterCombobox}
-                        ></platform-searchable-combobox>
-                        <platform-searchable-combobox
-                            class="flows-sessions-filter"
-                            density="compact"
-                            .value=${this._filterFlowId}
-                            .options=${this._flowFilterOptions()}
-                            .label=${this.t('sessions_modal.filter_flow')}
-                            placeholder=${this.t('sessions_modal.filter_empty')}
-                            emptyLabel=${this.t('sessions_modal.filter_empty')}
-                            aria-label=${this.t('sessions_modal.filter_flow_aria')}
-                            @change=${this._onFlowFilterCombobox}
-                        ></platform-searchable-combobox>
-                        <platform-field
-                            class="flows-sessions-filter flows-sessions-filter--branch"
-                            type="string"
-                            mode="edit"
-                            pill-density="compact"
-                            .value=${this._filterBranchId}
-                            .label=${this.t('sessions_modal.filter_branch')}
-                            .placeholder=${this.t('sessions_modal.filter_empty')}
-                            @change=${(e: CustomEvent) => {
-                                this._filterBranchId = e.detail.value;
-                            }}
-                        ></platform-field>
-                        <div class="flows-sessions-filter flows-sessions-filter--date">
-                            <platform-date-picker
-                                compact
-                                mode="datetime"
-                                .label=${this.t('sessions_modal.filter_date_from')}
-                                .value=${this._dateFromValue}
-                                @change=${this._onDateFrom}
-                            ></platform-date-picker>
-                        </div>
-                        <div class="flows-sessions-filter flows-sessions-filter--date">
-                            <platform-date-picker
-                                compact
-                                mode="datetime"
-                                .label=${this.t('sessions_modal.filter_date_to')}
-                                .value=${this._dateToValue}
-                                @change=${this._onDateTo}
-                            ></platform-date-picker>
-                        </div>
-                        <div class="flows-sessions-filter-actions">
-                            <platform-button
-                                variant="primary"
-                                title=${this.t('sessions_modal.filter_apply_aria')}
-                                aria-label=${this.t('sessions_modal.filter_apply_aria')}
-                                @click=${() => this._applyFromUi()}
-                            >
-                                ${this.t('sessions_modal.filter_apply')}
-                            </platform-button>
-                            <platform-button
-                                variant="secondary"
-                                title=${this.t('sessions_modal.filter_reset_aria')}
-                                aria-label=${this.t('sessions_modal.filter_reset_aria')}
-                                @click=${() => this._resetFilters()}
-                            >
-                                ${this.t('sessions_modal.filter_reset')}
-                            </platform-button>
-                        </div>
+                <platform-filter-bar grid part="filters" .activeCount=${this.filterCount}>
+                    <platform-searchable-combobox
+                        density="compact"
+                        .value=${this._filterUserId}
+                        .options=${this._userFilterOptions()}
+                        .label=${this.t('sessions_modal.filter_user')}
+                        placeholder=${this.t('sessions_modal.filter_empty')}
+                        emptyLabel=${this.t('sessions_modal.filter_empty')}
+                        aria-label=${this.t('sessions_modal.filter_user_aria')}
+                        @change=${this._onUserFilterCombobox}
+                    ></platform-searchable-combobox>
+                    <platform-searchable-combobox
+                        density="compact"
+                        .value=${this._filterFlowId}
+                        .options=${this._flowFilterOptions()}
+                        .label=${this.t('sessions_modal.filter_flow')}
+                        placeholder=${this.t('sessions_modal.filter_empty')}
+                        emptyLabel=${this.t('sessions_modal.filter_empty')}
+                        aria-label=${this.t('sessions_modal.filter_flow_aria')}
+                        @change=${this._onFlowFilterCombobox}
+                    ></platform-searchable-combobox>
+                    <platform-field
+                        type="string"
+                        mode="edit"
+                        pill-density="compact"
+                        .value=${this._filterBranchId}
+                        .label=${this.t('sessions_modal.filter_branch')}
+                        .placeholder=${this.t('sessions_modal.filter_empty')}
+                        @change=${(e: CustomEvent) => {
+                            this._filterBranchId = e.detail.value;
+                        }}
+                    ></platform-field>
+                    <platform-date-picker
+                        compact
+                        mode="datetime"
+                        .label=${this.t('sessions_modal.filter_date_from')}
+                        .value=${this._dateFromValue}
+                        @change=${this._onDateFrom}
+                    ></platform-date-picker>
+                    <platform-date-picker
+                        compact
+                        mode="datetime"
+                        .label=${this.t('sessions_modal.filter_date_to')}
+                        .value=${this._dateToValue}
+                        @change=${this._onDateTo}
+                    ></platform-date-picker>
+                    <div slot="actions" class="filter-actions">
+                        <platform-button
+                            variant="primary"
+                            title=${this.t('sessions_modal.filter_apply_aria')}
+                            aria-label=${this.t('sessions_modal.filter_apply_aria')}
+                            @click=${() => this._applyFromUi()}
+                        >
+                            ${this.t('sessions_modal.filter_apply')}
+                        </platform-button>
+                        <platform-button
+                            variant="secondary"
+                            title=${this.t('sessions_modal.filter_reset_aria')}
+                            aria-label=${this.t('sessions_modal.filter_reset_aria')}
+                            @click=${() => this._resetFilters()}
+                        >
+                            ${this.t('sessions_modal.filter_reset')}
+                        </platform-button>
                     </div>
-                </div>
+                </platform-filter-bar>
                 <div class="records-table-scroll">
                     <table class="records-table">
                         <thead>

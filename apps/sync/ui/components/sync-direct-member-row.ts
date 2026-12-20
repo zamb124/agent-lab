@@ -11,11 +11,11 @@
 
 import type { ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
+import { chatShortcut, chatShortcutStyles } from './sync-chat-shortcut.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import type { PlatformEvent } from '@platform/lib/events/contract.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
-import { PlatformServiceSidebar } from '@platform/lib/components/layout/platform-service-sidebar.js';
 import { resolveDisplayName } from '../_helpers/sync-id-resolvers.js';
 import { resolveAvatarImageSrc } from '@platform/lib/utils/placeholder-avatar.js';
 import { initialsFromName, syncAvatarHueVar } from '../_helpers/sync-hue.js';
@@ -25,9 +25,11 @@ import { SYNC_CHANNELS_CREATED } from '../events/types.js';
 
 export class SyncDirectMemberRow extends PlatformElement {
     static override properties: PropertyDeclarations = {
+        compact: { type: Boolean, reflect: true },
         member: { type: Object },
         _avatarImgFailed: { state: true },
     };
+    declare compact: boolean;
     declare member: Record<string, unknown> | null;
     declare _avatarImgFailed: unknown;
 
@@ -101,29 +103,15 @@ export class SyncDirectMemberRow extends PlatformElement {
             text-overflow: ellipsis;
         }
 
-        @media (min-width: 768px) {
-            :host-context(platform-service-sidebar[collapsed]) .row-inner {
-                justify-content: center;
-                width: 100%;
-                max-width: 100%;
-                margin: 0 0 var(--space-1) 0;
-                padding: var(--space-2);
-            }
-            :host-context(platform-service-sidebar[collapsed]) .text {
-                display: none;
-            }
-            :host-context(platform-service-sidebar[collapsed]) .avatar {
-                width: 36px;
-                height: 36px;
-            }
-        }
+        ${chatShortcutStyles}
     `;
     private _channels: ControllerFor<'sync/channels'>;
     private _avatarMemberSig: string;
-    private _pendingOpenDmPeerId: any;
+    private _pendingOpenDmPeerId: string | null;
 
     constructor() {
         super();
+        this.compact = false;
         this.member = null;
         this._avatarImgFailed = false;
         this._avatarMemberSig = '';
@@ -133,12 +121,6 @@ export class SyncDirectMemberRow extends PlatformElement {
         this.useEvent('sync/channels/create_failed', () => {
             this._pendingOpenDmPeerId = null;
         });
-    }
-
-    _closeSidebarMobile() {
-        const shell = this.closest('platform-service-sidebar');
-        if (!(shell instanceof PlatformServiceSidebar)) return;
-        shell.closeMobile();
     }
 
     _onChannelsCreated(e: PlatformEvent) {
@@ -154,7 +136,6 @@ export class SyncDirectMemberRow extends PlatformElement {
         const channelId = item.channel_id;
         if (typeof channelId !== 'string' || channelId === '') return;
         this.navigate('channel', { channelId });
-        this._closeSidebarMobile();
     }
 
     override updated(changed: PropertyValues<this>): void {
@@ -188,9 +169,9 @@ export class SyncDirectMemberRow extends PlatformElement {
         const existing = this._findDirectChannel();
         if (existing) {
             this.navigate('channel', { channelId: typeof existing.channel_id === 'string' ? existing.channel_id : '' });
-            this._closeSidebarMobile();
             return;
         }
+        if (typeof this.member.user_id !== 'string' || !this.member.user_id) return;
         this._pendingOpenDmPeerId = this.member.user_id;
         this._channels.create({ type: 'direct', member_ids: [this.member.user_id] });
     }
@@ -210,6 +191,7 @@ export class SyncDirectMemberRow extends PlatformElement {
 
     override render(): TemplateResult {
         if (!this.member) return html``;
+        if (this.compact) return chatShortcut(resolveDisplayName(this.member), this._renderAvatar(), this._onClick);
         const subtitle = getPeerPresenceSubtitle(this.member, (k: string, v?: Record<string, string | number> | null) => this.t(k, v));
         return html`
             <div class="row-inner" @click=${this._onClick}>

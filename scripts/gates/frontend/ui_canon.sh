@@ -526,14 +526,10 @@ fi
 
 # 37. Подвал сайдбара: колокольчик живёт внутри <platform-user> в слоте user-toolbar.
 #     Рядом с блоком пользователя он повисает отдельной кнопкой и ломает ряд футера.
-STRAY_NOTIF=$(rg -l "platform-notification-manager" apps -g '*-sidebar.{js,ts}' 2>/dev/null | while read -r file; do
-    if rg -q "<platform-notification-manager(?![^>]*slot=\"user-toolbar\")" -P "$file" 2>/dev/null; then
-        echo "$file"
-    fi
-done)
-if [ -n "$STRAY_NOTIF" ]; then
+if rg -n -U -P '<platform-notification-manager(?![^>]*\sslot="user-toolbar")' apps -g '*-sidebar.{js,ts}' >&2; then
     fail "sidebar footer: <platform-notification-manager> обязан идти slot=\"user-toolbar\" внутри <platform-user> (ui_components.mdc)"
-    echo "$STRAY_NOTIF" >&2
+elif [ "$?" -ne 1 ]; then
+    fail "sidebar footer: ошибка проверки platform-notification-manager"
 fi
 
 if [ "$ERR" -ne 0 ]; then

@@ -14,7 +14,7 @@ import hashlib
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable
-from typing import TYPE_CHECKING, ClassVar, TypeAlias, override
+from typing import TYPE_CHECKING, TypeAlias, override
 
 from pydantic import BaseModel
 
@@ -87,7 +87,7 @@ class BaseTool(ABC):
         (процессный ToolRegistry после register_builtin_tools).
     """
 
-    listed_in_platform_tool_docs: ClassVar[bool] = True
+    listed_in_platform_tool_docs: bool = True
 
     name: str = "base_tool"
     description: str = "Базовый инструмент"
@@ -101,6 +101,22 @@ class BaseTool(ABC):
     confirmation_floor: str = "none"
     idempotency: str = "none"
     argument_sources: dict[str, str] = {}
+
+    @property
+    def input_schema(self) -> JsonObject:
+        """Keep the owner's full schema. Only the LLM projection strips titles."""
+        if self.parameters_model is None:
+            return self.parameters
+        return require_json_object(self.parameters_model.model_json_schema(), self.name)
+
+    @property
+    def result_schema(self) -> JsonObject:
+        """Unconstrained JSON for operations that have no typed output yet."""
+        if self.output_schema is None:
+            return {"description": "JSON result with no declared shape."}
+        if not self.output_schema:
+            raise ValueError(f"Empty tool output schema: {self.name}")
+        return self.output_schema
 
     def get_tags(self) -> list[str]:
         """Возвращает теги/группы тула."""

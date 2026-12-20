@@ -121,11 +121,13 @@ export class PlatformSegmentedControl extends PlatformElement {
                 width: 100%;
             }
             :host([orientation='vertical']) .root {
+                border-radius: var(--radius-lg);
                 flex-direction: column;
                 width: 100%;
                 align-items: stretch;
             }
             :host([orientation='vertical']) .segment-wrap {
+                border-radius: var(--radius-md);
                 width: 100%;
             }
             :host([orientation='vertical']) .segment {
@@ -171,6 +173,9 @@ export class PlatformSegmentedControl extends PlatformElement {
                 padding: 0 var(--space-2);
                 font-size: var(--text-xs);
             }
+            :host([full-width][density='compact']:not([orientation='vertical'])) .segment {
+                padding-inline: var(--space-1);
+            }
             :host(:not([density])) .segment,
             :host([density='default']) .segment {
                 min-height: 36px;
@@ -189,7 +194,7 @@ export class PlatformSegmentedControl extends PlatformElement {
                 flex: 1 1 0;
                 min-width: 0;
             }
-            @media (max-width: 767px) {
+            @media (max-width: 767px), (pointer: coarse), (hover: none) {
                 :host([density]) .segment,
                 :host(:not([density])) .segment {
                     min-height: var(--control-height);
@@ -214,7 +219,7 @@ export class PlatformSegmentedControl extends PlatformElement {
             .segment[data-tone='success'] { color: var(--success); }
             .segment[data-tone='warning'] { color: var(--warning); }
             .segment[data-tone='error'] { color: var(--error); }
-            .segment[data-tone='info'] { color: var(--info); }
+            .segment[data-tone='info'] { color: var(--text-blue); }
             .segment[data-tone='accent'] { color: var(--accent); }
             .segment[data-tone='accent-secondary'] { color: var(--accent-secondary); }
             .segment[data-tone='accent-tertiary'] { color: var(--accent-tertiary); }
@@ -235,7 +240,7 @@ export class PlatformSegmentedControl extends PlatformElement {
             }
             .segment[data-active='true'][data-tone='info'] {
                 background: var(--info-bg);
-                color: var(--info);
+                color: var(--text-blue);
                 box-shadow: inset 0 0 0 1px var(--info-border);
             }
             .segment[data-active='true'][data-tone='accent'] {
@@ -306,7 +311,6 @@ export class PlatformSegmentedControl extends PlatformElement {
         this.orientation = 'horizontal';
         this.ariaLabel = '';
         this.renderIcon = null;
-        /** @type {ReadonlySet<string>} */
     }
 
     _normalizedItems() {
@@ -342,7 +346,7 @@ export class PlatformSegmentedControl extends PlatformElement {
         }
         return html`<platform-icon
             name=${item.icon}
-            size="14"
+            size=${this.iconOnly ? 20 : 14}
             ?colored=${item.colored}
         ></platform-icon>`;
     }
@@ -353,7 +357,7 @@ export class PlatformSegmentedControl extends PlatformElement {
             ? this.ariaLabel
             : nothing;
         return html`
-            <div class="root" role="group" aria-label=${groupLabel}>
+            <div class="root" part="group" role="group" aria-label=${groupLabel}>
                 ${items.map((item) => {
                     const active = item.value === this.value;
                     return html`

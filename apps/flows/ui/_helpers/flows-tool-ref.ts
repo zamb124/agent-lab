@@ -46,6 +46,10 @@ export function normalizeToolRef(ref: unknown) {
     return { tool_id: toolId, raw: { ...ref } };
 }
 
+const EMBEDDED_NODE_TYPES = new Set([
+    'channel', 'code_agent', 'datasource', 'external_api', 'remote_flow', 'hitl_node',
+]);
+
 /**
  * true — в ref нет inline-тела, нужен GET /flows/api/v1/tools/{tool_id}.
  */
@@ -69,10 +73,7 @@ export function toolRefNeedsRegistryFetch(raw: unknown) {
         return false;
     }
     const toolType = asString(raw.node_type);
-    if (toolType === 'mcp' || toolType === 'channel' || toolType === 'flow' || toolType === 'external_api' || toolType === 'remote_flow' || toolType === 'hitl_node') {
-        return false;
-    }
-    if (toolType === 'code' && typeof raw.code === 'string' && raw.code.length > 0) {
+    if (toolType === 'mcp' || toolType === 'flow' || EMBEDDED_NODE_TYPES.has(toolType)) {
         return false;
     }
     if (typeof raw.code === 'string' && raw.code.length > 0) {
@@ -124,17 +125,8 @@ export function toolRefToInitialNode(raw: unknown, toolId: string): Record<strin
         const outSkill = sid.length > 0 ? sid : 'default';
         return { ...base, flow_id: outFlowId, branch_id: outSkill };
     }
-    if (explicitType === 'channel') {
-        return { ...raw, node_id: rid, node_type: 'channel' };
-    }
-    if (explicitType === 'external_api') {
-        return { ...raw, node_id: rid, node_type: 'external_api' };
-    }
-    if (explicitType === 'remote_flow') {
-        return { ...raw, node_id: rid, node_type: 'remote_flow' };
-    }
-    if (explicitType === 'hitl_node') {
-        return { ...raw, node_id: rid, node_type: 'hitl_node' };
+    if (EMBEDDED_NODE_TYPES.has(explicitType)) {
+        return { ...raw, node_id: rid, node_type: explicitType };
     }
     if (explicitType === 'code' || (typeof raw.code === 'string' && raw.code.length > 0)) {
         const nameFromName = asString(raw.name);

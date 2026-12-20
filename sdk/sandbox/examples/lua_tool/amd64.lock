@@ -1,0 +1,24 @@
+[build.dependencies."json.apk"]
+url = "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/lua5.4-cjson-2.1.0-r11.apk"
+sha256 = "f21ba92d695d80c34059b78b962c69c2c7965b21a7e281614a614b60205f15eb"
+size = 12976
+
+[build.dependencies."libs.apk"]
+url = "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/lua5.4-libs-5.4.7-r0.apk"
+sha256 = "2788121cf38d6b1869974e26cc337d9ffc207a6e74cb8866d96444ded05705c7"
+size = 104534
+
+[build.dependencies."lua.apk"]
+url = "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/lua5.4-5.4.7-r0.apk"
+sha256 = "130a2726f461f90661176452b42ad28b6fada86af78da13aeef5ded591964d6a"
+size = 79552
+
+[build.dependencies."ncurses.apk"]
+url = "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libncursesw-6.5_p20250503-r0.apk"
+sha256 = "aeafdfca68147b014705b4e2564639ade6345198debb522f2c6c51d32e417651"
+size = 159016
+
+[build.dependencies."readline.apk"]
+url = "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/readline-8.2.13-r1.apk"
+sha256 = "520fa586c689144928191bee13e2c85ff4e170ad87d1471ec48e3e97611673d8"
+size = 120574

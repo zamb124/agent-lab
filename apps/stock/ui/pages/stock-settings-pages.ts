@@ -22,7 +22,6 @@ import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-button.js';
-import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { stockPageStyles } from '../styles/stock-page.styles.js';
 import { StockEntityFormModal } from '../modals/stock-entity-form-modal.js';
 import type { StockEntityFormField } from '../modals/stock-entity-form-modal.js';
@@ -74,7 +73,6 @@ abstract class StockSettingsPageBase extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         stockPageStyles,
-        responsiveTableStyles,
     ];
 
     protected abstract config: EntityConfig;
@@ -228,10 +226,9 @@ abstract class StockSettingsPageBase extends PlatformPage {
                     subtitle=${items.length ? subtitle : ''}
                 >
                     ${this._createOp !== null ? html`
-                        <platform-button slot="actions" variant="primary" data-create @click=${() => this._openCreate()}>
-                            <platform-icon name="plus" size="14"></platform-icon>
-                            ${this.t('settings.create')}
-                        </platform-button>
+                        <platform-button slot="actions" icon="plus"
+                            aria-label=${this.t('settings.create')}
+                            variant="primary" data-create @click=${() => this._openCreate()}></platform-button>
                     ` : ''}
                 </page-header>
                 ${this._renderToolbar()}

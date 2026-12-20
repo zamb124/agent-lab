@@ -13,7 +13,6 @@ import '@platform/lib/components/auth-modal.js';
 import { takePendingLandingSectionTarget } from '../components/landing/landing-section-scroll.js';
 import { CosmicScope } from '../components/cosmic/cosmic-scope.js';
 import { cosmicPinStyles } from '@platform/lib/styles/shared/cosmic-marketing.styles.js';
-import '../components/cosmic/scramble-text.js';
 import type { CSSResultGroup, PropertyValues, TemplateResult } from 'lit';
 
 export class LandingPage extends PlatformPage {

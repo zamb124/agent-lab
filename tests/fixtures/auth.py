@@ -19,6 +19,7 @@ import uuid
 from collections.abc import AsyncIterator, Generator, Sequence
 from contextlib import contextmanager
 
+import pytest
 import pytest_asyncio
 from oxyde.exceptions import UniqueViolationError
 
@@ -27,7 +28,7 @@ from core.authz.company_sync import sync_company_member_roles
 from core.authz.group_sync import sync_user_groups
 from core.authz.service import AuthzService
 from core.config.models import OpenFGAConfig
-from core.context import clear_context, set_context
+from core.context import clear_context, require_context, reset_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.utils.tokens import get_token_service
@@ -130,10 +131,13 @@ async def ensure_default_test_user_authz(
 ) -> None:
     """Dual-write roster и FGA для in-process test_user/system и startup user:system."""
     _ = setup_database_before_tests
-    from core.authz.factory import build_authz_service
-    from core.models.identity_models import User
+    from tests.fixtures.openfga import managed_authz
 
-    authz = build_authz_service(openfga_settings)
+    async with managed_authz(openfga_settings) as authz:
+        await _seed_default_memberships(authz)
+
+
+async def _seed_default_memberships(authz: AuthzService) -> None:
     roles = ["owner", "admin"]
     for user_id in ("test_user", "test-user", "system", "seed_owner"):
         existing = await User.get(user_id)
@@ -210,6 +214,20 @@ async def auth_token_system(frontend_di: FrontendDi, openfga_settings: OpenFGACo
     token = token_service.create_token(user_id, company_id=company_id, roles=company_roles)
 
     yield token
+
+
+@pytest.fixture
+def signed_tool_actor(system_user_id: str) -> Generator[str, None, None]:
+    """Persisted actor shared by the graph, Sandbox and the operation owner."""
+    current = require_context()
+    token = set_context(current.model_copy(update={
+        "user": User(user_id=system_user_id, name="System"),
+        "metadata": {**current.metadata, "user_id": system_user_id},
+    }))
+    try:
+        yield system_user_id
+    finally:
+        reset_context(token)
 
 
 @pytest_asyncio.fixture

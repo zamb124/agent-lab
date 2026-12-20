@@ -96,6 +96,7 @@ class FlowFactoryProtocol(Protocol):
         config_version: str | None = None,
         *,
         tool_registry: ToolRegistryProtocol,
+        assistant_trial: bool = False,
         allow_bundle_upgrade: bool = False,
     ) -> RuntimeFlowProtocol | None: ...
 

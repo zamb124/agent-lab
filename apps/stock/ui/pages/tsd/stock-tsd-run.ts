@@ -491,8 +491,7 @@ export class StockTsdRun extends PlatformElement {
                 user-select: none;
             }
             .commit-btn:focus-visible {
-                outline: 3px solid var(--accent);
-                outline-offset: 2px;
+                outline: var(--focus-outline);
             }
             .commit-btn.busy { opacity: var(--opacity-disabled); cursor: not-allowed; }
             .commit-fill {

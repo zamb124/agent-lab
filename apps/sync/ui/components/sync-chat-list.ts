@@ -38,7 +38,7 @@ import { resolveDisplayName } from '../_helpers/sync-id-resolvers.js';
 import '@platform/lib/components/platform-icon.js';
 import './sync-channel-row.js';
 import './sync-direct-member-row.js';
-import '@platform/lib/components/platform-empty-state.js';
+import { renderChannelListState } from './_helpers/sync-channel-display.js';
 
 const DEFAULT_NAMESPACE = 'default';
 
@@ -46,8 +46,10 @@ export class SyncChatList extends PlatformElement {
     static i18nNamespace = 'sync';
 
     static override properties: PropertyDeclarations = {
+        compact: { type: Boolean, reflect: true },
         mode: { type: String, reflect: true },
     };
+    declare compact: boolean;
     declare mode: string;
 
     static override styles: CSSResultGroup = [
@@ -93,6 +95,7 @@ export class SyncChatList extends PlatformElement {
             :host([mode='page']) .header {
                 padding: var(--island-page-inset);
                 gap: 0;
+                margin-bottom: 0;
                 border-bottom: 1px solid var(--border-subtle);
             }
 
@@ -152,6 +155,10 @@ export class SyncChatList extends PlatformElement {
                 cursor: pointer;
                 transition: color var(--motion-duration-micro);
             }
+            :host([mode='page']) .search-scope-btn {
+                width: var(--control-height-compact);
+                height: var(--control-height-compact);
+            }
             .search-scope-btn:hover { color: var(--text-secondary); background: var(--glass-tint-medium); }
             .search-scope-btn.is-active {
                 color: var(--accent);
@@ -185,9 +192,13 @@ export class SyncChatList extends PlatformElement {
             :host([mode='page']) .body {
                 overflow-y: auto;
                 -webkit-overflow-scrolling: touch;
-                padding: var(--space-2) var(--space-3) var(--space-6);
+                padding: 0 var(--island-page-inset) var(--space-6);
             }
 
+
+            :host([compact]) .section-header,
+            :host([compact]) .section-subheader,
+            :host([compact]) platform-empty-state { display: none; }
 
             .section-subheader {
                 padding: var(--space-3) var(--space-3) var(--space-1);
@@ -203,20 +214,20 @@ export class SyncChatList extends PlatformElement {
             }
         `,
     ];
+    private readonly _connecting = this.select(s => s.network.ws.status === 'connecting');
     private _channels: ControllerFor<'sync/channels'>;
     private _members: ResourceController;
     private _chatUi: ControllerFor<'sync/chat_ui'>;
-    private _callUi: ControllerFor<'sync/call_ui'>;
     private _adhoc: OpController;
     private _callInvite: OpController;
 
     constructor() {
         super();
+        this.compact = false;
         this.mode = 'sidebar';
         this._channels = this.useResource('sync/channels', { autoload: true });
         this._members = this.useResource('sync/company_members', { autoload: true });
         this._chatUi = this.useSlice('sync/chat_ui');
-        this._callUi = this.useSlice('sync/call_ui');
         this._adhoc = this.useOp('sync/channel_create_adhoc_call');
         this._callInvite = this.useOp('sync/calls_invite');
     }
@@ -260,7 +271,7 @@ export class SyncChatList extends PlatformElement {
             this._channelMatchesSearch(c, search)
             && this._channelMatchesScope(c, scope)
         ));
-        return filtered.slice().sort((a, b) => {
+        return filtered.sort((a, b) => {
             const ta = typeof a.last_message_at === 'string' ? a.last_message_at : '';
             const tb = typeof b.last_message_at === 'string' ? b.last_message_at : '';
             if (ta === tb) return 0;
@@ -294,35 +305,6 @@ export class SyncChatList extends PlatformElement {
         this.openModal('sync.channel_create', { namespace: DEFAULT_NAMESPACE });
     }
 
-    /**
-     * Создание канала-встречи + invite + open overlay — единый путь и из сайдбара,
-     * и из мобильной главной страницы. Логика идентична кнопке «Позвонить» в шапке.
-     */
-    async _startAdhocCallSession(channelId: string) {
-        if (typeof channelId !== 'string' || channelId === '') return;
-        await this._callInvite.run({ channel_id: channelId });
-        const inv = this._callInvite.lastResult;
-        if (!isPlainRecord(inv)) return;
-        const callId = inv.call_id;
-        if (typeof callId !== 'string') return;
-        const invitedChannelId = inv.channel_id;
-        const callType = inv.call_type;
-        const roomName = inv.livekit_room_name;
-        const livekitUrl = inv.livekit_url;
-        const resolvedChannelId = typeof invitedChannelId === 'string' ? invitedChannelId : channelId;
-        this._callUi.openOverlay({
-            call_id: callId,
-            channel_id: resolvedChannelId,
-            call_type: typeof callType === 'string' ? callType : 'video',
-            livekit_room_name: typeof roomName === 'string' ? roomName : null,
-            livekit_url: typeof livekitUrl === 'string' ? livekitUrl : null,
-        });
-        this.openModal('sync.call_overlay', {
-            callId,
-            channelId: resolvedChannelId,
-        });
-    }
-
     async _onAdhocCall() {
         if (this._adhoc.busy || this._callInvite.busy) return;
         const now = new Date();
@@ -336,10 +318,9 @@ export class SyncChatList extends PlatformElement {
         });
         if (!isPlainRecord(result)) return;
         const channelId = result.channel_id;
-        if (typeof channelId !== 'string') return;
+        if (typeof channelId !== 'string' || !channelId) return;
         this.navigate('channel', { channelId });
-        this.emit('adhoc-call-started', { channelId });
-        await this._startAdhocCallSession(channelId);
+        await this._callInvite.run({ channel_id: channelId });
     }
 
     _onSearchInput(e: CustomEvent<{ value: string }>) {
@@ -411,7 +392,7 @@ export class SyncChatList extends PlatformElement {
                             aria-label=${this.t('sidebar.search_scope_groups_title')}
                             aria-pressed=${scope === 'groups'}
                             @click=${(ev: Event) => this._onSearchScopeToggle(ev, 'groups')}
-                        ><platform-icon name="users" size="12"></platform-icon></button>
+                        ><platform-icon name="users" size="16"></platform-icon></button>
                         <button
                             type="button"
                             class="search-scope-btn ${scope === 'direct' ? 'is-active' : ''}"
@@ -419,7 +400,7 @@ export class SyncChatList extends PlatformElement {
                             aria-label=${this.t('sidebar.search_scope_direct_title')}
                             aria-pressed=${scope === 'direct'}
                             @click=${(ev: Event) => this._onSearchScopeToggle(ev, 'direct')}
-                        ><platform-icon name="user" size="12"></platform-icon></button>
+                        ><platform-icon name="user" size="16"></platform-icon></button>
                     </div>
                 </platform-modal-search-field>
             </div>
@@ -447,12 +428,17 @@ export class SyncChatList extends PlatformElement {
                         </div>
                     </div>
                     <div class="section-content">
-                        ${chats.map((c) => html`<sync-channel-row .channel=${c}></sync-channel-row>`)}
+                        ${chats.map((c) => html`<sync-channel-row ?compact=${this.compact} .channel=${c}></sync-channel-row>`)}
                         ${members.length > 0 ? html`
                             <div class="section-subheader">${this.t('sidebar.subheader_start_dm')}</div>
-                            ${members.map((m) => html`<sync-direct-member-row .member=${m}></sync-direct-member-row>`)}
+                            ${members.map((m) => html`<sync-direct-member-row ?compact=${this.compact} .member=${m}></sync-direct-member-row>`)}
                         ` : ''}
-                        ${empty ? html`<platform-empty-state icon="chat" title=${this.t('sidebar.no_chats_yet')}></platform-empty-state>` : ''}
+                        ${empty && !this.compact ? renderChannelListState(
+                            this._channels, this._searchScope() === 'groups' ? null : this._members,
+                            this._connecting.value,
+                            this.t(this._searchQuery() || this._searchScope() !== 'all' ? 'sidebar.no_matches' : 'sidebar.no_chats_yet'),
+                            key => this.t(key),
+                        ) : null}
                     </div>
                 </div>
             </div>
@@ -461,7 +447,7 @@ export class SyncChatList extends PlatformElement {
 
     override render(): TemplateResult {
         return html`
-            ${this.renderHeader()}
+            ${this.compact ? null : this.renderHeader()}
             ${this.renderChats()}
         `;
     }

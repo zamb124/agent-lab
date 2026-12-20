@@ -67,6 +67,7 @@
   "home": {
     "title": "Пульс склада",
     "empty": "Склад не настроен",
+    "empty_quants": "Остатков пока нет",
     "quants": "Остатки",
     "transfers": "Переводы",
     "subtitle": "Остатки и открытые переводы"
@@ -78,6 +79,7 @@
   "transfer": {
     "loading": "Загрузка перевода…",
     "confirm": "Подтвердить",
+    "empty_lines": "В переводе пока нет позиций",
     "assign": "Зарезервировать",
     "validate": "Провести",
     "cancel": "Отменить",
@@ -350,6 +352,8 @@
     "state_all": "Все",
     "state_draft": "Черновик",
     "state_confirmed": "Подтверждено",
+    "state_waiting": "В ожидании",
+    "state_partially_available": "Частично зарезервировано",
     "state_assigned": "Зарезервировано",
     "state_done": "Выполнено",
     "state_cancel": "Отменено",

@@ -3,6 +3,7 @@ description: "Frontend-канон SPA: базы и helpers PlatformElement, zero
 globs:
   - "apps/*/ui/**"
   - "core/frontend/static/lib/**"
+  - "core/frontend/static/assets/css/**"
   - "core/frontend/pwa/**"
   - "core/i18n/translations/**"
   - "apps/frontend/**"
@@ -12,6 +13,7 @@ alwaysApply: false
 # Frontend
 
 UI каждого сервиса — Lit 3 SPA на TypeScript strict (`tsconfig.base.json`) и core-базе `core/frontend/static/lib/**`, без Zustand/Redux/MobX; esbuild (`scripts/build/ui.ts`) собирает бандл сервиса в `apps/<svc>/ui-dist/`. Браузер получает только результат сборки: бандл сервиса из `ui-dist` и `/static/core/lib` из `core/frontend/embed-dist/` (embed-бандлы, css и AudioWorklet из lib/, а также модули страниц, которые строит backend: `core/frontend/embed-dist/flow-ui/shell/page-host.js`, `core/frontend/embed-dist/flow-ui/components/platform-flow-ui.js` и `import` каждой UIKDS-карточки `tests/ui/design-system/components/*/manifest.yaml` — со склеенными общими chunk-ами `_chunks/`; import map в HTML этих страниц нет); FastAPI монтирует их через `mount_core_frontend` и `resolve_ui_static_dir` (`core/app/spa.py`), granian — теми же маршрутами в `scripts/dev/run.py` и Helm; без сборки сервис не стартует. Состояние и контракт UI-события → `ui_factories.mdc`; core UI Kit, модалки, mobile shell → `ui_components.mdc`; поля форм → `ui_fields.mdc`; `PlatformEvent` и шина → `events.mdc`; интерфейс flow → `flow_ui.mdc`.
+Контракт действий платформы → `main.mdc` § Единый контракт действия.
 
 ## Инварианты
 
@@ -63,6 +65,10 @@ _helpers/           чистые функции сервиса, резолвер
 - URL сокета: dev-хосты (localhost, *.localhost, lvh.me, *.lvh.me, 127.0.0.1) — прямой `ws://<host>:8000/connection/websocket` в Centrifugo, Granian не проксирует user-WS; прод — `wss://<host>/realtime/connection/websocket` через ingress strip. `[без гейта]`
 
 ### Дизайн
+
+- Полотно, ввод, действие, выбор и перекрывающий слой различимы в обеих темах без наведения. Объём залитой кнопки задают тон и статическая контактная кромка, падающая тень отмечает перекрытие. Ссылки и строки сохраняют свою роль. Фокус виден независимо от рельефа. `[без гейта]`
+- Самостоятельная цель касания занимает минимум 48 × 48 CSS px, включая вложенные команды. Видимая высота контрола задаётся отдельно. Зоны соседей не пересекаются. При нехватке места меняй компоновку. Ссылки внутри сплошного текста следуют метрикам строки. `[без гейта]`
+- Поведение контрола → `ui_components.mdc` § Один компонент на задачу. Закрытие и уведомления → `ui_components.mdc` § Плавающие слои. Переход → `ui_components.mdc` § Motion. Перенос задачи → `ui_components.mdc` § WorkItem в чужом UI. Команда → `ui_factories.mdc` § Намерение и исход. Приёмка → `testing.mdc` § UI-тесты.
 
 - Все сервисы используют один набор ролей поверхности, текста, действия и состояния. Навигация отделяется тоном, рабочая область остаётся нейтральной, цвет отмечает выбор, статус или категорию. В пределах задачи выделяется одно основное действие. `[без гейта]`
 - Обе темы сохраняют контраст текста от 4.5 к 1 и значимых границ и индикаторов от 3 к 1. Страница допускает увеличение, управление клавиатурой и сокращение движения. `[без гейта]`

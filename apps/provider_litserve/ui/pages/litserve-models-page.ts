@@ -6,18 +6,19 @@
  * фабрикам — только через helpers `PlatformPage`.
  */
 
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import type { ResourceItem } from '@platform/lib/events/factories/resource-collection.js';
-import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
+import '@platform/lib/components/platform-button.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/fields/platform-field.js';
-import '@platform/lib/components/platform-empty-state.js';
+import { renderEmptyCollection } from '@platform/lib/components/platform-empty-state.js';
 
 const KIND_ENUM_VALUES = ['embedding', 'rerank'];
 
@@ -26,7 +27,6 @@ export class LinnexModelsPage extends PlatformPage {
 
     static override styles = [
         PlatformPage.styles,
-        buttonStyles,
         css`
             :host {
                 display: flex;
@@ -46,33 +46,33 @@ export class LinnexModelsPage extends PlatformPage {
                 flex: 1;
                 min-height: 0;
             }
-            .add-card {
+            .add-card, .model-card {
                 background: var(--glass-solid-medium);
                 border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-xl);
                 box-shadow: var(--glass-shadow-subtle);
                 padding: var(--space-4);
             }
-            .add-grid {
+            .add-card {
                 display: grid;
-                grid-template-columns: 160px 1fr 1fr auto;
+                grid-template-columns: 160px minmax(0, 1fr) minmax(0, 1fr) auto;
                 gap: var(--space-3);
                 align-items: end;
             }
-            .add-grid platform-field { min-width: 0; }            .models-grid {
+            @media (prefers-reduced-motion: no-preference) {
+                .add-card { animation: platformMotionEnterUp var(--motion-duration-enter) var(--motion-ease-decelerate); }
+            }
+            .models-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-                gap: var(--space-4);
+                grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+                gap: var(--space-3);
             }
             .model-card {
-                background: var(--glass-solid-medium);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-xl);
-                box-shadow: var(--glass-shadow-subtle);
-                padding: var(--space-4);
+                min-width: 0;
+                overflow-wrap: anywhere;
                 display: flex;
                 flex-direction: column;
-                gap: var(--space-3);
+                gap: var(--space-2);
             }
             .model-header {
                 display: flex;
@@ -81,6 +81,7 @@ export class LinnexModelsPage extends PlatformPage {
                 gap: var(--space-2);
             }
             .badge {
+                flex-shrink: 0;
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
@@ -102,7 +103,6 @@ export class LinnexModelsPage extends PlatformPage {
                 margin: 0;
                 font-size: var(--text-base);
                 color: var(--text-primary);
-                word-break: break-word;
             }
             .meta-row { display: flex; flex-direction: column; gap: var(--space-1); }
             .meta-label {
@@ -115,23 +115,25 @@ export class LinnexModelsPage extends PlatformPage {
                 margin: 0;
                 font-size: var(--text-sm);
                 color: var(--text-primary);
-                word-break: break-word;
             }
             .error-text {
                 margin: 0;
                 font-size: var(--text-sm);
                 color: var(--error);
                 white-space: pre-wrap;
-                word-break: break-word;
             }
-            .actions {
+            .model-footer {
                 margin-top: auto;
                 display: flex;
-                gap: var(--space-2);
+                align-items: center;
+                gap: var(--space-1);
             }
+            .model-footer .meta-row { margin-inline-end: auto; }
             platform-empty-state { margin-top: var(--space-6); }
             @media (max-width: 900px) {
-                .add-grid { grid-template-columns: 1fr; }
+                .add-card { grid-template-columns: 1fr; }
+                .add-card, .model-card { padding: var(--space-3); }
+                .page-body { gap: var(--space-3); }
             }
         `,
     ];
@@ -143,7 +145,10 @@ export class LinnexModelsPage extends PlatformPage {
     private _retry: OpController;
     private _locale: SelectController<string>;
 
+    declare private _adding: boolean;
+
     static override properties = {
+        _adding: { state: true },
         _kind: { state: true },
         _hfModelId: { state: true },
         _apiModelId: { state: true },
@@ -151,6 +156,7 @@ export class LinnexModelsPage extends PlatformPage {
 
     constructor() {
         super();
+        this._adding = false;
         this._kind = 'embedding';
         this._hfModelId = '';
         this._apiModelId = '';
@@ -208,26 +214,28 @@ export class LinnexModelsPage extends PlatformPage {
         });
         this._hfModelId = '';
         this._apiModelId = '';
+        this._adding = false;
     }
 
-    private _retryModel(modelId: string) {
-        this._retry.run({ model_id: modelId });
-    }
-
-    private _deleteModel(modelId: string) {
-        this._models.remove(modelId);
-    }
-
-    private _statusClass(status: unknown) {
-        return `status-${status}`;
+    private async _deleteModel(id: string, name: string) {
+        const confirmed = await platformConfirm(this.t('models.delete_confirm', { name }), {
+            title: this.t('models.delete'),
+            variant: 'danger',
+            confirmVariant: 'danger',
+            confirmText: this.t('models.delete'),
+            cancelText: this.t('cancel', {}, 'common'),
+        });
+        if (confirmed === true) this._models.remove(id);
     }
 
     private _renderModelCard(item: ResourceItem) {
+        const id = String(item.model_id);
+        const name = String(item.api_model_id || id);
         return html`
             <article class="model-card">
                 <div class="model-header">
-                    <h3 class="model-title">${item.api_model_id}</h3>
-                    <span class="badge ${this._statusClass(item.status)}">${item.status}</span>
+                    <h3 class="model-title">${name}</h3>
+                    <span class="badge status-${item.status}">${item.status}</span>
                 </div>
 
                 <div class="meta-row">
@@ -240,11 +248,6 @@ export class LinnexModelsPage extends PlatformPage {
                     <p class="meta-value">${item.hf_model_id}</p>
                 </div>
 
-                <div class="meta-row">
-                    <span class="meta-label">${this.t('models.updated_at')}</span>
-                    <p class="meta-value">${formatPlatformDateTime(item.updated_at, this._locale.value)}</p>
-                </div>
-
                 ${item.error
                     ? html`
                           <div class="meta-row">
@@ -254,13 +257,17 @@ export class LinnexModelsPage extends PlatformPage {
                       `
                     : ''}
 
-                <div class="actions">
-                    <button class="btn btn-secondary" @click=${() => this._retryModel(item.model_id === undefined || item.model_id === null ? '' : String(item.model_id))}>
-                        ${this.t('models.retry')}
-                    </button>
-                    <button class="btn btn-danger" @click=${() => this._deleteModel(item.model_id === undefined || item.model_id === null ? '' : String(item.model_id))}>
-                        ${this.t('models.delete')}
-                    </button>
+                <div class="model-footer">
+                    <div class="meta-row">
+                        <span class="meta-label">${this.t('models.updated_at')}</span>
+                        <p class="meta-value">${formatPlatformDateTime(item.updated_at, this._locale.value)}</p>
+                    </div>
+                    <platform-button icon-only variant="ghost" icon="refresh"
+                        aria-label=${this.t('models.retry') + ' · ' + name}
+                        @click=${() => this._retry.run({ model_id: id })}></platform-button>
+                    <platform-button icon-only variant="ghost" danger icon="trash"
+                        aria-label=${this.t('models.delete') + ' · ' + name}
+                        @click=${() => this._deleteModel(id, name)}></platform-button>
                 </div>
             </article>
         `;
@@ -268,15 +275,22 @@ export class LinnexModelsPage extends PlatformPage {
 
     override render() {
         const items = this._models.items;
-        const loading = this._models.loading;
+        const showForm = this._adding || (items.length === 0 && !this._models.loading && this._models.error === null);
         return html`
             <page-header
                 title=${this.t('models.title')}
                 subtitle=${this.t('models.subtitle')}
-            ></page-header>
+            >
+                ${items.length ? html`
+                    <platform-button slot="actions" icon=${this._adding ? 'close' : 'plus'}
+                        aria-label=${this._adding ? this.t('close', {}, 'common') : this.t('models.add')}
+                        aria-expanded=${String(this._adding)}
+                        @click=${() => { this._adding = !this._adding; }}></platform-button>
+                ` : nothing}
+            </page-header>
             <div class="page-body">
-                <section class="add-card">
-                    <div class="add-grid">
+                ${showForm ? html`
+                    <section class="add-card">
                         <platform-field
                             type="enum"
                             mode="edit"
@@ -301,19 +315,20 @@ export class LinnexModelsPage extends PlatformPage {
                             .value=${this._apiModelId}
                             @change=${(event: CustomEvent<{ value?: unknown }>) => this._onApiModelChange(event)}
                         ></platform-field>
-                        <button class="btn btn-primary" @click=${() => this._addModel()}>
-                            ${this.t('models.add')}
-                        </button>
-                    </div>
-                </section>
+                        <platform-button ?disabled=${!this._hfModelId.trim() || !this._apiModelId.trim()}
+                            @click=${() => this._addModel()}>${this.t('models.add')}</platform-button>
+                    </section>
+                ` : nothing}
 
-                ${loading
-                    ? html`<platform-empty-state loading></platform-empty-state>`
-                    : ''}
-
-                ${!loading && items.length === 0
-                    ? html`<platform-empty-state icon="agent" title=${this.t('models.empty')}></platform-empty-state>`
-                    : ''}
+                ${items.length === 0
+                    ? renderEmptyCollection(this._models, {
+                        icon: 'agent',
+                        empty: this.t('models.empty'),
+                        loading: this.t('models.loading'),
+                        failed: this.t('models.load_failed'),
+                        retry: this.t('models.retry'),
+                    }, () => this._models.load())
+                    : nothing}
 
                 <section class="models-grid">
                     ${repeat(items, (item) => String(item.model_id), (item) => this._renderModelCard(item))}

@@ -1,0 +1,82 @@
+{
+  "architecture": "arm64",
+  "vcpus": 4,
+  "memory_gib": 4,
+  "slots": 2,
+  "guest_digest": "sha256:96973f34fcf8f716114ecdf6fae1ca43e397dba9aa60a4ed7a7be084fcae1ae3",
+  "command": "python -m scripts.testing.sandbox_latency --hot --count 1",
+  "samples": [
+    {
+      "queue_ms": 0.6093760021030903,
+      "startup_ms": 6113.196233997897,
+      "execution_ms": 9905.162591,
+      "cleanup_ms": 347.989863
+    },
+    {
+      "queue_ms": 0.4566260031424463,
+      "startup_ms": 8781.845236996858,
+      "execution_ms": 126646.231401,
+      "cleanup_ms": 987.722414
+    },
+    {
+      "name": "python",
+      "run": 0,
+      "refill": 13971.895,
+      "total": 310.526
+    },
+    {
+      "queue_ms": 0.7353590044658631,
+      "startup_ms": 14213.017451995534,
+      "execution_ms": 347.657956,
+      "cleanup_ms": 715.699181
+    },
+    {
+      "name": "javascript",
+      "run": 0,
+      "refill": 11775.11,
+      "total": 462.12
+    },
+    {
+      "queue_ms": 0.36084098974242806,
+      "startup_ms": 11663.257679010258,
+      "execution_ms": 504.000887,
+      "cleanup_ms": 544.016674
+    },
+    {
+      "name": "typescript",
+      "run": 0,
+      "refill": 11339.374,
+      "total": 348.09
+    },
+    {
+      "queue_ms": 0.31701099942438304,
+      "startup_ms": 11494.333254000576,
+      "execution_ms": 385.287427,
+      "cleanup_ms": 519.548689
+    },
+    {
+      "name": "go",
+      "run": 0,
+      "refill": 4844.567,
+      "total": 388.003
+    },
+    {
+      "queue_ms": 0.25684101274237037,
+      "startup_ms": 4259.018287987257,
+      "execution_ms": 438.039986,
+      "cleanup_ms": 403.977714
+    },
+    {
+      "name": "csharp",
+      "run": 0,
+      "refill": 16177.286,
+      "total": 1316.874
+    },
+    {
+      "queue_ms": 0.2590529911685735,
+      "startup_ms": 16427.91494700883,
+      "execution_ms": 1464.432866,
+      "cleanup_ms": 586.951644
+    }
+  ]
+}

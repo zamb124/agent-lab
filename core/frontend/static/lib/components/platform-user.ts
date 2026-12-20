@@ -34,7 +34,7 @@ import '../events/resources/sync-support.resource.js';
 import { buildScenarioDocumentationUrl } from '../utils/documentation-url.js';
 import { resolveAvatarImageSrc } from '../utils/placeholder-avatar.js';
 import { isPlainRecord } from '../events/payload.js';
-import { PlatformPopover } from './platform-popover.js';
+import './platform-popover.js';
 import type { SelectController } from '../events/select-controller.js';
 import './platform-icon.js';
 import './platform-calendar-modal.js';
@@ -72,7 +72,6 @@ export class PlatformUser extends PlatformElement {
         block: { type: Boolean, reflect: true },
         documentationTag: { type: String, attribute: 'documentation-tag' },
         _menuOpen: { state: true },
-        _anchor: { state: true },
         _companySelectorOpen: { state: true },
         _avatarFallbackLevel: { state: true },
     };
@@ -99,7 +98,6 @@ export class PlatformUser extends PlatformElement {
 
         this._supportResolveOp = this.useOp('sync/support_resolve');
 
-        this._anchor = null;
     }
 
     override connectedCallback(): void {
@@ -130,20 +128,6 @@ export class PlatformUser extends PlatformElement {
                 this._menuAvatarSig = sig;
                 this._avatarFallbackLevel = 0;
             }
-        }
-
-        if (this._anchor === null) {
-            const button = this.renderRoot?.querySelector('.user-button');
-            if (button instanceof HTMLElement) {
-                this._anchor = button;
-            }
-        }
-        if (this._menuOpen) {
-            const popover = this.renderRoot.querySelector('platform-popover');
-            if (!(popover instanceof PlatformPopover)) {
-                throw new Error('platform-user: open menu popover is missing');
-            }
-            popover.reposition();
         }
     }
 
@@ -375,7 +359,7 @@ export class PlatformUser extends PlatformElement {
 
         return html`
             <button
-                class="user-button"
+                class="user-button" aria-haspopup="menu" aria-expanded=${this._menuOpen}
                 @click=${this._toggleMenu}
                 title=${this.t('menu.user_button_title')}
             >
@@ -403,7 +387,7 @@ export class PlatformUser extends PlatformElement {
                 role="menu"
                 placement="top-start"
                 offset="8"
-                .anchor=${this._anchor}
+                .anchor=${this._menuOpen ? this.renderRoot.querySelector<HTMLElement>('.user-button') : null}
                 ?open=${this._menuOpen}
                 @popover-dismiss=${this._closeMenu}
             >
@@ -534,7 +518,6 @@ export class PlatformUser extends PlatformElement {
     declare block: boolean;
     declare documentationTag: string | null;
     declare _menuOpen: boolean;
-    declare _anchor: HTMLElement | null;
     declare _companySelectorOpen: boolean;
     declare _avatarFallbackLevel: number;
 

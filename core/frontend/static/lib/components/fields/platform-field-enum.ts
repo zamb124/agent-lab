@@ -529,7 +529,7 @@ export class PlatformFieldEnum extends PlatformElement {
                     ?disabled=${this.disabled}
                     @mousedown=${this._onChevronMouseDown}
                     @click=${this._onChevronClick}
-                ></button>
+                ><platform-icon name="chevron-down" size="18"></platform-icon></button>
             </div>
             <platform-popover
                 trigger="manual"

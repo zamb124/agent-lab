@@ -3,7 +3,7 @@
  * Вращающийся логотип Linnex. Единственный спиннер платформы.
  */
 import { html, css } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 
 const SPINNER_LOGO_SRC = '/static/core/assets/service_logos/linnex_spinner_logo.png';
@@ -37,7 +37,6 @@ export class PlatformSpinner extends PlatformElement {
                 display: block;
                 animation: platform-spin var(--spinner-duration) linear infinite;
                 transform-origin: center center;
-                will-change: transform;
             }
 
             .spinner-text {
@@ -56,7 +55,7 @@ export class PlatformSpinner extends PlatformElement {
                 z-index: 9999;
                 flex-direction: column;
                 background: var(--spinner-fullscreen-bg);
-                transition: opacity 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+                transition: opacity var(--motion-duration-exit) var(--motion-ease-standard);
             }
 
             :host([fullscreen]) .spinner-logo {
@@ -87,6 +86,7 @@ export class PlatformSpinner extends PlatformElement {
             }
 
             @media (prefers-reduced-motion: reduce) {
+                :host([fullscreen]) { transition: none; }
                 .spinner-logo {
                     animation: none;
                 }
@@ -114,7 +114,8 @@ export class PlatformSpinner extends PlatformElement {
         this.overlay = false;
     }
 
-    override updated(): void {
+    override updated(changed: PropertyValues<this>): void {
+        if (!changed.has('size')) return;
         const sizeKey = this.size;
         const namedPx = SIZE_PX[sizeKey];
         if (namedPx) {

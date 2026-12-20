@@ -168,14 +168,33 @@ class CalendarEvent(PlatformModel):
 
     @classmethod
     async def list_overlapping_by_start_at_asc(
-        cls, company_id: str, start_at: datetime, end_at: datetime, limit: int
+        cls,
+        company_id: str,
+        start_at: datetime,
+        end_at: datetime,
+        limit: int,
+        *,
+        meeting_ids: set[str] | None = None,
     ) -> list[Self]:
         """События, пересекающие окно, ORDER BY start_at ASC, не больше limit. Пустой company_id — ValueError company_id cannot be empty. limit в теле не проверяется."""
-        return await cls.objects.filter(
+        query = cls.objects.filter(
             company_id=_calendar_required(company_id, "company_id"),
             start_at__lt=end_at,
             end_at__gt=start_at,
-        ).order_by("start_at").limit(limit).all()
+        )
+        if meeting_ids is not None:
+            if not meeting_ids:
+                return []
+            query = query.filter(
+                source=CalendarEventSource.PLATFORM, kind="meeting", event_id__in=list(meeting_ids)
+            )
+        return await query.order_by("start_at").limit(limit).all()
+
+    async def update_metadata_if_unchanged(self, metadata: dict[str, str]) -> None:
+        """A reminder must not overwrite a concurrent edit or recreate a deleted meeting."""
+        _ = await CalendarEvent.objects.filter(
+            company_id=self.company_id, event_id=self.event_id, updated_at=self.updated_at,
+        ).update(metadata=metadata, updated_at=datetime.now(timezone.utc))
 
     @classmethod
     async def list_unsent_platform_meeting_reminders_by_start_at_asc(
@@ -188,8 +207,8 @@ class CalendarEvent(PlatformModel):
         """События платформы в полуинтервале start_at, с sync_link_token, sync_meeting = 1 и без sync_join_reminder_sent_at. ORDER BY start_at ASC, не больше limit. limit в теле не проверяется."""
         rows = await execute_raw(
             """
-            SELECT event_id, company_id, source, source_id, namespace, kind, title,
-                   description, location, status, timezone, all_day, start_at, end_at,
+            SELECT event_id, company_id, source::text AS source, source_id, namespace, kind, title,
+                   description, location, status::text AS status, timezone, all_day, start_at, end_at,
                    attendees, recurrence_rule, recurrence_id, series_id, deep_link,
                    external_refs, metadata, mailbox_binding_id, created_by_user_id,
                    updated_by_user_id, created_at, updated_at
@@ -197,13 +216,14 @@ class CalendarEvent(PlatformModel):
             WHERE source::text = $1
               AND start_at >= $2
               AND start_at < $3
-              AND metadata->>'sync_link_token' IS NOT NULL
+              AND status::text <> $5
+              AND metadata->>'sync_link_token' <> ''
               AND metadata->>'sync_meeting' = '1'
               AND metadata->>'sync_join_reminder_sent_at' IS NULL
             ORDER BY start_at ASC
             LIMIT $4
             """,
-            [CalendarEventSource.PLATFORM.value, window_start, window_end, limit],
+            [CalendarEventSource.PLATFORM.value, window_start, window_end, limit, CalendarEventStatus.CANCELLED.value],
             using="shared",
         )
         return [

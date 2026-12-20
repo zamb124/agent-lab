@@ -317,6 +317,21 @@ class TestOverviewRealData:
 class TestMapLabFullConfig:
     """Map Lab: вся мощь конфига на одной странице."""
 
+    async def test_landscape_map_fits_above_navigation(self, ui_page_system: Page) -> None:
+        await ui_page_system.set_viewport_size({"width": 740, "height": 360})
+        await _open_lab(ui_page_system)
+        main = ui_page_system.locator(".main-map")
+        await expect(main).to_be_in_viewport(ratio=1)
+        tools = main.locator('button[aria-haspopup="menu"]')
+        await expect(tools).to_be_in_viewport(ratio=1)
+        await expect(main.locator(".pm-stats")).to_be_visible()
+        panel = await main.locator(".pm-panel.collapsed").bounding_box()
+        stats = await main.locator(".pm-stats").bounding_box()
+        assert panel and stats
+        assert panel["y"] + panel["height"] <= stats["y"]
+        await tools.click()
+        await expect(tools).to_have_attribute("aria-expanded", "true")
+
     async def test_cluster_draggable_overlay_preview(self, ui_page_system: Page) -> None:
         await _open_lab(ui_page_system)
         # Кластерные слои установлены.

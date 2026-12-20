@@ -1,0 +1,16 @@
+language = "python"
+
+[invoke]
+kind = "cli"
+argv = ["python3", "entry.py"]
+
+[build]
+lock = { file = "uv.lock", roots = ["langgraph", "python-dotenv"] }
+steps = [
+  ["cp", "model.py", "agent/llm.py"],
+  ["cp", "wiki.py", "agent/tools.py"],
+]
+outputs = [
+  "entry.py", "vendor/", "agent/__init__.py", "agent/config.py",
+  "agent/graph.py", "agent/llm.py", "agent/tools.py",
+]
