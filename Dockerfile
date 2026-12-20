@@ -40,15 +40,11 @@ RUN --mount=type=bind,source=pyproject.toml,target=/app/pyproject.toml \
     --mount=type=bind,source=sdk,target=/app/sdk \
     --mount=type=cache,target=/root/.cache/uv \
     set -eu; \
-    uv export --frozen --only-group sync --no-emit-project -o /tmp/sync-requirements.txt; \
-    n=0; until uv pip install --python /opt/venv/bin/python --index-url "${PIP_INDEX_URL}" \
-      -r /tmp/sync-requirements.txt "silero-vad==6.2.3"; do \
-      n=$((n + 1)); \
-      if [ "$n" -ge 5 ]; then exit 1; fi; \
-      sleep $((n * 15)); \
-    done; \
+    uv export --frozen --only-group sync --no-emit-project -o /tmp/sync-requirements.txt >/dev/null; \
+    UV_HTTP_RETRIES=5 uv pip install --python /opt/venv/bin/python --index-url https://pypi.org/simple \
+      --require-hashes -r /tmp/sync-requirements.txt; \
     rm /tmp/sync-requirements.txt; \
-    /opt/venv/bin/python -B -c 'from livekit import rtc; print(rtc.Room)'
+    /opt/venv/bin/python -B -c 'from importlib.metadata import version; from livekit import rtc; print(rtc.Room, version("silero-vad"))'
 
 # Предсобранные библиотеки sandbox: под с readOnlyRootFilesystem не качает колёса на старте.
 # Каталоги читает uid 10001 (securityContext пода sandbox).
@@ -72,12 +68,19 @@ COPY mobile/config/products.json ./mobile/config/products.json
 COPY apps/ ./apps/
 COPY scripts/ ./scripts/
 COPY apps/sandbox/lsp/package*.json /opt/sandbox/sandbox-node-lsp-modules/
-RUN npm ci --ignore-scripts --omit=dev --prefix /opt/sandbox/sandbox-node-lsp-modules --no-audit --no-fund \
-    && uv venv /opt/sandbox/sandbox-python-lsp-venv --python /opt/venv/bin/python \
-    && uv pip install --python /opt/sandbox/sandbox-python-lsp-venv/bin/python basedpyright==1.39.4 \
-    && GOBIN=/opt/sandbox/sandbox-go-lsp/bin go install golang.org/x/tools/gopls@v0.24.0 \
-    && dotnet tool install csharp-ls --version 0.28.0 --tool-path /opt/sandbox/sandbox-csharp-lsp \
-    && chmod -R a+rX /opt/sandbox
+RUN n=0; until ( \
+      npm ci --ignore-scripts --omit=dev --prefix /opt/sandbox/sandbox-node-lsp-modules --no-audit --no-fund \
+      && rm -rf /opt/sandbox/sandbox-python-lsp-venv /opt/sandbox/sandbox-csharp-lsp \
+      && uv venv /opt/sandbox/sandbox-python-lsp-venv --python /opt/venv/bin/python \
+      && uv pip install --python /opt/sandbox/sandbox-python-lsp-venv/bin/python basedpyright==1.39.4 \
+      && GOBIN=/opt/sandbox/sandbox-go-lsp/bin go install golang.org/x/tools/gopls@v0.24.0 \
+      && dotnet tool install csharp-ls --version 0.28.0 --tool-path /opt/sandbox/sandbox-csharp-lsp \
+      && chmod -R a+rX /opt/sandbox \
+    ); do \
+      n=$((n + 1)); \
+      if [ "$n" -ge 5 ]; then exit 1; fi; \
+      sleep $((n * 15)); \
+    done
 COPY migrations/ ./migrations/
 COPY conf/ ./conf/
 COPY tests/ui/design-system/catalog.yaml ./tests/ui/design-system/catalog.yaml
@@ -87,18 +90,12 @@ COPY tests/ui/design-system/components ./tests/ui/design-system/components
 # только скомпилированный вывод — браузер грузит index.js + hashed chunks,
 # mount отдаёт ui-dist (core/app/spa.py).
 FROM linnex.cr.cloud.ru/library/node:26-bookworm-slim AS ui-builder
-ARG NPM_REGISTRY=https://npm-mirror.gitverse.ru
+ARG NPM_REGISTRY=https://registry.npmjs.org
 WORKDIR /app
 COPY package.json package-lock.json ./
-# Зеркало иногда рвёт соединение посреди ci. Обрыв скачивания optional native-пакета
-# npm пропускает молча (ci завершается нулём), поэтому успех — не только код выхода ci,
-# но и наличие всех linux-x64 native-зависимостей из lockfile на диске.
-RUN n=0; until npm ci --registry "${NPM_REGISTRY}" --replace-registry-host=npmjs \
-      && node -e 'const fs=require("fs");const lock=require("./package-lock.json");const missing=Object.keys(lock.packages).filter(k=>k.endsWith("linux-x64")||k.endsWith("linux-x64-gnu")).filter(k=>!fs.existsSync(k));if(missing.length){console.error("native optional deps missing after npm ci:",missing.join(", "));process.exit(1)}'; do \
-      n=$((n + 1)); \
-      if [ "$n" -ge 5 ]; then exit 1; fi; \
-      sleep $((n * 15)); \
-    done
+RUN --mount=type=cache,id=linnex-ui-npm,target=/root/.npm,sharing=locked \
+    --mount=type=bind,source=scripts/build/install-ui-deps.sh,target=/tmp/install-ui-deps.sh \
+    sh /tmp/install-ui-deps.sh
 COPY tsconfig.json tsconfig.base.json ./
 COPY scripts/build/*.ts ./scripts/build/
 COPY mobile/config/products.json ./mobile/config/products.json

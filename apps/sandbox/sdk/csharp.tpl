@@ -70,11 +70,14 @@ public sealed partial class UserCode
         }
     }
 
-    static void FinishSDK(object body)
+    static void FinishSDK(Dictionary<string, object?> body)
     {
         var frame = "result " + JsonSerializer.Serialize(body);
         lock (Send) Send.WriteLine(frame);
     }
+
+    static void FinishInterrupt(object? interrupt) =>
+        FinishSDK(new() { ["status"] = "interrupted", ["state"] = Current, ["interrupt"] = interrupt });
 
     public static async Task Main()
     {
@@ -88,22 +91,24 @@ public sealed partial class UserCode
         {
             var result = await new UserCode().ENTRYPOINT(args, Current);
             var same = ReferenceEquals(result, Current);
-            FinishSDK(new {status = "completed", state = Current,
-                state_returned = same, result = same ? null : result});
+            FinishSDK(new()
+            {
+                ["status"] = "completed", ["state"] = Current,
+                ["state_returned"] = same, ["result"] = same ? null : result
+            });
         }
         catch (FlowInterrupt error)
         {
-            var interrupt = new {kind = error.Body["kind"], body = error.Body};
-            FinishSDK(new {status = "interrupted", state = Current, interrupt});
+            FinishInterrupt(new {kind = error.Body["kind"], body = error.Body});
         }
         catch (Interrupted error)
         {
-            FinishSDK(new {status = "interrupted", state = Current, interrupt = error.Body});
+            FinishInterrupt(error.Body);
         }
         catch (Exception error)
         {
             var failure = new {message = error.Message, exception_type = error.GetType().Name, traceback = error.ToString()};
-            FinishSDK(new {failure});
+            FinishSDK(new() { ["failure"] = failure });
         }
     }
 }

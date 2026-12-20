@@ -1,8 +1,8 @@
 use crate::store::Store;
 use anyhow::{Context, Result, bail, ensure};
 use sandbox_protocol::{
-    ARTIFACT, BLOB_CHUNK, Event, Image, MESSAGE, Manifest, Operation, Request, bytes, hash,
-    receive, send, send_bytes,
+    ARTIFACT, BLOB_CHUNK, Command, Event, Image, MESSAGE, Manifest, Operation, Request, bytes,
+    hash, receive, send, send_bytes,
 };
 use std::{
     collections::HashSet,
@@ -87,6 +87,19 @@ async fn event(stream: &mut UnixStream) -> Result<Event> {
         e => Ok(e),
     }
 }
+pub async fn check(socket: &std::path::Path) -> Result<()> {
+    timeout(Duration::from_secs(3), async {
+        let mut stream = UnixStream::connect(socket).await?;
+        send(&mut stream, &Command::Check).await?;
+        ensure!(
+            matches!(event(&mut stream).await?, Event::Healthy),
+            "invalid controller health response"
+        );
+        Ok(())
+    })
+    .await?
+}
+
 impl Worker {
     async fn open(&self, digest: &str, operation: Operation) -> Result<UnixStream> {
         let image = self.store.image(digest)?;
@@ -95,11 +108,11 @@ impl Worker {
             .context("controller unavailable")?;
         send(
             &mut stream,
-            &Request {
+            &Command::Job(Request {
                 image,
                 operation,
                 seconds: self.seconds,
-            },
+            }),
         )
         .await?;
         Ok(stream)
@@ -305,6 +318,31 @@ mod tests {
                 }
             })
             .await?;
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn readiness_requires_controller_acknowledgement() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("worker.sock");
+        let listener = tokio::net::UnixListener::bind(&path)?;
+        for response in [None, Some(Event::Installed), Some(Event::Healthy)] {
+            let healthy = matches!(response, Some(Event::Healthy));
+            let reply = async {
+                let (mut peer, _) = listener.accept().await?;
+                ensure!(matches!(
+                    receive::<Command>(&mut peer).await?,
+                    Command::Check
+                ));
+                if let Some(event) = response {
+                    send(&mut peer, &event).await?;
+                }
+                Ok::<_, anyhow::Error>(())
+            };
+            let (result, sent) = tokio::join!(check(&path), reply);
+            sent?;
+            assert_eq!(result.is_ok(), healthy);
         }
         Ok(())
     }

@@ -503,7 +503,7 @@ async def test_guest_team_lookup(call: ToolSession) -> None:
 async def test_guest_documentation(call: ToolSession) -> None:
     client = RagClient(ServiceClient())
     collection = docs_collection_for_language("ru")
-    title = f"Публикация функции {call.key}"
+    title = f"Публикация функции sdk{call.key}"
     url = f"https://docs.example.invalid/sandbox/{call.key}"
     _ = await client.create_namespace(DOCS_RAG_NAMESPACE_ID, DOCS_RAG_NAMESPACE_DESCRIPTION)
     _ = await client.ingest_text(
@@ -518,7 +518,10 @@ async def test_guest_documentation(call: ToolSession) -> None:
             assert data["query"] == title and data["language"] == "ru"
             results = data["results"]
             assert isinstance(results, list) and 0 < len(results) <= 3
-            assert any(isinstance(row, dict) and row["url"] == url and row["title"] == title for row in results)
+            assert any(
+                isinstance(row, dict) and row["url"] == url and row["title"] == title
+                and row["document_id"] == call.key for row in results
+            ), results
             context = data["prompt_context"]
             assert isinstance(context, str) and title in context and "program_id" in context
             assert url in str(data["prompt_links"])
@@ -559,16 +562,28 @@ async def test_guest_browser_links(call: ToolSession, tool: str, search: JsonObj
     ("web_search", {"providers": ["runet"]}),
     ("index_search", {"search_index_ids": ["runet"]}),
 ])
+@pytest.mark.usefixtures("search_worker_prerequisites")
 async def test_guest_runet(call: ToolSession, tool: str, options: JsonObject) -> None:
-    query = "документация"
-    result = await call(tool, {**options, "query": query, "limit": 3})
+    client = RagClient(ServiceClient())
+    query = f"Техническая документация sdk{call.key}"
+    url = f"https://runet.test/{call.key}"
+    namespace = "runet:platform"
+    _ = await client.ingest_text(
+        namespace, query, document_id=call.key, document_name=f"{call.key}.md",
+        metadata={"collection_id": "runet", "source_url": url, "page_title": query},
+    )
+    try:
+        result = await call(tool, {**options, "query": query, "limit": 3})
+    finally:
+        _ = await client.delete_namespace_document(namespace, call.key)
     assert result["query"] == query
     providers = result["providers"]
     assert isinstance(providers, dict)
     index = providers["index"]
     assert isinstance(index, dict) and index["ok"] is True and index["skipped"] is False
     rows = result["results"]
-    assert isinstance(rows, list) and len(rows) <= 3
+    assert isinstance(rows, list) and 0 < len(rows) <= 3
+    assert any(isinstance(row, dict) and row["url"] == url for row in rows), rows
     for row in rows:
         assert isinstance(row, dict) and row["url"] and row["title"]
 

@@ -1,7 +1,7 @@
 use crate::{cache::Cache, images::Store, vm::Vm};
 use anyhow::{Context, Result, bail, ensure};
 use containerd_client::Client;
-use sandbox_protocol::{Event, Image, MESSAGE, Operation, Request, receive, send};
+use sandbox_protocol::{Command, Event, Image, MESSAGE, Operation, Request, receive, send};
 use serde::Deserialize;
 use std::{
     collections::{HashMap, VecDeque},
@@ -312,7 +312,12 @@ async fn reject(mut job: Job) {
     .await;
 }
 
-async fn accept(listener: UnixListener, tx: mpsc::Sender<Job>, limit: usize) -> Result<()> {
+async fn accept(
+    client: Arc<Client>,
+    listener: UnixListener,
+    tx: mpsc::Sender<Job>,
+    limit: usize,
+) -> Result<()> {
     use std::os::unix::fs::MetadataExt;
     let owner = std::fs::symlink_metadata(
         listener
@@ -329,13 +334,23 @@ async fn accept(listener: UnixListener, tx: mpsc::Sender<Job>, limit: usize) -> 
             continue;
         }
         let tx = tx.clone();
+        let client = client.clone();
         tokio::spawn(async move {
             let _permit = permit;
-            let parsed = timeout(Duration::from_secs(3), receive::<Request>(&mut peer)).await;
-            if let Ok(Ok(request)) = parsed
-                && request.image.validate().is_ok()
-                && (1..=600).contains(&request.seconds)
-            {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            let request = match timeout_at(deadline, receive::<Command>(&mut peer)).await {
+                Ok(Ok(Command::Job(request))) => request,
+                Ok(Ok(Command::Check)) => {
+                    let _ = timeout_at(deadline, async {
+                        client.version().version(()).await?;
+                        send(&mut peer, &Event::Healthy).await
+                    })
+                    .await;
+                    return;
+                }
+                _ => return,
+            };
+            if request.image.validate().is_ok() && (1..=600).contains(&request.seconds) {
                 let deadline = Instant::now() + Duration::from_secs(request.seconds.into());
                 let job = Job {
                     request,
@@ -362,7 +377,12 @@ pub async fn serve(client: Arc<Client>, listener: UnixListener) -> Result<()> {
         installer: Arc::default(),
         cache: Arc::default(),
     };
-    let ingress = accept(listener, tx, limits.slots + limits.queue);
+    let ingress = accept(
+        node.client.clone(),
+        listener,
+        tx,
+        limits.slots + limits.queue,
+    );
     tokio::pin!(ingress);
     let mut active = JoinSet::<Result<String>>::new();
     let mut installs = JoinSet::<Result<()>>::new();

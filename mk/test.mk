@@ -103,7 +103,7 @@ test-up:
 .PHONY: _test-infra-up _test-infra-down
 _test-infra-up:
 	@uv run python -m scripts.testing.ensure_compose_images
-	docker-compose -f docker-compose-test.yaml --env-file $(DOCKER_COMPOSE_ENV_FILE) up -d --pull $(DOCKER_COMPOSE_PULL) postgres-test redis-test redis-realtime-test centrifugo-test seaweedfs-test seaweedfs-test-ext onlyoffice-documentserver test-a2a-agent livekit-test livekit-egress-test livekit-cli-test loki-test tempo-test alloy-test grafana-test greenmail-test
+	docker-compose -f docker-compose-test.yaml --env-file $(DOCKER_COMPOSE_ENV_FILE) up -d --pull $(DOCKER_COMPOSE_PULL) chromium-test postgres-test redis-test redis-realtime-test centrifugo-test seaweedfs-test seaweedfs-test-ext onlyoffice-documentserver test-a2a-agent livekit-test livekit-egress-test livekit-cli-test loki-test tempo-test alloy-test grafana-test greenmail-test
 	@echo "Ожидание готовности сервисов (postgres, redis, redis-realtime, centrifugo, seaweedfs, seaweedfs-ext, onlyoffice, test-a2a-agent, livekit, livekit-egress, livekit-cli, loki, tempo, alloy, grafana, greenmail)..."
 	@sleep 7
 	@echo "Сброс тестовой БД (TRUNCATE managed таблиц + Redis FLUSHDB)..."
@@ -123,7 +123,7 @@ test-down:
 	@uv run python -m scripts.testing.stack down --infra
 
 _test-infra-down:
-	docker-compose -f docker-compose-test.yaml --env-file $(DOCKER_COMPOSE_ENV_FILE) stop postgres-test redis-test redis-realtime-test centrifugo-test seaweedfs-test seaweedfs-test-ext onlyoffice-documentserver test-a2a-agent livekit-test livekit-egress-test livekit-cli-test loki-test tempo-test alloy-test grafana-test openfga-test greenmail-test
+	docker-compose -f docker-compose-test.yaml --env-file $(DOCKER_COMPOSE_ENV_FILE) stop chromium-test postgres-test redis-test redis-realtime-test centrifugo-test seaweedfs-test seaweedfs-test-ext onlyoffice-documentserver test-a2a-agent livekit-test livekit-egress-test livekit-cli-test loki-test tempo-test alloy-test grafana-test openfga-test greenmail-test
 
 # Запуск unit/API тестов параллельно (без browser тестов)
 test-unit: test-up
