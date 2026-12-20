@@ -128,6 +128,9 @@ COPY conf.json ./
 COPY docs ./docs
 COPY core/__init__.py ./core/__init__.py
 COPY core/types.py ./core/types.py
+COPY core/utils/__init__.py ./core/utils/__init__.py
+COPY core/utils/slug.py ./core/utils/slug.py
+COPY core/utils/time.py ./core/utils/time.py
 COPY core/i18n/translations/ru/landing.json ./core/i18n/translations/ru/landing.json
 COPY core/i18n/translations/ru/frontend_products.json ./core/i18n/translations/ru/frontend_products.json
 COPY core/i18n/translations/en/landing.json ./core/i18n/translations/en/landing.json

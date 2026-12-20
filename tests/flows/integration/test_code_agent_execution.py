@@ -8,6 +8,7 @@ from httpx2 import AsyncClient
 from apps.flows.di import FlowsDi
 from apps.flows.src.runtime.nodes import create_node
 from core.types import JsonObject
+from core.utils.time import parse_instant
 from tests.flows.durable_runtime_harness import run_node, workflow_state
 from tests.sandbox.guest.http_helpers import (
     code_agent_headers,
@@ -169,7 +170,9 @@ async def test_project_publication_is_scoped_to_one_branch(
         for branch, program in zip(("default", "review"), published, strict=True):
             logs = await client.get(f"{project}/logs", headers=headers, params={"branch_id": branch})
             assert logs.status_code == 200, logs.text
-            assert [item["line"] for item in logs.json()["items"] if item["event"] == "published"] == [program]
+            (entry,) = [item for item in logs.json()["items"] if item["event"] == "published"]
+            assert entry["line"] == program
+            assert entry["ts"].endswith("Z") and parse_instant(entry["ts"]).tzinfo is not None
         wrong = await client.delete(project, headers=headers, params={**review, "catalog_id": base_node["catalog_id"]})
         assert wrong.status_code == 400
         deleted = await client.delete(project, headers=headers, params=review)

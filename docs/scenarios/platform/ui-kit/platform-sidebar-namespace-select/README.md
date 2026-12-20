@@ -4,6 +4,6 @@
 
 ![Step 1](platform-sidebar-namespace-select--01-default-visible.png)
 
-## Сверьте название пространства
+## Выберите пространство или введите название
 
 ![Step 2](platform-sidebar-namespace-select--02-default-verified.png)
