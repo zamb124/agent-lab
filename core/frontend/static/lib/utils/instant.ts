@@ -29,6 +29,36 @@ export function utcInstant(value: string): string {
     return instant(value).toString();
 }
 
+function wireInstant(value: string): Temporal.Instant {
+    if (!value.endsWith('Z')) throw new RangeError('Expected UTC timestamp with Z');
+    return instant(value);
+}
+
+/** Граница платформы. Проверяем исходную строку и сохраняем точность сервера. */
+export function requireUtcInstant(value: unknown): string {
+    if (typeof value !== 'string') throw new RangeError('Expected UTC timestamp with Z');
+    wireInstant(value);
+    return value;
+}
+
+/** Сохранённая отметка должна лежать в (now − TTL, now]. Точность до микросекунд. */
+export function isFreshUtcInstant(value: unknown, nowMs: number, ttlMs: number): value is string {
+    if (typeof value !== 'string') return false;
+    try {
+        const at = wireInstant(value);
+        return Temporal.Instant.compare(at, Temporal.Instant.fromEpochMilliseconds(nowMs)) <= 0
+            && Temporal.Instant.compare(at, Temporal.Instant.fromEpochMilliseconds(nowMs - ttlMs)) > 0;
+    } catch (error) {
+        if (error instanceof RangeError) return false;
+        throw error;
+    }
+}
+
+/** Время события, источником которого является сам клиент. */
+export function utcNow(): string {
+    return utcFromMilliseconds(Date.now());
+}
+
 /** Явные миллисекунды протокола или шкалы времени. */
 export function utcFromMilliseconds(ms: number): string {
     const value = Temporal.Instant.fromEpochMilliseconds(ms);
@@ -76,6 +106,14 @@ export function parseDateInputLocal(value: string): Date {
 
 export function localMinute(value: string, zone: string): string {
     return instant(value).toZonedDateTimeISO(namedZone(zone)).toPlainDateTime().toString({ smallestUnit: 'minute' });
+}
+
+/** Стабильная сортировка без округления, один разбор на запись. */
+export function sortByInstant<T>(items: readonly T[], stamp: (item: T) => string, order: 'asc' | 'desc'): T[] {
+    const direction = order === 'asc' ? 1 : -1;
+    return items.map(item => ({ item, at: wireInstant(stamp(item)) }))
+        .sort((left, right) => direction * Temporal.Instant.compare(left.at, right.at))
+        .map(entry => entry.item);
 }
 
 export function before(start: string, end: string): boolean {

@@ -31,19 +31,12 @@
   "namespace_detail": {
     "not_found": "Namespace not found",
     "back": "Back",
-    "documents_count": "{{count}} documents",
+    "documents_count": "Documents · {count}",
     "upload_button": "Upload document",
     "uploading_short": "Uploading...",
-    "loading_documents": "Loading documents...",
     "drop_here": "Drop a file here",
     "drop_or_choose": "or click to choose a file",
-    "uploading_document": "Uploading document...",
-    "created_at_label": "Created",
-    "delete_button_title": "Delete",
-    "delete_confirm": "Delete this document?",
-    "status_indexed": "Indexed",
-    "status_processing": "Indexing…",
-    "status_failed": "Indexing failed"
+    "uploading_document": "Uploading document..."
   },
   "search_view": {
     "header_title": "Search",

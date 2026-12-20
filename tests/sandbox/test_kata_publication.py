@@ -59,6 +59,8 @@ async def test_node_and_edge_share_publication(
             "def run(args, state):\n"
             "    state['visits'] = state.get('visits', 0) + 1\n"
             "    state['response'] = state['content']\n"
+            "    if state['visits'] == 2 and state['content'] == 'invalid':\n"
+            "        return 'false'\n"
             "    return True\n"
         ),
     }
@@ -91,6 +93,11 @@ async def test_node_and_edge_share_publication(
         assert response.status_code == 200, response.text
         state = parse_json_object(response.content)
         assert state["response"] == message and state["visits"] == 1
+    failed = await a2a_send(
+        flows_client_http, flow_id=flow_id, auth_headers=auth_headers_system,
+        message=text_message(context_id=f"invalid-{unique_id}", text="invalid"),
+    )
+    assert require_json_object(failed["status"], "status")["state"] == "TASK_STATE_FAILED"
 
 
 def project(

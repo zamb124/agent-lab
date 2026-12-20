@@ -2,7 +2,7 @@ import { css, html, nothing } from 'lit';
 import type { McpClient } from '@platform/lib/utils/tauri-desktop-bridge.js';
 import type desktop from '../../../../core/i18n/translations/ru/desktop.json';
 
-// Offline marks from LobeHub Icons (Codex) and SVGL. Desktop bundles service_logos.
+// Offline marks from LobeHub Icons (Codex and LM Studio) and SVGL. Desktop bundles service_logos.
 const marks: Readonly<Record<McpClient, string>> = {
     Codex: 'codex',
     Cursor: 'cursor',
@@ -11,6 +11,7 @@ const marks: Readonly<Record<McpClient, string>> = {
     'Claude Code': 'claude-code',
     OpenCode: 'opencode',
     'GitHub Copilot': 'copilot',
+    'LM Studio': 'lmstudio',
 };
 
 export const connectionStyles = css`
@@ -44,7 +45,7 @@ export const connectionStyles = css`
         transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease;
     }
     .connections img { display: block; flex: none; }
-    .connections :is([data-mcp-client="Cursor"], [data-mcp-client="GitHub Copilot"]) img { filter: var(--flow-ui-glyph-filter); }
+    .connections :is([data-mcp-client="Cursor"], [data-mcp-client="GitHub Copilot"], [data-mcp-client="LM Studio"]) img { filter: var(--flow-ui-glyph-filter); }
     .connections [data-mcp-client="OpenCode"] img { border-radius: var(--space-1); }
     .connections .access {
         color: var(--text-secondary);
@@ -69,15 +70,15 @@ export const connectionStyles = css`
         border-color: var(--accent);
     }
     .connections [role=status] { flex-basis: 100%; text-align: center; line-height: 1.5; }
-    @media (max-width: 1160px) {
+    @media (max-width: 1280px) {
         .connections:has([data-mcp-client]:nth-of-type(5)) .prompt { display: none; }
         .connections button { padding-inline: var(--space-2); }
     }
-    @media (max-width: 1040px) {
+    @media (max-width: 1160px) {
         .connections:has([data-mcp-client]:nth-of-type(5)) .access span { display: none; }
         .connections .access { min-width: 44px; }
     }
-    @media (max-width: 900px) {
+    @media (max-width: 1040px) {
         .connections { padding-inline: var(--space-1); gap: var(--space-1); }
         .connections button { min-width: 44px; min-height: 44px; }
         .connections .prompt { display: none; }
@@ -90,11 +91,15 @@ export const connectionStyles = css`
     @media (max-width: 620px) {
         .connections [data-mcp-client] span { display: none; }
     }
-    @media (max-width: 430px) {
+    @media (max-width: 460px) {
+        .connections { gap: calc(var(--space-1) / 2); }
         .connections:has([data-mcp-client]) .access span { display: none; }
-    }
-    @media (max-width: 405px) {
-        .connections button, .connections .access { min-width: min(44px, 11%); padding-inline: var(--space-1); }
+        .connections:has([data-mcp-client]) button {
+            flex: 1 1 0;
+            max-width: 44px;
+            min-width: 0;
+            padding-inline: 0;
+        }
     }
     @media (pointer: coarse) {
         .connections button { min-height: 44px; }

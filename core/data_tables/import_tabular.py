@@ -11,12 +11,14 @@ from typing import Literal
 
 from openpyxl import load_workbook
 from openpyxl.cell.rich_text import CellRichText
+from openpyxl.styles.numbers import is_datetime
 from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 
 from core.data_tables.identifiers import is_valid_ident, validate_ident
 from core.data_tables.models import DataTableColumnSpec
 from core.data_tables.sqlite_format import create_user_table, insert_rows
 from core.types import JsonObject, JsonValue
+from core.utils.time import format_instant
 
 _HEADER_RE_FALLBACK = "col"
 
@@ -57,7 +59,7 @@ def _cell_to_json(value: TabularCell) -> JsonValue:
     if isinstance(value, float):
         return value
     if isinstance(value, datetime):
-        return value.isoformat()
+        return format_instant(value)
     if isinstance(value, str):
         return value
     return str(value)
@@ -90,24 +92,33 @@ def _parse_csv(raw: bytes) -> tuple[list[DataTableColumnSpec], list[JsonObject]]
 
 def _parse_xlsx(raw: bytes) -> tuple[list[DataTableColumnSpec], list[JsonObject]]:
     workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
-    sheet = workbook.worksheets[0]
-    iterator = sheet.iter_rows(values_only=True)
-    header_row = next(iterator, None)
-    if header_row is None:
-        raise ValueError("xlsx sheet is empty")
-    headers = ["" if cell is None else str(cell) for cell in header_row]
-    columns, name_by_header = _columns_from_headers(headers)
-    rows: list[JsonObject] = []
-    for record in iterator:
-        item: JsonObject = {}
-        for index, header in enumerate(headers):
-            column_name = name_by_header[header] if header in name_by_header else None
-            if column_name is None:
-                continue
-            cell = record[index] if index < len(record) else None
-            item[column_name] = _cell_to_json(cell)
-        rows.append(item)
-    return columns, rows
+    try:
+        iterator = workbook.worksheets[0].iter_rows()
+        header_row = next(iterator, None)
+        if header_row is None:
+            raise ValueError("xlsx sheet is empty")
+        headers = ["" if cell.value is None else str(cell.value) for cell in header_row]
+        columns, name_by_header = _columns_from_headers(headers)
+        rows: list[JsonObject] = []
+        for record in iterator:
+            item: JsonObject = {}
+            for header, cell in zip(headers, record, strict=True):
+                column_name = name_by_header.get(header)
+                if column_name is None:
+                    continue
+                value = cell.value
+                if isinstance(value, datetime) and value.tzinfo is None:
+                    # Excel stores a date as a serial number, including midnight.
+                    if value.time() != time.min or is_datetime(cell.number_format) != "date":
+                        raise ValueError(
+                            f"{cell.coordinate}: specify UTC text ending in Z or a calendar date"
+                        )
+                    value = value.date()
+                item[column_name] = _cell_to_json(value)
+            rows.append(item)
+        return columns, rows
+    finally:
+        workbook.close()
 
 
 def _columns_from_headers(

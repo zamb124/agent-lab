@@ -1,52 +1,51 @@
-# File Picker Modal
-
-`platform-file-picker-modal` импортируется из `@platform/lib/components/platform-file-picker-modal.js`. Источник контракта: `core/frontend/static/lib/components/platform-file-picker-modal.ts`, `manifest.yaml` и `contract.spec.ts`.
+# Выбор файла
 
 ## Назначение
 
-Компонент предоставляет единый платформенный интерфейс для файла выбора модального окна. Реализация строит интерфейс на `button` и связанных дочерних элементах.
+`platform-file-picker-modal` позволяет выбрать один доступный документ из Office или загрузить файл через Files. Например, для обложки страницы Wiki можно найти готовую картинку по имени, выбрать её на устройстве или вставить скриншот из буфера обмена.
 
 ## Когда использовать
 
-- Используйте `platform-file-picker-modal` для файла выбора модального окна; это каноническая реализация данного интерфейса во всех SPA.
-- Подключайте модуль `@platform/lib/components/platform-file-picker-modal.js` и выбирайте один из вариантов `manifest.yaml`.
+Откройте `platform.file_picker`, если пользователь может повторно использовать имеющийся документ. Подключите `@platform/lib/components/platform-file-picker-modal.js` и зарегистрируйте операции чтения и загрузки в приложении.
 
 ## Когда не использовать
 
-- Не используйте `platform-file-picker-modal` для данных, которые нельзя выразить перечисленными публичными свойствами.
-- Не рассчитывайте на клавиши, события или mobile-перестройку, которых нет в реализации и контрактном тесте.
-- Не дублируйте его шаблон локальным компонентом приложения.
+Для очереди из нескольких файлов используйте загрузку документов Office. Для переноса локального файла без просмотра папок подходит `FileDropZone`.
 
 ## Публичный контракт
 
-- Реализация не объявляет собственных реактивных свойств.
-- Реализация не отправляет собственных DOM-событий.
-- Значимые элементы шаблона: `button`, `platform-field`, `platform-button`, `platform-icon`, `platform-file-card`, `input`.
+- `catalogsOpName`, `documentsOpName` и `searchOpName` задают операции получения папок, списка документов и поиска.
+- `uploadOpName` по умолчанию равен `platform/file_create`. Обязательная строка `uploadSpec` задаёт назначение нового файла. Выбор существующего документа обходится без загрузки.
+- `acceptMimePrefix` принимает `image/` для картинок, `application/vnd.sqlite3` для таблиц SQLite или пустую строку для всех типов.
+- Передайте функцию `onSelect`. При выборе она получит `file_id`, `original_name`, `content_type`, `file_size`, `file_category` и при наличии `is_public`. Приложение само привязывает файл к объекту. Закрытие окна отменяет незавершённую передачу.
 
 ## Варианты и состояния
 
-- `default` — манифест не передаёт свойства; сценарии: `render`.
-
-Контрактные проверки:
-
-- Контракт запускает браузерные сценарии из [`platform-file-picker-modal.spec.ts`](../../../../frontend_core/browser/components/platform-file-picker-modal.spec.ts).
+Вариант `default` показывает папки и файлы. Поиск работает по документам. При выборе другой папки запрос поиска очищается. После отказа в доступе нажмите «Повторить», чтобы снова запросить список. При переносе нескольких файлов окно просит выбрать один. [Браузерные сценарии](../../../../frontend_core/browser/components/platform-file-picker-modal.spec.ts) проверяют отказ, повтор, выбор, перенос, вставку и отмену.
 
 ## Клавиатура и доступность
 
-Собственного `keydown`-обработчика нет. В шаблоне используется нативный `<button>`, поэтому активацию Enter/Space и disabled-состояние обеспечивает браузер. Доступность в шаблоне закреплена через `aria-label`, `role`, role `alert`.
+Перейдите к папке или области загрузки клавишей Tab и нажмите Enter или пробел. Выбранная папка отмечена `aria-pressed`. Загрузка списка объявляется через `status`, ошибка через `alert`.
 
 ## Мобильные устройства
 
-В реализации есть responsive-правила: `(max-width: 767px)`. На этих условиях меняется только CSS-компоновка; свойства и события остаются теми же.
+При ширине до 767 px включительно папки располагаются над поиском. Коснитесь области загрузки, чтобы открыть системный выбор файлов.
 
 ## Короткий пример
 
-```js
-const element = document.createElement('platform-file-picker-modal');
-container.append(element);
-```
+Вызов из [редактора Wiki](../../../../../apps/wiki/ui/pages/wiki-page-view.ts) для обложки страницы использует её текущий контекст.
 
-Пример использует только свойства варианта `default` из `manifest.yaml`.
+```ts
+this.openModal('platform.file_picker', {
+    acceptMimePrefix: 'image/',
+    uploadOpName: 'platform/file_create',
+    uploadSpec: this._wikiFileCreateSpec({ purpose: 'wiki_cover' }),
+    catalogsOpName: 'office/catalogs_list',
+    documentsOpName: 'office/documents_list',
+    searchOpName: 'office/documents_search',
+    onSelect: (file: WikiFileItem) => { void this._applyCover(file); },
+});
+```
 
 ## Визуальная демонстрация
 

@@ -111,7 +111,7 @@ alwaysApply: false
 - Вложенность внутри одного маршрута (дерево wiki, папки) — prop `.trail` из `{ label, routeKey, params }` между маршрутами и текущей подписью; неполный элемент — `throw`.
 - Клик по неактивной крошке — `ROUTER_NAVIGATE_REQUESTED` с path-params текущего маршрута, пересечёнными с `:param` целевого; `{}` — только без пересечения.
 - Выбор пространства — `setPlatformNamespaceSelection(companyId, name)` → `UI_NAMESPACE_SELECT_REQUESTED`; `core/frontend/static/lib/events/effects/ui.effect.ts` сохраняет выбор и шлёт `UI_NAMESPACE_CHANGED` и `UI_DOCUMENTS_RELOAD_REQUESTED`; подписка — `useEvent(UI_DOCUMENTS_RELOAD_REQUESTED)`.
-- Селектор пространства в шапке сайдбара (CRM, Documents) — только `<platform-sidebar-namespace-select>` (`core/frontend/static/lib/components/layout/platform-sidebar-namespace-select.ts`) с одной pill-оболочкой `platform-field`; модалки и `setPlatformNamespaceSelection` остаются в сервисе. `[без гейта]`
+- Переключатель рабочего пространства в CRM, Office и Wiki — `<platform-sidebar-namespace-select>` (`core/frontend/static/lib/components/layout/platform-sidebar-namespace-select.ts`). В шапке видны название и стрелка. Нижняя панель использует тот же поиск и список через `WorkspacePickerSheet` (`core/frontend/static/lib/components/layout/workspace-picker-sheet.ts`). Выбор требует явного подтверждения доступного пункта. Смена компании сбрасывает поиск. Свободный ввод и смена пространства при потере фокуса запрещены. `[без гейта]`
 
 ### Плавающие слои
 

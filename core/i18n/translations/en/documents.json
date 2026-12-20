@@ -7,20 +7,13 @@
         "documents_public_preview": "Shared document"
     },
     "bottom_nav": {
+        "spaces": "Spaces",
         "documents": "Files",
         "recent": "Recent",
         "profile": "Profile"
     },
-    "workspace_picker": {
-        "load_error": "Could not load workspaces",
-        "retry": "Retry",
-        "title": "Workspace"
-    },
     "sidebar": {
         "title": "Documents",
-        "namespace_label": "Workspace",
-        "namespace_empty_placeholder": "No workspaces",
-        "create_namespace_tooltip": "Create workspace",
         "navList": "All documents",
         "navCatalogs": "Catalogs",
         "navBack": "Back to list",

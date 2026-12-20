@@ -2,6 +2,8 @@
 description: "CLI platform (пакет sdk/): bundle агента, коды выхода, изоляция от apps и core. Читать при правке sdk/** и сборке bundle"
 globs:
   - "sdk/**/*.py"
+  - "sdk/typescript/**/*.ts"
+  - "scripts/build/agent_sdk.py"
   - "apps/flows/src/services/flows_loader.py"
 alwaysApply: false
 ---
@@ -16,6 +18,8 @@ alwaysApply: false
 `platform login --host <origin>` подключает браузерный профиль через OAuth с PKCE и loopback, `sdk/platform_sdk/oauth.py`. В профиле хранится ссылка на системное хранилище. Разрешение действует только на входе MCP. Для CI и команд других API использовать `PLATFORM_HOST` и `PLATFORM_API_KEY`. Секреты не передавать в аргументах.
 
 Клиент `platform_sdk.mcp.AgentSession` получает список из авторизованного MCP, команда `platform help --method <домен.метод>` показывает схему. CLI строит флаги вызова из входных полей. `sdk/platform_sdk/actions.py` и `sdk/typescript/actions.ts` генерируются из того же контракта. Ручной список методов в CLI или SDK запрещён.
+
+Пути MCP и OAuth задаёт `core/identity/mcp_clients.json`, версию протокола задаёт `core/integrations/mcp.py`. Сборка `uv run python -m scripts.build.capabilities` переносит их в `platform_sdk/_transport.py` и `typescript/transport.ts`. Клиент запрашивает только чтение и предложения. Добавление нового права на сервере не расширяет запрос CLI. После сборки проверь `--check`, установку обоих пакетов вне репозитория и сценарий `tests/sdk/codex_mcp_pilot.py`.
 
 Без lock обычный `push` допускает только создание. Обновление требует совпадения профиля, компании, flow и базовой версии. `--force-base` читает актуальную версию с проверкой полномочий. Отказ доступа никогда не означает разрешение создать.
 

@@ -8,6 +8,7 @@
         "wiki_public_page": "Section page"
     },
     "bottom_nav": {
+        "spaces": "Spaces",
         "home": "Base",
         "search": "Search",
         "tree": "Tree",
@@ -19,7 +20,6 @@
     },
     "sidebar": {
         "title": "Knowledge base",
-        "namespace_label": "Workspace",
         "create_page": "New page",
         "create_child": "New nested page",
         "search_placeholder": "Search the tree",

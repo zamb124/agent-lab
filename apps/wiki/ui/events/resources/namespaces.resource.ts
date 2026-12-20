@@ -15,7 +15,7 @@ export const wikiNamespacesResource = createResourceCollection({
     operations: ['list'],
     transport: 'ws',
     wsTimeoutMs: 8_000,
-    listQuery: () => ({ limit: 200, offset: 0 }),
+    listFetchAllPages: true,
 });
 
 declare module '@platform/lib/events/factory-registry.js' {

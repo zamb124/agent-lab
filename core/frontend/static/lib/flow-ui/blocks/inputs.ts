@@ -40,10 +40,11 @@ function fileRecord(file: unknown): Record<string, unknown> {
 }
 
 
-function fieldShell(block: FlowUiBlock, ctx: FlowUiRenderContext, control: unknown, { inline = false }: { inline?: boolean } = {}) {
+function fieldShell(block: FlowUiBlock, ctx: FlowUiRenderContext, control: unknown, { inline = false, invalid = false } = {}) {
     const label = shown(text(ctx, block.label));
     const error = ctx.fieldErrors.has(String(block.field)) ? shown(text(ctx, block.error_message)) : '';
-    const errorText = error !== '' ? error : (ctx.fieldErrors.has(String(block.field)) ? flowUIText(ctx.locale, 'field_required') : '');
+    const errorText = invalid ? flowUIText(ctx.locale, block.type === 'date_input' ? 'invalid_date' : 'invalid_datetime')
+        : error !== '' ? error : (ctx.fieldErrors.has(String(block.field)) ? flowUIText(ctx.locale, 'field_required') : '');
     return html`<div class="fu-field" data-field=${block.field} data-invalid=${errorText !== '' ? 'true' : nothing}>
         ${inline || label === '' ? '' : html`<label for=${`fu-${block.block_id}`}>${label}${block.required ? html`<span class="req">*</span>` : ''}</label>`}
         ${control}
@@ -152,16 +153,19 @@ export const INPUT_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Objec
     },
 
     date_input(block, ctx) {
-        const value = currentValue(block, ctx, shown(text(ctx, block.default)));
-        return fieldShell(block, ctx, html`<input id=${`fu-${block.block_id}`} type="date" .value=${String(value)}
-            ?disabled=${ctx.readonly} ?required=${block.required}
-            @change=${(event: Event) => commit(block, ctx, controlValue(event))}>`);
+        const value = ctx.store.calendarValue(block, ctx.state);
+        return fieldShell(block, ctx, html`<input id=${`fu-${block.block_id}`} type="date" .value=${value ?? ''}
+            aria-invalid=${value === null ? 'true' : nothing}
+            ?disabled=${ctx.readonly || ctx.pending} ?required=${block.required}
+            @change=${(event: Event) => commit(block, ctx, controlValue(event))}>`, { invalid: value === null });
     },
 
     datetime_input(block, ctx) {
         const zone = browserTimeZone();
         const state = ctx.store.localState(String(block.block_id));
-        const wire = String(currentValue(block, ctx, shown(text(ctx, block.default))));
+        const value = ctx.store.calendarValue(block, ctx.state);
+        const wire = value ?? '';
+        const invalid = value === null && state.pendingMinute === undefined;
         const local = typeof state.pendingMinute === 'string' ? state.pendingMinute : wire ? localMinute(wire, zone) : '';
         const resolution = local ? resolveMinute(local, zone, undefined, wire) : null;
         const choose = (minute: string, offset?: string) => {
@@ -176,6 +180,7 @@ export const INPUT_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Objec
         };
         return fieldShell(block, ctx, html`
             <input id=${`fu-${block.block_id}`} type="datetime-local" .value=${local}
+                aria-invalid=${invalid ? 'true' : nothing}
                 ?disabled=${ctx.readonly || ctx.pending} ?required=${block.required}
                 @change=${(event: Event) => choose(controlValue(event))}>
             ${renderTimeChoice({
@@ -183,7 +188,7 @@ export const INPUT_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Objec
                 disabled: ctx.readonly || ctx.pending,
                 onOffset: offset => choose(local, offset), onSuggestion: minute => choose(minute),
             })}
-        `);
+        `, { invalid });
     },
 
     file_upload(block, ctx) {

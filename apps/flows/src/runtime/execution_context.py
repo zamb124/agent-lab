@@ -8,6 +8,12 @@ from apps.flows.src.state import ExecutionState
 from core.types import JsonObject
 
 
+def _condition_result(value: object) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError("Code condition must return a boolean")
+    return value
+
+
 class FlowExecutionContext:
     """Checkpoint state flow. Не отдаёт Redis, Authz и Files."""
 
@@ -39,10 +45,7 @@ class FlowExecutionContext:
             side_effect_policy=SideEffectPolicy.idempotent,
         )
         if completed is not None:
-            result = completed.get("result")
-            if not isinstance(result, bool):
-                raise ValueError("Completed code condition requires a boolean result")
-            return result
+            return _condition_result(completed.get("result"))
 
         attempt_id = await self.workflow_runtime.record_activity_started(activity_id=activity_id)
 
@@ -51,6 +54,7 @@ class FlowExecutionContext:
             executed = await self.sandbox_runner.execute(
                 program_id, {}, condition_state, language=language
             )
+            condition_result = _condition_result(executed)
         except Exception as exc:
             completed_failed = await self.workflow_runtime.record_activity_completed(
                 activity_attempt_id=attempt_id, error=str(exc),
@@ -62,7 +66,6 @@ class FlowExecutionContext:
             raise ValueError(
                 f"Edge code condition: execution error language={language!r}: {exc}"
             ) from exc
-        condition_result = bool(executed)
         completed_ok = await self.workflow_runtime.record_activity_completed(
             activity_attempt_id=attempt_id,
             result_json={"result": condition_result},

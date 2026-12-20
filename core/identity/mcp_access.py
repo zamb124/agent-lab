@@ -4,10 +4,13 @@ import hashlib
 import re
 import secrets
 from datetime import timedelta
+from typing import Self
 from urllib.parse import urlencode, urlsplit
 
+from pydantic import model_validator
+
 from core.clients.redis_client import RedisClient
-from core.identity.mcp_clients import OAUTH_PATH, RESOURCE_PATH
+from core.identity.mcp_clients import HOSTED, OAUTH_PATH, RESOURCE_PATH
 from core.identity.pkce import verify_pkce_s256
 from core.logging import get_logger
 from core.models.base import StrictBaseModel
@@ -46,10 +49,35 @@ def grant_key(handle: str) -> str:
     return _key("grant", handle)
 
 
-class LocalClient(StrictBaseModel):
+class RegisteredClient(StrictBaseModel):
     issuer: str
     name: str
     redirects: list[str]
+
+    @model_validator(mode="after")
+    def validate_redirects(self) -> Self:
+        if not 1 <= len(self.redirects) <= 8 or not 1 <= len(self.name) <= 96:
+            raise ValueError("Invalid registration")
+        if len(self.redirects) == 1 and self.redirects[0] in HOSTED:
+            if not self.issuer.startswith("https://"):
+                raise ValueError("Hosted clients require HTTPS")
+            return self
+        for uri in self.redirects:
+            url = urlsplit(uri)
+            if (
+                not re.fullmatch(
+                    r"http://(?:127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}/[A-Za-z0-9_./~-]{0,192}",
+                    uri,
+                )
+                or not url.port
+                or url.port < 1024
+            ):
+                raise ValueError("Local redirect required")
+        return self
+
+    @property
+    def display_name(self) -> str:
+        return HOSTED.get(self.redirects[0], self.name)
 
 
 class _Permission(StrictBaseModel):
@@ -128,27 +156,14 @@ class McpAccess:
         count = await self._redis.eval(script, 1, key)
         return isinstance(count, int) and 0 < count <= maximum
 
-    async def register(self, client: LocalClient) -> str:
-        if not 1 <= len(client.redirects) <= 8 or not 1 <= len(client.name) <= 96:
-            raise ValueError("Invalid registration")
-        for uri in client.redirects:
-            url = urlsplit(uri)
-            if (
-                not re.fullmatch(
-                    r"http://(?:127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}/[A-Za-z0-9_./~-]{0,192}",
-                    uri,
-                )
-                or not url.port
-                or url.port < 1024
-            ):
-                raise ValueError("Local redirect required")
+    async def register(self, client: RegisteredClient) -> str:
         return await self._save("client", client.model_dump_json(), 90 * 86400)
 
-    async def client(self, issuer: str, client_id: str) -> LocalClient:
+    async def client(self, issuer: str, client_id: str) -> RegisteredClient:
         raw = await self._redis.get(_key("client", client_id))
         if raw is None:
             raise ValueError("Unknown client")
-        client = LocalClient.model_validate_json(raw)
+        client = RegisteredClient.model_validate_json(raw)
         if client.issuer != issuer:
             raise ValueError("Unknown client")
         return client
@@ -161,7 +176,7 @@ class McpAccess:
             or not 1 <= len(request.state) <= 1024
         ):
             raise ValueError("Invalid authorization")
-        return await self._save("pending", request.model_dump_json(), 300), client.name
+        return await self._save("pending", request.model_dump_json(), 300), client.display_name
 
     async def consent(
         self,
@@ -257,7 +272,7 @@ class McpAccess:
             if grant.user_id != user_id or grant.company_id != company_id:
                 continue
             try:
-                name = (await self.client(issuer, grant.client_id)).name
+                name = (await self.client(issuer, grant.client_id)).display_name
             except ValueError:
                 # Registration can expire before the last grant. Keep revocation available.
                 name = grant.client_id

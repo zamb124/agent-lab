@@ -1,52 +1,51 @@
-# File Picker Modal
-
-`platform-file-picker-modal` is imported from `@platform/lib/components/platform-file-picker-modal.js`. Contract sources: `core/frontend/static/lib/components/platform-file-picker-modal.ts`, `manifest.yaml`, and `contract.spec.ts`.
+# File picker
 
 ## Purpose
 
-The component provides the shared platform interface for file picker modal. The implementation renders a `button` and its related child elements.
+`platform-file-picker-modal` lets a user select one existing Office document or upload one file through Files. For example, to set a Wiki cover, search for an image by name, choose it from the device or paste a screenshot.
 
 ## When to use
 
-- Use `platform-file-picker-modal` for the file picker modal interface; it is the canonical implementation shared by all SPAs.
-- Import `@platform/lib/components/platform-file-picker-modal.js` and select a variant declared in `manifest.yaml`.
+Open `platform.file_picker` when users can reuse existing documents. Import `@platform/lib/components/platform-file-picker-modal.js` and register the read and upload operations in the host application.
 
 ## When not to use
 
-- Do not use `platform-file-picker-modal` for data that cannot be expressed by the listed public properties.
-- Do not rely on keyboard commands, events, or mobile rearrangement absent from the implementation and contract test.
-- Do not duplicate its template in an application-local component.
+Use Office document upload for a queue of files. Use `FileDropZone` for local files when the user does not need to browse folders.
 
 ## Public contract
 
-- The implementation declares no component-specific reactive properties.
-- The implementation emits no component-specific DOM events.
-- Significant rendered elements: `button`, `platform-field`, `platform-button`, `platform-icon`, `platform-file-card`, `input`.
+- `catalogsOpName`, `documentsOpName` and `searchOpName` identify the folder, document list and search operations.
+- `uploadOpName` defaults to `platform/file_create`. The required `uploadSpec` string identifies the destination of a new file. Picking an existing document skips the transfer.
+- Set `acceptMimePrefix` to `image/` for images, `application/vnd.sqlite3` for SQLite tables or an empty string for all types.
+- Supply an `onSelect` callback. It receives `file_id`, `original_name`, `content_type`, `file_size`, `file_category` and optionally `is_public`. The host attaches the file to the object. Closing the dialog cancels an unfinished transfer.
 
 ## Variants and states
 
-- `default` — the manifest passes no properties; scenarios: `render`.
-
-Contract checks:
-
-- The contract runs the browser scenarios in [`platform-file-picker-modal.spec.ts`](../../../../frontend_core/browser/components/platform-file-picker-modal.spec.ts).
+The `default` variant shows folders and documents. Switching folders clears the search query. If access fails, choose Retry to request the list again. Dropping several files prompts the user to choose one. [Browser scenarios](../../../../frontend_core/browser/components/platform-file-picker-modal.spec.ts) cover access failure, retry, selection, drop, paste and cancellation.
 
 ## Keyboard and accessibility
 
-There is no component-specific `keydown` handler. The template uses a native `<button>`, so the browser provides Enter/Space activation and disabled behavior. Template accessibility is expressed through `aria-label`, `role`, role `alert`.
+Tab to a folder or the upload area and press Enter or Space. The selected folder exposes `aria-pressed`. The dialog announces list loading via `status` and errors via `alert`.
 
 ## Mobile
 
-The implementation contains responsive rules for `(max-width: 767px)`. Those conditions change CSS layout only; properties and events remain the same.
+At widths up to 767 px, folders appear above search. Tap the upload area to open the device file picker.
 
 ## Short example
 
-```js
-const element = document.createElement('platform-file-picker-modal');
-container.append(element);
-```
+This example uses the current page in the [Wiki editor](../../../../../apps/wiki/ui/pages/wiki-page-view.ts) to set a cover image.
 
-The example uses only properties of the `default` variant from `manifest.yaml`.
+```ts
+this.openModal('platform.file_picker', {
+    acceptMimePrefix: 'image/',
+    uploadOpName: 'platform/file_create',
+    uploadSpec: this._wikiFileCreateSpec({ purpose: 'wiki_cover' }),
+    catalogsOpName: 'office/catalogs_list',
+    documentsOpName: 'office/documents_list',
+    searchOpName: 'office/documents_search',
+    onSelect: (file: WikiFileItem) => { void this._applyCover(file); },
+});
+```
 
 ## Visual demonstration
 

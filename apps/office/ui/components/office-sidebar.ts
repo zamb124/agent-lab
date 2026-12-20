@@ -4,7 +4,7 @@
  * NS-селектор питается из `useResource('office/namespaces', { autoload: true })`
  * (BFF проксирует список workspace-ов из CRM); выбор пишется через
  * `setPlatformNamespaceSelection(companyId, name)` (core utility публикует
- * `UI_NAMESPACE_SELECT_REQUESTED`, ui.effect персистит). Кнопка "+" открывает
+ * `UI_NAMESPACE_SELECT_REQUESTED`, ui.effect персистит). Команда создания открывает
  * модалку `office.namespace_create`.
  *
  * В сервисе Документы режим «все пространства» запрещён: каталоги и документы
@@ -28,7 +28,7 @@ import type { SelectController } from '@platform/lib/events/select-controller.js
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { PlatformServiceNavigation } from '@platform/lib/components/layout/platform-service-navigation.js';
 import {
-    getPlatformNamespaceSidebarSelection,
+    selectWorkspaceName,
     setPlatformNamespaceSelection,
 } from '@platform/lib/utils/platform-namespace.js';
 import {
@@ -38,7 +38,7 @@ import {
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import '@platform/lib/components/platform-icon.js';
-import '@platform/lib/components/layout/platform-sidebar-namespace-select.js';
+import { bindWorkspaceSelection, workspaceOptions } from '@platform/lib/components/layout/platform-sidebar-namespace-select.js';
 import './office-explorer-nav-rail.js';
 import './office-explorer-tree.js';
 import type {CSSResultGroup, TemplateResult} from 'lit';
@@ -105,6 +105,7 @@ export class OfficeSidebar extends PlatformServiceNavigation {
 
     override connectedCallback(): void {
         super.connectedCallback();
+        bindWorkspaceSelection(this, this._namespaces, 'first', () => this._isEditor() || !!this._linkedWorkspace());
         if (!this._integration.lastResult && !this._integration.busy) {
             this._integration.run(null);
         }
@@ -145,68 +146,16 @@ export class OfficeSidebar extends PlatformServiceNavigation {
         return this._activeCatalogId().length === 0 ? 'catalog' : '';
     }
 
-    private _namespaceEnumConfig(items: unknown, noNamespaces: boolean) {
-        if (noNamespaces) {
-            return {
-                values: [{ value: '', label: this.t('sidebar.namespace_empty_placeholder') }],
-            };
-        }
-        if (!Array.isArray(items)) {
-            throw new Error('OfficeSidebar._namespaceEnumConfig: items must be an array');
-        }
-        const values: Array<{ value: string; label: string }> = [];
-        for (const ns of items) {
-            if (!isPlainRecord(ns) || typeof ns.name !== 'string' || ns.name.length === 0) {
-                throw new Error('OfficeSidebar._namespaceEnumConfig: invalid namespace item');
-            }
-            values.push({ value: ns.name, label: ns.name });
-        }
-        return { values };
+    private readonly workspace = this.select(selectWorkspaceName);
+
+    private _linkedWorkspace() {
+        return documentsExplorerQueryNamespace(documentsExplorerPageQuery(this._routerSearchSel.value, window.location.search));
     }
 
-    private _namespaceFieldValue(sidebarSel: unknown, items: unknown) {
-        if (!Array.isArray(items) || items.length === 0) return '';
-        if (typeof sidebarSel === 'string' && sidebarSel !== 'all') {
-            const hit = items.find((ns: Record<string, unknown>) => ns && ns.name === sidebarSel);
-            if (hit && typeof hit.name === 'string') return hit.name;
-        }
-        const first = items[0];
-        if (!first || typeof first.name !== 'string') {
-            throw new Error('OfficeSidebar._namespaceFieldValue: invalid first namespace');
-        }
-        return first.name;
-    }
-
-    private _onNamespaceChange(e: CustomEvent<{ value?: unknown }>) {
-        const cid = this._companyId();
-        if (!cid) return;
-        const detail = e.detail;
-        const raw = detail && typeof detail.value === 'string' ? detail.value : '';
-        const name = raw.trim();
-        if (!name) return;
-        setPlatformNamespaceSelection(cid, name);
-        this._documents.clearFilter(null);
-    }
-
-    private _ensureExplicitNamespace(items: unknown, sidebarSel: unknown, companyId: string) {
-        if (!companyId) return;
-        const queryNs = documentsExplorerQueryNamespace(
-            documentsExplorerPageQuery(
-                this._routerSearchSel.value,
-                window.location.search,
-            ),
-        );
-        if (queryNs.length > 0) {
-            if (sidebarSel !== queryNs) {
-                setPlatformNamespaceSelection(companyId, queryNs);
-            }
-            return;
-        }
-        if (sidebarSel !== 'all') return;
-        if (!Array.isArray(items) || items.length === 0) return;
-        const first = items[0];
-        if (!first || typeof first.name !== 'string' || first.name.length === 0) return;
-        setPlatformNamespaceSelection(companyId, first.name);
+    private _onNamespaceChange(event: CustomEvent<{ value: string }>) {
+        const id = this._companyId();
+        if (!id || this._isEditor()) return;
+        setPlatformNamespaceSelection(id, event.detail.value);
     }
 
     private _openCreateNamespaceModal() {
@@ -354,24 +303,25 @@ export class OfficeSidebar extends PlatformServiceNavigation {
     override render(): TemplateResult {
         const items = this._namespaces.items;
         const companyId = this._companyId();
-        const sidebarSel = getPlatformNamespaceSidebarSelection(companyId);
-        this._ensureExplicitNamespace(items, sidebarSel, companyId);
+        const options = workspaceOptions(items, companyId);
+        const linked = this._linkedWorkspace();
+        const selected = this.workspace.value;
         const isEditor = this._isEditor();
-        const noNamespaces = items.length === 0;
-        const nsValue = this._namespaceFieldValue(sidebarSel, items);
-        const nsConfig = this._namespaceEnumConfig(items, noNamespaces);
         return this.renderServiceSidebar(
             '/static/core/assets/service_logos/documents_logo.svg',
             this.t('sidebar.title'),
             html`
                 <div slot="header">
                     <platform-sidebar-namespace-select
-                        .label=${this.t('sidebar.namespace_label')}
-                        .value=${nsValue}
-                        .config=${nsConfig}
-                        ?disabled=${!companyId || isEditor || noNamespaces}
-                        ?show-edit=${false}
-                        add-title=${this.t('sidebar.create_namespace_tooltip')}
+                        .label=${this.t('workspace_switcher.label', null, 'platform')}
+                        .value=${linked || selected}
+                        .companyId=${companyId}
+                        .options=${options}
+                        ?disabled=${!companyId || isEditor}
+                        ?loading=${this._namespaces.loading}
+                        ?failed=${!!this._namespaces.error}
+                        @retry-request=${() => this._namespaces.load()}
+                        add-title=${this.t('workspace_switcher.create', null, 'platform')}
                         @change=${this._onNamespaceChange}
                         @add-request=${this._openCreateNamespaceModal}
                     ></platform-sidebar-namespace-select>

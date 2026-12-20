@@ -1,190 +1,156 @@
-/**
- * platform-sidebar-namespace-select — единый блок выбора платформенного namespace
- * в шапке service sidebar: подпись, platform-field enum (`pill-density="dense"`),
- * необязательный слот `trailing` между полем и кнопками edit/add, затем опционально edit/add.
- *
- * Поведение выбора и модалки — у родителя; темизация через CSS-переменные на предке.
- */
-import { html, css, nothing } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+/** Controlled workspace switcher. Only the owning service can commit a selection. */
+import { css, html, nothing, type PropertyValues } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
-import '../fields/platform-field.js';
+import type { ResourceController } from '../../base/use-resource.js';
+import { requireNamespaceName, selectWorkspaceName, setPlatformNamespaceSelection } from '../../utils/platform-namespace.js';
+import { PlatformMenu, type PlatformMenuItem } from '../platform-menu.js';
+import '../platform-modal-search-field.js';
+import '../platform-popover.js';
 import '../platform-icon.js';
+import '../platform-spinner.js';
+
+export interface WorkspaceOption {
+    name: string;
+    title: string;
+}
+
+export function workspaceOptions(items: readonly Record<string, unknown>[], companyId: string): WorkspaceOption[] {
+    return items.flatMap(item => {
+        if (item.company_id !== undefined && item.company_id !== companyId) return [];
+        if (item.kind !== undefined && item.kind !== 'company_workspace') return [];
+        const name = requireNamespaceName(item.name);
+        const title = typeof item.title === 'string' ? item.title.trim() : '';
+        return [{ name, title: title || name }];
+    });
+}
+
+/** Reconcile only on a successful list response. A render or a filtered result must never switch scope. */
+export function bindWorkspaceSelection(
+    host: PlatformElement,
+    resource: ResourceController,
+    fallback: 'all' | 'first',
+    pinned?: () => boolean,
+) {
+    host.useEvent(resource.resource.events.LIST_LOADED, () => {
+        const state = host.bus.getState();
+        const companyId = state.auth.user?.company_id;
+        if (!companyId || pinned?.()) return;
+        const selected = selectWorkspaceName(state);
+        const options = workspaceOptions(resource.items, companyId);
+        if (options.some(option => option.name === selected)) return;
+        if (resource.items.length && !options.length) return;
+        const next = fallback === 'all' ? '' : options[0]?.name;
+        if (next !== undefined && next !== selected) setPlatformNamespaceSelection(companyId, next);
+    });
+}
 
 export class PlatformSidebarNamespaceSelect extends PlatformElement {
-    static override properties: PropertyDeclarations = {
+    static override properties = {
         label: { type: String },
         value: { type: String },
+        options: { attribute: false },
+        companyId: { attribute: 'company-id' },
+        allLabel: { attribute: 'all-label' },
+        addTitle: { attribute: 'add-title' },
+        editTitle: { attribute: 'edit-title' },
         disabled: { type: Boolean },
-        config: { type: Object },
-        showEdit: { type: Boolean, attribute: 'show-edit' },
-        showAdd: { type: Boolean, attribute: 'show-add' },
-        editTitle: { type: String, attribute: 'edit-title' },
-        addTitle: { type: String, attribute: 'add-title' },
-        editIcon: { type: String, attribute: 'edit-icon' },
-        fieldClass: { type: String, attribute: 'field-class' },
-        pillDensity: { type: String, attribute: 'pill-density' },
+        loading: { type: Boolean },
+        failed: { type: Boolean },
+        inline: { type: Boolean, reflect: true },
+        expanded: { state: true },
+        query: { state: true },
     };
     declare label: string;
     declare value: string;
-    declare disabled: boolean;
-    declare config: Record<string, unknown>;
-    declare showEdit: boolean;
-    declare showAdd: boolean;
-    declare editTitle: string;
+    declare options: readonly WorkspaceOption[];
+    declare companyId: string;
+    declare allLabel: string;
     declare addTitle: string;
-    declare editIcon: string;
-    declare fieldClass: string;
-    declare pillDensity: string;
+    declare editTitle: string;
+    declare disabled: boolean;
+    declare loading: boolean;
+    declare failed: boolean;
+    declare inline: boolean;
+    declare expanded: boolean;
+    declare query: string;
 
-    static override styles: CSSResultGroup = [
+    static override styles = [
         PlatformElement.styles,
         css`
-            :host {
-                display: block;
-                width: 100%;
-                min-width: 0;
-                box-sizing: border-box;
-                --platform-namespace-add-background: var(--accent);
-                --platform-namespace-add-color: var(--platform-btn-primary-text);
-                --platform-namespace-edit-stroke: var(--border-subtle);
-                --platform-namespace-edit-fg: var(--text-secondary);
-                --platform-namespace-edit-hover-bg: var(--accent-subtle);
-                --platform-namespace-edit-hover-fg: var(--accent);
-                --platform-namespace-edit-hover-stroke: var(--accent);
-            }
-
-            .root {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
-                margin-bottom: var(--space-3);
-                width: 100%;
-                min-width: 0;
-                box-sizing: border-box;
-            }
-
-            .label {
-                font-size: var(--text-xs);
-                font-weight: var(--font-semibold);
-                text-transform: uppercase;
-                letter-spacing: var(--tracking-wide);
-                color: var(--text-tertiary);
-                line-height: 1.2;
-                align-self: stretch;
-            }
-
-            .row {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                min-width: 0;
-                width: 100%;
-            }
-
-            .row platform-field {
-                flex: 1 1 0;
-                min-width: 0;
-                display: block;
-            }
-
-            .btn-edit,
-            .btn-add {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                box-sizing: border-box;
-                width: calc(
-                    2px + 2 * var(--field-pill-dense-padding-y) + var(--field-pill-dense-spin-height)
-                );
-                height: calc(
-                    2px + 2 * var(--field-pill-dense-padding-y) + var(--field-pill-dense-spin-height)
-                );
-                padding: 0;
-                border-radius: var(--radius-full);
-                cursor: pointer;
-                flex-shrink: 0;
-                transition:
-                    background var(--motion-duration-micro),
-                    color var(--motion-duration-micro),
-                    border-color var(--motion-duration-micro),
-                    transform var(--motion-duration-micro);
-            }
-
-            .btn-edit {
-                border: 1px solid var(--platform-namespace-edit-stroke);
+            :host { display: block; min-width: 0; }
+            :host(:not([inline])) { margin-block-end: var(--space-3); }
+            .btn.trigger {
+                max-width: 100%;
+                padding: var(--space-1) var(--space-2);
+                gap: calc(var(--space-3) / 2);
+                border-radius: var(--radius-md);
+                font-size: var(--text-sm);
+                font-weight: var(--font-medium);
+                line-height: 1.35;
+                color: var(--text-primary);
                 background: transparent;
-                color: var(--platform-namespace-edit-fg);
+                --_hover: var(--glass-tint-subtle);
+                --_press: var(--glass-tint-medium);
             }
-
-            .btn-edit:hover {
-                background: var(--platform-namespace-edit-hover-bg);
-                color: var(--platform-namespace-edit-hover-fg);
-                border-color: var(--platform-namespace-edit-hover-stroke);
+            .trigger span { overflow: hidden; text-overflow: ellipsis; }
+            .trigger platform-icon {
+                flex: none;
+                transition: transform var(--motion-duration-micro) var(--motion-ease-decelerate);
             }
-
-            .btn-add {
-                border: none;
-                background: var(--platform-namespace-add-background);
-                color: var(--platform-namespace-add-color);
+            .trigger[aria-expanded="true"] platform-icon { transform: rotate(180deg); }
+            @media (prefers-reduced-motion: reduce) {
+                .trigger platform-icon { transition: none; }
             }
-
-            .btn-add:hover {
-                transform: scale(1.05);
-            }
-
-            .btn-edit:disabled,
-            .btn-add:disabled {
-                opacity: 0.45;
-                cursor: not-allowed;
-                transform: none;
-            }
-
-            ::slotted([slot='trailing']) {
-                flex-shrink: 0;
-                min-width: 0;
-            }
-
-            ::slotted(.platform-namespace-trailing-action-btn) {
+            .panel {
                 box-sizing: border-box;
-                display: inline-flex;
+                display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                gap: var(--space-1);
+                padding: var(--space-1);
+            }
+            platform-popover .panel { width: min(20rem, calc(100vw - var(--space-6))); }
+            .search { padding: var(--space-1); }
+            platform-menu {
+                min-width: 0;
+                max-height: min(20rem, 45dvh);
+                overflow-y: auto;
+                overscroll-behavior: contain;
+                scroll-padding-block: var(--space-1);
+            }
+            :host([inline]) platform-menu { max-height: none; overflow: visible; }
+            .feedback {
+                display: flex;
                 align-items: center;
                 justify-content: center;
-                width: calc(
-                    2px + 2 * var(--field-pill-dense-padding-y) + var(--field-pill-dense-spin-height)
-                );
-                height: calc(
-                    2px + 2 * var(--field-pill-dense-padding-y) + var(--field-pill-dense-spin-height)
-                );
-                padding: 0;
-                border: none;
-                border-radius: var(--radius-full);
-                cursor: pointer;
-                background: var(--accent);
-                color: var(--text-on-accent);
-                transition:
-                    background var(--motion-duration-micro),
-                    opacity var(--motion-duration-micro),
-                    transform var(--motion-duration-micro),
-                    box-shadow var(--motion-duration-micro);
-                box-shadow: 0 2px 6px var(--accent-subtle);
+                flex-wrap: wrap;
+                gap: var(--space-2);
+                padding: var(--space-3);
+                color: var(--text-secondary);
+                font-size: var(--text-sm);
+                text-align: center;
             }
-
-            ::slotted(.platform-namespace-trailing-action-btn:hover:not(:disabled)) {
-                filter: brightness(1.06);
-                transform: translateY(-1px);
+            .commands {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                padding: var(--space-1);
+                grid-auto-rows: 1fr;
+                border-top: 1px solid var(--border-subtle);
             }
-
-            ::slotted(.platform-namespace-trailing-action-btn:active:not(:disabled)) {
-                transform: translateY(0);
+            .command-icon {
+                display: inline-grid;
+                place-items: center;
+                flex: none;
+                width: var(--space-5);
+                height: var(--space-5);
             }
-
-            ::slotted(.platform-namespace-trailing-action-btn:disabled) {
-                opacity: 0.55;
-                cursor: not-allowed;
-                transform: none;
-                filter: none;
-                box-shadow: none;
+            .panel:focus { outline: none; }
+            .commands .btn {
+                justify-content: flex-start;
+                white-space: normal;
+                text-align: start;
+                font-weight: var(--font-normal);
+                border-radius: var(--radius-md);
+                padding-inline: var(--space-3);
             }
         `,
     ];
@@ -193,102 +159,199 @@ export class PlatformSidebarNamespaceSelect extends PlatformElement {
         super();
         this.label = '';
         this.value = '';
-        this.disabled = false;
-        this.config = {};
-        this.showEdit = false;
-        this.showAdd = true;
-        this.editTitle = '';
+        this.options = [];
+        this.companyId = '';
+        this.allLabel = '';
         this.addTitle = '';
-        this.editIcon = 'edit';
-        this.fieldClass = '';
-        this.pillDensity = 'dense';
+        this.editTitle = '';
+        this.disabled = false;
+        this.loading = false;
+        this.failed = false;
+        this.inline = false;
+        this.expanded = false;
+        this.query = '';
     }
 
-    _onFieldChange(e: Event) {
-        e.stopPropagation();
-        if (!(e instanceof CustomEvent)) {
-            throw new Error('platform-sidebar-namespace-select: change must be a CustomEvent');
+    override willUpdate(changed: PropertyValues<this>) {
+        super.willUpdate(changed);
+        if (this.disabled || changed.has('companyId') || changed.has('value') || changed.has('inline')) {
+            this.expanded = false;
+            this.query = '';
         }
-        this.dispatchEvent(
-            new CustomEvent('change', {
-                detail: e.detail,
-                bubbles: true,
-                composed: true,
-            }),
-        );
     }
 
-    _onEditClick(e: Event) {
-        e.stopPropagation();
-        this.dispatchEvent(
-            new CustomEvent('edit-request', {
-                bubbles: true,
-                composed: true,
-            }),
-        );
+    override disconnectedCallback() {
+        this.expanded = false;
+        this.query = '';
+        super.disconnectedCallback();
     }
 
-    _onAddClick(e: Event) {
-        e.stopPropagation();
-        this.dispatchEvent(
-            new CustomEvent('add-request', {
-                bubbles: true,
-                composed: true,
-            }),
-        );
+    private get trigger() { return this.renderRoot.querySelector<HTMLButtonElement>('.trigger'); }
+    private get choices() {
+        return this.allLabel ? [{ name: '', title: this.allLabel }, ...this.options] : this.options;
     }
 
-    override render(): TemplateResult {
-        const fc =
-            typeof this.fieldClass === 'string' && this.fieldClass.trim().length > 0
-                ? this.fieldClass.trim()
-                : nothing;
+    private matchesQuery(): PlatformMenuItem[] {
+        const query = this.query.trim().toLowerCase();
+        const rows: PlatformMenuItem[] = [];
+        const choices = this.choices;
+        const titles = new Set<string>();
+        const duplicates = new Set<string>();
+        for (const option of choices) {
+            const title = option.title.toLowerCase();
+            if (titles.has(title)) duplicates.add(title);
+            titles.add(title);
+        }
+        for (const { name, title } of choices) {
+            const id = name.toLowerCase();
+            const text = title.toLowerCase();
+            if (query && !id.includes(query) && !text.includes(query)) continue;
+            const row = { id: name, label: title, selected: this.value === name,
+                ...(name && (duplicates.has(text) || !text.includes(query)) ? { description: name } : {}) };
+            if (query && id === query) rows.unshift(row);
+            else rows.push(row);
+        }
+        return rows;
+    }
+
+    private close(restore = true) {
+        this.expanded = false;
+        this.query = '';
+        if (restore) this.trigger?.focus({ preventScroll: true });
+    }
+
+    private choose(id: string) {
+        if (this.disabled || this.failed || this.loading || (!this.inline && !this.expanded)) return;
+        if (!this.choices.some(option => option.name === id)) return;
+        this.close();
+        if (this.value !== id) this.emit('change', { value: id });
+        else if (this.inline) this.emit('dismiss-request', {});
+    }
+
+    private command(action: 'edit-request' | 'add-request') {
+        if (this.disabled) return;
+        this.close();
+        this.emit(action, {});
+    }
+
+    private onQuery(event: CustomEvent<{ value: string }>) {
+        event.stopPropagation();
+        this.query = event.detail.value;
+        const menu = this.renderRoot.querySelector('platform-menu');
+        if (menu) menu.scrollTop = 0;
+    }
+
+    private onSearchKey(event: KeyboardEvent) {
+        if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            if (event.repeat || !this.query.trim()) return;
+            const first = this.matchesQuery()[0];
+            if (first) this.choose(first.id);
+            return;
+        }
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+        const menu = this.renderRoot.querySelector('platform-menu');
+        if (!(menu instanceof PlatformMenu)) return;
+        event.preventDefault();
+        if (event.key === 'ArrowUp') menu.focusLastItem();
+        else menu.focusFirstItem();
+    }
+
+    private onOpen() {
+        // The nested search field mounts after the popover. Do not steal focus from a quick pick.
+        requestAnimationFrame(() => {
+            const panel = this.renderRoot.querySelector<HTMLElement>('.panel');
+            if (!this.expanded || !panel || panel.matches(':focus-within')) return;
+            const search = panel.querySelector<HTMLElement>('platform-modal-search-field');
+            const target = search && !matchMedia('(pointer: coarse)').matches ? search : panel;
+            target.focus({ preventScroll: true });
+        });
+    }
+
+    private onFocusOut(event: FocusEvent) {
+        const next = event.relatedTarget;
+        if (next instanceof Node && !this.renderRoot.contains(next)) this.close(false);
+    }
+
+    private renderList() {
+        if (this.loading) return html`<div class="feedback" role="status">
+            <platform-spinner size="xs" aria-hidden="true"></platform-spinner>
+            ${this.t('workspace_switcher.loading', null, 'platform')}
+        </div>`;
+        if (this.failed) return html`<div class="feedback" role="alert">
+            ${this.t('workspace_switcher.failed', null, 'platform')}
+            <button type="button" class="btn btn-secondary sm" @click=${() => this.emit('retry-request', {})}>
+                ${this.t('workspace_switcher.retry', null, 'platform')}
+            </button>
+        </div>`;
+        if (!this.choices.length) return html`<div class="feedback" role="status">
+            ${this.t('workspace_switcher.empty', null, 'platform')}
+        </div>`;
+        const items = this.matchesQuery();
         return html`
-            <div class="root" part="root">
-                <span class="label">${this.label}</span>
-                <div class="row" part="row">
-                    <platform-field
-                        type="enum"
-                        mode="edit"
-                        aria-label=${this.label}
-                        pill-density=${this.pillDensity}
-                        class=${fc}
-                        .value=${this.value}
-                        .config=${this.config}
-                        ?disabled=${this.disabled}
-                        @change=${this._onFieldChange}
-                    ></platform-field>
-                    <slot name="trailing"></slot>
-                    ${this.showEdit
-                        ? html`
-                              <button
-                                  type="button"
-                                  class="btn-edit"
-                                  title=${this.editTitle}
-                                  aria-label=${this.editTitle}
-                                  ?disabled=${this.disabled}
-                                  @click=${this._onEditClick}
-                              >
-                                  <platform-icon name=${this.editIcon} size="16"></platform-icon>
-                              </button>
-                          `
-                        : ''}
-                    ${this.showAdd
-                        ? html`
-                              <button
-                                  type="button"
-                                  class="btn-add"
-                                  title=${this.addTitle}
-                                  aria-label=${this.addTitle}
-                                  ?disabled=${this.disabled}
-                                  @click=${this._onAddClick}
-                              >
-                                  <platform-icon name="plus" size="16"></platform-icon>
-                              </button>
-                          `
-                        : ''}
-                </div>
+            <div class="search">
+                <platform-modal-search-field layout="fill"
+                    .value=${this.query} .placeholder=${this.t('workspace_switcher.search', null, 'platform')}
+                    @change=${this.onQuery} @keydown=${this.onSearchKey}
+                ></platform-modal-search-field>
             </div>
+            <platform-menu radio .ariaLabel=${this.label} .items=${items}
+                @menu-select=${(event: CustomEvent<{ id: string }>) => {
+                    event.stopPropagation();
+                    this.choose(event.detail.id);
+                }}>
+                <span slot="empty" role="status">${this.t('workspace_switcher.no_match', null, 'platform')}</span>
+            </platform-menu>
+        `;
+    }
+
+    private renderCommand(action: 'edit' | 'add', title: string) {
+        // The pencil occupies 720/960 of its viewBox, the plus 560/960.
+        return html`<button type="button" class="btn btn-ghost" data-command=${action}
+            @click=${() => this.command(action === 'edit' ? 'edit-request' : 'add-request')}>
+            <span class="command-icon" aria-hidden="true">
+                <platform-icon name=${action === 'edit' ? 'edit' : 'plus'} size=${action === 'edit' ? 16 : 20}></platform-icon>
+            </span>${title}
+        </button>`;
+    }
+
+    private panel() {
+        const canEdit = this.editTitle && this.value && !this.failed && !this.loading
+            && this.options.some(option => option.name === this.value);
+        return html`<div class="panel" tabindex="-1">
+            ${this.renderList()}
+            ${this.addTitle || canEdit ? html`<div class="commands">
+                ${canEdit ? this.renderCommand('edit', this.editTitle) : nothing}
+                ${this.addTitle ? this.renderCommand('add', this.addTitle) : nothing}
+            </div>` : nothing}
+        </div>`;
+    }
+
+    override render() {
+        if (this.inline) return this.panel();
+        const title = this.choices.find(option => option.name === this.value)?.title || this.label;
+        return html`
+            <button class="btn trigger" type="button" ?disabled=${this.disabled}
+                aria-haspopup="dialog" aria-expanded=${String(this.expanded)} aria-controls="workspaces"
+                aria-label=${this.label === title ? title : `${this.label}, ${title}`} title=${title}
+                data-namespace=${this.value}
+                @click=${() => this.expanded ? this.close() : this.expanded = true}
+                @keydown=${(event: KeyboardEvent) => {
+                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                        event.preventDefault();
+                        this.expanded = true;
+                    }
+                }}>
+                <span>${title}</span><platform-icon name="chevron-down" size="14" aria-hidden="true"></platform-icon>
+            </button>
+            <platform-popover id="workspaces" role="dialog" trigger="manual" placement="bottom-start"
+                aria-label=${this.label} .anchor=${this.expanded ? this.trigger : null} ?open=${this.expanded}
+                @popover-open=${this.onOpen}
+                @popover-dismiss=${(event: CustomEvent<{ reason: string }>) => this.close(event.detail.reason === 'escape')}
+                @focusout=${this.onFocusOut}>
+                ${this.expanded ? this.panel() : nothing}
+            </platform-popover>
         `;
     }
 }

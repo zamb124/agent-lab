@@ -31,19 +31,12 @@
   "namespace_detail": {
     "not_found": "Неймспейс не найден",
     "back": "Назад",
-    "documents_count": "{{count}} документов",
+    "documents_count": "Документов · {count}",
     "upload_button": "Загрузить документ",
     "uploading_short": "Загрузка...",
-    "loading_documents": "Загрузка документов...",
     "drop_here": "Перетащите файл сюда",
     "drop_or_choose": "или нажмите для выбора файла",
-    "uploading_document": "Загрузка документа...",
-    "created_at_label": "Создан",
-    "delete_button_title": "Удалить",
-    "delete_confirm": "Удалить документ?",
-    "status_indexed": "Проиндексирован",
-    "status_processing": "Индексируется…",
-    "status_failed": "Ошибка индексации"
+    "uploading_document": "Загрузка документа..."
   },
   "search_view": {
     "header_title": "Поиск",

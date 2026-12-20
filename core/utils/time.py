@@ -113,6 +113,20 @@ def _zone_name(name: str) -> str:
 TimeZoneName = Annotated[str, AfterValidator(_zone_name)]
 
 
+def parse_calendar_day(value: str) -> date:
+    """Календарный день, без времени, смещения и недельного номера ISO."""
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        raise ValueError("Expected YYYY-MM-DD")
+    return date.fromisoformat(value)
+
+
+def parse_calendar_instant(value: str, zone: str | None) -> datetime:
+    """Протокол календаря задаёт либо явное смещение, либо локальное время и TZID."""
+    if zone and re.fullmatch(_STAMP, value):
+        return resolve_local(datetime.fromisoformat(value), zone)
+    return parse_instant(value)
+
+
 def resolve_local(value: datetime, zone: str) -> datetime:
     """Граница локального ввода. Только единственный обратимый момент допустим."""
     if value.tzinfo is not None:

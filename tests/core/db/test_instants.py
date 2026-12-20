@@ -350,10 +350,19 @@ class TestInstants(unittest.TestCase):
             "datetime.now()",
             "datetime.now(UTC)",
             "datetime.utcnow()",
+            "from datetime import datetime as DT\nDT(2026, 1, 1)",
+            "import datetime as dt\ndt.datetime(2026, 1, 1, tzinfo=None)",
+            "datetime.fromisoformat(value)",
             "date.today()",
             "value.replace(tzinfo=None)",
             "value.replace(tzinfo=UTC)",
             "value.astimezone()",
+            "value.astimezone (None)",
+            "value.astimezone(tz=None)",
+            "datetime.combine(day, clock)",
+            "datetime.combine(day, clock, tzinfo=None)",
+            "datetime.fromtimestamp(1, tz=None)",
+            "from datetime import datetime as DT\nDT.fromtimestamp(1, None)",
             "datetime.fromtimestamp(1)",
             "class Event:\n    at: datetime | None = None",
             "from pydantic import AwareDatetime",
@@ -368,5 +377,9 @@ class TestInstants(unittest.TestCase):
         self.assertEqual(
             len(violations(Path("apps/api/example.py"), "def call(at: Instant): pass")), 1
         )
+        for legal in ("value.astimezone(zone)", "datetime.fromtimestamp(ts, UTC)",
+                      "datetime.combine(day, clock, tzinfo=UTC)", "date.fromisoformat(day)"):
+            with self.subTest(source=legal):
+                self.assertEqual(violations(path, legal), [])
         self.assertEqual(violations(path, "class EditRequest:\n    at: UTCInput"), [])
         self.assertEqual(violations(path, "class Event:\n    at: datetime = instant_field()"), [])

@@ -10,7 +10,7 @@ from apps.geo.models.geo_enrich_item import GeoEnrichStatus
 from apps.geo.models.geo_region import GeoRegionKind
 from core.models import StrictBaseModel
 from core.types import JsonObject
-from core.utils.time import InstantText
+from core.utils.time import Instant
 
 RouteMode = Literal["car", "foot", "bike", "scooter"]
 
@@ -148,7 +148,7 @@ class GeoImportStatusResponse(StrictBaseModel):
     current_generation: int
     status: str
     source_name: str = ""
-    source_modified_at: InstantText | None = None
+    source_modified_at: Instant | None = None
     rows_addresses: int = 0
     rows_vertices: int = 0
     rows_edges: int = 0
@@ -156,7 +156,7 @@ class GeoImportStatusResponse(StrictBaseModel):
     rows_barriers: int = 0
     rows_signals: int = 0
     last_error: str = ""
-    finished_at: InstantText | None = None
+    finished_at: Instant | None = None
 
 
 class GeoBbox(StrictBaseModel):
@@ -191,7 +191,7 @@ class GeoRegionItem(StrictBaseModel):
     extract_urls: list[str]
     replication_url: str
     enabled: bool
-    last_imported_at: InstantText | None = None
+    last_imported_at: Instant | None = None
     addresses: int = 0
     vertices: int = 0
     edges: int = 0
@@ -251,7 +251,7 @@ class GeoCursorItem(StrictBaseModel):
     status: str
     rows_done: int
     last_error: str
-    updated_at: InstantText
+    updated_at: Instant
 
 
 class GeoCursorListResponse(StrictBaseModel):
@@ -281,8 +281,8 @@ class GeoEnrichItemResponse(StrictBaseModel):
     status: str
     attempts: int
     last_error: str
-    created_at: InstantText
-    done_at: InstantText | None = None
+    created_at: Instant
+    done_at: Instant | None = None
 
 
 class GeoEnrichListResponse(StrictBaseModel):
@@ -418,7 +418,7 @@ class GeoOverrideItem(StrictBaseModel):
     osm_id: int
     reason: str
     updated_by: str
-    updated_at: InstantText
+    updated_at: Instant
     suppressed: bool = False
 
 

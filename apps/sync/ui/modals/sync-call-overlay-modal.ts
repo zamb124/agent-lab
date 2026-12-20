@@ -13,6 +13,7 @@
  * Сворачивание сохраняет комнату и потоки до завершения звонка.
  */
 
+import { utcNow } from '@platform/lib/utils/instant.js';
 import { formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
 import type { SyncCallPrefsSlice, SyncCallUiSlice, SyncMessagesStoreSlice } from '../events/sync.types.js';
 import { TEAM_EVENTS, type TeamState } from '@platform/lib/events/reducers/team.js';
@@ -2311,7 +2312,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                 channel_id: this.channelId,
                 contents: [{ type: 'text/plain', data: { body: text }, order: 0 }],
                 sender: me ? { user_id: me.user_id, display_name: me.name } : null,
-                sent_at: new Date().toISOString(),
+                sent_at: utcNow(),
                 status: 'sending',
             },
         });

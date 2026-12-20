@@ -181,7 +181,7 @@ fn shell_echo_runs() {
         false,
         Duration::from_secs(10),
     );
-    assert_eq!(outcome.exit_code, Some(0), "stderr: {}", outcome.stderr);
+    assert_eq!(outcome.exit_code, Some(0), "outcome: {outcome:?}");
     assert!(outcome.stdout.contains("hello-jail"));
     assert!(!outcome.timed_out);
     assert_eq!(outcome.sandbox, platform::SANDBOX_LABEL);

@@ -1,3 +1,5 @@
+import { MCP_PROTOCOL_VERSION, RESOURCE_PATH } from "./transport.js"
+
 /** Node client for the authenticated platform MCP endpoint. */
 export class AgentError extends Error {
   constructor(public readonly code: string, message: string) {
@@ -12,7 +14,7 @@ export class AgentSession {
   private ready?: Promise<void>
 
   constructor(host: string, bearer: string, namespace?: string) {
-    this.endpoint = new URL("/flows/api/v1/mcp", host)
+    this.endpoint = new URL(RESOURCE_PATH, host)
     if (this.endpoint.protocol !== "https:" && !(this.endpoint.protocol === "http:" &&
       ["localhost", "127.0.0.1", "[::1]"].includes(this.endpoint.hostname))) {
       throw new Error("HTTPS required outside loopback")
@@ -22,7 +24,7 @@ export class AgentSession {
       Authorization: "Bearer " + bearer,
       Accept: "application/json, text/event-stream",
       "Content-Type": "application/json",
-      "MCP-Protocol-Version": "2025-11-25",
+      "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
     })
     if (namespace) this.headers.set("X-Platform-Namespace", namespace)
   }

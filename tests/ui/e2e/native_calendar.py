@@ -42,7 +42,8 @@ from tests.ui.harness import AppUI
 @pytest.mark.timeout(360)
 async def test_calendar_on_device(
     flows_ui: AppUI, frontend_ui: AppUI, unique_id: str, tmp_path: Path, frontend_di: FrontendDi,
-    frontend_client: AsyncClient, realtime_client_http: AsyncClient, auth_token_system_user2: str,
+    frontend_client: AsyncClient, realtime_client_http: AsyncClient,
+    auth_token_system_user2: str, auth_token_company2_user2: str,
 ) -> None:
     directory = Path(os.environ["LINNEX_SIM_DIR"])
     device = native_device(directory, "linnex", SECOND_ORIGIN, SHELL_ORIGIN)
@@ -65,10 +66,11 @@ async def test_calendar_on_device(
             subscription = await registered_device(device, view, str(first["userId"]))
             assert get_push_channels().channel_for(subscription) is not None
             async with calendar_run(
-                frontend_di, frontend_client, realtime_client_http, token, auth_token_system_user2, subscription,
+                frontend_di, frontend_client, realtime_client_http, token,
+                (auth_token_system_user2, auth_token_company2_user2), subscription,
             ) as run:
                 if isinstance(device, AndroidDevice):
-                    message = await device.calendar_banner(out, run.start)
+                    message = await device.rich_banner(out, run.start, mode="interrupt", timer=True)
                 else:
                     # Observe SpringBoard immediately. An HTTP receipt can arrive after the banner disappears.
                     async with asyncio.TaskGroup() as tasks:

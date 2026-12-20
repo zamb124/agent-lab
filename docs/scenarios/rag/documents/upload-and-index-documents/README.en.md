@@ -26,7 +26,7 @@ Wait for indexing to finish before searching. Results may omit passages while th
 
 ## Step 4. Delete the document if needed
 
-**Result demonstration.** Each card has a trash button on the right: it removes the document from the space and from search. No need to click it now — just know where it is.
+**Result demonstration.** The «Indexed» status means the document is searchable. The trash button on the right opens a confirmation dialog. Confirming removes the document from search and deletes the file uploaded to this knowledge base. Keep the document for this example.
 
 **Summary.** You can upload files and tell from the «Indexed» status that a document is ready for search.
 

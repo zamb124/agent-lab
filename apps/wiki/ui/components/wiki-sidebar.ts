@@ -19,17 +19,8 @@ import { PlatformServiceNavigation } from '@platform/lib/components/layout/platf
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
-import type { ResourceItem } from '@platform/lib/events/factories/resource-collection.js';
-
-interface WikiPageItem extends ResourceItem {
-    wiki_page_id?: unknown;
-    parent_page_id?: unknown;
-    title?: unknown;
-    icon?: unknown;
-    has_children?: unknown;
-    updated_at?: unknown;
-    namespace?: unknown;
-}
+import type { WikiPageSummary } from '@platform/lib/events/wire/wiki.gen.js';
+import { sortByInstant } from '@platform/lib/utils/instant.js';
 
 interface WikiTreeNode {
     id: unknown;
@@ -51,13 +42,13 @@ interface WikiSidebarMenuItem {
 import { useWikiPageCreation } from '../_helpers/create-page.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
 import {
-    getPlatformNamespaceSidebarSelection,
+    selectWorkspaceName,
     setPlatformNamespaceSelection,
 } from '@platform/lib/utils/platform-namespace.js';
 import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
 import { storageGet, storageSetJson } from '@platform/lib/utils/platform-storage.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
-import '@platform/lib/components/layout/platform-sidebar-namespace-select.js';
+import { bindWorkspaceSelection, workspaceOptions } from '@platform/lib/components/layout/platform-sidebar-namespace-select.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-tree.js';
@@ -65,10 +56,6 @@ import '@platform/lib/components/platform-tree.js';
 function missingAsEmpty(value: unknown): string {
     if (value === undefined || value === null) return '';
     return String(value);
-}
-
-function isWikiPageItem(value: unknown): value is WikiPageItem {
-    return isPlainRecord(value);
 }
 
 function recentCollapsed(stored: string): boolean {
@@ -92,7 +79,7 @@ export class WikiSidebar extends PlatformServiceNavigation {
     declare activePageId: string;
     declare _filter: string;
     declare _recentCollapsed: boolean;
-    private _pages: ResourceController;
+    private readonly _pages = this.useResource('wiki/pages', { autoload: true });
     private readonly _creation = useWikiPageCreation(this);
     private _movePage: OpController;
     private _deletePage: OpController;
@@ -290,12 +277,16 @@ export class WikiSidebar extends PlatformServiceNavigation {
         this.activePageId = '';
         this._filter = '';
         this._recentCollapsed = this._readRecentCollapsed();
-        this._pages = this.useResource('wiki/pages', { autoload: true });
         this._movePage = this.useOp('wiki/page_move');
         this._deletePage = this.useOp('wiki/page_delete');
         this._authSelect = this.select((state) => state.auth.user);
         this._namespaces = this.useResource('wiki/namespaces', { autoload: true });
         this._treeMenuItems = this._treeMenuItems.bind(this);
+    }
+
+    override connectedCallback() {
+        super.connectedCallback();
+        bindWorkspaceSelection(this, this._namespaces, 'first');
         this.useEvent(CoreEvents.UI_NAMESPACE_CHANGED, () => {
             this._pages.load();
         });
@@ -326,15 +317,9 @@ export class WikiSidebar extends PlatformServiceNavigation {
 
     /** Страницы пространства как узлы дерева. */
     private _nodes(): WikiTreeNode[] {
-        const pages: WikiPageItem[] = [];
-        for (const item of this._pages.items) {
-            if (!isWikiPageItem(item)) {
-                throw new Error('wiki-sidebar: page item must be an object');
-            }
-            pages.push(item);
-        }
+        const pages = this._pages.items;
         const visible = this._filter.trim() === '' ? pages : this._filteredPages(pages);
-        return visible.map((page: WikiPageItem) => ({
+        return visible.map((page: WikiPageSummary) => ({
             id: page.wiki_page_id,
             parent_id: page.parent_page_id,
             label: page.title === '' ? this.t('page.untitled') : page.title,
@@ -345,16 +330,16 @@ export class WikiSidebar extends PlatformServiceNavigation {
     }
 
     /** Совпадения плюс их предки: иначе найденная страница потеряет ветку. */
-    private _filteredPages(pages: WikiPageItem[]): WikiPageItem[] {
+    private _filteredPages(pages: readonly WikiPageSummary[]): WikiPageSummary[] {
         const query = this._filter.trim().toLowerCase();
         const byId = new Map(pages.map((page) => [page.wiki_page_id, page]));
-        const keep = new Set<unknown>();
+        const keep = new Set<string>();
         for (const page of pages) {
             if (!missingAsEmpty(page.title).toLowerCase().includes(query)) {
                 continue;
             }
             keep.add(page.wiki_page_id);
-            let parentId: unknown = page.parent_page_id;
+            let parentId = page.parent_page_id;
             while (parentId && !keep.has(parentId)) {
                 keep.add(parentId);
                 const parent = byId.get(parentId);
@@ -364,60 +349,11 @@ export class WikiSidebar extends PlatformServiceNavigation {
         return pages.filter((page) => keep.has(page.wiki_page_id));
     }
 
-    private _recentPages(): WikiPageItem[] {
-        return [...this._pages.items]
-            .sort((left, right) => String(right.updated_at).localeCompare(String(left.updated_at)))
-            .slice(0, RECENT_LIMIT);
+    private _recentPages(): WikiPageSummary[] {
+        return sortByInstant(this._pages.items, page => page.updated_at, 'desc').slice(0, RECENT_LIMIT);
     }
 
-    private _namespaceConfig(): { values: { value: string; label: string }[] } {
-        const items = this._namespaces.items;
-        const values = items.map((namespace: ResourceItem) => ({ value: missingAsEmpty(namespace.name), label: missingAsEmpty(namespace.name) }));
-        return { values };
-    }
-
-    private _namespaceValue(): string {
-        const selection = getPlatformNamespaceSidebarSelection(this._companyId());
-        const items = this._namespaces.items;
-        if (selection !== 'all' && items.some((namespace: ResourceItem) => namespace.name === selection)) {
-            return selection;
-        }
-        const first = items[0];
-        return first ? missingAsEmpty(first.name) : '';
-    }
-
-    /**
-     * Wiki не умеет режим «все пространства»: страница всегда в одном NS.
-     * Если в storage `all` или чужой namespace (из CRM), фиксируем workspace из списка.
-     */
-    private _ensureExplicitNamespace(items: readonly ResourceItem[], sidebarSel: string, companyId: string): void {
-        if (companyId === '') {
-            return;
-        }
-        if (!Array.isArray(items) || items.length === 0) {
-            return;
-        }
-        const first = items[0];
-        if (!first || typeof first.name !== 'string' || first.name.length === 0) {
-            return;
-        }
-        if (sidebarSel === 'all') {
-            setPlatformNamespaceSelection(companyId, first.name);
-            return;
-        }
-        if (!items.some((namespace: ResourceItem) => namespace.name === sidebarSel)) {
-            setPlatformNamespaceSelection(companyId, first.name);
-        }
-    }
-
-    private _onNamespaceChange(event: CustomEvent<{ value?: unknown }>) {
-        const companyId = this._companyId();
-        const name = missingAsEmpty(event.detail.value).trim();
-        if (companyId === '' || name === '') {
-            return;
-        }
-        setPlatformNamespaceSelection(companyId, name);
-    }
+    private readonly workspace = this.select(selectWorkspaceName);
 
     private _createRootPage() {
         return this._creation.open();
@@ -503,8 +439,8 @@ export class WikiSidebar extends PlatformServiceNavigation {
     private async _onTreeMove(event: CustomEvent<{ id?: unknown; parent_id?: unknown; position?: string; target_id?: unknown }>): Promise<void> {
         const { id, parent_id: parentId, position, target_id: targetId } = event.detail;
         // «Внутрь» кладёт страницу первой в разделе, «между» — рядом с целью.
-        const siblings = this._pages.items.filter((page: WikiPageItem) => page.parent_page_id === parentId);
-        const targetIndex = siblings.findIndex((page: WikiPageItem) => page.wiki_page_id === targetId);
+        const siblings = this._pages.items.filter((page: WikiPageSummary) => page.parent_page_id === parentId);
+        const targetIndex = siblings.findIndex((page: WikiPageSummary) => page.wiki_page_id === targetId);
         const nextPosition = position === 'inside'
             ? 0
             : Math.max(0, position === 'after' ? targetIndex + 1 : targetIndex);
@@ -537,8 +473,8 @@ export class WikiSidebar extends PlatformServiceNavigation {
     override render() {
         const items = this._namespaces.items;
         const companyId = this._companyId();
-        const sidebarSel = getPlatformNamespaceSidebarSelection(companyId);
-        this._ensureExplicitNamespace(items, sidebarSel, companyId);
+        const options = workspaceOptions(items, companyId);
+        const selected = this.workspace.value;
         const nodes = this._nodes();
         const recent = this._recentPages();
         return this.renderServiceSidebar(
@@ -547,11 +483,15 @@ export class WikiSidebar extends PlatformServiceNavigation {
             html`
                 <div slot="header">
                     <platform-sidebar-namespace-select
-                        .label=${this.t('sidebar.namespace_label')}
-                        .value=${this._namespaceValue()}
-                        .config=${this._namespaceConfig()}
-                        .showAdd=${false}
-                        @change=${(event: CustomEvent<{ value?: unknown }>) => this._onNamespaceChange(event)}
+                        .label=${this.t('workspace_switcher.label', null, 'platform')}
+                        .value=${selected}
+                        .companyId=${companyId}
+                        .options=${options}
+                        ?disabled=${!companyId}
+                        ?loading=${this._namespaces.loading}
+                        ?failed=${!!this._namespaces.error}
+                        @retry-request=${() => this._namespaces.load()}
+                        @change=${(event: CustomEvent<{value: string}>) => setPlatformNamespaceSelection(companyId, event.detail.value)}
                     ></platform-sidebar-namespace-select>
                     <div class="tools">
                         <platform-modal-search-field

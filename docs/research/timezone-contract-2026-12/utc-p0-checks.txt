@@ -1,0 +1,37 @@
+20.12.2026 · UTC P0 · выбранные строки фактических локальных прогонов
+python -m docs.research.timezone-contract-2026-12.utc_records
+OK PostgreSQL, create/list/rename DTO, last_used, revoked key
+OK Office UTC payload, microseconds, 5 invalid inputs
+python -m unittest tests.core.db.test_instants tests.core.db.test_instant_schema tests.core.db.test_instant_boundaries
+----------------------------------------------------------------------
+Ran 23 tests in 8.303s
+
+OK
+vitest run --config vitest.config.ts --maxWorkers=1 tests/frontend_core/unit/utils/instant*.spec.ts
+UTC       Tests  65 passed (65)
+Europe/Berlin       Tests  65 passed (65)
+Asia/Kathmandu       Tests  65 passed (65)
+America/Los_Angeles       Tests  65 passed (65)
+vitest run --config vitest.config.ts --maxWorkers=1 tests/frontend_core/unit/utils/format-platform-date.spec.ts
+      Tests  16 passed (16)
+web-test-runner --config web-test-runner.config.ts --files tests/frontend_core/browser/frontend/utc-records.spec.ts
+Chromium: |██████████████████████████████| 1/1 test files | 4 passed, 0 failed
+web-test-runner --config web-test-runner.config.ts --files tests/frontend_core/browser/components/instant.spec.ts
+Chromium: |██████████████████████████████| 1/1 test files | 6 passed, 0 failed
+python -m scripts.build.wire_types --check --service geo --service frontend --service office
+INFO: wire: geo → core/frontend/static/lib/events/wire/geo.gen.ts (53 схем, 30 команд, 90 событий)
+INFO: wire: frontend → core/frontend/static/lib/events/wire/frontend.gen.ts (175 схем, 86 команд, 259 событий)
+INFO: wire: office → core/frontend/static/lib/events/wire/office.gen.ts (129 схем, 68 команд, 205 событий)
+npm run typecheck:ui · exit 0
+Ruff и basedpyright · изменённые серверные модули
+All checks passed!
+0 errors, 0 warnings, 0 notes
+backend.instants: 0 violations
+check_platform_typography: OK
+check_ui_canon: OK
+info: меток [без гейта]: 396
+rules_drift: OK
+python docs/research/timezone-contract-2026-12/scan.py
+{'.py': 2383, '.ts': 1240, '.html': 19, '.rs': 103, '.cs': 3, '.sql': 3, '.mjs': 1, '.java': 10, '.swift': 11, '.cjs': 1}
+make test-up · две попытки
+RuntimeError: Тестовый стек занят. Дождитесь завершения подготовки или pytest.

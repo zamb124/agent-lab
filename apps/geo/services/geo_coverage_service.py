@@ -30,7 +30,7 @@ from apps.geo.models.geo_source import SEED_SOURCES, GeoSource
 from apps.geo.models.geo_source_cursor import GeoSourceCursor
 from apps.geo.models.geo_stats import GeoStats
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
-from core.utils.time import format_instant, utcnow
+from core.utils.time import utcnow
 
 
 class GeoCoverageError(Exception):
@@ -202,7 +202,7 @@ class GeoCoverageService:
                 status=cursor.status.value,
                 rows_done=cursor.rows_done,
                 last_error=cursor.last_error,
-                updated_at=cursor.updated_at.isoformat(),
+                updated_at=cursor.updated_at,
             )
             for cursor in await GeoSourceCursor.list_all_by_source_region_asc()
         ]
@@ -232,8 +232,8 @@ class GeoCoverageService:
                     status=item.status.value,
                     attempts=item.attempts,
                     last_error=item.last_error,
-                    created_at=format_instant(item.created_at),
-                    done_at=format_instant(item.done_at) if item.done_at else None,
+                    created_at=item.created_at,
+                    done_at=item.done_at,
                 )
             )
         return GeoEnrichListResponse(items=out, pending=pending)
@@ -253,7 +253,7 @@ class GeoCoverageService:
             status=cursor.status.value,
             rows_done=cursor.rows_done,
             last_error=cursor.last_error,
-            updated_at=cursor.updated_at.isoformat(),
+            updated_at=cursor.updated_at,
         )
 
     async def retry_enrich(self, *, item_id: int) -> GeoEnrichItemResponse:
@@ -273,7 +273,7 @@ class GeoCoverageService:
             status=item.status.value,
             attempts=item.attempts,
             last_error=item.last_error,
-            created_at=format_instant(item.created_at),
+            created_at=item.created_at,
             done_at=None,
         )
 
@@ -313,11 +313,7 @@ class GeoCoverageService:
             extract_urls=region.extract_urls,
             replication_url=region.replication_url,
             enabled=region.enabled,
-            last_imported_at=(
-                format_instant(region.last_imported_at)
-                if region.last_imported_at
-                else None
-            ),
+            last_imported_at=region.last_imported_at,
             addresses=stats.get("addresses", 0),
             vertices=stats.get("vertices", 0),
             edges=stats.get("edges", 0),

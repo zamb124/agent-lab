@@ -272,16 +272,17 @@ async def _verify(device: IOSDevice | AndroidDevice, view: PageView, screenshot:
         assert isinstance(device, AndroidDevice) and not remote, "Run Android cache and remote timer separately"
         await view.close()
 
-        async def deliver(event_id: str) -> None:
+        async def deliver_revision() -> PushMessage:
             # Each cache probe is a distinct Calendar revision. Replaying one revision must be suppressed.
             revised = meeting.model_copy(update={"updated_at": utcnow()})
             update = PushMessage.from_notification(
-                event_id, meeting_reminder(revised, "/calendar/"), company_id=meeting.company_id, recipient_id=user,
+                uuid4().hex, meeting_reminder(revised, "/calendar/"), company_id=meeting.company_id, recipient_id=user,
             )
             assert update.timer_thread() == message.timer_thread() and update.timer_version() > message.timer_version()
             await send_native_test(device, subscription, update)
+            return update
 
-        await device.verify_preview_recovery(deliver, title=message.title, body=message.message)
+        await device.verify_preview_recovery(deliver_revision)
         return
     timer = remote or os.environ.get("LINNEX_SIM_TIMER") == "1"
     if ios and remote:
@@ -300,11 +301,18 @@ async def _verify(device: IOSDevice | AndroidDevice, view: PageView, screenshot:
             ({actionId, notification: {data}}) => performance.mark('timer-open', {
                 detail: [actionId, data.event_id, data.recipient_id, data.company_id, data.url]
             })); return true; })()""", await_promise=True) is True
-    banner = (device.rich_banner(screenshot, event, title=message.title, body=message.message,
-                                 slow=timer or os.environ.get("LINNEX_SIM_SLOW") == "1", timer=timer)
-              if isinstance(device, AndroidDevice) else device.banner(screenshot, tap=False, timer=timer))
-    async with banner:
-        await send_native_test(device, subscription, message)
+    if isinstance(device, AndroidDevice):
+        async def deliver_banner() -> PushMessage:
+            await send_native_test(device, subscription, message)
+            return message
+
+        mode = None
+        if timer or os.environ.get("LINNEX_SIM_SLOW") == "1":
+            mode = "interrupt" if os.environ.get("LINNEX_SIM_INTERRUPT") == "1" else "slow"
+        _ = await device.rich_banner(screenshot, deliver_banner, mode=mode, timer=timer)
+    else:
+        async with device.banner(screenshot, tap=False, timer=timer):
+            await send_native_test(device, subscription, message)
     if timer:
         if ios and open_timer:
             await _assert_open(view, "LINNEX_OPEN_TRACK", message)

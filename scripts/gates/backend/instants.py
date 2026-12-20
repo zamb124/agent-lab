@@ -12,7 +12,7 @@ _DATETIME = {"datetime", "datetime.datetime", "date", "datetime.date"}
 
 def violations(path: Path, text: str) -> list[tuple[int, str]]:
     if path == _CLOCK or not any(
-        k in text for k in ("datetime", "Datetime", "Instant", "tzinfo", ".today(", ".astimezone(")
+        k in text for k in ("datetime", "Datetime", "Instant", "tzinfo", ".today", "astimezone")
     ):
         return []
     tree = ast.parse(text, str(path))
@@ -33,6 +33,12 @@ def violations(path: Path, text: str) -> list[tuple[int, str]]:
     def resolve(expr: ast.expr) -> str:
         name, dot, suffix = ast.unparse(expr).partition(".")
         return symbols.get(name, name) + dot + suffix
+
+    def explicit_zone(call: ast.Call, index: int, name: str) -> bool:
+        zone = call.args[index] if index < len(call.args) else next(
+            (kw.value for kw in call.keywords if kw.arg == name), None
+        )
+        return zone is not None and not (isinstance(zone, ast.Constant) and zone.value is None)
 
     def broad_input(annotation: ast.expr) -> bool:
         return any(
@@ -77,21 +83,30 @@ def violations(path: Path, text: str) -> list[tuple[int, str]]:
                     for t in ast.walk(arg.annotation)
                 ):
                     errors.append((arg.lineno, "Use UTCInput for HTTP parameters"))
-        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+        if not isinstance(node, ast.Call):
+            continue
+        if isinstance(node.func, ast.Name | ast.Attribute) and resolve(node.func) == "datetime.datetime":
+            if not explicit_zone(node, 7, "tzinfo"):
+                errors.append((node.lineno, "Datetime constructor requires a timezone"))
+        if not isinstance(node.func, ast.Attribute):
             continue
         method = node.func.attr
-        if method not in _FORBIDDEN | {"replace", "astimezone", "fromtimestamp"}:
+        if method not in _FORBIDDEN | {"replace", "astimezone", "fromtimestamp", "fromisoformat", "combine"}:
             continue
         receiver = resolve(node.func.value)
         args = {kw.arg for kw in node.keywords}
         if method == "replace" and "tzinfo" in args:
             errors.append((node.lineno, "Changing tzinfo loses source semantics"))
-        if method == "astimezone" and not node.args and "tz" not in args:
+        if method == "astimezone" and not explicit_zone(node, 0, "tz"):
             errors.append((node.lineno, "Implicit host timezone"))
         if receiver in _DATETIME:
+            if method == "fromisoformat" and receiver == "datetime.datetime":
+                errors.append((node.lineno, "Use parse_instant or parse_calendar_instant"))
             if method in _FORBIDDEN:
                 errors.append((node.lineno, "Use core.utils.time.utcnow"))
-            if method == "fromtimestamp" and len(node.args) < 2 and "tz" not in args:
+            if method == "combine" and not explicit_zone(node, 2, "tzinfo"):
+                errors.append((node.lineno, "Datetime combination requires an explicit timezone"))
+            if method == "fromtimestamp" and not explicit_zone(node, 1, "tz"):
                 errors.append((node.lineno, "Epoch requires an explicit timezone"))
     return errors
 

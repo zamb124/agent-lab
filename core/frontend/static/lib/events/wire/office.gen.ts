@@ -419,6 +419,23 @@ export interface FileRef {
     "is_public"?: boolean | null | undefined;
     "created_at"?: string | null | undefined;
     "capabilities"?: FileCapabilities | undefined;
+    "warnings"?: string[] | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Ссылка на снимок и окно внутри файла. Индексы начинаются с нуля.
+ */
+export interface FileSelection {
+    "file_id": string;
+    "checksum"?: string | null | undefined;
+    /**
+     * Снимок распознанной страницы из results[].ocr_ref. Требует доступа к исходнику.
+     */
+    "ocr_id"?: string | null | undefined;
+    "path"?: string[] | undefined;
+    "page_start"?: number | undefined;
+    "page_end"?: number | undefined;
     [key: string]: unknown;
 }
 
@@ -828,6 +845,7 @@ export interface OfficeCatalogRagSearchPayload {
     "query": string;
     "limit"?: number | undefined;
     "filters"?: Record<string, JsonValue> | null | undefined;
+    "refs"?: FileSelection[] | null | undefined;
     "match_mode"?: "semantic" | "literal" | undefined;
     "file_ids"?: string[] | null | undefined;
     "catalog_id": string;
@@ -867,6 +885,7 @@ export interface OfficeCatalogSemanticSearchHit {
     "catalog_title": string;
     "title": string;
     "snippet": string;
+    "ref"?: FileSelection | null | undefined;
     "score"?: number | null | undefined;
     "page"?: number | null | undefined;
     "line"?: number | null | undefined;
@@ -922,6 +941,9 @@ export interface OfficeDataTableCreateTablePayload {
  * OfficeDataTableDeleteRowsPayload
  */
 export interface OfficeDataTableDeleteRowsPayload {
+    /**
+     * Row identifiers to delete
+     */
     "row_ids": number[];
     "file_id": string;
     "table_name": string;
@@ -961,6 +983,9 @@ export interface OfficeDataTableImportPayload {
  * OfficeDataTableInsertRowsPayload
  */
 export interface OfficeDataTableInsertRowsPayload {
+    /**
+     * Rows keyed by column name
+     */
     "rows": Record<string, JsonValue>[];
     "file_id": string;
     "table_name": string;
@@ -981,6 +1006,9 @@ export interface OfficeDataTablePromotePayload {
  * OfficeDataTableQueryPayload
  */
 export interface OfficeDataTableQueryPayload {
+    /**
+     * One SELECT, INSERT, UPDATE or DELETE statement. DDL, ATTACH and PRAGMA are forbidden.
+     */
     "sql": string;
     "file_id": string;
     [key: string]: unknown;
@@ -1007,6 +1035,9 @@ export interface OfficeDataTableRowsListPayload {
  * OfficeDataTableUpdateRowPayload
  */
 export interface OfficeDataTableUpdateRowPayload {
+    /**
+     * New values keyed by column name
+     */
     "values": Record<string, JsonValue>;
     "file_id": string;
     "table_name": string;
@@ -1233,6 +1264,7 @@ export interface OfficeDocumentRevision {
 export interface OfficeDocumentSavedPayload {
     "file_id": string;
     "company_id": string;
+    "updated_at": string;
     "title"?: string | null | undefined;
     [key: string]: unknown;
 }

@@ -192,6 +192,7 @@ _DIALOGS = {
     "wiki.page_access": "wiki-page-access-modal",
     "wiki.public_tree": "wiki-public-tree-sheet",
     "wiki.tree": "wiki-tree-sheet",
+    "wiki.workspace_picker": "wiki-workspace-picker-sheet",
     "worktracker.board_create": "worktracker-board-create-modal",
     "worktracker.board_settings": "worktracker-board-settings-modal",
     "worktracker.task_properties": "worktracker-task-properties-sheet",

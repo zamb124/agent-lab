@@ -37,7 +37,7 @@ from core.ui_document.document import (
     iter_blocks,
 )
 from core.ui_document.protocol import FLOW_UI_ACTION_MEDIA_TYPE, FlowUIActionMessage
-from core.utils.time import format_instant, parse_utc_input
+from core.utils.time import format_instant, parse_calendar_day, parse_utc_input
 
 FlowUIWritableBlock = FlowUIInputBase | FlowUIHtml
 
@@ -98,6 +98,8 @@ def validate_field_value(block: FlowUIWritableBlock, value: JsonValue) -> JsonVa
     ):
         if not isinstance(value, str):
             raise ValueError(f"{label}: expected string")
+        if isinstance(block, FlowUIDateInput) and value:
+            _ = parse_calendar_day(value)
         if isinstance(block, FlowUIDateTimeInput) and value:
             return format_instant(parse_utc_input(value))
         return value
@@ -201,7 +203,9 @@ def validate_flow_ui_action(
         for field, value in message.fields.items()
     }
     return FlowUIValidatedAction(
-        fields=fields, writable=writable, content=render_ui_action_markdown(message, writable)
+        fields=fields,
+        writable=writable,
+        content=render_ui_action_markdown(message.model_copy(update={"fields": fields}), writable),
     )
 
 

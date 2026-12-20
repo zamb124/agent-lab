@@ -4,15 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import time
 import uuid
 from io import BytesIO
 from typing import Any, cast
 
 import pytest
-from docx import Document
-from openpyxl import Workbook, load_workbook
+from openpyxl import load_workbook
 
+from tests.fixtures.office_files import docx_bytes, docx_text, download_flow_file, xlsx_bytes
 from tests.flows._a2a_v1 import SEND_MESSAGE, a2a_rpc, a2a_wait_task_completed
 
 pytestmark = [
@@ -26,37 +25,6 @@ XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 def _headers(auth_headers_system: dict[str, str]) -> dict[str, str]:
     return {**auth_headers_system, "X-Platform-Namespace": "default"}
-
-
-def _docx_bytes(*paragraphs: str) -> bytes:
-    doc = Document()
-    for paragraph in paragraphs:
-        doc.add_paragraph(paragraph)
-    out = BytesIO()
-    doc.save(out)
-    return out.getvalue()
-
-
-def _docx_text(data: bytes) -> str:
-    doc = Document(BytesIO(data))
-    parts = [p.text for p in doc.paragraphs]
-    for table in doc.tables:
-        for row in table.rows:
-            parts.extend((cell.text for cell in row.cells))
-    return "\n".join(parts)
-
-
-def _xlsx_bytes() -> bytes:
-    wb = Workbook()
-    ws = wb.active
-    if ws is None:
-        raise RuntimeError("Workbook.active is required")
-    ws.title = "Sheet1"
-    ws["A1"] = "OLD_CELL"
-    ws["B2"] = "keep"
-    out = BytesIO()
-    wb.save(out)
-    return out.getvalue()
 
 
 async def _create_flow(flows_client_http, headers: dict[str, str], flow_id: str) -> None:
@@ -182,26 +150,6 @@ async def _state_file(
     raise AssertionError(f"File {file_name!r} was not persisted in state {session_id!r}")
 
 
-async def _download_flow_file(flows_client_http, headers: dict[str, str], file_id: str) -> bytes:
-    deadline = time.monotonic() + 30.0
-    last_status = 0
-    last_body = ""
-    while time.monotonic() < deadline:
-        response = await flows_client_http.get(
-            f"/frontend/api/v1/files/download/{file_id}", headers=headers
-        )
-        if response.status_code == 200:
-            return response.content
-        last_status = response.status_code
-        last_body = response.text
-        if response.status_code != 404:
-            break
-        await asyncio.sleep(0.2)
-    raise AssertionError(
-        f"download {file_id!r} failed: status={last_status}, body={last_body}"
-    )
-
-
 @pytest.mark.asyncio
 async def test_agent_edits_uploaded_docx_with_documents_tools(
     flows_client_http,
@@ -253,7 +201,7 @@ async def test_agent_edits_uploaded_docx_with_documents_tools(
             context_id=context_id,
             file_name=file_name,
             mime_type=DOCX_MIME,
-            file_bytes=_docx_bytes("Before ORIGINAL_TOKEN", "Second paragraph"),
+            file_bytes=docx_bytes("Before ORIGINAL_TOKEN", "Second paragraph"),
         )
         file_item = await _state_file(
             di,
@@ -267,8 +215,8 @@ async def test_agent_edits_uploaded_docx_with_documents_tools(
         assert document["file_id"] == file_item["file_id"]
         assert isinstance(document["catalog_id"], str) and document["catalog_id"]
         assert document["editor_url"].startswith("/documents/embed/edit/")
-        stored = await _download_flow_file(flows_client_http, headers, file_item["file_id"])
-        text = _docx_text(stored)
+        stored = await download_flow_file(flows_client_http, headers, file_item["file_id"])
+        text = docx_text(stored)
         assert "UPDATED_TOKEN" in text
         assert "APPENDED_TOKEN" in text
         assert "ORIGINAL_TOKEN" not in text
@@ -318,7 +266,7 @@ async def test_agent_updates_uploaded_xlsx_with_documents_tool(
             context_id=context_id,
             file_name=file_name,
             mime_type=XLSX_MIME,
-            file_bytes=_xlsx_bytes(),
+            file_bytes=xlsx_bytes(),
         )
         file_item = await _state_file(
             di,
@@ -332,7 +280,7 @@ async def test_agent_updates_uploaded_xlsx_with_documents_tool(
         assert document["file_id"] == file_item["file_id"]
         assert isinstance(document["catalog_id"], str) and document["catalog_id"]
         assert document["editor_url"].startswith("/documents/embed/edit/")
-        stored = await _download_flow_file(flows_client_http, headers, file_item["file_id"])
+        stored = await download_flow_file(flows_client_http, headers, file_item["file_id"])
         wb = load_workbook(BytesIO(stored))
         ws = wb["Sheet1"]
         assert ws["A1"].value == "UPDATED_CELL"

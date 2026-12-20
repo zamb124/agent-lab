@@ -11,6 +11,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tomllib
 from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory, gettempdir
@@ -19,7 +20,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import httpx
 import pytest
 
-from core.identity.mcp_clients import CLIENTS, EDITORS, OAUTH_PATH, RESOURCE_PATH
+from core.identity.mcp_clients import CLIENTS, EDITORS, OAUTH_PATH, RESOURCE_PATH, SETTINGS
 from tests.sdk.codex_mcp_pilot import check_native_codex, serve_platform
 
 
@@ -454,3 +455,35 @@ async def test_web_registration_command(tmp_path: Path, client: str, filename: s
                 **({"tools": ["*"]} if client == "GitHub Copilot" else {}),
             }
         }
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(90)
+@pytest.mark.skipif(not shutil.which("devin"), reason="Requires Devin CLI")
+async def test_devin_reads_shared_settings(tmp_path: Path):
+    resource = "https://example.invalid" + RESOURCE_PATH
+    profile, = [item for label, item in SETTINGS.items() if "Devin CLI" in label]
+    path = tmp_path / "devin/mcp_config.json"
+    path.parent.mkdir()
+    _ = path.write_text(profile.payload(resource))
+    before = path.read_bytes()
+    async with _cli(tmp_path, "devin", "mcp", "get", "linnex", "--process-model", "in-process") as process:
+        output, _ = await process.communicate()
+        assert process.returncode == 0 and resource.encode() in output
+    assert path.read_bytes() == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(120)
+@pytest.mark.skipif(not shutil.which("vibe"), reason="Requires Vibe Code CLI")
+async def test_vibe_registration(tmp_path: Path):
+    resource = "https://example.invalid" + RESOURCE_PATH
+    command = CLIENTS["Mistral Vibe"]
+    # Persist the actual OAuth registration without launching a browser for example.invalid.
+    async with _cli(tmp_path, command.binary, *command.registration, resource, "--no-login") as process:
+        await process.communicate()
+        assert process.returncode == 0
+    config = tomllib.loads((tmp_path / ".vibe/config.toml").read_text())
+    server, = config["mcp_servers"]
+    assert server["name"] == "linnex" and server["url"] == resource
+    assert server["transport"] == "streamable-http" and server["auth"]["type"] == "oauth"

@@ -1,5 +1,5 @@
 import { html, css } from 'lit';
-import { instantMilliseconds } from '@platform/lib/utils/instant.js';
+import { sortByInstant } from '@platform/lib/utils/instant.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-mini-bar-chart.js';
 import '@platform/lib/components/platform-sparkline.js';
@@ -175,10 +175,7 @@ export class CrawlReportChartsPanel extends PlatformElement {
     }
 
     _jobSparklinePoints() {
-        const sorted = [...this.jobs]
-            .filter((job) => job && job.started_at)
-            .sort((a, b) => instantMilliseconds(a.started_at) - instantMilliseconds(b.started_at))
-            .slice(-24);
+        const sorted = sortByInstant(this.jobs, job => job.started_at, 'asc').slice(-24);
         return sorted.map((job) => ({
             label: job.started_at,
             value: job.urls_indexed ?? null,

@@ -6,12 +6,10 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
+from platform_sdk._transport import MCP_PROTOCOL_VERSION, RESOURCE_PATH
 from platform_sdk.errors import EXIT_INVALID, PlatformCliError, parse
 from platform_sdk.http import PlatformClient
 from platform_sdk.json_types import JsonObject
-from platform_sdk.oauth import MCP_PATH
-
-_VERSION = "2025-11-25"
 
 
 class _Error(BaseModel):
@@ -61,10 +59,10 @@ class AgentSession:
             frame["id"] = request_id
         raw = await self._client.request(
             "POST",
-            MCP_PATH,
+            RESOURCE_PATH,
             json_body=frame,
             headers={
-                "MCP-Protocol-Version": _VERSION,
+                "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
                 "Accept": "application/json, text/event-stream",
             },
         )
@@ -85,12 +83,12 @@ class AgentSession:
         info = await self._rpc(
             "initialize",
             {
-                "protocolVersion": _VERSION,
+                "protocolVersion": MCP_PROTOCOL_VERSION,
                 "capabilities": {},
                 "clientInfo": {"name": "platform-sdk", "version": "0.1.0"},
             },
         )
-        if info.get("protocolVersion") != _VERSION:
+        if info.get("protocolVersion") != MCP_PROTOCOL_VERSION:
             raise _invalid("Unsupported MCP version")
         _ = await self._rpc("notifications/initialized", {}, notify=True)
         self._initialized = True

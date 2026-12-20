@@ -1,9 +1,7 @@
 {
   "sidebar": {
-    "namespace_label": "Namespace",
-    "all_namespaces": "All namespaces",
-    "create_namespace_tooltip": "Create namespace",
-    "edit_namespace_tooltip": "Edit namespace",
+    "all_namespaces": "All workspaces",
+    "edit_namespace_tooltip": "Edit workspace",
     "org_section": "Organization",
     "nav": {
       "namespaces": "Namespaces",
@@ -45,6 +43,7 @@
     "relationship_types": "Relationship types"
   },
   "bottom_nav": {
+    "spaces": "Spaces",
     "notes": "Notes",
     "tasks": "Tasks",
     "graph": "Graph",
@@ -69,9 +68,7 @@
     "field_namespace": "Space"
   },
   "workspace_picker": {
-    "choose": "Choose a workspace",
-    "title": "Namespace",
-    "all": "All namespaces"
+    "choose": "Choose a workspace"
   },
   "notifications": {
     "period_summary_range_clamped_title": "Summary period was shortened",

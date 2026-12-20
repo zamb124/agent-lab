@@ -1,9 +1,7 @@
 {
   "sidebar": {
-    "namespace_label": "Пространство",
     "all_namespaces": "Все пространства",
-    "create_namespace_tooltip": "Создать пространство",
-    "edit_namespace_tooltip": "Редактировать пространство",
+    "edit_namespace_tooltip": "Изменить пространство",
     "org_section": "Организация",
     "nav": {
       "namespaces": "Пространства",
@@ -45,6 +43,7 @@
     "relationship_types": "Типы связей"
   },
   "bottom_nav": {
+    "spaces": "Пространства",
     "notes": "Заметки",
     "tasks": "Задачи",
     "graph": "Граф",
@@ -69,9 +68,7 @@
     "field_namespace": "Пространство"
   },
   "workspace_picker": {
-    "choose": "Выбрать пространство",
-    "title": "Пространство",
-    "all": "Все пространства"
+    "choose": "Выбрать пространство"
   },
   "notifications": {
     "period_summary_range_clamped_title": "Период сводки сокращён",

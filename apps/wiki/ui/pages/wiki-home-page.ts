@@ -5,6 +5,7 @@ import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-empty-state.js';
 import { css, html, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
+import { sortByInstant } from '@platform/lib/utils/instant.js';
 import type { WikiPageSummary } from '@platform/lib/events/wire/wiki.gen.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { useWikiPageCreation } from '../_helpers/create-page.js';
@@ -182,9 +183,8 @@ export class WikiHomePage extends PlatformPage {
         }
         const start = pages.find((page) => page.is_start_page);
         const children = start ? pages.filter((page) => page.parent_page_id === start.wiki_page_id).slice(0, 3) : [];
-        const recent = pages.filter((page) => page !== start && !children.includes(page))
-            .sort((left, right) => right.updated_at.localeCompare(left.updated_at))
-            .slice(0, RECENT_LIMIT);
+        const others = pages.filter(page => page !== start && !children.includes(page));
+        const recent = sortByInstant(others, page => page.updated_at, 'desc').slice(0, RECENT_LIMIT);
         return html`
             ${start ? this._start(start, children) : nothing}
             ${recent.length === 0 ? nothing : html`<h2 class="label">${this.t('home.recent_title')}</h2>`}

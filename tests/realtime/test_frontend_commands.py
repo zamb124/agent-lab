@@ -30,8 +30,10 @@ from core.ai.providers import AICapability
 from core.authz.models import AuthzObject, AuthzSubject, AuthzTuple
 from core.authz.types import AuthzRelation
 from core.files.company_storage_service import CompanyStorageService
+from core.models.api_key import ApiKeyRecord
 from core.models.identity_models import Company, User, UserBadge
 from core.types import JsonObject, JsonValue, require_json_object
+from core.utils.time import format_instant
 from core.utils.tokens import get_token_service
 from tests.fixtures.ai_provider_defaults import make_test_company
 from tests.fixtures.auth import set_test_company_member_roles
@@ -1309,12 +1311,23 @@ async def test_frontend_op_ws_rest_identical(
     if case.compare == "marker_row":
         if rest_marker is None:
             raise AssertionError("marker_row compare requires marker")
-        assert _normalize(
-            _row_by_marker(ws_result, marker_key=case.marker_key, marker=rest_marker), case.volatile
-        ) == _normalize(
-            _row_by_marker(rest_result, marker_key=case.marker_key, marker=rest_marker), case.volatile
-        ), f"WS != REST row для {canonical_type}"
-        return
+        ws_result = _row_by_marker(ws_result, marker_key=case.marker_key, marker=rest_marker)
+        rest_result = _row_by_marker(rest_result, marker_key=case.marker_key, marker=rest_marker)
+    if canonical_type in {
+        "frontend/api_keys/create_requested",
+        "frontend/api_keys/update_requested",
+        "frontend/api_keys/list_requested",
+    }:
+        # Каждая команда проверяется по своей строке до исключения volatile-полей.
+        for result in (ws_result, rest_result):
+            key_id = result["key_id"]
+            assert isinstance(key_id, str)
+            row = await ApiKeyRecord.get(key_id)
+            assert row is not None
+            assert result["created_at"] == format_instant(row.created_at)
+            assert result["last_used"] == (format_instant(row.last_used) if row.last_used else None)
+            assert "key_hash" not in result
+            assert ("secret" in result) == (canonical_type == "frontend/api_keys/create_requested")
     assert _normalize(ws_result, case.volatile) == _normalize(rest_result, case.volatile), (
         f"WS != REST для {canonical_type}\nWS: {ws_result}\nREST: {rest_result}"
     )

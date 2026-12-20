@@ -1,5 +1,5 @@
 import { renderTimeChoice, timeChoiceStyles } from '../utils/time-choice.js';
-import { before, calendarDay, calendarInterval, dayBoundary, instantMilliseconds, lastCalendarDay, localMinute, moveInterval, parseDateInputLocal, resolveMinute } from '../utils/instant.js';
+import { before, calendarDay, calendarInterval, dayBoundary, instantMilliseconds, lastCalendarDay, localMinute, moveInterval, parseDateInputLocal, resolveMinute, utcFromMilliseconds } from '../utils/instant.js';
 import { MOBILE_MAX_WIDTH_PX, MOBILE_SHELL_MQ } from '../utils/viewport-breakpoints.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
@@ -380,8 +380,8 @@ function meetingDraft(start: Date): EventFormState {
     return {
         kind: 'meeting', color: DEFAULT_EVENT_COLOR, title: '', description: '', location: '',
         timezone, all_day: false, attendees: [], recurrence: 'none',
-        start_at: localMinute(start.toISOString(), timezone),
-        end_at: localMinute(end.toISOString(), timezone),
+        start_at: localMinute(utcFromMilliseconds(start.getTime()), timezone),
+        end_at: localMinute(utcFromMilliseconds(end.getTime()), timezone),
     };
 }
 
@@ -2392,8 +2392,8 @@ export class PlatformCalendar extends PlatformElement {
         this._loadError = null;
         this._needsScroll = true;
         this.dispatch(CALENDAR_EVENTS.EVENTS_LOAD_REQUESTED, {
-            start_at: range.start.toISOString(),
-            end_at: range.end.toISOString(),
+            start_at: utcFromMilliseconds(range.start.getTime()),
+            end_at: utcFromMilliseconds(range.end.getTime()),
             scheduled_meetings_only: this.meetingsOnly,
             limit: 2000,
         });
@@ -3602,8 +3602,8 @@ export class PlatformCalendar extends PlatformElement {
         const range = this._viewRange();
         this.dispatch(CALENDAR_EVENTS.SYNC_REQUESTED, {
             integration_id: integrationId,
-            start_at: range.start.toISOString(),
-            end_at: range.end.toISOString(),
+            start_at: utcFromMilliseconds(range.start.getTime()),
+            end_at: utcFromMilliseconds(range.end.getTime()),
         });
     }
 

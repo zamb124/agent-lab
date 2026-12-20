@@ -622,6 +622,33 @@
     "file_table": {
         "select_all": "Select all files"
     },
+    "workspace_switcher": {
+        "label": "Workspace",
+        "create": "Create workspace",
+        "search": "Find a workspace",
+        "no_match": "No matches",
+        "empty": "No workspaces available",
+        "loading": "Loading workspaces…",
+        "failed": "Could not load workspaces",
+        "retry": "Retry"
+    },
+    "rag_documents": {
+        "previous": "Previous page of documents",
+        "next": "Next page of documents",
+        "page_empty": "No documents remain on this page",
+        "range": "{start}–{end} of {total}",
+        "loading": "Loading documents…",
+        "pending": "Queued",
+        "processing": "Indexing…",
+        "indexed": "Indexed",
+        "failed": "Indexing failed",
+        "chunks": "{count} chunks",
+        "delete_title": "Delete document",
+        "remove": "Delete document “{name}”",
+        "confirm": "Delete “{name}” from the knowledge base and search? This also deletes the file if it was uploaded to this knowledge base. This cannot be undone.",
+        "unavailable": "Could not load documents",
+        "retry": "Retry"
+    },
     "file_picker": {
         "cancel": "Cancel",
         "catalogs": "Folders",
@@ -632,6 +659,9 @@
         "error_not_data_table": "Only SQLite table files (.sqlite) can be used here",
         "error_not_image": "Only images can be used here",
         "error_type_mismatch": "This file type is not allowed",
+        "upload_failed": "Could not upload the file. Choose it again to retry.",
+        "load_failed": "Could not load the list. Check your connection and folder access.",
+        "retry": "Retry",
         "loading": "Loading files…",
         "no_catalogs": "No folders yet",
         "search_label": "Search",

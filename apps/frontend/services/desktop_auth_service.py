@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import secrets
 from urllib.parse import urlencode
 
@@ -141,17 +140,12 @@ class DesktopAuthService:
         user = await User.get(handoff.user_id)
         if user is None:
             raise PlatformAccessDeniedError("user not found")
-        secret = f"hum_{secrets.token_urlsafe(32)}"
-        record = ApiKeyRecord(
-            key_id=f"key_{secrets.token_urlsafe(16)}",
+        record, secret = await ApiKeyRecord.issue(
             company_id=company.company_id,
             name=handoff.device_name,
-            key_hash=hashlib.sha256(secret.encode()).hexdigest(),
-            key_prefix=secret[:12],
             scopes=list(DESKTOP_AUTH_KEY_SCOPES),
             created_by=user.user_id,
         )
-        _ = await ApiKeyRecord.set(record)
         logger.info(
             "desktop_auth.exchanged",
             company_id=company.company_id,

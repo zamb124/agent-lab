@@ -10,7 +10,6 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
-from uuid import uuid4
 from xml.etree import ElementTree
 
 from aiohttp import ClientSession, ClientWebSocketResponse, WSMessageTypeError
@@ -276,30 +275,26 @@ class AndroidDevice:
         finally:
             _ = await self.adb("shell", "cmd", "statusbar", "collapse")
 
-    @asynccontextmanager
-    async def _preview_banner(self, event: str, mode: PreviewMode | None, title: str, body: str) -> AsyncGenerator[None]:
+    async def _preview_banner(
+        self, send: Callable[[], Awaitable[PushMessage]], mode: PreviewMode | None,
+    ) -> PushMessage:
         await self.require_disposable()
-        assert re.fullmatch("[0-9a-f]{32}", event)
         _ = await self.adb("shell", "input", "keyevent", "HOME")
         async with self._network(mode):
-            yield
-            await self._assert_preview(event, mode, title, body)
-
-    async def calendar_banner(self, screenshot: Path, send: Callable[[], Awaitable[PushMessage]]) -> PushMessage:
-        await self.require_disposable()
-        _ = await self.adb("shell", "input", "keyevent", "HOME")
-        async with self._network("interrupt"):
             message = await send()
-            await self._assert_preview(message.event_id, "interrupt", message.title, message.message)
-        await self._expand_notifications(screenshot)
+            await self._assert_preview(message, mode)
         return message
 
-    async def _assert_preview(self, event: str, mode: PreviewMode | None, title: str, body: str) -> None:
+    async def _assert_preview(self, message: PushMessage, mode: PreviewMode | None) -> None:
+        event = message.event_id
+        assert re.fullmatch("(?:e_)?[0-9a-f]{32}", event)
         async with asyncio.timeout(65):
             while not (matches := await self._records(event)):
                 await asyncio.sleep(.25)
         record, = matches
-        assert title and body and title in record and body in record
+        assert message.title and message.title in record and message.message and message.message in record
+        if message.timer_thread():
+            assert f"linnex.version=Long ({message.timer_version()})" in record
         assert "android.chronometerCountDown=Boolean (true)" in record
         assert "android.showChronometer=Boolean (true)" in record
         expected = "96x96" if mode in ("interrupt", "slow") else "192x192"
@@ -309,9 +304,9 @@ class AndroidDevice:
         assert re.search(r'^[ ]+\[1\] "(Start timer|Запустить таймер)" -> PendingIntent', record, re.MULTILINE)
         assert re.search(r'^[ ]+\[2\] "(Open with timer|Открыть с таймером)" -> PendingIntent', record, re.MULTILINE)
 
-    async def verify_preview_recovery(self, send: Callable[[str], Awaitable[None]], *, title: str, body: str) -> None:
+    async def verify_preview_recovery(self, send: Callable[[], Awaitable[PushMessage]]) -> None:
         """Slow link, fresh load, process death, disk hit, damaged file, and recovery."""
-        previous = ""
+        previous: PushMessage | None = None
         path = "cache/push-preview"
         command = ("shell", "run-as", self.bundle)
         modes: tuple[PreviewMode, ...] = ("slow", "full", "cached", "interrupt", "full", "interrupt", "full")
@@ -338,9 +333,8 @@ class AndroidDevice:
                     _ = await self.adb(*command, "truncate", "-s", "4", path)
                     damaged = saved[:4]
                 assert await entry() == damaged
-            event = uuid4().hex
-            async with self._preview_banner(event, mode, title, body):
-                await send(event)
+            message = await self._preview_banner(send, mode)
+            assert message.timer_thread()
             if mode == "cached":
                 pid = await self.adb("shell", "pidof", "-s", self.bundle)
                 assert pid.isdecimal() and pid != original
@@ -369,25 +363,24 @@ class AndroidDevice:
                 saved = current
                 size = len(current)
             if previous:
-                assert not await self._records(previous)
-            previous = event
+                assert previous.timer_thread() == message.timer_thread()
+                assert previous.timer_version() < message.timer_version()
+                assert not await self._records(previous.event_id)
+            previous = message
             print(self.bundle, mode, size, "cache bytes")
         await self.verify_responsive(self._running)
 
-    @asynccontextmanager
-    async def rich_banner(self, screenshot: Path, event: str, *, slow: bool, timer: bool, title: str, body: str) -> AsyncGenerator[None]:
-        mode: PreviewMode | None = None
-        if slow:
-            mode = "interrupt" if os.environ.get("LINNEX_SIM_INTERRUPT") == "1" else "slow"
-        async with self._preview_banner(event, mode, title, body):
-            yield
+    async def rich_banner(
+        self, screenshot: Path, send: Callable[[], Awaitable[PushMessage]], *, mode: PreviewMode | None, timer: bool,
+    ) -> PushMessage:
+        message = await self._preview_banner(send, mode)
         await self._expand_notifications(screenshot)
-        if timer:
-            return
-        await self.screenshot(screenshot)
-        _ = await self.adb("shell", "cmd", "statusbar", "collapse")
-        await self._activate()
-        await self._require_running(self._running)
+        if not timer:
+            await self.screenshot(screenshot)
+            _ = await self.adb("shell", "cmd", "statusbar", "collapse")
+            await self._activate()
+            await self._require_running(self._running)
+        return message
 
     @asynccontextmanager
     async def banner(

@@ -31,7 +31,6 @@ import type {
     StockScanOpenResponse,
     StockTransferDetail,
 } from '@platform/lib/events/wire/stock.gen.js';
-import { tsdOutboxId } from '../../events/resources/stock-tsd.resource.js';
 import type { StockTsdContextState, StockTsdSessionState } from '../../events/resources/stock-tsd.resource.js';
 import { tsdFormatQty, tsdVirtualLocationKey } from './tsd-format.js';
 import { tsdOpRetry, tsdScanTransition } from './scan/tsd-scan-lock.js';
@@ -510,7 +509,7 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
         // проводится одной полосой, исполнимых строк на ней нет.
         // Оператору остаётся подтверждение с номером документа.
         if (this._transferReturn.busy) return;
-        if (!this._returnKey) this._returnKey = tsdOutboxId();
+        if (!this._returnKey) this._returnKey = crypto.randomUUID();
         const transferId = this._entityId;
         const created = await tsdOpRetry(this._transferReturn, {
             transfer_id: transferId,

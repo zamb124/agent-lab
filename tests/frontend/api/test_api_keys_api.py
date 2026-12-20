@@ -9,6 +9,8 @@ Integration тесты для API управления API ключами.
 import pytest
 from httpx2 import AsyncClient
 
+from core.models.api_key import ApiKeyRecord
+from core.utils.time import format_instant
 from tests.fixtures.auth import set_test_company_member_roles  # noqa: F401
 
 
@@ -142,14 +144,16 @@ class TestApiKeysAPI:
 
         assert response.status_code == 403
 
+    @pytest.mark.no_test_doubles
+    @pytest.mark.no_service_client_patch
     async def test_update_api_key_name(
         self,
-        frontend_client: AsyncClient,
+        frontend_client_http: AsyncClient,
         auth_headers
     ):
         """Обновление названия API ключа"""
         # Сначала создаем ключ
-        create_response = await frontend_client.post(
+        create_response = await frontend_client_http.post(
             "/frontend/api/api-keys",
             headers=auth_headers,
             json={
@@ -162,7 +166,7 @@ class TestApiKeysAPI:
         key_id = create_response.json()["key_id"]
 
         # Обновляем название
-        update_response = await frontend_client.patch(
+        update_response = await frontend_client_http.patch(
             f"/frontend/api/api-keys/{key_id}",
             headers=auth_headers,
             json={"name": "Updated Name"}
@@ -172,6 +176,16 @@ class TestApiKeysAPI:
         data = update_response.json()
         assert data["success"] is True
         assert data["name"] == "Updated Name"
+        row = await ApiKeyRecord.get(key_id)
+        assert row is not None
+        published = create_response.json()
+        listed = await frontend_client_http.get("/frontend/api/api-keys", headers=auth_headers)
+        assert listed.status_code == 200
+        (item,) = [entry for entry in listed.json()["items"] if entry["key_id"] == key_id]
+        assert data == {**item, "success": True}
+        assert published["created_at"] == item["created_at"] == format_instant(row.created_at)
+        assert published["last_used"] is None and item["last_used"] is None
+        assert "key_hash" not in published and "key_hash" not in item and "secret" not in item
 
     async def test_revoke_api_key_success(
         self,

@@ -27,12 +27,26 @@ struct CheckPreview {
             print("JPEG 2048x2048", bytes.count, "bytes, rejected both cuts and wrong type")
             return
         }
+        let url = Preview.url("https://linnex.io/static/core/pwa/icons/icon-192x192.png")!
+        if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "disk" {
+            let png = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
+            let cache = URL(fileURLWithPath: CommandLine.arguments[3])
+            let other = url.deletingLastPathComponent().appendingPathComponent("other.png")
+            guard Preview.cached(url, at: cache) == nil,
+                  Preview.validatedOriginal(png, for: url, cache: cache) == png,
+                  Preview.cached(url, at: cache) == png,
+                  Preview.cached(other, at: cache) == nil,
+                  Preview.validatedOriginal(png.dropLast(), for: url, cache: cache) == nil,
+                  Preview.cached(url, at: cache) == png
+            else { throw CocoaError(.fileReadCorruptFile) }
+            print("disk", png.count, "bytes, exact URL, truncated replacement rejected")
+            return
+        }
         guard CommandLine.arguments.count == 5, let port = UInt16(CommandLine.arguments[1]),
               let endpoint = NWEndpoint.Port(rawValue: port) else { fatalError("Expected relay port and case") }
         let mode = CommandLine.arguments[2]
         let config = URLSessionConfiguration.ephemeral
         config.proxyConfigurations = [ProxyConfiguration(httpCONNECTProxy: .hostPort(host: "127.0.0.1", port: endpoint))]
-        let url = Preview.url("https://linnex.io/static/core/pwa/icons/icon-192x192.png")!
         precondition(Preview.url("https://linnex.io/static/../private.png") == nil)
         precondition(Preview.url(url.absoluteString + "?secret=1") == nil)
         let cache = URL(fileURLWithPath: CommandLine.arguments[3])

@@ -129,7 +129,7 @@ export const fieldPillStyles = css`
         --field-pill-input-size: var(--field-pill-compact-input-size);
         --field-pill-input-weight: var(--field-pill-compact-input-weight);
         --field-pill-number-spin-width: 26px;
-        --field-pill-number-spin-height: 34px;
+        --field-pill-number-spin-height: calc(var(--control-height-compact) - 2px);
     }
 
     .field-pill--compact .field-pill-select,

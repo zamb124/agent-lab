@@ -40,7 +40,7 @@ fn configure_powershell(command: &mut Command, script: &str) {
         .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"])
         .arg(
             r#"if ([Console]::OpenStandardInput().ReadByte() -eq 1) {
-            [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+            try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
             $OutputEncoding = [System.Text.Encoding]::UTF8
             $body = [ScriptBlock]::Create($env:LINNEX_SHELL_SCRIPT)
             $env:LINNEX_SHELL_SCRIPT = $null

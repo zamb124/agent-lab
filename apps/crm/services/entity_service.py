@@ -1152,15 +1152,10 @@ class EntityService:
 
     @staticmethod
     def _build_source_version(notes: list[CRMEntity]) -> JsonObject:
-        notes_count = len(notes)
-        max_updated_at: str | None = None
-        for note in notes:
-            note_updated_iso = format_instant(note.updated_at)
-            if max_updated_at is None or note_updated_iso > max_updated_at:
-                max_updated_at = note_updated_iso
+        latest = max((note.updated_at for note in notes), default=None)
         return {
-            "notes_count": notes_count,
-            "max_updated_at": max_updated_at,
+            "notes_count": len(notes),
+            "max_updated_at": format_instant(latest) if latest is not None else None,
         }
 
     async def _collect_notes_and_source_version(

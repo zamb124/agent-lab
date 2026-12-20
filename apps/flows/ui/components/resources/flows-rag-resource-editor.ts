@@ -5,20 +5,16 @@
  * field-pill (suffix +), без отдельной громоздкой формы.
  */
 
-import { fileDropZoneStyles, FileDropZone } from '@platform/lib/components/file-drop-zone.js';
+import { RagDocuments, ragDocumentStyles } from '@platform/lib/components/rag/rag-documents.js';
 import { editorSummary } from '../../styles/flows-shared.styles.js';
-import type { SelectController } from '@platform/lib/events/select-controller.js';
-import type { OpController, ResourceController, SliceController, ControllerFor } from '@platform/lib/base/use-resource.js';
-import { html, css, nothing } from 'lit';
+import type { ControllerFor } from '@platform/lib/base/use-resource.js';
+import { html, css, nothing, type CSSResultGroup, type PropertyDeclarations, type TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/rag/platform-rag-retrieval-panel.js';
-import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
-import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
-import { resolveFileIconKey } from '@platform/lib/utils/file-icons.js';
 import {
     buildAdvancedRetrievalPayloadFromPanel,
     panelValueFromSearchOptions,
@@ -40,7 +36,6 @@ function configNumber(cfg: Record<string, unknown>, key: string): number | null 
     const value = cfg[key];
     return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
-import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 
 const NAMESPACE_NAME_PATTERN = /^[a-z][a-z0-9_-]{0,62}[a-z0-9]$|^[a-z]$/;
 const DEFAULT_TOP_K = 5;
@@ -64,14 +59,11 @@ export class FlowsRagResourceEditor extends PlatformElement {
     declare _showCreate: boolean;
     declare _createName: string;
     declare _createDescription: string;
-    private readonly files = new FileDropZone({
-        onFile: file => this._uploadFile(file),
-        onMultiple: () => this.toast('platform:file_picker.error_single_file', { type: 'warning' }),
-    });
+    private readonly documents = new RagDocuments(this, () => this._namespaceValue(), () => this._uploadMetadata());
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
-        fileDropZoneStyles,
+        ragDocumentStyles,
         css`
             :host { display: block; }
             .hint {
@@ -109,44 +101,6 @@ export class FlowsRagResourceEditor extends PlatformElement {
                 align-items: center;
                 justify-content: space-between;
                 gap: var(--space-2);
-            }
-            .docs-list {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
-            }
-            .doc-row {
-                display: flex;
-                align-items: flex-start;
-                justify-content: space-between;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-md);
-                background: var(--glass-solid-medium);
-            }
-            .doc-main {
-                display: flex;
-                flex-direction: column;
-                gap: 2px;
-                min-width: 0;
-            }
-            .doc-name {
-                display: flex;
-                align-items: center;
-                gap: var(--space-1);
-                font-size: var(--text-sm);
-                font-weight: var(--font-semibold);
-                color: var(--text-primary);
-                min-width: 0;
-            }
-            .doc-meta {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-            }
-            .doc-error {
-                font-size: var(--text-xs);
-                color: var(--error);
             }
             .result-card {
                 padding: var(--space-3);
@@ -186,16 +140,10 @@ export class FlowsRagResourceEditor extends PlatformElement {
             }
         `,
     ];
-    private _namespaces: ResourceController;
-    private _searchDefaults: OpController;
-    private _docs: OpController;
-    private _upload: OpController;
-    private _remove: OpController;
-    private _ragNodeTest: ControllerFor<'flows/rag_node_test'>;
-    private _locale: SelectController<string>;
+    private readonly _namespaces = this.useResource('rag/namespaces');
+    private readonly _searchDefaults = this.useOp('rag/search_defaults');
+    private readonly _ragNodeTest: ControllerFor<'flows/rag_node_test'>;
     private _pendingCreateName: string;
-    private _defaultsLoaded: boolean;
-    private _namespacesLoaded: boolean;
 
     constructor() {
         super();
@@ -207,15 +155,7 @@ export class FlowsRagResourceEditor extends PlatformElement {
         this._createName = '';
         this._createDescription = '';
         this._pendingCreateName = '';
-        this._namespaces = this.useResource('rag/namespaces');
-        this._searchDefaults = this.useOp('rag/search_defaults');
-        this._docs = this.useOp('rag/documents');
-        this._upload = this.useOp('rag/document_upload');
-        this._remove = this.useOp('rag/document_remove');
         this._ragNodeTest = this.useSlice('flows/rag_node_test');
-        this._locale = this.select((state) => state.i18n.locale);
-        this._defaultsLoaded = false;
-        this._namespacesLoaded = false;
         this.useEvent(this._namespaces.resource.events.CREATED, (event) => {
             const payload = isPlainObject(event.payload) ? event.payload : null;
             const item = payload !== null && isPlainObject(payload.item) ? payload.item : null;
@@ -240,27 +180,11 @@ export class FlowsRagResourceEditor extends PlatformElement {
         });
     }
 
-    override connectedCallback(): void {
-        super.connectedCallback();
-        if (!this._defaultsLoaded) {
-            this._defaultsLoaded = true;
-            void this._searchDefaults.run({});
-        }
-        if (!this._namespacesLoaded) {
-            this._namespacesLoaded = true;
-            this._namespaces.load({});
-        }
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
-        const namespace = this._namespaceValue();
-        if (namespace.length === 0) {
-            return;
-        }
-        if (this._docs.state.loadedNamespaceId !== namespace) {
-            void this._docs.run({ namespace_id: namespace });
-        }
+    override platformBusReady(): void {
+        super.platformBusReady();
+        if (!this._searchDefaults.busy && !this._searchDefaults.lastResult) void this._searchDefaults.run({});
+        if (!this._namespaces.loading && !this._namespaces.refreshing
+            && (!this._namespaces.state.lastListQuery || this._namespaces.error)) this._namespaces.load({});
     }
 
     _namespaceValue() {
@@ -487,22 +411,6 @@ export class FlowsRagResourceEditor extends PlatformElement {
         }
     }
 
-    _statusLabel(status: string) {
-        if (status === 'pending') {
-            return this.t('rag_resource_editor.status_pending');
-        }
-        if (status === 'processing') {
-            return this.t('rag_resource_editor.status_processing');
-        }
-        if (status === 'completed') {
-            return this.t('rag_resource_editor.status_completed');
-        }
-        if (status === 'failed') {
-            return this.t('rag_resource_editor.status_failed');
-        }
-        throw new Error(`flows-rag-resource-editor: unknown document status ${status}`);
-    }
-
     _uploadMetadata() {
         const metadata: Record<string, unknown> = {};
         const ttl = (this._cfg()).default_ttl_seconds;
@@ -514,48 +422,6 @@ export class FlowsRagResourceEditor extends PlatformElement {
             metadata.collection_id = collectionId;
         }
         return metadata;
-    }
-
-    _uploadFile(file: File) {
-        const namespace = this._namespaceValue();
-        if (namespace.length === 0) {
-            throw new Error('flows-rag-resource-editor: namespace required for upload');
-        }
-        if (!(file instanceof File)) {
-            throw new Error('flows-rag-resource-editor: File required');
-        }
-        if (this._upload.busy) return;
-        void this._upload.run({
-            namespace_id: namespace,
-            file,
-            metadata: this._uploadMetadata(),
-        });
-    }
-
-    async _removeDocument(documentId: unknown) {
-        if (typeof documentId !== 'string' || documentId.length === 0) {
-            throw new Error('flows-rag-resource-editor: documentId required');
-        }
-        const namespace = this._namespaceValue();
-        if (namespace.length === 0) {
-            throw new Error('flows-rag-resource-editor: namespace required for remove');
-        }
-        const confirmed = await platformConfirm(this.t('rag_resource_editor.documents_remove_confirm'), {
-            title: this.t('rag_resource_editor.documents_remove_confirm_title'),
-            variant: 'danger',
-            confirmVariant: 'danger',
-        });
-        if (!confirmed) {
-            return;
-        }
-        await this._remove.run({ namespace_id: namespace, document_id: documentId });
-    }
-
-    _docCreatedAt(doc: unknown) {
-        if (!isPlainObject(doc)) return null;
-        if (typeof doc.created_at === 'string' && doc.created_at.length > 0) return doc.created_at;
-        if (isPlainObject(doc.metadata) && typeof doc.metadata.created_at === 'string') return doc.metadata.created_at;
-        return null;
     }
 
     _onTestQueryChange(e: CustomEvent) {
@@ -601,22 +467,9 @@ export class FlowsRagResourceEditor extends PlatformElement {
         return (byId)[this.nodeId];
     }
 
-    _localeValue() {
-        const locale = this._locale.value;
-        if (typeof locale !== 'string' || locale.length === 0) {
-            throw new Error('flows-rag-resource-editor: i18n.locale required');
-        }
-        return locale;
-    }
-
     _renderDocumentsSection(namespace: string) {
         const enabled = namespace.length > 0;
-        const items = this._docs.state.items;
-        if (!Array.isArray(items)) {
-            throw new Error('flows-rag-resource-editor: documents items array required');
-        }
-        const uploading = this._upload.busy === true;
-        const loading = this._docs.busy === true;
+        const { uploading, files } = this.documents;
         return html`
             <div class="section">
                 <div class="docs-toolbar">
@@ -628,81 +481,19 @@ export class FlowsRagResourceEditor extends PlatformElement {
                         title=${this.t('rag_resource_editor.documents_upload')}
                         aria-label=${this.t('rag_resource_editor.documents_upload')}
                         ?disabled=${!enabled || uploading}
-                        @click=${this.files.open}
+                        @click=${files.open}
                     >
                         ${uploading
                             ? html`<platform-spinner size="sm" aria-hidden="true"></platform-spinner>`
                             : html`<platform-icon name="paperclip" size="16"></platform-icon>`}
                     </platform-button>
                 </div>
-                ${this.files.renderInput(!enabled || uploading)}
+                ${files.renderInput(!enabled || uploading)}
                 ${!enabled
                     ? html`<p class="hint">${this.t('rag_resource_editor.documents_disabled')}</p>`
-                    : loading
-                        ? html`<p class="hint"><platform-spinner size="xs"></platform-spinner> ${this.t('rag_resource_editor.documents_loading')}</p>`
-                        : items.length === 0
-                            ? this.files.renderButton({
-                                label: uploading ? this.t('rag_resource_editor.uploading') : this.t('rag_resource_editor.documents_drop'),
-                                disabled: uploading,
-                            })
-                            : this.files.renderTarget(html`
-                                <div class="docs-list">
-                                    ${items.map((doc) => this._renderDocumentRow(doc))}
-                                </div>
-                            `)}
-            </div>
-        `;
-    }
-
-    _renderDocumentRow(doc: unknown) {
-        if (!isPlainObject(doc) || typeof doc.document_id !== 'string') {
-            throw new Error('flows-rag-resource-editor: document_id required');
-        }
-        if (typeof doc.name !== 'string') {
-            throw new Error('flows-rag-resource-editor: document name required');
-        }
-        if (typeof doc.status !== 'string') {
-            throw new Error('flows-rag-resource-editor: document status required');
-        }
-        const createdAt = this._docCreatedAt(doc);
-        const chunks = typeof doc.chunks_count === 'number'
-            ? doc.chunks_count
-            : (isPlainObject(doc.metadata) && typeof doc.metadata.chunks_count === 'number'
-                ? doc.metadata.chunks_count
-                : null);
-        const errorMessage = isPlainObject(doc.metadata) && typeof doc.metadata.error_message === 'string'
-            ? doc.metadata.error_message
-            : '';
-        return html`
-            <div class="doc-row">
-                <div class="doc-main">
-                    <div class="doc-name">
-                        <platform-icon file-icon name=${resolveFileIconKey(doc.name, '')} size="14"></platform-icon>
-                        <span>${doc.name}</span>
-                    </div>
-                    <div class="doc-meta">
-                        ${this._statusLabel(doc.status)}
-                        ${chunks !== null
-                            ? html` · ${this.t('rag_resource_editor.documents_chunks', { count: String(chunks) })}`
-                            : nothing}
-                        ${createdAt !== null
-                            ? html` · ${formatPlatformDate(createdAt, this._localeValue())}`
-                            : nothing}
-                    </div>
-                    ${errorMessage.length > 0
-                        ? html`<div class="doc-error">${errorMessage}</div>`
-                        : nothing}
-                </div>
-                <platform-button
-                    variant="ghost"
-                    icon-only
-                    density="dense"
-                    title=${this.t('rag_resource_editor.documents_remove')}
-                    aria-label=${this.t('rag_resource_editor.documents_remove')}
-                    @click=${() => { void this._removeDocument(doc.document_id); }}
-                >
-                    <platform-icon name="trash" size="14"></platform-icon>
-                </platform-button>
+                    : this.documents.render({
+                        label: uploading ? this.t('rag_resource_editor.uploading') : this.t('rag_resource_editor.documents_drop'),
+                    })}
             </div>
         `;
     }
@@ -736,11 +527,7 @@ export class FlowsRagResourceEditor extends PlatformElement {
                     ? nothing
                     : hits.length === 0
                         ? html`<p class="hint">${this.t('rag_resource_editor.test_results_empty')}</p>`
-                        : html`
-                            <div class="docs-list">
-                                ${hits.map((hit) => this._renderSearchHit(hit))}
-                            </div>
-                        `}
+                        : hits.map(hit => this._renderSearchHit(hit))}
             </div>
         `;
     }

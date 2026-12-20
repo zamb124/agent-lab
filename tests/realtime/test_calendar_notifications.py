@@ -18,6 +18,6 @@ async def test_calendar_notification_lifecycle(
     auth_token_company2: str, auth_token_company2_user2: str,
 ) -> None:
     async with calendar_run(
-        frontend_di, frontend_client, realtime_client_http, auth_token_company2, auth_token_company2_user2,
+        frontend_di, frontend_client, realtime_client_http, auth_token_company2, (auth_token_company2_user2,),
     ) as run:
         await run.check_lifecycle()

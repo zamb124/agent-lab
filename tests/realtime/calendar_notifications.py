@@ -17,13 +17,14 @@ from core.types import require_json_object
 from core.utils.time import format_instant
 from core.utils.tokens import get_token_service
 from core.websocket.publisher import Notification
+from tests.core.push.receipts import require_provider_acceptance
 from tests.realtime.centrifugo_ws import (
     CentrifugoWsClient,
     assert_no_platform_event,
     connect_centrifugo,
     wait_platform_event,
 )
-from tests.realtime.flow_notifications import private_snapshot, require_provider_acceptance
+from tests.realtime.flow_notifications import private_snapshot
 
 IMAGE = "https://linnex.io/static/core/pwa/icons/icon-192x192.png"
 EVENTS = "/frontend/api/calendar/events"
@@ -37,7 +38,7 @@ class CalendarRun:
     realtime: AsyncClient
     socket: CentrifugoWsClient
     token: str
-    denied: str
+    denied: tuple[str, ...]
     meeting: CalendarEvent
     subscription: PushSubscription | None
     requested_start: datetime
@@ -56,7 +57,7 @@ class CalendarRun:
         user = self.meeting.created_by_user_id
         assert user
         event = await private_snapshot(
-            PlatformEvent.model_validate(frame), self.realtime, token=self.token, denied_token=self.denied, user_id=user,
+            PlatformEvent.model_validate(frame), self.realtime, token=self.token, denied_tokens=self.denied, user_id=user,
         )
         assert event.company_id == self.meeting.company_id and event.event_id not in self.events
         self.events.add(event.event_id)
@@ -134,7 +135,7 @@ def _payload(title: str, start: datetime, binding: str | None) -> dict[str, obje
 
 @asynccontextmanager
 async def calendar_run(
-    di: FrontendDi, http: AsyncClient, realtime: AsyncClient, token: str, denied: str,
+    di: FrontendDi, http: AsyncClient, realtime: AsyncClient, token: str, denied: tuple[str, ...],
     subscription: PushSubscription | None = None,
 ) -> AsyncGenerator[CalendarRun]:
     identity = get_token_service().validate_token(token)

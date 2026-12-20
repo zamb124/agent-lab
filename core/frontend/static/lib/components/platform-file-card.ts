@@ -57,7 +57,7 @@ export class PlatformFileCard extends PlatformElement {
                 border-radius: var(--radius-xl);
             }
             :host(:not([action='preview'])) .card {
-                box-shadow: var(--glass-inner-glow-subtle), var(--glass-shadow-subtle);
+                box-shadow: var(--platform-btn-edge);
             }
             .card-head {
                 display: flex;
@@ -122,6 +122,8 @@ export class PlatformFileCard extends PlatformElement {
             :host([action='preview']) .card {
                 display: grid;
                 min-height: 0;
+                background: var(--glass-solid-medium);
+                box-shadow: var(--glass-shadow-subtle);
                 grid-template-columns: auto minmax(0, 1fr) auto;
                 align-items: center;
                 column-gap: var(--space-3);
@@ -188,7 +190,7 @@ export class PlatformFileCard extends PlatformElement {
                     <div class="actions"><slot name="actions"></slot></div>
                 </div>
                 ${this.entry.title('title')}
-                <div class="meta">${this.entry.size}${meta ? ` · ${meta}` : nothing}</div>
+                <div class="meta"><slot name="metadata">${this.entry.size}${meta ? ` · ${meta}` : nothing}</slot></div>
                 ${!catalog && this.retentionLabel
                     ? html`<div class="meta">${this.retentionLabel}</div>`
                     : nothing}

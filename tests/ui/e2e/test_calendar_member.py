@@ -17,10 +17,13 @@ from tests.ui.e2e.native_company import PRIMARY, member
 @pytest.mark.timeout(120)
 async def test_calendar_member(
     frontend_di: FrontendDi, frontend_client: AsyncClient, realtime_client_http: AsyncClient,
-    unique_id: str, auth_token_system_user2: str,
+    unique_id: str, auth_token_system_user2: str, auth_token_company2_user2: str,
 ) -> None:
     async with (
         member(frontend_di, unique_id, PRIMARY) as token,
-        calendar_run(frontend_di, frontend_client, realtime_client_http, token, auth_token_system_user2) as run,
+        calendar_run(
+            frontend_di, frontend_client, realtime_client_http, token,
+            (auth_token_system_user2, auth_token_company2_user2),
+        ) as run,
     ):
         await run.check_lifecycle()

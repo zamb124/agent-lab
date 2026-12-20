@@ -9,13 +9,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CoreEvents } from '@platform/lib/events/contract.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { resetFactories } from '../../helpers/factory-fixtures.js';
-import { documentsResource } from '../../../../core/frontend/static/lib/events/resources/rag-documents.resource.js';
+import * as files from '@platform/lib/utils/platform-file-upload.js';
+import * as http from '@platform/lib/events/http.js';
+import { documentsResource, documentUploadOp } from '../../../../core/frontend/static/lib/events/resources/rag-documents.resource.js';
 import { documentStatusResource } from '../../../../core/frontend/static/lib/events/resources/rag-document-status.resource.js';
 import { searchOp } from '../../../../core/frontend/static/lib/events/resources/rag-search.resource.js';
 import { flowsRagNodeTestSlice } from '../../../../apps/flows/ui/events/resources/rag-node-test.resource.js';
 import { buildCtx, type DispatchedRecord } from '../../helpers/bus-fixtures.js';
 import { prop } from '../../helpers/prop.js';
-import type { PlatformEvent, PlatformEventMeta } from '@platform/lib/events/contract.js';
+import type { PlatformEvent } from '@platform/lib/events/contract.js';
 
 beforeEach(() => {
     resetFactories();
@@ -46,81 +48,110 @@ function listedDocument(overrides: Record<string, unknown> = {}) {
     };
 }
 
-describe('rag/documents extraReducer', () => {
-    it('REQUESTED clears items and pins loadedNamespaceId', () => {
-        const initial = {
-            ...documentsResource.slice.initial,
-            items: [listedDocument()],
-            loadedNamespaceId: 'kb-old',
-        };
-        const next = documentsResource.reducer(initial, ev(documentsResource.events.REQUESTED, { namespace_id: 'kb-support' }, 'req_1'));
-        expect(next.busy).toBe(true);
-        expect(next.items).toEqual([]);
-        expect(next.loadedNamespaceId).toBe('kb-support');
-    });
+function watch(key: string, state = documentsResource.slice.initial) {
+    return documentsResource.reducer(state, ev(documentsResource.events.WATCH, { namespace_id: key }));
+}
 
-    it('REQUESTED without namespace_id throws', () => {
-        expect(() => documentsResource.reducer(documentsResource.slice.initial, ev(documentsResource.events.REQUESTED, {}, 'req_1'))).toThrow(/namespace_id required/);
-    });
+function request(key: string, id: string, state = watch(key)) {
+    return documentsResource.reducer(state, ev(documentsResource.events.REQUESTED, { namespace_id: key }, id));
+}
 
-    it('SUCCEEDED replaces items from OffsetPage', () => {
-        const afterRequest = documentsResource.reducer(documentsResource.slice.initial, ev(documentsResource.events.REQUESTED, { namespace_id: 'kb-support' }, 'req_1'));
-        const items = [listedDocument({ status: 'completed', chunks_count: 4 })];
-        const next = documentsResource.reducer(afterRequest, ev(documentsResource.events.SUCCEEDED, { result: { items, total: 1, limit: 100, offset: 0 } }, 'ok_1'));
-        expect(next.busy).toBe(false);
-        expect(next.items).toEqual(items);
-        expect(next.loadedNamespaceId).toBe('kb-support');
-    });
+function reply(id: string, items: unknown[]) {
+    const result = ev(documentsResource.events.SUCCEEDED, { result: { items, total: items.length, limit: 100, offset: 0 } });
+    return { ...result, meta: { ...result.meta, causation_id: id } };
+}
 
-    it('SUCCEEDED without items array throws', () => {
-        expect(() => documentsResource.reducer(documentsResource.slice.initial, ev(documentsResource.events.SUCCEEDED, { result: { total: 0 } }, 'ok_1'))).toThrow(/result.items required/);
-    });
-
-    it('push patches status, name and chunks on the matching document', () => {
-        const listed = documentsResource.reducer(documentsResource.slice.initial, ev(documentsResource.events.SUCCEEDED, { result: { items: [listedDocument()], total: 1, limit: 100, offset: 0 } }, 'ok_1'));
-        const pinned = { ...listed, loadedNamespaceId: 'kb-support' };
-        const next = documentsResource.reducer(pinned, ev('rag/document/status_updated', {
-                document_id: 'doc_1',
-                namespace_id: 'kb-support',
-                status: 'completed',
-                document_name: 'policy-v2.pdf',
-                chunks_count: 7,
-            }, 'push_1'));
-        expect(prop(next, 'items')).toHaveLength(1);
-        expect(prop(prop(next, 'items'), '0')).toEqual({
-            document_id: 'doc_1',
-            name: 'policy-v2.pdf',
-            status: 'completed',
-            chunks_count: null,
-            created_at: '2026-08-01T12:00:00Z',
-            metadata: { chunks_count: 7, error_message: null },
+describe('rag/document_upload', () => {
+    it('queues indexing once, passes metadata to RAG and refreshes the pending list before a push', async () => {
+        const upload = vi.spyOn(files, 'uploadPlatformFile').mockResolvedValue({ file_id: 'doc_1' });
+        const index = vi.spyOn(http, 'httpRequest').mockResolvedValue({
+            file_id: 'doc_1', document_id: 'doc_1', status: 'pending', task_id: 't1',
         });
+        const dispatched: DispatchedRecord[] = [];
+        const metadata = { topic: 'returns' };
+        const file = new File(['policy'], 'policy.txt');
+        await documentUploadOp.effect(
+            ev(documentUploadOp.events.REQUESTED, { namespace_id: 'sales', file, metadata }),
+            buildCtx(() => ({ ragDocuments: watch('support', watch('sales')) }), dispatched),
+        );
+        expect(upload).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(upload.mock.calls[0]![0].spec)).toEqual({
+            source_kind: 'rag_document', source_ref: { namespace_id: 'sales' }, retention: { kind: 'rag_document' },
+            post_create: { is_public: false },
+        });
+        expect(index).toHaveBeenCalledTimes(1);
+        expect(index).toHaveBeenCalledWith({
+            method: 'POST', url: '/rag/api/v1/namespaces/sales/documents/index-file',
+            body: { file_id: 'doc_1', document_name: file.name, metadata },
+        });
+        expect(dispatched.filter(e => e.type === documentsResource.events.REQUESTED).map(e => e.payload))
+            .toEqual([{ namespace_id: 'sales' }]);
+        expect(dispatched.find(e => e.type === documentStatusResource.events.REQUESTED)?.payload)
+            .toEqual({ namespace_id: 'sales', document_id: 'doc_1' });
+    });
+});
+
+describe('rag/documents extraReducer', () => {
+    it('keeps parallel namespaces separate, including out-of-order completions and errors', () => {
+        const a = request('support', 'a');
+        const both = request('sales', 'b', watch('sales', a));
+        const refreshed = request('support', 'next', both);
+        const done = documentsResource.reducer(refreshed, reply('next', [listedDocument()]));
+        expect(done.busy).toBe(true);
+        expect(done.lists.support?.items[0]?.name).toBe('policy.pdf');
+        const stale = documentsResource.reducer(done, reply('a', [listedDocument({ name: 'old' })]));
+        expect(stale.lists).toBe(done.lists);
+        const failed = ev(documentsResource.events.FAILED, { message: 'denied' });
+        const next = documentsResource.reducer(stale, { ...failed, meta: { ...failed.meta, causation_id: 'b' } });
+        expect(next.lists.sales).toMatchObject({ failed: true, items: [], requestId: null });
+        expect(next.lists.support).toBe(done.lists.support);
+        expect(next.busy).toBe(false);
     });
 
-    it('push ignores another namespace while a list is loaded', () => {
-        const listed = documentsResource.reducer(documentsResource.slice.initial, ev(documentsResource.events.SUCCEEDED, { result: { items: [listedDocument()], total: 1, limit: 100, offset: 0 } }, 'ok_1'));
-        const pinned = { ...listed, loadedNamespaceId: 'kb-support' };
-        const next = documentsResource.reducer(pinned, ev('rag/document/status_updated', {
-                document_id: 'doc_1',
-                namespace_id: 'kb-other',
-                status: 'failed',
-                error_message: 'split failed',
-            }, 'push_1'));
-        expect(prop(prop(prop(next, 'items'), '0'), 'status')).toBe('processing');
-        expect(prop(prop(prop(next, 'items'), '0'), 'metadata')).toEqual({});
+    it('ignores a late reply after the last reader leaves and a new reader opens the same name', () => {
+        const opened = watch('sales', request('sales', 'old'));
+        const leave = ev(documentsResource.events.UNWATCH, { namespace_id: 'sales' });
+        const single = documentsResource.reducer(opened, leave);
+        expect(single.lists.sales?.readers).toBe(1);
+        const closed = documentsResource.reducer(single, leave);
+        expect(closed.lists).toEqual({});
+        const reopened = request('sales', 'fresh', watch('sales', closed));
+        expect(documentsResource.reducer(reopened, reply('old', [listedDocument()])).lists).toBe(reopened.lists);
     });
 
-    it('push leaves unknown document_id untouched', () => {
-        const listed = documentsResource.reducer(documentsResource.slice.initial, ev(documentsResource.events.SUCCEEDED, { result: { items: [listedDocument()], total: 1, limit: 100, offset: 0 } }, 'ok_1'));
-        const next = documentsResource.reducer(listed, ev('rag/document/status_updated', { document_id: 'doc_missing', namespace_id: 'kb-support', status: 'completed' }, 'push_1'));
-        expect(prop(prop(prop(next, 'items'), '0'), 'status')).toBe('processing');
+    it('rejects invalid requests and malformed responses', () => {
+        expect(() => documentsResource.reducer(documentsResource.slice.initial, ev(documentsResource.events.REQUESTED, {}))).toThrow(/namespace_id required/);
+        const pending = request('sales', 'r');
+        expect(() => documentsResource.reducer(pending, { ...reply('r', []), payload: { result: {} } })).toThrow(/result.items required/);
+        expect(() => documentsResource.reducer(pending, reply('r', [{ document_id: 'doc' }]))).toThrow(/document name required/);
+    });
+
+    it('patches the matching row and retains it throughout a terminal refresh', () => {
+        const listed = documentsResource.reducer(request('support', 'req'), reply('req', [
+            listedDocument({ chunks_count: 2 }), listedDocument({ document_id: 'doc_2' }),
+        ]));
+        const next = documentsResource.reducer(listed, ev('rag/document/status_updated', {
+            document_id: 'doc_1', namespace_id: 'support', status: 'completed', document_name: 'policy-v2.pdf', chunks_count: 7,
+        }));
+        expect(next.lists.support?.items[0]).toMatchObject({ name: 'policy-v2.pdf', status: 'completed', chunks_count: 7 });
+        expect(next.lists.support?.items[1]).toBe(listed.lists.support?.items[1]);
+        expect(request('support', 'refresh', next).lists.support?.items).toBe(next.lists.support?.items);
+    });
+
+    it('ignores unknown documents, absent namespace and pushes for other namespaces', () => {
+        const listed = documentsResource.reducer(request('support', 'req'), reply('req', [listedDocument()]));
+        for (const [namespace_id, document_id] of [['another', 'doc_1'], ['support', 'missing'], ['', 'doc_1']]) {
+            expect(documentsResource.reducer(listed, ev('rag/document/status_updated', {
+                namespace_id, document_id, status: 'failed', error_message: 'split failed',
+            }))).toBe(listed);
+        }
     });
 });
 
 describe('rag/documents extraEffect', () => {
     it('reloads the list on terminal push for the loaded namespace', async () => {
         const dispatched: DispatchedRecord[] = [];
-        const ctx = buildCtx(() => ({ ragDocuments: { loadedNamespaceId: 'kb-support', items: [listedDocument()] } }), dispatched);
+        const ctx = buildCtx(() => ({ ragDocuments: watch('kb-support') }), dispatched);
         await documentsResource.effect(
             ev('rag/document/status_updated', { document_id: 'doc_1', namespace_id: 'kb-support', status: 'completed' }, 'push_1'),
             ctx,
@@ -134,9 +165,20 @@ describe('rag/documents extraEffect', () => {
         ]);
     });
 
+    it('preserves a later page on terminal push', async () => {
+        const dispatched: DispatchedRecord[] = [];
+        const pending = documentsResource.reducer(watch('docs'), ev(documentsResource.events.REQUESTED, {
+            namespace_id: 'docs', offset: 100, limit: 100,
+        }));
+        await documentsResource.effect(ev('rag/document/status_updated', {
+            document_id: 'doc_1', namespace_id: 'docs', status: 'completed',
+        }), buildCtx(() => ({ ragDocuments: pending }), dispatched));
+        expect(dispatched[0]?.payload).toEqual({ namespace_id: 'docs', limit: 100, offset: 100 });
+    });
+
     it('reloads on failed terminal status', async () => {
         const dispatched: DispatchedRecord[] = [];
-        const ctx = buildCtx(() => ({ ragDocuments: { loadedNamespaceId: 'kb-support', items: [] } }), dispatched);
+        const ctx = buildCtx(() => ({ ragDocuments: watch('kb-support') }), dispatched);
         await documentsResource.effect(
             ev('rag/document/status_updated', { document_id: 'doc_1', namespace_id: 'kb-support', status: 'failed' }, 'push_2'),
             ctx,
@@ -147,7 +189,7 @@ describe('rag/documents extraEffect', () => {
 
     it('does not reload processing push', async () => {
         const dispatched: DispatchedRecord[] = [];
-        const ctx = buildCtx(() => ({ ragDocuments: { loadedNamespaceId: 'kb-support', items: [] } }), dispatched);
+        const ctx = buildCtx(() => ({ ragDocuments: watch('kb-support') }), dispatched);
         await documentsResource.effect(
             ev('rag/document/status_updated', { document_id: 'doc_1', namespace_id: 'kb-support', status: 'processing' }, 'push_3'),
             ctx,
@@ -157,7 +199,7 @@ describe('rag/documents extraEffect', () => {
 
     it('does not reload a different loaded namespace', async () => {
         const dispatched: DispatchedRecord[] = [];
-        const ctx = buildCtx(() => ({ ragDocuments: { loadedNamespaceId: 'kb-other', items: [] } }), dispatched);
+        const ctx = buildCtx(() => ({ ragDocuments: watch('kb-other') }), dispatched);
         await documentsResource.effect(
             ev('rag/document/status_updated', { document_id: 'doc_1', namespace_id: 'kb-support', status: 'completed' }, 'push_4'),
             ctx,

@@ -1,11 +1,21 @@
 {
   "resource_path": "/flows/api/v1/mcp",
   "oauth_path": "/frontend/api/mcp-oauth",
+  "hosted": {
+    "https://chatgpt.com/connector_platform_oauth_redirect": "ChatGPT",
+    "https://claude.ai/api/mcp/auth_callback": "Claude"
+  },
   "editors": {
     "Cursor": {
       "binary": "cursor",
       "web_install": "https://cursor.com/install-mcp",
       "prefix": "cursor://anysphere.cursor-deeplink/mcp/install?name=linnex&config=",
+      "base64": true,
+      "fields": {}
+    },
+    "LM Studio": {
+      "binary": "lm-studio",
+      "prefix": "lmstudio://add_mcp?name=linnex&config=",
       "base64": true,
       "fields": {}
     },
@@ -24,7 +34,9 @@
     }
   },
   "settings": {
-    "JetBrains AI / Warp": {"section": "mcpServers"},
+    "JetBrains AI / Warp / Continue / Devin CLI + Desktop": {"section": "mcpServers"},
+    "Gemini Code Assist (VS Code)": {"section": "mcpServers", "url_key": "httpUrl"},
+    "Kilo Code": {"section": "mcp", "transport": "remote"},
     "Zed": {"section": "context_servers"},
     "Cline": {"section": "mcpServers", "transport": "streamableHttp"}
   },
@@ -58,6 +70,12 @@
       "register": ["mcp", "add", "--scope", "user", "--transport", "http", "linnex"],
       "login": [],
       "auto_login": false
+    },
+    "Mistral Vibe": {
+      "binary": "vibe",
+      "register": ["mcp", "add", "linnex", "--url"],
+      "login": [],
+      "auto_login": true
     },
     "Antigravity": {
       "binary": "agy",

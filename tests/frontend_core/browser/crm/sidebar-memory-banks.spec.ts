@@ -15,6 +15,7 @@ import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import type { PlatformSidebarNamespaceSelect } from '@platform/lib/components/layout/platform-sidebar-namespace-select.js';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 import crmEn from '../../../../core/i18n/translations/en/crm.json' with { type: 'json' };
 import { namespacesResource } from '../../../../apps/crm/ui/events/resources/namespaces.resource.js';
@@ -99,8 +100,8 @@ describe('crm sidebar memory banks section', function () {
         // Секция «Agent memory» есть и несёт банк по имени
         expect(text).to.include('Agent memory');
         expect(text).to.include('Agent brain');
-        // Отделы живут в выпадающем списке (shadow DOM enum-поля); исключение банка
-        // из опций гарантируется фильтром в коде сайдбара — здесь проверяем видимую секцию.
+        const picker = sidebar.shadowRoot.querySelector<PlatformSidebarNamespaceSelect>('platform-sidebar-namespace-select');
+        expect(picker?.options.map(item => item.name)).to.deep.equal(['sales']);
 
         // Скриншот секции памяти для визуальной проверки
         const titles = Array.from(sidebar.shadowRoot.querySelectorAll('.nav-title'));

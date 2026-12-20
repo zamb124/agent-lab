@@ -28,6 +28,8 @@ export interface PlatformMenuItem {
     icon?: string;
     /** подпись справа (горячая клавиша или пояснение) */
     hint?: string;
+    /** Secondary identifier for entries with the same display name. */
+    description?: string;
     kind?: 'action' | 'separator' | 'section';
     disabled?: boolean;
     /** красный акцент для разрушающих действий */
@@ -57,12 +59,14 @@ export class PlatformMenu extends PlatformElement {
         items: { type: Array },
         ariaLabel: { type: String, attribute: 'aria-label' },
         compact: { type: Boolean, reflect: true },
+        radio: { type: Boolean, reflect: true },
         _activeIndex: { state: true },
     };
 
     declare items: PlatformMenuItem[];
     declare ariaLabel: string;
     declare compact: boolean;
+    declare radio: boolean;
     declare _activeIndex: number;
 
     _typeahead: string;
@@ -126,6 +130,28 @@ export class PlatformMenu extends PlatformElement {
                 white-space: nowrap;
             }
 
+            :host([radio]) .item {
+                min-height: var(--control-height);
+                border-radius: var(--radius-md);
+                line-height: 1.35;
+            }
+            :host([radio]) .label { white-space: normal; overflow-wrap: anywhere; }
+            .description {
+                display: block;
+                color: var(--text-secondary);
+                font-size: var(--text-xs);
+                font-weight: var(--font-normal);
+            }
+            .item[aria-checked="true"] {
+                background-color: var(--accent-subtle);
+                color: var(--accent);
+                font-weight: var(--font-semibold);
+                --_surface-hover: color-mix(in srgb, var(--accent) 18%, transparent);
+            }
+            @media (pointer: coarse), (hover: none) {
+                :host([radio]) .item { min-height: var(--control-min-tap-target); }
+            }
+
             .hint {
                 flex-shrink: 0;
                 color: var(--text-tertiary);
@@ -166,6 +192,7 @@ export class PlatformMenu extends PlatformElement {
         this.items = [];
         this.ariaLabel = '';
         this.compact = false;
+        this.radio = false;
         this._activeIndex = -1;
         this._typeahead = '';
         this._typeaheadTimer = null;
@@ -188,6 +215,11 @@ export class PlatformMenu extends PlatformElement {
     focusFirstItem(): void {
         const selectable = this._selectableIndexes;
         this._activeIndex = selectable.length > 0 ? selectableAt(selectable, 0) : -1;
+        this._focusActive();
+    }
+
+    focusLastItem(): void {
+        this._activeIndex = this._selectableIndexes.at(-1) ?? -1;
         this._focusActive();
     }
 
@@ -228,20 +260,12 @@ export class PlatformMenu extends PlatformElement {
         }
         if (event.key === 'Home') {
             event.preventDefault();
-            const selectable = this._selectableIndexes;
-            if (selectable.length > 0) {
-                this._activeIndex = selectableAt(selectable, 0);
-                this._focusActive();
-            }
+            this.focusFirstItem();
             return;
         }
         if (event.key === 'End') {
             event.preventDefault();
-            const selectable = this._selectableIndexes;
-            if (selectable.length > 0) {
-                this._activeIndex = selectableAt(selectable, selectable.length - 1);
-                this._focusActive();
-            }
+            this.focusLastItem();
             return;
         }
         if (event.key === 'Enter' || event.key === ' ') {
@@ -331,8 +355,9 @@ export class PlatformMenu extends PlatformElement {
             <button
                 type="button"
                 class=${classes}
-                role="menuitem"
-                tabindex=${index === this._activeIndex ? '0' : '-1'}
+                role=${this.radio ? 'menuitemradio' : 'menuitem'}
+                aria-checked=${this.radio ? String(item.selected === true) : nothing}
+                tabindex=${index === (this.radio && !this.items[this._activeIndex] ? 0 : this._activeIndex) ? '0' : '-1'}
                 ?disabled=${item.disabled === true}
                 aria-disabled=${item.disabled === true ? 'true' : 'false'}
                 data-menu-item=${item.id}
@@ -344,7 +369,8 @@ export class PlatformMenu extends PlatformElement {
                 ${item.icon
                     ? html`<platform-icon name=${item.icon} size="16"></platform-icon>`
                     : nothing}
-                <span class="label">${item.label}</span>
+                <span class="label">${item.label}${item.description
+                    ? html`<span class="description">${item.description}</span>` : nothing}</span>
                 ${item.hint ? html`<span class="hint">${item.hint}</span>` : nothing}
                 ${item.selected === true
                     ? html`<platform-icon class="check" name="check" size="14"></platform-icon>`

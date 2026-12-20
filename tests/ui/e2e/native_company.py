@@ -36,12 +36,12 @@ from core.push.message import PushMessage
 from core.push.models import PushSubscription
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from core.utils.tokens import get_token_service
+from tests.core.push.receipts import require_provider_acceptance
 from tests.fixtures.auth import set_test_company_member_roles
 from tests.realtime.centrifugo_ws import connect_centrifugo
 from tests.realtime.flow_notifications import (
     completion_job,
     completion_snapshot,
-    require_provider_acceptance,
 )
 from tests.ui.browser_auth import AUTH_TOKEN_COOKIE
 from tests.ui.desktop.native_chat import FIND

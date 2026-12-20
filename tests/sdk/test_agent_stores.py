@@ -105,8 +105,12 @@ def test_store_release(tmp_path: Path) -> None:
             assert b"extensions" not in portable.read("mcp.json")
     repo = tmp_path / "plugins.git"
     _ = run("git", "init", "--bare", "-b", "main", str(repo))
-    stores.publish_marketplace(first / "marketplace", str(repo))
-    stores.publish_marketplace(first / "marketplace", str(repo))
+    with pytest.raises(SystemExit, match="has not received"):
+        stores.sync_marketplace(first / "marketplace", str(repo), publish=False)
+    assert not run("git", "-C", str(repo), "for-each-ref").strip()
+    stores.sync_marketplace(first / "marketplace", str(repo), publish=True)
+    stores.sync_marketplace(first / "marketplace", str(repo), publish=False)
+    stores.sync_marketplace(first / "marketplace", str(repo), publish=True)
     history = ("git", "-C", str(repo), "rev-list", "--count", "main")
     assert run(*history).strip() == "1"
     tags = ("git", "-C", str(repo), "tag", "--list")
@@ -121,17 +125,27 @@ def test_store_release(tmp_path: Path) -> None:
     assert (second / "marketplace/server.json").read_bytes() == (
         first / "marketplace/server.json"
     ).read_bytes()
-    stores.publish_marketplace(second / "marketplace", str(repo))
+    with pytest.raises(SystemExit, match="has not received"):
+        stores.sync_marketplace(second / "marketplace", str(repo), publish=False)
+    assert run(*history).strip() == "1"
+    stores.sync_marketplace(second / "marketplace", str(repo), publish=True)
+    stores.sync_marketplace(second / "marketplace", str(repo), publish=False)
     assert run(*history).strip() == "2"
     assert first_tag in run(*tags).splitlines()
     assert len(run(*tags).splitlines()) == 2
     with pytest.raises(SystemExit, match="stale release"):
-        stores.publish_marketplace(first / "marketplace", str(repo))
+        stores.sync_marketplace(first / "marketplace", str(repo), publish=True)
     assert run(*history).strip() == "2"
+    latest, = set(run(*tags).splitlines()) - {first_tag}
+    _ = run("git", "-C", str(repo), "tag", "-f", latest, first_tag)
+    for publish in (False, True):
+        with pytest.raises(SystemExit, match="tag has different contents"):
+            stores.sync_marketplace(second / "marketplace", str(repo), publish=publish)
+    _ = run("git", "-C", str(repo), "tag", "-f", latest, "main")
     _ = (second / "marketplace/.env").write_text("unexpected")
     assert "Modified local" in run(*script, "release", ok=False)
     with pytest.raises(SystemExit, match="same versions"):
-        stores.publish_marketplace(second / "marketplace", str(repo))
+        stores.sync_marketplace(second / "marketplace", str(repo), publish=True)
     assert run(*history).strip() == "2"
 
 

@@ -33,12 +33,13 @@ async def test_platform_sidebar_namespace_select_default_gallery(
         screenshot_name="default-visible",
         focus=None,
     )
-    await ui_kit_page.wait_rendered()
+    await root.locator("button[data-namespace]").click()
+    await root.locator('button[data-menu-item="design"]').wait_for(state="visible")
     await component_doc.step(
-        "Сверьте название пространства",
+        "Выберите пространство или введите название",
         page=ui_kit_page.page,
-        label_en="Check the space name",
+        label_en="Choose a workspace or type its name",
         screenshot_name="default-verified",
         full_page=False,
-        focus=root,
+        focus=None,
     )

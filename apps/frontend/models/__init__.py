@@ -17,6 +17,7 @@ from core.ai.company_settings import CapabilityLiteral
 from core.ai.llm_config import LLMCallConfig
 from core.billing.settlement_rules import SettlementRulesDocument
 from core.config.models import LegalConfig, PublicSiteConfig
+from core.models.api_key import ApiKeyRecord
 from core.models.sandbox_month import SandboxAllowance
 from core.tracing.models import Span
 from core.types import JsonObject
@@ -34,13 +35,25 @@ class ApiKeyUpdate(BaseModel):
     name: str = Field(description="Новое название ключа")
 
 
-class ApiKeyCreated(BaseModel):
-    """Ответ при создании ключа (показываем секрет ОДИН раз)"""
+class ApiKeyListItem(BaseModel):
+    """Публичные поля одной записи для списка и подтверждений команд."""
     key_id: str
     name: str
-    secret: str
+    key_prefix: str
     scopes: list[str]
+    created_at: Instant
+    last_used: Instant | None
+
+
+class ApiKeyCreated(ApiKeyListItem):
+    """Секрет возвращается только при создании."""
+    secret: str
     message: str = "Сохраните секрет - он больше не будет показан"
+
+    @classmethod
+    def from_record(cls, record: ApiKeyRecord, secret: str) -> Self:
+        public = record.model_dump(include=set(ApiKeyListItem.model_fields))
+        return cls.model_validate({**public, "secret": secret})
 
 
 class TeamMemberUpdate(BaseModel):

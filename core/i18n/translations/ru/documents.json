@@ -7,20 +7,13 @@
         "documents_public_preview": "Общий доступ"
     },
     "bottom_nav": {
+        "spaces": "Пространства",
         "documents": "Файлы",
         "recent": "Недавние",
         "profile": "Профиль"
     },
-    "workspace_picker": {
-        "load_error": "Не удалось загрузить пространства",
-        "retry": "Повторить",
-        "title": "Пространство"
-    },
     "sidebar": {
         "title": "Документы",
-        "namespace_label": "Пространство",
-        "namespace_empty_placeholder": "Нет пространств",
-        "create_namespace_tooltip": "Создать пространство",
         "navList": "Все документы",
         "navCatalogs": "Каталоги",
         "navBack": "К списку",

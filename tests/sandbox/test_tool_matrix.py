@@ -1,19 +1,22 @@
 """Exercise the registered tools through the guest SDK and the signed Sandbox gateway."""
 
-from collections.abc import Iterator
+from base64 import b64encode
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from io import BytesIO
 from typing import Protocol
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 from httpx2 import AsyncClient
+from openpyxl import load_workbook
 
 from apps.flows.src.flow_ui.effects import apply_capability_platform_effects
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.builtin_specs import builtin_tool_ids
 from apps.stock.di import StockDi
-from apps.stock.models import StockLayoutPreset, StockOperationCode, StockRemovalStrategy
+from apps.stock.models import StockLayoutPreset, StockMove, StockOperationCode, StockRemovalStrategy
 from core.capabilities import CAPABILITY_LANGUAGES, CapabilityLanguage
 from core.catalog.models import CatalogUom
 from core.clients.google_workspace_scopes import GOOGLE_OAUTH_SERVICE_CANONICAL
@@ -26,6 +29,8 @@ from core.types import JsonObject, JsonValue, parse_json_object
 from core.ui_document.document import FlowUIDocument
 from core.ui_document.protocol import FlowUINavigate, FlowUIRender
 from core.utils.time import utcnow
+from tests.fixtures.datasources import CustomerDatasource
+from tests.fixtures.office_files import docx_bytes, docx_text, download_flow_file, xlsx_bytes
 from tests.sandbox.guest.http_helpers import code_agent_headers, create_code_agent_flow
 from tests.sandbox.publication import signed_invocation
 from tests.sandbox.tool_cases import CLIENT_CALLS, GOOGLE_CALLS, GRAPH_ONLY, MAIL_CALLS
@@ -372,6 +377,70 @@ def call(
     vm: ToolVm,
 ) -> ToolSession:
     return ToolSession(vm, sandbox_client, language, system_user_id, unique_id)
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.no_test_doubles(allow_mock_llm=True)
+@pytest.mark.parametrize("tool,field", [("format_text_markdown", "markdown"), ("summarize_text", "summary")])
+async def test_guest_text_transform(
+    call: ToolSession, tool: str, field: str,
+    mock_llm_redis: Callable[[Sequence[object]], Awaitable[None]],
+    mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]],
+) -> None:
+    source = f"Order {call.key} was delivered."
+    expected = f"**Delivered** {call.key}"
+    await mock_llm_redis([{"type": "text", "content": expected}])
+    assert (await call(tool, {"text": source}))[field] == expected
+    (request,) = await mock_llm_capture()
+    assert source in str(request["messages"])
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_handoff(call: ToolSession) -> None:
+    transfer: JsonObject = {
+        "target_flow_id": f"child_{call.key}", "target_branch_id": "main",
+        "reason": "Check order", "variables": {"order": call.key},
+    }
+    reply = await call.vm.invoke(
+        call.client, call.language, call.user_id, "handoff_to_flow", transfer,
+        state={"variables": {"private": "parent"}}, session_key=call.key,
+    )
+    assert reply.status == "interrupted" and reply.interrupt, reply.error
+    assert reply.interrupt.kind == "handoff"
+    for key, expected in transfer.items():
+        assert reply.interrupt.body[key] == expected
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+async def test_guest_handback(call: ToolSession) -> None:
+    reply = await call.vm.invoke(
+        call.client, call.language, call.user_id, "handback_to_parent",
+        {"response": "Confirmed", "variables": {"order": call.key}},
+        state={"variables": {"existing": 1}}, session_key=call.key,
+    )
+    assert reply.status == "completed" and reply.error is None, reply.error
+    assert reply.result == reply.state["response"] == "Confirmed"
+    assert reply.state["variables"] == {"existing": 1, "order": call.key}
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_datasource(call: ToolSession, customer_datasource: CustomerDatasource) -> None:
+    db = customer_datasource
+    source: JsonObject = {"datasource_id": db.datasource_id}
+    tables = (await call("db_schema", source))["tables"]
+    assert isinstance(tables, list)
+    assert any(isinstance(t, dict) and t["table_name"] == db.qualified_table for t in tables)
+
+    inserted: JsonObject = {"id": db.seed_id + 1, "name": f"sdk-{call.key}"}
+    result = await call("db_execute", {**source, "sql": db.insert_sql, "params": inserted})
+    assert result["rowcount"] == 1
+    for row in ({"id": db.seed_id, "name": db.seed_name}, inserted):
+        rows = await call("db_query", {
+            **source, "sql": db.query_by_id_sql, "params": {"id": row["id"]},
+        })
+        assert rows["rows"] == [row]
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
@@ -793,7 +862,6 @@ async def test_guest_catalog_access(call: ToolSession, system_user2_id: str) -> 
     members = (await call("documents_list_catalog_members", folder))["items"]
     assert isinstance(members, list)
     assert any(isinstance(row, dict) and row["user_id"] == system_user2_id for row in members)
-    assert (await call("documents_catalog_rag_status", folder))["enabled"] is False
     enabled = await call("documents_patch_access", {**access, "link_enabled": True, "link_permission": "viewer"})
     try:
         original = enabled["public_url"]
@@ -806,6 +874,80 @@ async def test_guest_catalog_access(call: ToolSession, system_user2_id: str) -> 
     finally:
         _ = await call("documents_patch_access", {**access, "link_enabled": False})
     assert (await call("documents_get_access", access))["link_enabled"] is False
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_catalog_index(call: ToolSession) -> None:
+    catalog = await call("documents_create_catalog", {"title": call.key, "company_visible": False})
+    folder: JsonObject = {"catalog_id": catalog["catalog_id"]}
+    assert (await call("documents_catalog_rag_status", folder))["enabled"] is False
+    index = await call("documents_catalog_rag_enable", folder)
+    try:
+        status = await call("documents_catalog_rag_status", folder)
+        assert status["enabled"] is True and status["rag_namespace_id"]
+        assert status["rag_namespace_id"] == index["rag_namespace_id"]
+        assert (await call("documents_catalog_rag_rebuild", folder))["enqueued_documents"] == 0
+    finally:
+        assert (await call("documents_catalog_rag_disable", folder))["success"] is True
+    assert (await call("documents_catalog_rag_status", folder))["enabled"] is False
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.parametrize("extension", ["docx", "xlsx"])
+@pytest.mark.usefixtures("frontend_service")
+@lifecycle_timeout
+async def test_guest_office_edits(
+    call: ToolSession, extension: str, flows_client_http: AsyncClient, auth_headers_system: dict[str, str],
+) -> None:
+    call = replace(call, namespace="default")
+    headers = {**auth_headers_system, "X-Platform-Namespace": "default"}
+    name = f"{call.key}.{extension}"
+    data = docx_bytes("Order {{ order }}") if extension == "docx" else xlsx_bytes()
+    source = await call("create_file", {
+        "original_name": name, "content_mode": "base64", "content": b64encode(data).decode(),
+    })
+    file_id = source["file_id"]
+    assert isinstance(file_id, str) and file_id
+    ref: JsonObject = {"file_id": file_id}
+    state: JsonObject = {"files": [source]}
+    if extension == "docx":
+        rendered = await call("fill_docx_template", {
+            "file_name": name, "variables": {"order": call.key},
+            "output_original_name": f"order_{call.key}.docx", "strict": True,
+        }, state=state)
+        output_id = rendered["file_id"]
+        assert isinstance(output_id, str) and output_id and output_id != file_id
+        try:
+            filled = await download_flow_file(flows_client_http, headers, output_id)
+            assert docx_text(filled) == f"Order {call.key}"
+        finally:
+            _ = await call("delete_file", {"file_id": output_id})
+    opened = await call("documents_open_file", ref, state=state)
+    document = opened["document"]
+    assert isinstance(document, dict) and document["file_id"] == file_id and document["editor_url"]
+    state["files"] = [opened["file"]]
+    try:
+        if extension == "docx":
+            changed = await call("documents_replace_text", {
+                **ref, "find": "{{ order }}", "replace": call.key, "match_case": True,
+            }, state=state)
+            mutation = changed["mutation"]
+            assert isinstance(mutation, dict) and mutation["changed_count"] == 1
+            _ = await call("documents_append_text", {**ref, "text": "Paid"}, state={"files": [changed["file"]]})
+        else:
+            _ = await call("documents_update_cells", {
+                **ref, "sheet": "Sheet1", "cells": {"A1": call.key, "C3": 42},
+            }, state=state)
+        stored = await download_flow_file(flows_client_http, headers, file_id)
+        if extension == "docx":
+            assert docx_text(stored).splitlines() == [f"Order {call.key}", "Paid"]
+        else:
+            sheet = load_workbook(BytesIO(stored))["Sheet1"]
+            assert [sheet[cell].value for cell in ("A1", "B2", "C3")] == [call.key, "keep", 42]
+    finally:
+        _ = await call("documents_delete", ref)
+        _ = await call("documents_permanent_delete", ref)
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
@@ -916,7 +1058,15 @@ async def test_guest_stock_receipt(call: ToolSession, stock_di: StockDi) -> None
     assert (await call("stock_transfers_cancel", cancelled_ref))["state"] == "cancel"
     transfer = await call("stock_transfers_create", receipt)
     assert transfer["transfer_id"] != cancelled["transfer_id"]
-    ref: JsonObject = {"transfer_id": transfer["transfer_id"]}
+    transfer_id = transfer["transfer_id"]
+    assert isinstance(transfer_id, str)
+    (move,) = await StockMove.list_for_transfer_by_created_at_asc(company, transfer_id)
+    decision = await call("stock_move_apply_decision", {
+        "move_id": move.move_id, "location_id": move.location_dest_id,
+    })
+    assert decision["status"] == "applied" and decision["move_id"] == move.move_id
+    assert decision["chosen_location_id"] == move.location_dest_id
+    ref: JsonObject = {"transfer_id": transfer_id}
     for step in ("stock_transfers_confirm", "stock_transfers_assign"):
         assert (await call(step, ref))["transfer_id"] == transfer["transfer_id"]
     assert (await call("stock_transfers_validate", ref))["state"] == "done"

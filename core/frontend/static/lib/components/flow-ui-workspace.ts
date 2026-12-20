@@ -1,4 +1,4 @@
-import { readInstantDate } from '../utils/instant.js';
+import { readInstantDate, utcInstant } from '../utils/instant.js';
 import { waitForPlatformMotion } from '../utils/motion.js';
 import { mobileShell } from '../utils/mobile-shell.js';
 import { MobileDrafts } from '../utils/mobile-drafts.js';
@@ -550,7 +550,7 @@ export class FlowUiWorkspace extends PlatformElement {
                         aria-current=${item.context_id === this._active && item.flow_id === this._chat.flowId ? 'page' : nothing}
                         @click=${() => this._select(item)}>
                         <span>${this._highlight(title, query)}</span>
-                        ${date ? html`<time datetime=${date.toISOString()}>${date >= today ? time.format(date) : day.format(date)}</time>` : nothing}
+                        ${date ? html`<time datetime=${utcInstant(item.last_activity)}>${date >= today ? time.format(date) : day.format(date)}</time>` : nothing}
                         ${query && item.snippet ? html`<span class="excerpt">${this._highlight(item.snippet, query)}</span>` : nothing}
                         ${query || item.flow_id !== this._chat.flowId || item.branch_id !== this._chat.client?.target.branchId
                             ? html`<span class="source">${source}</span>` : nothing}

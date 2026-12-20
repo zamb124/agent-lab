@@ -2,9 +2,25 @@ import days from '../../../fixtures/calendar_days.json';
 import examples from '../../../fixtures/instant_wire.json';
 import samples from '../../../fixtures/local_minutes.json';
 import { describe, expect, it } from 'vitest';
-import { before, calendarDay, calendarInterval, dayBoundary, dayLimitUTC, lastCalendarDay, localMinute, moveInterval, parseDateInputLocal, readInstantMilliseconds, resolveMinute, utcInstant } from '../../../../core/frontend/static/lib/utils/instant.js';
+import { before, calendarDay, calendarInterval, dayBoundary, dayLimitUTC, lastCalendarDay, localMinute, moveInterval, parseDateInputLocal, readInstantMilliseconds, requireUtcInstant, resolveMinute, utcInstant, utcNow } from '../../../../core/frontend/static/lib/utils/instant.js';
 
 describe('calendar instants', () => {
+    it('accepts only UTC wire strings and preserves the server precision', () => {
+        const value = '2026-10-25T01:30:00.123450Z';
+        expect(requireUtcInstant(value)).toBe(value);
+        for (const invalid of [
+            undefined, null, 0, '', '2026-02-29T00:00:00Z', value.slice(0, -1),
+            ...['+00:00', '+03:00', '-00:00', '0Z'].map(suffix => value.slice(0, -1) + suffix),
+        ]) expect(() => requireUtcInstant(invalid)).toThrow(RangeError);
+    });
+
+    it('bounds client-originated UTC events by the local clock', () => {
+        const start = Date.now();
+        const value = readInstantMilliseconds(requireUtcInstant(utcNow()));
+        expect(value).toBeGreaterThanOrEqual(start);
+        expect(value).toBeLessThanOrEqual(Date.now());
+    });
+
     const zone = 'Europe/Berlin';
     const fold = '2026-10-25T02:30';
     it('sends the independent zone offsets of two occurrences of the same minute', () => {
