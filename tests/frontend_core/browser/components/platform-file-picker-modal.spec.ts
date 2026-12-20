@@ -10,24 +10,26 @@ import {
     CoreEvents,
 } from '@platform/lib/events/index.js';
 import '@platform/lib/components/platform-modal-stack.js';
+import { HttpError } from '@platform/lib/events/http.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 import '@platform/lib/components/platform-file-picker-modal.js';
 import { buildWikiPageFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js';
 import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
 
+let folderReads = 0;
+let denyFolder = false;
+
 const catalogsOp = createAsyncOp({
     name: 'test/picker_catalogs',
     silent: true,
     restMirror: { method: 'GET', path: '/documents/api/v1/catalogs', service: 'office' },
-    request: async () => ({
-        items: [
-            {
-                catalog_id: 'cat-1',
-                title: 'Wiki',
-                file_count: 2,
-            },
-        ],
-    }),
+    request: async () => {
+        folderReads++;
+        return { items: [
+            { catalog_id: 'cat-1', title: 'Wiki', file_count: 2 },
+            { catalog_id: 'cat-2', title: 'Archive', file_count: 1 },
+        ] };
+    },
 });
 
 const documentsOp = createAsyncOp({
@@ -43,6 +45,10 @@ const documentsOp = createAsyncOp({
             || payload.catalog_ids[0].length === 0
         ) {
             throw new Error('test/picker_documents: catalog_ids required');
+        }
+        if (payload.catalog_ids[0] === 'cat-2') {
+            if (denyFolder) throw new HttpError('private denial', 403, {});
+            return { items: [{ file_id: 'doc-2', title: 'archive.png', file_category: 'image', file_size: 1024 }] };
         }
         return {
             items: [
@@ -125,6 +131,8 @@ function installFetchMock() {
                         drop_hint: 'The file will appear in Documents',
                         uploading: 'Uploading…',
                         error_single_file: 'Choose a single file',
+                        load_failed: 'Could not load files',
+                        retry: 'Retry',
                         loading: 'Loading files…',
                         empty: 'No files in this folder',
                         cancel: 'Cancel',
@@ -174,6 +182,8 @@ describe('platform-file-picker-modal', () => {
     let fetchMock: ReturnType<typeof installFetchMock>;
 
     beforeEach(() => {
+        folderReads = 0;
+        denyFolder = false;
         resetPlatformState();
         bootstrapTestBus({
             factories: [catalogsOp, documentsOp, searchOp, platformFileCreateOp],
@@ -242,6 +252,54 @@ describe('platform-file-picker-modal', () => {
             () => q(document!, 'platform-file-picker-modal[open]') === null,
             'picker closed after select',
         );
+    });
+
+    it('does not offer a stale file after access is denied and retries only the selected folder', async () => {
+        const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+        const picked: string[] = [];
+        openPicker({ acceptMimePrefix: 'image/', onSelect: (file: {file_id: string}) => picked.push(file.file_id) });
+        await elementUpdated(stack);
+        await waitUntil(() => q(document!, 'platform-file-picker-modal[open]'));
+        const root = shadow(qs(document!, 'platform-file-picker-modal'));
+        await waitUntil(() => q(root, 'platform-file-card'));
+        const previous = qs(root, 'platform-file-card');
+        const folder = qsa(root, '.catalog-btn')[1]!;
+        denyFolder = true;
+        folder.click();
+        await waitUntil(() => q(root, '[role="alert"]'));
+        expect(folder.getAttribute('aria-pressed')).to.equal('true');
+        expect(q(root, 'platform-file-card')).to.equal(null);
+        expect(qs(root, '[role="alert"]').textContent).not.to.contain('private denial');
+        previous.dispatchEvent(new CustomEvent('open'));
+        expect(picked).to.deep.equal([]);
+        denyFolder = false;
+        qs(shadow(qs(root, '.retry')), 'button').click();
+        await waitUntil(() => q(root, 'platform-file-card')?.fileName === 'archive.png');
+        expect(folderReads).to.equal(1);
+        expect(q(root, '[role="alert"]')).to.equal(null);
+        qs(shadow(qs(root, 'platform-file-card')), '.card').click();
+        await waitUntil(() => picked.length === 1);
+        expect(picked).to.deep.equal(['doc-2']);
+    });
+
+    it('rejects a multi-file drop without silently transferring the first file', async () => {
+        const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+        const picked: unknown[] = [];
+        openPicker({ acceptMimePrefix: 'image/', onSelect: (file: unknown) => picked.push(file) });
+        await elementUpdated(stack);
+        await waitUntil(() => q(document!, 'platform-file-picker-modal[open]'));
+        const root = shadow(qs(document!, 'platform-file-picker-modal'));
+        const dataTransfer = new DataTransfer();
+        for (const name of ['logo.png', 'second.png']) {
+            dataTransfer.items.add(new File(['png'], name, { type: 'image/png' }));
+        }
+        const drop = new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true });
+        qs(root, '.drop-zone').dispatchEvent(drop);
+        expect(drop.defaultPrevented).to.equal(true);
+        await waitUntil(() => q(root, '[role="alert"]'));
+        expect(qs(root, '[role="alert"]').textContent).to.equal('Choose a single file');
+        expect(fetchMock.transfers).to.deep.equal([]);
+        expect(picked).to.deep.equal([]);
     });
 
     it('при закрытии после вставки удаляет незавершённую загрузку и не выбирает файл', async () => {

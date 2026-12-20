@@ -392,6 +392,81 @@ async def test_wiki_read_through_mcp(client, auth_token_system, wiki_page, wiki_
         )
 
 
+async def _verify_stateless_mcp(client, resource, auth, catalog, action, previous_result):
+    """Use one real, calendar-only OAuth grant across both revisions of the transport."""
+    version = "2026-07-28"
+    version_key = "io.modelcontextprotocol/protocolVersion"
+    meta = {version_key: version, "io.modelcontextprotocol/clientCapabilities": {}}
+    headers = {
+        **auth,
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": version,
+        "Mcp-Method": "tools/list",
+    }
+    frame = {"jsonrpc": "2.0", "id": 10, "method": "tools/list", "params": {"_meta": meta}}
+    # No initialize, connection ID, or discovery step needed.
+    listing = await client.post(resource, headers=headers, json=frame)
+    assert listing.status_code == 200
+    tools = listing.json()["result"]
+    assert tools["tools"] == catalog["tools"]
+    discovery = await client.post(
+        resource,
+        headers={**headers, "Mcp-Method": "server/discover"},
+        json={**frame, "method": "server/discover"},
+    )
+    info = discovery.json()["result"]
+    assert info["supportedVersions"] == [version, auth["MCP-Protocol-Version"]]
+    assert info["capabilities"] == {"tools": {}}
+    for response in (discovery, listing):
+        result = response.json()["result"]
+        assert response.headers["cache-control"] == "no-store"
+        assert result["cacheScope"] == "private" and result["ttlMs"] == 0
+        assert result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "linnex"
+        assert result["resultType"] == "complete"
+
+    call = {**frame, "method": "tools/call", "params": {**action, "_meta": meta}}
+    call_headers = {**headers, "Mcp-Method": "tools/call"}
+    for extra in (
+        {},
+        {"Mcp-Name": "linnex_help"},
+        {"Mcp-Name": "=?base64?%%%?="},
+        {"Mcp-Name": action["name"], "Mcp-Method": "tools/list"},
+        {"Mcp-Name": action["name"], "MCP-Protocol-Version": "2025-11-25"},
+    ):
+        rejected = await client.post(resource, headers={**call_headers, **extra}, json=call)
+        assert rejected.status_code == 400 and rejected.json()["error"]["code"] == -32020
+    duplicate = await client.post(
+        resource, headers=[*headers.items(), ("Mcp-Method", "tools/list")], json=frame
+    )
+    assert duplicate.status_code == 400 and duplicate.json()["error"]["code"] == -32020
+    future = "2099-01-01"
+    unsupported = await client.post(
+        resource,
+        headers={**headers, "MCP-Protocol-Version": future},
+        json={**frame, "params": {"_meta": {**meta, version_key: future}}},
+    )
+    assert unsupported.status_code == 400
+    error = unsupported.json()["error"]
+    assert error["code"] == -32022
+    assert error["data"] == {"requested": future, "supported": info["supportedVersions"]}
+    unknown = await client.post(
+        resource,
+        headers={**headers, "Mcp-Method": "resources/list"},
+        json={**frame, "method": "resources/list"},
+    )
+    assert unknown.status_code == 404 and unknown.json()["error"]["code"] == -32601
+    blocked = await client.post(
+        resource, headers={**call_headers, "Mcp-Name": "mail_list_bindings"},
+        json={**call, "params": {"name": "mail_list_bindings", "_meta": meta}},
+    )
+    assert blocked.json()["error"]["code"] == -32602
+    executed = await client.post(
+        resource, headers={**call_headers, "Mcp-Name": action["name"]}, json=call
+    )
+    assert executed.json()["result"]["resultType"] == "complete"
+    assert executed.json()["result"]["structuredContent"] == previous_result["structuredContent"]
+
+
 @pytest.mark.no_test_doubles(allow_mock_llm=True)
 @pytest.mark.parametrize(
     "end_session",
@@ -811,6 +886,9 @@ async def test_browser_grant(
             resource, headers=auth, json={**rpc, "method": "tools/call", "params": action}
         )
         assert executed.json()["result"]["structuredContent"]["source"] == "sync"
+        await _verify_stateless_mcp(
+            client, resource, auth, catalog.json()["result"], action, executed.json()["result"]
+        )
         activity = await frontend_client.get(url + "/connections", headers=headers)
         assert "Последний успешный вызов calendar.list" in activity.text
         assert "2025-02-01" not in activity.text

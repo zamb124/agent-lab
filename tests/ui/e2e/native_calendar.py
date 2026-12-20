@@ -68,7 +68,7 @@ async def test_calendar_on_device(
                 frontend_di, frontend_client, realtime_client_http, token, auth_token_system_user2, subscription,
             ) as run:
                 if isinstance(device, AndroidDevice):
-                    message = await device.calendar_banner(out, run.start)
+                    message = await device.rich_banner(out, run.start, mode="interrupt", timer=True)
                 else:
                     # Observe SpringBoard immediately. An HTTP receipt can arrive after the banner disappears.
                     async with asyncio.TaskGroup() as tasks:

@@ -5,6 +5,7 @@ import asyncio
 import pytest
 
 from apps.frontend.di import FrontendDi
+from core.clients.redis_client import RedisClient
 from core.push.delivery import PushReceipt
 from core.push.message import PushOutcome
 from tests.realtime.flow_notifications import require_provider_acceptance
@@ -12,9 +13,13 @@ from tests.realtime.flow_notifications import require_provider_acceptance
 pytestmark = [pytest.mark.asyncio, pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch]
 
 
+@pytest.fixture
+def redis(frontend_di: FrontendDi) -> RedisClient:
+    return frontend_di.redis_client
+
+
 @pytest.mark.parametrize("terminal", [PushOutcome.ACCEPTED, PushOutcome.SKIPPED, PushOutcome.EXPIRED])
-async def test_competing_attempts(frontend_di: FrontendDi, unique_id: str, terminal: PushOutcome) -> None:
-    redis = frontend_di.redis_client
+async def test_competing_attempts(redis: RedisClient, unique_id: str, terminal: PushOutcome) -> None:
     receipt = PushReceipt(unique_id, "first")
     other = PushReceipt(unique_id, "second")
     try:
@@ -40,8 +45,7 @@ async def test_competing_attempts(frontend_di: FrontendDi, unique_id: str, termi
         _ = await redis.delete(receipt.key, other.key)
 
 
-async def test_late_attempt_cannot_replace_new_owner(frontend_di: FrontendDi, unique_id: str) -> None:
-    redis = frontend_di.redis_client
+async def test_late_attempt_cannot_replace_new_owner(redis: RedisClient, unique_id: str) -> None:
     receipt = PushReceipt(unique_id, "install")
     try:
         old = await receipt.claim(redis)

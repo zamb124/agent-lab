@@ -28,8 +28,7 @@ class Editor(BaseModel, extra="forbid", frozen=True):
     binary: _Word
     web_install: Literal["https://cursor.com/install-mcp", "https://kiro.dev/launch/mcp/add"] | None = None
     prefix: str = Field(
-        pattern=r"^(?:(?:cursor://anysphere\.cursor-deeplink/mcp/install|kiro://kiro\.mcp/add)"
-        r"\?name=linnex&config=|vscode:mcp/install\?)$"
+        pattern=r"^(?:(?:cursor://anysphere\.cursor-deeplink/mcp/install|kiro://kiro\.mcp/add)\?name=linnex&config=|vscode:mcp/install\?)$"
     )
     base64: bool
     fields: dict[_Word, _Word]

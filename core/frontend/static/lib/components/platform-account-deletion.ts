@@ -18,11 +18,11 @@ export class PlatformAccountDeletion extends PlatformElement {
     static override styles: CSSResultGroup = [PlatformElement.styles, surfaceActionStyles, css`
         :host { display: block; color: var(--text-primary); }
         summary {
+            --_surface-hover: var(--glass-tint-medium);
             background: var(--glass-tint-subtle);
             border: 1px solid var(--glass-border-subtle);
             box-shadow: var(--platform-btn-edge);
         }
-        details[open] summary { color: var(--text-primary); }
         summary::marker { color: var(--text-secondary); }
         [role="status"] { padding-block: var(--space-3); }
         form { display: grid; gap: var(--space-3); padding-block: var(--space-2); }

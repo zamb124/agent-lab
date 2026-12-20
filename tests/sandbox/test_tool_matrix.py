@@ -25,6 +25,7 @@ from core.integrations.models import IntegrationCredential, IntegrationProvider
 from core.types import JsonObject, JsonValue, parse_json_object
 from core.ui_document.document import FlowUIDocument
 from core.ui_document.protocol import FlowUINavigate, FlowUIRender
+from core.utils.time import utcnow
 from tests.sandbox.guest.http_helpers import code_agent_headers, create_code_agent_flow
 from tests.sandbox.publication import signed_invocation
 from tests.sandbox.tool_cases import CLIENT_CALLS, GOOGLE_CALLS, GRAPH_ONLY, MAIL_CALLS
@@ -930,6 +931,42 @@ async def test_guest_stock_receipt(call: ToolSession, stock_di: StockDi) -> None
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
+async def test_guest_crm_note(call: ToolSession) -> None:
+    day = utcnow().date().isoformat()
+    title = f"Note {call.key}"
+    fields: JsonObject = {"name": title, "description": f"Body {call.key}"}
+    preview = await call("crm_create_note", {**fields, "note_date": day, "mode": "propose"})
+    assert preview["mode"] == "propose" and preview["pending_action_id"]
+    dates: JsonObject = {"date_from": day, "date_to": day}
+    assert title not in str((await call("crm_list_notes", dates))["items"])
+    created = (await call("crm_create_entity", {**fields, "entity_type": "note"}))["entity"]
+    assert isinstance(created, dict) and isinstance(created["entity_id"], str)
+    note_id = created["entity_id"]
+    try:
+        notes = (await call("crm_list_notes", {**dates, "date_to": utcnow().date().isoformat()}))["items"]
+        assert isinstance(notes, list)
+        assert any(isinstance(n, dict) and n["entity_id"] == note_id for n in notes)
+    finally:
+        assert (await call("crm_delete_entity", {"entity_id": note_id}))["entity_id"] == note_id
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
+async def test_guest_crm_activity(call: ToolSession) -> None:
+    title = f"Activity {call.key}"
+    created = await call("crm_create_activity_task", {"title": title, "description": call.key})
+    item: JsonObject = {"work_item_id": created["work_item_id"]}
+    try:
+        assert title in str(await call("work_item_get", item))
+        entity = (await call("crm_get_entity", {"entity_id": created["entity_id"]}))["entity"]
+        assert isinstance(entity, dict) and entity["entity_id"] == created["entity_id"]
+    finally:
+        closed = await call("work_item_complete", {**item, "resolution_text": title})
+        assert closed["newly_terminal"] is True
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
 async def test_guest_crm_graph(call: ToolSession) -> None:
     kinds = (await call("crm_list_relationship_types", {}))["items"]
     assert isinstance(kinds, list) and kinds and isinstance(kinds[0], dict)
@@ -962,6 +999,12 @@ async def test_guest_crm_graph(call: ToolSession) -> None:
         finally:
             removed = await call("crm_delete_relationship", {"relationship_id": key})
             assert removed["status"] == "deleted" and removed["relationship_id"] == key
+        merged = await call("crm_merge_entities", {"survivor_entity_id": left, "source_entity_id": right})
+        _ = ids.pop()
+        details = merged["merge"]
+        assert isinstance(details, dict) and details["merged_from_entity_id"] == right
+        survivor = details["entity"]
+        assert isinstance(survivor, dict) and survivor["entity_id"] == left
     finally:
         for entity_id in reversed(ids):
             deleted = await call("crm_delete_entity", {"entity_id": entity_id})

@@ -37,11 +37,13 @@ INSERT = """
 async def fingerprint(c: asyncpg.Connection) -> int:
     row = await c.fetchrow("""
         SELECT count(*) AS total, count(delivery) AS timers,
-               sum(hash_record_extended(p, 0)) AS digest
+               sum(hash_record_extended(p, 0))::text AS digest
         FROM platform_event_log AS p WHERE event_id NOT IN ('1000001','1000002')
     """, timeout=300)
     assert row and row["total"] == 1_000_000 and row["timers"] == 100_000
-    return int(row["digest"])
+    digest = row["digest"]
+    assert isinstance(digest, str)
+    return int(digest)
 
 
 async def migrate(c: asyncpg.Connection, writer: asyncpg.Connection) -> None:
@@ -68,7 +70,7 @@ async def migrate(c: asyncpg.Connection, writer: asyncpg.Connection) -> None:
                 assert not migration.done(), "Missed DDL lock, no valid measurement"
                 await asyncio.sleep(.01)
             waiting = monotonic()
-            insert = tasks.create_task(writer.execute(INSERT, 1000002, 1000002, timeout=120))
+            insert = tasks.create_task(writer.execute(INSERT, 1000002, 1000002))
             while not await c.fetchval("""
                 SELECT EXISTS(SELECT FROM pg_locks WHERE relation='platform_event_log'::regclass
                               AND mode='RowExclusiveLock' AND NOT granted AND pid=$1)
@@ -101,12 +103,12 @@ async def measure(url: str) -> None:
         assert await fingerprint(c) == before
         print("OK 1000000 rows, 100000 timer facts, matching fingerprints, valid index, no pending migrations")
         plan = await c.fetch("EXPLAIN (ANALYZE, BUFFERS) " + TIMER_RECIPIENTS_SQL, "1", "calendar", "1", "50")
-        lines = [str(row[0]).strip() for row in plan]
+        lines = [str(row["QUERY PLAN"]).strip() for row in plan]
         assert any(INDEX in line for line in lines), lines
         for line in lines:
             if INDEX in line or "Execution Time" in line:
                 print(line)
-        for event, expected in (("30", {"a"}), ("40", set()), ("50", {"b"})):
+        for event, expected in (("30", {"a"}), ("40", set[str]()), ("50", {"b"})):
             assert await PlatformEventLog.timer_recipients_by_revision_desc(
                 event_id=event, company_id="1", service="calendar", timer_id="1",
             ) == expected
