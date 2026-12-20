@@ -91,7 +91,7 @@ export const connectionStyles = css`
     @media (max-width: 620px) {
         .connections [data-mcp-client] span { display: none; }
     }
-    @media (max-width: 440px) {
+    @media (max-width: 460px) {
         .connections { gap: calc(var(--space-1) / 2); }
         .connections:has([data-mcp-client]) .access span { display: none; }
         .connections:has([data-mcp-client]) button {

@@ -33,7 +33,7 @@ describe('Linnex Desktop · MCP', function () {
             expect(new Set(icons.map(icon => icon.src)).size).to.equal(clients.length);
             await Promise.all([...root.querySelectorAll('img')].map(icon => icon.decode()));
             await document.fonts.ready;
-            for (const width of [320, 360, 361, 406, 431, 441, 541, 611, 621, 661, 741, 761, 781, 831, 881, 901, 921, 941, 1041, 1061, 1081, 1100, 1161, 1280, 1281, 1440]) {
+            for (const width of [320, 360, 361, 406, 431, 441, 461, 541, 611, 621, 661, 741, 761, 781, 831, 881, 901, 921, 941, 1041, 1061, 1081, 1100, 1161, 1280, 1281, 1440]) {
                 await setViewport({ width, height: 400 });
                 // Include small installations with the longest labels as well as the full bar.
                 for (let count = 1; count <= clients.length; count++) {
