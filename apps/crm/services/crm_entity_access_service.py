@@ -23,6 +23,7 @@ from core.logging import get_logger
 from core.models.identity_models.contracts import NamespaceKind
 from core.models.identity_models.namespace import Namespace
 from core.types import JsonObject, JsonValue, require_json_object, require_json_value
+from core.utils.time import format_instant
 
 CrmPublicValue = JsonValue | date | datetime
 
@@ -292,7 +293,7 @@ class CrmEntityAccessService:
         if not keys:
             return
         if isinstance(value, date | datetime):
-            value = value.isoformat()
+            value = format_instant(value) if isinstance(value, datetime) else value.isoformat()
         json_value = require_json_value(value, f"public field {path}")
         for key in keys[:-1]:
             nested = self._as_nested_json_object(obj.get(key))

@@ -143,9 +143,6 @@ from core.tasks.registry import queue_broker  # noqa: E402
 
 wire_brokers()
 
-from apps.flows.main import (  # noqa: E402 — импорт задаёт settings процесса тестов (flows)
-    app as fastapi_app,  # noqa: F401
-)
 from apps.flows.src.models import FlowConfig, NodeConfig  # noqa: E402
 from apps.flows.src.tasks.flow_tasks import process_flow_task  # noqa: E402
 from core.clients.llm import MockLLM, get_global_mock_llm, setup_mock_responses  # noqa: E402
@@ -290,16 +287,17 @@ def pytest_configure(config):
         except RuntimeError as exc:
             raise pytest.UsageError(str(exc)) from exc
 
-        # Пока контроллер ждал стенд, make test-up мог сменить store/model.
-        # Настройки логирования уже создали singleton до получения блокировки.
-        from core.config import set_settings
+        # Пока контроллер ждал стенд, test-up мог заменить store и модель.
+        # Дочерние процессы и приложения должны получить одинаковые настройки.
         from tests.fixtures.test_database_env import load_openfga_test_env_overlay
 
         overlay = load_openfga_test_env_overlay()
-        if any(os.environ.get(key) != value for key, value in overlay.items()):
-            os.environ.update(overlay)
-            settings = get_settings()
-            set_settings(settings.model_copy(update={"openfga": type(settings)().openfga}))
+        TEST_DATABASE_ENV.update(overlay)
+        os.environ.update(overlay)
+
+    # create_service_app фиксирует настройки DI при импорте. Замена глобального
+    # settings после этого не меняет уже созданное приложение Flows.
+    import apps.flows.main  # noqa: F401
 
     junitxml_path = config.getoption("--junitxml", default=None)
     if junitxml_path:

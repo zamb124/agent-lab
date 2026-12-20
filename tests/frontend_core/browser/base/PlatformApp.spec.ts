@@ -92,6 +92,47 @@ describe('PlatformApp: factories', () => {
 describe('PlatformApp: render', () => {
     beforeEach(() => resetPlatformState());
 
+    it('keeps global messages in one region, reconciles dismiss and clear, and preserves focus', async () => {
+        class App extends PlatformApp {
+            override getBaseUrl() { return '/frontend'; }
+            override getRoutes() { return []; }
+            override renderRoute() { return litHtml`<div></div>`; }
+        }
+        customElements.define('frontend-core-test-toast-app', App);
+        await ensureTokensLoaded();
+        const root = await fixture<TestEl>(html`<div><input><frontend-core-test-toast-app></frontend-core-test-toast-app></div>`);
+        const app = qs(root, 'frontend-core-test-toast-app');
+        const input = qs(root, 'input');
+        input.focus();
+        const bus = getPlatformBus();
+        const locale = bus.getState().i18n.locale;
+        bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale, bundle: { platform: {}, common: { close: 'Close' } } });
+        const show = (id: string) => bus.dispatch(CoreEvents.UI_TOAST_SHOW, { id, message: id, duration: 0 });
+        show('one');
+        show('two');
+        show('one');
+        await elementUpdated(app);
+        const region = qs(shadow(app), '[aria-live="polite"]');
+        const messages = () => Array.from(region.querySelectorAll('glass-toast'));
+        expect(messages()).to.have.length(2);
+        const first = qs(region, 'glass-toast:first-child');
+        const second = qs(region, 'glass-toast:last-child');
+        expect(first.getBoundingClientRect().bottom).to.be.at.most(second.getBoundingClientRect().top);
+        expect(document.activeElement).to.equal(input);
+        bus.dispatch(CoreEvents.UI_TOAST_DISMISS, { id: 'one' });
+        await elementUpdated(app);
+        expect(messages()).to.deep.equal([second]);
+        bus.dispatch(CoreEvents.UI_TOAST_CLEAR, {});
+        await elementUpdated(app);
+        expect(messages()).to.have.length(0);
+        show('one');
+        await elementUpdated(app);
+        expect(messages()).to.have.length(1);
+        qs(shadow(qs(region, 'glass-toast')), 'button.close').click();
+        await waitUntil(() => bus.getState().notify.toasts.length === 0);
+        expect(messages()).to.have.length(0);
+    });
+
     it('service app roots declare Lara branch for all eight SPA', () => {
         for (const entry of PLATFORM_ASSISTANT_BRANCH_MATRIX) {
             expect(entry.app.platformAssistant).to.deep.include({

@@ -14,7 +14,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class ShopFavorite(PlatformModel):
@@ -38,7 +38,7 @@ class ShopFavorite(PlatformModel):
     shop_id: str = DbField(max_length=64)
     product_id: str = DbField(max_length=64)
     customer_id: str = DbField(max_length=64)
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
 
     @classmethod
     async def get_by_id(cls, favorite_id: str) -> Self | None:

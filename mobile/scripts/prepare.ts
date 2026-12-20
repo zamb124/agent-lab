@@ -94,6 +94,13 @@ function replace(file: string, pattern: RegExp, value: string, count = 1) {
     writeFileSync(path, text.replace(pattern, value));
 }
 if (platform === 'ios') {
+    const hosts = new Set<string>([config.server.hostname ?? 'localhost',
+        ...config.server.allowNavigation.map((host: string) => host.replace(/^\*\./, ''))]);
+    if (hosts.size > 10 || [...hosts].some(host => !/^[a-z0-9.-]+$/.test(host))) {
+        throw new Error('Invalid WKAppBoundDomains');
+    }
+    replace('ios/App/App/Info.plist', /<!-- APP_BOUND_DOMAINS -->/g,
+        [...hosts].map(host => '<string>' + host + '</string>').join('\n\t\t'));
     const domains = verified.map((host: string) => '<string>applinks:' + host + '</string>');
     replace('ios/App/App/App.entitlements', /<!-- PRODUCT_DOMAINS -->/g, domains.join('\n\t\t'));
     const project = 'ios/App/App.xcodeproj/project.pbxproj';

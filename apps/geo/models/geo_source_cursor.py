@@ -8,13 +8,14 @@ page, last id) после каждого чанка, рестарт продол
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 
 class GeoCursorStatus(StrEnum):
@@ -44,7 +45,7 @@ class GeoSourceCursor(PlatformModel):
     status: GeoCursorStatus = DbField(default=GeoCursorStatus.IDLE, max_length=32)
     rows_done: int = DbField(default=0, db_type="BIGINT")
     last_error: str = DbField(default="", db_type="TEXT")
-    updated_at: datetime = DbField()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def by_source_region(cls, source: str, region: str) -> Self | None:
@@ -69,7 +70,7 @@ class GeoSourceCursor(PlatformModel):
     ) -> Self:
         """Запись прогресса чанка: merge по (source, region)."""
         existing = await cls.by_source_region(source, region)
-        now = datetime.now(UTC)
+        now = utcnow()
         if existing is None:
             return await cls.objects.create(
                 instance=cls(
@@ -103,7 +104,7 @@ class GeoSourceCursor(PlatformModel):
         existing.status = GeoCursorStatus.IDLE
         existing.rows_done = 0
         existing.last_error = ""
-        existing.updated_at = datetime.now(UTC)
+        existing.updated_at = utcnow()
         _ = await existing.save()
         return existing
 
@@ -118,11 +119,11 @@ class GeoSourceCursor(PlatformModel):
                     region=region,
                     status=GeoCursorStatus.FAILED,
                     last_error=error,
-                    updated_at=datetime.now(UTC),
+                    updated_at=utcnow(),
                 )
             )
             return
         existing.status = GeoCursorStatus.FAILED
         existing.last_error = error
-        existing.updated_at = datetime.now(UTC)
+        existing.updated_at = utcnow()
         _ = await existing.save()

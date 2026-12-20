@@ -38,7 +38,7 @@ interface Column {
 interface FormField {
     key: string;
     labelKey: string;
-    type?: 'string' | 'number' | 'boolean' | 'enum' | 'date';
+    type?: 'string' | 'number' | 'boolean' | 'enum' | 'datetime';
     required?: boolean;
     options?: () => { value: string; label: string }[];
 }
@@ -834,7 +834,7 @@ export class StockLotsPage extends StockSettingsPageBase {
         formFields: [
             { key: 'product_id', labelKey: 'lots.product', type: 'enum', required: true, options: () => this._productOptions() },
             { key: 'name', labelKey: 'lots.name', required: true },
-            { key: 'expiration_at', labelKey: 'lots.expiration', type: 'date' },
+            { key: 'expiration_at', labelKey: 'lots.expiration', type: 'datetime' },
             { key: 'barcode', labelKey: 'lots.barcode' },
         ],
         buildCreatePayload: (d) => ({

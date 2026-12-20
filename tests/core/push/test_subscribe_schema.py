@@ -7,6 +7,8 @@ from pydantic import ValidationError
 
 from core.push.schemas import PushTransport, SubscribeRequest
 
+pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch, pytest.mark.real_taskiq]
+
 
 def test_web_vapid_defaults_and_keys():
     body = SubscribeRequest(

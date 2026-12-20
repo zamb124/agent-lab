@@ -9,7 +9,7 @@ from oxyde import Field as DbField
 from oxyde import Index
 
 from apps.wiki.content.prosemirror import ProseMirrorNode
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class WikiRevision(PlatformModel):
@@ -31,7 +31,7 @@ class WikiRevision(PlatformModel):
     namespace: str = DbField(max_length=100)
     content: ProseMirrorNode = DbField(db_type="JSONB")
     author_user_id: str = DbField(max_length=100)
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
     title: str = DbField(default="", db_type="TEXT")
     text_markdown: str = DbField(default="", db_type="TEXT")
 

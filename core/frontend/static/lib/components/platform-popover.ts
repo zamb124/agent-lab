@@ -31,7 +31,7 @@ import {
     resolveAnchorRect,
 } from '../utils/floating-position.js';
 import type { FloatingPlacement, RectLike } from '../utils/floating-position.js';
-import { nextModalLayerZIndex, trackModalLayer } from '../utils/modal-z-stack.js';
+import { nextModalLayerZIndex, ownsModalDismiss, trackModalLayer } from '../utils/modal-z-stack.js';
 
 const HOVER_OPEN_DELAY_MS = 120;
 const HOVER_CLOSE_DELAY_MS = 160;
@@ -186,7 +186,7 @@ export class PlatformPopover extends PlatformElement {
 
         this._onReposition = this._onReposition.bind(this);
         this._onDocumentPointerDown = this._onDocumentPointerDown.bind(this);
-        trackModalLayer(this, () => this._dismiss('escape'));
+        trackModalLayer(this, () => this._dismiss('escape'), 'popover');
         this._onAnchorClick = this._onAnchorClick.bind(this);
         this._onAnchorContextMenu = this._onAnchorContextMenu.bind(this);
         this._onAnchorPointerEnter = this._onAnchorPointerEnter.bind(this);
@@ -405,7 +405,7 @@ export class PlatformPopover extends PlatformElement {
     }
 
     _onDocumentPointerDown(event: PointerEvent): void {
-        if (performance.now() < this._ignoreOutsideUntil) {
+        if (!ownsModalDismiss(this) || performance.now() < this._ignoreOutsideUntil) {
             return;
         }
         const path = event.composedPath();

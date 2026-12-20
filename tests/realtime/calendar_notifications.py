@@ -37,6 +37,7 @@ class CalendarRun:
     denied: str
     meeting: CalendarEvent
     subscription: PushSubscription | None
+    requested_start: datetime
     deadline: datetime
     deleted: bool = False
     events: set[str] = field(default_factory=set)
@@ -82,11 +83,12 @@ class CalendarRun:
             window_start=now + timedelta(minutes=14), window_end=now + timedelta(minutes=16), limit=100,
         )
         meeting, = [row for row in pending if row.event_id == self.meeting.event_id]
+        assert meeting.start_at == self.requested_start and meeting.start_at.utcoffset() is not None
         assert meeting.deep_link and not meeting.attendees
         assert await self.frontend.calendar_service.send_sync_meeting_reminder(meeting, meeting.deep_link) == 1
         saved = await CalendarEvent.by_event_id(meeting.company_id, meeting.event_id)
         assert saved and saved.metadata[SYNC_REMINDER_SENT_META]
-        return await self._read("Скоро встреча Sync", meeting.start_at)
+        return await self._read("Скоро встреча Sync", self.requested_start)
 
     async def remove(self) -> None:
         response = await self.http.delete(self.path, headers={"Authorization": f"Bearer {self.token}"})
@@ -107,7 +109,7 @@ class CalendarRun:
 
 def _payload(title: str, start: datetime, binding: str | None) -> dict[str, object]:
     return {
-        "kind": "meeting", "title": title, "mailbox_binding_id": binding, "source": "platform",
+        "kind": "meeting", "timezone": "UTC", "title": title, "mailbox_binding_id": binding, "source": "platform",
         "start_at": start.isoformat(), "end_at": (start + timedelta(minutes=30)).isoformat(),
         "metadata": {"reminder_image_url": IMAGE},
     }
@@ -135,8 +137,9 @@ async def calendar_run(
         assert response.status_code == 200
         meeting = CalendarEvent.model_validate_json(response.content)
         assert meeting.company_id == identity.company_id and meeting.created_by_user_id == identity.user_id
-        run = CalendarRun(di, http, realtime, socket, token, denied, meeting, subscription, start + timedelta(minutes=22))
+        run = CalendarRun(di, http, realtime, socket, token, denied, meeting, subscription, start, start + timedelta(minutes=22))
         try:
+            assert meeting.start_at == start
             yield run
         finally:
             if not run.deleted:

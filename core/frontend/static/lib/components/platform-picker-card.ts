@@ -5,6 +5,7 @@ import { html, css, nothing } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
+import { surfaceActionStyles } from '../styles/shared/button.styles.js';
 import { glassStyles } from '../styles/shared/glass.styles.js';
 import './platform-icon.js';
 
@@ -58,6 +59,7 @@ export class PlatformPickerCard extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         glassStyles,
+        surfaceActionStyles,
         css`
             :host {
                 display: block;
@@ -75,7 +77,9 @@ export class PlatformPickerCard extends PlatformElement {
                 box-sizing: border-box;
                 padding: var(--platform-picker-card-padding, var(--space-4));
                 border-radius: var(--radius-xl);
-                text-align: left;
+                appearance: none;
+                transition: var(--motion-transition-colors);
+                text-align: start;
                 cursor: pointer;
                 color: inherit;
                 font: inherit;
@@ -90,13 +94,11 @@ export class PlatformPickerCard extends PlatformElement {
                 background: var(--glass-solid-strong);
                 border: 1px solid var(--glass-border-medium);
                 border-radius: var(--radius-xl);
-                transition: var(--motion-transition-interactive);
-            }
-            :host([row]:hover) {
-                background: var(--glass-solid-medium);
-                border-color: var(--selection-stroke);
             }
             :host([row]) .picker-card {
+                border: 1px solid transparent;
+                background: transparent;
+                --_surface-hover-border: var(--selection-stroke);
                 display: grid;
                 grid-template-columns: auto minmax(0, 1fr);
                 align-content: center;
@@ -116,10 +118,6 @@ export class PlatformPickerCard extends PlatformElement {
                 margin-inline-end: var(--space-3);
             }
 
-            .picker-card:focus-visible {
-                outline: var(--focus-outline);
-            }
-
             :host(:not([row])) ::slotted([slot="action"]) {
                 position: absolute;
                 inset-block-start: var(--space-3);
@@ -133,6 +131,8 @@ export class PlatformPickerCard extends PlatformElement {
             }
 
             :host([selected]) .picker-card {
+                --_surface-hover: color-mix(in srgb, var(--accent-subtle), var(--glass-solid-medium) 35%);
+                --_surface-hover-border: var(--accent);
                 border-color: color-mix(in srgb, var(--accent), transparent 40%);
                 background: color-mix(in srgb, var(--accent-subtle), var(--glass-solid-subtle) 55%);
                 box-shadow: var(--glass-shadow-medium), 0 0 0 1px color-mix(in srgb, var(--accent), transparent 55%);
@@ -203,54 +203,37 @@ export class PlatformPickerCard extends PlatformElement {
         this.disabled = false;
     }
 
-    _onActivate(event: Event): void {
-        if (this.disabled) {
-            return;
-        }
-        event.preventDefault();
-        this.emit('select', { value: this.value });
-    }
-
-    _onClick(event: MouseEvent): void {
-        this._onActivate(event);
-    }
-
-    _onKeydown(event: KeyboardEvent): void {
-        if (event.repeat || (event.key !== 'Enter' && event.key !== ' ')) {
-            return;
-        }
-        this._onActivate(event);
+    _onClick(): void {
+        if (!this.disabled) this.emit('select', { value: this.value });
     }
 
     override render(): TemplateResult {
         const iconSlot = html`
-            <div class=${this.iconBackground ? 'picker-icon accented' : 'picker-icon'}
+            <span class=${this.iconBackground ? 'picker-icon accented' : 'picker-icon'}
                 aria-hidden="true" style=${styleMap({ background: this.iconBackground })}>
                 <slot name="icon">
                     ${this.icon.length > 0
                         ? html`<platform-icon name=${this.icon} size="22"></platform-icon>`
                         : nothing}
                 </slot>
-            </div>
+            </span>
         `;
 
         return html`
-            <article
-                class=${this.row ? 'picker-card' : 'picker-card glass-subtle glass-interactive'}
-                tabindex=${this.disabled ? '-1' : '0'}
-                role="button"
+            <button
+                type="button"
+                class=${this.row ? 'picker-card surface-action' : 'picker-card surface-action glass-subtle'}
+                ?disabled=${this.disabled}
                 aria-pressed=${this.row ? nothing : String(this.selected)}
-                aria-disabled=${this.disabled ? 'true' : 'false'}
                 @click=${this._onClick}
-                @keydown=${this._onKeydown}
             >
                 <slot name="preview">${iconSlot}</slot>
-                <div class="picker-title">${this.title}</div>
+                <span class="picker-title">${this.title}</span>
                 ${this.subtitle.length > 0
-                    ? html`<div class="picker-subtitle">${this.subtitle}</div>`
+                    ? html`<span class="picker-subtitle">${this.subtitle}</span>`
                     : nothing}
                 <slot></slot>
-            </article>
+            </button>
             ${this.disabled ? nothing : html`<slot name="action"></slot>`}
         `;
     }

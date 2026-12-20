@@ -14,10 +14,9 @@ import {
     workItemsResource,
     worktrackerWorkItemFactories,
 } from '@platform/lib/events/resources/work-items.resource.js';
-import { buildCtx } from '../helpers/bus-fixtures.js';
+import { buildCtx, testEvent, type DispatchedRecord } from '../helpers/bus-fixtures.js';
 import { resetFactories } from '../helpers/factory-fixtures.js';
-import type { DispatchedRecord } from '../helpers/bus-fixtures.js';
-import { testEvent } from '../helpers/bus-fixtures.js';
+import { workItem } from '../helpers/work-item.js';
 
 beforeEach(() => {
     resetFactories();
@@ -100,17 +99,6 @@ describe('workItemCountsOp', () => {
 });
 
 describe('workItemsResource', () => {
-    function workItem(id: string, title: string) {
-        return {
-            work_item_id: id,
-            company_id: 'c-1',
-            title,
-            created_by: { kind: 'user', user_id: 'u-1' },
-            created_at: '2026-01-01T00:00:00Z',
-            updated_at: '2026-01-01T00:00:00Z',
-        };
-    }
-
     it('does not let a delayed response overwrite a newer moved event', () => {
         const earlier = { ...workItem('wi-1', 'B'), state: 'in_progress' };
         const latest = { ...earlier, state: 'blocked', updated_at: '2026-01-01T00:00:01Z' };

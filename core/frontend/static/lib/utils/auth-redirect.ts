@@ -18,11 +18,15 @@ export function loginReturnPath(page: URL): string | null {
     return target.pathname + target.search;
 }
 
+export function mobileResumeDashboard(page: URL): boolean {
+    return page.pathname === '/dashboard' && !page.search && page.hash === mobileResumeHash;
+}
+
 /** Only a launcher entry may resume a chat. Explicit links always take precedence. */
 export function mobileSessionRedirect(page: URL, userId: unknown, companyId: unknown): string | null {
     const resume = page.hash === mobileResumeHash;
     // The company guard can move the dashboard to a different origin with its own storage.
-    if (page.pathname === '/dashboard' && !page.search && resume) {
+    if (mobileResumeDashboard(page)) {
         return mobileChatFor(userId, companyId) ? mobileChatEntry : null;
     }
     if (page.pathname !== '/login') return null;

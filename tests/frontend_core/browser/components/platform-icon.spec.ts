@@ -4,6 +4,8 @@
 
 import { fixture, html, expect, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import '@platform/lib/components/platform-button.js';
+
 import '@platform/lib/components/platform-icon.js';
 import type { PlatformIcon } from '@platform/lib/components/platform-icon.js';
 import { getPlatformBus } from '@platform/lib/events/index.js';
@@ -57,6 +59,27 @@ describe('platform-icon', () => {
         expect(img.alt).to.equal('');
         expect(img.getBoundingClientRect().width).to.equal(32);
         expect(requests).not.to.include(ICON_EVENTS.UI_LOAD_REQUESTED);
+    });
+
+    it('загрузка декоративного SVG не меняет имя и размеры кнопки', async () => {
+        const el = await fixture<TestEl>(html`
+            <platform-button icon-only icon="plus" aria-label="Добавить"></platform-button>
+        `);
+        const button = shadow(el).querySelector('button');
+        const icon = button?.querySelector<PlatformIcon>('platform-icon');
+        if (!button || !icon) throw new Error('Missing icon action');
+        await elementUpdated(icon);
+        const bounds = () => [button.offsetWidth, button.offsetHeight, icon.offsetWidth, icon.offsetHeight];
+        const before = bounds();
+        expect(before.slice(2)).to.deep.equal([18, 18]);
+        getPlatformBus().dispatch(ICON_EVENTS.UI_LOADED, {
+            name: 'plus', svg: '<svg width="200" height="200"><title>Plus</title></svg>',
+        });
+        await elementUpdated(icon);
+        expect(shadow(icon).querySelector('svg')).to.exist;
+        expect(icon.getAttribute('aria-hidden')).to.equal('true');
+        expect(button.getAttribute('aria-label')).to.equal('Добавить');
+        expect(bounds()).to.deep.equal(before);
     });
 
     it('после UI_LOADED отображает svg', async () => {

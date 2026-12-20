@@ -3,7 +3,6 @@
 """
 
 import asyncio
-from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
@@ -108,6 +107,7 @@ from core.short_links.models import PlatformShortLink
 from core.short_links.payloads import FlowPreviewEmbedPayload
 from core.types import JsonObject, parse_json_object
 from core.utils.background import run_with_log_context
+from core.utils.time import utcnow
 from core.websocket import WsCommandError
 
 logger = get_logger(__name__)
@@ -398,7 +398,7 @@ async def resolve_short_link(request: Request, di: Di, code: str):
     if request.method.upper() == "HEAD":
         row_head = await PlatformShortLink.get(trimmed)
         if row_head is not None and row_head.kind == SHORT_LINK_KIND_FLOW_PREVIEW_EMBED:
-            now = datetime.now(UTC)
+            now = utcnow()
             if row_head.expires_at <= now:
                 raise WsCommandError(
                     "not_found", "Link not found or expired", error_code="not_found"
@@ -413,7 +413,7 @@ async def resolve_short_link(request: Request, di: Di, code: str):
         trimmed, SHORT_LINK_KIND_FLOW_PREVIEW_EMBED
     )
     if row is not None:
-        now = datetime.now(UTC)
+        now = utcnow()
         if row.expires_at <= now:
             raise WsCommandError("not_found", "Link not found or expired", error_code="not_found")
         payload = FlowPreviewEmbedPayload.model_validate(row.payload)

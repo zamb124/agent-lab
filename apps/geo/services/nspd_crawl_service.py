@@ -29,7 +29,6 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from datetime import UTC, datetime
 from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
@@ -54,6 +53,7 @@ from core.http import get_httpx_client
 from core.http.client import SmartProxyClient
 from core.logging import get_logger
 from core.types import JsonObject, JsonValue
+from core.utils.time import utcnow
 
 _SOURCE = "nspd"
 _GAR_SOURCE = "gar"
@@ -410,7 +410,7 @@ class NspdCrawlService:
             if not cad_num or centroid is None:
                 continue
             lat, lng = centroid
-            now = datetime.now(UTC)
+            now = utcnow()
             _ = await GeoBuilding.upsert_by_cadastral_number(
                 GeoBuilding(
                     cadastral_number=cad_num,
@@ -457,7 +457,7 @@ class NspdCrawlService:
         if centroid is None:
             raise GeoEnrichDeferred(self._settings.nspd_unresolved_defer_seconds)
         lat, lng = centroid
-        now = datetime.now(UTC)
+        now = utcnow()
         if cad_num:
             _ = await GeoBuilding.upsert_by_cadastral_number(
                 GeoBuilding(
@@ -483,7 +483,7 @@ class NspdCrawlService:
             region=region,
             gar_guid=gar_guid,
             cadastral_number=cad_num,
-            created_at=datetime.now(UTC),
+            created_at=utcnow(),
         )
         _ = await GeoAddressEnrich.upsert_by_object(
             GeoAddressEnrich(

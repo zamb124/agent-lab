@@ -14,7 +14,7 @@ from oxyde import Field as DbField
 from oxyde import Index
 
 from apps.shop.models.enums import ShopLoyaltyRewardKind
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
@@ -44,8 +44,8 @@ class ShopLoyaltyProgram(PlatformModel):
     )
     # minor-единицы скидки или процент 1..90 — по reward_kind.
     reward_value: int = DbField(default=DEFAULT_REWARD_MINOR, ge=1)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def create(cls, program: Self) -> Self:

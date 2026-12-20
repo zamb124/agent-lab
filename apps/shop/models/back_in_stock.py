@@ -15,7 +15,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class ShopBackInStock(PlatformModel):
@@ -38,8 +38,8 @@ class ShopBackInStock(PlatformModel):
     shop_back_in_stock_id: str = DbField(db_pk=True, max_length=64)
     product_id: str = DbField(max_length=64)
     customer_id: str = DbField(max_length=64)
-    notified_at: datetime | None = DbField(default=None)
-    created_at: datetime = DbField()
+    notified_at: datetime | None = instant_field(default=None)
+    created_at: datetime = instant_field()
 
     @classmethod
     async def get_by_id(cls, subscription_id: str) -> Self | None:

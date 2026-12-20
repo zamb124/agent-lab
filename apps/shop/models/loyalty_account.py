@@ -13,7 +13,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index, execute_raw
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
@@ -39,8 +39,8 @@ class ShopLoyaltyAccount(PlatformModel):
     customer_id: str = DbField(max_length=64)
     progress: int = DbField(default=0, ge=0)
     rewards_available: int = DbField(default=0, ge=0)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def get_by_shop_and_customer(

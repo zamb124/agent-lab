@@ -1,6 +1,8 @@
 /**
- * platform-segmented-control — pill segmented selector smoke tests.
+ * platform-segmented-control — selection, keyboard focus and independent close commands.
  */
+
+import { sendKeys } from '@web/test-runner-commands';
 
 import { fixture, html, expect, oneEvent } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
@@ -11,6 +13,52 @@ describe('platform-segmented-control', () => {
     beforeEach(() => {
         resetPlatformState();
         bootstrapTestBus();
+    });
+
+    for (const orientation of ['horizontal', 'vertical']) {
+        it(`${orientation} arrows skip disabled items and keep focus on the selected action`, async () => {
+            const changes: string[] = [];
+            const el = await fixture<TestEl>(html`
+                <platform-segmented-control value="a" orientation=${orientation}
+                    @change=${(event: CustomEvent<{ value: string }>) => changes.push(event.detail.value)}
+                    .items=${[{ value: 'a', closable: true }, { value: 'b', disabled: true }, { value: 'c' }]}
+                ></platform-segmented-control>
+            `);
+            const root = shadow(el);
+            const [first, , last] = qsa(root, '.segment');
+            if (!first || !last) throw new Error('Missing segments');
+            first.focus();
+            const vertical = orientation === 'vertical';
+            await sendKeys({ press: vertical ? 'ArrowRight' : 'ArrowDown' });
+            expect(changes).to.be.empty;
+            await sendKeys({ press: vertical ? 'ArrowDown' : 'ArrowRight' });
+            await el.updateComplete;
+            expect(root.activeElement).to.equal(last);
+            expect(last.getAttribute('aria-pressed')).to.equal('true');
+            expect(first.getAttribute('aria-pressed')).to.equal('false');
+            await sendKeys({ press: 'Home' });
+            expect(root.activeElement).to.equal(first);
+            await sendKeys({ press: vertical ? 'ArrowUp' : 'ArrowLeft' });
+            expect(root.activeElement).to.equal(last);
+            await sendKeys({ press: 'End' });
+            expect(changes).to.deep.equal(['c', 'a', 'c']);
+        });
+    }
+
+    it('follows visual direction in RTL and leaves modified arrows to the browser', async () => {
+        const el = await fixture<TestEl>(html`
+            <platform-segmented-control dir="rtl" value="a" .items=${[
+                { value: 'a' }, { value: 'b' }, { value: 'c' },
+            ]}></platform-segmented-control>
+        `);
+        const root = shadow(el);
+        const [first, second] = qsa(root, '.segment');
+        if (!first || !second) throw new Error('Missing segments');
+        first.focus();
+        await sendKeys({ press: 'Shift+ArrowLeft' });
+        expect(root.activeElement).to.equal(first);
+        await sendKeys({ press: 'ArrowLeft' });
+        expect(root.activeElement).to.equal(second);
     });
 
     it('renders items and marks active segment', async () => {

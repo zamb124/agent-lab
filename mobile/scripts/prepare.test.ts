@@ -101,6 +101,10 @@ for (const [product, { name, ios, android, entry, links }] of Object.entries(pro
                 assert.equal(project.split('PRODUCT_BUNDLE_IDENTIFIER = ' + ios + ';').length, 3);
                 assert.equal(project.split('PRODUCT_BUNDLE_IDENTIFIER = ' + ios + '.NotificationService;').length, 3);
                 assert.equal(project.split('PRODUCT_BUNDLE_IDENTIFIER = ' + ios + '.LiveTimer;').length, 3);
+                assert.equal(config.ios.limitsNavigationsToAppBoundDomains, true);
+                const bound = read('ios/App/App/Info.plist').split('<key>WKAppBoundDomains</key>')[1].split('</array>')[0];
+                assert.deepEqual([...bound.matchAll(/<string>([^<]+)<\/string>/g)].map(m => m[1]),
+                    ['localhost', ...config.server.allowNavigation.filter((host: string) => !host.startsWith('*.'))]);
                 assert.ok(read('ios/App/App/Info.plist').includes('<key>NSSupportsLiveActivities</key>'));
                 assert.equal(project.split('MARKETING_VERSION = 1.2.3;').length, 7);
                 assert.equal(project.split('CURRENT_PROJECT_VERSION = 42;').length, 7);
@@ -173,6 +177,8 @@ test('catalog validates future products, landing routes, service roots and artwo
         ...products.agents, name: 'Calendar', entry: '/calendar/', links: ['/calendar'], services: ['/calendar'],
         landing: ['/products/calendar'], ios: 'io.linnex.calendar.app', android: 'io.linnex.calendar.app', appStoreId: '123456789',
     };
+    assert.throws(() => validateLinks(example), /Duplicate app ID for ruStoreId/);
+    delete example.calendar.ruStoreId;
     validateLinks(example);
     example.calendar.landing = ['/products/agents'];
     assert.throws(() => validateLinks(example), /Invalid landing/);

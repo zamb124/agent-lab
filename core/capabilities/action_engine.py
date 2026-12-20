@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from core.clients.redis_client import RedisClient
 from core.logging import get_logger
 from core.types import JsonObject
-from core.utils.time import utcnow_iso
+from core.utils.time import InstantText, utcnow_iso
 
 logger = get_logger(__name__)
 
@@ -66,11 +66,11 @@ class PendingAction(BaseModel):
     preview: JsonObject = Field(default_factory=dict)
     risk: str
     owner: ActionOwner
-    created_at: str
-    updated_at: str
+    created_at: InstantText
+    updated_at: InstantText
     result: JsonObject | None = None
-    applied_at: str | None = None
-    rejected_at: str | None = None
+    applied_at: InstantText | None = None
+    rejected_at: InstantText | None = None
     reject_reason: str | None = None
 
 

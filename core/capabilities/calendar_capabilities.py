@@ -3,7 +3,7 @@
 from datetime import timedelta
 from typing import Literal, Self
 
-from pydantic import AwareDatetime, Field, model_validator
+from pydantic import Field, model_validator
 
 from core.calendar.service import CalendarService
 from core.capabilities.domain import CapabilityDomain
@@ -11,11 +11,12 @@ from core.models.base import StrictBaseModel
 from core.models.calendar_models import CalendarEventStatus
 from core.request_scope import require_company
 from core.types import JsonObject, require_json_object
+from core.utils.time import Instant
 
 
 class MeetingWindow(StrictBaseModel):
-    start_at: AwareDatetime = Field(description="Inclusive ISO 8601 start with timezone.")
-    end_at: AwareDatetime = Field(description="Exclusive ISO 8601 end with timezone.")
+    start_at: Instant = Field(description="Inclusive ISO 8601 start with timezone.")
+    end_at: Instant = Field(description="Exclusive ISO 8601 end with timezone.")
     offset: int = Field(
         default=0, ge=0, description="Use next_offset from the previous page of the same range."
     )
@@ -29,8 +30,8 @@ class MeetingWindow(StrictBaseModel):
 
 
 class MeetingSlot(StrictBaseModel):
-    start_at: AwareDatetime
-    end_at: AwareDatetime
+    start_at: Instant
+    end_at: Instant
     status: CalendarEventStatus
     all_day: bool
 

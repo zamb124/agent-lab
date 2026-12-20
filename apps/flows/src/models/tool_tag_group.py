@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self, override
 
 from oxyde import Field as DbField
 from pydantic import BaseModel, ConfigDict, Field
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 
 class ToolTagGroup(PlatformModel):
@@ -26,14 +27,14 @@ class ToolTagGroup(PlatformModel):
     description_ru: str = DbField(min_length=1, max_length=160)
     description_en: str = DbField(min_length=1, max_length=160)
     content_hash: str = DbField(min_length=1)
-    updated_at: datetime = DbField()
+    updated_at: datetime = instant_field()
 
     @override
     async def pre_save(self, *, is_create: bool, update_fields: set[str] | None = None) -> None:
         _ = is_create, update_fields
         if self.tag == "":
             raise ValueError("tag is required")
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = utcnow()
 
     @classmethod
     async def list_by_tag_asc(cls, *, limit: int = 200, offset: int = 0) -> list[Self]:

@@ -2,20 +2,17 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Literal, Self
 
 from oxyde import Field as DbField
 from oxyde import Index
 from pydantic import BaseModel
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import Instant, utcnow
 
 RecordingStatus = Literal["requested", "recording", "uploaded", "failed"]
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
 
 
 class SyncCallRecording(PlatformModel):
@@ -47,13 +44,13 @@ class SyncCallRecording(PlatformModel):
     channel_id: str = DbField(max_length=64)
     namespace: str = DbField(max_length=100)
     status: str = DbField(default="requested", max_length=24)
-    created_at: datetime = DbField(default_factory=_utcnow)
+    created_at: datetime = instant_field(default_factory=utcnow)
     started_by_user_id: str | None = DbField(default=None, max_length=64)
     provider_job_id: str | None = DbField(default=None, max_length=128)
     storage_id: str = DbField(default="platform", max_length=64)
     raw_file_id: str | None = DbField(default=None, max_length=64)
-    started_at: datetime | None = DbField(default=None)
-    ended_at: datetime | None = DbField(default=None)
+    started_at: datetime | None = instant_field(default=None)
+    ended_at: datetime | None = instant_field(default=None)
     error: str | None = DbField(default=None, db_type="TEXT")
 
     @classmethod
@@ -123,7 +120,7 @@ class CallRecordingRead(BaseModel):
     raw_file_id: str | None = None
     raw_file_storage_url: str | None = None
     raw_file_download_url: str | None = None
-    started_at: datetime | None = None
-    ended_at: datetime | None = None
-    created_at: datetime
+    started_at: Instant | None = None
+    ended_at: Instant | None = None
+    created_at: Instant
     error: str | None = None

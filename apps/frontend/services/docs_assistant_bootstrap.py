@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
 from pathlib import Path
 
 from core.clients.rag_client import RagClient
@@ -27,6 +26,7 @@ from core.models.i18n_models import Language
 from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
 from core.types import JsonObject
 from core.utils.background import run_with_log_context
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -80,7 +80,7 @@ async def ensure_docs_assistant_embed_config() -> EmbedConfig:
     _ = await _set_system_context(session_id="docs_assistant_embed_bootstrap")
     try:
         previous = await EmbedConfig.get(DOCS_ASSISTANT_EMBED_ID)
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         config = EmbedConfig(
             embed_id=DOCS_ASSISTANT_EMBED_ID,
             company_id=SYSTEM_COMPANY_ID,

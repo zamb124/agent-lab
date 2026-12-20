@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, verify } from 'node:crypto';
 import { mkdirSync, writeFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -108,6 +108,11 @@ test('draft upload covers six listings without review, commit, deletion or binar
         RUSTORE_TOKEN: 'dev', RUSTORE_DRAFT_LINNEX: '1', RUSTORE_DRAFT_AGENTS: '2' };
     const rows = listings();
     for (const r of rows) {
+        if (r.store === 'play' && r.locale === 'ru') {
+            const dir = join(root, r.key, 'play');
+            mkdirSync(dir, { recursive: true });
+            for (const file of ['icon.png', 'feature.png']) writeFileSync(join(dir, file), 'png');
+        }
         for (const slot of ['iphone-medium', 'iphone', 'ipad', 'phone']) {
             const dir = join(root, r.key, 'screens', r.locale, slot);
             mkdirSync(dir, { recursive: true });
@@ -117,7 +122,7 @@ test('draft upload covers six listings without review, commit, deletion or binar
     t.mock.method(console, 'log', () => undefined);
     const actions: string[] = [];
     let locked = false;
-    const drafts = new Map<string, object[]>();
+    const drafts = new Map<string, { content: object[]; fields: object }>();
     t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
         const { pathname: path, hostname } = new URL(url);
         const action = options.method + ' ' + path;
@@ -134,10 +139,14 @@ test('draft upload covers six listings without review, commit, deletion or binar
         if (hostname === 'public-api-m.rustore.ru') {
             const versionId = Number(path.split('/version/')[1]!.split('/')[0]);
             const key = String(versionId);
-            if (!drafts.has(key)) drafts.set(key, []);
-            const content = drafts.get(key)!;
-            if (options.method === 'POST') content.push({ type: 'SCREENSHOT' });
-            return reply({ code: 'OK', body: { versionStatus: locked ? 'PUBLISHED' : 'DRAFT', versionId, content } });
+            const row = rows.find(r => r.key === (key === '1' ? 'linnex' : 'agents'))!;
+            assert.ok(path.includes('/application/' + row.appId + '/'));
+            if (!drafts.has(key)) drafts.set(key, { content: [], fields: {} });
+            const draft = drafts.get(key)!;
+            if (options.method === 'POST') draft.content.push({ type: 'SCREENSHOT' });
+            if (options.method === 'PATCH') draft.fields = JSON.parse(String(options.body));
+            return reply({ code: 'OK', body: { versionStatus: locked ? 'PUBLISHED' : 'DRAFT', versionId,
+                appId: Number(row.ruStoreId), testingType: 'PRODUCTION', content: draft.content, ...draft.fields } });
         }
         if (hostname === 'upload.example.org') {
             assert.equal(options.method, 'PUT');
@@ -158,13 +167,60 @@ test('draft upload covers six listings without review, commit, deletion or binar
     const count = (pattern: RegExp) => actions.filter(a => pattern.test(a)).length;
     assert.equal(count(/^PUT \/asset$/), 36);
     assert.equal(count(/^POST .*phoneScreenshots$/), 12);
+    assert.equal(count(/^POST .*ru-RU\/featureGraphic$/), 2);
+    assert.equal(count(/^POST .*ru-RU\/icon$/), 2);
     assert.equal(count(/^POST .*PORTRAIT/), 6);
     assert.equal(count(/^PATCH .*listings\/ru-RU/), 2);
     assert.equal(count(/^PUT .*listings\/en-US/), 2);
     assert.equal(count(/:validate$/), 2);
     actions.length = 0;
-    await assert.rejects(stageDrafts(root, rows, 'rustore'), /уже есть снимки/);
+    await stageDrafts(root, rows, 'rustore');
+    assert.equal(count(/^(POST|PATCH|PUT)/), 0);
+    drafts.get('1')!.fields = {};
+    await stageDrafts(root, rows, 'rustore');
+    assert.equal(count(/^PATCH .*io\.linnex\.app\/version\/1$/), 1);
+    assert.equal(count(/^POST /), 0);
+    actions.length = 0;
     locked = true;
     await assert.rejects(stageDrafts(root, rows, 'apple,rustore'), /черновик/);
     assert.equal(count(/^(POST|PATCH|PUT)/), 0);
+});
+
+test('RuStore authenticates and only writes to the configured production draft', async t => {
+    const root = mkdtempSync(join(tmpdir(), 'rustore-'));
+    const previous = process.env;
+    t.after(() => { process.env = previous; rmSync(root, { recursive: true, force: true }); });
+    const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const file = join(root, 'key');
+    writeFileSync(file, privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64'));
+    const rows = listings().filter(r => r.key === 'agents');
+    const appId = Number(rows[0]!.ruStoreId);
+    process.env = { RUSTORE_KEY_ID: '123', RUSTORE_KEY_FILE: file, RUSTORE_DRAFT_AGENTS: String(appId) };
+    const run = () => stageDrafts(root, rows, 'rustore');
+    let current: object = {};
+    let auth = 0;
+    let writes = 0;
+    t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+        if (url === 'https://public-api-m.rustore.ru/public/auth/') {
+            const { keyId, timestamp, signature } = JSON.parse(String(options.body));
+            assert.equal(keyId, '123');
+            assert.ok(verify('RSA-SHA512', Buffer.from(keyId + timestamp), publicKey, Buffer.from(signature, 'base64')));
+            auth++;
+            return Response.json({ code: 'OK', body: { jwe: 'short-lived' } });
+        }
+        assert.equal(new Headers(options.headers).get('Public-Token'), 'short-lived');
+        if (options.method !== 'GET') writes++;
+        return Response.json({ code: 'OK', body: current });
+    });
+    await assert.rejects(run(), /ID черновика версии/);
+    assert.equal(auth, 0);
+    process.env.RUSTORE_DRAFT_AGENTS = '42';
+    const draft = { versionId: 42, appId, versionStatus: 'DRAFT', testingType: 'PRODUCTION' };
+    for (const change of [{ testingType: 'ALPHA' }, { testingType: 'BETA' }, { testingType: undefined },
+        { appId: appId + 1 }, { versionId: 43 }, { versionStatus: 'PUBLISHED' }]) {
+        current = { ...draft, ...change };
+        await assert.rejects(run(), /релизный черновик/);
+    }
+    assert.equal(auth, 6);
+    assert.equal(writes, 0);
 });

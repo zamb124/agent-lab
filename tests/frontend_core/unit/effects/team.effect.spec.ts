@@ -14,21 +14,22 @@ import { prop } from '../../helpers/prop.js';
 
 describe('teamEffect: MEMBERS_LOAD_REQUESTED', () => {
     it('200 → MEMBERS_LOADED', async () => {
-        fetchMock.respondJson('GET', '/svc/api/team/members', { items: [{ user_id: 'u1' }] });
+        fetchMock.respondJson('GET', '/svc/api/team/members?limit=1000&offset=0', { items: [{ user_id: 'u1' }], total: 2 });
+        fetchMock.respondJson('GET', '/svc/api/team/members?limit=1000&offset=1', { items: [{ user_id: 'u2' }], total: 2 });
         const dispatched: DispatchedRecord[] = [];
         await createTeamEffect({ baseUrl: '/svc' })(ev(TEAM_EVENTS.MEMBERS_LOAD_REQUESTED), buildCtx(() => ({}), dispatched));
-        expect(prop(dispatched.find((d) => d.type === TEAM_EVENTS.MEMBERS_LOADED)?.payload, 'items')).toEqual([{ user_id: 'u1' }]);
+        expect(prop(dispatched.find((d) => d.type === TEAM_EVENTS.MEMBERS_LOADED)?.payload, 'items')).toEqual([{ user_id: 'u1' }, { user_id: 'u2' }]);
     });
 
     it('500 → MEMBERS_LOAD_FAILED', async () => {
-        fetchMock.respondStatus('GET', '/svc/api/team/members', 500);
+        fetchMock.respondStatus('GET', '/svc/api/team/members?limit=1000&offset=0', 500);
         const dispatched: DispatchedRecord[] = [];
         await createTeamEffect({ baseUrl: '/svc' })(ev(TEAM_EVENTS.MEMBERS_LOAD_REQUESTED), buildCtx(() => ({}), dispatched));
         expect(dispatched.find((d) => d.type === TEAM_EVENTS.MEMBERS_LOAD_FAILED)).toBeTruthy();
     });
 
     it('non-array items → MEMBERS_LOAD_FAILED (try/catch ловит throw)', async () => {
-        fetchMock.respondJson('GET', '/svc/api/team/members', { items: 'nope' });
+        fetchMock.respondJson('GET', '/svc/api/team/members?limit=1000&offset=0', { items: 'nope', total: 2 });
         const dispatched: DispatchedRecord[] = [];
         await createTeamEffect({ baseUrl: '/svc' })(ev(TEAM_EVENTS.MEMBERS_LOAD_REQUESTED), buildCtx(() => ({}), dispatched));
         expect(dispatched.find((d) => d.type === TEAM_EVENTS.MEMBERS_LOAD_FAILED)).toBeTruthy();

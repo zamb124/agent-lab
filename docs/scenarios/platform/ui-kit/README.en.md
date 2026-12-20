@@ -7,7 +7,6 @@ Choose a control to see where it appears and how to read it.
 - [Agent plan](../platform-agent-plan/)
 - [Animated number](../platform-animated-number/)
 - [App launcher](../platform-services-launcher/)
-- [Assistant reply actions](../platform-assistant-message-actions/)
 - [Attachments](../platform-file-attachments/)
 - [Bottom sheet](../platform-bottom-sheet/)
 - [Breadcrumbs](../platform-breadcrumbs/)

@@ -19,7 +19,7 @@ The component provides the shared platform interface for document media viewer. 
 
 ## Public contract
 
-- Public reactive properties: `streamUrl`, `kind`, `originalName`.
+- Public reactive properties: `streamUrl`, `suspended`, `kind`, `originalName`.
 - The implementation emits no component-specific DOM events.
 - Significant rendered elements: `video`, `audio`.
 
@@ -29,7 +29,7 @@ The component provides the shared platform interface for document media viewer. 
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Video plays inline. Setting `suspended` or closing the viewer pauses playback. Restoring the viewer leaves playback paused.
 
 ## Keyboard and accessibility
 

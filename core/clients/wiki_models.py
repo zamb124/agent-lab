@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Annotated, ClassVar, Literal
 from urllib.parse import urlsplit
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from core.context import require_context
 from core.models.base import StrictBaseModel
-from core.utils.time import ensure_utc
+from core.utils.time import Instant, InstantText
 
 # Leading indentation and trailing spaces have meaning in Markdown.
 WikiMarkdown = Annotated[str, StringConstraints(strip_whitespace=False)]
@@ -23,7 +22,7 @@ class WikiMarkdownResponse(StrictBaseModel):
     wiki_page_id: str
     title: str
     markdown: str
-    updated_at: Annotated[datetime, AfterValidator(ensure_utc)] = Field(description="Page version read with the body. Pass unchanged when proposing a replacement.")
+    updated_at: Instant = Field(description="Page version read with the body. Pass unchanged when proposing a replacement.")
 
 
 class WikiTreeArgs(StrictBaseModel):
@@ -40,7 +39,7 @@ class _WikiSummary(StrictBaseModel):
     position: int
     company_visible: bool
     is_published: bool
-    updated_at: str
+    updated_at: InstantText
 
 
 class WikiTreeItem(_WikiSummary):
@@ -78,7 +77,7 @@ class WikiSearchItem(StrictBaseModel):
     heading_path: str
     score: float
     channel: str
-    updated_at: str
+    updated_at: InstantText
 
 
 class WikiSearchResults(StrictBaseModel):
@@ -133,7 +132,7 @@ class WikiUpdateMarkdownArgs(BaseModel, frozen=True):
     markdown: WikiMarkdown = Field(..., min_length=1, description="Full new body as markdown.")
     title: str | None = Field(None, max_length=500, description="Optional new title.")
     create_revision: bool = Field(True, description="Save current state to revision history.")
-    expected_updated_at: datetime | None = Field(default=None, description="Version from wiki.get_markdown. Reject concurrent changes.")
+    expected_updated_at: Instant | None = Field(default=None, description="Version from wiki.get_markdown. Reject concurrent changes.")
 
 
 class WikiUpdatePropertiesArgs(BaseModel):

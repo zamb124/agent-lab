@@ -51,6 +51,7 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
         _intervalSeconds: { state: true },
         _runAt: { state: true },
         _timezone: { state: true },
+        _invalidTime: { state: true },
         _payloadJson: { state: true },
     }
     declare _targetService: string;
@@ -61,6 +62,7 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
     declare _intervalSeconds: string;
     declare _runAt: string;
     declare _timezone: string;
+    declare _invalidTime: boolean;
     declare _payloadJson: string;
 ;
 
@@ -73,7 +75,8 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
         this._cron = '';
         this._intervalSeconds = '';
         this._runAt = '';
-        this._timezone = 'UTC';
+        this._timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        this._invalidTime = false;
         this._payloadJson = '{}';
         this.size = 'lg';
         this._tasks = this.useResource('scheduler/schedule_tasks');
@@ -97,7 +100,7 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
             const sec = Number(this._intervalSeconds);
             if (!sec || sec < 1) errors.interval_seconds = this.t('scheduler_modal.err_task');
         }
-        if (this._scheduleType === 'one_time' && !this._runAt) {
+        if (this._scheduleType === 'one_time' && (!this._runAt || this._invalidTime)) {
             errors.run_at = this.t('scheduler_modal.err_run_at');
         }
         const trimmed = this._payloadJson.trim();
@@ -129,13 +132,13 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
             target_service: this._targetService.trim(),
             task_name: this._taskName.trim(),
             schedule_type: this._scheduleType,
-            timezone: this._timezone.trim() === '' ? 'UTC' : this._timezone.trim(),
+            timezone: this._timezone.trim(),
             payload,
         };
         if (this._queueName.trim()) body.queue_name = this._queueName.trim();
         if (this._scheduleType === 'cron') body.cron = this._cron.trim();
         if (this._scheduleType === 'interval') body.interval_seconds = Number(this._intervalSeconds);
-        if (this._scheduleType === 'one_time') body.run_at = new Date(this._runAt).toISOString();
+        if (this._scheduleType === 'one_time') body.run_at = this._runAt;
         this._tasks.create(body);
         this.closeAfterSave();
     }
@@ -205,15 +208,17 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
             <div class="form-group">
                 <platform-field
                     type="datetime"
+                    .config=${{ timezone: this._timezone }}
+                    @instant-validity=${(e: CustomEvent<{valid: boolean}>) => { this._invalidTime = !e.detail.valid; }}
                     mode="edit"
                     label=${this.t('scheduler_modal.label_run_at')}
                     .value=${this._runAt.length === 0 ? null : this._runAt}
                     .error=${this.fieldError('run_at')}
                     @change=${(e: CustomEvent) => {
-                        if (!e.detail || typeof e.detail.value !== 'string') {
+                        if (!e.detail || (e.detail.value !== null && typeof e.detail.value !== 'string')) {
                             throw new Error('scheduler modal: run_at expects detail.value string');
                         }
-                        this._runAt = e.detail.value;
+                        this._runAt = e.detail.value ?? '';
                     }}
                 ></platform-field>
             </div>
@@ -232,7 +237,7 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
                         .value=${this._targetService}
                         .error=${this.fieldError('target_service')}
                         @change=${(e: CustomEvent) => {
-                            if (!e.detail || typeof e.detail.value !== 'string') {
+                            if (!e.detail || (e.detail.value !== null && typeof e.detail.value !== 'string')) {
                                 throw new Error('scheduler modal: target_service expects detail.value string');
                             }
                             this._targetService = e.detail.value;
@@ -249,7 +254,7 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
                         .value=${this._taskName}
                         .error=${this.fieldError('task_name')}
                         @change=${(e: CustomEvent) => {
-                            if (!e.detail || typeof e.detail.value !== 'string') {
+                            if (!e.detail || (e.detail.value !== null && typeof e.detail.value !== 'string')) {
                                 throw new Error('scheduler modal: task_name expects detail.value string');
                             }
                             this._taskName = e.detail.value;
@@ -264,7 +269,7 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
                         label="queue_name"
                         .value=${this._queueName}
                         @change=${(e: CustomEvent) => {
-                            if (!e.detail || typeof e.detail.value !== 'string') {
+                            if (!e.detail || (e.detail.value !== null && typeof e.detail.value !== 'string')) {
                                 throw new Error('scheduler modal: queue_name expects detail.value string');
                             }
                             this._queueName = e.detail.value;
@@ -295,7 +300,7 @@ export class FrontendCreateSchedulerTaskModal extends PlatformFormModal {
                         .value=${this._payloadJson}
                         .error=${this.fieldError('payload')}
                         @change=${(e: CustomEvent) => {
-                            if (!e.detail || typeof e.detail.value !== 'string') {
+                            if (!e.detail || (e.detail.value !== null && typeof e.detail.value !== 'string')) {
                                 throw new Error('scheduler modal: payload expects detail.value string');
                             }
                             this._payloadJson = e.detail.value;

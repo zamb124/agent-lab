@@ -8,8 +8,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 from apps.geo.config import GeoSettings
 from apps.geo.models.api import (
     GeoBbox,
@@ -32,6 +30,7 @@ from apps.geo.models.geo_source import SEED_SOURCES, GeoSource
 from apps.geo.models.geo_source_cursor import GeoSourceCursor
 from apps.geo.models.geo_stats import GeoStats
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
+from core.utils.time import format_instant, utcnow
 
 
 class GeoCoverageError(Exception):
@@ -56,7 +55,7 @@ class GeoCoverageService:
         через UI/REST не перезаписываются очередным тиком импорта.
         """
         lat_min, lng_min, lat_max, lng_max = self._settings.coverage_bbox
-        now = datetime.now(UTC)
+        now = utcnow()
         if self._settings.osm_extract_urls and await GeoRegion.count_all() == 0:
             _ = await GeoRegion.insert_once(
                 instance=GeoRegion(
@@ -136,7 +135,7 @@ class GeoCoverageService:
         region.extract_urls = payload.extract_urls
         region.replication_url = payload.replication_url
         region.enabled = payload.enabled
-        region.updated_at = datetime.now(UTC)
+        region.updated_at = utcnow()
         _ = await region.save()
         stats = {
             row.entity: row.rows
@@ -233,8 +232,8 @@ class GeoCoverageService:
                     status=item.status.value,
                     attempts=item.attempts,
                     last_error=item.last_error,
-                    created_at=item.created_at.isoformat(),
-                    done_at=item.done_at.isoformat() if item.done_at else None,
+                    created_at=format_instant(item.created_at),
+                    done_at=format_instant(item.done_at) if item.done_at else None,
                 )
             )
         return GeoEnrichListResponse(items=out, pending=pending)
@@ -274,7 +273,7 @@ class GeoCoverageService:
             status=item.status.value,
             attempts=item.attempts,
             last_error=item.last_error,
-            created_at=item.created_at.isoformat(),
+            created_at=format_instant(item.created_at),
             done_at=None,
         )
 
@@ -315,7 +314,7 @@ class GeoCoverageService:
             replication_url=region.replication_url,
             enabled=region.enabled,
             last_imported_at=(
-                region.last_imported_at.isoformat()
+                format_instant(region.last_imported_at)
                 if region.last_imported_at
                 else None
             ),

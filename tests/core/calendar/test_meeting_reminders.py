@@ -14,6 +14,8 @@ from core.calendar.reminders import (
 from core.models.calendar_models import CalendarEvent, CalendarEventSource, CalendarEventStatus
 from core.push.message import PushMessage
 
+pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch, pytest.mark.real_taskiq]
+
 NOW = datetime(2031, 6, 2, 10, tzinfo=UTC)
 
 
@@ -36,7 +38,7 @@ def test_calendar_changes_keep_only_the_correct_timer() -> None:
     assert meeting_change(event.model_copy(update={"metadata": {}}), None, NOW) is None
 
     deadline = NOW + timedelta(minutes=44)
-    moved = event.model_copy(update={"start_at": deadline.replace(tzinfo=None), "deep_link": "/sync/"})
+    moved = event.model_copy(update={"start_at": deadline, "deep_link": "/sync/"})
     change = meeting_change(event, moved, NOW)
     assert change and change.presentation and change.presentation.countdown_until == deadline
     assert change.action_url == "/sync/"

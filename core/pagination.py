@@ -5,6 +5,8 @@ from typing import ClassVar, Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from core.utils.time import Instant
+
 T = TypeVar("T")
 
 
@@ -46,7 +48,7 @@ class CursorToken(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", populate_by_name=True)
 
-    ts: datetime
+    ts: Instant
     entity_id: str = Field(alias="id")
 
 

@@ -5,7 +5,7 @@
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
-import { nextModalLayerZIndex, trackModalLayer } from '../utils/modal-z-stack.js';
+import { nextModalLayerZIndex, ownsModalDismiss, trackModalLayer } from '../utils/modal-z-stack.js';
 import { CoreEvents } from '../events/contract.js';
 import { prefersReducedMotion, waitForPlatformMotion } from '../utils/motion.js';
 import './platform-icon.js';
@@ -562,7 +562,7 @@ export class GlassModal extends PlatformElement {
         this._position = { x: null, y: null };
         this._boundMouseMove = this._handleMouseMove.bind(this);
         this._boundMouseUp = this._handleMouseUp.bind(this);
-        trackModalLayer(this, () => this.close());
+        trackModalLayer(this, () => this.close(), 'dialog');
         this._portalRestoreParent = null;
         this._portalRestoreNext = null;
         this._portalRestoreFallbackTimer = null;
@@ -583,6 +583,11 @@ export class GlassModal extends PlatformElement {
             );
         }
         this.dispatch(CoreEvents.UI_MODAL_CLOSE, { id: this._modalId });
+    }
+
+    /** Свёрнутое окно может оставаться на экране без блокировки рабочего пространства. */
+    get capturesModalInput(): boolean {
+        return true;
     }
 
     async requestPlatformClose(): Promise<void> {
@@ -692,7 +697,7 @@ export class GlassModal extends PlatformElement {
     }
 
     _handleOverlayClick(e: MouseEvent): void {
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && ownsModalDismiss(this)) {
             this.close();
         }
     }
@@ -949,14 +954,18 @@ export class GlassModal extends PlatformElement {
         const tm = (key: string): string => (this.t(key) || key);
         return html`
             <div class="modal-overlay" @click=${this._handleOverlayClick}>
-                <div class="modal-scrim" aria-hidden="true" @click=${() => this.close()}></div>
+                <div class="modal-scrim" aria-hidden="true" @click=${this._handleOverlayClick}></div>
                 <div
                     class="${modalClasses}"
+                    role="dialog"
+                    aria-modal=${this.capturesModalInput ? "true" : "false"}
+                    aria-labelledby="modal-title"
+                    tabindex="-1"
                     style="${this._getModalStyle()}"
                     @click=${(e: Event) => e.stopPropagation()}
                 >
                     <div class="modal-header" @mousedown=${this._handleMouseDown}>
-                        <h2 class="modal-title">${this.renderHeader()}</h2>
+                        <h2 class="modal-title" id="modal-title">${this.renderHeader()}</h2>
                         <div class="header-buttons">
                             ${this.renderHeaderActions()}
                             ${this.saveInFooter ? '' : this.renderSaveHeaderButton()}

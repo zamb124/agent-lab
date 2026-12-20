@@ -30,10 +30,9 @@ import { FlowsFlowCanvas } from '../components/flow-canvas/flows-flow-canvas.js'
 import '../modals/flows-edge-condition-modal.js';
 import '../modals/flows-incoming-policy-modal.js';
 import '../modals/flows-variable-mapping-modal.js';
-import '../modals/flows-library-picker-modal.js';
+import '../modals/flows-triggers-modal.js';
 import '../modals/flows-tool-create-modal.js';
-import '../modals/flows-agent-skill-picker-modal.js';
-import '../modals/flows-embedded-tool-config-modal.js';
+import '../modals/editor-tools.js';
 import '../modals/flows-code-node-drop-modal.js';
 import '../modals/flows-code-modal.js';
 import '../modals/flows-code-docs-modal.js';

@@ -3,13 +3,14 @@ use anyhow::{Context, Result, ensure};
 use sandbox::{
     engine::{Engine, Invocation},
     node::Worker,
+    oci, registry,
     sdk::Validation,
     server,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     io,
     time::{Duration, Instant},
 };
@@ -21,6 +22,10 @@ use tokio::{
 #[derive(Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 enum Plan {
+    Replay {
+        #[serde(default)]
+        cases: BTreeMap<String, Case>,
+    },
     Latency {
         requests: Vec<Validation>,
         count: usize,
@@ -33,6 +38,49 @@ enum Plan {
         clients: Vec<usize>,
         hold: f64,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Case {
+    args: serde_json::Map<String, Value>,
+    state: serde_json::Map<String, Value>,
+    result: Value,
+}
+
+/// Execute unmodified publications with no capability transport or external credentials.
+async fn replay(worker: &Worker, digest: &str, case: Option<&Case>) -> Result<bool> {
+    let mut payload = json!({"args":{},"state":{},"metadata":{},"env":{}});
+    if let Some(case) = case {
+        payload["args"] = Value::Object(case.args.clone());
+        payload["state"] = Value::Object(case.state.clone());
+    }
+    let input = serde_json::to_vec(&payload)?;
+    let mut first = None;
+    for hot in [false, true] {
+        if hot {
+            worker.warm(digest).await?;
+        }
+        let attempt = worker.reserve(digest, false).await?;
+        ensure!(attempt.hot == hot, "incorrect VM readiness");
+        let output: Value = serde_json::from_slice(&attempt.execute(&input, ()).await?)?;
+        ensure!(
+            output["status"] == "completed"
+                && output["error"].is_null()
+                && output.get("failure").is_none()
+                && output.get("result").is_some(),
+            "incomplete execution"
+        );
+        if let Some(case) = case {
+            ensure!(output["result"] == case.result, "unexpected result");
+        }
+        let observed = (output["result"].clone(), output["state"].clone());
+        if let Some(previous) = first {
+            ensure!(previous == observed, "cold and hot execution differ");
+        }
+        first = Some(observed);
+    }
+    Ok(case.is_some())
 }
 
 fn ms(start: Instant) -> f64 {
@@ -136,8 +184,51 @@ async fn main() -> Result<()> {
     let plan: Plan = serde_json::from_reader(io::stdin())?;
     let settings = server::settings()?;
     let environments = settings.environments.clone();
+    let root = settings.programs.clone();
     let engine = Engine::new(settings)?;
     match plan {
+        Plan::Replay { cases } => {
+            let company = std::env::var("REPLAY_COMPANY")?;
+            let snapshot = root.with_file_name("registry.jsonl");
+            let arch = match std::env::consts::ARCH {
+                "x86_64" => "amd64",
+                "aarch64" => "arm64",
+                _ => anyhow::bail!("unsupported VM architecture"),
+            };
+            let records = registry::verified(&snapshot, arch, &oci::audit(&root, arch)?)?;
+            ensure!(
+                records
+                    .values()
+                    .all(|p| p.company_id == company && p.is_function),
+                "expected one company's SDK publications"
+            );
+            ensure!(
+                cases.is_empty() || cases.keys().eq(records.keys()),
+                "incomplete replay cases"
+            );
+            let worker = engine.worker(&company, 30)?;
+            let mut failures = 0;
+            for (index, (id, record)) in records.iter().enumerate() {
+                let start = Instant::now();
+                let outcome = timeout(
+                    Duration::from_secs(75),
+                    replay(&worker, &record.manifest_digest, cases.get(id)),
+                )
+                .await;
+                let status = match outcome {
+                    Ok(Ok(true)) => "verified",
+                    Ok(Ok(false)) => "consistent",
+                    Ok(Err(_)) => "failed",
+                    Err(_) => "timeout",
+                };
+                failures += usize::from(!matches!(outcome, Ok(Ok(_))));
+                println!(
+                    "{}",
+                    json!({"publication":index+1,"status":status,"ms":ms(start)})
+                );
+            }
+            ensure!(failures == 0, "{failures} publications failed replay");
+        }
         Plan::Latency {
             requests,
             count,

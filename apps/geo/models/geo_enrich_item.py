@@ -10,15 +10,16 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index, execute_raw
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, SqlParameterValue
+from core.utils.time import utcnow
 
 
 class GeoEnrichStatus(StrEnum):
@@ -48,10 +49,10 @@ class GeoEnrichItem(PlatformModel):
     status: GeoEnrichStatus = DbField(default=GeoEnrichStatus.PENDING, max_length=32)
     attempts: int = DbField(default=0)
     last_error: str = DbField(default="", db_type="TEXT")
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
-    done_at: datetime | None = DbField(default=None)
-    run_after: datetime | None = DbField(default=None)
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
+    done_at: datetime | None = instant_field(default=None)
+    run_after: datetime | None = instant_field(default=None)
 
     @classmethod
     async def list_by_priority_desc(
@@ -85,7 +86,7 @@ class GeoEnrichItem(PlatformModel):
             ):
                 if priority > row.priority:
                     row.priority = priority
-                    row.updated_at = datetime.now(UTC)
+                    row.updated_at = utcnow()
                     _ = await row.save()
                 return row
         return await cls.objects.create(
@@ -94,8 +95,8 @@ class GeoEnrichItem(PlatformModel):
                 payload=payload,
                 priority=priority,
                 status=GeoEnrichStatus.PENDING,
-                created_at=datetime.now(UTC),
-                updated_at=datetime.now(UTC),
+                created_at=utcnow(),
+                updated_at=utcnow(),
             )
         )
 
@@ -120,7 +121,7 @@ class GeoEnrichItem(PlatformModel):
         if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", dedupe_field):
             raise ValueError("dedupe_field must be an identifier")
         created = 0
-        now = datetime.now(UTC)
+        now = utcnow()
         for offset in range(0, len(payloads), chunk_size):
             chunk = payloads[offset : offset + chunk_size]
             n = len(chunk)
@@ -154,7 +155,7 @@ class GeoEnrichItem(PlatformModel):
     @classmethod
     async def claim_pending(cls, *, limit: int) -> list[Self]:
         """Захват пачки задач: pending и run_after прошёл → running."""
-        now = datetime.now(UTC)
+        now = utcnow()
         candidates = await cls.list_by_priority_desc(
             status=GeoEnrichStatus.PENDING, limit=limit * 4
         )
@@ -182,13 +183,13 @@ class GeoEnrichItem(PlatformModel):
         item.status = GeoEnrichStatus.PENDING
         item.run_after = run_after
         item.attempts = max(0, item.attempts - 1)
-        item.updated_at = datetime.now(UTC)
+        item.updated_at = utcnow()
         _ = await item.save()
 
     @classmethod
     async def finish_done(cls, item: Self) -> None:
         """Задача обогащения выполнена."""
-        now = datetime.now(UTC)
+        now = utcnow()
         item.status = GeoEnrichStatus.DONE
         item.last_error = ""
         item.done_at = now
@@ -201,7 +202,7 @@ class GeoEnrichItem(PlatformModel):
     ) -> None:
         """Провал: до max_attempts — retry с backoff, дальше — failed."""
         item.last_error = error
-        item.updated_at = datetime.now(UTC)
+        item.updated_at = utcnow()
         if item.attempts >= max_attempts or retry_after is None:
             item.status = GeoEnrichStatus.FAILED
             item.done_at = item.updated_at
@@ -219,7 +220,7 @@ class GeoEnrichItem(PlatformModel):
         item = await cls.objects.filter(geo_enrich_item_id=item_id).first()
         if item is None or item.status != GeoEnrichStatus.FAILED:
             return None
-        now = datetime.now(UTC)
+        now = utcnow()
         item.status = GeoEnrichStatus.PENDING
         item.attempts = 0
         item.last_error = ""

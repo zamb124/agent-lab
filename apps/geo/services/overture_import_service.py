@@ -26,7 +26,6 @@ from __future__ import annotations
 import json
 import re
 import struct
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO, Protocol
 
@@ -48,6 +47,7 @@ from core.http import get_httpx_client
 from core.imports import module_sdk
 from core.logging import get_logger
 from core.types import JsonObject, JsonValue, SqlParameterValue
+from core.utils.time import utcnow
 
 _SOURCE = "overture"
 _LOCK_KEY = "geo.overture_sync"
@@ -491,7 +491,7 @@ class OvertureImportService:
                         lat,
                         lng,
                         region.name,
-                        datetime.now(UTC),
+                        utcnow(),
                     ]
                 )
                 inserted += 1
@@ -524,8 +524,8 @@ class OvertureImportService:
                         geojson=json.dumps(geojson),
                         region=region.name,
                         source=_SOURCE,
-                        created_at=datetime.now(UTC),
-                        updated_at=datetime.now(UTC),
+                        created_at=utcnow(),
+                        updated_at=utcnow(),
                     )
                 )
                 inserted += 1

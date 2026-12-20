@@ -1,3 +1,4 @@
+import { fieldFeedback, type FieldFeedback } from '../../platform-element/field-feedback.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { live } from 'lit/directives/live.js';
@@ -6,7 +7,10 @@ import { PlatformElement } from '../../platform-element/index.js';
 export class PlatformFieldText extends PlatformElement {
     static i18nNamespace = 'platform';
 
+    declare fieldFeedback: FieldFeedback | undefined;
+
     static override properties: PropertyDeclarations = {
+        fieldFeedback: { attribute: false },
         value: { type: String },
         mode: { type: String },
         disabled: { type: Boolean },
@@ -65,6 +69,7 @@ export class PlatformFieldText extends PlatformElement {
                 .value=${live(this.value === null || this.value === undefined ? '' : this.value)}
                 placeholder=${this.placeholder}
                 aria-label=${this.ariaLabel}
+                ${fieldFeedback(this.fieldFeedback)}
                 ?disabled=${this.disabled}
                 @input=${this._onInput}
             ></textarea>

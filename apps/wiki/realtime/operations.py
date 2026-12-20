@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from urllib.parse import quote
 
 from pydantic import Field
@@ -66,6 +66,7 @@ from core.request_scope import (
     require_company_admin,
     require_namespace,
 )
+from core.utils.time import utcnow
 from core.websocket import (
     EmptyPayload,
     WsCommandError,
@@ -829,7 +830,7 @@ async def op_search_run(
     _ = user
     scope = await _scope(di)
     updated_after = (
-        datetime.now(timezone.utc) - timedelta(days=payload.updated_after_days)
+        utcnow() - timedelta(days=payload.updated_after_days)
         if payload.updated_after_days is not None
         else None
     )

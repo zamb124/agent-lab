@@ -57,6 +57,7 @@ from core.context import get_context
 from core.logging import get_logger
 from core.pagination import OffsetPage
 from core.types import JsonObject, parse_json_object, require_json_object
+from core.utils.time import format_instant
 
 logger = get_logger(__name__)
 
@@ -1050,7 +1051,7 @@ class DurableWorkflowRuntime:
                             side_effect_policy=record.side_effect_policy,
                             attempt=record.attempt,
                             lease_until=(
-                                record.lease_until.isoformat() if record.lease_until else None
+                                format_instant(record.lease_until) if record.lease_until else None
                             ),
                             error=record.error,
                         ),

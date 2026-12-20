@@ -5,7 +5,7 @@ import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import { documentLabel } from './document-viewer-labels.js';
-import type { SelectController } from '../events/select-controller.js';
+import { buttonStyles } from '../styles/shared/button.styles.js';
 import { formatFileSize } from '../utils/format-file-size.js';
 
 export class PlatformDocumentBinaryViewer extends PlatformElement {
@@ -23,10 +23,9 @@ export class PlatformDocumentBinaryViewer extends PlatformElement {
     declare contentType: string;
     declare fileSize: number;
 
-    _localeSel: SelectController<string>;
-
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        buttonStyles,
         css`
             :host {
                 display: flex;
@@ -47,7 +46,9 @@ export class PlatformDocumentBinaryViewer extends PlatformElement {
                 border-radius: var(--radius-lg);
                 border: 1px solid var(--glass-border-subtle);
                 background: var(--glass-solid-medium);
-                max-width: min(480px, 92vw);
+                box-sizing: border-box;
+                max-width: min(480px, 100%);
+                overflow-wrap: anywhere;
                 text-align: center;
             }
             .name {
@@ -59,18 +60,6 @@ export class PlatformDocumentBinaryViewer extends PlatformElement {
             .meta {
                 color: var(--text-secondary);
                 font-size: var(--text-sm);
-            }
-            .download-link {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                padding: var(--space-2) var(--space-4);
-                border-radius: var(--radius-md);
-                background: var(--accent);
-                color: var(--text-on-accent);
-                text-decoration: none;
-                font-size: var(--text-sm);
-                font-weight: var(--font-medium);
             }
             .state {
                 color: var(--text-secondary);
@@ -85,7 +74,6 @@ export class PlatformDocumentBinaryViewer extends PlatformElement {
         this.originalName = '';
         this.contentType = '';
         this.fileSize = 0;
-        this._localeSel = this.select((s) => s.i18n.locale);
     }
 
     override render(): TemplateResult {
@@ -93,14 +81,13 @@ export class PlatformDocumentBinaryViewer extends PlatformElement {
         if (typeof downloadUrl !== 'string' || downloadUrl.length === 0) {
             return html`<div class="state">${documentLabel(this, 'missing_download_url')}</div>`;
         }
-        const locale = this._localeSel.value;
         const sizeLabel = formatFileSize(this.fileSize);
         const typeLabel = this.contentType || documentLabel(this, 'unknown_type');
         return html`
             <div class="panel">
                 <div class="name">${this.originalName}</div>
                 <div class="meta">${typeLabel} · ${sizeLabel}</div>
-                <a class="download-link" href=${downloadUrl} download=${this.originalName}>
+                <a class="btn primary" href=${downloadUrl} download=${this.originalName}>
                     ${documentLabel(this, 'download')}
                 </a>
             </div>

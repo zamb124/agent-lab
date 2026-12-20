@@ -5,11 +5,19 @@ on:
     paths:
       - 'mobile/**'
       - 'scripts/build/mobile-links.ts'
+      - 'scripts/build/ui*.ts'
+      - 'core/frontend/static/lib/pwa/**'
+      - 'core/frontend/static/lib/events/effects/pwa.effect.ts'
       - 'scripts/seo/mobile_stores.py'
       - 'core/frontend/mobile_discovery.py'
       - 'core/frontend/static/lib/utils/mobile-product.ts'
       - 'core/frontend/static/lib/components/pwa-install-banner.ts'
       - 'apps/frontend/ui/app/frontend-routes.ts'
+      - 'apps/frontend/ui/launch.ts'
+      - 'apps/frontend/api/public_serving.py'
+      - 'core/frontend/static/lib/events/effects/auth-session.ts'
+      - 'core/frontend/static/lib/events/effects/auth.effect.ts'
+      - 'core/frontend/static/lib/utils/auth-redirect.ts'
       - '.github/workflows/mobile-*.yml'
   workflow_dispatch:
 
@@ -41,7 +49,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium webkit
-      - run: node --test mobile/scripts/banner.test.ts
+      - run: node --test mobile/scripts/banner.test.ts mobile/scripts/ui-cache.test.ts
       - run: node mobile/scripts/aso.ts
 
   ios:

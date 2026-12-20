@@ -23,6 +23,8 @@ from core.websocket.publisher import (
     PushPresentation,
 )
 
+pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch, pytest.mark.real_taskiq]
+
 IMAGE = "https://linnex.io/static/core/pwa/icons/icon-192x192.png"
 
 

@@ -3,14 +3,15 @@
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index as OxydeIndex
 from oxyde import atomic, execute_raw
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 
 class OfficeDocumentRevision(PlatformModel):
@@ -24,7 +25,7 @@ class OfficeDocumentRevision(PlatformModel):
     revision_file_id: str = DbField(max_length=128)
     revision_number: int = DbField()
     created_by_user_id: str = DbField(max_length=100)
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
 
     class Meta:
         is_table: bool = True
@@ -76,6 +77,6 @@ class OfficeDocumentRevision(PlatformModel):
                     revision_file_id=revision_file_id,
                     revision_number=revision_number,
                     created_by_user_id=created_by_user_id,
-                    created_at=datetime.now(timezone.utc),
+                    created_at=utcnow(),
                 )
             )

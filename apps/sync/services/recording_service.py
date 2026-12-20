@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -27,6 +27,7 @@ from core.files.create_spec import FileSourceKind
 from core.files.object_store.gate import FileGate
 from core.logging import get_logger
 from core.tasks import enqueue
+from core.utils.time import format_instant, utcnow, utcnow_iso
 from core.websocket import WsCommandError
 
 logger = get_logger(__name__)
@@ -84,9 +85,9 @@ async def stop_and_finalize_recording(
             "call.recording.stop",
             call_id=call.call_id,
             recording_id=recording.recording_id,
-            started_at=recording.started_at.isoformat(),
-            max_end_at=max_end_at.isoformat(),
-            now=datetime.now(UTC).isoformat(),
+            started_at=format_instant(recording.started_at),
+            max_end_at=format_instant(max_end_at),
+            now=utcnow_iso(),
         )
     livekit = build_livekit_recording_client(calls, billing_service)
     logger.info(
@@ -116,7 +117,7 @@ async def stop_and_finalize_recording(
     await SyncCallRecording.mark_call_recording_status(
         recording.recording_id,
         status="uploaded",
-        ended_at=datetime.now(UTC),
+        ended_at=utcnow(),
     )
     updated_recording = await SyncCallRecording.get(recording.recording_id)
     if updated_recording is None:
@@ -288,7 +289,7 @@ class SyncCallRecordingService:
             started_by_user_id=user_id,
             provider_job_id=provider_job_id,
             storage_id=egress_target.storage_id,
-            started_at=datetime.now(UTC),
+            started_at=utcnow(),
         )
         _ = await SyncCallRecording.set(recording)
         out = CallRecordingRead.model_validate(recording.model_dump())

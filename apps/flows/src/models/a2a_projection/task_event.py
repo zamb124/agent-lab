@@ -19,7 +19,7 @@ from core.a2a import (
     status_update_from_json_dict,
 )
 from core.a2a.task_projection import TaskProjectionEvent
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, require_json_object
 from core.utils.time import utcnow
 
@@ -50,8 +50,8 @@ class A2ATaskEvent(PlatformModel):
     event_kind: str = DbField()
     event_json: JsonObject = DbField(db_type="JSONB")
     source_fingerprint: str = DbField()
-    created_at: datetime = DbField()
-    published_at: datetime | None = DbField(default=None)
+    created_at: datetime = instant_field()
+    published_at: datetime | None = instant_field(default=None)
 
 
     @classmethod

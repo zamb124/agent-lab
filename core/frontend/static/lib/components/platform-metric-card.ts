@@ -97,9 +97,10 @@ export class PlatformMetricCard extends PlatformElement {
             }
             .refresh-indicator.active {
                 opacity: 1;
-                animation: metric-card-pulse 1.2s ease-in-out infinite;
+                animation: metric-card-pulse var(--motion-duration-loading) var(--motion-ease-standard) infinite;
             }
             @media (prefers-reduced-motion: reduce) {
+                .refresh-indicator { transition: none; transform: none; }
                 .refresh-indicator.active { animation: none; }
             }
             @keyframes metric-card-pulse {
@@ -124,7 +125,7 @@ export class PlatformMetricCard extends PlatformElement {
         return html`
             <div class="card ${toneClass}">
                 <div class="label">${this.label}</div>
-                <div class="value-row">
+                <div class="value-row" aria-busy=${String(this.refreshing)}>
                     <div class="value">
                         ${this.displayValue ?? html`
                             <platform-animated-number .value=${this.value} .locale=${this.locale}></platform-animated-number>

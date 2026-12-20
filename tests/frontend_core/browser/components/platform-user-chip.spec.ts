@@ -3,6 +3,7 @@
  * platform.user_info; чужой user_id триггерит загрузку team.members.
  */
 
+import { sendKeys } from '@web/test-runner-commands';
 import { fixture, html, expect, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { registerFactory } from '@platform/lib/events/factory-registry.js';
@@ -17,6 +18,31 @@ import { qs, shadow, type TestEl } from '../helpers/dom.js';
 
 describe('platform-user-chip', () => {
     beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
+
+    it('не раскрывает идентификатор отсутствующего пользователя', async () => {
+        const el = await fixture<TestEl>(html`<platform-user-chip user-id="private_member_123"></platform-user-chip>`);
+        const unknown = qs(shadow(el), '.unknown');
+        expect(unknown.textContent).not.to.include('private_');
+        expect(unknown.getAttribute('title')).to.equal(null);
+    });
+
+    it('открывает профиль один раз при отпускании пробела и не загружает команду ради себя', async () => {
+        const bus = getPlatformBus();
+        bus.dispatch(CoreEvents.AUTH_USER_LOADED, { user: { id: 'self', name: 'Alex', raw: { user_id: 'self' } } });
+        const events: string[] = [];
+        bus.subscribeAny(event => { events.push(event.type); });
+        const el = await fixture<TestEl>(html`<platform-user-chip user-id="self"></platform-user-chip>`);
+        const button = qs(shadow(el), 'button');
+        button.focus();
+        try {
+            await sendKeys({down:'Space'});
+            expect(events).not.to.include(CoreEvents.UI_MODAL_OPEN);
+        } finally {
+            await sendKeys({up:'Space'});
+        }
+        expect(events.filter(type => type === CoreEvents.UI_MODAL_OPEN)).to.have.length(1);
+        expect(events).not.to.include(TEAM_EVENTS.MEMBERS_LOAD_REQUESTED);
+    });
 
     it('без user-id — _resolveUser бросает', async () => {
         const el = (document.createElement('platform-user-chip') as TestEl);
@@ -100,5 +126,7 @@ describe('platform-user-chip', () => {
         const badge = qs(shadow(el), '.work-count');
         expect(badge).to.exist;
         expect(badge.textContent.trim()).to.equal('3');
+        expect(badge.matches('a[href="/worktracker/inbox"]')).to.be.true;
+        expect(badge.closest('button')).to.equal(null);
     });
 });

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import final
 
 from apps.flows.src.durable_execution import DurableWorkflowRuntime
@@ -23,6 +23,7 @@ from core.models.flow_ui_share import (
 )
 from core.short_links.service import ShortLinkService
 from core.ui_document.document import blocks_allow_live_share
+from core.utils.time import utcnow
 from core.utils.tokens import TokenService
 
 _FLOWS_SERVICE_BASE_URL = "/flows"
@@ -99,7 +100,7 @@ class FlowUIShareService:
             raise ValueError("Flow UI share target identity mismatch")
         await _require_shareable_session(state, company_id)
 
-        now = datetime.now(UTC)
+        now = utcnow()
         expires_at = now + timedelta(seconds=request.expires_in_seconds)
         grant = FlowUIShareGrant(
             grant_id=secrets.token_urlsafe(32),
@@ -231,7 +232,7 @@ class FlowUIShareService:
             context_id=grant.context_id,
             user_id="share_visitor",
         )
-        now = datetime.now(UTC)
+        now = utcnow()
         seconds_left = max(1, int((grant.expires_at - now).total_seconds()))
         token_seconds = min(_SHARE_TOKEN_MAX_SECONDS, seconds_left)
         token = self._tokens.create_flow_ui_share_token(

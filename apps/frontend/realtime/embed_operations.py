@@ -9,7 +9,6 @@ from __future__ import annotations
 import html
 import json
 import uuid
-from datetime import datetime, timezone
 
 from pydantic import BaseModel, Field
 
@@ -34,6 +33,7 @@ from core.pagination import OffsetPage
 from core.platform_brand.resolver import resolve_embed_origins
 from core.request_scope import CompanyScope, require_company_viewer
 from core.ui_document.document import FlowUIConversationSettings, FlowUIPageId
+from core.utils.time import utcnow
 from core.websocket import raise_forbidden, raise_invalid
 
 logger = get_logger(__name__)
@@ -463,7 +463,7 @@ async def op_embed_configs_update(
         voice_default_on=config.voice_default_on,
     )
 
-    config.updated_at = datetime.now(timezone.utc)
+    config.updated_at = utcnow()
     _ = await EmbedConfig.set(config)
     logger.info("embed_configs.updated", embed_id=request_data.embed_id)
     return config

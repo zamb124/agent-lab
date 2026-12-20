@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
 
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.files.create_spec import FileSourceKind
@@ -19,6 +18,7 @@ from core.files.object_store.ssrf import assert_company_endpoint
 from core.files.storage_migration import StorageMigration, StorageMigrationState
 from core.files.storage_route import StorageRoute, storage_route_id
 from core.secrets.crypto import encrypt_secret
+from core.utils.time import utcnow
 
 
 class CompanyStorageService:
@@ -66,7 +66,7 @@ class CompanyStorageService:
     ) -> ObjectStorage:
         assert_company_endpoint(endpoint_url)
         storage_id = f"storage_{uuid.uuid4().hex[:16]}"
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         row = ObjectStorage(
             storage_id=storage_id,
             company_id=company_id,
@@ -90,7 +90,7 @@ class CompanyStorageService:
             _ = await ObjectStorage.delete_by_id(storage_id)
             raise ValueError("storage probe failed") from exc
         row.state = ObjectStorageState.ACTIVE.value
-        row.verified_at = datetime.now(timezone.utc)
+        row.verified_at = utcnow()
         row.updated_at = row.verified_at
         _ = await ObjectStorage.set(row)
         return row
@@ -114,7 +114,7 @@ class CompanyStorageService:
             }
         )
         await probe_storage(resolve_company_storage(candidate))
-        candidate.verified_at = datetime.now(timezone.utc)
+        candidate.verified_at = utcnow()
         candidate.updated_at = candidate.verified_at
         _ = await ObjectStorage.set(candidate)
         return candidate
@@ -134,7 +134,7 @@ class CompanyStorageService:
             row.state = ObjectStorageState.DRAINING.value
         if row.state != ObjectStorageState.RETIRED.value:
             row.state = ObjectStorageState.RETIRED.value
-        row.updated_at = datetime.now(timezone.utc)
+        row.updated_at = utcnow()
         _ = await ObjectStorage.set(row)
         _ = await ObjectStorage.delete_by_id(storage_id)
 
@@ -149,7 +149,7 @@ class CompanyStorageService:
             target = await self._owned(company_id, storage_id)
             if target.state != ObjectStorageState.ACTIVE.value:
                 raise PlatformConflictError(f"object storage {storage_id} is {target.state}")
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         route = StorageRoute(
             storage_route_id=storage_route_id(company_id, source_kind),
             company_id=company_id,
@@ -184,9 +184,9 @@ class CompanyStorageService:
             raise PlatformConflictError("a migration from this storage is already running")
         if source is not None:
             source.state = ObjectStorageState.DRAINING.value
-            source.updated_at = datetime.now(timezone.utc)
+            source.updated_at = utcnow()
             _ = await ObjectStorage.set(source)
-        started_at = datetime.now(timezone.utc)
+        started_at = utcnow()
         migration = StorageMigration(
             storage_migration_id=f"mig_{uuid.uuid4().hex[:16]}",
             company_id=company_id,

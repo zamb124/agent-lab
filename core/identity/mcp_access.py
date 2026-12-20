@@ -3,7 +3,7 @@
 import hashlib
 import re
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from urllib.parse import urlencode, urlsplit
 
 from core.clients.redis_client import RedisClient
@@ -12,6 +12,7 @@ from core.identity.pkce import verify_pkce_s256
 from core.logging import get_logger
 from core.models.base import StrictBaseModel
 from core.types import JsonObject
+from core.utils.time import Instant, utcnow
 from core.utils.tokens import TokenData, TokenType
 
 PROTECTED_METADATA = "/.well-known/oauth-protected-resource" + RESOURCE_PATH
@@ -73,7 +74,7 @@ class Authorization(_Permission):
 
 
 class Grant(_Permission):
-    expires: datetime
+    expires: Instant
 
 
 def _index(issuer: str, company_id: str, user_id: str) -> str:
@@ -82,7 +83,7 @@ def _index(issuer: str, company_id: str, user_id: str) -> str:
 
 class ActionUse(StrictBaseModel):
     method: str
-    completed_at: datetime
+    completed_at: Instant
 
 
 class Connection(StrictBaseModel):
@@ -224,7 +225,7 @@ class McpAccess:
             contracts=auth.contracts,
             scope=auth.scope,
             targets=auth.targets,
-            expires=datetime.now(UTC) + timedelta(seconds=_GRANT_TTL),
+            expires=utcnow() + timedelta(seconds=_GRANT_TTL),
         )
         handle = await self._save("grant", grant.model_dump_json(), _GRANT_TTL)
         script = "redis.call('SADD',KEYS[1],ARGV[1]);return redis.call('EXPIRE',KEYS[1],ARGV[2])"
@@ -278,7 +279,7 @@ class McpAccess:
             key, value = "seen", "1"
         else:
             key = "last_action"
-            value = ActionUse(method=method, completed_at=datetime.now(UTC)).model_dump_json()
+            value = ActionUse(method=method, completed_at=utcnow()).model_dump_json()
         # A response finishing after disconnect must not recreate activity records.
         script = (
             "local ttl=redis.call('TTL',KEYS[1]);"
@@ -326,7 +327,7 @@ class McpAccess:
         if raw is None:
             raise ValueError("Revoked grant")
         grant = Grant.model_validate_json(raw)
-        if grant.issuer != issuer or grant.expires <= datetime.now(UTC):
+        if grant.issuer != issuer or grant.expires <= utcnow():
             raise ValueError("Invalid grant")
         return grant
 
@@ -337,7 +338,7 @@ class McpAccess:
         if not handle:
             raise ValueError("Invalid refresh token")
         grant = await self.require_grant(handle, issuer)
-        ttl = int((grant.expires - datetime.now(UTC)).total_seconds())
+        ttl = int((grant.expires - utcnow()).total_seconds())
         if client_id != grant.client_id or ttl < 1 or (scope is not None and scope != grant.scope):
             raise ValueError("Invalid client")
         if not await self._redis.set_nx(_key("spent", refresh_token), "1", ttl):
@@ -364,7 +365,7 @@ class McpAccess:
             grant = await self.require_grant(handle, issuer)
         except ValueError:
             return None
-        now = datetime.now(UTC)
+        now = utcnow()
         return TokenData(
             user_id=grant.user_id,
             company_id=grant.company_id,

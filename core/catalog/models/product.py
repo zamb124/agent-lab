@@ -22,7 +22,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index, Q, execute_raw
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import CursorPage, decode_cursor, encode_cursor
 from core.types import (
     JsonValue,
@@ -61,8 +61,8 @@ class CatalogProduct(PlatformModel):
     volume: Decimal | None = DbField(default=None, db_type=QTY_DB)
     """Объём базовой ЕИ — по конвенции каталога."""
     is_archived: bool = DbField(default=False)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def create(cls, row: Self) -> Self:

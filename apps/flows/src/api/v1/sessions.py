@@ -1,6 +1,5 @@
 """REST-зеркало каталога сессий: query/path → тот же `op_*`, что и WS."""
 
-from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Path, Query
@@ -31,6 +30,7 @@ from apps.flows.src.models.session_config import (
 )
 from core.context import require_context
 from core.pagination import OffsetPage
+from core.utils.time import UTCInput
 
 router = APIRouter(tags=["sessions"])
 
@@ -41,8 +41,8 @@ async def list_sessions(
     user_id: Annotated[str | None, Query(description="Фильтр по пользователю")] = None,
     flow_id: Annotated[str | None, Query(description="Фильтр по flow")] = None,
     branch_id: Annotated[str | None, Query(description="Фильтр по ветке (branch_id)")] = None,
-    date_from: Annotated[datetime | None, Query(description="Начало периода")] = None,
-    date_to: Annotated[datetime | None, Query(description="Конец периода")] = None,
+    date_from: Annotated[UTCInput | None, Query(description="Начало периода")] = None,
+    date_to: Annotated[UTCInput | None, Query(description="Конец периода")] = None,
     limit: Annotated[int, Query(ge=1, le=200, description="Максимум записей")] = 50,
     offset: Annotated[int, Query(ge=0, description="Смещение")] = 0,
 ) -> OffsetPage[SessionConfig]:

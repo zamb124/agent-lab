@@ -1,3 +1,4 @@
+import { before, calendarDay, dayBoundary, lastCalendarDay, localMinute, moveInterval, resolveMinute } from '../utils/instant.js';
 import { MOBILE_MAX_WIDTH_PX, MOBILE_SHELL_MQ } from '../utils/viewport-breakpoints.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
@@ -339,6 +340,7 @@ const CALENDAR_VIEW_STORAGE_KEY = platformStorageKey('core', 'calendar_view');
 
 function isStoredCalendarEvent(event: CalendarState['events'][number]): event is CalendarEventRecord {
     return typeof event.event_id === 'string' && event.event_id.length > 0
+        && typeof event.timezone === 'string' && event.timezone.length > 0
         && typeof event.start_at === 'string'
         && typeof event.end_at === 'string';
 }
@@ -346,7 +348,7 @@ function isStoredCalendarEvent(event: CalendarState['events'][number]): event is
 // Keep the store array identity so unrelated bus updates never rebuild a calendar.
 function requireCalendarEvents(events: CalendarState['events']): CalendarEventRecord[] {
     if (!events.every(isStoredCalendarEvent)) {
-        throw new Error('calendar modal: event requires event_id, start_at and end_at');
+        throw new Error('calendar modal: event requires event_id, timezone, start_at and end_at');
     }
     return events;
 }
@@ -356,7 +358,7 @@ interface CalendarEventRecord {
     title?: string;
     description?: string;
     location?: string;
-    timezone?: string;
+    timezone: string;
     all_day?: boolean;
     start_at: string;
     end_at: string;
@@ -387,6 +389,8 @@ interface EventFormState {
     all_day: boolean;
     start_at: string;
     end_at: string;
+    startOffset?: string;
+    endOffset?: string;
     attendees: AttendeeTag[];
     recurrence: string;
     [key: string]: unknown;
@@ -2080,6 +2084,23 @@ export class PlatformCalendar extends PlatformElement {
                 flex-wrap: wrap;
             }
 
+            .time-choice {
+                border: 0;
+                margin: 0;
+                padding: 0;
+                min-inline-size: 0;
+                accent-color: var(--accent);
+            }
+            .time-choice legend { color: var(--text-secondary); }
+            .time-choice label {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                min-height: 44px;
+                cursor: pointer;
+            }
+            .time-choice label:has(:checked) { color: var(--accent); }
+
             .event-compose-switch {
                 display: inline-flex;
                 align-items: center;
@@ -2330,7 +2351,7 @@ export class PlatformCalendar extends PlatformElement {
         this._teamMembersSelect = this.select((s) => s.team.members);
         this._localeSelect = this.select((s) => s.i18n.locale);
         this._mailSelect = this.select((s) => s.mail);
-        const currentTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+        const currentTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
         const now = new Date();
         const defaultEnd = addDays(now, 0);
         defaultEnd.setMinutes(defaultEnd.getMinutes() + 30);
@@ -2480,8 +2501,9 @@ export class PlatformCalendar extends PlatformElement {
                 this._eventRequestId = null;
                 if (type !== CALENDAR_EVENTS.EVENT_DELETED) {
                     const record = payloadFields(e).event;
-                    if (isPlainRecord(record) && typeof record.start_at === 'string') {
-                        this._anchorDate = toDateInputValue(new Date(record.start_at));
+                    if (isPlainRecord(record) && typeof record.start_at === 'string' && typeof record.timezone === 'string') {
+                        const zone = record.all_day ? record.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone;
+                        this._anchorDate = calendarDay(record.start_at, zone);
                     }
                 }
                 this._resetEventFormAfterSave();
@@ -2769,28 +2791,13 @@ export class PlatformCalendar extends PlatformElement {
     }
 
     _applyDrop(event: CalendarEventRecord, dropTarget: { date: string; minutes?: number }): void {
-        const eventStart = new Date(event.start_at);
-        const eventEnd = new Date(event.end_at);
-        const durationMs = eventEnd.getTime() - eventStart.getTime();
-        const targetDate = parseDateInputLocal(dropTarget.date);
-
-        let startAt;
-        if (dropTarget.minutes !== undefined) {
-            const hours = Math.floor(dropTarget.minutes / 60);
-            const mins = dropTarget.minutes % 60;
-            startAt = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), hours, mins, 0, 0);
-        } else {
-            startAt = new Date(
-                targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(),
-                eventStart.getHours(), eventStart.getMinutes(), eventStart.getSeconds(), 0
-            );
-        }
-
-        const endAt = new Date(startAt.getTime() + durationMs);
-
-        if (startAt.getTime() === eventStart.getTime()) {
+        const zone = event.all_day ? event.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const moved = moveInterval(event.start_at, event.end_at, zone, Boolean(event.all_day), dropTarget.date, dropTarget.minutes);
+        if (!moved) {
+            this.toast('err_drop_time', { type: 'error' });
             return;
         }
+        if (!before(event.start_at, moved.start) && !before(moved.start, event.start_at)) return;
 
         this._requestChange(CALENDAR_EVENTS.EVENT_UPDATE_REQUESTED, {
             event_id: event.event_id,
@@ -2802,10 +2809,10 @@ export class PlatformCalendar extends PlatformElement {
             description: missingAsNull(event.description),
             location: missingAsNull(event.location),
             status: event.status ?? 'confirmed',
-            timezone: event.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+            timezone: event.timezone,
             all_day: Boolean(event.all_day),
-            start_at: startAt.toISOString(),
-            end_at: endAt.toISOString(),
+            start_at: moved.start,
+            end_at: moved.end,
             attendees: event.attendees === undefined ? [] : event.attendees,
             recurrence_rule: missingAsNull(event.recurrence_rule),
             recurrence_id: missingAsNull(event.recurrence_id),
@@ -2822,7 +2829,9 @@ export class PlatformCalendar extends PlatformElement {
         const events = this._eventsSelect.value;
         if (this._indexedEvents !== events) {
             this._eventTimes = requireCalendarEvents(events).map(event => ({
-                event, start: Date.parse(event.start_at), end: Date.parse(event.end_at),
+                event,
+                start: event.all_day ? parseDateInputLocal(calendarDay(event.start_at, event.timezone)).getTime() : Date.parse(event.start_at),
+                end: event.all_day ? addDays(parseDateInputLocal(lastCalendarDay(event.end_at, event.timezone)), 1).getTime() : Date.parse(event.end_at),
             }));
             this._indexedEvents = events;
             this._byDay.clear();
@@ -3206,10 +3215,10 @@ export class PlatformCalendar extends PlatformElement {
             title: textOrEmpty(event.title),
             description: textOrEmpty(event.description),
             location: textOrEmpty(event.location),
-            timezone: event.timezone || 'UTC',
+            timezone: event.timezone,
             all_day: Boolean(event.all_day),
-            start_at: toDateTimeInputValue(new Date(event.start_at)),
-            end_at: toDateTimeInputValue(new Date(event.end_at)),
+            start_at: localMinute(event.start_at, event.timezone),
+            end_at: event.all_day ? lastCalendarDay(event.end_at, event.timezone) + 'T00:00' : localMinute(event.end_at, event.timezone),
             attendees: Array.isArray(event.attendees) ? event.attendees.map((item) => toAttendeeTag(item)) : [],
             recurrence: this._ruleToRecurrence(event.recurrence_rule),
         };
@@ -3235,25 +3244,49 @@ export class PlatformCalendar extends PlatformElement {
         return 'none';
     }
 
+    private _resolveTime(field: 'start_at' | 'end_at') {
+        const form = this._eventForm;
+        const minute = form.all_day ? dayBoundary(form[field].slice(0, 10), field === 'end_at') : form[field];
+        return resolveMinute(minute, form.timezone,
+            field === 'start_at' ? form.startOffset : form.endOffset,
+            this._originalEvent?.timezone === form.timezone && Boolean(this._originalEvent.all_day) === form.all_day
+                ? this._originalEvent[field] : undefined);
+    }
+
+    private _renderTimeChoice(field: 'start_at' | 'end_at') {
+        if (!this._eventForm[field]) return nothing;
+        const { offsets, selected } = this._resolveTime(field);
+        if (offsets.length === 1) return nothing;
+        const start = field === 'start_at';
+        const label = this._calT(start ? 'time_start' : 'time_end');
+        if (!offsets.length) return html`<span role="alert">${label} · ${this._calT('time_gap')}</span>`;
+        const name = start ? 'startOffset' : 'endOffset';
+        return html`<fieldset class="event-compose-options time-choice">
+            <legend>${label} · ${this._calT('time_fold')}</legend>
+            ${offsets.map(offset => html`<label>
+                <input type="radio" name=${name} .checked=${selected === offset}
+                    @change=${() => this._onEventFormChange(name, offset)}>
+                UTC${offset}
+            </label>`)}
+        </fieldset>`;
+    }
+
     _onEventFormChange(field: string, value: unknown): void {
         const form: EventFormState = { ...this._eventForm, [field]: value };
 
         if (field === 'start_at' || field === 'end_at') {
             if (value === null) form[field] = '';
             else if (typeof value !== 'string') throw new Error('calendar picker requires a date string');
-            const startMs = new Date(form.start_at).getTime();
-            const endMs = new Date(form.end_at).getTime();
-
-            if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && startMs >= endMs) {
-                const MIN_DURATION_MS = 15 * 60 * 1000;
-                if (field === 'start_at') {
-                    form.end_at = toDateTimeInputValue(new Date(startMs + MIN_DURATION_MS));
-                } else {
-                    form.start_at = toDateTimeInputValue(new Date(endMs - MIN_DURATION_MS));
+            else if (form.all_day && value) {
+                form[field] = value + (this._eventForm[field].slice(10) || 'T00:00');
+                if (field === 'start_at' && value > form.end_at.slice(0, 10)) {
+                    form.end_at = form.start_at;
+                    delete form.endOffset;
                 }
             }
         }
-
+        if (field === 'start_at' || field === 'timezone' || field === 'all_day') delete form.startOffset;
+        if (field === 'end_at' || field === 'timezone' || field === 'all_day') delete form.endOffset;
         this._eventForm = form;
     }
 
@@ -3383,7 +3416,8 @@ export class PlatformCalendar extends PlatformElement {
         this._originalEvent = null;
         this._selectedEventId = null;
         this._eventForm = {
-            ...this._eventForm,
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            all_day: false,
             kind: 'meeting',
             color: DEFAULT_EVENT_COLOR,
             title: '',
@@ -3529,9 +3563,13 @@ export class PlatformCalendar extends PlatformElement {
             this.toast('err_mailbox_required', { type: 'error' });
             return;
         }
-        const start = new Date(this._eventForm.start_at);
-        const end = new Date(this._eventForm.end_at);
-        if (!(start < end)) {
+        const start = this._resolveTime('start_at').value;
+        const end = this._resolveTime('end_at').value;
+        if (!start || !end) {
+            this.toast('err_local_time', { type: 'error' });
+            return;
+        }
+        if (!before(start, end)) {
             this.toast('err_end_after_start', { type: 'error' });
             return;
         }
@@ -3546,8 +3584,8 @@ export class PlatformCalendar extends PlatformElement {
             status: original?.status ?? 'confirmed',
             timezone: this._eventForm.timezone.trim(),
             all_day: Boolean(this._eventForm.all_day),
-            start_at: start.toISOString(),
-            end_at: end.toISOString(),
+            start_at: start,
+            end_at: end,
             attendees: this._attendeeTags(),
             recurrence_rule: recurrenceToRule(this._eventForm.recurrence),
             recurrence_id: original?.recurrence_id ?? null,
@@ -3988,19 +4026,21 @@ export class PlatformCalendar extends PlatformElement {
                     <div class="event-compose-time-layout">
                         <div class="event-compose-time-row">
                             <platform-date-picker
-                                mode="datetime"
+                                .mode=${this._eventForm.all_day ? 'date' : 'datetime'}
                                 value-format="iso"
-                                .value=${this._eventForm.start_at}
+                                .value=${this._eventForm.all_day ? this._eventForm.start_at.slice(0, 10) : this._eventForm.start_at}
                                 @change=${(e: Event) => this._onEventFormChange('start_at', customEventValue(e))}
                             ></platform-date-picker>
                             <div class="event-compose-time-sep">-</div>
                             <platform-date-picker
-                                mode="datetime"
+                                .mode=${this._eventForm.all_day ? 'date' : 'datetime'}
                                 value-format="iso"
-                                .value=${this._eventForm.end_at}
+                                .value=${this._eventForm.all_day ? this._eventForm.end_at.slice(0, 10) : this._eventForm.end_at}
                                 @change=${(e: Event) => this._onEventFormChange('end_at', customEventValue(e))}
                             ></platform-date-picker>
                         </div>
+                        ${this._renderTimeChoice('start_at')}
+                        ${this._renderTimeChoice('end_at')}
                         <div class="event-compose-options">
                             <div class="event-compose-switch">
                                 <platform-switch

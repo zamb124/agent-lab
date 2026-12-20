@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime
 
 from apps.search.errors import SearchIndexNotFoundError, SearchIndexSearchDisabledError
 from core.clients.rag_client import RagClient
@@ -12,6 +11,7 @@ from core.search.index_models import (
     SearchIndexDefinition,
     SearchIndexPatchRequest,
 )
+from core.utils.time import utcnow
 
 _SEARCH_INDEX_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 
@@ -36,7 +36,7 @@ class SearchIndexService:
 
     async def create(self, body: SearchIndexCreateRequest) -> SearchIndexDefinition:
         slug = _slug(body.search_index_id)
-        now = datetime.now(UTC)
+        now = utcnow()
         retrieval = body.retrieval
         row = SearchIndexDefinition(
             search_index_id=slug,
@@ -93,7 +93,7 @@ class SearchIndexService:
             row.retrieval_freshness_recency_half_life_days = retrieval.freshness_recency_half_life_days
             row.retrieval_domain_authority_weight = retrieval.domain_authority_weight
             row.snippet_max_chars = retrieval.snippet_max_chars
-        row.updated_at = datetime.now(UTC)
+        row.updated_at = utcnow()
         _ = await row.save()
         return row
 

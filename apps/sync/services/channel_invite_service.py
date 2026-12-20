@@ -6,7 +6,7 @@ Join — мгновенный: ensure_member + FGA fail-closed с компенс
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from uuid import uuid4
 
 from pydantic import Field
@@ -23,6 +23,7 @@ from core.events import publish_events
 from core.models import StrictBaseModel
 from core.models.identity_models import Company, User
 from core.short_links.service import ShortLinkService
+from core.utils.time import utcnow
 from core.websocket import WsCommandError
 
 # Типы каналов, где приглашения и гранты не имеют смысла или заморожены провижинингом.
@@ -135,7 +136,7 @@ class ChannelInviteService:
     async def _public_url(self, invite: SyncChannelInvite) -> str | None:
         if not invite.invite_enabled:
             return None
-        expires = datetime.now(UTC) + _INVITE_LINK_TTL
+        expires = utcnow() + _INVITE_LINK_TTL
         return await self._short_links.mint_sync_channel_invite(
             invite.link_token, expires, invite.company_id
         )

@@ -11,7 +11,6 @@ import asyncio
 import hashlib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from types import TracebackType
 from urllib.parse import urlparse
@@ -22,8 +21,8 @@ from botocore.exceptions import ClientError
 
 from core.config import get_settings
 from core.files.object_storage import PLATFORM_STORAGE_ID
-from core.files.s3_sigv4_clock import ensure_sigv4_clock_aligned_with_endpoint
 from core.logging import get_logger
+from core.utils.time import Instant
 
 logger = get_logger(__name__)
 
@@ -38,7 +37,7 @@ def is_missing_object(exc: ClientError) -> bool:
 class S3ObjectMetadata:
     content_type: str
     content_length: int
-    last_modified: datetime
+    last_modified: Instant
     etag: str
     metadata: dict[str, str]
 
@@ -47,7 +46,7 @@ class S3ObjectMetadata:
 class S3ListedObject:
     key: str
     size: int
-    last_modified: datetime
+    last_modified: Instant
     etag: str
 
 
@@ -820,7 +819,6 @@ class S3ClientFactory:
             raise ValueError("s3.access_key_id is not configured")
         if not s3.secret_access_key:
             raise ValueError("s3.secret_access_key is not configured")
-        ensure_sigv4_clock_aligned_with_endpoint(s3.endpoint_url)
         return S3Client(
             bucket_name=s3.bucket_name,
             access_key_id=s3.access_key_id,

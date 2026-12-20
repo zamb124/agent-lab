@@ -21,7 +21,10 @@ from core.push.models import PushSubscription
 from core.push.schemas import SubscribeResponse, VapidPublicKeyResponse
 
 FRONTEND_URL = "http://localhost:9004"
-pytestmark = [pytest.mark.e2e, pytest.mark.usefixtures("frontend_service")]
+pytestmark = [
+    pytest.mark.e2e, pytest.mark.usefixtures("frontend_service"),
+    pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch, pytest.mark.real_taskiq,
+]
 
 
 class WebSubscription(TypedDict):

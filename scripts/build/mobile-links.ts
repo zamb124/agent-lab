@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 export type Product = {
     name: string; entry: string; ios: string; android: string;
-    icon: string; domains: string[]; appStoreId: string; landing: string[]; services: string[]; stores: string[];
+    icon: string; domains: string[]; appStoreId: string; ruStoreId?: string; landing: string[]; services: string[]; stores: string[];
     links: string[]; appleTeam: string; playSha256: string;
     push: { routes: string[]; provider: string };
 };
@@ -19,6 +19,7 @@ export function validateLinks(products: Record<string, Product>): void {
             throw new Error('Invalid signing identity for ' + key);
         }
         if (!/^[1-9]\d{5,15}$/.test(profile.appStoreId)
+            || (profile.ruStoreId !== undefined && !/^[1-9]\d*$/.test(profile.ruStoreId))
             || !/^[a-z0-9_]+$/.test(profile.icon)
             || !profile.domains.length || profile.domains.some(host => !/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(host))
             || profile.stores.some(store => !['apple', 'play', 'rustore'].includes(store))
@@ -46,6 +47,8 @@ export function validateLinks(products: Record<string, Product>): void {
     }
     const ids = Object.values(products).map(profile => profile.appStoreId);
     if (new Set(ids).size !== ids.length) throw new Error('Duplicate app ID for appStoreId');
+    const ruIds = Object.values(products).map(profile => profile.ruStoreId).filter(Boolean);
+    if (new Set(ruIds).size !== ruIds.length) throw new Error('Duplicate app ID for ruStoreId');
 }
 
 export function mobileProducts(): Record<string, Product> {

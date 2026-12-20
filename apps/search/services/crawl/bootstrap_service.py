@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import suppress
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from oxyde.exceptions import IntegrityError
 
@@ -23,6 +23,7 @@ from apps.search.tasks.task_names import (
 from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.search.index_models import SearchIndexDefinition
 from core.tasks import enqueue
+from core.utils.time import utcnow
 
 RUNET_SEARCH_INDEX_ID = "runet"
 RUNET_PLATFORM_CRAWL_PROFILE_ID = "runet_platform"
@@ -30,7 +31,7 @@ RUNET_PLATFORM_CRAWL_PROFILE_ID = "runet_platform"
 
 async def ensure_runet_platform_seeded() -> None:
     """Идемпотентный сид платформенного индекса ``runet`` и профиля ``runet_platform``."""
-    now = datetime.now(UTC)
+    now = utcnow()
     index = await SearchIndexDefinition.by_search_index_id(
         SYSTEM_COMPANY_ID, RUNET_SEARCH_INDEX_ID
     )
@@ -69,7 +70,7 @@ class CrawlBootstrapService:
 
     async def ensure_crawl_pipeline_ready(self) -> CrawlBootstrapResult:
         crawl_profile_id = self._crawl_config.default_crawl_profile_id
-        stale_before = datetime.now(UTC) - timedelta(hours=6)
+        stale_before = utcnow() - timedelta(hours=6)
         _ = await CrawlJob.finish_stale_running_jobs(stale_before=stale_before)
         if crawl_profile_id == RUNET_PLATFORM_CRAWL_PROFILE_ID:
             await ensure_runet_platform_seeded()

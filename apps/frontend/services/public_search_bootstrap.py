@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 from core.config import get_settings
 from core.context import clear_context, set_context
@@ -19,6 +18,7 @@ from core.search import (
     public_search_branch_id,
     public_search_embed_id,
 )
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -109,7 +109,7 @@ async def ensure_public_search_embed_configs() -> dict[PublicSearchMode, EmbedCo
     """Создаёт или обновляет фиксированные embed-конфигурации public search."""
     _ = await _set_system_context(session_id="public_search_embed_bootstrap")
     try:
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         configs: dict[PublicSearchMode, EmbedConfig] = {}
 
         for spec in PUBLIC_SEARCH_EMBED_SPECS:

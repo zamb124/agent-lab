@@ -23,7 +23,7 @@ from apps.stock.models.enums import (
     StockBarcodeEntityType,
 )
 from core.errors.boundary import PlatformConflictError
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
@@ -51,7 +51,7 @@ class StockBarcodeIndex(PlatformModel):
     barcode: str = DbField(max_length=128)
     entity_type: StockBarcodeEntityType = DbField()
     entity_id: str = DbField(max_length=64)
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
 
     @classmethod
     async def create(cls, row: Self) -> Self:

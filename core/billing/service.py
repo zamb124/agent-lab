@@ -8,7 +8,6 @@ from __future__ import annotations
 import copy
 import json
 import uuid
-from datetime import datetime, timezone
 from typing import TypedDict
 
 from oxyde import atomic
@@ -46,6 +45,7 @@ from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
 from core.models.sandbox_month import COMPUTE_RESOURCE, PRICE_PER_SECOND
 from core.tracing.models import Span
 from core.types import JsonObject, require_json_object
+from core.utils.time import utcnow
 from core.websocket.publisher import Notification, NotificationType, notify_user
 
 logger = get_logger(__name__)
@@ -611,7 +611,7 @@ class BillingService:
     async def get_company_usage_stats(self, company_id: str) -> CompanyUsageStats:
         """Получает статистику использования компании за месяц (оптимизировано)"""
 
-        current_month = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        current_month = utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
         all_usage_records = await UsageRecord.list_unordered_since(company_id, current_month)
 
@@ -659,7 +659,7 @@ class BillingService:
         if not company:
             raise ValueError(f"Company {company_id} not found")
         company.current_month_spent = 0.0
-        company.billing_period_start = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        company.billing_period_start = utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
         _ = await Company.set(company)
         logger.info("billing.monthly_reset", company_id=company_id)

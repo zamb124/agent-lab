@@ -30,7 +30,7 @@ The component provides the shared platform interface for voice dictation. The im
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- [Disabled recording and delivery of a transcript](../../../../frontend_core/browser/components/platform-voice-dictation.spec.ts).
 
 ## Keyboard and accessibility
 

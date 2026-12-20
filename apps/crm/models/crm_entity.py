@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from collections.abc import Set as AbstractSet
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
@@ -14,7 +14,7 @@ from pydantic import PrivateAttr, computed_field
 
 from core.context import require_active_company
 from core.logging import get_logger
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import CursorPage, decode_cursor, encode_cursor
 from core.rag import BaseRAGProvider
 from core.rag.models import RAGMetadata
@@ -27,6 +27,7 @@ from core.types import (
     require_json_array,
     require_json_object,
 )
+from core.utils.time import parse_instant, utcnow
 
 logger = get_logger(__name__)
 
@@ -51,10 +52,6 @@ _SKIP_SEARCH_ATTRIBUTE_KEYS = frozenset(
         "ai_analysis_last_error_at",
     }
 )
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
 
 
 def _note_date_value(value: JsonValue | date | datetime) -> date:
@@ -111,16 +108,16 @@ class CRMEntity(PlatformModel):
     entity_type: str = DbField(max_length=100)
     name: str = DbField(max_length=500)
     user_id: str = DbField(max_length=100)
-    created_at: datetime = DbField(default_factory=_utcnow)
-    updated_at: datetime = DbField(default_factory=_utcnow)
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
     entity_subtype: str | None = DbField(default=None, max_length=100)
     description: str | None = DbField(default=None, db_type="TEXT")
     status: str = DbField(default="active", max_length=50)
     tags: list[str] = DbField(default_factory=list)
     attributes: JsonObject = DbField(default_factory=dict, db_type="JSONB")
     note_date: date | None = DbField(default=None)
-    occurred_start: datetime | None = DbField(default=None)
-    occurred_end: datetime | None = DbField(default=None)
+    occurred_start: datetime | None = instant_field(default=None)
+    occurred_end: datetime | None = instant_field(default=None)
     attachment_ids: list[str] = DbField(default_factory=list)
     source_entity_id: str | None = DbField(default=None, max_length=100)
     source_company_id: str | None = DbField(default=None, max_length=100)
@@ -247,7 +244,7 @@ class CRMEntity(PlatformModel):
         rows = await cls.objects.filter(
             entity_id=entity_id,
             company_id=company_id,
-        ).update(returning=True, using="crm", attributes=attributes, updated_at=datetime.now(UTC))
+        ).update(returning=True, using="crm", attributes=attributes, updated_at=utcnow())
         if len(rows) != 1:
             raise ValueError(f"Entity not found: {entity_id}")
         row = rows[0]
@@ -275,7 +272,7 @@ class CRMEntity(PlatformModel):
             returning=True,
             using="crm",
             description=description,
-            updated_at=datetime.now(UTC),
+            updated_at=utcnow(),
         )
         if len(rows) != 1:
             return None
@@ -857,8 +854,6 @@ class CRMEntity(PlatformModel):
         return [crm_entity_from_row(row) for row in fetched]
 
 
-
-
 def entity_namespace(entity: CRMEntity) -> str:
     ns = entity.namespace.strip()
     if ns == "":
@@ -982,8 +977,6 @@ def _ident(name: str) -> str:
     if _IDENT.fullmatch(name) is None:
         raise ValueError(f"Unsupported filter field: {name}")
     return name
-
-
 
 
 def entity_filter_where(
@@ -1151,15 +1144,9 @@ def _coerce_scalar(field_type: str, value: JsonValue | date | datetime) -> _Filt
             return date.fromisoformat(value)
         raise ValueError("Unsupported date filter value type")
     if field_type == "datetime":
-        if isinstance(value, datetime):
-            parsed = value
-        elif isinstance(value, str):
-            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        else:
-            raise ValueError("Unsupported datetime filter value type")
-        if parsed.tzinfo is None:
-            return parsed.replace(tzinfo=UTC)
-        return parsed
+        if not isinstance(value, datetime | str):
+            raise ValueError("Expected a timestamp with a timezone")
+        return parse_instant(value)
     if value is None or isinstance(value, str | int | float | bool):
         return value
     raise ValueError("Scalar filter value must be string, number, boolean, or null")
@@ -1178,15 +1165,9 @@ def _int_cell(rows: Sequence[JsonValue], key: str, message: str) -> int:
 def _optional_datetime(value: JsonValue | datetime, label: str) -> datetime | None:
     if value is None:
         return None
-    if isinstance(value, datetime):
-        return value
-    if isinstance(value, str):
-        parsed = datetime.fromisoformat(value)
-        if parsed.tzinfo is None:
-            return parsed.replace(tzinfo=UTC)
-        return parsed
+    if isinstance(value, str | datetime):
+        return parse_instant(value)
     raise ValueError(f"{label} returned invalid value")
-
 
 
 def _rank_to_float(value: JsonValue) -> float:

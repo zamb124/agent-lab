@@ -308,6 +308,7 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
                 ${this._entries.map((entry: { localId: string; file: File; status: string }) => html`
                     <div class="file-cube-wrap ${entry.status}">
                         <platform-file-card
+                            action="preview"
                             file-name=${entry.file.name}
                             mime-type=${entry.file.type}
                             file-size=${entry.file.size}

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import F, Index
@@ -18,8 +18,9 @@ from apps.search.models.contracts import (
 from apps.search.models.crawl_profile import CrawlProfileWithIndex
 from core.errors.boundary import PlatformNotFoundError
 from core.models import StrictBaseModel
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
+from core.utils.time import utcnow
 
 
 class CrawlJob(PlatformModel):
@@ -40,7 +41,7 @@ class CrawlJob(PlatformModel):
     crawl_profile_id: str = DbField(max_length=64)
     trigger: CrawlJobTrigger = DbField(db_type="TEXT")
     status: CrawlJobStatus = DbField(db_type="TEXT")
-    started_at: datetime = DbField()
+    started_at: datetime = instant_field()
     schedule_task_id: str | None = DbField(default=None, max_length=255)
     domains_scheduled: int = DbField(default=0)
     urls_discovered: int = DbField(default=0)
@@ -50,7 +51,7 @@ class CrawlJob(PlatformModel):
     urls_enriched: int = DbField(default=0)
     urls_enrichment_failed: int = DbField(default=0)
     errors: int = DbField(default=0)
-    finished_at: datetime | None = DbField(default=None)
+    finished_at: datetime | None = instant_field(default=None)
 
     @classmethod
     async def start(
@@ -59,7 +60,7 @@ class CrawlJob(PlatformModel):
         trigger: CrawlJobTrigger,
         schedule_task_id: str | None,
     ) -> Self:
-        now = datetime.now(UTC)
+        now = utcnow()
         return await cls.objects.create(
             instance=cls(
                 crawl_job_id=str(uuid.uuid4()),
@@ -105,7 +106,7 @@ class CrawlJob(PlatformModel):
         if row is None:
             raise PlatformNotFoundError(f"crawl job not found: {crawl_job_id}")
         row.status = status
-        row.finished_at = datetime.now(UTC)
+        row.finished_at = utcnow()
         _ = await row.save()
         return row
 
@@ -132,7 +133,7 @@ class CrawlJob(PlatformModel):
         return await cls.objects.filter(
             status="running",
             started_at__lt=stale_before,
-        ).update(using="search", status="failed", finished_at=datetime.now(UTC))
+        ).update(using="search", status="failed", finished_at=utcnow())
 
     @classmethod
     async def page_by_started_at_desc(

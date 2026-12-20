@@ -23,7 +23,7 @@ from apps.stock.models.enums import (
     StockOperationCode,
 )
 from apps.stock.models.scan import ScanFlow
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class StockOperationType(PlatformModel):
@@ -85,8 +85,8 @@ class StockOperationType(PlatformModel):
     """Явный поток исполнения на ТСД для quantity-строк (``pack``/``ship``
     — плечи маршрута, не выводимые из ``code``); ``None`` — выводить
     из ``code`` и ``kind`` строк."""
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def create(cls, row: Self) -> Self:

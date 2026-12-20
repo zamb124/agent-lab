@@ -1,15 +1,16 @@
 """Подписка на push. Таблица ``push_subscriptions`` в ``platform_shared``."""
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index
 
 from core.logging import get_logger
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import PushSubscriptionKeys
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -32,8 +33,8 @@ class PushSubscription(PlatformModel):
     keys: PushSubscriptionKeys = DbField(db_type="JSONB")
     user_agent: str | None = DbField(default=None, max_length=512)
     platform: str | None = DbField(default=None, max_length=50)
-    created_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
-    last_used_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc), db_index=True)
+    created_at: datetime = instant_field(default_factory=utcnow)
+    last_used_at: datetime = instant_field(default_factory=utcnow, db_index=True)
 
     @classmethod
     async def list_by_last_used_at_desc(cls, user_id: str) -> list[Self]:
@@ -49,7 +50,7 @@ class PushSubscription(PlatformModel):
         platform: str = "unknown",
         user_agent: str | None = None,
     ) -> Self:
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         existing = await cls.objects.filter(endpoint=endpoint).get_or_none()
         if existing is None:
             created = cls(

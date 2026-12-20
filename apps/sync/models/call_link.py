@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index
 
 from apps.sync.models.channel_member import SyncChannelMember
-from core.models.platform_model import PlatformModel
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 
 class SyncCallLink(PlatformModel):
@@ -41,13 +38,13 @@ class SyncCallLink(PlatformModel):
     channel_id: str = DbField(max_length=64)
     company_id: str = DbField(max_length=100)
     created_by_user_id: str = DbField(max_length=64)
-    expires_at: datetime
+    expires_at: datetime = instant_field()
     call_id: str | None = DbField(default=None, max_length=64)
     call_type: str = DbField(default="video", max_length=8)
-    created_at: datetime = DbField(default_factory=_utcnow)
+    created_at: datetime = instant_field(default_factory=utcnow)
     title: str | None = DbField(default=None, db_type="TEXT")
-    scheduled_start_at: datetime | None = DbField(default=None)
-    scheduled_end_at: datetime | None = DbField(default=None)
+    scheduled_start_at: datetime | None = instant_field(default=None)
+    scheduled_end_at: datetime | None = instant_field(default=None)
     calendar_event_id: str | None = DbField(default=None, max_length=64)
     is_persistent_channel_link: bool = DbField(default=False)
 
@@ -57,9 +54,7 @@ class SyncCallLink(PlatformModel):
         if row is None:
             raise ValueError(f"Link {link_token} not found.")
         expires_at = row.expires_at
-        if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=UTC)
-        if expires_at < datetime.now(UTC):
+        if expires_at < utcnow():
             raise ValueError("Link expired.")
         return row
 

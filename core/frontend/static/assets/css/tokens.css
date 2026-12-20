@@ -30,7 +30,8 @@
     --platform-bottom-nav-inset: clamp(var(--space-2), 2.5vw, var(--space-4));
     --platform-bottom-nav-radius: var(--radius-2xl);
     --platform-bottom-nav-z-index: 25;
-    --platform-bottom-nav-tap-target: 48px;
+    --control-min-tap-target: 48px;
+    --platform-bottom-nav-tap-target: var(--control-min-tap-target);
 
     /* Mobile shell 2026 — platform-top-bar (Liquid Glass липкая полоса сверху) */
     --platform-top-bar-height: 52px;
@@ -227,7 +228,6 @@
 
     /* ========== СПИННЕР (единый бренд-логотип) ========== */
     --spinner-size: 48px;
-    --spinner-duration: 1.2s;
     --spinner-overlay-bg: rgba(15, 15, 15, 0.55);
     --spinner-fullscreen-bg: #0F0F0F;
     
@@ -389,10 +389,12 @@
     --motion-enter-offset-y: 8px;
     --motion-exit-offset-y: 8px;
     --motion-contain-intrinsic-block-size: 480px;
-    --motion-transition-interactive:
+    --motion-transition-colors:
         background-color var(--motion-duration-micro) var(--motion-ease-standard),
         border-color var(--motion-duration-micro) var(--motion-ease-standard),
-        color var(--motion-duration-micro) var(--motion-ease-standard),
+        color var(--motion-duration-micro) var(--motion-ease-standard);
+    --motion-transition-interactive:
+        var(--motion-transition-colors),
         opacity var(--motion-duration-micro) var(--motion-ease-standard),
         transform var(--motion-duration-micro) var(--motion-ease-standard);
     --motion-transition-surface:
@@ -429,7 +431,7 @@
     --z-fixed: 300;
     --z-modal-backdrop: 900;
     --z-modal: 1000;
-    --z-toast: 1100;
+    --z-toast: calc(var(--z-editor-body-portal) - 1);
     --z-tooltip: 1200;
     --z-max: 9999;
     /* Совпадает с дефолтом platform-notification-manager */
@@ -463,6 +465,7 @@
 
     /* ========== FIELD PILL (единый канон инпутов) ========== */
     --field-pill-bg: var(--bg-surface);
+    --field-pill-inset: inset 0 1px 3px rgb(0 0 0 / 22%), inset 0 -1px 0 rgb(255 255 255 / 5%);
     --field-pill-border: var(--control-border);
     --field-pill-radius: var(--control-radius);
     --field-pill-padding-y: 1px;
@@ -546,8 +549,10 @@
     --platform-btn-primary-text: #191B21;
     --platform-btn-primary-border: var(--platform-btn-primary-bg);
     --platform-btn-primary-border-hover: var(--platform-btn-primary-bg-hover);
-    --platform-btn-primary-shadow: none;
-    --platform-btn-primary-shadow-hover: none;
+    /* Залитые действия. Вдавленный край заменяет контакт, не сдвигая контент. */
+    --platform-btn-edge: inset 0 1px 0 rgb(255 255 255 / 12%), inset 0 -1px 0 rgb(0 0 0 / 11%), 0 1px 2px rgb(0 0 0 / 10%);
+    --platform-btn-edge-pressed: inset 0 1px 2px rgb(0 0 0 / 18%);
+    --platform-btn-danger-bg-pressed: #791422;
 
     /* Текст на solid accent/primary fill (не путать с --text-inverse) */
     --text-on-accent: #191B21;
@@ -557,21 +562,19 @@
     --platform-btn-accent-text: #23160F;
     --platform-btn-accent-border: var(--accent-secondary);
     --platform-btn-accent-border-hover: var(--accent-secondary-hover);
-    --platform-btn-accent-shadow: none;
-    --platform-btn-accent-shadow-hover: none;
+    --platform-btn-accent-bg-pressed: #E96D3C;
 
     --platform-btn-secondary-bg: #31343D;
     --platform-btn-secondary-bg-hover: #3D414B;
     --platform-btn-secondary-text: var(--text-primary);
     --platform-btn-secondary-border: transparent;
     --platform-btn-secondary-border-hover: transparent;
-    --platform-btn-secondary-shadow: none;
-    --platform-btn-secondary-shadow-hover: none;
+    --platform-btn-secondary-bg-pressed: #484D59;
 
     --platform-btn-accent-secondary-bg: rgba(255, 136, 92, 0.15);
     --platform-btn-accent-secondary-bg-hover: rgba(255, 136, 92, 0.1);
     --platform-btn-accent-secondary-text: #FF9A76;
-    --platform-btn-accent-secondary-shadow-hover: 0 0 10px rgba(255, 136, 92, 0.2);
+    --platform-btn-accent-secondary-bg-pressed: rgba(255, 136, 92, 0.24);
 
     /* ========== CRM SEMANTIC TOKENS ========== */
 
@@ -1038,6 +1041,13 @@
     --text-blue: #15568B;
     --text-purple: #6435A8;
     --text-pink: #9C2861;
+    --platform-btn-edge: inset 0 1px 0 rgb(255 255 255 / 10%), inset 0 0 0 1px rgb(0 0 0 / 8%), 0 1px 2px rgb(0 0 0 / 10%);
+    --platform-btn-secondary-bg-pressed: #CFD3DB;
+    --platform-btn-secondary-text: var(--text-primary);
+    --platform-btn-accent-bg: var(--accent-secondary);
+    --platform-btn-accent-bg-hover: var(--accent-secondary-hover);
+    --platform-btn-accent-secondary-text: #802E0E;
+
     --platform-btn-secondary-bg-hover: #E3E5EA;
     --platform-btn-secondary-bg: #EEEFF2;
     --platform-btn-primary-text: #FFFFFF;
@@ -1057,6 +1067,7 @@
     --modal-scrim: rgb(21 24 34 / 32%);
     --bg-elevated: #FFFFFF;
     --bg-surface: #FFFFFF;
+    --field-pill-inset: inset 0 1px 3px rgb(27 29 34 / 9%);
     
     /* Glass для светлой темы */
     --glass-tint-subtle: rgba(15, 23, 42, 0.02);

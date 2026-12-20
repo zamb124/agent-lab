@@ -38,6 +38,10 @@ export class PlatformFileViewerModal extends PlatformModal {
     declare file: Record<string, unknown> | null;
     declare config: Record<string, unknown> | null;
     declare minimized: boolean;
+
+    override get capturesModalInput(): boolean {
+        return !this.minimized;
+    }
     declare _dirty: boolean | null;
     declare _syncing: boolean;
     declare _error: string;

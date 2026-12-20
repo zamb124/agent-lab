@@ -422,17 +422,17 @@ async function waitForOnlyOfficeIframe(modal: any) {
     );
     expect(window.DocsAPI?.DocEditor, 'fake DocsAPI is installed before editor boot').to.be.a('function');
     expect(window.__ooDocsApiOrigin).to.equal(DOC_SERVER_URL);
-    await aTimeout(100);
-    if (modal._error) {
-        throw new Error(`OnlyOffice host emitted error: ${modal._error}`);
-    }
     await waitUntil(
-        () => window.__platformFileViewerSpecEditors!.length > 0,
+        () => {
+            if (modal._error) throw new Error(`OnlyOffice host emitted error: ${modal._error}`);
+            return window.__platformFileViewerSpecEditors!.length > 0;
+        },
         'fake OnlyOffice DocEditor constructed',
     );
+    // Mount precedes the layout frame that applies iframe permissions.
     await waitUntil(
-        () => Boolean(q(shadow(host!), 'iframe[name="frameEditor"]')),
-        'fake OnlyOffice iframe reparented into the host',
+        () => Boolean(q(shadow(host!), 'iframe[name="frameEditor"][allow]')),
+        'OnlyOffice iframe mounted and configured by the host',
     );
     return qs(shadow(host!), 'iframe[name="frameEditor"]');
 }

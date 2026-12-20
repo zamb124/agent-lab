@@ -7341,7 +7341,7 @@
             "title": "Description"
           },
           "run_at": {
-            "description": "Момент запуска в ISO 8601, например 2026-01-15T10:00:00.",
+            "description": "Момент запуска с часовым поясом, например 2026-01-15T10:00:00+03:00.",
             "minLength": 1,
             "title": "Run At",
             "type": "string"

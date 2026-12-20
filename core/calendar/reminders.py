@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from pydantic import ValidationError
 
 from core.models.calendar_models import CalendarEvent, CalendarEventSource, CalendarEventStatus
-from core.utils.time import ensure_utc
+from core.utils.time import format_instant
 from core.websocket.publisher import Notification, NotificationType, PushPresentation
 
 REMINDER_IMAGE_META = "reminder_image_url"
@@ -22,7 +22,7 @@ def _timer_id(event: CalendarEvent) -> str:
 
 
 def meeting_reminder(event: CalendarEvent, action_url: str, *, moved: bool = False) -> Notification:
-    start = ensure_utc(event.start_at)
+    start = event.start_at
     # Older calendar records can contain arbitrary metadata. An invalid cover must
     # never block reminders for this or any subsequent meeting in the batch.
     try:
@@ -36,7 +36,7 @@ def meeting_reminder(event: CalendarEvent, action_url: str, *, moved: bool = Fal
         message=event.title,
         presentation=visual,
         service="calendar",
-        data={"event_id": event.event_id, "company_id": event.company_id, "start_at": start.isoformat()},
+        data={"event_id": event.event_id, "company_id": event.company_id, "start_at": format_instant(start)},
         action_url=action_url,
     )
 
@@ -56,7 +56,7 @@ def has_reminder(event: CalendarEvent, now: datetime) -> bool:
     return (
         event.source == CalendarEventSource.PLATFORM and event.status != CalendarEventStatus.CANCELLED
         and event.metadata.get(SYNC_MEETING_FLAG_META) == "1" and bool(event.metadata.get(SYNC_REMINDER_SENT_META))
-        and ensure_utc(event.start_at) > now
+        and event.start_at > now
     )
 
 
@@ -66,8 +66,8 @@ def meeting_change(previous: CalendarEvent, current: CalendarEvent | None, now: 
         return None
     if current is None or not has_reminder(current, now) or not current.deep_link:
         return finish_reminder(previous)
-    start = ensure_utc(current.start_at)
-    if start == ensure_utc(previous.start_at) and current.deep_link == previous.deep_link:
+    start = current.start_at
+    if start == previous.start_at and current.deep_link == previous.deep_link:
         return None
     if start > now + timedelta(hours=8):
         return finish_reminder(previous)

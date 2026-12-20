@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import TYPE_CHECKING, ClassVar, Literal
 
 from apps.crm.constants_graph import NOTE_ROOT_ENTITY_TYPE_ID
@@ -53,6 +53,7 @@ from core.models.identity_models.contracts import NamespaceKind
 from core.tasks import enqueue
 from core.test_scope import MOCK_LLM_SIDE_EFFECT_NOTE_ANALYZE, mock_llm_side_effect_enqueue_labels
 from core.types import JsonObject
+from core.utils.time import format_instant, utcnow
 
 logger = get_logger(__name__)
 MAX_SOURCE_TEXT_INLINE_CHARS = 100_000
@@ -302,7 +303,7 @@ class TaskService:
                 status="failed",
                 stage="failed",
                 progress_pct=0,
-                completed_at=datetime.now(UTC),
+                completed_at=utcnow(),
                 error_message=str(exc),
             )
             if has_text:
@@ -315,13 +316,13 @@ class TaskService:
             status="running",
             stage="reading_source",
             progress_pct=10,
-            started_at=datetime.now(UTC),
+            started_at=utcnow(),
             taskiq_task_id=taskiq_id,
         )
         row.status = "running"
         row.stage = "reading_source"
         row.progress_pct = 10
-        row.started_at = datetime.now(UTC)
+        row.started_at = utcnow()
         row.taskiq_task_id = taskiq_id
         return row
 
@@ -378,7 +379,7 @@ class TaskService:
                 status="failed",
                 stage="failed",
                 progress_pct=0,
-                completed_at=datetime.now(UTC),
+                completed_at=utcnow(),
                 error_message=str(exc),
             )
             raise
@@ -389,13 +390,13 @@ class TaskService:
             status="running",
             stage="running",
             progress_pct=0,
-            started_at=datetime.now(UTC),
+            started_at=utcnow(),
             taskiq_task_id=taskiq_id,
         )
         row.status = "running"
         row.stage = "running"
         row.progress_pct = 0
-        row.started_at = datetime.now(UTC)
+        row.started_at = utcnow()
         row.taskiq_task_id = taskiq_id
         return row
 
@@ -578,7 +579,7 @@ class TaskService:
                 status="failed",
                 stage="failed",
                 error_message=str(exc),
-                completed_at=datetime.now(UTC),
+                completed_at=utcnow(),
             )
             raise
 
@@ -587,11 +588,11 @@ class TaskService:
             row.company_id,
             status="running",
             stage="pending",
-            started_at=datetime.now(UTC),
+            started_at=utcnow(),
             taskiq_task_id=taskiq_id,
         )
         row.status = "running"
-        row.started_at = datetime.now(UTC)
+        row.started_at = utcnow()
         row.taskiq_task_id = taskiq_id
         return row
 
@@ -648,7 +649,7 @@ class TaskService:
                 status="failed",
                 stage="failed",
                 error_message=str(exc),
-                completed_at=datetime.now(UTC),
+                completed_at=utcnow(),
             )
             raise
 
@@ -657,12 +658,12 @@ class TaskService:
             row.company_id,
             status="running",
             stage="draft_repair",
-            started_at=datetime.now(UTC),
+            started_at=utcnow(),
             taskiq_task_id=taskiq_id,
         )
         row.status = "running"
         row.stage = "draft_repair"
-        row.started_at = datetime.now(UTC)
+        row.started_at = utcnow()
         row.taskiq_task_id = taskiq_id
         return row
 
@@ -732,7 +733,7 @@ class TaskService:
             raise ValueError(f"Task is in status {row.status}, cancel is not available")
 
         if row.cancel_requested and row.status in ("pending", "running"):
-            now = datetime.now(UTC)
+            now = utcnow()
             pct = int(row.progress_pct)
             await CRMTask.patch_progress(
                 task_id,
@@ -762,7 +763,7 @@ class TaskService:
 
         Вызывается при старте процесса ``crm_worker`` (до reclaim Redis) и HTTP-сервиса ``crm``.
         """
-        cutoff = datetime.now(UTC) - STALE_CRM_TASK_INACTIVITY
+        cutoff = utcnow() - STALE_CRM_TASK_INACTIVITY
         cancel_rows = await CRMTask.cancel_if_requested()
         stale_rows = await CRMTask.close_stale(cutoff=cutoff)
         rows = cancel_rows + stale_rows
@@ -835,10 +836,10 @@ class TaskService:
             task_id,
             row.company_id,
             status="rolled_back",
-            completed_at=datetime.now(UTC),
+            completed_at=utcnow(),
         )
         row.status = "rolled_back"
-        row.completed_at = datetime.now(UTC)
+        row.completed_at = utcnow()
         logger.info("crm.task.rolled_back.task_id", task_id=task_id)
         return row
 
@@ -902,13 +903,13 @@ class TaskService:
         rel_n = len(_task_data_str_list(row.payload, "created_relationship_ids"))
         if ent_n == 0 and rel_n == 0:
             raise ValueError("No created entities or relationships to confirm review")
-        now = datetime.now(UTC)
+        now = utcnow()
         await CRMTask.patch_progress(
             task_id,
             row.company_id,
-            payload_patch={"review_completed_at": now.isoformat()},
+            payload_patch={"review_completed_at": format_instant(now)},
         )
-        row.payload["review_completed_at"] = now.isoformat()
+        row.payload["review_completed_at"] = format_instant(now)
         return row
 
     # ── Дневная / периодическая сводка ─────────────────────────────────────────────────
@@ -960,7 +961,7 @@ class TaskService:
                 status="failed",
                 stage="failed",
                 error_message=str(exc),
-                completed_at=datetime.now(UTC),
+                completed_at=utcnow(),
             )
             raise
 
@@ -970,11 +971,11 @@ class TaskService:
             status="running",
             stage="summarizing_day",
             progress_pct=10,
-            started_at=datetime.now(UTC),
+            started_at=utcnow(),
             taskiq_task_id=taskiq_id,
         )
         row.status = "running"
-        row.started_at = datetime.now(UTC)
+        row.started_at = utcnow()
         row.taskiq_task_id = taskiq_id
         return row
 
@@ -1029,7 +1030,7 @@ class TaskService:
                 status="failed",
                 stage="failed",
                 error_message=str(exc),
-                completed_at=datetime.now(UTC),
+                completed_at=utcnow(),
             )
             raise
 
@@ -1039,11 +1040,11 @@ class TaskService:
             status="running",
             stage="summarizing_day",
             progress_pct=10,
-            started_at=datetime.now(UTC),
+            started_at=utcnow(),
             taskiq_task_id=taskiq_id,
         )
         row.status = "running"
-        row.started_at = datetime.now(UTC)
+        row.started_at = utcnow()
         row.taskiq_task_id = taskiq_id
         return row
 

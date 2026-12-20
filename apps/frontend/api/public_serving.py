@@ -267,6 +267,11 @@ async def _spa_response(request: Request, di: Di, *, locale: SeoLocale, indexabl
     if html is None:
         raise WsCommandError("not_found", "Frontend UI not built yet", error_code="not_found")
     headers = {"Cache-Control": "no-cache"}
+    if path in {"login", "dashboard"}:
+        headers["Vary"] = "User-Agent"
+        if "Linnex/" in request.headers.get("user-agent", ""):
+            # Keep the server-selected release query on both entry points.
+            html = html.replace('src="/static/frontend/index.js', 'src="/static/frontend/launch.js', 1)
     if not indexable:
         headers["X-Robots-Tag"] = "noindex, nofollow"
     if SNAPSHOT_BYPASS_PARAM not in request.query_params:

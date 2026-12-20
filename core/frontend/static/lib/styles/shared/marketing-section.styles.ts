@@ -3,6 +3,8 @@
  * Только semantic tokens из tokens.css; без локальных brand hex.
  */
 import { css } from 'lit';
+import { buttonFeedbackStyles } from './button.styles.js';
+
 import { glassStyles } from './glass.styles.js';
 
 export const marketingPageHostStyles = css`
@@ -622,39 +624,10 @@ export const marketingDownloadStyles = css`
         font-size: var(--text-lg);
         font-weight: var(--font-medium);
         text-decoration: none;
-        transition: var(--motion-transition-interactive);
         box-sizing: border-box;
     }
 
-    a.marketing-download-link.marketing-download-link--primary,
-    a.marketing-download-link.marketing-download-link--primary:hover,
-    a.marketing-download-link.marketing-download-link--primary:visited,
-    a.marketing-download-link.marketing-download-link--primary:active {
-        color: var(--platform-btn-primary-text);
-        -webkit-text-fill-color: currentColor;
-        background: var(--platform-btn-primary-bg);
-        box-shadow: var(--platform-btn-primary-shadow);
-    }
-
-    a.marketing-download-link.marketing-download-link--primary:hover {
-        background: var(--platform-btn-primary-bg-hover);
-        box-shadow: var(--platform-btn-primary-shadow-hover);
-        transform: translateY(-1px);
-    }
-
-    a.marketing-download-link.marketing-download-link--secondary,
-    a.marketing-download-link.marketing-download-link--secondary:hover,
-    a.marketing-download-link.marketing-download-link--secondary:visited,
-    a.marketing-download-link.marketing-download-link--secondary:active {
-        color: var(--platform-btn-secondary-text);
-        -webkit-text-fill-color: currentColor;
-        background: var(--platform-btn-secondary-bg);
-        border: 1px solid var(--glass-border-medium);
-    }
-
-    a.marketing-download-link.marketing-download-link--secondary:hover {
-        background: var(--platform-btn-secondary-bg-hover);
-    }
+    ${buttonFeedbackStyles}
 
     .marketing-download-login {
         margin-top: var(--space-8);

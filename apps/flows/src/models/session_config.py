@@ -2,13 +2,13 @@
 Модель SessionConfig - конфигурация сессии.
 """
 
-from datetime import datetime
 from typing import ClassVar
 
 from pydantic import ConfigDict, Field
 
 from core.models import StrictBaseModel
 from core.types import JsonObject
+from core.utils.time import Instant, UTCInput
 
 from .enums import SessionStatus
 
@@ -34,8 +34,8 @@ class SessionConfig(StrictBaseModel):
     metadata: JsonObject = Field(default_factory=dict, description="Метаданные сессии")
     message_count: int = Field(default=0, description="Количество сообщений")
     first_message: str | None = Field(default=None, description="Первое сообщение пользователя")
-    created_at: datetime | None = Field(default=None, description="Время создания")
-    last_activity: datetime | None = Field(
+    created_at: Instant | None = Field(default=None, description="Время создания")
+    last_activity: Instant | None = Field(
         default=None, description="Время последней активности"
     )
 
@@ -44,8 +44,8 @@ class SessionListPayload(StrictBaseModel):
     user_id: str | None = None
     flow_id: str | None = None
     branch_id: str | None = None
-    date_from: datetime | None = None
-    date_to: datetime | None = None
+    date_from: UTCInput | None = None
+    date_to: UTCInput | None = None
     limit: int = Field(default=50, ge=1, le=200)
     offset: int = Field(default=0, ge=0)
 

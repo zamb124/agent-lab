@@ -131,6 +131,7 @@ from core.tasks import enqueue
 from core.types import JsonValue
 from core.utils.geo import is_valid_delivery_zone
 from core.utils.ids import generate_id
+from core.utils.time import format_instant
 from core.websocket import (
     EmptyPayload,
     raise_conflict,
@@ -1414,7 +1415,7 @@ async def op_public_order_status(
         currency=order.currency,
         delivery_type=order.delivery_type,
         table_label=order.table_label,
-        created_at=order.created_at.isoformat(),
+        created_at=format_instant(order.created_at),
     )
 
 

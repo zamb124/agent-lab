@@ -16,7 +16,7 @@ describe('platform-calendar-modal', () => {
     function loadMeetings(count: number) {
         const items = Array.from({ length: count }, (_, index) => ({
             event_id: String(index), title: 'Встреча', source: 'platform', kind: 'meeting',
-            start_at: '2026-12-16T14:00:00', end_at: '2026-12-16T15:00:00',
+            timezone: 'UTC', start_at: '2026-12-16T10:00:00Z', end_at: '2026-12-16T11:00:00Z',
         }));
         getPlatformBus().dispatch(CALENDAR_EVENTS.EVENTS_LOADED, { items });
     }
@@ -71,6 +71,17 @@ describe('platform-calendar-modal', () => {
         }
     });
 
+    it('opens the calendar date of a saved all-day event across the date line', async () => {
+        modal._eventRequestId = 'date-line';
+        const event = {
+            event_id: 'holiday', title: 'Holiday', timezone: 'Pacific/Kiritimati', all_day: true,
+            start_at: '2026-12-15T10:00:00Z', end_at: '2026-12-16T10:00:00Z',
+        };
+        getPlatformBus().dispatch(CALENDAR_EVENTS.EVENT_CREATED, { event }, { causation_id: 'date-line' });
+        await elementUpdated(modal);
+        expect(modal._anchorDate).to.equal('2026-12-16');
+    });
+
     it('protects pending changes until the matching outcome or disconnect', async () => {
         const prompts = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
         expect(prompts()).to.be.false;
@@ -93,7 +104,7 @@ describe('platform-calendar-modal', () => {
         const root = shadow(modal);
         modal._openCreateEventDialog();
         await elementUpdated(modal);
-        getPlatformBus().dispatch(CALENDAR_EVENTS.EVENT_CREATED, { event: { event_id: 'other', start_at: '2026-12-16T14:00:00', end_at: '2026-12-16T15:00:00' } });
+        getPlatformBus().dispatch(CALENDAR_EVENTS.EVENT_CREATED, { event: { event_id: 'other', timezone: 'UTC', start_at: '2026-12-16T10:00:00Z', end_at: '2026-12-16T11:00:00Z' } });
         await elementUpdated(modal);
         expect(root.querySelector('.event-compose')).to.exist;
     });

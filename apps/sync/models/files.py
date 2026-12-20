@@ -1,17 +1,14 @@
 """Файл Sync: метаданные ``sync_files`` и ссылка вложения в сообщении."""
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar
 
 from oxyde import Field as DbField
 from oxyde import Index
 from pydantic import BaseModel, Field
 
-from core.models.platform_model import PlatformModel
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 
 class SyncFile(PlatformModel):
@@ -36,7 +33,7 @@ class SyncFile(PlatformModel):
     original_name: str = DbField(max_length=255)
     content_type: str = DbField(max_length=255)
     file_size: int
-    created_at: datetime = DbField(default_factory=_utcnow)
+    created_at: datetime = instant_field(default_factory=utcnow)
     storage_url: str | None = DbField(default=None, db_type="TEXT")
     checksum: str | None = DbField(default=None, max_length=128)
 

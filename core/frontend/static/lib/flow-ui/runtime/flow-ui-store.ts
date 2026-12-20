@@ -10,6 +10,7 @@
  * - ``pageId`` — активная страница документа.
  */
 
+import { utcInstant } from '../../utils/instant.js';
 import type { TaskWorkspace } from '../../utils/created-task-catalog.js';
 import { isPlainRecord, recordField } from '../../events/payload.js';
 import { isInterruptedTaskState, isSettledTaskState, isTerminalTaskState } from '../../a2a/a2a-stream.js';
@@ -280,8 +281,17 @@ export class FlowUIStore {
         const missing = new Set<string>();
         for (const block of this.inputBlocks()) {
             const field = block.field === undefined || block.field === null ? '' : String(block.field);
+            if (block.type === 'datetime_input' && this.blockLocal.get(String(block.block_id))?.pendingMinute !== undefined) {
+                missing.add(field);
+                continue;
+            }
             const value = this.fieldValue(field);
             const empty = isEmptyFieldValue(value);
+            if (block.type === 'datetime_input' && !empty) {
+                if (typeof value !== 'string') throw new TypeError('Expected an instant');
+                fields[field] = utcInstant(value);
+                continue;
+            }
             if (block.required === true && empty) missing.add(field);
             if (!empty || Object.prototype.hasOwnProperty.call(this.edits, field)) fields[field] = value === undefined ? null : value;
         }

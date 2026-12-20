@@ -3,7 +3,6 @@ Documents (`office/company_members/list_requested`) и REST `GET /{svc}/api/team
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -19,6 +18,7 @@ from core.models.base import StrictBaseModel
 from core.models.identity_models import Company, User
 from core.pagination import OffsetPage
 from core.request_scope import require_company_viewer
+from core.utils.time import Instant
 from core.websocket import Operation
 
 
@@ -32,7 +32,7 @@ class TeamMemberResponse(BaseModel):
     name: str
     email: str | None = None
     roles: list[str] = Field(default_factory=list)
-    joined_at: datetime | None = None
+    joined_at: Instant | None = None
     avatar_url: str | None = None
     is_flow_employee: bool = False
     flow_id: str | None = None

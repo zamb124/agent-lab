@@ -19,7 +19,7 @@
 
 ## Публичный контракт
 
-- Публичные реактивные свойства: `fileName`, `mimeType`, `fileSize`, `sizeLabel`, `dateLabel`, `retentionLabel`, `typeLabel`, `selected`, `dropTarget`, `itemKind`, `itemKey`, `indexStatus`, `indexStatusLabel`, `hintIcon`, `hintIconLabel`.
+- Публичные реактивные свойства: `action`, `fileName`, `mimeType`, `fileSize`, `sizeLabel`, `dateLabel`, `retentionLabel`, `typeLabel`, `selected`, `dropTarget`, `itemKind`, `itemKey`, `indexStatus`, `indexStatusLabel`, `hintIcon`, `hintIconLabel`.
 - DOM-события из реализации: `open`, `activate`, `row-dragover`, `row-dragleave`, `row-drop`.
 - Значимые элементы шаблона: `platform-icon`.
 
@@ -29,11 +29,13 @@
 
 Контрактные проверки:
 
-- Контрактный тест проверяет регистрацию custom element; отдельное интерактивное поведение тестом не закреплено.
+- [Представление каталога, размер и цель перетаскивания](../../../../frontend_core/browser/components/platform-file-card.spec.ts).
 
 ## Клавиатура и доступность
 
-Реализация не сопоставляет `KeyboardEvent.key` с конкретными клавишами. Доступность в шаблоне закреплена через `role`, `aria-label`, role `img`.
+Имя файла — кнопка. По умолчанию Enter или пробел отправляют `open`. В режиме `action="browse"` клик или пробел выбирают, Enter или двойной клик открывают через `activate`. Режим `action="preview"` оставляет статичное имя. Действия в слоте `actions` независимы.
+
+[Проверка общих действий](../../../../frontend_core/browser/components/file-entry.spec.ts)
 
 ## Мобильные устройства
 

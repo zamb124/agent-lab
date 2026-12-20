@@ -6,7 +6,7 @@ Oxyde напрямую либо композитные `*Detail`/`*Response` и�
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from typing import Generic, Literal, TypeVar
 
@@ -44,6 +44,7 @@ from apps.stock.models.transfer import StockTransfer
 from apps.stock.models.value_layer import StockValueLayer
 from core.catalog.contracts import CatalogOverlay
 from core.models import StrictBaseModel
+from core.utils.time import Instant, InstantText, UTCInput
 
 ItemT = TypeVar("ItemT")
 
@@ -149,8 +150,8 @@ class StockProductView(StrictBaseModel):
     removal_days: int | None
     alert_days: int | None
     removal_strategy: StockRemovalStrategy | None
-    created_at: datetime
-    updated_at: datetime
+    created_at: Instant
+    updated_at: Instant
 
 
 # --- Локации ---
@@ -262,12 +263,12 @@ class StockTransferCreatePayload(StrictBaseModel):
     operation_type_id: str
     partner_entity_id: str | None = None
     owner_entity_id: str | None = None
-    scheduled_at: datetime | None = None
+    scheduled_at: UTCInput | None = None
     origin_document_type: str | None = Field(default=None, max_length=64)
     origin_document_id: str | None = Field(default=None, max_length=64)
     barcode: str | None = Field(default=None, max_length=128)
     priority: int = 0
-    date_deadline: datetime | None = None
+    date_deadline: UTCInput | None = None
     moves: list[StockMoveSpec] = Field(min_length=1)
     idempotency_key: str | None = Field(default=None, max_length=128)
 
@@ -365,8 +366,8 @@ class StockValuationLayersPayload(StockPagePayload):
     warehouse_id: str | None = None
     transfer_id: str | None = None
     entry_kinds: list[ValueEntryKind] | None = None
-    date_from: datetime | None = None
-    date_to: datetime | None = None
+    date_from: UTCInput | None = None
+    date_to: UTCInput | None = None
     open_only: bool = False
     search: str | None = Field(default=None, max_length=200)
 
@@ -442,7 +443,7 @@ class StockLotCreatePayload(StrictBaseModel):
     product_id: str
     name: str = Field(min_length=1, max_length=128)
     barcode: str | None = Field(default=None, max_length=128)
-    expiration_at: datetime | None = None
+    expiration_at: UTCInput | None = None
 
 
 class StockLotsListPayload(StrictBaseModel):
@@ -649,7 +650,7 @@ class StockPulseTransferRow(StrictBaseModel):
     name: str
     operation_code: str
     state: StockTransferState
-    scheduled_at: str | None = None
+    scheduled_at: InstantText | None = None
     age_seconds: float
 
 
@@ -661,7 +662,7 @@ class StockPulseQuantRow(StrictBaseModel):
     available_quantity: Decimal
     avg_cost: Decimal
     value: Decimal
-    last_move_at: str | None = None
+    last_move_at: InstantText | None = None
 
 
 class StockWarehousePulseResponse(StrictBaseModel):
@@ -685,8 +686,8 @@ class StockOperatorPulseResponse(StrictBaseModel):
     count_lines_done: int
     container_lines_done: int
     lines_per_hour: Decimal
-    first_done_at: str | None = None
-    last_done_at: str | None = None
+    first_done_at: InstantText | None = None
+    last_done_at: InstantText | None = None
 
 
 class StockBarcodeResolvePayload(StrictBaseModel):

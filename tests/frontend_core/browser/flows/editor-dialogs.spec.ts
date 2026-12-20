@@ -2,8 +2,10 @@ import { flowsVoiceProvidersCatalogLoadOp } from '@platform/lib/events/resources
 import '../../../../apps/flows/ui/components/editor/flows-flow-property-panel.js';
 import '@platform/lib/components/platform-modal-stack.js';
 import type { PlatformModal } from '@platform/lib/components/glass-modal.js';
+// Загрузка графа CodeMirror не входит в таймер проверки ответа LSP после смены языка.
+import '@platform/lib/codemirror/codemirror-lazy.js';
 import { mockApiFetch } from '../helpers/fake-fetch.js';
-import { setViewport } from '@web/test-runner-commands';
+import { sendKeys, setViewport } from '@web/test-runner-commands';
 import '../../../../apps/flows/ui/modals/flows-tool-create-modal.js';
 import { ensureTokensLoaded, shadow, qs, qsa } from '../helpers/dom.js';
 import { elementUpdated, expect, fixture, fixtureCleanup, html, waitUntil } from '../helpers/render.js';
@@ -48,7 +50,7 @@ async function openDialog(name: string, props: Record<string, unknown>) {
 
 function picker(dialog: Element, choice: string): HTMLElement {
     const card = dialog.shadowRoot?.querySelector(`platform-picker-card[value="${choice}"]`);
-    const button = card?.shadowRoot?.querySelector('[role=button]');
+    const button = card?.shadowRoot?.querySelector('button.picker-card');
     if (!(button instanceof HTMLElement)) throw new Error(`Choice unavailable: ${choice}`);
     return button;
 }
@@ -117,7 +119,8 @@ describe('Editing steps and inspecting results', () => {
                 onNew: () => calls.push('blank'),
                 onChooseTemplates: () => calls.push('templates'),
             });
-            picker(dialog, choice).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true }));
+            picker(dialog, choice).focus();
+            await sendKeys({press:'Enter'});
             await waitUntil(() => calls.length > 0, 'picker did not activate');
             expect(calls).to.deep.equal([choice]);
         });

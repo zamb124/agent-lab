@@ -19,6 +19,7 @@
         "mobile/scripts/aso*.ts",
         "vitest.config.ts",
         "web-test-runner.config.ts",
+        "web-test-runner.touch.config.ts",
         "web-test-runner.middleware.ts"
     ]
 }

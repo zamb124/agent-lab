@@ -7,8 +7,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 from apps.flows.src.models.enums import CodeMode
 from apps.flows.src.models.mcp import MCPDiscoveredTool, MCPServerConfig
 from apps.flows.src.models.tool_reference import ToolReference
@@ -19,6 +17,7 @@ from apps.flows.tools.builtin_specs import require_not_builtin_tool_id
 from core.context import get_context, require_active_company
 from core.integrations.mcp import mcp_tool_reference_id
 from core.logging import get_logger
+from core.utils.time import utcnow
 from core.variables.service import VariablesService
 
 logger = get_logger(__name__)
@@ -111,7 +110,7 @@ async def sync_mcp_server_tools(
             )
 
     server_config.cached_tools = tool_ids
-    server_config.last_sync_at = datetime.now(tz=timezone.utc)
+    server_config.last_sync_at = utcnow()
     _ = await MCPServerConfig.set(server_config)
 
     logger.info("flows.mcp.server.synced.server_id.tools", server_id=server_id, tools=len(tool_ids))

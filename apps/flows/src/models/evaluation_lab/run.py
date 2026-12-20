@@ -24,7 +24,7 @@ from apps.flows.src.models.evaluation_lab.gate_result import (
 )
 from core.context import require_active_company
 from core.models import StrictBaseModel
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 
 
 class EvaluationRun(CompanyScopedModel):
@@ -57,8 +57,8 @@ class EvaluationRun(CompanyScopedModel):
     state: EvaluationRunState = DbField()
     total_cases: int = DbField()
     total_case_runs: int = DbField()
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     company_id: str = DbField(default="", db_index=True)
     idempotency_key: str | None = DbField(default=None)
     taskiq_task_id: str | None = DbField(default=None)
@@ -76,8 +76,8 @@ class EvaluationRun(CompanyScopedModel):
     output_tokens: int = DbField(default=0, ge=0)
     total_tokens: int = DbField(default=0, ge=0)
     billing_quantity: int = DbField(default=0, ge=0)
-    started_at: datetime | None = DbField(default=None)
-    finished_at: datetime | None = DbField(default=None)
+    started_at: datetime | None = instant_field(default=None)
+    finished_at: datetime | None = instant_field(default=None)
 
     @classmethod
     async def list_by_created_at_and_run_id_desc(cls, suite_id: str, limit: int) -> list[Self]:

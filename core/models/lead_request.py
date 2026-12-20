@@ -8,7 +8,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index, execute_raw
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import CursorPage, decode_cursor, encode_cursor
 from core.types import JsonValue, SqlParameterValue, parse_json_object, require_json_object
 
@@ -44,7 +44,7 @@ class LeadRequest(PlatformModel):
     utm_content: str | None = DbField(default=None, max_length=200)
     referer_host: str | None = DbField(default=None, max_length=200)
     landing_path: str | None = DbField(default=None, max_length=500)
-    created_at: datetime = DbField(db_index=True)
+    created_at: datetime = instant_field(db_index=True)
 
     @classmethod
     async def create(

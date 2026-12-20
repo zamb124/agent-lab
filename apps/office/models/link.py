@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Literal, Self
 
 from oxyde import Field as DbField
 from oxyde import Index as OxydeIndex
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 LinkTargetKind = Literal["catalog", "file"]
 
@@ -26,8 +27,8 @@ class DocumentLink(PlatformModel):
     token_hash: str | None = DbField(default=None, max_length=128)
     permission: str = DbField(default="viewer", max_length=16)
     created_by_user_id: str = DbField(max_length=100)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     class Meta:
         is_table: bool = True
@@ -57,7 +58,7 @@ class DocumentLink(PlatformModel):
         existing = await cls.for_target(target_kind, target_id)
         if existing is not None:
             return existing
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         return await cls.objects.create(
             instance=cls(
                 link_id=uuid.uuid4().hex,
@@ -86,6 +87,6 @@ class DocumentLink(PlatformModel):
         link.enabled = enabled
         link.token_hash = token_hash
         link.permission = permission
-        link.updated_at = datetime.now(timezone.utc)
+        link.updated_at = utcnow()
         _ = await link.save()
         return link

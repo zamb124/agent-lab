@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import mimetypes
 import uuid
-from datetime import UTC, datetime
 from pathlib import Path
 
 from core.files.audio_probe import probe_media
@@ -29,6 +28,7 @@ from core.files.retention import (
 from core.files.urls import files_download_url
 from core.logging import get_logger
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -115,7 +115,7 @@ class FileStorage:
         except Exception as exc:
             raise_storage_unavailable(exc)
 
-        created_at = datetime.now(UTC)
+        created_at = utcnow()
 
         file_record = FileRecord(
             file_id=file_id,
@@ -167,7 +167,7 @@ class FileStorage:
         file_id = existing_file_id if existing_file_id else f"file_{uuid.uuid4().hex[:12]}"
         if file_id == "":
             raise ValueError("existing_file_id cannot be empty")
-        created_at = datetime.now(UTC)
+        created_at = utcnow()
 
         file_record = FileRecord(
             file_id=file_id,

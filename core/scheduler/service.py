@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import TypeAlias
 from uuid import uuid4
-from zoneinfo import ZoneInfo
 
 from croniter import croniter
 from taskiq.abc.broker import AsyncBroker
@@ -25,6 +24,7 @@ from core.scheduler.source import get_schedule_source
 from core.tasks.log_labels import build_log_labels
 from core.tasks.registry import get_task_spec
 from core.types import JsonObject
+from core.utils.time import parse_instant, time_zone, utcnow
 
 BrokerForQueue: TypeAlias = Callable[[str], AsyncBroker]
 
@@ -50,7 +50,7 @@ class SchedulerService:
         *,
         base_time_utc: datetime | None = None,
     ) -> datetime | None:
-        now_utc = base_time_utc or datetime.now(timezone.utc)
+        now_utc = utcnow() if base_time_utc is None else parse_instant(base_time_utc)
         if task.schedule_type == PlatformScheduleType.ONE_TIME:
             return task.run_at
         if task.schedule_type == PlatformScheduleType.INTERVAL:
@@ -60,8 +60,8 @@ class SchedulerService:
         if task.schedule_type == PlatformScheduleType.CRON:
             if not task.cron:
                 raise ValueError("cron is required for schedule_type=cron")
-            now_in_task_tz = now_utc.astimezone(ZoneInfo(task.timezone))
-            return croniter(task.cron, now_in_task_tz).get_next(datetime).astimezone(timezone.utc)
+            now_in_task_tz = now_utc.astimezone(time_zone(task.timezone))
+            return parse_instant(croniter(task.cron, now_in_task_tz).get_next(datetime))
         raise ValueError(f"unsupported schedule_type: {task.schedule_type}")
 
     def _enrich_next_run_at(self, task: PlatformScheduledTask) -> PlatformScheduledTask:
@@ -150,7 +150,7 @@ class SchedulerService:
         user_id: str | None,
         request: PlatformScheduleCreateRequest,
     ) -> PlatformScheduledTask:
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         schedule_task_id = str(uuid4())
         task = PlatformScheduledTask(
             schedule_task_id=schedule_task_id,
@@ -207,7 +207,7 @@ class SchedulerService:
             task.schedule_id = None
 
         task.payload = canonical_payload
-        task.updated_at = datetime.now(timezone.utc)
+        task.updated_at = utcnow()
         task.error_message = None
         if task.status == ScheduledTaskStatus.PENDING:
             task.schedule_id = await self._create_schedule(task)
@@ -247,7 +247,7 @@ class SchedulerService:
         task.payload = canonical_payload
         if not task.queue_name:
             task.queue_name = get_task_spec(task.task_name).queue
-        task.updated_at = datetime.now(timezone.utc)
+        task.updated_at = utcnow()
         task.error_message = None
         if task.status == ScheduledTaskStatus.PENDING:
             task.schedule_id = await self._create_schedule(task)
@@ -388,7 +388,7 @@ class SchedulerService:
             company_id=company_id,
             schedule_task_id=schedule_task_id,
             status=task.status,
-            last_run_at=datetime.now(timezone.utc),
+            last_run_at=utcnow(),
             next_run_at=next_run_at,
             error_message=None,
         )

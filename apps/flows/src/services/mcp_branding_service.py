@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime
 
 from apps.flows.src.models.mcp_branding import MCPServerBranding, MCPServerBrandingResolved
 from apps.flows.src.models.mcp_catalog import MCPCatalogEntry
@@ -14,6 +13,7 @@ from apps.flows.src.services.mcp_branding_aliases import (
 from apps.flows.src.services.mcp_defaults import build_default_mcp_servers
 from core.context import get_context, require_context
 from core.files.service import FilesService
+from core.utils.time import utcnow
 
 _SERVER_ID_PATTERN = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]{1,63}$")
 
@@ -140,7 +140,7 @@ class MCPServerBrandingService:
             raise ValueError("icon_file_id is required")
         icon_url = await self._resolve_icon_url(icon_file_id.strip())
         ctx = require_context()
-        now = datetime.now(UTC)
+        now = utcnow()
         branding = MCPServerBranding(
             server_id=normalized_server_id,
             icon_file_id=icon_file_id.strip(),

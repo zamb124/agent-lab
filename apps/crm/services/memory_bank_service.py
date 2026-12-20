@@ -2,7 +2,7 @@
 
 import asyncio
 import gzip
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Self
 from zoneinfo import ZoneInfo
@@ -157,9 +157,7 @@ class MemoryBankPlan(StrictBaseModel):
 
 
 def _fresh(checked_at: datetime) -> bool:
-    # PostgreSQL возвращает timestamp without time zone в UTC.
-    instant = checked_at if checked_at.tzinfo is not None else checked_at.replace(tzinfo=UTC)
-    return instant > utcnow() - timedelta(days=1)
+    return checked_at > utcnow() - timedelta(days=1)
 
 
 class MemoryBankService:

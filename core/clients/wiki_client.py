@@ -31,6 +31,7 @@ from core.clients.wiki_models import (
 )
 from core.context import resolve_namespace_or_raise
 from core.types import JsonObject, JsonValue, require_json_array, require_json_object
+from core.utils.time import format_instant
 
 _API = "/wiki/api/v1"
 
@@ -240,7 +241,7 @@ class WikiClient:
             "create_revision": args.create_revision,
         }
         if args.expected_updated_at is not None:
-            payload["expected_updated_at"] = args.expected_updated_at.isoformat()
+            payload["expected_updated_at"] = format_instant(args.expected_updated_at)
         if request_id is not None:
             payload["request_id"] = request_id
         if args.title is not None:

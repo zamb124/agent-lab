@@ -49,7 +49,7 @@
 
 ## 4. Store presence → Main store listing
 
-Поля и черновики текстов — [`PLAY_LINNEX.md`](PLAY_LINNEX.md). Кратко: App name, Short description (≤80), Full description (≤4000), категория, иконка 512×512 (`mobile/screens/play_icon_512.png`), Feature graphic 1024×500 (`mobile/screens/play_feature_graphic_1024x500.png`), screenshots (`mobile/screens/generated/play_*`), URL поддержки и e-mail.
+Откройте [витрину текущей сборки](ASO.md). В папке продукта лежат название и описания для каждого языка, значок `play/icon.png`, обложка `play/feature.png` и снимки `screens/<язык>/phone/`. В консоли проверьте также категорию, URL поддержки и e-mail. Для основного приложения см. [PLAY_LINNEX.md](PLAY_LINNEX.md).
 
 ---
 

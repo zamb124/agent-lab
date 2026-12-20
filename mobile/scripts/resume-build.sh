@@ -43,6 +43,8 @@ shell.origin = origin.origin;
 fs.writeFileSync('capacitor.config.json', JSON.stringify(config));
 JS
         if [[ $platform == ios ]]; then
+            # The disposable simulator uses the local gateway instead of a production host.
+            /usr/libexec/PlistBuddy -c 'Add :WKAppBoundDomains: string lvh.me' ios/App/App/Info.plist
             if [[ ${LINNEX_SIM_FILES:-0} == 1 ]]; then
                 for key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
                     plutil -replace "$key" -bool YES ios/App/App/Info.plist

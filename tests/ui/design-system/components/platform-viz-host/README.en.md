@@ -29,7 +29,7 @@ The component provides the shared platform interface for viz host. The implement
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- [Visualization selection and toolbar visibility](../../../../frontend_core/browser/components/platform-viz-host.spec.ts).
 
 ## Keyboard and accessibility
 

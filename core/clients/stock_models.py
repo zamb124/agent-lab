@@ -9,6 +9,7 @@ from __future__ import annotations
 from pydantic import Field
 
 from core.models import StrictBaseModel
+from core.utils.time import InstantText
 
 
 class StockPageArgs(StrictBaseModel):
@@ -81,7 +82,7 @@ class StockTransferCreateArgs(StrictBaseModel):
     moves: list[StockMoveSpecArgs] = Field(min_length=1, description="Товары, количества и направления перемещений")
     partner_entity_id: str | None = Field(default=None, description="Идентификатор контрагента")
     owner_entity_id: str | None = Field(default=None, description="Идентификатор владельца товара")
-    scheduled_at: str | None = Field(default=None, description="ISO datetime")
+    scheduled_at: InstantText | None = Field(default=None, description="ISO datetime")
     origin_document_type: str | None = Field(default=None, max_length=64, description="Тип документа-основания")
     origin_document_id: str | None = Field(default=None, max_length=64, description="Идентификатор документа-основания")
     barcode: str | None = Field(default=None, max_length=128, description="Штрихкод")

@@ -7,7 +7,6 @@ API эндпоинты для авторизации.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Annotated, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -27,6 +26,7 @@ from core.push.models import PushSubscription
 from core.push.products import product_catalog
 from core.types import JsonObject, require_json_object
 from core.utils.domain import build_url, get_cookie_domain, get_host_with_port, is_local
+from core.utils.time import format_instant, utcnow
 from core.utils.tokens import TokenData, TokenService, get_token_service
 
 logger = get_logger(__name__)
@@ -585,8 +585,8 @@ async def get_current_user(request: Request, di: Di, view: Literal["launch"] | N
         "bio": user.bio,
         "ui_preferences": user.ui_preferences,
         "attrs": user.attributes,
-        "created_at": user.created_at.isoformat() if user.created_at else None,
-        "updated_at": user.updated_at.isoformat() if user.updated_at else None,
+        "created_at": format_instant(user.created_at) if user.created_at else None,
+        "updated_at": format_instant(user.updated_at) if user.updated_at else None,
     }
 
 
@@ -679,7 +679,7 @@ async def update_current_user(
         if parts:
             user.name = " ".join(parts)
 
-    user.updated_at = datetime.now(timezone.utc)
+    user.updated_at = utcnow()
     _ = await di.auth_service.save_user(user)
 
     return {"success": True, "message": "User updated"}
@@ -733,7 +733,7 @@ async def update_service_attrs(
         service_attrs = require_json_object(existing_attrs, f"user.attributes[{service!r}]")
 
     user.attributes[service] = {**service_attrs, **attrs}
-    user.updated_at = datetime.now(timezone.utc)
+    user.updated_at = utcnow()
     _ = await di.auth_service.save_user(user)
 
     return {"success": True, "service": service, "attrs": user.attributes[service]}

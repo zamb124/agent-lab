@@ -1,3 +1,4 @@
+import { fieldFeedback, type FieldFeedback } from '../platform-element/field-feedback.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import type { SelectController } from '../events/select-controller.js';
@@ -273,7 +274,10 @@ interface CalendarCell {
 export class PlatformDatePicker extends PlatformElement {
     static i18nNamespace = 'platform';
 
+    declare fieldFeedback: FieldFeedback | undefined;
+
     static override properties: PropertyDeclarations = {
+        fieldFeedback: { attribute: false },
         mode: { type: String, reflect: true },
         selection: { type: String, reflect: true },
         valueFormat: { type: String, attribute: 'value-format', reflect: true },
@@ -574,7 +578,11 @@ export class PlatformDatePicker extends PlatformElement {
             this._singleTime = this._parseIncomingTime(value);
             return;
         }
-        const parsedDate = this._parseIncomingDateLike(value);
+        // Гражданские часы не проходят через DST зоны браузера.
+        const civil = this.mode === 'datetime' && this.valueFormat === 'iso' && typeof value === 'string'
+            && DATETIME_PATTERN.test(value);
+        const parsedDate = civil ? parseIsoDate(value.slice(0, 10)) : this._parseIncomingDateLike(value);
+        if (this.mode === 'datetime') this._singleTime = civil ? parseIsoTime(value.slice(11)) : dateToMinutes(parsedDate);
         this._singleDate = parsedDate;
         this._viewYear = parsedDate.getFullYear();
         this._viewMonth = parsedDate.getMonth();
@@ -738,6 +746,7 @@ export class PlatformDatePicker extends PlatformElement {
     _commitDateSelection(date: Date, finalize = true): void {
         if (this.selection === 'single') {
             this._singleDate = normalizeDateForMode(this.mode, date);
+            if (this.mode === 'datetime') this._singleTime ??= dateToMinutes(date);
             this._setExposedValueFromInternal();
             this._emitValueEvent('input');
             if (finalize) {
@@ -858,7 +867,8 @@ export class PlatformDatePicker extends PlatformElement {
                 if (!this._singleDate) {
                     return;
                 }
-                this._singleDate = applyMinutes(this._singleDate, minutesValue);
+                this._singleTime = minutesValue;
+                if (this.valueFormat === 'date') this._singleDate = applyMinutes(this._singleDate, minutesValue);
                 return;
             }
             if (target === 'start') {
@@ -899,7 +909,7 @@ export class PlatformDatePicker extends PlatformElement {
     _targetTimeValue(target: TimeTarget): number | null {
         if (this.mode === 'datetime') {
             if (this.selection === 'single') {
-                return this._singleDate ? dateToMinutes(this._singleDate) : null;
+                return this._singleTime;
             }
             if (target === 'start') {
                 return this._rangeStart ? dateToMinutes(this._rangeStart) : null;
@@ -981,6 +991,7 @@ export class PlatformDatePicker extends PlatformElement {
             this._closePopup();
             return;
         }
+        if (this.mode === 'datetime' && this.selection === 'single') this._singleTime = dateToMinutes(now);
         this._commitDateSelection(now, true);
     }
 
@@ -1030,7 +1041,8 @@ export class PlatformDatePicker extends PlatformElement {
         if (this.mode === 'date') {
             return formatIsoDate(this._singleDate);
         }
-        return formatIsoDateTime(this._singleDate);
+        if (this._singleTime === null) throw new Error('Missing time for datetime');
+        return `${formatIsoDate(this._singleDate)}T${formatIsoTime(this._singleTime)}`;
     }
 
     _buildExternalRangeValue(): unknown {
@@ -1095,7 +1107,8 @@ export class PlatformDatePicker extends PlatformElement {
         if (this.mode === 'date') {
             return this._singleDate.toLocaleDateString(this._effectiveLocale());
         }
-        return `${this._singleDate.toLocaleDateString(this._effectiveLocale())} ${pad2(this._singleDate.getHours())}:${pad2(this._singleDate.getMinutes())}`;
+        if (this._singleTime === null) throw new Error('Missing time for datetime');
+        return `${this._singleDate.toLocaleDateString(this._effectiveLocale())} ${formatIsoTime(this._singleTime)}`;
     }
 
     _displayRangeValue(): string {
@@ -1256,6 +1269,7 @@ export class PlatformDatePicker extends PlatformElement {
                 type="button"
                 class="trigger"
                 aria-label=${this.ariaLabel || (hasLabel ? this.label : this.t('date_picker.select_date'))}
+                ${fieldFeedback(this.fieldFeedback)}
                 @click=${this._togglePopup}
                 aria-expanded=${this.open ? 'true' : 'false'}
                 ?disabled=${this.disabled}

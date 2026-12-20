@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
 
 from apps.crm.config import get_crm_settings
 from apps.crm.constants_graph import NOTE_ROOT_ENTITY_TYPE_ID
@@ -19,6 +18,7 @@ from core.test_scope import (
     MOCK_LLM_SIDE_EFFECT_NOTE_MARKDOWN,
     mock_llm_side_effect_enqueue_labels,
 )
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -122,7 +122,7 @@ async def begin_note_markdown_format(*, note_id: str) -> CRMTask:
             status="failed",
             stage="failed",
             error_message=str(exc),
-            completed_at=datetime.now(UTC),
+            completed_at=utcnow(),
         )
         raise
 
@@ -131,12 +131,12 @@ async def begin_note_markdown_format(*, note_id: str) -> CRMTask:
         row.company_id,
         status="running",
         stage="format_markdown",
-        started_at=datetime.now(UTC),
+        started_at=utcnow(),
         taskiq_task_id=taskiq_id,
     )
     row.status = "running"
     row.stage = "format_markdown"
-    row.started_at = datetime.now(UTC)
+    row.started_at = utcnow()
     row.taskiq_task_id = taskiq_id
     return row
 

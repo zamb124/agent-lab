@@ -2,11 +2,11 @@
 
 import hashlib
 import json
-import time
 from dataclasses import dataclass
 from enum import StrEnum
 
 from core.types import JsonObject
+from core.utils.time import epoch_milliseconds, epoch_seconds, utcnow
 from core.websocket.publisher import Notification, PushPresentation
 
 PUSH_LIFETIME_SECONDS = 3600
@@ -38,19 +38,19 @@ class PushMessage:
     def ttl(self) -> int:
         if self.expires_at is None:
             return PUSH_LIFETIME_SECONDS
-        return max(0, min(PUSH_LIFETIME_SECONDS, self.expires_at - int(time.time())))
+        return max(0, min(PUSH_LIFETIME_SECONDS, self.expires_at - epoch_seconds(utcnow())))
 
     @classmethod
     def from_notification(
         cls, event_id: str, notification: Notification, *, company_id: str, recipient_id: str,
     ) -> "PushMessage":
-        expires_at = int(notification.created_at.timestamp()) + PUSH_LIFETIME_SECONDS
+        expires_at = epoch_seconds(notification.created_at) + PUSH_LIFETIME_SECONDS
         if notification.presentation and notification.presentation.countdown_until:
-            expires_at = min(expires_at, int(notification.presentation.countdown_until.timestamp()))
+            expires_at = min(expires_at, epoch_seconds(notification.presentation.countdown_until))
         return cls(
             presentation=notification.presentation,
             expires_at=expires_at,
-            created_ms=int(notification.created_at.timestamp() * 1000),
+            created_ms=epoch_milliseconds(notification.created_at),
             event_id=event_id,
             company_id=company_id,
             recipient_id=recipient_id,
@@ -96,7 +96,7 @@ class PushMessage:
             if self.presentation.image_url:
                 fields["image"] = self.presentation.image_url
             if self.presentation.countdown_until:
-                fields["countdown"] = str(int(self.presentation.countdown_until.timestamp()))
+                fields["countdown"] = str(epoch_seconds(self.presentation.countdown_until))
         return fields
 
     def timer_thread(self) -> str | None:
@@ -115,7 +115,7 @@ class PushMessage:
                             "content-state": {"deadlineUnix": now}}}
         if not visual.countdown_until:
             return None
-        deadline = int(visual.countdown_until.timestamp())
+        deadline = epoch_seconds(visual.countdown_until)
         if not now < deadline <= now + 8 * 3600:
             return None
         return {"aps": {"event": "update", "timestamp": timestamp, "stale-date": deadline,

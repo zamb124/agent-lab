@@ -88,19 +88,6 @@
             "name": "Tasks"
         }
     },
-    "assistant_message_actions": {
-        "copy": "Copy",
-        "copy_aria": "Copy message text",
-        "edit": "Edit",
-        "edit_aria": "Put message text in composer to edit",
-        "play": "Play",
-        "play_aria": "Speak message",
-        "stop": "Stop",
-        "stop_aria": "Stop speaking",
-        "toast_copied": "Copied",
-        "toast_copy_failed": "Copy failed",
-        "toast_play_failed": "Playback failed: {detail}"
-    },
     "audio_player": {
         "play": "Play",
         "pause": "Pause",
@@ -167,6 +154,8 @@
         "preset_weekly_mon_9": "Mondays at 09:00"
     },
     "date_picker": {
+        "time_gap": "This time does not exist in the selected time zone. Choose another time.",
+        "time_fold": "The clocks go back. Which time do you mean?",
         "apply": "Apply",
         "calendar_label": "Calendar",
         "clear": "Clear",
@@ -621,6 +610,8 @@
         "ws_unknown_type": "Unknown command"
     },
     "file_attachments": {
+        "failed": "Could not attach file",
+        "retry": "Retry",
         "attach": "Attach file",
         "empty": "No attachments",
         "open": "Open",
@@ -628,6 +619,9 @@
     },
     "file_sharing": {
         "download_notice": "Anyone with the link can download files. Turning off access won’t remove copies they already saved."
+    },
+    "file_table": {
+        "select_all": "Select all files"
     },
     "file_picker": {
         "cancel": "Cancel",

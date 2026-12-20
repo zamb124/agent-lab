@@ -1,6 +1,6 @@
 /**
  * Единый спиннер платформы.
- * Вращающийся логотип Linnex. Единственный спиннер платформы.
+ * Логотип Linnex, при размере меньше 32 px — кольцо в цвет текста.
  */
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
@@ -28,15 +28,22 @@ export class PlatformSpinner extends PlatformElement {
                 vertical-align: middle;
             }
 
-            .spinner-logo {
+            .spinner-mark {
                 width: var(--spinner-size);
                 height: var(--spinner-size);
                 min-width: var(--spinner-size);
                 min-height: var(--spinner-size);
                 object-fit: contain;
                 display: block;
-                animation: platform-spin var(--spinner-duration) linear infinite;
+                animation: platform-spin var(--motion-duration-loading) linear infinite;
                 transform-origin: center center;
+            }
+
+            .compact {
+                box-sizing: border-box;
+                border-radius: 50%;
+                border: 2px solid currentColor;
+                border-inline-start-color: transparent;
             }
 
             .spinner-text {
@@ -58,7 +65,7 @@ export class PlatformSpinner extends PlatformElement {
                 transition: opacity var(--motion-duration-exit) var(--motion-ease-standard);
             }
 
-            :host([fullscreen]) .spinner-logo {
+            :host([fullscreen]) .spinner-mark {
                 width: 192px;
                 height: 192px;
                 min-width: 192px;
@@ -87,7 +94,7 @@ export class PlatformSpinner extends PlatformElement {
 
             @media (prefers-reduced-motion: reduce) {
                 :host([fullscreen]) { transition: none; }
-                .spinner-logo {
+                .spinner-mark {
                     animation: none;
                 }
             }
@@ -114,18 +121,14 @@ export class PlatformSpinner extends PlatformElement {
         this.overlay = false;
     }
 
+    private get sizePx(): number {
+        const pixels = SIZE_PX[this.size] ?? Number(this.size);
+        if (!Number.isFinite(pixels) || pixels <= 0) throw new Error('platform-spinner: invalid size');
+        return pixels;
+    }
+
     override updated(changed: PropertyValues<this>): void {
-        if (!changed.has('size')) return;
-        const sizeKey = this.size;
-        const namedPx = SIZE_PX[sizeKey];
-        if (namedPx) {
-            this.style.setProperty('--spinner-size', `${namedPx}px`);
-            return;
-        }
-        const numericPx = Number(sizeKey);
-        if (Number.isFinite(numericPx) && numericPx > 0) {
-            this.style.setProperty('--spinner-size', `${numericPx}px`);
-        }
+        if (changed.has('size')) this.style.setProperty('--spinner-size', `${this.sizePx}px`);
     }
 
     _logoSrc(): string {
@@ -141,8 +144,10 @@ export class PlatformSpinner extends PlatformElement {
 
     override render(): TemplateResult {
         return html`
-            <img class="spinner-logo" src="${this._logoSrc()}" alt="" aria-hidden="true" draggable="false" />
-            ${this.text ? html`<div class="spinner-text">${this.text}</div>` : ''}
+            ${!this.fullscreen && this.sizePx < 32
+                ? html`<span class="spinner-mark compact" aria-hidden="true"></span>`
+                : html`<img class="spinner-mark" src="${this._logoSrc()}" alt="" aria-hidden="true" draggable="false" />`}
+            ${this.text ? html`<div class="spinner-text" role="status">${this.text}</div>` : ''}
         `;
     }
 }

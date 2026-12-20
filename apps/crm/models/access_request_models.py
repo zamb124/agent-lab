@@ -2,11 +2,12 @@
 Pydantic модели для запросов на доступ.
 """
 
-from datetime import datetime
 from enum import Enum
 from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from core.utils.time import Instant
 
 
 class AccessRequestStatus(str, Enum):
@@ -69,8 +70,8 @@ class AccessRequestResponse(BaseModel):
     resource_id: str = Field(title="ID ресурса")
     message: str | None = Field(default=None, title="Сообщение")
     status: str = Field(title="Статус")
-    created_at: datetime = Field(title="Дата создания")
-    updated_at: datetime = Field(title="Дата обновления")
+    created_at: Instant = Field(title="Дата создания")
+    updated_at: Instant = Field(title="Дата обновления")
 
     # Дополнительные поля для UI
     requester_name: str | None = Field(default=None, title="Имя запрашивающего")

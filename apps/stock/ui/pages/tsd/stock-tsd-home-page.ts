@@ -1138,7 +1138,7 @@ export class StockTsdHomePage extends PlatformPage {
     private _renderPicker(): TemplateResult {
         const warehouses = this._warehouses.items;
         if (this._warehouses.loading && warehouses.length === 0) {
-            return html`<div class="center"><platform-spinner size="l"></platform-spinner></div>`;
+            return html`<div class="center"><platform-spinner size="lg"></platform-spinner></div>`;
         }
         if (warehouses.length === 0) {
             // Отказ загрузки (сеть/таймаут) — не «складов нет»: оператору
@@ -1409,7 +1409,7 @@ export class StockTsdHomePage extends PlatformPage {
         return html`
             <button class="give-work" ?disabled=${this._next.busy} @click=${() => void this._giveWork()}>
                 ${this._next.busy
-                    ? html`<platform-spinner size="m"></platform-spinner>`
+                    ? html`<platform-spinner size="md"></platform-spinner>`
                     : html`<platform-icon name="zap" size="30"></platform-icon>`}
                 <span>${this.t('home.give_work')}</span>
             </button>
@@ -1485,7 +1485,7 @@ export class StockTsdHomePage extends PlatformPage {
                             aria-label=${this.t('home.release')}
                             aria-busy=${releasing ? 'true' : 'false'}
                         >${releasing
-                            ? html`<platform-spinner size="s"></platform-spinner>`
+                            ? html`<platform-spinner size="20"></platform-spinner>`
                             : html`<platform-icon name="x" size="18"></platform-icon>`}</button>`
                         : ''}
                 </div>
@@ -1541,7 +1541,7 @@ export class StockTsdHomePage extends PlatformPage {
                 @tsd-scan=${(e: CustomEvent<{ code: string }>) => { this._cameraOpen = false; this._scanInput?.submit(e.detail.code); }}
                 @tsd-scan-close=${() => { this._cameraOpen = false; }}
             ><span slot="error">${this.t('home.camera_error')}</span></stock-tsd-camera-scanner>
-            ${this._scanStep.busy ? html`<div class="center"><platform-spinner size="m"></platform-spinner></div>` : ''}
+            ${this._scanStep.busy ? html`<div class="center"><platform-spinner size="md"></platform-spinner></div>` : ''}
             ${running ? '' : html`
                 <button class="warehouse-card" @click=${() => { this._session.sessionCleared(null); this._context.resetContext(null); }}>
                     <span class="warehouse-card-icon"><platform-icon name="swap" size="22"></platform-icon></span>

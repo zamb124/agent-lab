@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from oxyde.exceptions import IntegrityError
 
@@ -61,7 +61,7 @@ class RealtimeBusService:
         if is_command_event_type(event.type):
             owner_service = owner_service_for_event_type(event.type)
             processing_state = BusProcessingState.RECEIVED
-            deadline_at = datetime.now(timezone.utc) + timedelta(
+            deadline_at = utcnow() + timedelta(
                 seconds=command_timeout_seconds(event.type, self.command_deadline_seconds)
             )
 
@@ -157,7 +157,7 @@ class RealtimeBusService:
         return row.platform_event()
 
     async def sweep_expired_commands(self) -> int:
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         expired = await self._expired_commands(now=now, limit=100)
         swept = 0
         for command in expired:

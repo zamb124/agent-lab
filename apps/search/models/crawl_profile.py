@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
@@ -14,9 +14,10 @@ from apps.search.models.contracts import (
 )
 from core.errors.boundary import PlatformNotFoundError
 from core.models import StrictBaseModel
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.search.index_models import SearchIndexDefinition
+from core.utils.time import utcnow
 
 
 class CrawlProfile(PlatformModel):
@@ -42,8 +43,8 @@ class CrawlProfile(PlatformModel):
     http_concurrency: int = DbField()
     browser_fallback_enabled: bool = DbField()
     sitemap_stale_after_seconds: int = DbField()
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     enabled: bool = DbField(default=True)
     denylist_domains: list[str] = DbField(default_factory=list, db_type="JSONB")
     include_url_patterns: list[str] = DbField(default_factory=list, db_type="JSONB")
@@ -72,7 +73,7 @@ class CrawlProfile(PlatformModel):
 
     @classmethod
     async def create(cls, body: CrawlProfileCreateRequest) -> CrawlProfileWithIndex:
-        now = datetime.now(UTC)
+        now = utcnow()
         _ = await cls.objects.create(
             instance=cls(
                 crawl_profile_id=body.crawl_profile_id,
@@ -133,7 +134,7 @@ class CrawlProfile(PlatformModel):
         if body.llm_enrichment_enabled is not None:
             profile.llm_enrichment_enabled = body.llm_enrichment_enabled
             profile.enrichment_model = body.enrichment_model
-        profile.updated_at = datetime.now(UTC)
+        profile.updated_at = utcnow()
         _ = await profile.save()
         return await cls.require_with_index(crawl_profile_id)
 
@@ -163,7 +164,7 @@ class CrawlProfile(PlatformModel):
             raise PlatformNotFoundError(f"crawl profile not found: {crawl_profile_id}")
         profile.llm_enrichment_enabled = llm_enrichment_enabled
         profile.enrichment_model = enrichment_model
-        profile.updated_at = datetime.now(UTC)
+        profile.updated_at = utcnow()
         _ = await profile.save()
 
 class CrawlProfileWithIndex(StrictBaseModel):

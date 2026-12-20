@@ -2,7 +2,7 @@
  * platform-document-media-viewer — Lit viewer для media handler (без iframe).
  */
 import { html, css } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import { documentLabel } from './document-viewer-labels.js';
 
@@ -10,11 +10,13 @@ export class PlatformDocumentMediaViewer extends PlatformElement {
     static i18nNamespace = 'platform';
 
     static override properties: PropertyDeclarations = {
+        suspended: { type: Boolean },
         streamUrl: { type: String, attribute: 'stream-url' },
         kind: { type: String },
         originalName: { type: String, attribute: 'original-name' },
     };
 
+    declare suspended: boolean;
     declare streamUrl: string;
     declare kind: string;
     declare originalName: string;
@@ -37,7 +39,7 @@ export class PlatformDocumentMediaViewer extends PlatformElement {
                 height: 100%;
             }
             audio {
-                width: min(640px, 92vw);
+                width: min(640px, 100%);
             }
             .state {
                 color: var(--text-secondary);
@@ -48,9 +50,30 @@ export class PlatformDocumentMediaViewer extends PlatformElement {
 
     constructor() {
         super();
+        this.suspended = false;
         this.streamUrl = '';
         this.kind = 'audio';
         this.originalName = '';
+    }
+
+    private pauseMedia(): void {
+        this.renderRoot.querySelector<HTMLMediaElement>('video, audio')?.pause();
+    }
+
+    protected override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        if (this.suspended || changed.has('streamUrl') || changed.has('kind')) this.pauseMedia();
+    }
+
+    override disconnectedCallback(): void {
+        this.pauseMedia();
+        super.disconnectedCallback();
+    }
+
+    private onPlay(event: Event): void {
+        if (event.target instanceof HTMLMediaElement && (this.suspended || !this.isConnected)) {
+            event.target.pause();
+        }
     }
 
     override render(): TemplateResult {
@@ -59,9 +82,11 @@ export class PlatformDocumentMediaViewer extends PlatformElement {
             return html`<div class="state">${documentLabel(this, 'missing_stream_url')}</div>`;
         }
         if (this.kind === 'video') {
-            return html`<video controls src=${streamUrl}></video>`;
+            return html`<video controls playsinline preload="metadata" aria-label=${this.originalName}
+                @play=${this.onPlay} src=${streamUrl}></video>`;
         }
-        return html`<audio controls src=${streamUrl}></audio>`;
+        return html`<audio controls preload="metadata" aria-label=${this.originalName}
+            @play=${this.onPlay} src=${streamUrl}></audio>`;
     }
 }
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import ClassVar, Literal, Self, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -10,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from core.capabilities.debug import DebugSession
 from core.types import JsonObject, JsonValue
 from core.ui_document.protocol import FlowUIEvent
+from core.utils.time import Instant
 
 CapabilityLanguage: TypeAlias = Literal[
     "python",
@@ -392,7 +392,7 @@ class PlatformEffectEnvelope(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     effect_id: str = Field(..., min_length=1)
-    issued_at: datetime
+    issued_at: Instant
     origin: PlatformEffectOrigin
     effect: PlatformEffect
 

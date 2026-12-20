@@ -1,6 +1,5 @@
 """Нормализация входа триггера и запуск flow через canonical ingress."""
 
-from datetime import datetime
 
 from apps.flows.src.models import TriggerConfig, TriggerType
 from apps.flows.src.models.flow_config import FlowConfig
@@ -12,6 +11,7 @@ from core.models.context_models import Context
 from core.models.i18n_models import Language
 from core.models.identity_models import Company, User
 from core.types import JsonObject, require_json_object
+from core.utils.time import parse_instant
 
 logger = get_logger(__name__)
 
@@ -73,7 +73,7 @@ class TriggerExecutor:
             tick = payload.get("logical_tick_at")
             scheduled_title = trigger.name.strip()
             if isinstance(tick, str):
-                scheduled_title += f" · {datetime.fromisoformat(tick):%Y-%m-%d %H:%M}"
+                scheduled_title += f" · {parse_instant(tick):%Y-%m-%d %H:%M}"
         task = await self._flow_ingress_service.start_text(
             flow_id=flow_id,
             context=inbound_context,

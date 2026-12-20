@@ -22,7 +22,6 @@ import {
     workItemAllowsSilentComplete,
 } from '../_helpers/work-item-detail-shared.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
-import { normalizeIsoDateTimeForField } from '@platform/lib/utils/format-platform-date.js';
 import { worktrackerDetailEditorLayoutStyles } from '../styles/worktracker-detail-editor-layout.styles.js';
 import { worktrackerSurfacesStyles } from '../styles/worktracker-surfaces.styles.js';
 import './worktracker-detail-content.js';
@@ -324,9 +323,7 @@ export class WorkItemDetailEditor extends PlatformElement {
         this._titleDraft = typeof item.title === 'string' ? item.title : '';
         this._descriptionDraft = typeof item.description === 'string' ? item.description : '';
         this._labelsDraft = Array.isArray(item.labels) ? [...item.labels] : [];
-        this._dueDateDraft = item.due_date !== null && item.due_date !== undefined && typeof item.due_date === 'string'
-            ? normalizeIsoDateTimeForField(item.due_date)
-            : '';
+        this._dueDateDraft = typeof item.due_date === 'string' ? item.due_date : '';
         this._attachmentsDraft = this._cloneFileRefs(item.attachments);
         this._variablesDraft = this._cloneVariables(item.variables);
         if (typeof item.board_id === 'string' && item.board_id.length > 0) {
@@ -435,11 +432,9 @@ export class WorkItemDetailEditor extends PlatformElement {
             return;
         }
         const normalized = typeof value === 'string' && value.length > 0
-            ? normalizeIsoDateTimeForField(value)
+            ? value
             : null;
-        const current = item.due_date !== null && item.due_date !== undefined && typeof item.due_date === 'string'
-            ? normalizeIsoDateTimeForField(item.due_date)
-            : null;
+        const current = typeof item.due_date === 'string' ? item.due_date : null;
         if (normalized === current) {
             return;
         }

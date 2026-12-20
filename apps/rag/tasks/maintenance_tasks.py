@@ -2,7 +2,6 @@
 Tasks для обслуживания и очистки vector_documents.
 """
 
-from datetime import datetime, timezone
 
 from apps.rag.di import Di
 from apps.rag.file_scope import owned_by_namespace
@@ -22,6 +21,7 @@ from core.rag.models import (
 )
 from core.rag.reembed_stale_documents import execute_reembed_tick
 from core.tasks import platform_task
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -53,7 +53,7 @@ async def rag_cleanup_expired_documents_tick(
 
     provider = di.rag_provider
     files_service = di.files_service
-    now = datetime.now(timezone.utc)
+    now = utcnow()
 
     expired_pairs = await DocumentProcessingStatus.list_expired_namespace_document_pairs_by_completed_at_then_anchor_at_asc(
         utc_now=now,

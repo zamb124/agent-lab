@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date
 from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup, Tag
 
+from apps.search.crawl.publication_date import publication_date
 from apps.search.models import CrawlContentType, CrawlStructuralSignals
 from core.types import JsonObject, JsonValue, parse_json_value, require_json_object
 
-_ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
 _SCHEMA_ORG_TYPES: dict[str, CrawlContentType] = {
     "article": "article",
     "newsarticle": "news",
@@ -106,25 +106,6 @@ def _tag_attribute_text(tag: Tag, attribute: str) -> str | None:
                 return normalized
         return None
     return _normalize_text(raw)
-
-
-def _parse_iso_date(value: str | None) -> date | None:
-    normalized = _normalize_text(value)
-    if normalized is None:
-        return None
-    if normalized.endswith("Z"):
-        normalized = f"{normalized[:-1]}+00:00"
-    try:
-        parsed = datetime.fromisoformat(normalized)
-        return parsed.date()
-    except ValueError:
-        match = _ISO_DATE_RE.match(normalized)
-        if match is None:
-            return None
-        year = int(match.group(1))
-        month = int(match.group(2))
-        day = int(match.group(3))
-        return date(year, month, day)
 
 
 def _meta_content(soup: BeautifulSoup, *, prop: str | None = None, name: str | None = None) -> str | None:
@@ -226,9 +207,9 @@ def _collect_json_ld_signals(objects: list[JsonObject]) -> JsonLdSignals:
                 signals.title = _json_ld_string_field(node, "name")
 
         if signals.date_published is None:
-            signals.date_published = _parse_iso_date(_json_ld_string_field(node, "datePublished"))
+            signals.date_published = publication_date(_json_ld_string_field(node, "datePublished"))
         if signals.date_modified is None:
-            signals.date_modified = _parse_iso_date(_json_ld_string_field(node, "dateModified"))
+            signals.date_modified = publication_date(_json_ld_string_field(node, "dateModified"))
 
         if signals.author is None:
             signals.author = _json_ld_string_field(node, "author")
@@ -253,7 +234,7 @@ def _collect_json_ld_signals(objects: list[JsonObject]) -> JsonLdSignals:
 
 def _first_time_datetime(soup: BeautifulSoup) -> date | None:
     for time_tag in soup.find_all("time"):
-        parsed = _parse_iso_date(_tag_attribute_text(time_tag, "datetime"))
+        parsed = publication_date(_tag_attribute_text(time_tag, "datetime"))
         if parsed is not None:
             return parsed
     return None
@@ -304,13 +285,13 @@ def extract_structural_signals_from_html(html: str, *, page_url: str = "") -> Cr
 
     date_published = json_ld.date_published
     if date_published is None:
-        date_published = _parse_iso_date(_meta_content(soup, prop="article:published_time"))
+        date_published = publication_date(_meta_content(soup, prop="article:published_time"))
     if date_published is None:
         date_published = _first_time_datetime(soup)
 
     date_modified = json_ld.date_modified
     if date_modified is None:
-        date_modified = _parse_iso_date(_meta_content(soup, prop="article:modified_time"))
+        date_modified = publication_date(_meta_content(soup, prop="article:modified_time"))
 
     author = json_ld.author
     if author is None:

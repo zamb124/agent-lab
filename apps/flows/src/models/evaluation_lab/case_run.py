@@ -19,7 +19,7 @@ from apps.flows.src.models.evaluation_lab.contracts import (
     EvaluationTraceWorkflowEvent,
 )
 from core.models import StrictBaseModel
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 
 
 class EvaluationCaseRun(CompanyScopedModel):
@@ -46,8 +46,8 @@ class EvaluationCaseRun(CompanyScopedModel):
     flow_id: str = DbField()
     branch_id: str = DbField()
     state: EvaluationCaseRunState = DbField()
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     company_id: str = DbField(default="", db_index=True)
     task_id: str | None = DbField(default=None)
     context_id: str | None = DbField(default=None)
@@ -64,8 +64,8 @@ class EvaluationCaseRun(CompanyScopedModel):
     judge_feedback: str | None = DbField(default=None, db_type="TEXT")
     dialog: list[EvaluationDialogMessage] = DbField(default_factory=list, db_type="JSONB")
     error: str | None = DbField(default=None, db_type="TEXT")
-    started_at: datetime | None = DbField(default=None)
-    finished_at: datetime | None = DbField(default=None)
+    started_at: datetime | None = instant_field(default=None)
+    finished_at: datetime | None = instant_field(default=None)
 
     @classmethod
     async def list_by_case_id_trial_index_and_created_at_asc(cls, run_id: str) -> list[Self]:

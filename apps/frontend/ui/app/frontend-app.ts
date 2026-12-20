@@ -213,9 +213,9 @@ import '../pages/billing/billing-page.js';
 import '../pages/scheduler-tasks-page.js';
 import '../pages/settings/settings-page.js';
 import '../pages/leads-requests-page.js';
-import '../pages/admin/tracing-page.js';
-import '../pages/admin/crawl-report-page.js';
-import '../pages/admin/billing-admin-page.js';
+const tracingPage = routeModule(() => import('../pages/admin/tracing-page.js'));
+const crawlPage = routeModule(() => import('../pages/admin/crawl-report-page.js'));
+const billingAdminPage = routeModule(() => import('../pages/admin/billing-admin-page.js'));
 import type {CSSResultGroup, PropertyValues} from 'lit';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -739,9 +739,9 @@ export class FrontendApp extends PlatformApp {
             case 'scheduler-tasks':   content = html`<frontend-scheduler-tasks-page></frontend-scheduler-tasks-page>`; break;
             case 'settings':          content = html`<frontend-settings-page></frontend-settings-page>`; break;
             case 'lead-requests':     content = html`<frontend-leads-requests-page></frontend-leads-requests-page>`; break;
-            case 'platform-tracing':  content = html`<frontend-tracing-page></frontend-tracing-page>`; break;
-            case 'crawl-report':      content = html`<frontend-crawl-report-page></frontend-crawl-report-page>`; break;
-            case 'platform-billing':  content = html`<frontend-billing-admin-page></frontend-billing-admin-page>`; break;
+            case 'platform-tracing':  content = tracingPage(html`<frontend-tracing-page></frontend-tracing-page>`); break;
+            case 'crawl-report':      content = crawlPage(html`<frontend-crawl-report-page></frontend-crawl-report-page>`); break;
+            case 'platform-billing':  content = billingAdminPage(html`<frontend-billing-admin-page></frontend-billing-admin-page>`); break;
             default:                  content = html`<dashboard-page></dashboard-page>`; break;
         }
         return this.renderIsland(content, { sidebar: html`<frontend-sidebar></frontend-sidebar>` });

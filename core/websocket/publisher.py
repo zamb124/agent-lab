@@ -15,10 +15,9 @@ service — имя бэкенд-сервиса источника (crm/sync/offi
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from enum import StrEnum
 
-from pydantic import AwareDatetime, BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from core.events import (
     assert_platform_event_type,
@@ -27,6 +26,7 @@ from core.events import (
 )
 from core.logging import get_logger
 from core.types import JsonObject, parse_json_object
+from core.utils.time import Instant, utcnow
 
 logger = get_logger(__name__)
 
@@ -68,7 +68,7 @@ class PushPresentation(BaseModel, extra="forbid", frozen=True):
         default=None, max_length=256,
         pattern=r"^https://linnex\.io/static/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:png|jpg|jpeg)$",
     )
-    countdown_until: AwareDatetime | None = None
+    countdown_until: Instant | None = None
     timer_id: str | None = Field(default=None, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$")
     end_timer: bool = False
 
@@ -101,7 +101,7 @@ class Notification(BaseModel):
     action_label: str | None = None
     action_label_i18n_key: str | None = None
     actions: list[NotificationAction] = Field(default_factory=list)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: Instant = Field(default_factory=utcnow)
 
 
 def _event_type_for(notification: Notification) -> str:

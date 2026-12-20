@@ -1,5 +1,5 @@
 import uuid
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 
 from apps.crm.models.api import EntityMergeRequest, MergeSide
 from apps.crm.models.crm_entity import CRMEntity
@@ -14,6 +14,7 @@ from core.pagination import OffsetPage
 from core.rag import BaseRAGProvider
 from core.rag.post_retrieval_rerank import RerankScoreCache
 from core.types import JsonObject, require_json_object
+from core.utils.time import utcnow
 
 _DUPLICATE_SIMILARITY_THRESHOLD = 0.85
 _SUGGEST_SCAN_LIMIT = 50
@@ -369,7 +370,7 @@ class SuggestService:
         target_entity_ids: list[str],
         payload: JsonObject,
     ) -> CRMSuggest:
-        now = datetime.now(UTC)
+        now = utcnow()
         suggest = CRMSuggest(
             suggest_id=f"sug_{uuid.uuid4().hex}",
             company_id=company_id,
@@ -387,7 +388,7 @@ class SuggestService:
         return require_active_company().company_id
 
     async def _set_status(self, suggest: CRMSuggest, status: str) -> CRMSuggest:
-        updated_at = datetime.now(UTC)
+        updated_at = utcnow()
         updated = await CRMSuggest.mark_status(suggest, status, updated_at)
         if updated != 1:
             raise ValueError("Failed to update suggest status")

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 from apps.wiki.authz.tuples import (
     wiki_page_company_link,
     wiki_page_company_viewer_tuple,
@@ -20,6 +18,7 @@ from apps.wiki.models.page import WikiPage
 from core.authz.models import AuthzCheckItem, AuthzObject, AuthzSubject, AuthzTuple
 from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation, AuthzSubjectKind
+from core.utils.time import utcnow
 
 _MEMBER_RELATIONS: tuple[AuthzRelation, ...] = (
     AuthzRelation.VIEWER,
@@ -151,7 +150,7 @@ class WikiAccessService:
 
     async def list_member_items(self, wiki_page_id: str) -> list[WikiPageMember]:
         """Прямые `viewer`/`editor` tuples страницы — без TTU/owner-union, который даёт `list_users`."""
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         items: list[WikiPageMember] = []
         for relation in _MEMBER_RELATIONS:
             tuples = await self._authz.list_tuples(self._obj(wiki_page_id), relation=relation)

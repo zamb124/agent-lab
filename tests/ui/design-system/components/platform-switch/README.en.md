@@ -19,7 +19,7 @@ The component provides the shared platform interface for switch. Its contract te
 
 ## Public contract
 
-- Public reactive properties: `checked`, `disabled`, `label`, `size`.
+- Public reactive properties: `checked`, `disabled`, `label`, `ariaLabel`, `size`.
 - Public methods: `toggle`.
 - DOM events emitted by the implementation: `change`.
 - Significant rendered elements: `button`.
@@ -30,9 +30,8 @@ The component provides the shared platform interface for switch. Its contract te
 
 Contract checks:
 
-- переключается по нажатию и отдаёт новое значение.
-- клик по подписи переключает так же, как по самому тумблеру.
-- выключенный тумблер не реагирует ни на тумблер, ни на подпись.
+- The track and label are inside one native button. Space and a label click each emit one `change`. Disabled controls ignore both targets.
+- Reapplying the confirmed `checked` value preserves focus and emits no additional change.
 
 ## Keyboard and accessibility
 
@@ -40,7 +39,7 @@ There is no component-specific `keydown` handler. The template uses a native `<b
 
 ## Mobile
 
-The implementation has no `@media` branch. It uses the same DOM and property contract on narrow and wide screens; its CSS and container determine width and overflow.
+On coarse pointers and on devices without hover, the button is at least 48 × 48 CSS px. The track stays 44 × 26 or 36 × 20 for `size="sm"`.
 
 ## Short example
 

@@ -18,7 +18,7 @@ from oxyde import Index
 from oxyde.exceptions import UniqueViolationError
 
 from core.errors.boundary import PlatformConflictError
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.utils.ids import generate_id
 from core.utils.time import utcnow
@@ -60,7 +60,7 @@ class UserBadge(PlatformModel):
         description="Сотрудник-владелец бейджа",
         json_schema_extra={"readonly": True},
     )
-    created_at: datetime = DbField(
+    created_at: datetime = instant_field(
         title="Создан",
         description="Время привязки",
         json_schema_extra={"readonly": True},

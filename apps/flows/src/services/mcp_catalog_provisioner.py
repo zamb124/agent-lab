@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 from apps.flows.config import get_settings
 from apps.flows.src.models.mcp import MCPServerConfig, MCPServerSource, MCPTransportType
@@ -12,6 +11,7 @@ from apps.flows.src.services.flow_access_service import FlowAccessService
 from apps.flows.src.services.mcp_catalog_ids import server_id_from_catalog_id
 from apps.flows.src.services.mcp_sync import sync_mcp_server_tools
 from core.logging import get_logger
+from core.utils.time import utcnow
 from core.variables.service import VariablesService
 
 logger = get_logger(__name__)
@@ -253,7 +253,7 @@ def mark_server_override_locked(
     server: MCPServerConfig,
     user_id: str,
 ) -> MCPServerConfig:
-    locked_at = datetime.now(tz=timezone.utc)
+    locked_at = utcnow()
     return server.model_copy(
         update={
             "override_locked": True,

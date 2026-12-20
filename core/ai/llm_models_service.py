@@ -1,7 +1,6 @@
 """Persistence and scheduling service for the canonical AI model catalog."""
 
 import asyncio
-from datetime import datetime, timezone
 
 from core.ai.adapters import AIProviderAdapter, create_model_catalog_adapter_registry
 from core.ai.company_settings import (
@@ -33,6 +32,7 @@ from core.scheduler.models import (
     ScheduledTaskStatus,
 )
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -421,7 +421,7 @@ class LLMModelsService:
             interval_seconds=interval,
             payload={"system_task": _LLM_SYNC_PAYLOAD_MARKER},
             timezone="UTC",
-            run_at=datetime.now(timezone.utc),
+            run_at=utcnow(),
         )
         schedule = await self._scheduler_client.create_schedule(request)
         self._sync_schedule_task_id = schedule.schedule_task_id
@@ -451,7 +451,7 @@ class LLMModelsService:
             interval_seconds=interval,
             payload={"system_task": _PLATFORM_FREE_MODELS_PAYLOAD_MARKER},
             timezone="UTC",
-            run_at=datetime.now(timezone.utc),
+            run_at=utcnow(),
         )
         schedule = await self._scheduler_client.create_schedule(request)
         self._platform_free_schedule_task_id = schedule.schedule_task_id

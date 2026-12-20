@@ -10,6 +10,8 @@ export class PlatformButton extends PlatformElement {
     static override styles: CSSResultGroup = [buttonStyles, css`
         :host {
             display: inline-flex;
+            font-family: var(--font-sans);
+            font-feature-settings: var(--font-feature-sans);
             max-width: 100%;
             box-sizing: border-box;
         }
@@ -18,7 +20,7 @@ export class PlatformButton extends PlatformElement {
             flex: 0 0 auto;
         }
 
-        button.ghost[aria-expanded="true"] {
+        button.ghost[aria-expanded="true"]:not(:active) {
             background: var(--glass-solid-medium);
             color: var(--text-primary);
         }
@@ -48,8 +50,19 @@ export class PlatformButton extends PlatformElement {
             max-width: 100%;
         }
 
+        /* Блокируем повтор сразу. До порога оставляем исходную подпись. */
+        button.btn[aria-busy="true"] {
+            opacity: 1;
+            cursor: progress;
+        }
+
         button[aria-busy="true"] > :not(platform-spinner) {
-            opacity: 0;
+            animation: pending-label var(--duration-instant) step-end forwards;
+        }
+
+        @keyframes pending-label {
+            from { opacity: 1; }
+            to { opacity: 0; }
         }
 
         button[aria-busy="true"] slot {
@@ -70,6 +83,7 @@ export class PlatformButton extends PlatformElement {
         }
 
         platform-spinner {
+            animation: pending-label var(--duration-instant) step-start reverse forwards;
             position: absolute;
             inset: 0;
             overflow: clip;
@@ -83,11 +97,11 @@ export class PlatformButton extends PlatformElement {
         }
 
         :host([density="touch"]) button {
-            min-height: var(--platform-bottom-nav-tap-target);
+            min-height: var(--control-min-tap-target);
         }
 
         :host([density="touch"]) {
-            --platform-button-icon-size: var(--platform-bottom-nav-tap-target);
+            --platform-button-icon-size: var(--control-min-tap-target);
             --btn-padding: var(--space-2) var(--space-3);
         }
 
@@ -138,8 +152,8 @@ export class PlatformButton extends PlatformElement {
         }
         @media (pointer: coarse), (hover: none) {
             :host([icon-only]) button {
-                min-width: var(--control-height);
-                min-height: var(--control-height);
+                min-width: var(--control-min-tap-target);
+                min-height: var(--control-min-tap-target);
             }
         }
     `];
@@ -262,7 +276,7 @@ export class PlatformButton extends PlatformElement {
             throw new Error('platform-button: icon requires aria-label or title');
         }
         return html`
-            <button 
+            <button
                 type="${this.type}"
                 class="btn ${this._effectiveVariant()}"
                 aria-busy=${this.loading ? 'true' : nothing}

@@ -30,7 +30,7 @@ The component provides the shared platform interface for log viewer. The impleme
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The viewer displays the fetched log line after the polling retry.
 
 ## Keyboard and accessibility
 

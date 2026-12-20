@@ -20,7 +20,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class CatalogProductOverride(PlatformModel):
@@ -56,8 +56,8 @@ class CatalogProductOverride(PlatformModel):
     name: str | None = DbField(default=None, max_length=300)
     description: str | None = DbField(default=None, db_type="TEXT")
     image_file_ids: list[str] | None = DbField(default=None, db_type="JSONB")
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def create(cls, row: Self) -> Self:

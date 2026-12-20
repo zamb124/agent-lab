@@ -5,8 +5,6 @@
 import { html, css, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { requireWorkItemMoveRecords } from '@platform/lib/events/resources/work-items.resource.js';
-
-type MoveRecords = ReturnType<typeof requireWorkItemMoveRecords>;
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { worktrackerKanbanStyles } from '../styles/worktracker-kanban.styles.js';
 import '@platform/lib/components/platform-icon.js';
@@ -20,6 +18,8 @@ import type { PropertyValues } from 'lit';
 import type { PlatformEvent } from '@platform/lib/events/contract.js';
 import { isJsonObject } from '@platform/lib/utils/json-object.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
+
+type MoveRecords = ReturnType<typeof requireWorkItemMoveRecords>;
 
 interface BoardColumn {
     board_column_id?: string;

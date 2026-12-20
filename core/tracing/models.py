@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 import core.tracing.attributes as trace_attr
 from core.models.billing_models import BillingCostOrigin, UsageType
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import CursorPage, OffsetPage, decode_cursor, encode_cursor
 from core.tracing.facet_query import (
     ADMIN_FACETS_MAX_LIMIT,
@@ -20,6 +20,7 @@ from core.tracing.facet_query import (
     facet_query_fragment,
 )
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
+from core.utils.time import format_instant
 
 
 class TraceSpanEvent(BaseModel):
@@ -190,11 +191,11 @@ class Span(PlatformModel):
     span_id: str = DbField(db_pk=True)
     trace_id: str = DbField()
     operation_name: str = DbField()
-    start_time: datetime = DbField()
+    start_time: datetime = instant_field()
     service_name: str = DbField()
     parent_span_id: str | None = DbField(default=None)
     kind: str | None = DbField(default=None)
-    end_time: datetime | None = DbField(default=None)
+    end_time: datetime | None = instant_field(default=None)
     duration_ms: int | None = DbField(default=None)
     status: str | None = DbField(default=None)
     status_message: str | None = DbField(default=None)
@@ -267,8 +268,8 @@ class Span(PlatformModel):
             "parent_span_id": self.parent_span_id,
             "operation_name": self.operation_name,
             "kind": self.kind,
-            "start_time": self.start_time.isoformat(),
-            "end_time": self.end_time.isoformat() if self.end_time is not None else None,
+            "start_time": format_instant(self.start_time),
+            "end_time": format_instant(self.end_time) if self.end_time is not None else None,
             "duration_ms": self.duration_ms,
             "status": self.status,
             "status_message": self.status_message,

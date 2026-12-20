@@ -12,7 +12,6 @@ import hashlib
 import json
 import time
 from collections.abc import AsyncGenerator, Sequence
-from datetime import datetime, timezone
 from typing import ClassVar, NotRequired, TypedDict, override
 
 from a2a.helpers.proto_helpers import get_message_text
@@ -177,6 +176,7 @@ from core.types import (
     parse_json_value,
     require_json_object,
 )
+from core.utils.time import utcnow_iso
 from core.variables import VariableResolver
 from core.worktracker.receipts import CREATE_WORK_ITEM, WorkItemReceipts
 
@@ -2285,7 +2285,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             template=template,
             variables_used=safe_vars,
             node_id=node_id,
-            timestamp=datetime.now(timezone.utc).isoformat(),
+            timestamp=utcnow_iso(),
         )
         state.prompt_history.append(item)
 

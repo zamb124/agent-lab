@@ -8,7 +8,7 @@ variants:
   - id: default
     props:
       open: true
-      title: "Фильтры заказов"
+      heading: "Фильтры заказов"
     content: "<div style=\"padding: 8px 0\"><p>Период: <b>последние 30 дней</b></p><p>Статус: все, кроме отменённых</p></div>"
     scenarios: [render]
 playwright:

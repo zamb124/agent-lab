@@ -1,7 +1,7 @@
 use crate::oci::{Inventory, Publication, digest_hex, hash};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
-use std::{collections::BTreeSet, fmt::Write, fs::File, io::BufReader, path::Path};
+use std::{collections::BTreeMap, fmt::Write, fs::File, io::BufReader, path::Path};
 
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -80,9 +80,13 @@ impl Program {
     }
 }
 
-pub fn verify(snapshot: &Path, arch: &str, inventory: &Inventory) -> Result<usize> {
+pub fn verified(
+    snapshot: &Path,
+    arch: &str,
+    inventory: &Inventory,
+) -> Result<BTreeMap<String, Program>> {
     let input = BufReader::new(File::open(snapshot)?);
-    let mut ids = BTreeSet::new();
+    let mut programs = BTreeMap::new();
     for (n, program) in serde_json::Deserializer::from_reader(input)
         .into_iter::<Program>()
         .enumerate()
@@ -91,10 +95,15 @@ pub fn verify(snapshot: &Path, arch: &str, inventory: &Inventory) -> Result<usiz
         program
             .verify(arch, inventory)
             .with_context(|| format!("publication {}", n + 1))?;
-        ensure!(ids.insert(program.program_id), "duplicate publication");
+        ensure!(
+            programs
+                .insert(program.program_id.clone(), program)
+                .is_none(),
+            "duplicate publication"
+        );
     }
-    ensure!(!ids.is_empty(), "empty registry snapshot");
-    Ok(ids.len())
+    ensure!(!programs.is_empty(), "empty registry snapshot");
+    Ok(programs)
 }
 
 #[cfg(test)]

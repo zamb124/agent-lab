@@ -731,7 +731,7 @@ export class StockTsdRun extends PlatformElement {
                         <button @click=${() => this._qtyKey(key)}>${key}</button>
                     `)}
                     <button class="ok" ?disabled=${this._quantity.busy || this._qtyInput === ''} @click=${() => this._qtyConfirm()}>
-                        ${this._quantity.busy ? html`<platform-spinner size="s"></platform-spinner>` : this.t('run.qty_ok')}
+                        ${this._quantity.busy ? html`<platform-spinner size="20"></platform-spinner>` : this.t('run.qty_ok')}
                     </button>
                 </div>
             </div>
@@ -763,7 +763,7 @@ export class StockTsdRun extends PlatformElement {
                 `}
                 <button class="lot-ok" ?disabled=${this._lotOp.busy || this._lotName.trim() === ''}
                     @click=${() => this._lotConfirm(session, isSerial)}>
-                    ${this._lotOp.busy ? html`<platform-spinner size="s"></platform-spinner>` : this.t('run.lot_ok')}
+                    ${this._lotOp.busy ? html`<platform-spinner size="20"></platform-spinner>` : this.t('run.lot_ok')}
                 </button>
             </div>
         `;
@@ -888,7 +888,7 @@ export class StockTsdRun extends PlatformElement {
         if (this._putawaySuggest.busy) {
             return html`
                 <div class="suggest">
-                    <platform-spinner size="s"></platform-spinner>
+                    <platform-spinner size="20"></platform-spinner>
                     <span class="suggest-title">${this.t('run.suggest_loading')}</span>
                 </div>
             `;
@@ -1170,7 +1170,7 @@ export class StockTsdRun extends PlatformElement {
                 </div>
                 <div class="commit-thumb" style="transform: translateX(${this._slideX}px)">
                     ${busy
-                        ? html`<platform-spinner size="s"></platform-spinner>`
+                        ? html`<platform-spinner size="20"></platform-spinner>`
                         : html`<platform-icon name=${this._slideArmed ? 'check' : 'arrow-right'} size="30"></platform-icon>`}
                 </div>
                 </div>
@@ -1207,7 +1207,7 @@ export class StockTsdRun extends PlatformElement {
                             aria-label=${this.t('run.exit')}
                             aria-busy=${this._release.busy ? 'true' : 'false'}>
                             ${this._release.busy
-                                ? html`<platform-spinner size="s"></platform-spinner>`
+                                ? html`<platform-spinner size="20"></platform-spinner>`
                                 : html`<platform-icon name="x" size="22"></platform-icon>`}
                         </button>
                     </div>

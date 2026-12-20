@@ -70,6 +70,19 @@ function render(){
         $('article').append(bar,text);
     }
     $('#shots').replaceChildren();
+    if(row.store === 'play'){
+        const group = document.createElement('figure');
+        for(const file of ['icon','feature']){
+            const link = document.createElement('a'), img = document.createElement('img');
+            link.href = img.src = row.key+'/play/'+file+'.png';
+            link.target = '_blank';
+            link.style.flex = file === 'icon' ? '1' : '2.048';
+            img.alt = file === 'icon' ? 'Значок Google Play' : 'Обложка Google Play';
+            link.append(img);
+            group.append(link);
+        }
+        $('#shots').append(group);
+    }
     for(const slot of row.store === 'apple' ? ['iphone-medium','iphone','ipad'] : ['phone']){
         const group = document.createElement('figure'), legend = document.createElement('small');
         legend.textContent = ({'iphone-medium':'iPhone 6,3″',iphone:'iPhone 6,9″',ipad:'iPad 13″',phone:'Android'})[slot] + '  ·  Демоданные';

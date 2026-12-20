@@ -16,6 +16,7 @@ from datetime import datetime
 from apps.shop.models.enums import PromoStacking
 from apps.shop.models.promo import ShopPromo
 from core.types import JsonObject, JsonValue
+from core.utils.time import parse_instant
 
 
 def _as_int(v: JsonValue) -> int:
@@ -74,11 +75,11 @@ def _window_active(window: JsonObject, now: datetime) -> bool:
         return True
     starts = window.get("starts_at")
     if isinstance(starts, str) and starts:
-        if now < datetime.fromisoformat(starts):
+        if now < parse_instant(starts):
             return False
     ends = window.get("ends_at")
     if isinstance(ends, str) and ends:
-        if now > datetime.fromisoformat(ends):
+        if now > parse_instant(ends):
             return False
     weekdays = window.get("weekdays")
     if isinstance(weekdays, list) and weekdays:

@@ -11,6 +11,8 @@ import { GlassModal, PlatformModal } from '@platform/lib/components/glass-modal.
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/platform-modal-stack.js';
 import '@platform/lib/components/platform-command-palette.js';
+
+import '@platform/lib/components/layout/platform-bottom-sheet.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import { waitForPlatformMotion } from '@platform/lib/utils/motion.js';
 import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
@@ -67,6 +69,55 @@ describe('GlassModal/PlatformModal', () => {
             await waitUntil(() => !modal.isConnected, 'second Escape closes the modal');
         });
     }
+
+    it('keeps Back on a locked sheet, isolates the background and restores the original trigger', async () => {
+        const opener = await fixture<TestEl>(html`<button>Open</button>`);
+        const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+        opener.focus();
+        getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, { kind: 'platform.glass_test', props: {} });
+        await elementUpdated(stack);
+        const modal = qs(document, 'frontend-core-glass-modal');
+        await elementUpdated(modal);
+        expect(shadow(modal).activeElement).to.equal(qs(shadow(modal), '[role="dialog"]'));
+        expect(document.documentElement.hasAttribute('data-modal-open')).to.be.true;
+        opener.focus();
+        expect(document.activeElement).not.to.equal(opener);
+        const sheet = await fixture<TestEl>(html`<platform-bottom-sheet open .dismissible=${false}></platform-bottom-sheet>`);
+        try {
+            window.dispatchEvent(new CustomEvent('linnex-back'));
+            qs(shadow(modal), '.modal-scrim').click();
+            await elementUpdated(stack);
+            expect(sheet.open).to.be.true;
+            expect(modal.open).to.be.true;
+        } finally {
+            sheet.remove();
+        }
+        expect(document.documentElement.hasAttribute('data-modal-open')).to.be.true;
+        window.dispatchEvent(new CustomEvent('linnex-back'));
+        await waitUntil(() => !modal.isConnected, 'Back closes the remaining modal');
+        expect(document.documentElement.hasAttribute('data-modal-open')).to.be.false;
+        expect(document.activeElement).to.equal(opener);
+    });
+
+    it('releases portalled layers when their stack leaves and mounts the current state on return', async () => {
+        const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+        const parent = stack.parentElement;
+        if (!parent) throw new Error('missing stack parent');
+        getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, { kind: 'platform.glass_test', props: {} });
+        await elementUpdated(stack);
+        const first = qs(document, 'frontend-core-glass-modal');
+        await elementUpdated(first);
+        expect(first.parentElement).to.equal(document.body);
+        stack.remove();
+        expect(first.isConnected).to.be.false;
+        expect(document.documentElement.hasAttribute('data-modal-open')).to.be.false;
+        parent.appendChild(stack);
+        await elementUpdated(stack);
+        const second = qs(document, 'frontend-core-glass-modal');
+        expect(second).not.to.equal(first);
+        expect(second.inert).to.be.false;
+        expect(document.querySelectorAll('frontend-core-glass-modal')).to.have.length(1);
+    });
 
     it('PlatformModal — алиас GlassModal', () => {
         expect(PlatformModal).to.equal(GlassModal);

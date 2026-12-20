@@ -90,7 +90,7 @@ from core.files.object_store.principals import SessionPrincipal
 from core.logging import get_logger
 from core.models.i18n_models import Language
 from core.utils.ids import generate_id, request_entity_id
-from core.utils.time import ensure_utc, utcnow
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -386,7 +386,7 @@ class WikiService:
         if request_id is not None and expected_updated_at is not None:
             revision_id = "wrv_" + request_entity_id(
                 request_id, "wiki.edit", company_id, namespace, wiki_page_id, user_id,
-                ensure_utc(expected_updated_at).isoformat(), page.title, document.model_dump_json(),
+                expected_updated_at.isoformat(), page.title, document.model_dump_json(),
             )
         stored, changed = await WikiPage.update_in_namespace(
             page, expected_updated_at=expected_updated_at, revision_id=revision_id

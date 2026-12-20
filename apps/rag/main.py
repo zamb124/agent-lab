@@ -10,7 +10,7 @@ from apps.rag.config import RAGSettings, get_rag_settings
 from apps.rag.di import RagDi
 from apps.rag.realtime.command_router import RAG_OPERATIONS
 from core.app import create_service_app
-from core.app.spa import mount_service_spa
+from core.app.spa import mount_service_spa, resolve_ui_static_dir
 from core.billing.service import BillingService
 from core.di import recipe
 from core.files.reader.lifecycle import configure_file_reader
@@ -52,6 +52,10 @@ async def rag_http_lifecycle(
     logger.info("rag.service")
 
 
+_UI_PATH = Path(__file__).parent / "ui"
+_UI_INDEX = resolve_ui_static_dir(_UI_PATH) / "index.html"
+
+
 app = create_service_app(
     "rag",
     RAGSettings,
@@ -59,7 +63,7 @@ app = create_service_app(
     database="rag_url",
     operations=RAG_OPERATIONS,
     lifecycle=(recipe(rag_http_lifecycle),),
-    services_spa_index=Path(__file__).parent / "ui" / "index.html",
+    services_spa_index=_UI_INDEX,
     routers=[
         providers_router,
         namespaces_router,
@@ -73,7 +77,7 @@ app = create_service_app(
     version="1.0.0",
 )
 
-mount_service_spa(app, public_segment="rag", ui_dir=Path(__file__).parent / "ui")
+mount_service_spa(app, public_segment="rag", ui_dir=_UI_PATH)
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ from uuid import uuid4
 from oxyde import Field as DbField
 from oxyde.exceptions import UniqueViolationError
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
 from core.utils.time import utcnow
 
@@ -29,8 +29,8 @@ class NamespaceTemplateType(PlatformModel):
     template_key: str = DbField(max_length=100, db_index=True)
     type_id: str = DbField(max_length=100, db_index=True)
     name: str = DbField(max_length=200)
-    created_at: datetime = DbField(default_factory=utcnow)
-    updated_at: datetime = DbField(default_factory=utcnow)
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
     parent_type_id: str | None = DbField(default=None, max_length=100, db_index=True)
     description: str | None = DbField(default=None, db_type="TEXT")
     prompt: str | None = DbField(default=None, db_type="TEXT")

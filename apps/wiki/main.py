@@ -16,7 +16,7 @@ from apps.wiki.di import Di, WikiDi
 from apps.wiki.realtime.command_router import WIKI_OPERATIONS
 from apps.wiki.realtime.operations import op_pages_markdown
 from core.app import create_service_app
-from core.app.spa import mount_service_spa
+from core.app.spa import mount_service_spa, resolve_ui_static_dir
 from core.capabilities.catalog import invoke_connected
 from core.capabilities.domain import ConnectedMethod
 from core.capabilities.models import CapabilityCallRequest, CapabilityCallResponse, DelegatedRead
@@ -32,13 +32,17 @@ from core.websocket import raise_forbidden
 # side-effect: регистрация типов событий wiki в каталоге платформы
 _ = importlib.import_module("apps.wiki.events")
 
+_UI_PATH = Path(__file__).parent / "ui"
+_UI_INDEX = resolve_ui_static_dir(_UI_PATH) / "index.html"
+
+
 app = create_service_app(
     "wiki",
     WikiSettings,
     WikiDi,
     database="wiki_url",
     operations=WIKI_OPERATIONS,
-    services_spa_index=Path(__file__).parent / "ui" / "index.html",
+    services_spa_index=_UI_INDEX,
     routers=[get_api_router()],
     title="Wiki Service",
     description="База знаний платформы: дерево страниц внутри пространства",
@@ -70,7 +74,7 @@ async def perform_operation(body: Request, di: Di) -> CapabilityCallResponse:
     return await invoke_operation(command.target(), di.redis_client, execute)
 
 
-mount_service_spa(app, public_segment="wiki", ui_dir=Path(__file__).parent / "ui")
+mount_service_spa(app, public_segment="wiki", ui_dir=_UI_PATH)
 
 
 if __name__ == "__main__":

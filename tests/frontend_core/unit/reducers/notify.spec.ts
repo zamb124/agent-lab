@@ -43,6 +43,18 @@ describe('notifyReducer', () => {
         expect(next).toBe(seeded);
     });
 
+    it('collapses identical unkeyed feedback but preserves different reasons and owners', () => {
+        const show = (fields: Record<string, unknown>) => ev(CoreEvents.UI_TOAST_SHOW, fields);
+        const first = notifyReducer(initialNotifyState, show({ i18n_key: 'failed', i18n_vars: { a: 1, b: 2 } }));
+        expect(notifyReducer(first, show({ i18n_key: 'failed', i18n_vars: { b: 2, a: 1 } }))).toBe(first);
+        const second = notifyReducer(first, show({ i18n_key: 'failed', i18n_vars: { a: 2, b: 2 } }));
+        expect(second.toasts).toHaveLength(2);
+        const owned = notifyReducer(second, show({ id: 'task', message: 'Pending' }));
+        const next = notifyReducer(owned, show({ id: 'task', message: 'Complete' }));
+        expect(next.toasts.map(t => t.message)).toEqual(['', '', 'Complete']);
+        expect(notifyReducer(next, show({ id: 'another', message: 'Complete' })).toasts).toHaveLength(4);
+    });
+
     it('UI_TOAST_CLEAR чистит всё', () => {
         const seeded = notifyReducer(initialNotifyState, ev(CoreEvents.UI_TOAST_SHOW, { message: 'a' }));
         const next = notifyReducer(seeded, ev(CoreEvents.UI_TOAST_CLEAR, null));

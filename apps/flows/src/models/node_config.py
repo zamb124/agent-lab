@@ -37,7 +37,7 @@ from core.datasources.models import DatasourceOperation
 from core.files.file_ref import FileRef
 from core.llm_context import LLMContextPatch
 from core.models import StrictBaseModel
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 from core.sandbox.guest.env import (
     validate_guest_env,
 )
@@ -617,8 +617,8 @@ class NodeConfig(CompanyScopedModel):
     )
     store: dict[str, JsonValue] = Field(default_factory=dict, description="Начальные данные store")
     source: str = Field(default="manual", description="Источник создания")
-    created_at: datetime | None = Field(default=None, description="Дата создания")
-    updated_at: datetime | None = Field(default=None, description="Дата обновления")
+    created_at: datetime | None = instant_field(default=None, description="Дата создания")
+    updated_at: datetime | None = instant_field(default=None, description="Дата обновления")
 
     # Контроль доступа для UI
     public_fields: list[str] | None = Field(

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from core.utils.time import InstantText
+
 
 class CompanyMemberRead(BaseModel):
     """Краткие данные участника активной компании."""
@@ -13,7 +15,7 @@ class CompanyMemberRead(BaseModel):
     roles: list[str] = Field(description="Роли в компании.")
     avatar_url: str | None = Field(default=None, description="URL аватара.")
     is_online: bool = Field(description="Подключение к Centrifugo (presence_stats user channel).")
-    last_seen_at: str | None = Field(
+    last_seen_at: InstantText | None = Field(
         default=None,
         description="ISO-время последнего наблюдения online при GET /company/members (Redis, если офлайн).",
     )

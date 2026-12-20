@@ -1,5 +1,5 @@
 /// <reference types="node" />
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { importMapsPlugin } from '@web/dev-server-import-maps';
 import { esbuildPlugin } from '@web/dev-server-esbuild';
 import { nodeResolvePlugin } from '@web/dev-server';
@@ -74,12 +74,47 @@ tsNodeResolvePlugin.resolveImport = async (args) => {
     return resolved;
 };
 
+// В полном наборе specs из frontend_core уже выбраны первым glob. Запускаем
+// самостоятельно только контракты со своим кодом. Явный --files работает и для обёрток.
+function forwardedContracts(): string[] {
+    const components = 'tests/ui/design-system/components';
+    const pattern = /^import ['"](\.\.\/\.\.\/\.\.\/\.\.\/frontend_core\/browser\/[\w/-]+\.spec)\.js['"];$/;
+    return readdirSync(path.join(rootDir, components)).flatMap(name => {
+        const file = `${components}/${name}/contract.spec.ts`;
+        const absolute = path.join(rootDir, file);
+        if (!existsSync(absolute)) return [];
+        const lines = readFileSync(absolute, 'utf8').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+        const forwarded = lines.length > 0 && lines.every(line => {
+            const target = pattern.exec(line)?.[1];
+            return target && existsSync(path.resolve(path.dirname(absolute), target + '.ts'));
+        });
+        return forwarded ? ['!' + file] : [];
+    });
+}
+
+export function launchUiBrowser(product: 'chromium' | 'webkit', touchScale?: number) {
+    return playwrightLauncher({
+        launchOptions: { headless: true },
+        product,
+        ...(touchScale ? {
+            createBrowserContext: ({browser}) => browser.newContext({hasTouch: true, deviceScaleFactor: touchScale}),
+        } : {}),
+        createPage: async ({ context }) => {
+            const page = await context.newPage();
+            page.setDefaultTimeout(pageNavigationTimeoutMs);
+            page.setDefaultNavigationTimeout(pageNavigationTimeoutMs);
+            return page;
+        },
+    });
+}
+
 export default {
     rootDir,
     files: [
         'tests/frontend_core/browser/**/*.spec.ts',
         'tests/ui/design-system/components/**/contract.spec.ts',
         'tests/ui/design-system/flows/**/*.spec.ts',
+        ...forwardedContracts(),
     ],
     hostname: '127.0.0.1',
     concurrentBrowsers: 1,
@@ -109,15 +144,14 @@ export default {
         {
             name: 'review-screenshot',
             executeCommand: async ({ command, payload, session }) => {
-                if (command === 'motion-preference') {
-                    if (!(session.browser instanceof PlaywrightLauncher)) {
-                        throw new Error('motion-preference requires a Playwright page');
+                if (command === 'tap-control') {
+                    if (!(session.browser instanceof PlaywrightLauncher) || !payload || typeof payload !== 'object'
+                        || !('x' in payload) || typeof payload.x !== 'number'
+                        || !('y' in payload) || typeof payload.y !== 'number') {
+                        throw new Error('tap-control requires a Playwright page and coordinates');
                     }
-                    if (payload !== 'reduce' && payload !== 'no-preference') {
-                        throw new Error('motion-preference requires a reduced-motion value');
-                    }
-                    await session.browser.getPage(session.id).emulateMedia({ reducedMotion: payload });
-                    return payload;
+                    await session.browser.getPage(session.id).touchscreen.tap(payload.x, payload.y);
+                    return true;
                 }
                 if (command !== 'review-screenshot') return undefined;
                 if (typeof payload !== 'object' || payload === null) {
@@ -148,16 +182,5 @@ export default {
             },
         } satisfies TestRunnerPlugin,
     ],
-    browsers: [
-        playwrightLauncher({
-            launchOptions: { headless: true },
-            product: 'chromium',
-            createPage: async ({ context }) => {
-                const page = await context.newPage();
-                page.setDefaultTimeout(pageNavigationTimeoutMs);
-                page.setDefaultNavigationTimeout(pageNavigationTimeoutMs);
-                return page;
-            },
-        }),
-    ],
+    browsers: [launchUiBrowser('chromium')],
 };

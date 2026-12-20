@@ -63,6 +63,11 @@ body {
 }
 
 /* Lit SPA (CRM, Sync, RAG, Flows): iOS не должен скроллить document — иначе «едет» весь экран с хедером */
+html[data-modal-open], html[data-modal-open] body {
+    overflow: hidden;
+    overscroll-behavior: none;
+}
+
 html:has(body.platform-shell) {
     height: 100%;
     overflow: hidden;

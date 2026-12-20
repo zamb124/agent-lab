@@ -65,6 +65,7 @@ def _service(di: FlowsDi, client: ServiceClient, server: ServerConfig) -> Calend
 def _meeting(unique_id: str, *, kind: str = "meeting") -> CalendarEventUpsertPayload:
     start = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
     return CalendarEventUpsertPayload(
+        timezone="UTC",
         title=f"Meet {unique_id}",
         kind=kind,
         source=CalendarEventSource.PLATFORM,
@@ -109,6 +110,7 @@ async def test_sync_meeting_validation_runs_before_the_public_base_gate(
         _ = await service.upsert_event(
             None,
             CalendarEventUpsertPayload(
+                timezone="UTC",
                 title="late",
                 kind="meeting",
                 start_at=start,
@@ -122,6 +124,7 @@ async def test_sync_meeting_validation_runs_before_the_public_base_gate(
         _ = await service.upsert_event(
             None,
             CalendarEventUpsertPayload(
+                timezone="UTC",
                 title="blank box",
                 kind="meeting",
                 start_at=start,
@@ -137,6 +140,7 @@ async def test_sync_meeting_validation_runs_before_the_public_base_gate(
         _ = await service.upsert_event(
             None,
             CalendarEventUpsertPayload(
+                timezone="UTC",
                 title="no box",
                 kind="meeting",
                 start_at=start,

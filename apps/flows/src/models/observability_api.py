@@ -2,20 +2,19 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-
 from pydantic import Field
 
 from core.clients.loki_client import LokiLogEntry
 from core.models.base import StrictBaseModel
 from core.tracing.models import TraceSearchResult
 from core.types import JsonObject
+from core.utils.time import UTCInput
 
 
 class ObservabilityLogsQueryPayload(StrictBaseModel):
     limit: int = Field(default=200, ge=1, le=500)
-    time_from: datetime | None = None
-    time_to: datetime | None = None
+    time_from: UTCInput | None = None
+    time_to: UTCInput | None = None
     trace_id: str = ""
     session_id: str = ""
     request_id: str = ""

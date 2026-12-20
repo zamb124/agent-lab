@@ -12,7 +12,7 @@ from apps.flows.src.models.evaluation_lab.rubric_version import (
     EvaluationRubricVersion,
 )
 from core.models import StrictBaseModel
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 
 
 class EvaluationRubric(CompanyScopedModel):
@@ -31,12 +31,12 @@ class EvaluationRubric(CompanyScopedModel):
     rubric_id: str = DbField(db_pk=True)
     flow_id: str = DbField()
     name: str = DbField()
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     company_id: str = DbField(default="", db_index=True)
     description: str = DbField(default="")
     tags: list[str] = DbField(default_factory=list, db_type="JSONB")
-    archived_at: datetime | None = DbField(default=None)
+    archived_at: datetime | None = instant_field(default=None)
 
     @classmethod
     async def list_by_updated_at_desc_and_rubric_id_asc(cls, flow_id: str) -> list[Self]:

@@ -16,6 +16,7 @@ import pytest
 from livekit import rtc
 
 from apps.flows.src.models.a2a_projection.task_projection import A2ATaskProjection
+from apps.flows.src.models.flow_speech_settings import FlowSpeechTtsBlock
 from apps.sync.services.employee_speech import INPUT_RATE
 from core.a2a.codec import mapping_from_struct
 from core.ai.runtime import transcribe_audio_bytes
@@ -32,6 +33,7 @@ from tests.sync.employee_helpers import (
     assert_created,
     create_task_script,
     employee_flow,
+    set_employee_tts,
 )
 from tests.sync.employee_rtc import (
     admitted_meeting,
@@ -531,6 +533,10 @@ async def test_simultaneous_voice_questions_keep_separate_tracks_and_take_turns(
         host, mic1 = live.microphones[sync_user_id]
         member, mic2 = live.microphones[sync_user2_id]
         lease = await join_employee(di.redis_client, company_id, live.http, live.call, host, right)
+        # One employee inherits the company's Serena, the other selects Ryan mid-call.
+        await set_employee_tts(
+            company_id, second, sync_user_id, FlowSpeechTtsBlock(provider="litserve", voice="ryan")
+        )
         pairs = [(first, left, host, live.admission), (second, right, member, lease)]
         for flow, uid, room, admission in pairs:
             await wait_phase(room, uid, "idle")

@@ -13,6 +13,7 @@ from livekit import rtc
 
 from apps.flows.src.models.a2a_projection.task_projection import A2ATaskProjection
 from apps.sync.services.employee_speech import INPUT_RATE, ask_employee
+from core.clients.speech_override import SpeechOverride
 from core.files.media.wav_merge import wav_s16le_mono_to_pcm
 from core.identity.employee_turn import EmployeeTurn, employee_admission_key
 from core.models.voice_models import CompanyVoiceProvider
@@ -255,11 +256,19 @@ async def admitted_meeting(
 
 
 async def ask(
-    di, company_id: str, flow_id: str, turn: EmployeeTurn, *, created: int | None = None
+    di,
+    company_id: str,
+    flow_id: str,
+    turn: EmployeeTurn,
+    *,
+    created: int | None = None,
+    expected_voice: SpeechOverride | None = None,
 ) -> str:
     redis = di.redis_client
     await sync_session_test_scope(redis, f"{flow_id}:{turn.context_id}")
     reply = await ask_employee(redis, turn, company_id)
+    if expected_voice is not None:
+        assert reply.voice == expected_voice
     if created is not None:
         assert reply.created_count == created
     snapshot = await A2ATaskProjection.rebuild_task(company_id=company_id, task_id=turn.task_id)

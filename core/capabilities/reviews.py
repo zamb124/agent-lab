@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import timedelta
 from functools import partial
 from hashlib import sha256
 from time import time
@@ -20,6 +20,7 @@ from core.context import require_active_company, require_context
 from core.identity.mcp_access import SCOPES, Grant, McpAccess, grant_key, review_path
 from core.models.base import StrictBaseModel
 from core.types import JsonObject, model_json_object
+from core.utils.time import InstantText, format_instant, parse_instant
 
 REVIEW_SECONDS = 600
 
@@ -31,7 +32,7 @@ class ActionLookup(StrictBaseModel):
 class ActionReceipt(ActionLookup):
     status: Literal["pending_approval", "applied", "rejected"]
     review_url: str
-    expires_at: str
+    expires_at: InstantText
     result: dict[str, str] | None = None
 
 
@@ -73,9 +74,7 @@ def _receipt(issuer: str, action: PendingAction) -> JsonObject:
         ActionReceipt.model_validate(
             {
                 "pending_action_id": action.pending_action_id,
-                "expires_at": (
-                    datetime.fromisoformat(action.created_at) + timedelta(seconds=REVIEW_SECONDS)
-                ).isoformat(),
+                "expires_at": format_instant(parse_instant(action.created_at) + timedelta(seconds=REVIEW_SECONDS)),
                 "review_url": issuer
                 + review_path(action.pending_action_id, str(action.target["namespace"])),
                 "status": "pending_approval" if action.status == "previewed" else action.status,

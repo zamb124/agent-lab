@@ -4,7 +4,6 @@ API платформенного календаря.
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import NoReturn
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -23,30 +22,32 @@ from core.models import (
 )
 from core.pagination import ListResponse
 from core.utils.domain import get_host_with_port, is_local
+from core.utils.time import UTCInput
 
 router = APIRouter(tags=["calendar"])
 
 
 class CalendarListRequest(BaseModel):
-    start_at: datetime
-    end_at: datetime
+    start_at: UTCInput
+    end_at: UTCInput
     include_sources: list[CalendarEventSource] | None = None
     scheduled_meetings_only: bool = False
     limit: int = Field(default=1000, ge=1, le=5000)
 
 
 class CalendarUpsertRequest(CalendarEventUpsertPayload):
-    pass
+    start_at: UTCInput
+    end_at: UTCInput
 
 
 class CalendarConnectIntegrationRequest(CalendarIntegrationConnectPayload):
-    pass
+    expires_at: UTCInput | None = None
 
 
 class CalendarSyncRequest(BaseModel):
     integration_id: str
-    start_at: datetime
-    end_at: datetime
+    start_at: UTCInput
+    end_at: UTCInput
 
 
 class CalendarListResponse(BaseModel):

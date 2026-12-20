@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
 
 from core.ai.adapters.model_catalog import create_model_catalog_adapter_registry
 from core.ai.adapters.openrouter import OpenRouterModelCatalogAdapter
@@ -38,6 +37,7 @@ from core.types import (
     require_json_array,
     require_json_object,
 )
+from core.utils.time import utcnow_iso
 
 logger = get_logger(__name__)
 
@@ -369,7 +369,7 @@ def serialize_platform_free_models(records: Sequence[PlatformFreeModelRecord]) -
     return json.dumps(
         {
             "version": PLATFORM_FREE_MODELS_CACHE_VERSION,
-            "fetched_at": datetime.now(timezone.utc).isoformat(),
+            "fetched_at": utcnow_iso(),
             "providers": sorted({record.provider for record in records}),
             "models": models,
         },

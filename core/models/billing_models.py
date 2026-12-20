@@ -2,7 +2,7 @@
 Модели для системы биллинга и тарификации.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import Enum, StrEnum
 from typing import ClassVar, Literal, Self
 
@@ -10,9 +10,10 @@ from oxyde import Field as DbField
 from oxyde import Index, execute_raw
 
 from core.facet_query import ADMIN_FACETS_MAX_LIMIT, facet_query_fragment
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.types import JsonObject, require_json_object
+from core.utils.time import utcnow
 
 BillingCostOrigin = Literal["platform", "company"]
 
@@ -72,8 +73,8 @@ class UsageRecord(PlatformModel):
     metadata: JsonObject = DbField(default_factory=dict, title="Дополнительные данные")
     span_id: str | None = DbField(default=None, db_index=True)
     rule_id: str | None = DbField(default=None)
-    timestamp: datetime = DbField(
-        default_factory=lambda: datetime.now(timezone.utc),
+    timestamp: datetime = instant_field(
+        default_factory=utcnow,
         db_index=True,
     )
 

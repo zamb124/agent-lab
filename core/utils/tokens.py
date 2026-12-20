@@ -14,6 +14,7 @@ from core.config.models import AuthConfig
 from core.logging import get_logger
 from core.realtime.channels import SESSION_JWT_ISSUER, session_jwt_channels, session_jwt_meta
 from core.types import JsonObject, JsonValue, require_json_object
+from core.utils.time import Instant, utcnow
 
 logger = get_logger(__name__)
 class TokenType(str, Enum):
@@ -31,8 +32,8 @@ class TokenData(BaseModel):
     company_id: str = Field(description="ID компании")
     roles: list[str] = Field(default_factory=list, description="Роли пользователя в компании")
     token_type: TokenType = Field(default=TokenType.SESSION, description="Тип токена")
-    exp: datetime = Field(description="Время истечения")
-    iat: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), description="Время создания")
+    exp: Instant = Field(description="Время истечения")
+    iat: Instant = Field(default_factory=utcnow, description="Время создания")
     session_id: str | None = Field(default=None, description="ID OAuth сессии (опционально)")
     email: str = Field(default="", description="Email пользователя")
     metadata: JsonObject = Field(default_factory=dict, description="Дополнительные данные")
@@ -93,7 +94,7 @@ class TokenService:
             else:
                 expires_in = self.SESSION_EXPIRES
 
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         expires_at = now + timedelta(seconds=expires_in)
 
         token_data = TokenData(
@@ -247,10 +248,19 @@ class TokenService:
             logger.warning("auth.token.malformed", error=str(e))
             return None
 
-        payload = require_json_object(decoded_payload, "jwt.payload")
-        token_data = TokenData.model_validate(payload)
+        # JWT NumericDate is expressed in seconds. Convert only at the wire boundary.
+        try:
+            payload: dict[str, JsonValue | datetime] = dict(require_json_object(decoded_payload, "jwt.payload"))
+            for claim in ("exp", "iat"):
+                value = payload.get(claim)
+                if type(value) is int:
+                    payload[claim] = datetime.fromtimestamp(value, tz=timezone.utc)
+            token_data = TokenData.model_validate(payload)
+        except (ValueError, OverflowError, OSError):
+            logger.warning("auth.token.malformed")
+            return None
 
-        if token_data.exp < datetime.now(timezone.utc):
+        if token_data.exp < utcnow():
             logger.warning("utils.jwt")
             return None
 

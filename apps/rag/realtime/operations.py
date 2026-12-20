@@ -73,6 +73,7 @@ from core.rag.ttl import ensure_ttl_seconds_in_metadata
 from core.scopes import combine_rag_filters, rag_visibility_filter, scope_context_for_execution
 from core.tasks import enqueue
 from core.tracing.operation_span import traced_operation
+from core.utils.time import format_instant
 from core.websocket import (
     EmptyPayload,
     WsCommandError,
@@ -234,13 +235,13 @@ async def op_documents_list(
                     name=status.document_name,
                     namespace=status.namespace_id,
                     status=status.status,
-                    created_at=status.created_at.isoformat(),
+                    created_at=format_instant(status.created_at),
                     metadata={
                         "file_size": status.file_size,
                         "error_message": status.error_message,
                         "task_id": status.task_id,
-                        "created_at": status.created_at.isoformat(),
-                        "updated_at": status.updated_at.isoformat(),
+                        "created_at": format_instant(status.created_at),
+                        "updated_at": format_instant(status.updated_at),
                     },
                 )
             )

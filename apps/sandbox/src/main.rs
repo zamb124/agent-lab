@@ -40,7 +40,9 @@ async fn main() -> Result<()> {
             let inventory = oci::audit(root, arch)?;
             let programs = extra
                 .first()
-                .map(|snapshot| registry::verify(snapshot, arch, &inventory))
+                .map(|snapshot| {
+                    registry::verified(snapshot, arch, &inventory).map(|rows| rows.len())
+                })
                 .transpose()?;
             println!(
                 "{}",

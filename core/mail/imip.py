@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 
 from core.mail.models import InboundMailMessage, MailAttachment, OutboundMailMessage
 from core.models.calendar_models import (
@@ -14,30 +14,20 @@ from core.models.calendar_models import (
     CalendarEventStatus,
     CalendarEventUpsertPayload,
 )
+from core.utils.ical_time import format_ical_instant, ical_instant, ical_zone
+from core.utils.time import utcnow
 
 _DT_RE = re.compile(
-    r"^DTSTART(?::|;VALUE=DATE-TIME:|;TZID=[^:]+:)(\d{8}T\d{6}Z?)\r?$",
+    r"^(DTSTART(?:;[^\r\n:]+)?):(\d{8}T\d{6}Z?)\r?$",
     re.MULTILINE,
 )
 _DTEND_RE = re.compile(
-    r"^DTEND(?::|;VALUE=DATE-TIME:|;TZID=[^:]+:)(\d{8}T\d{6}Z?)\r?$",
+    r"^(DTEND(?:;[^\r\n:]+)?):(\d{8}T\d{6}Z?)\r?$",
     re.MULTILINE,
 )
 _SUMMARY_RE = re.compile(r"^SUMMARY:(.*)\r?$", re.MULTILINE)
 _UID_RE = re.compile(r"^UID:(.*)\r?$", re.MULTILINE)
 _DESC_RE = re.compile(r"^DESCRIPTION:(.*)\r?$", re.MULTILINE)
-
-
-def _format_ics_dt(value: datetime) -> str:
-    utc = value.astimezone(timezone.utc)
-    return utc.strftime("%Y%m%dT%H%M%SZ")
-
-
-def _parse_ics_dt(raw: str) -> datetime:
-    token = raw.strip()
-    if token.endswith("Z"):
-        return datetime.strptime(token, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
-    return datetime.strptime(token, "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
 
 
 def build_imip_request_ics(
@@ -57,9 +47,9 @@ def build_imip_request_ics(
         "METHOD:REQUEST",
         "BEGIN:VEVENT",
         f"UID:{event_uid}",
-        f"DTSTAMP:{_format_ics_dt(datetime.now(timezone.utc))}",
-        f"DTSTART:{_format_ics_dt(start_at)}",
-        f"DTEND:{_format_ics_dt(end_at)}",
+        f"DTSTAMP:{format_ical_instant(utcnow())}",
+        f"DTSTART:{format_ical_instant(start_at)}",
+        f"DTEND:{format_ical_instant(end_at)}",
         f"SUMMARY:{title}",
         f"DESCRIPTION:{description}",
         f"ORGANIZER:mailto:{organizer_email}",
@@ -143,9 +133,9 @@ def calendar_upsert_payload_from_imip(
         source_id=f"imip:{event_uid}",
         description=description,
         status=CalendarEventStatus.CONFIRMED,
-        timezone="UTC",
-        start_at=_parse_ics_dt(start_match.group(1)),
-        end_at=_parse_ics_dt(end_match.group(1)),
+        timezone=ical_zone(start_match.group(1)) or "UTC",
+        start_at=ical_instant(start_match.group(1), start_match.group(2)),
+        end_at=ical_instant(end_match.group(1), end_match.group(2)),
         attendees=[
             CalendarAttendee(email=attendee_email, response_status="needsAction"),
         ],

@@ -7,6 +7,8 @@ description: "Frontend инженер Платформы: TypeScript strict + Li
 
 При работе с платформой → `main.mdc` § Единый контракт действия.
 
+При работе со временем → `database.mdc` § Время и часовые пояса. Общие сценарии Python и UI — `tests/fixtures/local_minutes.json`. Проверь ввод в зоне события, повтор часа, смену суток и обратное чтение в другой зоне браузера. Используй `core/frontend/static/lib/utils/instant.ts` и проверь `tests/frontend_core/unit/utils/instant.spec.ts` с разными TZ. Для моментов используй platform-field type="datetime" или resolveMinute из utils/instant.ts. Проверь, что в исходящем payload UTC с Z, зона расписания передаётся отдельно.
+
 Код инструмента вставляй только после явного выбора в библиотеке. Используй шаблон `sdk::tool_source` для языка ноды. В подсказках сверяй методы и сигнатуры с `CapabilityDocumentation` → [eval.mdc](../../rules/eval.mdc). Проверь сохранность ссылки при открытии ноды и единственность строки по `tool_id` в `library-picker-code-template.spec.ts` и `node-editors.spec.ts`.
 
 Для вложенного проекта проверь сохранность `node_type`, `tool_id`, команды и `program_id` в `tool-ref.spec.ts`.

@@ -4,7 +4,7 @@
  */
 
 import { html, css, nothing } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import { isPlainRecord } from '../events/payload.js';
 
@@ -20,6 +20,7 @@ import type { FactoryNameOfKind } from '../events/factory-registry.js';
 import { formatFileSize } from '../utils/format-file-size.js';
 import { resolveFileIconKey } from '../utils/file-icons.js';
 import './platform-icon.js';
+import './platform-button.js';
 
 const LAYOUTS = Object.freeze({
     stack: 'stack',
@@ -87,7 +88,8 @@ export class PlatformFileAttachments extends PlatformElement {
         openSource: { type: String, attribute: 'open-source' },
         layout: { type: String, reflect: true },
         compact: { type: Boolean, reflect: true },
-        _uploading: { state: true },
+        _pending: { state: true },
+        _retry: { state: true },
     };
     declare files: FileAttachmentRef[];
     declare readonly: boolean;
@@ -96,7 +98,8 @@ export class PlatformFileAttachments extends PlatformElement {
     declare openSource: string;
     declare layout: string;
     declare compact: boolean;
-    declare _uploading: boolean;
+    private declare _pending: AbortController | null;
+    private declare _retry: File | null;
 
     private _uploadOp: OpController | null = null;
 
@@ -166,28 +169,15 @@ export class PlatformFileAttachments extends PlatformElement {
             gap: var(--space-1);
             flex-shrink: 0;
         }
-        .link-btn,
-        .remove-btn,
-        .attach-btn {
-            border: 0;
-            background: transparent;
-            padding: var(--space-1);
-            color: var(--text-secondary);
-            cursor: pointer;
-            border-radius: var(--radius-sm);
-        }
-        .link-btn:hover,
-        .remove-btn:hover,
-        .attach-btn:hover {
-            background: var(--glass-solid-medium);
-            color: var(--text-primary);
-        }
-        .attach-btn {
-            display: inline-flex;
+        .failure {
+            display: flex;
+            flex-wrap: wrap;
+            gap: var(--space-2);
             align-items: center;
-            gap: var(--space-1);
+            max-width: 100%;
+            overflow-wrap: anywhere;
             font-size: var(--text-sm);
-            padding: var(--space-1) var(--space-2);
+            color: var(--error);
         }
         .list[data-layout='tiles'] .attach-btn {
             align-self: center;
@@ -210,8 +200,25 @@ export class PlatformFileAttachments extends PlatformElement {
         this.openSource = 'platform_file_attachments';
         this.layout = LAYOUTS.stack;
         this.compact = false;
-        this._uploading = false;
-        this._uploadOp = null;
+        this._pending = null;
+        this._retry = null;
+    }
+
+    private _cancelUpload(): void {
+        this._pending?.abort();
+        this._pending = null;
+        this._retry = null;
+    }
+
+    override disconnectedCallback(): void {
+        this._cancelUpload();
+        super.disconnectedCallback();
+    }
+
+    protected override willUpdate(changed: PropertyValues<this>): void {
+        super.willUpdate(changed);
+        if (changed.has('uploadOpName')) this._uploadOp = null;
+        if (changed.has('uploadSpec') || changed.has('uploadOpName') || this.readonly) this._cancelUpload();
     }
 
     get _layout(): FileAttachmentLayout {
@@ -247,22 +254,29 @@ export class PlatformFileAttachments extends PlatformElement {
         const input = fileInput(event);
         const selected = input.files && input.files[0];
         input.value = '';
-        if (!selected) {
-            return;
-        }
-        this._uploading = true;
+        if (selected) await this._upload(selected);
+    }
+
+    private async _upload(file: File): Promise<void> {
+        if (this._pending || this.readonly || !this.isConnected) return;
+        if (!this.uploadSpec) throw new Error('platform-file-attachments: upload-spec required when not readonly');
+        const pending = new AbortController();
+        const spec = this.uploadSpec;
+        const opName = this.uploadOpName;
+        this._pending = pending;
+        this._retry = null;
         try {
-            if (typeof this.uploadSpec !== 'string' || this.uploadSpec.length === 0) {
-                throw new Error('platform-file-attachments: upload-spec required when not readonly');
+            const result = await this._ensureUploadOp().run({file, spec, signal: pending.signal});
+            if (pending.signal.aborted || this.readonly || spec !== this.uploadSpec || opName !== this.uploadOpName) return;
+            if (result === null) {
+                this._retry = file;
+                return;
             }
-            const uploadOp = this._ensureUploadOp();
-            const result = await uploadOp.run({ file: selected, spec: this.uploadSpec });
             const fileRef = _fileRefFromUploadResult(result);
-            const rows = Array.isArray(this.files) ? [...this.files] : [];
-            rows.push(fileRef);
-            this._emitFilesChange(rows);
+            const rows = Array.isArray(this.files) ? this.files : [];
+            if (!rows.some(row => row.file_id === fileRef.file_id)) this._emitFilesChange([...rows, fileRef]);
         } finally {
-            this._uploading = false;
+            if (this._pending === pending) this._pending = null;
         }
     }
 
@@ -293,16 +307,16 @@ export class PlatformFileAttachments extends PlatformElement {
                 </div>
                 <div class="actions">
                     ${fileId ? html`
-                        <button type="button" class="link-btn" title=${this.t('file_attachments.open')}
-                            @click=${() => this._open(fileRef)}>
-                            <platform-icon name="external-link" size="16"></platform-icon>
-                        </button>
+                        <platform-button class="link-btn" ghost icon-only icon="external-link"
+                            density=${this.compact ? 'dense' : 'compact'}
+                            aria-label=${this.t('file_attachments.open') + ' ' + originalName}
+                            @click=${() => this._open(fileRef)}></platform-button>
                     ` : nothing}
                     ${this.readonly ? nothing : html`
-                        <button type="button" class="remove-btn" title=${this.t('file_attachments.remove')}
-                            @click=${() => this._remove(fileId)}>
-                            <platform-icon name="close" size="16"></platform-icon>
-                        </button>
+                        <platform-button class="remove-btn" ghost danger icon-only icon="close"
+                            density=${this.compact ? 'dense' : 'compact'}
+                            aria-label=${this.t('file_attachments.remove') + ' ' + originalName}
+                            @click=${() => this._remove(fileId)}></platform-button>
                     `}
                 </div>
             </div>
@@ -312,22 +326,25 @@ export class PlatformFileAttachments extends PlatformElement {
     override render(): TemplateResult {
         const rows = Array.isArray(this.files) ? this.files : [];
         const layout = this._layout;
+        const retry = this._retry;
         return html`
             <div class="list" data-layout=${layout}>
                 ${rows.length === 0 && this.readonly
                     ? html`<div class="empty">${this.t('file_attachments.empty')}</div>`
                     : rows.map((fileRef) => this._renderRow(fileRef))}
                 ${this.readonly ? nothing : html`
-                    <input type="file" @change=${(e: Event) => this._onFileSelected(e)} />
-                    <button
-                        type="button"
-                        class="attach-btn"
-                        ?disabled=${this._uploading}
-                        @click=${() => this._pickFile()}
-                    >
-                        <platform-icon name="paperclip" size="16"></platform-icon>
-                        ${this.t('file_attachments.attach')}
-                    </button>
+                    <input type="file" ?disabled=${!!this._pending} @change=${this._onFileSelected} />
+                    <platform-button class="attach-btn" ghost icon="paperclip"
+                        density=${this.compact ? 'dense' : 'compact'}
+                        aria-label=${this.t('file_attachments.attach')}
+                        ?loading=${!!this._pending}
+                        @click=${this._pickFile}></platform-button>
+                    ${retry ? html`
+                        <div class="failure">
+                            <span role="alert">${this.t('file_attachments.failed')} ${retry.name}</span>
+                            <platform-button class="retry-btn" secondary density="compact"
+                                @click=${() => this._upload(retry)}>${this.t('file_attachments.retry')}</platform-button>
+                        </div>` : nothing}
                 `}
             </div>
         `;

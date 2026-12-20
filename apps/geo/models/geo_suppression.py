@@ -11,12 +11,13 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 SUPPRESSED_ENTITIES: tuple[str, ...] = (
     "barrier",
@@ -42,7 +43,7 @@ class GeoSuppression(PlatformModel):
     osm_id: int = DbField(db_type="BIGINT")
     reason: str = DbField(default="", db_type="TEXT")
     updated_by: str = DbField(default="", max_length=64)
-    updated_at: datetime = DbField()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def by_object(cls, *, entity: str, osm_id: int) -> Self | None:
@@ -54,11 +55,11 @@ class GeoSuppression(PlatformModel):
         """Merge по (entity, osm_id): повторный тумбстоун обновляет причину."""
         existing = await cls.by_object(entity=item.entity, osm_id=item.osm_id)
         if existing is None:
-            item.updated_at = datetime.now(UTC)
+            item.updated_at = utcnow()
             return await cls.objects.create(instance=item)
         existing.reason = item.reason
         existing.updated_by = item.updated_by
-        existing.updated_at = datetime.now(UTC)
+        existing.updated_at = utcnow()
         _ = await existing.save()
         return existing
 

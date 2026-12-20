@@ -263,11 +263,16 @@ export class PlatformConfirmModal extends PlatformModal {
         // или inputLabel не наследуют ничего от предыдущего вызова.
         const { signal, ...presentation } = options;
         if (signal?.aborted || (this._resolvePromise && options.changes?.length)) return undefined;
-        this._settle(undefined);
+        this._resolvePromise?.(undefined);
+        this._resolvePromise = null;
         this._resetDefaults();
         Object.assign(this, presentation);
         this.closing = false;
         this.open = true;
+        return this.waitForConfirm(signal);
+    }
+
+    waitForConfirm(signal?: AbortSignal): Promise<boolean | string | undefined> {
         return new Promise((resolve) => {
             const cancel = () => this.close();
             signal?.addEventListener('abort', cancel, { once: true });
@@ -278,114 +283,38 @@ export class PlatformConfirmModal extends PlatformModal {
         });
     }
 
-    /** Модалка без стека (`getOrCreatePlatformConfirmModal`): только `open`, без `UI_MODAL_CLOSE`. */
-    _closeDetached(): void {
-        void this.requestPlatformClose().then(() => {
-            if (!this.open) this.changes = [];
-            this.closing = false;
-            this.requestUpdate();
-        });
-    }
-
-    _settle(value: boolean | string | undefined): void {
-        if (!this._resolvePromise) {
-            return;
-        }
-        const fn = this._resolvePromise;
+    // Отдаём управление вызвавшему редактору после снятия inert и возврата фокуса.
+    // Новый запрос может занять тот же экземпляр до завершения выхода.
+    private async _finish(action: 'confirm' | 'extra' | 'cancel', value: boolean | string | undefined): Promise<void> {
+        if (this.closing) return;
+        const resolve = this._resolvePromise;
         this._resolvePromise = null;
-        fn(value);
+        if (resolve) this.emit(action);
+        if (this._modalId) {
+            super.close();
+        } else {
+            await this.requestPlatformClose();
+            if (!this.open) {
+                this.changes = [];
+                this.closing = false;
+                await this.updateComplete;
+            }
+        }
+        resolve?.(value);
     }
 
     override close(): void {
-        if (this.open && this._resolvePromise) {
-            this.emit('cancel');
-            if (this.inputLabel || this.hideCancel) {
-                this._settle(undefined);
-            } else if (this.extraText) {
-                this._settle('cancel');
-            } else {
-                this._settle(false);
-            }
-        }
-        if (this._modalId) {
-            super.close();
-        } else {
-            this._closeDetached();
-        }
-    }
-
-    waitForConfirm(): Promise<boolean | string | undefined> {
-        return new Promise((resolve) => {
-            this._resolvePromise = resolve;
-        });
+        const value = this.inputLabel || this.hideCancel ? undefined : this.extraText ? 'cancel' : false;
+        void this._finish('cancel', value);
     }
 
     _onConfirm(): void {
-        if (!this._resolvePromise) {
-            if (this._modalId) {
-                super.close();
-            } else {
-                this._closeDetached();
-            }
-            return;
-        }
-        this.emit('confirm');
-        if (this.inputLabel) {
-            this._settle(this.inputValue);
-        } else if (this.extraText) {
-            this._settle('confirm');
-        } else if (this.hideCancel) {
-            this._settle(undefined);
-        } else {
-            this._settle(true);
-        }
-        if (this._modalId) {
-            super.close();
-        } else {
-            this._closeDetached();
-        }
-    }
-
-    _onCancel(): void {
-        if (!this._resolvePromise) {
-            if (this._modalId) {
-                super.close();
-            } else {
-                this._closeDetached();
-            }
-            return;
-        }
-        this.emit('cancel');
-        if (this.inputLabel) {
-            this._settle(undefined);
-        } else if (this.extraText) {
-            this._settle('cancel');
-        } else {
-            this._settle(false);
-        }
-        if (this._modalId) {
-            super.close();
-        } else {
-            this._closeDetached();
-        }
+        const value = this.inputLabel ? this.inputValue : this.extraText ? 'confirm' : this.hideCancel ? undefined : true;
+        void this._finish('confirm', value);
     }
 
     _onExtra(): void {
-        if (!this._resolvePromise) {
-            if (this._modalId) {
-                super.close();
-            } else {
-                this._closeDetached();
-            }
-            return;
-        }
-        this.emit('extra');
-        this._settle('extra');
-        if (this._modalId) {
-            super.close();
-        } else {
-            this._closeDetached();
-        }
+        void this._finish('extra', 'extra');
     }
 
     override render(): TemplateResult {
@@ -407,12 +336,13 @@ export class PlatformConfirmModal extends PlatformModal {
 
         return html`
             <div class="modal-overlay" @click=${this._handleOverlayClick}>
-                <div class="modal-scrim" aria-hidden="true" @click=${() => this.close()}></div>
+                <div class="modal-scrim" aria-hidden="true" @click=${this._handleOverlayClick}></div>
                 <div
                     class="${modalClasses}"
                     style="${this._getModalStyle()}"
                     @click=${(e: Event) => e.stopPropagation()}
                     role="dialog"
+                    tabindex="-1"
                     aria-modal="true"
                     aria-labelledby="confirm-modal-title"
                 >
@@ -492,7 +422,7 @@ export class PlatformConfirmModal extends PlatformModal {
                                       <button
                                           type="button"
                                           class="btn btn-secondary"
-                                          @click=${this._onCancel}
+                                          @click=${this.close}
                                       >
                                           ${this._effectiveCancelText()}
                                       </button>

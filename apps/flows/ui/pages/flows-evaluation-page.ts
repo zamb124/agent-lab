@@ -16,7 +16,7 @@ import '../components/evaluation/flows-evaluation-transcript.js';
 import '../components/evaluation/flows-evaluation-case-editor.js';
 import '../components/evaluation/flows-evaluation-compare-panel.js';
 import '../components/evaluation/flows-evaluation-trace-panel.js';
-import '../modals/flows-embedded-tool-config-modal.js';
+import '../modals/editor-tools.js';
 import { evaluationCatalogDescriptionKey, evaluationCatalogNameKey } from '../_helpers/evaluation-catalog-labels.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 

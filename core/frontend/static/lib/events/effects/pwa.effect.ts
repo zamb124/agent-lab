@@ -13,7 +13,7 @@
  *   pwa/deployment_version/check_requested — GET /<base>/health и сравнить с persisted/state version.
  */
 
-import { isCapacitorNativePlatform } from '../../utils/native-app-shell.js';
+import { isCapacitorNativePlatform, isNativeAppShell } from '../../utils/native-app-shell.js';
 import { capacitorPlatform, listenForPushActions, nativePushAvailable, pushDisabled, registerNativePush, subscribePush, unsubscribePush } from '../../pwa/push-registration.js';
 import type { AuthState } from '../reducers/auth.js';
 import { CoreEvents } from '../contract.js';
@@ -191,6 +191,11 @@ async function _fetchDeploymentVersion(base: string): Promise<string | null> {
 
 async function _reloadAfterDeployment(version: unknown): Promise<void> {
     _writeStoredDeploymentVersion(version);
+    if (isNativeAppShell()) {
+        // Keep the current document alive during calls and editing. The next HTML selects the new release.
+        await _registerServiceWorker(true);
+        return;
+    }
     await _deleteLinnexCaches();
     const sw = typeof navigator !== 'undefined' && navigator.serviceWorker;
     if (sw && typeof sw.getRegistration === 'function') {
@@ -234,18 +239,25 @@ function _handleServiceWorkerMessage(event: MessageEvent): void {
     }
 }
 
-async function _registerServiceWorker(): Promise<void> {
-    if (isCapacitorNativePlatform()) {
+async function _registerServiceWorker(refresh = false): Promise<void> {
+    const sw = typeof navigator !== 'undefined' && navigator.serviceWorker;
+    if (!sw || typeof sw.register !== 'function') return;
+    if (!isNativeAppShell()) {
+        await sw.register('/sw.js', { scope: '/' });
         return;
     }
-    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
-        return;
-    }
-    const sw = navigator.serviceWorker;
-    if (!sw || typeof sw.register !== 'function') {
-        return;
-    }
-    await sw.register('/sw.js', { scope: '/' });
+    if (window.location.protocol !== 'https:') return;
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="linnex-ui"]');
+    if (!meta) return;
+    await sw.register('/sw.js?native=1', { scope: '/' });
+    const registration = await sw.ready;
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    registration.active?.postMessage({
+        type: 'linnex-ui-warm',
+        path: meta.content,
+        revision: refresh ? '' : meta.dataset.release,
+        prefetch: !connection?.saveData && !connection?.effectiveType?.includes('2g'),
+    });
 }
 
 export const PWA_EVENTS = Object.freeze({

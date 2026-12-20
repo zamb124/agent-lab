@@ -8,7 +8,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
 
 
@@ -35,7 +35,7 @@ class A2ATaskMessage(PlatformModel):
     message_id: str = DbField()
     ordinal: int = DbField(ge=0)
     message_json: JsonObject = DbField(db_type="JSONB")
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
 
     @classmethod
     async def list_for_task_by_ordinal_asc(cls, *, company_id: str, task_id: str) -> list[Self]:

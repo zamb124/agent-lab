@@ -122,8 +122,10 @@ export class DesktopAuthPage extends PlatformPage {
         const error = this._approve.error;
         return html`
             <p>${this.t('desktop_auth.description')}</p>
-            <platform-button variant="primary" ?loading=${busy} @click=${() => void this._approve.run(request)}>
-                ${busy ? this.t('desktop_auth.busy') : this.t('desktop_auth.approve')}
+            <platform-button variant="primary" ?loading=${busy}
+                .ariaLabel=${busy ? this.t('desktop_auth.busy') : ''}
+                @click=${() => void this._approve.run(request)}>
+                ${this.t('desktop_auth.approve')}
             </platform-button>
             ${error === null
                 ? ''

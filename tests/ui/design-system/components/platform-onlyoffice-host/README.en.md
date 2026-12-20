@@ -29,7 +29,7 @@ The component provides the shared platform interface for onlyoffice host.
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Tested inside the viewer with a simulated DocsAPI. The test waits for iframe configuration and checks sync on close.
 
 ## Keyboard and accessibility
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Annotated, Literal
 
@@ -10,12 +9,7 @@ from pydantic import Field
 
 from core.models import StrictBaseModel
 from core.types import JsonObject, JsonValue
-
-
-def as_utc(value: datetime) -> datetime:
-    if value.tzinfo is None:
-        return value.replace(tzinfo=UTC)
-    return value
+from core.utils.time import Instant, InstantText, UTCInput
 
 
 class EvaluationRunState(StrEnum):
@@ -276,8 +270,8 @@ EvaluationScores = dict[str, EvaluationScoreValue]
 class EvaluationMonitorFilter(StrictBaseModel):
     user_id: str | None = None
     session_id: str | None = None
-    from_time: datetime | None = None
-    to_time: datetime | None = None
+    from_time: UTCInput | None = None
+    to_time: UTCInput | None = None
 
 class EvaluationBuiltinEvaluator(StrictBaseModel):
     evaluator_id: EvaluationBuiltinMetricId | Literal[
@@ -523,8 +517,8 @@ class EvaluationMatrixRun(StrictBaseModel):
     average_score: float | None = None
     average_duration_ms: float | None = None
     billing_quantity: int = Field(ge=0)
-    created_at: datetime
-    finished_at: datetime | None = None
+    created_at: Instant
+    finished_at: Instant | None = None
 
 class EvaluationMatrixCell(StrictBaseModel):
     run_id: str
@@ -548,8 +542,8 @@ class EvaluationTraceSpan(StrictBaseModel):
     trace_id: str
     parent_span_id: str | None = None
     operation_name: str
-    start_time: datetime
-    end_time: datetime | None = None
+    start_time: Instant
+    end_time: Instant | None = None
     duration_ms: int | None = None
     status: str | None = None
     service_name: str
@@ -563,7 +557,7 @@ class EvaluationTraceWorkflowEvent(StrictBaseModel):
     event_type: str
     payload: JsonObject
     state_delta: JsonObject
-    created_at: str
+    created_at: InstantText
 
 class EvaluationTraceNodeStep(StrictBaseModel):
     sequence: int

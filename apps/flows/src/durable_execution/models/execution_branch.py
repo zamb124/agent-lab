@@ -11,7 +11,7 @@ from oxyde import Index
 from apps.flows.src.durable_execution.models.contracts import (
     ExecutionBranchReason,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class ExecutionBranch(PlatformModel):
@@ -32,7 +32,7 @@ class ExecutionBranch(PlatformModel):
     company_id: str = DbField()
     session_id: str = DbField()
     reason: ExecutionBranchReason = DbField()
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
     base_sequence: int = DbField(default=0, ge=0)
     parent_execution_branch_id: str | None = DbField(default=None)
     base_state_hash: str | None = DbField(default=None)

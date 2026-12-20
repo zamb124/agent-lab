@@ -9,7 +9,7 @@ user/company/session/namespace при успешной авторизации; �
 """
 
 import hashlib
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import override
 from urllib.parse import urlencode
 
@@ -54,6 +54,7 @@ from core.models.identity_models import Company, User, UserStatus
 from core.platform_brand.resolver import resolve_brand_or_primary
 from core.utils.auth_session_rebind import attach_session_auth_cookie, rebind_session_to_company
 from core.utils.domain import extract_subdomain
+from core.utils.time import format_instant, utcnow
 from core.utils.tokens import TokenData, TokenType, get_token_service
 
 from .company_access_error_page import (
@@ -679,7 +680,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             key_id=api_key_record.key_id,
             company_id=api_key_record.company_id,
         )
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         return TokenData(
             user_id=api_key_record.created_by,
             company_id=api_key_record.company_id,
@@ -710,7 +711,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 roles=["guest"],
                 attributes={
                     "kind": "flow_ui_share_viewer" if is_share else "embed_session_guest",
-                    "token_expires_at": token_data.exp.isoformat(),
+                    "token_expires_at": format_instant(token_data.exp),
                     "embed_id": token_data.metadata.get("embed_id"),
                     "embed_flow_id": token_data.metadata.get("embed_flow_id"),
                     "embed_branch_id": token_data.metadata.get("embed_branch_id"),

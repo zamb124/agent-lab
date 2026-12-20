@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-
 from pydantic import BaseModel, Field
+
+from core.utils.time import Instant
 
 
 class TimestampedModel(BaseModel):
     """Базовая модель с временными метками."""
 
-    created_at: datetime = Field(description="Время создания.")
-    updated_at: datetime | None = Field(
+    created_at: Instant = Field(description="Время создания.")
+    updated_at: Instant | None = Field(
         default=None,
         description="Время последнего обновления.",
     )

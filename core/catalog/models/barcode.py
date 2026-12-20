@@ -23,7 +23,7 @@ from oxyde import Index
 from oxyde.exceptions import UniqueViolationError
 
 from core.errors.boundary import PlatformConflictError
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.utils.ids import generate_id
 from core.utils.time import utcnow
 
@@ -48,7 +48,7 @@ class CatalogBarcode(PlatformModel):
     product_id: str = DbField(max_length=64)
     uom_id: str | None = DbField(default=None, max_length=64)
     """Упаковка (``catalog_uoms.uom_id``) либо NULL — код самого товара."""
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
 
     @classmethod
     async def create(cls, row: Self) -> Self:

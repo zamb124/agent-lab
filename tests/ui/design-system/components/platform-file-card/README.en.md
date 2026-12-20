@@ -19,7 +19,7 @@ The component provides the shared platform interface for file card. The implemen
 
 ## Public contract
 
-- Public reactive properties: `fileName`, `mimeType`, `fileSize`, `sizeLabel`, `dateLabel`, `retentionLabel`, `typeLabel`, `selected`, `dropTarget`, `itemKind`, `itemKey`, `indexStatus`, `indexStatusLabel`, `hintIcon`, `hintIconLabel`.
+- Public reactive properties: `action`, `fileName`, `mimeType`, `fileSize`, `sizeLabel`, `dateLabel`, `retentionLabel`, `typeLabel`, `selected`, `dropTarget`, `itemKind`, `itemKey`, `indexStatus`, `indexStatusLabel`, `hintIcon`, `hintIconLabel`.
 - DOM events emitted by the implementation: `open`, `activate`, `row-dragover`, `row-dragleave`, `row-drop`.
 - Significant rendered elements: `platform-icon`.
 
@@ -29,11 +29,13 @@ The component provides the shared platform interface for file card. The implemen
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- [Folder display, size label and drop target](../../../../frontend_core/browser/components/platform-file-card.spec.ts).
 
 ## Keyboard and accessibility
 
-The implementation does not match `KeyboardEvent.key` against specific keys. Template accessibility is expressed through `role`, `aria-label`, role `img`.
+The file name is a button. Enter or Space emits `open` by default. With `action="browse"`, click or Space selects and Enter or double-click emits `activate`. With `action="preview"` the name is static. Actions in the `actions` slot stay independent.
+
+[Shared interaction test](../../../../frontend_core/browser/components/file-entry.spec.ts)
 
 ## Mobile
 

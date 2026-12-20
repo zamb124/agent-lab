@@ -6,6 +6,7 @@
  * Типы realm'а объявлены локально — lib.webworker несовместим с lib.dom в общем tsconfig.
  */
 
+import { uiResponse, warmUi } from './ui-cache.js';
 import { notificationUrl } from './notification-url.js';
 
 interface SwExtendableEvent {
@@ -13,6 +14,7 @@ interface SwExtendableEvent {
 }
 
 interface SwFetchEvent extends SwExtendableEvent {
+    clientId: string;
     request: Request;
     respondWith(response: Promise<Response> | Response): void;
 }
@@ -29,6 +31,7 @@ interface SwNotificationEvent extends SwExtendableEvent {
 interface SwMessageEvent extends SwExtendableEvent {
     data?: unknown;
     source?: unknown;
+    ports: readonly MessagePort[];
 }
 
 interface SwClient {
@@ -60,6 +63,7 @@ interface SwScope {
 
 const sw = self as unknown as SwScope;
 
+const native = sw.location.search === '?native=1';
 const CACHE_SCHEMA_VERSION = 'v6';
 const STATIC_CACHE_NAME = `linnex-static-${CACHE_SCHEMA_VERSION}`;
 const DYNAMIC_CACHE_NAME = `linnex-dynamic-${CACHE_SCHEMA_VERSION}`;
@@ -82,6 +86,7 @@ const STATIC_ASSETS = [
 
 // Установка: кэшируем offline-минимум, но не блокируем установку при частичной сетевой ошибке.
 sw.addEventListener('install', (event) => {
+  if (native) return event.waitUntil(sw.skipWaiting());
   console.log('[SW] Installing...');
 
   event.waitUntil(
@@ -98,6 +103,7 @@ sw.addEventListener('install', (event) => {
 
 // Активация: очистка старых кэшей
 sw.addEventListener('activate', (event) => {
+  if (native) return event.waitUntil(sw.clients.claim());
   console.log('[SW] Activating...');
 
   event.waitUntil(
@@ -332,6 +338,11 @@ async function putInStaticCache(request: Request, response: Response): Promise<v
 // Fetch: стратегии кэширования
 sw.addEventListener('fetch', (event) => {
   const { request } = event;
+  if (native) {
+    const response = uiResponse(request, event.clientId);
+    if (response) event.respondWith(response);
+    return;
+  }
   const url = new URL(request.url);
 
   // Пропускаем не-GET запросы
@@ -524,6 +535,7 @@ sw.addEventListener('notificationclose', () => {
 
 // Сообщения от клиента
 sw.addEventListener('message', (event) => {
+  if (native) return event.waitUntil(warmUi(event.data).then(() => event.ports[0]?.postMessage('done')));
   console.log('[SW] Message received:', event.data);
   const message = event.data as { type?: string; urls?: string[] } | string | undefined;
 

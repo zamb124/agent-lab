@@ -8,7 +8,6 @@ import { html, css, nothing } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import { TEAM_EVENTS } from '../events/reducers/team.js';
 import { openWorkItemDetail, navigateToWorkItemPage } from '../utils/work-item-deeplink.js';
-import { normalizeIsoDateTimeForField } from '../utils/format-platform-date.js';
 import { buildWorkItemFileCreateSpecJson } from '../utils/file-create-spec.js';
 import './platform-icon.js';
 import './platform-button.js';
@@ -388,9 +387,7 @@ export class PlatformWorkItemDetail extends PlatformElement {
     _hydrateDrafts(item: WorkItemRecord): void {
         this._titleDraft = typeof item.title === 'string' ? item.title : '';
         this._descriptionDraft = typeof item.description === 'string' ? item.description : '';
-        this._dueDraft = normalizeIsoDateTimeForField(
-            typeof item.due_date === 'string' ? item.due_date : null,
-        );
+        this._dueDraft = typeof item.due_date === 'string' ? item.due_date : '';
         this._attachmentsDraft = _cloneFileRefs(item.attachments);
         this._draftsReadyForId = typeof item.work_item_id === 'string' ? item.work_item_id : '';
     }
@@ -458,11 +455,9 @@ export class PlatformWorkItemDetail extends PlatformElement {
             return;
         }
         const normalized = typeof value === 'string' && value.length > 0
-            ? normalizeIsoDateTimeForField(value)
+            ? value
             : null;
-        const current = item.due_date !== null && item.due_date !== undefined && typeof item.due_date === 'string'
-            ? normalizeIsoDateTimeForField(item.due_date)
-            : null;
+        const current = typeof item.due_date === 'string' ? item.due_date : null;
         this._dueDraft = normalized === null ? '' : normalized;
         if (normalized === current) {
             return;

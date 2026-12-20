@@ -1,4 +1,4 @@
-import { createHash, sign } from 'node:crypto';
+import { createHash, createPrivateKey, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { listings } from './aso.ts';
@@ -140,18 +140,25 @@ async function play(out: string, rows: Row[]) {
         const listing = base + '/listings/' + language;
         const method = existing.listings?.some(item => item.language === language) ? 'PATCH' : 'PUT';
         await call(listing, method, { language, title, shortDescription: short, fullDescription: description });
-        const screenshots = listing + '/phoneScreenshots';
-        const current = await call<{ images?: { sha256: string }[] }>(screenshots);
-        const images = files(out, row, 'phone');
-        const old = current.images ?? [];
-        if (!old.every((image, i) => images[i] &&
-            createHash('sha256').update(images[i]!.bytes).digest('hex') === image.sha256)) {
-            throw new Error('В Play другие снимки · ' + language);
+        const assets = async (type: string, images: Image[]) => {
+            const endpoint = listing + '/' + type;
+            const current = await call<{ images?: { sha256: string }[] }>(endpoint);
+            const old = current.images ?? [];
+            if (!old.every((image, i) => images[i] &&
+                createHash('sha256').update(images[i]!.bytes).digest('hex') === image.sha256)) {
+                throw new Error('В Play другая графика · ' + language + '/' + type);
+            }
+            for (const image of images.slice(old.length)) {
+                await request(host + 'upload/' + path + endpoint + '?uploadType=media', 'POST',
+                    new Uint8Array(image.bytes), { Authorization: 'Bearer ' + token, 'Content-Type': 'image/png' });
+            }
+        };
+        if (row.locale === 'ru') {
+            for (const [type, name] of [['icon', 'icon.png'], ['featureGraphic', 'feature.png']] as const) {
+                await assets(type, [{ name, bytes: readFileSync(join(out, row.key, 'play', name)) }]);
+            }
         }
-        for (const image of images.slice(old.length)) {
-            await request(host + 'upload/' + path + screenshots + '?uploadType=media', 'POST',
-                new Uint8Array(image.bytes), { Authorization: 'Bearer ' + token, 'Content-Type': 'image/png' });
-        }
+        await assets('phoneScreenshots', files(out, row, 'phone'));
     }
     console.log(rows[0]!.key, 'Play · RU/EN · тексты и снимки загружены во временную сессию');
     await call(base + ':validate', 'POST');
@@ -159,32 +166,63 @@ async function play(out: string, rows: Row[]) {
         ' · без сохранения в консоли';
 }
 
+const ruApi = 'https://public-api-m.rustore.ru/public/';
+
+async function ruStoreToken() {
+    if (!process.env.RUSTORE_KEY_ID && !process.env.RUSTORE_KEY_FILE) return requireValue('RUSTORE_TOKEN');
+    const keyId = requireValue('RUSTORE_KEY_ID');
+    const key = createPrivateKey({ key: Buffer.from(readFileSync(requireValue('RUSTORE_KEY_FILE'), 'utf8'), 'base64'),
+        type: 'pkcs8', format: 'der' });
+    if (key.asymmetricKeyType !== 'rsa') throw new Error('RuStore · нужен ключ RSA');
+    const timestamp = new Date().toISOString();
+    const signature = sign('RSA-SHA512', Buffer.from(keyId + timestamp), key).toString('base64');
+    const response = await request(ruApi + 'auth/', 'POST', JSON.stringify({ keyId, timestamp, signature }),
+        { 'Content-Type': 'application/json' });
+    const auth = await response.json() as { code: string; body?: { jwe?: string } };
+    if (auth.code !== 'OK' || !auth.body?.jwe) throw new Error('RuStore · не удалось получить токен');
+    return auth.body.jwe;
+}
+
 async function rustore(out: string, rows: Row[]) {
     const row = rows.find(r => r.locale === 'ru')!;
+    if (!row.ruStoreId) throw new Error('RuStore · укажите ruStoreId в профиле приложения');
     const id = requireValue('RUSTORE_DRAFT_' + row.key.toUpperCase());
-    if (!/^\d+$/.test(id)) throw new Error('RuStore · нужен ID черновика');
-    const token = requireValue('RUSTORE_TOKEN');
+    if (!/^[1-9]\d*$/.test(id) || id === row.ruStoreId) throw new Error('RuStore · нужен ID черновика версии');
+    const token = await ruStoreToken();
     const path = '/application/' + row.appId + '/version/' + id;
     async function call<T>(suffix = '', data?: object) {
         const file = data instanceof FormData;
         const headers: Record<string, string> = { 'Public-Token': token };
         if (!file) headers['Content-Type'] = 'application/json';
-        const response = await request('https://public-api-m.rustore.ru/public/' + (file ? 'v1' : 'v2') + path + suffix,
+        const response = await request(ruApi + (file ? 'v1' : 'v2') + path + suffix,
             file ? 'POST' : data ? 'PATCH' : 'GET', file ? data : JSON.stringify(data), headers);
         const result = await response.json() as { code: string; body: T };
         if (result.code !== 'OK') throw new Error('RuStore · ' + result.code);
         return result.body;
     }
-    const draft = await call<{ versionStatus: string; versionId: number; testingType?: string }>();
-    if (draft.versionStatus !== 'DRAFT' || String(draft.versionId) !== id || draft.testingType === 'BETA') {
-        throw new Error('RuStore · нужен релизный черновик');
+    const { title, short, description } = row.fields;
+    const fields = { appName: title, shortDescription: short, fullDescription: description };
+    async function readDraft() {
+        const draft = await call<{ appId: number; versionStatus: string; versionId: number; testingType?: string }
+            & Partial<typeof fields>>();
+        if (String(draft.appId) !== row.ruStoreId || String(draft.versionId) !== id ||
+            draft.versionStatus !== 'DRAFT' || draft.testingType !== 'PRODUCTION') {
+            throw new Error('RuStore · нужен релизный черновик выбранного приложения (PRODUCTION, DRAFT)');
+        }
+        return draft;
     }
+    const matches = (draft: Partial<typeof fields>) => draft.appName === title &&
+        draft.shortDescription === short && draft.fullDescription === description;
+    const draft = await readDraft();
     const list = async () => (await call<{ content: { type: string; ordinal: number }[] }>(
         '/image/screenshot?size=20&page=0')).content.filter(i => i.type === 'SCREENSHOT');
-    const images = files(out, row, 'phone');
-    if ((await list()).length) throw new Error('RuStore · в черновике уже есть снимки, замена отключена');
-    const { title, short, description } = row.fields;
-    await call('', { appName: title, shortDescription: short, fullDescription: description });
+    const existing = await list();
+    const images = existing.length ? [] : files(out, row, 'phone');
+    if (!matches(draft)) {
+        await call('', fields);
+        if (!matches(await readDraft())) throw new Error('RuStore · проверьте сохранение текста');
+    }
+    if (existing.length) return 'черновик RuStore · RU · текст проверен, снимки оставлены без изменений: ' + existing.length;
     for (const [ordinal, image] of images.entries()) {
         const form = new FormData();
         form.append('file', new Blob([new Uint8Array(image.bytes)], { type: 'image/png' }), image.name);

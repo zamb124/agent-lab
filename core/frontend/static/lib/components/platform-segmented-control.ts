@@ -8,7 +8,7 @@
  */
 
 import { html, css, nothing } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import './platform-icon.js';
 
@@ -160,7 +160,7 @@ export class PlatformSegmentedControl extends PlatformElement {
                 font: inherit;
                 font-size: var(--text-sm);
                 font-weight: var(--font-medium);
-                transition: var(--motion-transition-interactive);
+                transition: var(--motion-transition-colors);
                 box-sizing: border-box;
                 white-space: nowrap;
             }
@@ -202,14 +202,10 @@ export class PlatformSegmentedControl extends PlatformElement {
                 :host(:not([full-width])) .segment-wrap { min-width: var(--control-height); }
                 :host(:not([full-width])) .segment { flex: 1; }
             }
-            .segment:hover:not(:disabled) {
-                background: var(--glass-solid-medium);
-            }
-            .segment:hover:not(:disabled):not([data-tone]) {
-                color: var(--text-primary);
-            }
-            .segment:hover:not(:disabled):not([data-active='true'])[data-tone] {
-                background: var(--glass-solid-medium);
+            @media (hover: hover) and (pointer: fine) {
+                .segment:enabled:hover:not([data-active='true']) { background: var(--glass-solid-medium); }
+                .segment:enabled:hover:not([data-active='true'], [data-tone]) { color: var(--text-primary); }
+                .segment:enabled:hover:not(:active)[data-active='true'] { background-image: linear-gradient(var(--glass-tint-medium), var(--glass-tint-medium)); }
             }
             .segment[data-active='true'] {
                 background: var(--accent-subtle);
@@ -292,11 +288,33 @@ export class PlatformSegmentedControl extends PlatformElement {
                 line-height: 1;
                 padding: 0;
             }
-            .segment-close:hover {
-                color: var(--error);
+            .segment-wrap[data-active='true'] .segment-close { color: var(--text-secondary); }
+            @media (hover: hover) and (pointer: fine) {
+                .segment-wrap .segment-close:hover { color: var(--error); }
             }
-            .segment-wrap[data-active='true'] .segment-close {
-                color: var(--text-secondary);
+            .segment-wrap :is(.segment, .segment-close):enabled:active {
+                background-image: linear-gradient(var(--glass-tint-strong), var(--glass-tint-strong));
+                box-shadow: var(--platform-btn-edge-pressed);
+                transition: none;
+            }
+            :is(.segment, .segment-close) { -webkit-tap-highlight-color: transparent; }
+            :is(.segment, .segment-close):focus-visible {
+                outline: var(--focus-outline);
+                outline-offset: -2px;
+            }
+            @media (pointer: coarse), (hover: none) {
+                :host([density]) .segment, :host(:not([density])) .segment, .segment-close {
+                    min-height: var(--control-min-tap-target);
+                    min-width: var(--control-min-tap-target);
+                }
+                :host([full-width]) .segment-wrap { min-width: min-content; }
+                :host([full-width]:not([orientation='vertical'])) .segment-wrap:has(.segment-close) {
+                    flex-basis: var(--control-min-tap-target);
+                }
+            }
+            @media (forced-colors: active) {
+                .segment[aria-pressed="true"] { text-decoration: underline; outline: 1px solid Highlight; }
+                .segment:focus-visible { outline: 2px dashed ButtonText; }
             }
         `,
     ];
@@ -332,6 +350,29 @@ export class PlatformSegmentedControl extends PlatformElement {
         this.emit('change', { value: item.value });
     }
 
+    private _navigate(event: KeyboardEvent, items: SegmentItem[]): void {
+        if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const vertical = this.orientation === 'vertical';
+        const previous = vertical ? 'ArrowUp' : 'ArrowLeft';
+        const next = vertical ? 'ArrowDown' : 'ArrowRight';
+        if (![previous, next, 'Home', 'End'].includes(event.key)) return;
+        const buttons = Array.from(this.renderRoot.querySelectorAll<HTMLButtonElement>('.segment'));
+        const enabled = buttons.filter(button => !button.disabled);
+        const index = enabled.findIndex(button => button === event.currentTarget);
+        if (index < 0) return;
+        const direction = !vertical && this.matches(':dir(rtl)') ? -1 : 1;
+        const step = event.key === previous ? -direction : direction;
+        const target = event.key === 'Home' ? enabled[0] : event.key === 'End' ? enabled.at(-1)
+            : enabled[(index + step + enabled.length) % enabled.length];
+        if (!target) return;
+        const item = items[buttons.indexOf(target)];
+        if (!item) return;
+        event.preventDefault();
+        event.stopPropagation();
+        target.focus();
+        this._select(item);
+    }
+
     _close(e: Event, item: SegmentItem): void {
         e.stopPropagation();
         this.emit('segment-close', { value: item.value });
@@ -345,6 +386,7 @@ export class PlatformSegmentedControl extends PlatformElement {
             return nothing;
         }
         return html`<platform-icon
+            aria-hidden="true"
             name=${item.icon}
             size=${this.iconOnly ? 20 : 14}
             ?colored=${item.colored}
@@ -371,6 +413,7 @@ export class PlatformSegmentedControl extends PlatformElement {
                                 aria-label=${item.title}
                                 aria-pressed=${active ? 'true' : 'false'}
                                 ?disabled=${item.disabled}
+                                @keydown=${(event: KeyboardEvent) => this._navigate(event, items)}
                                 @click=${() => this._select(item)}
                             >
                                 ${this._renderSegmentIcon(item)}
@@ -385,7 +428,7 @@ export class PlatformSegmentedControl extends PlatformElement {
                                         type="button"
                                         class="segment-close"
                                         title=${this.t('platform.segmented_close')}
-                                        aria-label=${this.t('platform.segmented_close')}
+                                        aria-label=${`${this.t('platform.segmented_close')} ${item.title}`}
                                         @click=${(e: Event) => this._close(e, item)}
                                     >×</button>
                                 `

@@ -381,7 +381,7 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
                             <div class="photo-thumb ${photo.uploading ? 'busy' : ''} ${photo.failed ? 'failed' : ''}">
                                 <img src=${photo.preview} alt="" />
                                 ${photo.uploading
-                                    ? html`<span class="photo-state"><platform-spinner size="s"></platform-spinner></span>`
+                                    ? html`<span class="photo-state"><platform-spinner size="20"></platform-spinner></span>`
                                     : ''}
                                 ${photo.failed
                                     ? html`<button class="photo-state" @click=${() => this._retryPhoto(photo)} aria-label="retry">
@@ -411,7 +411,7 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
                 })}
                 <button class="submit" ?disabled=${this._exception.busy || this._photos.some((p) => p.uploading)} @click=${() => void this._submit()}>
                     ${this._exception.busy
-                        ? html`<platform-spinner size="s"></platform-spinner>`
+                        ? html`<platform-spinner size="20"></platform-spinner>`
                         : html`<platform-icon name="alert-triangle" size="24"></platform-icon>`}
                     ${this.t('exc.submit')}
                 </button>

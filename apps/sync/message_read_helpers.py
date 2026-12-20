@@ -16,6 +16,7 @@ from apps.sync.models.messages import (
     TextPlainContent,
 )
 from core.types import JsonObject
+from core.utils.time import parse_instant
 
 
 def _normalize_reactions(raw: list[JsonObject]) -> list[ReactionEntry]:
@@ -27,7 +28,7 @@ def _normalize_reactions(raw: list[JsonObject]) -> list[ReactionEntry]:
         if not isinstance(uid, str) or not isinstance(em, str):
             raise ValueError("reactions: user_id and emoji are required.")
         if isinstance(cat, str):
-            created = datetime.fromisoformat(cat.replace("Z", "+00:00"))
+            created = parse_instant(cat)
         elif isinstance(cat, datetime):
             created = cat
         else:

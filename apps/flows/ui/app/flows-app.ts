@@ -3,6 +3,7 @@ import { mobileChatFor, mobileResumeHash, forgetMobileChat } from '@platform/lib
 import { chatSessionRoute } from '../_helpers/chat-route.js';
 import { mobileShell } from '@platform/lib/utils/mobile-shell.js';
 import { routeModule } from '@platform/lib/utils/route-module.js';
+const skillsPage = routeModule(() => import('../pages/flows-agent-skills-page.js'));
 const editorPage = routeModule(() => import('../pages/flow-editor-page.js'));
 const evaluationPage = routeModule(() => import('../pages/flows-evaluation-page.js'));
 /**
@@ -584,7 +585,7 @@ export class FlowsApp extends PlatformApp {
                     ></flows-evaluation-page>
                 `);
             case 'agent_skills':
-                return this.renderIsland(html`<flows-agent-skills-page></flows-agent-skills-page>`, {
+                return this.renderIsland(skillsPage(html`<flows-agent-skills-page></flows-agent-skills-page>`), {
                     sidebar, contentNoScroll: true,
                 });
             case 'list':

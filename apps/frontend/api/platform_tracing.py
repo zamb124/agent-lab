@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Query
@@ -31,6 +30,7 @@ from core.context import require_context
 from core.pagination import CursorPage
 from core.tracing.facet_query import ADMIN_FACETS_MAX_LIMIT
 from core.tracing.models import ADMIN_SPANS_MAX_LIMIT
+from core.utils.time import UTCInput
 
 router = APIRouter(prefix="/api/platform-tracing", tags=["platform-tracing"])
 
@@ -125,8 +125,8 @@ async def list_spans(
     company_id: FacetQuery = None,
     user_id: FacetQuery = None,
     namespace: FacetQuery = None,
-    from_time: Annotated[datetime | None, Query()] = None,
-    to_time: Annotated[datetime | None, Query()] = None,
+    from_time: Annotated[UTCInput | None, Query()] = None,
+    to_time: Annotated[UTCInput | None, Query()] = None,
     company_id_query: FacetQuery = None,
     user_id_query: FacetQuery = None,
     operation_name_query: FacetQuery = None,

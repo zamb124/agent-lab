@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
 
 from apps.crm.constants_graph import (
     BELONGS_TO_RELATIONSHIP_TYPE,
@@ -23,6 +22,7 @@ from core.logging import get_logger
 from core.models.identity_models import User
 from core.rag import BaseRAGProvider
 from core.types import JsonObject, JsonValue, require_json_object
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -132,7 +132,7 @@ class UserPersonService:
         merged_attrs = dict(user.attributes)
         merged_attrs["crm"] = crm_block
         user.attributes = merged_attrs
-        user.updated_at = datetime.now(UTC)
+        user.updated_at = utcnow()
         _ = await User.set(user)
 
         logger.info("crm.member.created", entity_id=entity.entity_id, user_id=user_id)
@@ -157,7 +157,7 @@ class UserPersonService:
         merged = dict(user.attributes)
         merged["crm"] = crm_block
         user.attributes = merged
-        user.updated_at = datetime.now(UTC)
+        user.updated_at = utcnow()
         _ = await User.set(user)
 
     async def format_user_profile_for_ai(self, user_id: str) -> str:
@@ -259,6 +259,6 @@ class UserPersonService:
         entity.name = next_name
         entity.description = user.bio
         entity.attributes = attrs
-        entity.updated_at = datetime.now(UTC)
+        entity.updated_at = utcnow()
         entity = await CRMEntity.update_loaded(entity)
         await index_crm_entity(self._rag, entity, replace=True)

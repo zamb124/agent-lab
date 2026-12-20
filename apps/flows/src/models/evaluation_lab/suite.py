@@ -7,12 +7,8 @@ from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import Index
-from pydantic import model_validator
 
-from apps.flows.src.models.evaluation_lab.contracts import (
-    as_utc,
-)
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 
 
 class EvaluationSuite(CompanyScopedModel):
@@ -31,20 +27,13 @@ class EvaluationSuite(CompanyScopedModel):
     suite_id: str = DbField(db_pk=True)
     flow_id: str = DbField()
     name: str = DbField()
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     company_id: str = DbField(default="", db_index=True)
     description: str = DbField(default="")
     tags: list[str] = DbField(default_factory=list, db_type="JSONB")
-    archived_at: datetime | None = DbField(default=None)
+    archived_at: datetime | None = instant_field(default=None)
 
-    @model_validator(mode="after")
-    def bind_utc_timestamps(self) -> Self:
-        self.created_at = as_utc(self.created_at)
-        self.updated_at = as_utc(self.updated_at)
-        if self.archived_at is not None:
-            self.archived_at = as_utc(self.archived_at)
-        return self
 
     @classmethod
     async def list_by_updated_at_desc_and_suite_id_asc(cls, flow_id: str) -> list[Self]:

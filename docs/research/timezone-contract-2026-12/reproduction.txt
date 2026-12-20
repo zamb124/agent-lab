@@ -1,0 +1,22 @@
+2026-10-25T02:30:00.123456+02:00 2026-10-25T00:30:00.123456 2026-10-25T00:30:00.123456+00:00
+2026-10-25T02:30:00.123456+01:00 2026-10-25T01:30:00.123456 2026-10-25T01:30:00.123456+00:00
+2026-12-20T00:10:00+05:45 2026-12-19T18:25:00 2026-12-19T18:25:00+00:00
+55P03 + retry OK UTC 3
+55P03 + retry OK Asia/Kathmandu 3
+55P03 + retry OK America/New_York 3
+AwareDatetime numeric input 2023-11-14T22:13:20+00:00
+platform_agents 37 tables 76 columns OK
+platform_crm 14 tables 26 columns OK
+platform_geo 0 tables 0 columns OK
+platform_office 3 tables 4 columns OK
+platform_rag 2 tables 5 columns OK
+platform_realtime 1 tables 3 columns OK
+platform_search 5 tables 16 columns OK
+platform_secrets 2 tables 3 columns OK
+platform_shared 44 tables 98 columns OK
+platform_shop 6 tables 14 columns OK
+platform_stock 22 tables 51 columns OK
+platform_sync 12 tables 23 columns OK
+platform_tracing 1 tables 2 columns OK
+platform_wiki 4 tables 9 columns OK
+platform_worktracker 4 tables 8 columns OK

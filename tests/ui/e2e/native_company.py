@@ -10,6 +10,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from statistics import median
 from typing import override
 from uuid import uuid4
 
@@ -266,6 +267,15 @@ class CompanyTraffic(Traffic):
             report["background"] = self.background
         if self.cold_runs:
             report["cold_runs"] = self.cold_runs
+            # The first launch may still be warming WebView caches. Keep both clock bounds.
+            repeats = self.cold_runs[1:]
+            if repeats:
+                lower = median(run["composer_lower_ms"] for run in repeats)
+                upper = median(run["composer_upper_ms"] for run in repeats)
+                report["repeat_composer"] = {
+                    "samples": len(repeats), "median_lower_ms": lower, "median_upper_ms": upper,
+                    "target_ms": 1000, "target": "met" if upper <= 1000 else "missed" if lower > 1000 else "uncertain",
+                }
         if self.delayed_run:
             report["delayed_run"] = self.delayed_run
         _ = out.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n")

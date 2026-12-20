@@ -7,7 +7,7 @@ import math
 import sqlite3
 import tempfile
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -31,7 +31,7 @@ from core.db.sqlite_rows import sqlite_cell, sqlite_fetchall, sqlite_fetchone
 from core.documents.viewer.models import DataTableColumnSnapshot
 from core.pagination import CursorPage, decode_cursor, encode_cursor
 from core.types import JsonObject, JsonValue, parse_json_value
-from core.utils.time import utcnow
+from core.utils.time import format_instant, parse_instant, utcnow
 
 _SQLITE_TYPE: dict[DataTableColumnType, str] = {
     "text": "TEXT",
@@ -90,18 +90,55 @@ def _fetchone(
     return sqlite_fetchone(_execute(connection, sql, params))
 
 
-def _parse_datetime(value: str) -> datetime:
-    parsed = datetime.fromisoformat(value)
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=UTC)
-    return parsed
-
-
 def open_sqlite(path: Path) -> sqlite3.Connection:
     connection = sqlite3.connect(str(path), isolation_level=None)
     connection.row_factory = sqlite3.Row
     _ = _execute(connection, "PRAGMA foreign_keys = ON")
     return connection
+
+
+def _stored_instant(value: datetime | str) -> str:
+    # Сравнение TEXT даёт хронологический порядок только при единой точности.
+    return format_instant(value, timespec="microseconds")
+
+
+def _upgrade_instants(connection: sqlite3.Connection, meta: dict[str, str]) -> None:
+    """v1 → v2. Изменяется только рабочая копия, запись файла остаётся под проверкой checksum."""
+    _ = _execute(connection, "SAVEPOINT instant_upgrade")
+    try:
+        _set_meta(connection, "created_at", _stored_instant(meta["created_at"]))
+        for row in _fetchall(connection, f"SELECT DISTINCT table_name FROM {PLATFORM_COLUMNS_TABLE}"):
+            name = _row_str(row, "table_name")
+            table = quote_sql_ident(name)
+            fields = ["created_at", "updated_at"]
+            fields.extend(col.name for col in _table_columns(connection, name) if col.column_type == "datetime")
+            columns = ", ".join(quote_sql_ident(key) for key in fields)
+            updates = ", ".join(f"{quote_sql_ident(key)} = ?" for key in fields)
+            last: int | None = None
+            while True:
+                condition = "" if last is None else "WHERE row_id > ?"
+                rows = _fetchall(connection, f"SELECT row_id, {columns} FROM {table} {condition} ORDER BY row_id LIMIT 512",
+                                 () if last is None else (last,))
+                if not rows:
+                    break
+                batch: list[list[SqliteValue]] = []
+                for record in rows:
+                    last = _row_int(record, "row_id")
+                    values: list[SqliteValue] = []
+                    for key in fields:
+                        if sqlite_cell(record, key) is None:
+                            values.append(None)
+                        else:
+                            values.append(_stored_instant(_row_str(record, key)))
+                    values.append(last)
+                    batch.append(values)
+                _ = connection.executemany(f"UPDATE {table} SET {updates} WHERE row_id = ?", batch)
+        _set_meta(connection, "schema_version", str(DATA_TABLE_SCHEMA_VERSION))
+    except BaseException:
+        _ = _execute(connection, "ROLLBACK TO instant_upgrade")
+        raise
+    finally:
+        _ = _execute(connection, "RELEASE instant_upgrade")
 
 
 def initialize_platform_schema(
@@ -131,6 +168,10 @@ def initialize_platform_schema(
     existing = _meta_map(connection)
     if "schema_version" not in existing:
         _set_meta(connection, "schema_version", str(DATA_TABLE_SCHEMA_VERSION))
+    elif existing["schema_version"] == "1":
+        _upgrade_instants(connection, existing)
+    elif existing["schema_version"] != str(DATA_TABLE_SCHEMA_VERSION):
+        raise ValueError("Unsupported DataTable schema version")
     if "scope" not in existing:
         _set_meta(connection, "scope", scope)
     if flow_id is not None and "flow_id" not in existing:
@@ -138,7 +179,7 @@ def initialize_platform_schema(
     if session_id is not None and "session_id" not in existing:
         _set_meta(connection, "session_id", session_id)
     if "created_at" not in existing:
-        _set_meta(connection, "created_at", utcnow().replace(microsecond=0).isoformat())
+        _set_meta(connection, "created_at", _stored_instant(utcnow()))
     _import_foreign_tables(connection)
 
 
@@ -434,7 +475,7 @@ def coerce_cell(column: DataTableColumnSnapshot, value: JsonValue) -> SqliteValu
         if not isinstance(parsed, str):
             raise ValueError(f"column {column.name!r} expects datetime ISO string")
         try:
-            return _parse_datetime(parsed.strip()).isoformat()
+            return _stored_instant(parsed)
         except ValueError as exc:
             raise ValueError(
                 f"column {column.name!r} expects datetime ISO string"
@@ -501,6 +542,10 @@ def decode_cell(column: DataTableColumnSnapshot, raw: SqliteValue) -> JsonValue:
     if raw is None:
         return None
     column_type = column.column_type
+    if column_type == "datetime":
+        if not isinstance(raw, str):
+            raise ValueError(f"column {column.name!r} datetime cell must be text")
+        return format_instant(raw)
     if column_type == "boolean":
         if isinstance(raw, bool):
             return raw
@@ -533,7 +578,7 @@ def insert_rows(
     name = validate_ident(table_name, kind="table")
     _require_user_table(connection, name)
     columns = _column_type_map(connection, name)
-    now = utcnow().replace(microsecond=0).isoformat()
+    now = _stored_instant(utcnow())
     inserted: list[int] = []
     for row in rows:
         unknown = set(row) - set(columns)
@@ -574,7 +619,7 @@ def update_row(
     if unknown:
         raise ValueError(f"unknown columns for {name}: {sorted(unknown)}")
     assignments = ["updated_at = ?"]
-    params: list[SqliteValue] = [utcnow().replace(microsecond=0).isoformat()]
+    params: list[SqliteValue] = [_stored_instant(utcnow())]
     for column_name, raw in values.items():
         assignments.append(f"{quote_sql_ident(column_name)} = ?")
         params.append(coerce_cell(columns[column_name], raw))
@@ -675,7 +720,10 @@ def page_rows_by_sort_then_row_id(
         if filter_value is None:
             raise ValueError("filter_value is required when filter_column is set")
         clauses.append(f"{quote_sql_ident(filter_name)} = ?")
-        params.append(filter_value)
+        temporal = filter_name in ("created_at", "updated_at") or (
+            filter_name in columns and columns[filter_name].column_type == "datetime"
+        )
+        params.append(_stored_instant(filter_value) if temporal else filter_value)
     if q is not None:
         query = q.strip()
         if query == "":
@@ -705,11 +753,23 @@ def page_rows_by_sort_then_row_id(
     )
     if cursor is not None:
         created_at, entity_id = decode_cursor(cursor)
-        clauses.append(
-            f"({quote_sql_ident('created_at')}, {quote_sql_ident('row_id')}) > (?, ?)"
-        )
-        params.append(created_at.isoformat())
-        params.append(int(entity_id))
+        key = int(entity_id)
+        column = quote_sql_ident(order_column)
+        anchor = _fetchone(connection, f"SELECT {column} FROM {quote_sql_ident(name)} WHERE row_id = ? AND created_at = ?",
+                           (key, _stored_instant(created_at)))
+        if anchor is None:
+            raise ValueError("DataTable cursor no longer matches a row")
+        value = sqlite_cell(anchor, order_column)
+        # Одинаковые значения всегда упорядочены по возрастанию row_id.
+        if value is None:
+            after = f" OR {column} IS NOT NULL" if direction == "ASC" else ""
+            clauses.append(f"(({column} IS NULL AND row_id > ?){after})")
+            params.append(key)
+        else:
+            op = ">" if direction == "ASC" else "<"
+            nulls = f" OR {column} IS NULL" if direction == "DESC" else ""
+            clauses.append(f"({column} {op} ? OR ({column} = ? AND row_id > ?){nulls})")
+            params.extend((value, value, key))
     where_sql = f" WHERE {' AND '.join(clauses)}" if clauses else ""
     fetch_limit = limit + 1
     sql = _sql(
@@ -724,7 +784,7 @@ def page_rows_by_sort_then_row_id(
     next_cursor: str | None = None
     if has_more and items:
         last = items[-1]
-        next_cursor = encode_cursor(_parse_datetime(last.created_at), str(last.row_id))
+        next_cursor = encode_cursor(parse_instant(last.created_at), str(last.row_id))
     return CursorPage(items=items, next_cursor=next_cursor, has_more=has_more)
 
 

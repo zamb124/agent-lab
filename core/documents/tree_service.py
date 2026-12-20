@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 from core.authz.models import AuthzObject, AuthzSubject, AuthzTuple
 from core.authz.service import AuthzService
@@ -31,6 +30,7 @@ from core.errors.boundary import (
 from core.files.create_spec import FileSourceKind, FileSourceRef
 from core.files.models import FileRecord
 from core.files.registry import is_docs_placement_exempt
+from core.utils.time import utcnow
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,7 +190,7 @@ class DocumentTreeService:
         return PlaceResult(record=chosen, created_catalogs=created, source=source)
 
     async def _sync_created(self, created: list[DocumentCatalog], *, source: AuthzObject | None) -> None:
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         try:
             for catalog in created:
                 writes = self._catalog_tuples(catalog, source=source)
@@ -234,7 +234,7 @@ class DocumentTreeService:
         if source is not None:
             writes.append(document_file_source_tuple(record.file_id, source))
         await self._authz.write(writes)
-        now = datetime.now(timezone.utc)
+        now = utcnow()
         await FileRecord.mark_authz_synced(record.file_id, now)
 
     async def require_catalog_edit(self, catalog_id: str, user_id: str) -> None:
@@ -306,7 +306,7 @@ class DocumentTreeService:
             if catalog.source_object is not None:
                 source = AuthzObject.from_fga_id(catalog.source_object)
             await self._authz.write(self._catalog_tuples(catalog, source=source))
-            await DocumentCatalog.mark_authz_synced(catalog.catalog_id, datetime.now(timezone.utc))
+            await DocumentCatalog.mark_authz_synced(catalog.catalog_id, utcnow())
             synced += 1
         files = await FileRecord.list_pending_authz_with_catalog_by_created_at_asc(limit=limit)
         for record in files:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import Literal
 
 from apps.sync.events import (
@@ -57,6 +56,7 @@ from core.events.contract import PlatformEvent
 from core.identity.flow_employee import is_flow_employee_user_id
 from core.models.identity_models import User
 from core.pagination import ListResponse
+from core.utils.time import utcnow
 from core.websocket import WsCommandError
 
 
@@ -165,7 +165,7 @@ class SyncCallService:
             ),
         )
         if sum(not is_flow_employee_user_id(uid) for uid in member_ids) <= 1:
-            now = datetime.now(UTC)
+            now = utcnow()
             await SyncCall.mark_call_status(out.call_id, "active", started_at=now)
             solo_call = await SyncCall.require_call(out.call_id)
             company_id = solo_call.company_id

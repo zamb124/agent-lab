@@ -7,9 +7,12 @@ from uuid import uuid4
 import pytest
 
 from apps.flows.src.models.a2a_projection.task_projection import A2ATaskProjection
+from apps.flows.src.models.flow_speech_settings import FlowSpeechTtsBlock
 from apps.flows.src.services.employee_inbox_service import EmployeeInboxService
 from apps.sync.services.employee_speech import EmployeeAnswer, ask_employee
+from core.ai.runtime import resolve_voice_tts_ws_voice
 from core.capabilities.cancellation import TaskCancellation
+from core.clients.speech_override import SpeechOverride
 from core.identity.employee_turn import TURN_TTL, EmployeeSpeech, EmployeeTurnRef
 from core.test_scope import sync_session_test_scope
 from core.worktracker.models import WorkItem
@@ -22,6 +25,7 @@ from tests.sync.employee_helpers import (
     assert_created,
     create_task_script,
     employee_flow,
+    set_employee_tts,
 )
 from tests.sync.employee_rtc import (
     admitted_meeting,
@@ -29,6 +33,7 @@ from tests.sync.employee_rtc import (
     command,
     join_employee,
     meeting_history,
+    real_speech_models,
     wait_gone,
 )
 
@@ -585,3 +590,74 @@ async def test_employee_never_confirms_a_write_from_text(
             assert spoken == UNCONFIRMED
         items = await WorkItem.list_created_desc(company_id)
         assert [row.work_item_id for row in items] == ([item] if source == "prior-turn" else [])
+
+
+async def test_voice_profiles_follow_flow_versions_in_one_meeting(
+    di,
+    company_id,
+    sync_user_id,
+    sync_user2_id,
+    sync_auth_token,
+    sync_auth_token_user2,
+    unique_id,
+    mock_llm_redis,
+):
+    """Exercise the speech handoff up to TTS. No cloud synthesis or credentials required."""
+    first, second = f"voice_a_{unique_id}", f"voice_b_{unique_id}"
+    local = FlowSpeechTtsBlock(
+        provider="litserve",
+        model="qwen3-tts-1.7b-customvoice-ru",
+        voice="serena",
+        language="ru",
+        sample_rate=24000,
+        response_format="wav",
+    )
+    cloud = FlowSpeechTtsBlock(
+        provider="cloud_ru", model="openai/tts-1", voice="alloy", language="en", sample_rate=24000
+    )
+    async with (
+        real_speech_models(company_id),
+        employee_flow(company_id, first, sync_user_id, di, tools=[]) as a,
+        employee_flow(company_id, second, sync_user_id, di, tools=[]) as b,
+        admitted_meeting(
+            di.redis_client, sync_auth_token, company_id, sync_user2_id, sync_auth_token_user2, a
+        ) as live,
+    ):
+        other = await join_employee(di.redis_client, company_id, live.http, live.call, live.room, b)
+
+        async def check(flow, uid, lease, expected):
+            turn = live.turn(uid, sync_user2_id, "Вы меня слышите?", admission=lease)
+            await mock_llm_redis([text_response("Да.")])
+            assert (await ask(di, company_id, flow, turn, expected_voice=expected)).strip() == "Да."
+
+        await set_employee_tts(
+            company_id, first, sync_user_id, local, branch_tts=FlowSpeechTtsBlock(voice="ryan")
+        )
+        await set_employee_tts(company_id, second, sync_user_id, cloud)
+        merged = SpeechOverride(**{**local.model_dump(), "voice": "ryan"})
+        await check(first, a, live.admission, merged)
+        await check(second, b, other, SpeechOverride(**cloud.model_dump()))
+        await set_employee_tts(
+            company_id,
+            second,
+            sync_user_id,
+            local,
+            branch_tts=FlowSpeechTtsBlock(provider="cloud_ru"),
+        )
+        switched = SpeechOverride(provider="cloud_ru")
+        await check(second, b, other, switched)
+        # Warm the same resolver cache in both directions. No outbound API calls.
+        for profile, voice in [
+            (SpeechOverride(), "serena"),
+            (switched, "alloy"),
+            (merged, "ryan"),
+            (SpeechOverride(), "serena"),
+        ]:
+            assert (
+                await resolve_voice_tts_ws_voice(company_id=company_id, flow_tts=profile) == voice
+            )
+        await set_employee_tts(company_id, second, sync_user_id, local)
+        await check(second, b, other, SpeechOverride(**local.model_dump()))
+        await check(first, a, live.admission, merged)
+        await set_employee_tts(company_id, first, sync_user_id, None)
+        await check(first, a, live.admission, SpeechOverride())

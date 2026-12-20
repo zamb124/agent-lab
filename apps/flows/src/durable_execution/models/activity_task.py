@@ -17,7 +17,7 @@ from apps.flows.src.durable_execution.models.contracts import (
     ActivityStatus,
     SideEffectPolicy,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
 from core.utils.time import utcnow
 
@@ -47,7 +47,7 @@ class ActivityTask(PlatformModel):
     activity_type: str = DbField()
     input_hash: str = DbField()
     side_effect_policy: SideEffectPolicy = DbField()
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
     node_id: str | None = DbField(default=None)
     tool_call_id: str | None = DbField(default=None)
     idempotency_key: str | None = DbField(default=None, db_type="TEXT")

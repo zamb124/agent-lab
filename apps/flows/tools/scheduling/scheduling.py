@@ -5,7 +5,6 @@ Tools для управления scheduled tasks.
 Работают через ScheduleService.
 """
 
-from datetime import datetime
 from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -15,6 +14,7 @@ from apps.flows.src.services.schedule_service import ScheduleService
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.sandbox_tool import SandboxTool
 from core.types import JsonObject, require_json_object
+from core.utils.time import InstantText, TimeZoneName, parse_instant
 
 
 def _task_json(task: ScheduledTaskInfo) -> JsonObject:
@@ -46,7 +46,7 @@ class _ScheduledTaskContentArgs(BaseModel):
 
 
 class ScheduleCronArgs(_ScheduledTaskContentArgs):
-    timezone: str = Field(..., min_length=1, description="Часовой пояс IANA, например Europe/Moscow. Уточни зону у пользователя, если она неизвестна.")
+    timezone: TimeZoneName = Field(..., min_length=1, description="Часовой пояс IANA, например Europe/Moscow. Уточни зону у пользователя, если она неизвестна.")
     cron: str = Field(
         ...,
         min_length=1,
@@ -63,10 +63,10 @@ class ScheduleIntervalArgs(_ScheduledTaskContentArgs):
 
 
 class ScheduleOneTimeArgs(_ScheduledTaskContentArgs):
-    run_at: str = Field(
+    run_at: InstantText = Field(
         ...,
         min_length=1,
-        description="Момент запуска в ISO 8601, например 2026-01-15T10:00:00.",
+        description="Момент запуска с часовым поясом, например 2026-01-15T10:00:00+03:00.",
     )
 
 
@@ -179,7 +179,7 @@ async def schedule_one_time_task(
     schedule_service: ScheduleService,
 ) -> JsonObject:
     ct = ContentType(content_type)
-    run_at_dt = datetime.fromisoformat(run_at)
+    run_at_dt = parse_instant(run_at)
 
     task = await schedule_service.schedule_one_time_task(
         flow_id=state.session_flow_id,

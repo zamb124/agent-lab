@@ -4,6 +4,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from apps.flows.src.models import FlowConfig
+from apps.flows.src.models.flow_config import BranchConfig
+from apps.flows.src.models.flow_speech_settings import FlowSpeechSettings, FlowSpeechTtsBlock
 from core.identity.flow_employee import (
     deactivate_flow_employee,
     ensure_flow_employee,
@@ -19,16 +21,8 @@ REFUSED = "Не могу создать задачу."
 TITLE = "Проверить каталог перед встречей"
 
 
-async def provision_employee_flow(
-    company_id: str,
-    flow_id: str,
-    curator_id: str,
-    di,
-    *,
-    tools: list[str] | None = None,
-    name: str = "AI Worker",
-) -> str:
-    from apps.flows.src.models import Edge, FlowEmployeeConfig
+@asynccontextmanager
+async def _curator_context(company_id: str, curator_id: str) -> AsyncIterator[None]:
     from core.context import reset_context, set_context
     from core.context.job_context import build_job_context
 
@@ -46,6 +40,43 @@ async def provision_employee_flow(
         )
     )
     try:
+        yield
+    finally:
+        reset_context(token)
+
+
+async def set_employee_tts(
+    company_id: str,
+    flow_id: str,
+    curator_id: str,
+    tts: FlowSpeechTtsBlock | None,
+    *,
+    branch_tts: FlowSpeechTtsBlock | None = None,
+) -> None:
+    """Publish a new speech profile without changing the employee or its call admission."""
+    async with _curator_context(company_id, curator_id):
+        flow = await FlowConfig.current_for_flow(flow_id)
+        assert flow is not None
+        previous = flow.version
+        flow.speech = FlowSpeechSettings(tts=tts) if tts is not None else None
+        branch = flow.branches.setdefault("default", BranchConfig(name="Default"))
+        branch.speech = FlowSpeechSettings(tts=branch_tts) if branch_tts else None
+        assert await FlowConfig.create_version(flow, base_version=previous)
+        assert flow.version != previous
+
+
+async def provision_employee_flow(
+    company_id: str,
+    flow_id: str,
+    curator_id: str,
+    di,
+    *,
+    tools: list[str] | None = None,
+    name: str = "AI Worker",
+) -> str:
+    from apps.flows.src.models import Edge, FlowEmployeeConfig
+
+    async with _curator_context(company_id, curator_id):
         _ = await FlowConfig.create_version(
             FlowConfig(
                 flow_id=flow_id,
@@ -78,8 +109,6 @@ async def provision_employee_flow(
             roles=["member"],
             curator_user_ids=[curator_id],
         )
-    finally:
-        reset_context(token)
     return flow_employee_user_id(flow_id)
 
 

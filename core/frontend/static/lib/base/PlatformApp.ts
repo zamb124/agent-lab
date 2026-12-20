@@ -51,7 +51,7 @@ import { isI18nBundleReady, translate } from '../events/effects/i18n.effect.js';
 import { mergePlatformI18nVars } from '../utils/platform-i18n-vars.js';
 import { CoreAuthEvents } from '../events/effects/auth.effect.js';
 import { mobileLauncherTarget, redirectToLogin } from '../utils/auth-redirect.js';
-import { nextModalLayerZIndex } from '../utils/modal-z-stack.js';
+import { repeat } from 'lit/directives/repeat.js';
 import type { PlatformFactory } from '../events/factory-registry.js';
 import { collectFactories } from '../events/factories/register.js';
 import type { CollectableFactory } from '../events/factories/register.js';
@@ -76,7 +76,7 @@ import type { LauncherPosition } from '../flow-ui/shell/drawer-geometry.js';
 
 import '../components/pwa-install-banner.js';
 import '../components/platform-spinner.js';
-import { GlassToast } from '../components/glass-toast.js';
+import '../components/glass-toast.js';
 import '../components/platform-shell-page.js';
 import '../components/platform-modal-stack.js';
 import '../components/platform-bottom-sheet-stack.js';
@@ -251,6 +251,20 @@ export class PlatformApp extends PlatformElement {
             flow-ui-drawer {
                 z-index: var(--z-fixed);
             }
+            .toast-region {
+                position: fixed;
+                z-index: var(--z-toast);
+                inset-block-start: calc(var(--platform-safe-top) + var(--space-3));
+                inset-inline-end: max(var(--space-3), var(--platform-safe-right));
+                width: min(400px, calc(100vw - var(--platform-safe-left) - var(--platform-safe-right) - 2 * var(--space-3)));
+                max-height: calc(var(--app-vh, 100vh) - var(--platform-safe-top) - var(--platform-safe-bottom) - 2 * var(--space-3));
+                display: grid;
+                gap: var(--space-2);
+                overflow-y: auto;
+                overscroll-behavior: contain;
+                pointer-events: none;
+            }
+
             .sidebar {
                 height: var(--app-vh, 100vh);
                 flex-shrink: 0;
@@ -355,7 +369,6 @@ export class PlatformApp extends PlatformElement {
     declare _notFoundHomeHref: string;
 
     _userLoadDispatched: boolean;
-    _renderedToastIds: Set<string>;
     _routeMotionSubscribed: boolean;
     _activeRouteTransition: ViewTransition | null;
     _toastsSelect: SelectController<NotifyToast[]>;
@@ -414,7 +427,6 @@ export class PlatformApp extends PlatformElement {
         this._fatalShell = null;
         this._routeNotFound = false;
         this._notFoundHomeHref = '/';
-        this._renderedToastIds = new Set();
         this._routeMotionSubscribed = false;
         this._activeRouteTransition = null;
 
@@ -595,7 +607,6 @@ export class PlatformApp extends PlatformElement {
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
-        this._renderToasts();
         this._handleAuthSideEffects();
         const auth = this._authSelect?.value;
         const route = this._routerSelect?.value;
@@ -608,27 +619,20 @@ export class PlatformApp extends PlatformElement {
         }
     }
 
-    _renderToasts(): void {
-        if (!this._i18nReadySelect || !this._i18nReadySelect.value) {
-            return;
-        }
-        const toasts = this._toastsSelect.value;
-        for (const t of toasts) {
-            if (this._renderedToastIds.has(t.id)) continue;
-            this._renderedToastIds.add(t.id);
-            const el = document.createElement('glass-toast');
-            if (!(el instanceof GlassToast)) {
-                throw new Error('PlatformApp: glass-toast is not registered');
-            }
-            el.type = t.type;
-            el.message = this._resolveToastMessage(t);
-            el.duration = t.duration;
-            el.style.zIndex = String(nextModalLayerZIndex());
-            el.addEventListener('close', () => {
-                this.dispatch(CoreEvents.UI_TOAST_DISMISS, { id: t.id });
-            });
-            document.body.appendChild(el);
-        }
+    private _renderToasts(): TemplateResult {
+        const messages = this._i18nReadySelect?.value ? this._toastsSelect.value : [];
+        return html`
+            <div class="toast-region" aria-live="polite" aria-relevant="additions text">
+                ${repeat(messages, toast => toast, toast => html`
+                    <glass-toast
+                        .type=${toast.type}
+                        .message=${this._resolveToastMessage(toast)}
+                        .duration=${toast.duration}
+                        @close=${() => this.dispatch(CoreEvents.UI_TOAST_DISMISS, { id: toast.id })}
+                    ></glass-toast>
+                `)}
+            </div>
+        `;
     }
 
     _resolveToastMessage(t: NotifyToast): string {
@@ -730,6 +734,10 @@ export class PlatformApp extends PlatformElement {
     }
 
     override render(): TemplateResult {
+        return html`${this._renderShell()}${this._renderToasts()}`;
+    }
+
+    private _renderShell(): TemplateResult {
         const shell = renderPlatformAppShell(this);
         if (shell !== null) return shell;
 
@@ -767,7 +775,7 @@ export class PlatformApp extends PlatformElement {
             : [];
         const hideTopBar = routeKey !== null && topBarHideOnRoutes.includes(routeKey);
         return html`
-            <div class="route-frame" ?data-workspace=${auth.status === 'authenticated' && bottomNavItems.length > 0}>
+            <div class="route-frame" data-modal-background ?data-workspace=${auth.status === 'authenticated' && bottomNavItems.length > 0}>
                 ${topBarEnabled && !hideTopBar ? html`<platform-top-bar></platform-top-bar>` : nothing}
                 <pwa-install-banner></pwa-install-banner>
                 <div class="route-body">${this.renderRoute(routeKey, params)}</div>

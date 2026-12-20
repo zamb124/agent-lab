@@ -24,7 +24,7 @@ import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResu
 import { PlatformElement } from '../../platform-element/index.js';
 import { CoreEvents } from '../../events/contract.js';
 import { waitForPlatformMotion } from '../../utils/motion.js';
-import { nextModalLayerZIndex, trackModalLayer } from '../../utils/modal-z-stack.js';
+import { nextModalLayerZIndex, ownsModalDismiss, trackModalLayer } from '../../utils/modal-z-stack.js';
 import '../platform-icon.js';
 
 const SNAP_HALF = 'half';
@@ -160,26 +160,15 @@ export class PlatformBottomSheet extends PlatformElement {
             }
 
             .close-btn {
-                width: 32px;
-                height: 32px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                background: var(--glass-tint-medium);
+                width: var(--control-min-tap-target);
+                height: var(--control-min-tap-target);
                 border: none;
                 border-radius: var(--radius-full);
-                color: var(--text-secondary);
-                cursor: pointer;
-                transition:
-                    background-color var(--motion-duration-micro) var(--motion-ease-standard),
-                    color var(--motion-duration-micro) var(--motion-ease-standard),
-                    transform var(--motion-duration-micro) var(--motion-ease-standard);
                 flex-shrink: 0;
             }
 
-            .close-btn:hover {
-                background: var(--glass-tint-strong);
-                color: var(--text-primary);
+            .drag-handle[hidden] {
+                display: none;
             }
 
             .body {
@@ -225,8 +214,8 @@ export class PlatformBottomSheet extends PlatformElement {
         this._sheetKind = null;
         this._panelEl = null;
         trackModalLayer(this, () => {
-            if (this.dismissible) this._requestClose();
-        });
+            this._requestClose();
+        }, 'dialog');
         this._closeMotionPromise = null;
     }
 
@@ -246,7 +235,6 @@ export class PlatformBottomSheet extends PlatformElement {
     }
 
     _onScrimClick(): void {
-        if (!this.dismissible) return;
         this._requestClose();
     }
 
@@ -255,6 +243,7 @@ export class PlatformBottomSheet extends PlatformElement {
     }
 
     _requestClose(): void {
+        if (!this.dismissible || !ownsModalDismiss(this)) return;
         const payload: { id?: string; kind?: string } = {};
         if (this._sheetId) payload.id = this._sheetId;
         else if (this._sheetKind) payload.kind = this._sheetKind;
@@ -335,7 +324,7 @@ export class PlatformBottomSheet extends PlatformElement {
                     ? html`
                         <button
                             type="button"
-                            class="close-btn"
+                            class="btn-icon close-btn"
                             aria-label=${ariaClose}
                             @click=${this._onCloseClick}
                         >
@@ -348,19 +337,21 @@ export class PlatformBottomSheet extends PlatformElement {
     }
 
     override render(): TemplateResult {
-        const ariaDrag = this.t('bottom_sheet.drag_handle_aria', null, 'platform');
+        const dragHint = this.t('bottom_sheet.drag_handle_aria', null, 'platform');
         return html`
             <div class="scrim" @click=${this._onScrimClick}></div>
             <div
                 class="panel"
                 role="dialog"
+                tabindex="-1"
                 aria-modal="true"
                 aria-label=${this.heading || this._sheetKind || 'bottom-sheet'}
             >
                 <div
                     class="drag-handle"
-                    role="button"
-                    aria-label=${ariaDrag}
+                    aria-hidden="true"
+                    ?hidden=${!this.dismissible}
+                    title=${dragHint}
                     @pointerdown=${this._onHandlePointerDown}
                     @pointermove=${this._onHandlePointerMove}
                     @pointerup=${this._onHandlePointerUp}

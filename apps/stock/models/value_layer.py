@@ -75,7 +75,7 @@ from apps.stock.models.valuation import (
 from apps.stock.models.value_layer_consumption import StockValueLayerConsumption
 from core.errors.boundary import PlatformNotFoundError
 from core.lanes import LaneCursor, LaneOutcome, LaneRun, LaneScope, run_in_lanes
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import require_json_object
 from core.utils.ids import generate_id
 from core.utils.time import utcnow
@@ -153,7 +153,7 @@ class StockValueLayer(PlatformModel):
     origin_document_type: str | None = DbField(default=None, max_length=64)
     origin_document_id: str | None = DbField(default=None, max_length=64)
     description: str = DbField(default="", max_length=512)
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
 
     @classmethod
     async def by_id(cls, company_id: str, layer_id: str) -> Self | None:

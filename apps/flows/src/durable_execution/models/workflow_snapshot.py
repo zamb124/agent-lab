@@ -8,7 +8,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class WorkflowSnapshot(PlatformModel):
@@ -35,7 +35,7 @@ class WorkflowSnapshot(PlatformModel):
     sequence: int = DbField(ge=0)
     state_json: str = DbField(db_type="TEXT")
     state_hash: str = DbField()
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
     schema_version: int = DbField(default=1)
 
     @classmethod

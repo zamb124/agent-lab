@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar
 
 from oxyde import Field as DbField
@@ -11,8 +11,9 @@ from pydantic import Field
 from core.models.identity_models.contracts import (
     AuthProvider,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 
 class AuthSession(PlatformModel):
@@ -53,20 +54,20 @@ class AuthSession(PlatformModel):
         description="Refresh токен от провайдера",
         json_schema_extra={"groups": {"admin": {"hidden": False}, "user": {"hidden": True}}},
     )
-    expires_at: str | None = Field(
+    expires_at: datetime | None = instant_field(
         default=None,
         title="Истекает",
-        description="Время истечения сессии (ISO строка)",
+        description="Время истечения сессии",
         json_schema_extra={"readonly": True},
     )
-    created_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+    created_at: datetime = instant_field(
+        default_factory=utcnow,
         title="Создана",
         description="Время создания сессии",
         json_schema_extra={"readonly": True},
     )
-    last_activity: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+    last_activity: datetime = instant_field(
+        default_factory=utcnow,
         title="Последняя активность",
         description="Время последней активности",
         json_schema_extra={"readonly": True},

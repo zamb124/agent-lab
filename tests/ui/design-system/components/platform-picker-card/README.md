@@ -19,9 +19,9 @@
 
 ## Публичный контракт
 
-- Публичные реактивные свойства: `selected`, `icon`, `iconBackground`, `title`, `subtitle`, `value`, `disabled`.
+- Публичные реактивные свойства: `row`, `selected`, `icon`, `iconBackground`, `title`, `subtitle`, `value`, `disabled`.
 - DOM-события из реализации: `select`.
-- Значимые элементы шаблона: `platform-icon`.
+- Значимые элементы шаблона: `button`, `platform-icon`.
 
 ## Варианты и состояния
 

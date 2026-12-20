@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from datetime import datetime, timezone
 from typing import assert_never
 
 from fastapi import Request
@@ -19,6 +18,7 @@ from core.config.models import PlatformBrandConfig, PublicSiteConfig
 from core.errors.boundary import PlatformConflictError
 from core.logging.context import get_log_context
 from core.utils.domain import extract_base_domain
+from core.utils.time import utcnow
 from core.websocket import WsCommandError
 
 
@@ -128,7 +128,7 @@ class CookieConsentService:
         )
         record = CookieConsentRecord(
             cookie_consent_id=str(uuid.uuid4()),
-            created_at=datetime.now(timezone.utc),
+            created_at=utcnow(),
             brand_host=brand_host,
             apex_domain=extract_base_domain(brand_host),
             decision=body.decision,

@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self, override
 
 from oxyde import Field as DbField
 from oxyde import Index
-from pydantic import model_validator
 
 from core.mail.models.contracts import (
     INBOX_FOLDER,
     MailSyncErrorKind,
     mail_required,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class MailboxSyncCursor(PlatformModel):
@@ -33,15 +32,15 @@ class MailboxSyncCursor(PlatformModel):
     last_uid: int = DbField()
     backfill_completed: bool = DbField(default=False)
     oldest_uid: int | None = DbField(default=None)
-    last_reconcile_at: datetime | None = DbField(default=None)
-    last_synced_at: datetime | None = DbField(default=None, db_index=True)
-    last_attempt_at: datetime | None = DbField(default=None)
+    last_reconcile_at: datetime | None = instant_field(default=None)
+    last_synced_at: datetime | None = instant_field(default=None, db_index=True)
+    last_attempt_at: datetime | None = instant_field(default=None)
     last_error_kind: MailSyncErrorKind | None = DbField(
         default=None,
         max_length=32,
         db_type="TEXT",
     )
-    last_error_at: datetime | None = DbField(default=None)
+    last_error_at: datetime | None = instant_field(default=None)
     last_error_message: str | None = DbField(default=None, max_length=1024)
     mailbox_sync_cursor_id: str = DbField(default="", db_pk=True, max_length=512)
 
@@ -56,18 +55,6 @@ class MailboxSyncCursor(PlatformModel):
         if self.mailbox_binding_id == "" or self.folder == "" or self.company_id == "":
             raise ValueError("mailbox_binding_id, folder and company_id are required")
         self.mailbox_sync_cursor_id = f"{self.mailbox_binding_id}:{self.folder}"
-
-    @model_validator(mode="after")
-    def bind_utc_timestamps(self) -> Self:
-        if self.last_reconcile_at is not None and self.last_reconcile_at.tzinfo is None:
-            self.last_reconcile_at = self.last_reconcile_at.replace(tzinfo=timezone.utc)
-        if self.last_synced_at is not None and self.last_synced_at.tzinfo is None:
-            self.last_synced_at = self.last_synced_at.replace(tzinfo=timezone.utc)
-        if self.last_attempt_at is not None and self.last_attempt_at.tzinfo is None:
-            self.last_attempt_at = self.last_attempt_at.replace(tzinfo=timezone.utc)
-        if self.last_error_at is not None and self.last_error_at.tzinfo is None:
-            self.last_error_at = self.last_error_at.replace(tzinfo=timezone.utc)
-        return self
 
 
     @classmethod

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
@@ -24,10 +24,11 @@ from apps.search.models.contracts import (
 from apps.search.models.crawl_domain import CrawlDomain
 from core.errors.boundary import PlatformNotFoundError
 from core.models import StrictBaseModel
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.rag.models import RAGMetadata
 from core.types import JsonValue, parse_json_object, require_json_object
+from core.utils.time import utcnow
 
 
 class CrawlUrl(PlatformModel):
@@ -49,9 +50,9 @@ class CrawlUrl(PlatformModel):
     url: str = DbField(db_type="TEXT")
     canonical_url: str = DbField(db_type="TEXT")
     crawl_status: CrawlUrlStatus = DbField(db_type="TEXT")
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
-    sitemap_lastmod: datetime | None = DbField(default=None)
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
+    sitemap_lastmod: datetime | None = instant_field(default=None)
     content_hash: str | None = DbField(default=None, max_length=64)
     extract_content_hash: str | None = DbField(default=None, max_length=64)
     enriched_content_hash: str | None = DbField(default=None, max_length=64)
@@ -60,13 +61,13 @@ class CrawlUrl(PlatformModel):
     fetch_transport: CrawlFetchTransport | None = DbField(default=None, db_type="TEXT")
     document_id: str | None = DbField(default=None, max_length=255)
     fetch_attempts: int = DbField(default=0)
-    next_retry_after: datetime | None = DbField(default=None)
+    next_retry_after: datetime | None = instant_field(default=None)
     extract_markdown: str | None = DbField(default=None, db_type="TEXT")
     extract_title: str | None = DbField(default=None, db_type="TEXT")
     extract_structural_signals: CrawlStructuralSignals | None = DbField(default=None, db_type="JSONB")
     enrichment_snapshot: CrawlUrlEnrichmentSnapshot | None = DbField(default=None, db_type="JSONB")
     last_error: str | None = DbField(default=None, db_type="TEXT")
-    last_crawled_at: datetime | None = DbField(default=None)
+    last_crawled_at: datetime | None = instant_field(default=None)
 
     @classmethod
     async def upsert_from_sitemap(
@@ -76,7 +77,7 @@ class CrawlUrl(PlatformModel):
     ) -> UpsertStats:
         inserted = 0
         updated = 0
-        now = datetime.now(UTC)
+        now = utcnow()
         async with atomic(using="search"):
             for entry in entries:
                 canonical = canonicalize_url(entry.url)
@@ -139,7 +140,7 @@ class CrawlUrl(PlatformModel):
     @classmethod
     async def claim_pending_batch_by_sitemap_lastmod_and_created_at_desc(cls, crawl_domain_id: str, limit: int) -> list[Self]:
         """Забирает pending URL домена, ORDER BY sitemap_lastmod DESC NULLS LAST, created_at DESC, не больше limit."""
-        now = datetime.now(UTC)
+        now = utcnow()
         async with atomic(using="search"):
             id_rows = await execute_raw(
                 "SELECT crawl_url_id FROM crawl_urls "
@@ -178,7 +179,7 @@ class CrawlUrl(PlatformModel):
         enrichment_model: str | None = None,
         enrichment_prompt_version: str | None = None,
     ) -> None:
-        now = datetime.now(UTC)
+        now = utcnow()
         transport: CrawlFetchTransport | None = None
         if fetch_transport == "http" or fetch_transport == "browser":
             transport = fetch_transport
@@ -218,7 +219,7 @@ class CrawlUrl(PlatformModel):
             enrichment_model=enrichment_model,
             enrichment_prompt_version=enrichment_prompt_version,
             enrichment_snapshot=enrichment_snapshot.model_dump(mode="json"),
-            updated_at=datetime.now(UTC),
+            updated_at=utcnow(),
             last_error=None,
         )
 
@@ -227,7 +228,7 @@ class CrawlUrl(PlatformModel):
         _ = await cls.objects.filter(crawl_url_id=crawl_url_id).update(
             using="search",
             last_error=error,
-            updated_at=datetime.now(UTC),
+            updated_at=utcnow(),
         )
 
     @classmethod
@@ -273,7 +274,7 @@ class CrawlUrl(PlatformModel):
             row = await cls.get(crawl_url_id)
             if row is None:
                 raise PlatformNotFoundError(f"crawl url not found: {crawl_url_id}")
-            now = datetime.now(UTC)
+            now = utcnow()
             attempts = row.fetch_attempts + 1
             next_retry_after: datetime | None = None
             if attempts < max_attempts:
@@ -301,7 +302,7 @@ class CrawlUrl(PlatformModel):
         *,
         enriched_content_hash: str | None = None,
     ) -> None:
-        now = datetime.now(UTC)
+        now = utcnow()
         if extract_content_hash is not None and enriched_content_hash is not None:
             _ = await cls.objects.filter(crawl_url_id=crawl_url_id).update(
                 using="search",
@@ -350,7 +351,7 @@ class CrawlUrl(PlatformModel):
     @classmethod
     async def mark_gone(cls, crawl_url_id: str, *, error: str) -> None:
         """Страница окончательно недоступна: URL выводится из очереди до нового sitemap_lastmod."""
-        now = datetime.now(UTC)
+        now = utcnow()
         _ = await cls.objects.filter(crawl_url_id=crawl_url_id).update(
             using="search",
             crawl_status="skipped",
@@ -389,11 +390,11 @@ class CrawlUrl(PlatformModel):
         return await cls.objects.filter(
             crawl_status="fetching",
             updated_at__lt=stale_before,
-        ).update(using="search", crawl_status="pending", updated_at=datetime.now(UTC))
+        ).update(using="search", crawl_status="pending", updated_at=utcnow())
 
     @classmethod
     async def requeue_failed_urls(cls) -> int:
-        now = datetime.now(UTC)
+        now = utcnow()
         ready = cls.objects.filter(
             crawl_status="failed",
             next_retry_after__isnull=False,
@@ -416,7 +417,7 @@ class CrawlUrl(PlatformModel):
     async def add_manual_urls(cls, crawl_domain_id: str, urls: list[str]) -> UpsertStats:
         inserted = 0
         updated = 0
-        now = datetime.now(UTC)
+        now = utcnow()
         async with atomic(using="search"):
             for raw_url in urls:
                 canonical = canonicalize_url(raw_url)
@@ -456,7 +457,7 @@ class CrawlUrl(PlatformModel):
         row.fetch_attempts = 0
         row.next_retry_after = None
         row.last_error = None
-        row.updated_at = datetime.now(UTC)
+        row.updated_at = utcnow()
         _ = await row.save()
         return row
 
@@ -465,7 +466,7 @@ class CrawlUrl(PlatformModel):
         _ = await cls.objects.filter(
             crawl_url_id=crawl_url_id,
             crawl_status="indexed",
-        ).update(using="search", crawl_status="pending", updated_at=datetime.now(UTC))
+        ).update(using="search", crawl_status="pending", updated_at=utcnow())
 
     @classmethod
     async def list_indexed_missing_enrichment_ids_by_error_desc_and_updated_at_asc(

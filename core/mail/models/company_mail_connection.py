@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self, override
 
 from oxyde import Field as DbField
@@ -22,8 +22,9 @@ from core.mail.models.contracts import (
     MailProvider,
     mail_required,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, require_serializer_json_object
+from core.utils.time import utcnow
 
 
 class CompanyMailConnection(PlatformModel):
@@ -68,8 +69,8 @@ class CompanyMailConnection(PlatformModel):
         db_type="TEXT",
     )
     ispmanager: IspmanagerProvisionConfig | None = DbField(default=None, db_type="JSONB")
-    created_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
 
     @model_serializer(mode="wrap", when_used="json")
     def _json_without_isp_password(self, handler: SerializerFunctionWrapHandler) -> JsonObject:
@@ -91,7 +92,7 @@ class CompanyMailConnection(PlatformModel):
             self.owner_user_id is None or self.owner_user_id == ""
         ):
             raise ValueError("personal mail connection requires owner_user_id")
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = utcnow()
 
     @property
     def has_ispmanager_auth(self) -> bool:

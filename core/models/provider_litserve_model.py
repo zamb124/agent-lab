@@ -15,7 +15,7 @@ seed не воскрешает). Новые ``ready``-модели обслуж�
 from __future__ import annotations
 
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Literal, Self, TypeAlias
 from uuid import uuid4
 
@@ -27,8 +27,9 @@ from core.config.models import (
     ProviderLitserveTTSModelEntry,
     ProviderLitserveVADModelEntry,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
+from core.utils.time import utcnow
 
 LitserveModelKind = Literal["embedding", "rerank", "stt", "tts", "vad"]
 LitserveModelStatus = Literal[
@@ -107,10 +108,6 @@ def build_litserve_entry(
     return validated
 
 
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
-
-
 class ProviderLitserveModel(PlatformModel):
     """Строка желаемого состояния одной локальной модели provider_litserve."""
 
@@ -129,8 +126,8 @@ class ProviderLitserveModel(PlatformModel):
     status: LitserveModelStatus = DbField(default="pending", db_index=True)
     error: str | None = DbField(default=None)
     params: JsonObject = DbField(default_factory=dict, db_type="JSONB")
-    created_at: datetime = DbField(default_factory=_utcnow, db_index=True)
-    updated_at: datetime = DbField(default_factory=_utcnow)
+    created_at: datetime = instant_field(default_factory=utcnow, db_index=True)
+    updated_at: datetime = instant_field(default_factory=utcnow)
 
     def to_entry(self) -> LitserveCatalogEntry:
         """Типизированная запись каталога для kind (params → entry-модель)."""
@@ -177,7 +174,7 @@ class ProviderLitserveModel(PlatformModel):
                 f"provider_litserve seed: empty api_model_id/hf_model_id for kind={kind}"
             )
         params = litserve_entry_params(entry)
-        now = _utcnow()
+        now = utcnow()
         existing = await cls.by_api_model_id(api_model_id)
         if existing is None:
             return await cls.objects.create(
@@ -223,7 +220,7 @@ class ProviderLitserveModel(PlatformModel):
         if not api_model_id or not hf_model_id:
             raise ValueError("hf_model_id and api_model_id are required")
         params = litserve_entry_params(entry)
-        now = _utcnow()
+        now = utcnow()
         existing = await cls.by_api_model_id(api_model_id)
         if existing is None:
             return await cls.objects.create(
@@ -258,14 +255,14 @@ class ProviderLitserveModel(PlatformModel):
         row = await cls.require(model_id)
         row.status = status
         row.error = error
-        row.updated_at = _utcnow()
+        row.updated_at = utcnow()
         _ = await row.save()
         return row
 
     @classmethod
     async def mark_ready_if_downloading(cls, *, model_id: str) -> Self | None:
         """Завершить скачивание; ``None`` если строка ушла из ``downloading`` (удаление и т.п.)."""
-        now = _utcnow()
+        now = utcnow()
         affected = await cls.objects.filter(
             model_id=model_id, status="downloading"
         ).update(status="ready", error=None, updated_at=now)
@@ -287,7 +284,7 @@ class ProviderLitserveModel(PlatformModel):
         row = rows[0]
         affected = await cls.objects.filter(
             model_id=row.model_id, status="pending"
-        ).update(status="downloading", updated_at=_utcnow())
+        ).update(status="downloading", updated_at=utcnow())
         if affected == 0:
             return None
         return await cls.require(row.model_id)
@@ -309,7 +306,7 @@ class ProviderLitserveModel(PlatformModel):
     async def reset_downloading_to_pending(cls) -> int:
         """Crash-recovery при старте ops-цикла: недокачанные обратно в очередь."""
         return await cls.objects.filter(status="downloading").update(
-            status="pending", updated_at=_utcnow()
+            status="pending", updated_at=utcnow()
         )
 
 

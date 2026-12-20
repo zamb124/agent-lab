@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from apps.idle.tasks.task_names import (
     TASK_A2A_CALL_FINISHED,
@@ -29,6 +29,7 @@ from core.clients.a2a_client import A2AClient, A2AClientError
 from core.logging import get_logger
 from core.tasks import enqueue_dynamic, platform_task
 from core.types import JsonObject, require_json_object
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -134,7 +135,7 @@ async def a2a_pending_sweep_tick(
     company_id: str | None = None,
 ) -> JsonObject:
     _ = schedule_task_id, company_id
-    now = datetime.now(timezone.utc)
+    now = utcnow()
     a2a_client = A2AClient()
 
     calls = await _sweep_pending_calls(now, a2a_client)

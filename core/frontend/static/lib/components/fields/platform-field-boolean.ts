@@ -1,3 +1,4 @@
+import type { FieldFeedback } from '../../platform-element/field-feedback.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
@@ -6,7 +7,10 @@ import '../platform-switch.js';
 export class PlatformFieldBoolean extends PlatformElement {
     static i18nNamespace = 'platform';
 
+    declare fieldFeedback: FieldFeedback | undefined;
+
     static override properties: PropertyDeclarations = {
+        fieldFeedback: { attribute: false },
         ariaLabel: { type: String, attribute: 'aria-label' },
         value: { type: Boolean },
         mode: { type: String },
@@ -61,6 +65,7 @@ export class PlatformFieldBoolean extends PlatformElement {
         return html`
             <platform-switch
                 .ariaLabel=${this.ariaLabel}
+                .fieldFeedback=${this.fieldFeedback}
                 ?checked=${!!this.value}
                 ?disabled=${this.disabled}
             ></platform-switch>

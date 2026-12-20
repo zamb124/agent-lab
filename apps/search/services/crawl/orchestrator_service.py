@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Literal
 
 import httpx2
@@ -59,6 +59,7 @@ from core.clients.rag_client import RagClient
 from core.errors.boundary import PlatformNotFoundError
 from core.search.index_models import SearchIndexDefinition
 from core.tasks import enqueue
+from core.utils.time import utcnow
 
 
 def _gone_http_status(exc: BaseException) -> int | None:
@@ -116,7 +117,7 @@ class CrawlOrchestratorService:
         )
         try:
             await self.ensure_rag_namespace(profile_bundle.search_index)
-            now = datetime.now(UTC)
+            now = utcnow()
             max_domains = profile_bundle.profile.max_domains_per_tick
             scheduled_domain_ids: set[str] = set()
             domains: list[CrawlDomain] = []
@@ -209,7 +210,7 @@ class CrawlOrchestratorService:
                 url_filter=url_filter,
             )
             stats = await CrawlUrl.upsert_from_sitemap(crawl_domain_id, entries)
-            await CrawlDomain.mark_discovered(crawl_domain_id, datetime.now(UTC))
+            await CrawlDomain.mark_discovered(crawl_domain_id, utcnow())
             urls_discovered = stats.inserted + stats.updated
             await CrawlJob.increment(
                 crawl_job_id,
@@ -234,7 +235,7 @@ class CrawlOrchestratorService:
         except Exception as exc:
             await CrawlDomain.schedule_next(
                 crawl_domain_id,
-                datetime.now(UTC)
+                utcnow()
                 + timedelta(seconds=self._effective_refresh_interval(domain, profile_bundle)),
                 last_error=str(exc),
                 status="error",
@@ -322,7 +323,7 @@ class CrawlOrchestratorService:
 
         pending = await CrawlUrl.count_pending(crawl_domain_id)
         if pending == 0:
-            await CrawlDomain.mark_crawled(crawl_domain_id, datetime.now(UTC))
+            await CrawlDomain.mark_crawled(crawl_domain_id, utcnow())
             profile_pending = await CrawlUrl.count_pending_for_profile(crawl_profile_id)
             if profile_pending > 0:
                 _ = await enqueue(CRAWL_ORCHESTRATOR_TICK, crawl_profile_id)
@@ -850,7 +851,7 @@ class CrawlOrchestratorService:
         if domain.domain in profile_bundle.profile.denylist_domains:
             raise ValueError(f"domain is denylisted: {domain.domain}")
 
-        now = datetime.now(UTC)
+        now = utcnow()
         await CrawlDomain.schedule_next(
             crawl_domain_id,
             now,

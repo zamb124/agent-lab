@@ -9,6 +9,7 @@ from pydantic import TypeAdapter
 
 from core.secrets.crypto import decrypt_secret
 from core.types import JsonObject, require_json_object
+from core.utils.time import Instant
 from core.variables.models import PlatformVariable, VariableValuePayload
 
 _MASKED_PAYLOAD = VariableValuePayload()
@@ -28,7 +29,7 @@ class StoredSecretRow(Protocol):
     description: str
     order_index: int | None
     groups: list[str]
-    created_at: datetime
+    created_at: Instant
     value_payload: JsonObject | None
     value_encrypted: str | None
 

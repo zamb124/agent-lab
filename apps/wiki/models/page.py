@@ -21,9 +21,9 @@ from apps.wiki.models.page_link import WikiPageLink
 from apps.wiki.models.revision import WikiRevision
 from core.auth.utils import hash_token
 from core.errors.boundary import PlatformConflictError
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonValue, parse_json_object, require_json_object
-from core.utils.time import ensure_utc, utcnow
+from core.utils.time import utcnow
 
 
 class WikiPage(PlatformModel):
@@ -54,8 +54,8 @@ class WikiPage(PlatformModel):
     content: ProseMirrorNode = DbField(db_type="JSONB")
     created_by_user_id: str = DbField(max_length=100)
     last_edited_by_user_id: str = DbField(max_length=100)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     parent_page_id: str | None = DbField(default=None, max_length=64)
     depth: int = DbField(default=0, ge=0)
     position: int = DbField(default=0)
@@ -65,14 +65,14 @@ class WikiPage(PlatformModel):
     text_markdown: str = DbField(default="", db_type="TEXT")
     company_visible: bool = DbField(default=True)
     is_published: bool = DbField(default=True)
-    published_at: datetime | None = DbField(default=None)
+    published_at: datetime | None = instant_field(default=None)
     is_template: bool = DbField(default=False)
     is_full_width: bool = DbField(default=False)
     link_enabled: bool = DbField(default=False)
     link_token_hash: str | None = DbField(default=None, max_length=128, db_index=True)
     link_permission: WikiLinkPermission = DbField(default=WikiLinkPermission.VIEWER)
     revision_count: int = DbField(default=0, ge=0)
-    deleted_at: datetime | None = DbField(default=None)
+    deleted_at: datetime | None = instant_field(default=None)
 
     @classmethod
     async def list_deleted_by_deleted_at_desc(cls, company_id: str, namespace: str) -> list[Self]:
@@ -280,9 +280,9 @@ class WikiPage(PlatformModel):
                     if previous.wiki_page_id != page.wiki_page_id:
                         raise PlatformConflictError("Revision belongs to another page")
                     return current, False
-            version = ensure_utc(current.updated_at)
-            if version != ensure_utc(page.updated_at) or (
-                expected_updated_at is not None and version != ensure_utc(expected_updated_at)
+            version = current.updated_at
+            if version != page.updated_at or (
+                expected_updated_at is not None and version != expected_updated_at
             ):
                 raise PlatformConflictError("Wiki page changed. Read its latest version.")
             now = utcnow()

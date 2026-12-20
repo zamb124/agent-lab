@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
@@ -11,15 +11,12 @@ from oxyde.exceptions import UniqueViolationError
 
 from core.context import require_active_company
 from core.logging import get_logger
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import CursorPage, decode_cursor, encode_cursor
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
 
 
 class Relationship(PlatformModel):
@@ -52,8 +49,8 @@ class Relationship(PlatformModel):
     source_entity_id: str = DbField(max_length=100)
     target_entity_id: str = DbField(max_length=100)
     relationship_type: str = DbField(max_length=100)
-    created_at: datetime = DbField(default_factory=_utcnow)
-    updated_at: datetime = DbField(default_factory=_utcnow)
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
     namespace: str = DbField(default="default", max_length=100)
     weight: float = DbField(
         default=1.0,
@@ -247,7 +244,7 @@ class Relationship(PlatformModel):
             id_placeholder = f"${len(params)}"
             clauses.append(
                 "(created_at, relationship_id) > ("
-                + f"{ts_placeholder}::timestamp, {id_placeholder})"
+                + f"{ts_placeholder}::timestamptz, {id_placeholder})"
             )
         params.append(limit + 1)
         limit_placeholder = f"${len(params)}"

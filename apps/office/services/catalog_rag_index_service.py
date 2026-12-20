@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Literal
 
 from apps.office.models.api import (
@@ -37,6 +36,7 @@ from core.rag.rag_http_namespace_search import (
 )
 from core.rag.search_options_resolver import resolve_platform_search_options
 from core.types import JsonObject, JsonValue, require_json_object
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -106,7 +106,7 @@ class OfficeCatalogRagIndexService:
             description=catalog.title,
         )
         catalog.rag_index_enabled = True
-        catalog.rag_index_updated_at = datetime.now(timezone.utc)
+        catalog.rag_index_updated_at = utcnow()
         _ = await catalog.save()
         rebuild = await self.rebuild_catalog(catalog.catalog_id)
         return OfficeCatalogRagIndexEnableResponse(
@@ -128,7 +128,7 @@ class OfficeCatalogRagIndexService:
             if not str(exc).startswith("HTTP 404"):
                 raise
         catalog.rag_index_enabled = False
-        catalog.rag_index_updated_at = datetime.now(timezone.utc)
+        catalog.rag_index_updated_at = utcnow()
         _ = await catalog.save()
 
     async def index_binding(self, binding: FileRecord) -> JsonObject | None:
@@ -337,7 +337,7 @@ class OfficeCatalogRagIndexService:
                 last_task_id = task_id
             enqueued_total += enqueued
             searchable_catalog.rag_index_enabled = True
-            searchable_catalog.rag_index_updated_at = datetime.now(timezone.utc)
+            searchable_catalog.rag_index_updated_at = utcnow()
             _ = await searchable_catalog.save()
         return OfficeCatalogRagIndexRebuildResponse(
             task_id=last_task_id, enqueued_documents=enqueued_total

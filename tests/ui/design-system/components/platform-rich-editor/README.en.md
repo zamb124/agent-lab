@@ -31,7 +31,7 @@ The component provides the shared platform interface for rich editor. The implem
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- [Document outline and wrapping of long links](../../../../frontend_core/browser/components/platform-rich-editor.spec.ts).
 
 ## Keyboard and accessibility
 

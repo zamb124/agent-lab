@@ -17,7 +17,7 @@ from oxyde import Field as DbField
 from oxyde import Index, atomic, execute_raw
 
 from core.models import StrictBaseModel
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, JsonValue, SqlParameterValue, require_json_object
 
 
@@ -98,7 +98,7 @@ class ShopMarketItem(PlatformModel):
     badges: list[str] = DbField(default_factory=list, db_type="JSONB")
     price_minor: int = DbField(ge=0)
     photo_file_id: str | None = DbField(default=None, max_length=64)
-    updated_at: datetime = DbField()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def replace_for_shop(

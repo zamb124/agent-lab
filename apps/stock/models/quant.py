@@ -60,7 +60,7 @@ from apps.stock.models.common import (
 from apps.stock.models.location import StockLocation
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.lanes import LaneOutcome, LaneRun, LaneScope, run_in_lanes
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.utils.time import utcnow
 
@@ -116,13 +116,13 @@ class StockQuant(PlatformModel):
     quantity: Decimal = DbField(default=STOCK_ZERO, db_type=QTY_DB)
     reserved_quantity: Decimal = DbField(default=STOCK_ZERO, db_type=QTY_DB)
     inventory_quantity: Decimal | None = DbField(default=None, db_type=QTY_DB)
-    inventory_counted_at: datetime | None = DbField(default=None)
+    inventory_counted_at: datetime | None = instant_field(default=None)
     inventory_user_id: str | None = DbField(default=None, max_length=64)
-    removal_at: datetime | None = DbField(default=None)
+    removal_at: datetime | None = instant_field(default=None)
     """Дата отбора партии (FEFO) — денормализация `StockLot.removal_at`."""
-    in_date: datetime = DbField()
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    in_date: datetime = instant_field()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @property
     def available_quantity(self) -> Decimal:

@@ -555,13 +555,13 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
             return html`
                 <div class="actions">
                     <button class="action" ?disabled=${this._scanOpen.busy} @click=${() => void this._openDocument()}>
-                        ${this._scanOpen.busy ? html`<platform-spinner size="s"></platform-spinner>` : html`<platform-icon name="play" size="20"></platform-icon>`}
+                        ${this._scanOpen.busy ? html`<platform-spinner size="20"></platform-spinner>` : html`<platform-icon name="play" size="20"></platform-icon>`}
                         ${this.t('entity.action_open_document')}
                     </button>
                     ${done ? html`
                         <button class="action secondary" data-action="return" ?disabled=${this._transferReturn.busy}
                             @click=${() => void this._startReturn()}>
-                            ${this._transferReturn.busy ? html`<platform-spinner size="s"></platform-spinner>` : html`<platform-icon name="rotate-left" size="20"></platform-icon>`}
+                            ${this._transferReturn.busy ? html`<platform-spinner size="20"></platform-spinner>` : html`<platform-icon name="rotate-left" size="20"></platform-icon>`}
                             ${this.t('entity.action_return')}
                         </button>
                     ` : ''}
@@ -572,7 +572,7 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
             return html`
                 <div class="actions">
                     <button class="action" ?disabled=${this._resourceLogin.busy} @click=${() => void this._bindResource()}>
-                        ${this._resourceLogin.busy ? html`<platform-spinner size="s"></platform-spinner>` : html`<platform-icon name="link" size="20"></platform-icon>`}
+                        ${this._resourceLogin.busy ? html`<platform-spinner size="20"></platform-spinner>` : html`<platform-icon name="link" size="20"></platform-icon>`}
                         ${this.t('entity.action_bind_resource')}
                     </button>
                 </div>

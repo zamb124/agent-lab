@@ -29,6 +29,7 @@
  */
 /// <reference types="node" />
 import * as esbuild from 'esbuild';
+import { writeUiRelease } from './ui-release.ts';
 import { publishUi } from './publish-ui.ts';
 import { associations, mobileProducts } from './mobile-links.ts';
 import { flowTheme } from './flow-theme.ts';
@@ -57,6 +58,13 @@ const SOURCE_EXTS = new Set(['.ts', '.js', '.mjs', '.cjs', '.tsx', '.jsx']);
  */
 const ENTRY_BUDGET_BYTES: Readonly<Record<string, number>> = {
     'stock/tsd.js': 160 * 1024,
+};
+
+// Все статические импорты до первого экрана, включая общие чанки.
+const STARTUP_BUDGET_BYTES: Readonly<Record<string, number>> = {
+    'frontend/launch.js': 48 * 1024,
+    'frontend/index.js': 3050 * 1024,
+    'flows/index.js': 3000 * 1024,
 };
 
 /** Embed-точки входа: self-contained бандлы, отдаваемые по стабильным URL. */
@@ -206,20 +214,22 @@ async function buildApp(app: UiApp): Promise<void> {
     const result = await esbuild.build(buildOptions(app));
     const bundledInputs = new Set(Object.keys(result.metafile.inputs).map((p) => path.resolve(ROOT, p)));
     const copied = copyUnbundledAssets(uiDir, outDir, bundledInputs);
+    const sizes = DEV ? undefined : writeUiRelease(ROOT, outDir, result.metafile);
     const outputs = Object.keys(result.metafile.outputs)
         .map((p) => path.relative(outDir, path.resolve(ROOT, p)))
         .filter((p) => p.endsWith('.js'));
     const bytes = Object.values(result.metafile.outputs).reduce((sum, o) => sum + o.bytes, 0);
     console.log(`[build-ui] ${svc}: ${outputs.length} js files, ${(bytes / 1024).toFixed(0)} KiB, ${copied} assets copied`);
-    for (const [outRel, output] of Object.entries(result.metafile.outputs)) {
-        if (output.entryPoint === undefined) continue;
-        const file = path.relative(outDir, path.resolve(ROOT, outRel));
-        const budget = ENTRY_BUDGET_BYTES[`${svc}/${file}`];
-        if (budget !== undefined && output.bytes > budget) {
-            throw new Error(
-                `[build-ui] ${svc}/${file}: ${(output.bytes / 1024).toFixed(0)} KiB > бюджет ${(budget / 1024).toFixed(0)} KiB`,
-            );
-        }
+    if (!sizes) return;
+    for (const [key, budget] of Object.entries({ ...ENTRY_BUDGET_BYTES, ...STARTUP_BUDGET_BYTES })) {
+        if (!key.startsWith(svc + '/')) continue;
+        const file = key.slice(svc.length + 1);
+        const graph = Object.hasOwn(STARTUP_BUDGET_BYTES, key);
+        const size = graph ? sizes.get(file) : result.metafile.outputs[path.relative(ROOT, path.join(outDir, file))]?.bytes;
+        if (size === undefined) throw new Error('[build-ui] Missing entry ' + key);
+        const summary = `[build-ui] ${key}${graph ? ' + imports' : ''}: ${(size / 1024).toFixed(1)} KiB / ${budget / 1024} KiB`;
+        if (size > budget) throw new Error(summary);
+        console.log(summary);
     }
 }
 

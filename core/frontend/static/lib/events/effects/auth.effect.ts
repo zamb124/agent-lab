@@ -1,5 +1,5 @@
 import { isInternalProductNavigationUrl } from '../../utils/native-app-shell.js';
-import { mobileLauncherTarget, mobileSessionRedirect } from '../../utils/auth-redirect.js';
+import { fetchCurrentUser, loadSession } from './auth-session.js';
 import { forgetMobileChat } from '../../utils/mobile-chat.js';
 import { clearMobileDrafts } from '../../utils/mobile-drafts.js';
 import { clearDeliveries } from '../../a2a/a2a-delivery.js';
@@ -21,15 +21,14 @@ import { mobileShell, openMobileLogin, prepareMobileLogin } from '../../utils/mo
  *   auth/service_attrs/update_requested   → PUT  /api/auth/me/attrs/<service>     → AUTH_SERVICE_ATTRS_UPDATED
  */
 
-import { clearDeliveredPush, forgetPushSubscription, launchNotification, pushSubscriptionId } from '../../pwa/push-registration.js';
+import { clearDeliveredPush, forgetPushSubscription, pushSubscriptionId } from '../../pwa/push-registration.js';
 import { CoreEvents } from '../contract.js';
 import { httpRequest, HttpError } from '../http.js';
 import { notificationPath } from '../../pwa/notification-url.js';
 import { PWA_EVENTS } from './pwa.effect.js';
-import { buildCompanySubdomainUrl, getPlatformApexOriginUrl } from '../../utils/company-url.js';
+import { getPlatformApexOriginUrl } from '../../utils/company-url.js';
 import type { PlatformEvent, EffectCtx } from '../contract.js';
 import { isPlainRecord, payloadFields, stringField } from '../payload.js';
-import type { AuthUser } from '../reducers/auth.js';
 
 export const CoreAuthEvents = Object.freeze({
     USER_LOAD_REQUESTED:           'auth/user/load_requested',
@@ -67,23 +66,6 @@ function errorMessage(err: unknown): string {
     return String(err);
 }
 
-function isAuthMeResponse(value: unknown): value is AuthMeResponse {
-    if (!isPlainRecord(value) || typeof value.can_admin !== 'boolean') {
-        return false;
-    }
-    for (const key of ['user_id', 'name', 'email', 'avatar_url', 'company_id'] as const) {
-        const field = value[key];
-        // Поля str | None сериализуются в null — это «отсутствует», не ошибка типа.
-        if (field !== undefined && field !== null && typeof field !== 'string') {
-            return false;
-        }
-    }
-    if (value.roles !== undefined && (!Array.isArray(value.roles) || value.roles.some((role) => typeof role !== 'string'))) {
-        return false;
-    }
-    return true;
-}
-
 function requireAuthUrl(value: unknown, field: 'auth_url' | 'redirect_url'): string {
     const url = isPlainRecord(value) ? value[field] : undefined;
     if (typeof url !== 'string' || url.length === 0) {
@@ -108,34 +90,8 @@ function providerItems(value: unknown): { name: string; display_name: string; au
     });
 }
 
-interface AuthMeResponse extends Record<string, unknown> {
-    user_id?: string; name?: string; email?: string; avatar_url?: string;
-    company_id?: string; roles?: string[]; can_admin?: boolean;
-}
-
 export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: PlatformEvent, ctx: EffectCtx) => Promise<void> {
     const base = baseUrl === undefined ? '' : baseUrl;
-
-    async function fetchCurrentUser(): Promise<AuthUser> {
-        const data = await httpRequest({ method: 'GET', url: `${base}/api/auth/me` });
-        if (!isPlainRecord(data) || typeof data.can_admin !== 'boolean') {
-            throw new Error('auth/me: can_admin must be a boolean');
-        }
-        if (!isAuthMeResponse(data)) {
-            throw new Error('auth/me: response fields must be strings');
-        }
-        return {
-            id: data.user_id,
-            user_id: data.user_id,
-            name: data.name,
-            email: data.email,
-            avatar_url: data.avatar_url,
-            company_id: data.company_id,
-            roles: Array.isArray(data.roles) ? data.roles : [],
-            canAdmin: data.can_admin,
-            raw: data,
-        };
-    }
 
     async function switchCompany(companyId: string, target: string | null, ctx: EffectCtx, event: PlatformEvent) {
         const meta = { causation_id: event.id, source: 'http' as const };
@@ -152,33 +108,6 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
         }, meta);
     }
 
-    async function launchCompany(next: string, ctx: EffectCtx, event: PlatformEvent) {
-        const data = await httpRequest({ method: 'GET', url: `${base}/api/auth/me?view=launch` });
-        if (!isPlainRecord(data) || typeof data.user_id !== 'string' || !data.user_id
-            || !(data.company_id === null && data.subdomain === null
-                || typeof data.company_id === 'string' && data.company_id
-                    && typeof data.subdomain === 'string' && data.subdomain.trim())) {
-            throw new Error('auth/me: invalid launch destination');
-        }
-        const user = { user_id: data.user_id, company_id: data.company_id ?? undefined };
-        const notification = await launchNotification(user).catch((error: unknown) => {
-            ctx.dispatch(PWA_EVENTS.PUSH_SUBSCRIBE_FAILED, { message: errorMessage(error) },
-                { causation_id: event.id, source: 'system' });
-            return null;
-        });
-        if (notification?.company && notification.company !== user.company_id) {
-            try {
-                await switchCompany(notification.company, notification.path, ctx, event);
-                return;
-            } catch (error) {
-                // Membership may have been revoked while the notification was in transit.
-                if (!(error instanceof HttpError && (error.status === 403 || error.status === 404))) throw error;
-            }
-        }
-        const path = notification && notification.company === user.company_id ? notification.path : next;
-        location.replace(data.subdomain ? buildCompanySubdomainUrl(data.subdomain, path) : '/select-company');
-    }
-
     async function probeHasSession(): Promise<boolean> {
         const data = await httpRequest({ method: 'GET', url: `${base}/api/auth/probe` });
         if (!isPlainRecord(data) || typeof data.authenticated !== 'boolean') {
@@ -191,20 +120,24 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
         switch (event.type) {
             case CoreAuthEvents.USER_LOAD_REQUESTED: {
                 try {
-                    // The apex has no tenant storage. Resolve the entry before fetching a
-                    // profile or starting authenticated effects on a page we are leaving.
-                    const page = mobileShell ? new URL(location.href) : null;
-                    const entry = page && mobileLauncherTarget(page);
-                    if (entry) {
-                        await launchCompany(entry, ctx, event);
+                    const session = await loadSession(base, error => {
+                        ctx.dispatch(PWA_EVENTS.PUSH_SUBSCRIBE_FAILED, { message: errorMessage(error) },
+                            { causation_id: event.id, source: 'system' });
+                    });
+                    if ('redirect' in session) {
+                        if (session.switchTo) {
+                            try {
+                                await switchCompany(session.switchTo.company, session.switchTo.path, ctx, event);
+                                return;
+                            } catch (error) {
+                                // Membership may have been revoked while the notification was in transit.
+                                if (!(error instanceof HttpError && (error.status === 403 || error.status === 404))) throw error;
+                            }
+                        }
+                        location.replace(session.redirect);
                         return;
                     }
-                    const user = await fetchCurrentUser();
-                    const next = page && mobileSessionRedirect(page, user.user_id, user.company_id);
-                    if (next) {
-                        location.replace(next);
-                        return;
-                    }
+                    const { user } = session;
                     ctx.dispatch(CoreEvents.AUTH_USER_LOADED, { user }, { causation_id: event.id, source: 'http' });
                 } catch (err) {
                     if (err instanceof HttpError && err.status === 401) {
@@ -225,7 +158,7 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                         ctx.dispatch(CoreEvents.AUTH_ASSUMED_ANONYMOUS, null, { causation_id: event.id, source: 'http' });
                         return;
                     }
-                    const user = await fetchCurrentUser();
+                    const user = await fetchCurrentUser(base);
                     ctx.dispatch(CoreEvents.AUTH_USER_LOADED, { user }, { causation_id: event.id, source: 'http' });
                 } catch (err) {
                     if (err instanceof HttpError && err.status === 401) {

@@ -24,7 +24,7 @@ type Draft = Record<string, unknown>;
 export interface StockEntityFormField {
     key: string;
     label: string;
-    type?: 'string' | 'number' | 'boolean' | 'enum' | 'date' | undefined;
+    type?: 'string' | 'number' | 'boolean' | 'enum' | 'datetime' | undefined;
     required?: boolean | undefined;
     options?: { value: string; label: string }[] | undefined;
 }
@@ -83,7 +83,10 @@ export class StockEntityFormModal extends PlatformFormModal {
         });
     }
 
+    private readonly invalidTimes = new Set<string>();
+
     private get _valid(): boolean {
+        if (this.invalidTimes.size) return false;
         return this.fields.every((f) => {
             if (f.required !== true) return true;
             const v = this._draft[f.key];
@@ -115,6 +118,11 @@ export class StockEntityFormModal extends PlatformFormModal {
                     <platform-field
                         type=${f.type ?? 'string'} mode="edit"
                         .label=${f.label}
+                        @instant-validity=${(e: CustomEvent<{valid: boolean}>) => {
+                            if (e.detail.valid) this.invalidTimes.delete(f.key);
+                            else this.invalidTimes.add(f.key);
+                            this.requestUpdate();
+                        }}
                         .value=${this._draft[f.key] ?? (f.type === 'boolean' ? false : '')}
                         ?required=${f.required === true}
                         .config=${f.options !== undefined ? { values: f.options } : {}}

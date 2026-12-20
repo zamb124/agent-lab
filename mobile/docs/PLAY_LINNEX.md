@@ -23,8 +23,8 @@
 | **Default language** | Russian (ru-RU). Дополнительно — English (en-US). |
 | **Category** | Productivity (основная) или Business. |
 | **Tags** | `Productivity`, `Business`, `Communication`. |
-| **App icon** (512×512) | `mobile/screens/play_icon_512.png` — генерируется `scripts/generate/pwa_icons.py`. |
-| **Feature graphic** (1024×500) | `mobile/screens/play_feature_graphic_1024x500.png` — там же. |
+| **App icon** (512×512) | [Экспорт ASO](ASO.md) → `linnex/play/icon.png`. |
+| **Feature graphic** (1024×500) | [Экспорт ASO](ASO.md) → `linnex/play/feature.png`. |
 
 ---
 

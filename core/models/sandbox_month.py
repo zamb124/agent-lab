@@ -8,6 +8,7 @@ from oxyde import Field as DbField
 
 from core.models.base import StrictBaseModel
 from core.models.platform_model import PlatformModel
+from core.utils.time import Instant, utcnow
 
 INCLUDED_MS = int((Path(__file__).resolve().parents[1] / "billing/sandbox_included_ms").read_text())
 PRICE_PER_SECOND = 0.01
@@ -18,7 +19,7 @@ class SandboxAllowance(StrictBaseModel):
     included_ms: int
     remaining_ms: int
     price_per_second: float
-    renews_at: datetime
+    renews_at: Instant
 
 
 class SandboxMonth(PlatformModel):
@@ -43,7 +44,7 @@ class SandboxMonth(PlatformModel):
     @classmethod
     async def allowance(cls, company_id: str, at: datetime | None = None) -> SandboxAllowance:
         if at is None:
-            at = datetime.now(UTC)
+            at = utcnow()
         current = await cls.get(cls.key(company_id, at))
         month = at.astimezone(UTC)
         renewal = datetime(month.year + month.month // 12, month.month % 12 + 1, 1, tzinfo=UTC)

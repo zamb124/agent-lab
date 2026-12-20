@@ -9,15 +9,16 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 from oxyde import execute_raw
 
 from apps.geo.models.sql_row import sql_count
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, require_json_object
+from core.utils.time import utcnow
 
 
 class GeoBuilding(PlatformModel):
@@ -38,8 +39,8 @@ class GeoBuilding(PlatformModel):
     geojson: str = DbField(default="", db_type="TEXT")
     region: str = DbField(default="", db_index=True, max_length=64)
     source: str = DbField(default="", db_type="TEXT")
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def by_cadastral_number(cls, *, cadastral_number: str) -> Self | None:
@@ -60,7 +61,7 @@ class GeoBuilding(PlatformModel):
             cadastral_number=item.cadastral_number
         )
         if existing is None:
-            now = datetime.now(UTC)
+            now = utcnow()
             item.created_at = now
             item.updated_at = now
             return await cls.objects.create(instance=item)
@@ -70,7 +71,7 @@ class GeoBuilding(PlatformModel):
         existing.geojson = item.geojson
         existing.region = item.region
         existing.source = item.source
-        existing.updated_at = datetime.now(UTC)
+        existing.updated_at = utcnow()
         _ = await existing.save()
         return existing
 

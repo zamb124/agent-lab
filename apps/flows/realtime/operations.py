@@ -7,7 +7,7 @@ import json
 import uuid
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from pathlib import Path
 
 from a2a.types import Message, Part, SendMessageConfiguration, SendMessageRequest
@@ -121,6 +121,7 @@ from core.types import (
     require_json_value,
 )
 from core.ui_document.document import FlowUIDocument
+from core.utils.time import format_instant, utcnow
 from core.utils.tokens import get_token_service
 from core.websocket import (
     EmptyPayload,
@@ -669,7 +670,7 @@ def _flow_item_response(
         headers=flow_cfg.headers,
         status=flow_cfg.status,
         last_health_check=(
-            flow_cfg.last_health_check.isoformat() if flow_cfg.last_health_check else None
+            format_instant(flow_cfg.last_health_check) if flow_cfg.last_health_check else None
         ),
         agent_card=flow_cfg.agent_card,
     )
@@ -1413,7 +1414,7 @@ async def op_flows_preview_share(
 
     guest_id = f"flow_preview_{uuid.uuid4().hex}"
     embed_session_id = f"embsess_{uuid.uuid4().hex}"
-    expires_at = datetime.now(timezone.utc) + timedelta(seconds=_FLOW_PREVIEW_SHARE_TTL_SECONDS)
+    expires_at = utcnow() + timedelta(seconds=_FLOW_PREVIEW_SHARE_TTL_SECONDS)
     _ = await ensure_persisted_runtime_user(
         di.authz_service,
         user_id=guest_id,
@@ -1426,7 +1427,7 @@ async def op_flows_preview_share(
             "embed_flow_id": flow_id,
             "embed_branch_id": branch_id,
             "issued_by": "flows.preview_share",
-            "token_expires_at": expires_at.isoformat(),
+            "token_expires_at": format_instant(expires_at),
             EMBED_SESSION_ID_METADATA_KEY: embed_session_id,
         },
     )

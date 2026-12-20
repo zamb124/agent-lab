@@ -5,7 +5,6 @@
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 
 from apps.flows.config import get_settings
 from apps.flows.di import Di
@@ -33,6 +32,7 @@ from core.scheduler.models import (
 )
 from core.tasks import platform_task
 from core.types import JsonObject, require_json_value
+from core.utils.time import utcnow
 from core.websocket.publisher import Notification, NotificationType, PushPresentation, notify_user
 
 logger = get_logger(__name__)
@@ -183,7 +183,7 @@ async def schedule_run(company_id: str, schedule_task_id: str) -> AsyncGenerator
             company_id=company_id,
             schedule_task_id=schedule_task_id,
             status=scheduler_status,
-            last_run_at=datetime.now(timezone.utc),
+            last_run_at=utcnow(),
             error_message=None,
         )
     except Exception as exc:

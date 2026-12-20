@@ -6,7 +6,6 @@ call.signal адресован одному получателю (`delivery.user
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from uuid import uuid4
 
 import aiohttp
@@ -48,6 +47,7 @@ from core.events.contract import PlatformEvent
 from core.identity.flow_employee import is_flow_employee_user_id
 from core.logging import get_logger
 from core.models.identity_models import User
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -146,7 +146,7 @@ async def handle_call_invite(
         raise PermissionError("Employee cannot initiate a human call")
     existing = await SyncCall.find_open_in_channel(payload.channel_id)
     if existing is not None:
-        now = datetime.now(UTC)
+        now = utcnow()
         await SyncCall.mark_call_status(existing.call_id, "ended", ended_at=now)
         for participant_row in await SyncCallParticipant.list_unordered_for_call(existing.call_id):
             if participant_row.status == "joined":
@@ -194,7 +194,7 @@ async def handle_call_invite(
             call_id=call.call_id,
             user_id=uid,
             status="joined" if uid == actor_user_id else "invited",
-            joined_at=datetime.now(UTC) if uid == actor_user_id else None,
+            joined_at=utcnow() if uid == actor_user_id else None,
         )
         _ = await SyncCallParticipant.set(participant)
 
@@ -244,7 +244,7 @@ async def handle_call_accept(
         raise ValueError("Call is already ended.")
 
     was_ringing = call.status == "ringing"
-    now = datetime.now(UTC)
+    now = utcnow()
     await SyncCallParticipant.mark_call_participant_status(
         payload.call_id,
         actor_user_id,
@@ -329,7 +329,7 @@ async def handle_call_hangup(
     if call.status == "ended":
         raise ValueError("Call is already ended.")
 
-    now = datetime.now(UTC)
+    now = utcnow()
     await SyncCallParticipant.mark_call_participant_status(
         payload.call_id,
         actor_user_id,

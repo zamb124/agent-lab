@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Query
@@ -19,6 +18,7 @@ from core.context import require_context
 from core.logging import get_logger
 from core.models.lead_request import LeadRequest
 from core.pagination import CursorPage
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -41,7 +41,7 @@ async def create_lead(body: LeadCreateBody, di: Di) -> LeadCreateResponse:
         job_title=body.job_title,
         headcount_range=body.headcount_range,
         interested_products=[product.value for product in body.interested_products],
-        created_at=datetime.now(timezone.utc),
+        created_at=utcnow(),
         utm_source=body.utm_source,
         utm_medium=body.utm_medium,
         utm_campaign=body.utm_campaign,

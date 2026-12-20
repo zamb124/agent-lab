@@ -7,12 +7,26 @@ description: "Разработка и выпуск Linnex и Linnex Agents на 
 
 При работе с платформой → `main.mdc` § Единый контракт действия.
 
+При работе со временем → `database.mdc` § Время и часовые пояса. Сверь срок уведомления до и после смены зоны устройства и перезапуска, включая единицы нативного таймера.
+
 Одна оболочка Capacitor 8, профили в `mobile/config/products.json`. Правила → `mobile.mdc`. UI живёт в `core/frontend` и `apps/*/ui`.
 
-| Профиль | Вход | iOS | Android |
-|---|---|---|---|
-| `linnex` · Linnex | `/` → рабочее пространство | [io.linnex.app](https://appstoreconnect.apple.com/teams/f48c7aa0-6623-45d1-8434-50d0266c565b/apps/6847119056/testflight/groups/8a0e95e1-72ae-47a0-93bd-04d71ad4eb63/builds) | [io.linnex.app](https://play.google.com/console/u/0/developers/6151848180592736650/app/4974306467321407544/tracks/4700949289510764442) |
-| `agents` · Linnex Agents | вход → `/flows/` | [io.linnex.agents.app](https://appstoreconnect.apple.com/teams/f48c7aa0-6623-45d1-8434-50d0266c565b/apps/6849604780/testflight/groups/94da7b68-7d31-46ec-b99c-502f8d3351a2/builds) | [io.linnex.agents.app](https://play.google.com/console/u/0/developers/6151848180592736650/app/4974227128740244377/tracks/4701146552546527998) |
+| Профиль | Вход | TestFlight | Google Play | RuStore |
+|---|---|---|---|---|
+| `linnex` · Linnex | `/` → рабочее пространство | [io.linnex.app](https://appstoreconnect.apple.com/teams/f48c7aa0-6623-45d1-8434-50d0266c565b/apps/6847119056/testflight/groups/8a0e95e1-72ae-47a0-93bd-04d71ad4eb63/builds) | [io.linnex.app](https://play.google.com/console/u/0/developers/6151848180592736650/app/4974306467321407544/tracks/4700949289510764442) | [Версии](https://console.rustore.ru/apps/2063809249/versions) |
+| `agents` · Linnex Agents | вход → `/flows/` | [io.linnex.agents.app](https://appstoreconnect.apple.com/teams/f48c7aa0-6623-45d1-8434-50d0266c565b/apps/6849604780/testflight/groups/94da7b68-7d31-46ec-b99c-502f8d3351a2/builds) | [io.linnex.agents.app](https://play.google.com/console/u/0/developers/6151848180592736650/app/4974227128740244377/tracks/4701146552546527998) | [Версии](https://console.rustore.ru/apps/2063809252/versions) |
+
+## Быстрый запуск
+
+Контракт → `frontend.mdc` § PWA. Перед релизом запусти `npm run build:ui`, `make mobile-test` и `node --test mobile/scripts/ui-cache.test.ts`. Для теста нужны браузеры Chromium и WebKit из Playwright.
+
+Сверь в выводе сборки размеры модуля запуска и основных бандлов frontend и flows. Учитываются все статические импорты. При превышении бюджета найди зависимости, которые нужны только при открытии конкретного раздела. Проверь сам раздел после переноса.
+
+Для замера после `make test-up` запусти по очереди `LINNEX_SIM_LAUNCHES=5 make mobile-ios-company` и `LINNEX_SIM_LAUNCHES=5 make mobile-android-company`. В JSON каждого профиля смотри `repeat_composer`. Это медиана от команды запуска до готового поля ввода после перезапуска процесса без первого прогона. Если диапазон пересекает 1000 мс, повтори замер. Цифры симулятора и эмулятора указывай отдельно от телефонов.
+
+1. На iPhone и Android открой профиль через обычный вход. После первого запуска дождись записи версии в Cache Storage. Открой тот же экран заново и проверь в инспекторе, что стартовые JS, CSS и шрифты пришли из Service Worker. Запросы HTML и авторизации должны доходить до сервера.
+2. На стенде открой редактор, сохрани в нём незавершённый ввод и выложи другую сборку UI. Дождись проверки версии. Проверь сохранность ввода и новую версию при следующем открытии. Повтори с разрывом сети во время загрузки.
+3. После изменения списка доменов проверь вход через системный браузер, возврат в приложение, переход на поддомен компании и внешнюю ссылку. Для iOS нужна новая сборка оболочки. [Устройство кеша](../../../mobile/README.md#быстрый-запуск).
 
 ## ASO
 
@@ -56,7 +70,7 @@ npm ci && npm run "cap:${os}:sync" && npm run "cap:${os}:open"
 
 1. Из корня выполни `make mobile` и `make mobile-check`. После перерыва пройди [проверку доступов и требований](release.md). Карточки уже созданы, ссылки в таблице выше.
 2. Для каждой пары выбери `PRODUCT=linnex|agents` и `PLATFORM=ios|android`. `VERSION` — версия для пользователя. `BUILD` — целое выше всех загруженных для этой пары. В примере замени оба значения.
-3. `mobile-build` проверяет сборку локально. `mobile-internal` сам собирает заново и отправляет тестировщикам. Для обновления достаточно второй команды.
+3. `mobile-build` проверяет сборку локально. `mobile-internal` сам собирает заново и отправляет тестировщикам. На Android отправка через эту команду идёт только в Google Play internal. Для RuStore проверь [существующую версию и подписанный APK](rustore.md).
 
 ```bash
 make mobile-build PRODUCT=agents PLATFORM=ios VERSION=1.0.1 BUILD=3

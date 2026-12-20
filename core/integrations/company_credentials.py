@@ -7,7 +7,6 @@ Google Workspace SA: token_type=service_account, access_token=Fernet(SA JSON).
 
 from __future__ import annotations
 
-from datetime import datetime
 from uuid import uuid4
 
 from core.ai.company_settings import decrypt_secret, encrypt_secret
@@ -29,7 +28,7 @@ from core.logging import get_logger
 from core.models.base import StrictBaseModel
 from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.types import JsonObject, parse_json_object
-from core.utils.time import utcnow
+from core.utils.time import Instant, utcnow
 
 logger = get_logger(__name__)
 
@@ -55,8 +54,8 @@ class GoogleWorkspaceCompanyCredentialPublic(StrictBaseModel):
     configured: bool
     can_admin: bool = False
     impersonate_email: str | None = None
-    created_at: datetime | None = None
-    updated_at: datetime | None = None
+    created_at: Instant | None = None
+    updated_at: Instant | None = None
 
 
 class GoogleWorkspaceCompanyCredentialPut(StrictBaseModel):

@@ -1,6 +1,8 @@
 """Exercise the registered tools through the guest SDK and the signed Sandbox gateway."""
 
+from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import Protocol
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -29,7 +31,7 @@ lifecycle_timeout = pytest.mark.timeout(2400, func_only=True)
 
 
 @pytest.fixture(scope="module")
-def vm() -> ToolVm:
+def published_vm() -> ToolVm:
     assert set(PROGRAMS) == set(CAPABILITY_LANGUAGES)
     for prefix, cases in [
         (("local_", "flows_editor_"), CLIENT_CALLS),
@@ -37,6 +39,19 @@ def vm() -> ToolVm:
     ]:
         assert {name for name in builtin_tool_ids() if name.startswith(prefix)} == set(cases)
     return ToolVm()
+
+
+class FunctionRequest(Protocol):
+    @property
+    def node(self) -> pytest.Item: ...
+
+
+@pytest.fixture
+def vm(published_vm: ToolVm, request: FunctionRequest) -> Iterator[ToolVm]:
+    published_vm.observed.clear()
+    yield published_vm
+    for language, name, outcome in sorted(published_vm.observed):
+        request.node.user_properties.append((f"sandbox.{language}.{outcome}", name))
 
 
 @pytest.mark.parametrize("tool", sorted(builtin_tool_ids()))
@@ -227,10 +242,14 @@ async def test_guest_ask_user(
         ("wiki_list_tree", "items"),
         ("wiki_list_namespaces", "items"),
         ("crm_list_entity_types", "blocks"),
+        ("crm_list_activity_tasks", "items"),
+        ("crm_list_suggests", "items"),
+        ("crm_knowledge_import_status", "items"),
         ("stock_products_list", "items"),
         ("stock_locations_list", "items"),
         ("stock_quants_list", "items"),
         ("stock_transfers_list", "items"),
+        ("stock_valuation_layers_list", "items"),
         ("wiki_list_deleted", "items"),
         ("sync_list_channels", "items"),
         ("mail_list_bindings", "items"),
@@ -410,6 +429,43 @@ async def test_guest_wiki_lifecycle(call: ToolSession, unique_id: str) -> None:
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
+async def test_guest_visualization(call: ToolSession) -> None:
+    title = f"Order {call.key}"
+    created = await call("create_viz", {
+        "kind": "flowchart", "engine": "mermaid", "title": title,
+        "source": "flowchart LR\n Order --> Payment",
+    })
+    ids: set[str] = set()
+
+    def track(response: JsonObject) -> str:
+        file = response["file"]
+        assert isinstance(file, dict)
+        file_id = file["file_id"]
+        assert isinstance(file_id, str) and file_id
+        ids.add(file_id)
+        return file_id
+
+    try:
+        first = track(created)
+        title = f"Paid {call.key}"
+        updated = await call("update_viz", {"file_id": first, "title": title})
+        current = track(updated)
+        assert updated["previous_file_id"] == first
+        opened = await call("viz_open_file", {"file_id": current})
+        blocks = opened["blocks"]
+        assert isinstance(blocks, list) and len(blocks) == 1
+        block = blocks[0]
+        assert isinstance(block, dict) and block["file_id"] == current and block["title"] == title
+        exported = await call("export_viz", {"file_id": current, "format": "json"})
+        assert track(exported) != current
+        assert exported["source_file_id"] == current and exported["format"] == "json"
+    finally:
+        for file_id in ids:
+            assert (await call("delete_file", {"file_id": file_id}))["deleted"] is True
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
 async def test_guest_table_rows(call: ToolSession) -> None:
     table = await call("tables_create", {
         "name": f"vm_{call.key}", "scope": "flow_session", "table_name": "data",
@@ -485,6 +541,29 @@ async def test_guest_board_and_item(call: ToolSession) -> None:
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
+async def test_guest_catalog_access(call: ToolSession, system_user2_id: str) -> None:
+    catalog = await call("documents_create_catalog", {"title": call.key, "company_visible": False})
+    folder: JsonObject = {"catalog_id": catalog["catalog_id"]}
+    access: JsonObject = {"resource_kind": "catalog", "resource_id": catalog["catalog_id"]}
+    _ = await call("documents_add_catalog_member", {**folder, "user_id": system_user2_id})
+    members = (await call("documents_list_catalog_members", folder))["items"]
+    assert isinstance(members, list)
+    assert any(isinstance(row, dict) and row["user_id"] == system_user2_id for row in members)
+    assert (await call("documents_catalog_rag_status", folder))["enabled"] is False
+    _ = await call("documents_patch_access", {**access, "link_enabled": True, "link_permission": "viewer"})
+    try:
+        original = (await call("documents_get_access", access))["public_url"]
+        assert isinstance(original, str) and "/documents/p/" in original
+        rotated = (await call("documents_rotate_public_link", access))["public_url"]
+        assert isinstance(rotated, str) and "/documents/p/" in rotated and rotated != original
+        assert (await call("documents_get_access", access))["public_url"] == rotated
+    finally:
+        _ = await call("documents_patch_access", {**access, "link_enabled": False})
+    assert (await call("documents_get_access", access))["link_enabled"] is False
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@lifecycle_timeout
 async def test_guest_document_versions(call: ToolSession) -> None:
     title = f"Sandbox {call.key}"
     catalog = await call("documents_create_catalog", {"title": title, "company_visible": False})
@@ -498,6 +577,21 @@ async def test_guest_document_versions(call: ToolSession) -> None:
     _ = await call("documents_rename", {**ref, "title": f"Renamed {title}"})
     assert f"Renamed {title}" in str(await call("documents_list_catalog", folder))
     assert file_id in str(await call("documents_get_link", ref))
+    target = await call("documents_create_catalog", {"title": f"Archive {call.key}", "company_visible": False})
+    archive: JsonObject = {"catalog_id": target["catalog_id"]}
+    copied = await call("documents_copy", {**ref, **archive, "title": f"Copy {call.key}"})
+    copy_id = copied["file_id"]
+    assert isinstance(copy_id, str) and copy_id != file_id
+    copy_ref: JsonObject = {"file_id": copy_id}
+    try:
+        moved = await call("documents_move", {**copy_ref, **folder})
+        assert moved["catalog_id"] == folder["catalog_id"]
+        assert copy_id not in str(await call("documents_list_catalog", archive))
+        found = await call("documents_find", {**folder, "query": call.key, "mode": "lexical"})
+        assert copy_id in str(found)
+    finally:
+        _ = await call("documents_delete", copy_ref)
+        _ = await call("documents_permanent_delete", copy_ref)
     _ = await call("documents_delete", ref)
     assert file_id in str(await call("documents_list_deleted", {}))
     _ = await call("documents_restore", ref)
@@ -584,9 +678,9 @@ async def test_guest_crm_graph(call: ToolSession) -> None:
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
-async def test_guest_wiki_access_and_restore(call: ToolSession) -> None:
+async def test_guest_wiki_access_and_restore(call: ToolSession, system_user2_id: str) -> None:
     title = f"Private {call.key}"
-    created = await call("wiki_create_page", {"title": title, "markdown": title})
+    created = await call("wiki_import_markdown", {"markdown": f"---\ntitle: {title}\n---\n\n# {title}\n"})
     page_id = created["wiki_page_id"]
     assert isinstance(page_id, str) and page_id
     ref: JsonObject = {"wiki_page_id": page_id}
@@ -594,6 +688,11 @@ async def test_guest_wiki_access_and_restore(call: ToolSession) -> None:
         _ = await call("wiki_set_company_visible", {**ref, "company_visible": False})
         access = await call("wiki_get_access", ref)
         assert access["company_visible"] is False
+        member: JsonObject = {**ref, "user_id": system_user2_id}
+        _ = await call("wiki_set_member", {**member, "relation": "viewer"})
+        assert system_user2_id in str((await call("wiki_get_access", ref))["members"])
+        _ = await call("wiki_remove_member", member)
+        assert system_user2_id not in str((await call("wiki_get_access", ref))["members"])
         _ = await call("wiki_rotate_public_link", {**ref, "enabled": False})
         _ = await call("wiki_move_page", {**ref, "parent_page_id": None, "position": 0})
         links = await call("wiki_list_backlinks", {"target_kind": "wiki_page", "target_id": page_id})

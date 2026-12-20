@@ -5,11 +5,20 @@ umask 077
 bin=$(realpath "${1:?directory containing probe and sandbox-controller}")
 kit=$(realpath "${2:?verified SDK directory}")
 plan=${3:-}
+company=${4:-}
+[[ $# -le 4 ]]
 if [[ -n $plan ]]; then
     plan=$(realpath "$plan")
     test -f "$plan/plan.json"
-    test -f "$plan/public.key"
-    test -S "$plan/pg/.s.PGSQL.55993"
+    if [[ -n $company ]]; then
+        test -f "$plan/registry.jsonl"
+        test -d "$plan/programs"
+    else
+        test -f "$plan/public.key"
+        test -S "$plan/pg/.s.PGSQL.55993"
+    fi
+else
+    test -z "$company"
 fi
 test -c /dev/kvm
 test -c /dev/vhost-vsock
@@ -19,17 +28,22 @@ test "$(df -Pk /var/tmp | awk 'NR==2 {print $4}')" -gt 10485760
 work=$(mktemp -d /var/tmp/linnex-load.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work"/{run/operator,run/fifo,store/containerd,store/programs,kata,shared}
+if [[ -n $company ]]; then
+    cp --reflink=auto "$plan/registry.jsonl" "$work/store/"
+    cp -a --reflink=auto "$plan/programs/." "$work/store/programs/"
+fi
 systemd-run --quiet --wait --pipe --collect \
     -p "BindPaths=$work/run:/run/linnex $work/store:/var/lib/linnex $work/kata:/run/kata $work/shared:/run/kata-containers" \
     -p "BindReadOnlyPaths=$kit:/var/lib/linnex/environments" \
     -p PrivateNetwork=yes -p CPUQuota=200% -p MemoryMax=4G -p MemorySwapMax=0 \
     -p TasksMax=512 -p Nice=10 -p RuntimeMaxSec=600 -p KillMode=control-group \
-    /bin/bash -se -- "$bin" "$work" "$plan" <<'NODE'
+    /bin/bash -se -- "$bin" "$work" "$plan" "$company" <<'NODE'
 set -euo pipefail
 umask 077
 bin=$1
 work=$2
 plan=$3
+company=$4
 [[ /run/linnex -ef "$work/run" && /var/lib/linnex -ef "$work/store" ]]
 [[ ! -e /run/linnex/containerd.sock && ! -e /run/linnex/operator/worker.sock ]]
 # VirtioFS needs propagation between the shim and its private daemon.
@@ -45,16 +59,21 @@ export SANDBOX_EXEC__SOCKET=/run/linnex/operator/worker.sock
 export SANDBOX_EXEC__ENVIRONMENTS_DIR=/var/lib/linnex/environments
 export SANDBOX_EXEC__PROGRAMS_DIR=/var/lib/linnex/programs
 export BILLING__BALANCE_ENFORCEMENT_EXEMPT_COMPANY_IDS='[]'
-if [[ -n $plan ]]; then
+if [[ -n $plan && -z $company ]]; then
     company=system
     input="$plan/plan.json"
     database="host=$plan/pg port=55993 user=postgres dbname=postgres"
     SANDBOX_EXEC__EXECUTION_TOKEN_PUBLIC_KEY=$(cat "$plan/public.key")
 else
-    company=local
-    input=$work/load.json
+    if [[ -n $company ]]; then
+        export REPLAY_COMPANY="$company"
+        input="$plan/plan.json"
+    else
+        company=local
+        input=$work/load.json
+        printf '%s\n' '{"mode":"load","count":16,"clients":[1,2,4,8],"hold":0}' >"$input"
+    fi
     database=postgresql:///probe
-    printf '%s\n' '{"mode":"load","count":16,"clients":[1,2,4,8],"hold":0}' >"$input"
     SANDBOX_EXEC__EXECUTION_TOKEN_PUBLIC_KEY=$(openssl genpkey -algorithm ED25519 | openssl pkey -pubout -outform DER | tail -c32 | openssl base64 -A | tr '+/' '-_' | tr -d '=')
 fi
 export DATABASE__SHARED_URL="$database" DATABASE__TRACING_URL="$database"

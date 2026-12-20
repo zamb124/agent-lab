@@ -9,6 +9,7 @@ from core.files.selection import FileSelection
 from core.models import StrictBaseModel
 from core.rag_indexing_schema import IndexProfileSplitConfig, SearchChannelsDefaults
 from core.types import JsonObject
+from core.utils.time import InstantText
 
 RAGMetadata: TypeAlias = JsonObject
 RAGMetadataFilter: TypeAlias = JsonObject
@@ -116,7 +117,7 @@ class RAGDocument(StrictBaseModel):
     content: str | None = None
     metadata: RAGMetadata = PydanticField(default_factory=dict)
     status: str = "processing"
-    created_at: str | None = None
+    created_at: InstantText | None = None
     chunks_count: int | None = None
     indexing_runs: int | None = None
     reindex_count: int | None = None
@@ -156,7 +157,7 @@ class RAGNamespace(StrictBaseModel):
     name: str
     description: str | None = None
     document_count: int = 0
-    created_at: str | None = None
+    created_at: InstantText | None = None
     metadata: RAGMetadata = PydanticField(default_factory=dict)
 
 

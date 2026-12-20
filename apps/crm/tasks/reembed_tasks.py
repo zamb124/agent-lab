@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
 
 from apps.crm.di import Di
 from apps.crm.models.task import CRMTask
@@ -17,6 +16,7 @@ from apps.crm.tasks.task_names import CRM_REEMBED_STALE_DOCUMENTS
 from core.rag.models import RAGReembedTickResult
 from core.rag.reembed_stale_documents import execute_reembed_tick
 from core.tasks import platform_task
+from core.utils.time import utcnow
 
 
 @platform_task(CRM_REEMBED_STALE_DOCUMENTS)
@@ -37,7 +37,7 @@ async def crm_reembed_stale_documents_tick(
         billing_service=di.billing_service,
     )
 
-    now = datetime.now(timezone.utc)
+    now = utcnow()
     for cid, cnt in sorted(result["by_company_written"].items()):
         if cnt <= 0:
             continue

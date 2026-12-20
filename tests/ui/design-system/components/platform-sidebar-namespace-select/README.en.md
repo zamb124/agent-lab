@@ -29,7 +29,7 @@ The component provides the shared platform interface for sidebar namespace selec
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The namespace label is checked against the shared letter spacing token.
 
 ## Keyboard and accessibility
 

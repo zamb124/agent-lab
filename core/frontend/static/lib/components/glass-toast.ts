@@ -17,12 +17,8 @@ export class GlassToast extends PlatformElement {
             :host {
                 display: block;
                 box-sizing: border-box;
-                position: fixed;
-                top: max(var(--space-6), env(safe-area-inset-top, 0px));
-                right: max(var(--space-6), env(safe-area-inset-right, 0px));
-                left: auto;
-                z-index: var(--z-toast);
-                width: min(80vw, 400px);
+                pointer-events: auto;
+                width: 100%;
             }
 
             .toast {
@@ -33,7 +29,6 @@ export class GlassToast extends PlatformElement {
                 gap: var(--space-3);
                 padding: var(--space-4);
                 background: var(--glass-solid-strong);
-                backdrop-filter: blur(var(--glass-blur-strong));
                 border: 1px solid var(--glass-border-medium);
                 border-radius: var(--radius-lg);
                 box-shadow: var(--glass-shadow-strong);
@@ -79,20 +74,9 @@ export class GlassToast extends PlatformElement {
             
             .close {
                 flex-shrink: 0;
-                width: 20px;
-                height: 20px;
-                padding: 0;
-                background: none;
+                background: transparent;
                 border: none;
-                color: var(--text-secondary);
-                cursor: pointer;
-                transition: color var(--motion-duration-micro);
             }
-            
-            .close:hover {
-                color: var(--text-primary);
-            }
-            
         `
     ];
 
@@ -121,6 +105,7 @@ export class GlassToast extends PlatformElement {
 
     override connectedCallback(): void {
         super.connectedCallback();
+        this.closing = false;
         if (this.duration > 0) {
             this._timeout = setTimeout(() => this.close(), this.duration);
         }
@@ -139,16 +124,16 @@ export class GlassToast extends PlatformElement {
         if (this._timeout) clearTimeout(this._timeout);
         await this.updateComplete;
         await waitForPlatformMotion(this);
+        if (!this.isConnected || !this.closing) return;
         this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
-        this.remove();
     }
 
     override render(): TemplateResult {
         return html`
             <div class="toast ${this.type}">
-                <span class="icon">${this._getIcon()}</span>
+                <span class="icon" aria-hidden="true">${this._getIcon()}</span>
                 <div class="message">${this.message}</div>
-                <button class="close" aria-label=${this.t('close', {}, 'common')} @click=${this.close}>×</button>
+                <button type="button" class="btn-icon close" aria-label=${this.t('close', {}, 'common')} @click=${this.close}>×</button>
             </div>
         `;
     }

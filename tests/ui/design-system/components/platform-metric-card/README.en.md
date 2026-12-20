@@ -30,7 +30,7 @@ The component provides the shared platform interface for metric card. The implem
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Clearing `displayValue` restores the number. The progress indicator remains slotted.
 
 ## Keyboard and accessibility
 

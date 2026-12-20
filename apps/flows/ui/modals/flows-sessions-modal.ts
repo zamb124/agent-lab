@@ -17,7 +17,6 @@ import { PlatformFilterBar } from '@platform/lib/components/platform-filter-bar.
 import { renderLoadError } from '@platform/lib/components/platform-empty-state.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import '@platform/lib/components/fields/platform-field.js';
-import '@platform/lib/components/platform-date-picker.js';
 import { PlatformSearchableCombobox } from '@platform/lib/components/platform-searchable-combobox.js';
 import { asArray, asString, isPlainObject } from '../_helpers/flows-resolvers.js';
 import { flowSessionRoute } from '../_helpers/flow-session-route.js';
@@ -196,7 +195,18 @@ export class FlowsSessionsModal extends PlatformModal {
         if (filters instanceof PlatformFilterBar) filters.collapse();
     }
 
+    private readonly invalidTimes = new Set<string>();
+
+    private onValidity(e: CustomEvent<{valid: boolean}>): void {
+        if (!(e.currentTarget instanceof HTMLElement)) return;
+        const key = e.currentTarget.id;
+        if (e.detail.valid) this.invalidTimes.delete(key);
+        else this.invalidTimes.add(key);
+        this.requestUpdate();
+    }
+
     _applyFromUi() {
+        if (this.invalidTimes.size) return;
         const root = this.renderRoot;
         if (root) {
             for (const el of root.querySelectorAll('platform-searchable-combobox')) {
@@ -211,6 +221,7 @@ export class FlowsSessionsModal extends PlatformModal {
     }
 
     _resetFilters() {
+        this.invalidTimes.clear();
         this._filterUserId = '';
         this._filterFlowId = this.flowId;
         this._filterBranchId = '';
@@ -414,23 +425,26 @@ export class FlowsSessionsModal extends PlatformModal {
                             this._filterBranchId = e.detail.value;
                         }}
                     ></platform-field>
-                    <platform-date-picker
-                        compact
-                        mode="datetime"
+                    <platform-field
+                        mode="edit"
+                        type="datetime"
+                        id="date-from" @instant-validity=${this.onValidity}
                         .label=${this.t('sessions_modal.filter_date_from')}
                         .value=${this._dateFromValue}
                         @change=${this._onDateFrom}
-                    ></platform-date-picker>
-                    <platform-date-picker
-                        compact
-                        mode="datetime"
+                    ></platform-field>
+                    <platform-field
+                        mode="edit"
+                        type="datetime"
+                        id="date-to" @instant-validity=${this.onValidity}
                         .label=${this.t('sessions_modal.filter_date_to')}
                         .value=${this._dateToValue}
                         @change=${this._onDateTo}
-                    ></platform-date-picker>
+                    ></platform-field>
                     <div slot="actions" class="filter-actions">
                         <platform-button
                             variant="primary"
+                            ?disabled=${this.invalidTimes.size > 0}
                             title=${this.t('sessions_modal.filter_apply_aria')}
                             aria-label=${this.t('sessions_modal.filter_apply_aria')}
                             @click=${() => this._applyFromUi()}

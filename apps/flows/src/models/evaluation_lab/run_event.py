@@ -15,7 +15,7 @@ from apps.flows.src.models.evaluation_lab.run import (
     EvaluationRun,
 )
 from core.models import StrictBaseModel
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 from core.types import JsonObject
 
 
@@ -37,7 +37,7 @@ class EvaluationRunEvent(CompanyScopedModel):
     sequence: int = DbField()
     event_type: EvaluationEventType = DbField()
     payload: JsonObject = DbField(db_type="JSONB")
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
     company_id: str = DbField(default="", db_index=True)
     case_run_id: str | None = DbField(default=None)
 

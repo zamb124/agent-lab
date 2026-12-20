@@ -18,6 +18,7 @@ from apps.shop.models.enums import (
 )
 from core.models import StrictBaseModel
 from core.types import JsonObject
+from core.utils.time import InstantText, TimeZoneName
 
 
 class ShopThemeCustom(StrictBaseModel):
@@ -145,7 +146,7 @@ class ShopResponse(StrictBaseModel):
     address: str
     lat: float | None
     lng: float | None
-    timezone: str
+    timezone: TimeZoneName
     working_hours: dict[str, str]
     delivery_enabled: bool
     pickup_enabled: bool
@@ -199,7 +200,7 @@ class ShopUpdateRequest(StrictBaseModel):
     phone: str | None = Field(default=None, max_length=32)
     city: str | None = Field(default=None, max_length=120)
     address: str | None = Field(default=None, max_length=300)
-    timezone: str | None = Field(default=None, max_length=64)
+    timezone: TimeZoneName | None = Field(default=None, max_length=64)
     working_hours: dict[str, str] | None = None
     delivery_enabled: bool | None = None
     pickup_enabled: bool | None = None
@@ -623,7 +624,7 @@ class ShopOrderResponse(StrictBaseModel):
     promos: list[ShopPromoAppliedResponse] = []
     currency: str
     source: ShopOrderSource
-    created_at: str
+    created_at: InstantText
     items: list[ShopOrderItemResponse]
 
 
@@ -685,7 +686,7 @@ class ShopOrderStatusResponse(StrictBaseModel):
     currency: str
     delivery_type: ShopDeliveryType
     table_label: str
-    created_at: str
+    created_at: InstantText
 
 
 class ShopCartPriceRequest(StrictBaseModel):
@@ -782,7 +783,7 @@ class ShopOrderFeedbackResponse(StrictBaseModel):
     chips: list[str]
     chip_labels: dict[str, str] = Field(default_factory=dict)
     comment: str = ""
-    created_at: str
+    created_at: InstantText
 
 
 class ShopMyOrderShopBlock(StrictBaseModel):
@@ -810,8 +811,8 @@ class ShopMyOrderListItemResponse(StrictBaseModel):
     public_code: str
     status: ShopOrderStatus
     status_label: str
-    status_changed_at: str
-    created_at: str
+    status_changed_at: InstantText
+    created_at: InstantText
     active: bool
     total_minor: int
     currency: str
@@ -1019,7 +1020,7 @@ class ShopReviewItemResponse(StrictBaseModel):
     chip_labels: dict[str, str] = Field(default_factory=dict)
     comment: str = ""
     customer_name: str = ""
-    created_at: str
+    created_at: InstantText
 
 
 class ShopReviewsResponse(StrictBaseModel):

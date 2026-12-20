@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Query
@@ -62,6 +61,7 @@ from apps.sync.realtime.operations import (
 )
 from core.context import require_context
 from core.pagination import ListResponse, OffsetPage
+from core.utils.time import UTCInput
 from core.websocket import WsCommandError
 
 router = APIRouter()
@@ -81,8 +81,8 @@ async def create_call_link(body: CallLinkCreate, di: Di) -> CallLinkRead:
 
 @router.get("/links/scheduled", response_model=OffsetPage[CallScheduledLinkRead] | OffsetPage[str])
 async def list_scheduled_call_links(
-    start_at: datetime,
-    end_at: datetime,
+    start_at: UTCInput,
+    end_at: UTCInput,
     di: Di,
     channel_id: str | None = None,
     ids_only: bool = False,

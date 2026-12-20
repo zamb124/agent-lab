@@ -36,6 +36,7 @@ from core.logging import get_logger
 from core.namespace import NamespaceService
 from core.rag import BaseRAGProvider
 from core.types import JsonObject, JsonValue, parse_json_object
+from core.utils.time import parse_instant
 
 logger = get_logger(__name__)
 
@@ -377,14 +378,11 @@ class AmoCRMIntegrationService:
                 raise ValueError("AmoCRM note created_at is empty")
             if s.isdigit():
                 return datetime.fromtimestamp(int(s), tz=UTC).date()
-            normalized = s.replace("Z", "+00:00") if s.endswith("Z") else s
             try:
-                dt = datetime.fromisoformat(normalized)
+                dt = parse_instant(s)
             except ValueError as exc:
                 raise ValueError(f"AmoCRM note created_at is invalid: {created!r}") from exc
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=UTC)
-            return dt.astimezone(UTC).date()
+            return dt.date()
         raise ValueError(f"AmoCRM note created_at has unsupported type: {type(created).__name__}")
 
     async def _upsert_amocrm_note_if_text(

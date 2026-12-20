@@ -4,7 +4,7 @@
 
 ## Purpose
 
-The component provides the shared platform interface for field boolean. The implementation renders a `platform-switch` and its related child elements.
+The component provides the shared platform interface for field boolean. The control uses `platform-switch`.
 
 ## When to use
 
@@ -19,7 +19,7 @@ The component provides the shared platform interface for field boolean. The impl
 
 ## Public contract
 
-- Public reactive properties: `value`, `mode`, `disabled`.
+- Public reactive properties: `value`, `mode`, `disabled`, `fieldFeedback`.
 - DOM events emitted by the implementation: `change`.
 - Significant rendered elements: `platform-switch`.
 
@@ -29,11 +29,11 @@ The component provides the shared platform interface for field boolean. The impl
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The test follows `platform-field` through to `platform-switch`. Clearing the error preserves focus. Disabling the field blocks input.
 
 ## Keyboard and accessibility
 
-The implementation declares no `keydown`/`keyup` handler and creates no custom tab stop. Keyboard interaction belongs to rendered interactive children, when present. The implementation sets no component-specific `role`/`aria-*` attributes.
+In edit mode, `fieldFeedback` passes errors and hints through nested shadow roots to the focused control. An error takes priority and sets `aria-invalid`. Clearing it restores the hint in `aria-description` when present.
 
 ## Mobile
 

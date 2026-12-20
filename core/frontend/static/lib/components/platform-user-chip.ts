@@ -10,7 +10,7 @@
  * GET /api/team/members на сервис, lookup которого закрывает все чипы на странице.
  *
  * Если member не найден (бывший участник, service-account, чужая компания) —
- * чип рендерит сокращённый id с подписью user_chip.unknown и не реагирует на клик.
+ * чип показывает только подпись user_chip.unknown и не реагирует на клик.
  *
  * Клик (interactive=true и пользователь найден) открывает core-модалку
  * platform.user_info (см. platform-user-info-modal.js).
@@ -25,7 +25,8 @@ import { TEAM_EVENTS } from '../events/reducers/team.js';
 import type { TeamState } from '../events/reducers/team.js';
 import type { AuthState } from '../events/reducers/auth.js';
 import type { SelectController } from '../events/select-controller.js';
-import { resolveAvatarImageSrc } from '../utils/placeholder-avatar.js';
+import { UserAvatar } from './user-avatar.js';
+import { surfaceActionStyles } from '../styles/shared/button.styles.js';
 import { isPlainRecord } from '../events/payload.js';
 
 interface WorkCountsView {
@@ -75,16 +76,14 @@ export class PlatformUserChip extends PlatformElement {
         size: { type: String },
         interactive: { type: Boolean },
         showWorkCount: { type: Boolean, attribute: 'show-work-count' },
-        _chipAvatarFallback: { state: true },
     };
 
     declare userId: string;
     declare size: string;
     declare interactive: boolean;
     declare showWorkCount: boolean;
-    declare _chipAvatarFallback: number;
+    private readonly avatar = new UserAvatar(this);
 
-    _chipAvatarSig: string;
     _teamSel: SelectController<TeamState>;
     _authSel: SelectController<AuthState>;
     _workCountsSel: SelectController<WorkCountsView | undefined>;
@@ -92,6 +91,7 @@ export class PlatformUserChip extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        surfaceActionStyles,
         css`
             :host {
                 display: inline-flex;
@@ -121,13 +121,8 @@ export class PlatformUserChip extends PlatformElement {
 
             .chip.interactive {
                 cursor: pointer;
-            }
-
-            .chip.interactive:hover,
-            .chip.interactive:focus-visible {
-                background: var(--glass-tint-medium);
-                border-color: var(--glass-border-subtle);
-                outline: none;
+                --_surface-hover: var(--glass-tint-medium);
+                --_surface-hover-border: var(--glass-border-subtle);
             }
 
             .avatar {
@@ -192,6 +187,8 @@ export class PlatformUserChip extends PlatformElement {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
+                text-decoration: none;
+                box-sizing: border-box;
                 min-width: 20px;
                 height: 20px;
                 padding: 0 6px;
@@ -204,8 +201,16 @@ export class PlatformUserChip extends PlatformElement {
                 cursor: pointer;
             }
 
-            .work-count:hover {
-                background: var(--accent-hover);
+            @media (hover: hover) and (pointer: fine) {
+                .work-count:hover { background: var(--accent-hover); }
+            }
+            .work-count:focus-visible { outline: var(--focus-outline); }
+            .work-count:active { box-shadow: var(--platform-btn-edge-pressed); }
+            @media (pointer: coarse), (hover: none) {
+                .work-count {
+                    min-width: var(--control-min-tap-target);
+                    min-height: var(--control-min-tap-target);
+                }
             }
         `,
     ];
@@ -216,8 +221,6 @@ export class PlatformUserChip extends PlatformElement {
         this.size = 'sm';
         this.interactive = true;
         this.showWorkCount = false;
-        this._chipAvatarFallback = 0;
-        this._chipAvatarSig = '';
         this._teamSel = this.select((s) => s.team);
         this._authSel = this.select((s) => s.auth);
         this._workCountsSel = this.select((s) => workCountsView(s.worktrackerWorkItemCounts));
@@ -233,27 +236,13 @@ export class PlatformUserChip extends PlatformElement {
         const team = this._teamSel.value;
         if (
             !this._loadDispatched
+            && !this._resolveUser()?.is_self
             && auth.status === 'authenticated'
             && team.members.length === 0
             && team.loading === false
         ) {
             this._loadDispatched = true;
             this.dispatch(TEAM_EVENTS.MEMBERS_LOAD_REQUESTED, null);
-        }
-        const resolved = this._resolveUser();
-        if (resolved) {
-            const au = typeof resolved.avatar_url === 'string' ? resolved.avatar_url : '';
-            const sig = `${resolved.user_id}|${au}`;
-            if (this._chipAvatarSig !== sig) {
-                this._chipAvatarSig = sig;
-                this._chipAvatarFallback = 0;
-            }
-        } else if (typeof this.userId === 'string' && this.userId.length > 0) {
-            const sig = `${this.userId}|unknown`;
-            if (this._chipAvatarSig !== sig) {
-                this._chipAvatarSig = sig;
-                this._chipAvatarFallback = 0;
-            }
         }
     }
 
@@ -282,7 +271,7 @@ export class PlatformUserChip extends PlatformElement {
         if (member) {
             return {
                 user_id: String(member.user_id),
-                name: typeof member.name === 'string' ? member.name : '',
+                name: typeof member.name === 'string' && member.name.trim() ? member.name : this.t('user_chip.unknown'),
                 email: typeof member.email === 'string' ? member.email : null,
                 avatar_url: typeof member.avatar_url === 'string' ? member.avatar_url : null,
                 is_self: false,
@@ -298,11 +287,6 @@ export class PlatformUserChip extends PlatformElement {
         this.openModal('platform.user_info', { userId: user.user_id });
     }
 
-    _onWorkCountClick(event: MouseEvent): void {
-        event.stopPropagation();
-        window.location.href = '/worktracker/inbox';
-    }
-
     _renderWorkCountBadge(user: ChipUser): TemplateResult | null {
         if (!this.showWorkCount || !user.is_self) {
             return null;
@@ -316,58 +300,22 @@ export class PlatformUserChip extends PlatformElement {
             return null;
         }
         return html`
-            <button
-                type="button"
-                class="work-count"
+            <a href="/worktracker/inbox" class="work-count"
                 title=${this.t('user_chip.work_count_title')}
                 aria-label=${this.t('user_chip.work_count_aria')}
-                @click=${this._onWorkCountClick}
-            >${total > 99 ? '99+' : total}</button>
+                @click=${(event: MouseEvent) => event.stopPropagation()}
+            >${total > 99 ? '99+' : total}</a>
         `;
-    }
-
-    _onKeydown(event: KeyboardEvent): void {
-        if (!this.interactive) return;
-        if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            this._onClick();
-        }
-    }
-
-    _onChipAvatarError(): void {
-        const user = this._resolveUser();
-        if (!user) return;
-        const hadUrl = typeof user.avatar_url === 'string' && user.avatar_url.length > 0;
-        if (this._chipAvatarFallback === 0 && hadUrl) {
-            this._chipAvatarFallback = 1;
-        } else {
-            this._chipAvatarFallback = 2;
-        }
-    }
-
-    _renderAvatar(user: ChipUser): TemplateResult {
-        if (this._chipAvatarFallback >= 2) {
-            const letter = user.name && user.name.length > 0 ? user.name.trim().charAt(0).toUpperCase() : '?';
-            return html`<span class="avatar">${letter}</span>`;
-        }
-        const hadUrl = typeof user.avatar_url === 'string' && user.avatar_url.length > 0;
-        const resolved = resolveAvatarImageSrc({
-            avatarUrl: this._chipAvatarFallback === 0 && hadUrl ? user.avatar_url : null,
-            seed: user.user_id,
-        });
-        return html`<span class="avatar"><img src=${resolved.src} alt=${user.name} @error=${this._onChipAvatarError} /></span>`;
     }
 
     override render(): TemplateResult {
         const user = this._resolveUser();
         if (!user) {
-            const shortId = this.userId.length > 12 ? `${this.userId.slice(0, 12)}…` : this.userId;
             return html`
-                <span class="chip unknown" title=${this.userId}>
-                    <span class="avatar">?</span>
+                <span class="chip unknown">
+                    <span class="avatar" aria-hidden="true">?</span>
                     <span class="body">
                         <span class="name">${this.t('user_chip.unknown')}</span>
-                        <span class="email">${shortId}</span>
                     </span>
                 </span>
             `;
@@ -377,13 +325,12 @@ export class PlatformUserChip extends PlatformElement {
         return html`
             <button
                 type="button"
-                class=${`chip ${interactive ? 'interactive' : ''}`}
+                class=${interactive ? 'chip interactive surface-action' : 'chip'}
                 ?disabled=${!interactive}
                 title=${user.name}
                 @click=${this._onClick}
-                @keydown=${this._onKeydown}
             >
-                ${this._renderAvatar(user)}
+                <span class="avatar" aria-hidden="true">${this.avatar.render(user)}</span>
                 <span class="body">
                     <span class="name">${user.name}</span>
                     ${showEmail ? html`<span class="email">${user.email}</span>` : null}

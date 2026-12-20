@@ -9,7 +9,7 @@ Batch-оптимизация: все операции загружают дан�
 """
 
 import heapq
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TypedDict
 
 from apps.crm.models.crm_entity import CRMEntity
@@ -29,6 +29,7 @@ from core.context import get_context, require_active_company
 from core.logging import get_logger
 from core.scopes import artifact_visible_in_context, scope_context_for_execution
 from core.types import JsonObject, require_json_object
+from core.utils.time import format_instant, parse_instant
 
 logger = get_logger(__name__)
 
@@ -104,11 +105,11 @@ class GraphService:
         leaves: list[JsonObject] = []
         if created_at_from is not None:
             leaves.append(
-                {"field": "created_at", "op": "$gte", "value": created_at_from.isoformat()}
+                {"field": "created_at", "op": "$gte", "value": format_instant(created_at_from)}
             )
         if created_at_to is not None:
             leaves.append(
-                {"field": "created_at", "op": "$lte", "value": created_at_to.isoformat()}
+                {"field": "created_at", "op": "$lte", "value": format_instant(created_at_to)}
             )
         if len(leaves) == 0:
             return None
@@ -157,9 +158,7 @@ class GraphService:
     def _normalize_datetime(value: datetime | None) -> datetime | None:
         if value is None:
             return None
-        if value.tzinfo is None:
-            return value.replace(tzinfo=UTC)
-        return value
+        return parse_instant(value)
 
     def _is_entity_in_time_window(
         self,
@@ -170,8 +169,6 @@ class GraphService:
         if created_at_from is None and created_at_to is None:
             return True
         entity_created_at = entity.created_at
-        if entity_created_at.tzinfo is None:
-            entity_created_at = entity_created_at.replace(tzinfo=UTC)
         if created_at_from is not None and entity_created_at < created_at_from:
             return False
         if created_at_to is not None and entity_created_at > created_at_to:
@@ -756,7 +753,7 @@ class GraphService:
                         name=entity.name,
                         level=level,
                         access=True,
-                        created_at=entity.created_at.isoformat() if entity.created_at else None,
+                        created_at=format_instant(entity.created_at) if entity.created_at else None,
                         attributes=entity.attributes,
                     )
                 )

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self, override
 
 from oxyde import Field as DbField
@@ -18,8 +18,9 @@ from core.datasources.models.contracts import (
     DatasourceSslMode,
     datasource_required,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject, require_serializer_json_object
+from core.utils.time import utcnow
 
 
 class DatasourceConnection(PlatformModel):
@@ -58,8 +59,8 @@ class DatasourceConnection(PlatformModel):
     flow_id: str | None = DbField(default=None, max_length=255)
     flow_branch_id: str = DbField(default="default", max_length=255)
     owner_user_id: str = DbField(max_length=255)
-    created_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
 
     @model_serializer(mode="wrap", when_used="json")
     def _json_without_password(self, handler: SerializerFunctionWrapHandler) -> JsonObject:
@@ -73,7 +74,7 @@ class DatasourceConnection(PlatformModel):
         _ = is_create, update_fields
         if self.datasource_id == "" or self.company_id == "" or self.name == "" or self.owner_user_id == "":
             raise ValueError("datasource_id, company_id, name and owner_user_id are required")
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = utcnow()
 
     @classmethod
     async def list_all_by_datasource_id_asc(cls, *, limit: int | None) -> list[Self]:

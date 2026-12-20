@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import StrEnum
 from typing import ClassVar, Self, override
 
@@ -13,8 +13,9 @@ from oxyde import Index, execute_raw
 from pydantic import ConfigDict, Field
 
 from core.models.base import StrictBaseModel
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import require_json_object
+from core.utils.time import Instant, TimeZoneName, time_zone, utcnow
 
 
 class CalendarProvider(StrEnum):
@@ -54,8 +55,7 @@ class CalendarExternalRef(StrictBaseModel):
     calendar_id: str
     external_event_id: str
     etag: str | None = None
-    last_synced_at: datetime | None = None
-
+    last_synced_at: Instant | None = None
 
 
 def _calendar_required(value: str, field_name: str) -> str:
@@ -98,8 +98,8 @@ class CalendarEvent(PlatformModel):
     status: CalendarEventStatus = DbField(default=CalendarEventStatus.CONFIRMED, db_index=True, max_length=32)
     timezone: str = DbField(max_length=64)
     all_day: bool = DbField(default=False)
-    start_at: datetime = DbField(db_index=True)
-    end_at: datetime = DbField(db_index=True)
+    start_at: datetime = instant_field(db_index=True)
+    end_at: datetime = instant_field(db_index=True)
     attendees: list[CalendarAttendee] = DbField(default_factory=list, db_type="JSONB")
     recurrence_rule: str | None = DbField(default=None, db_type="TEXT")
     recurrence_id: str | None = DbField(default=None, db_index=True, max_length=255)
@@ -110,18 +110,16 @@ class CalendarEvent(PlatformModel):
     mailbox_binding_id: str | None = DbField(default=None, db_index=True, max_length=255)
     created_by_user_id: str | None = DbField(default=None, db_index=True, max_length=255)
     updated_by_user_id: str | None = DbField(default=None, db_index=True, max_length=255)
-    created_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = DbField(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = instant_field(default_factory=utcnow)
+    updated_at: datetime = instant_field(default_factory=utcnow)
 
     @override
     async def pre_save(self, *, is_create: bool, update_fields: set[str] | None = None) -> None:
         _ = is_create, update_fields
         if self.event_id == "" or self.company_id == "" or self.source_id == "" or self.title == "":
             raise ValueError("event_id, company_id, source_id and title are required")
-        if self.timezone == "":
-            raise ValueError("timezone cannot be empty.")
-        self.updated_at = datetime.now(timezone.utc)
-
+        _ = time_zone(self.timezone)
+        self.updated_at = utcnow()
 
     @classmethod
     async def by_event_id(cls, company_id: str, event_id: str) -> Self | None:
@@ -194,7 +192,7 @@ class CalendarEvent(PlatformModel):
         """A reminder must not overwrite a concurrent edit or recreate a deleted meeting."""
         _ = await CalendarEvent.objects.filter(
             company_id=self.company_id, event_id=self.event_id, updated_at=self.updated_at,
-        ).update(metadata=metadata, updated_at=datetime.now(timezone.utc))
+        ).update(metadata=metadata, updated_at=utcnow())
 
     @classmethod
     async def list_unsent_platform_meeting_reminders_by_start_at_asc(
@@ -232,7 +230,6 @@ class CalendarEvent(PlatformModel):
         ]
 
 
-
 class CalendarEventUpsertPayload(StrictBaseModel):
     title: str
     kind: str = "event"
@@ -242,10 +239,10 @@ class CalendarEventUpsertPayload(StrictBaseModel):
     description: str | None = None
     location: str | None = None
     status: CalendarEventStatus = CalendarEventStatus.CONFIRMED
-    timezone: str = "UTC"
+    timezone: TimeZoneName
     all_day: bool = False
-    start_at: datetime
-    end_at: datetime
+    start_at: Instant
+    end_at: Instant
     attendees: list[CalendarAttendee] = Field(default_factory=list)
     recurrence_rule: str | None = None
     recurrence_id: str | None = None
@@ -259,7 +256,7 @@ class CalendarIntegrationCredentials(StrictBaseModel):
     username: str | None = None
     access_token: str
     refresh_token: str | None = None
-    expires_at: datetime | None = None
+    expires_at: Instant | None = None
     scope: str | None = None
     token_type: str | None = None
 
@@ -286,8 +283,8 @@ class CalendarIntegration(StrictBaseModel):
     mailbox_binding_id: str | None = None
     credentials: CalendarIntegrationCredentials = Field(exclude=True)
     settings: CalendarIntegrationSettings = Field(default_factory=CalendarIntegrationSettings)
-    created_at: datetime
-    updated_at: datetime
+    created_at: Instant
+    updated_at: Instant
 
 
 class CalendarAutolinkStatus(StrEnum):
@@ -317,7 +314,7 @@ class CalendarIntegrationConnectPayload(StrictBaseModel):
     username: str | None = None
     access_token: str
     refresh_token: str | None = None
-    expires_at: datetime | None = None
+    expires_at: Instant | None = None
     scope: str | None = None
     token_type: str | None = None
     default_calendar_id: str | None = None

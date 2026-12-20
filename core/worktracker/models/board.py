@@ -9,7 +9,7 @@ from oxyde import Field as DbField
 from oxyde import Index
 from pydantic import Field
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.worktracker.models.types import (
     WorkItemState,
     WorktrackerModel,
@@ -55,8 +55,8 @@ class Board(PlatformModel):
     board_id: str = DbField(db_pk=True, max_length=64, min_length=1)
     company_id: str = DbField(max_length=100, min_length=1, db_index=True)
     name: str = DbField(max_length=255, min_length=1)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     namespace: str | None = DbField(default=None, max_length=100)
     board_key: str = DbField(
         default="generic",

@@ -11,7 +11,7 @@ from oxyde import Index
 from apps.flows.src.durable_execution.models.contracts import (
     WorkflowEventType,
 )
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
 
 
@@ -42,7 +42,7 @@ class WorkflowEvent(PlatformModel):
     payload: JsonObject = DbField(db_type="JSONB")
     state_delta: str = DbField(db_type="TEXT")
     next_state_hash: str = DbField()
-    created_at: datetime = DbField()
+    created_at: datetime = instant_field()
     schema_version: int = DbField(default=1)
     prev_state_hash: str | None = DbField(default=None)
     causation_id: str | None = DbField(default=None)

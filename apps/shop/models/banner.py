@@ -15,7 +15,7 @@ from typing import ClassVar, Self
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
 
 
@@ -41,8 +41,8 @@ class ShopBanner(PlatformModel):
     display_window: JsonObject = DbField(default_factory=dict, db_type="JSONB")
     sort: int = DbField(default=0)
     is_active: bool = DbField(default=True)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
 
     @classmethod
     async def get_by_id(cls, shop_banner_id: str) -> Self | None:

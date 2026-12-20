@@ -1,0 +1,26 @@
+origins: UTC, fixed +03:00, explicit offset, null, 3 session zones, repeat OK
+2026-10-25T02:30:00.123456+02:00 2026-10-25T00:30:00.123456 2026-10-25T00:30:00.123456+00:00
+2026-10-25T02:30:00.123456+01:00 2026-10-25T01:30:00.123456 2026-10-25T01:30:00.123456+00:00
+2026-12-20T00:10:00+05:45 2026-12-19T18:25:00 2026-12-19T18:25:00+00:00
+55P03 + retry OK UTC 3
+55P03 + retry OK Asia/Kathmandu 3
+55P03 + retry OK America/New_York 3
+AwareDatetime numeric input 2023-11-14T22:13:20+00:00
+populated: protected, wrong keys rejected, dry run rolled back, both folds preserved, repeat OK
+platform_realtime 3 migrations, 3 columns, second run empty
+sessions: local +03:00, rejected invalid offsets and precision, preserved null and both folds
+calendar: merge, ORM, raw tick, reminder, JSON, invalid update + bulk blocked
+platform_shared 30 migrations, 101 columns, second run empty
+platform_agents 25 migrations, 77 columns, second run empty
+platform_crm 10 migrations, 26 columns, second run empty
+platform_geo 11 migrations, 26 columns, second run empty
+platform_office 2 migrations, 4 columns, second run empty
+platform_rag 6 migrations, 5 columns, second run empty
+platform_search 2 migrations, 16 columns, second run empty
+platform_secrets 4 migrations, 3 columns, second run empty
+platform_shop 24 migrations, 35 columns, second run empty
+platform_stock 19 migrations, 51 columns, second run empty
+platform_sync 6 migrations, 23 columns, second run empty
+platform_tracing 4 migrations, 2 columns, second run empty
+platform_wiki 2 migrations, 9 columns, second run empty
+platform_worktracker 7 migrations, 8 columns, second run empty

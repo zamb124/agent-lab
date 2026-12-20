@@ -5,7 +5,7 @@ from typing import ClassVar, Self
 
 from oxyde import Field as DbField
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
 from core.utils.time import utcnow
 
@@ -23,7 +23,7 @@ class MemorySourceDay(PlatformModel):
     source: str = DbField(max_length=100)
     day: date
     catalog: JsonObject = DbField(db_type="JSONB")
-    checked_at: datetime = DbField(default_factory=utcnow)
+    checked_at: datetime = instant_field(default_factory=utcnow)
 
     @classmethod
     async def first_by_day_desc(cls, source: str) -> Self | None:

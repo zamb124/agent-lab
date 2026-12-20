@@ -42,7 +42,7 @@ from core.a2a import (
     task_to_json_dict,
 )
 from core.a2a.task_projection import TaskProjectionEvent
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.types import JsonObject, require_json_object
 from core.utils.time import utcnow
@@ -74,17 +74,17 @@ class A2ATaskProjection(PlatformModel):
     flow_id: str = DbField()
     owner_user_id: str = DbField()
     task_state: str = DbField()
-    status_timestamp: datetime | None = DbField(default=None)
+    status_timestamp: datetime | None = instant_field(default=None)
     task_json: JsonObject = DbField(db_type="JSONB")
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     execution_branch_id: str | None = DbField(default=None)
     task_metadata: JsonObject = DbField(default_factory=dict, db_type="JSONB")
     input_message_id: str | None = DbField(default=None)
     flow_config_version: str | None = DbField(default=None)
     latest_sequence: int = DbField(default=0, ge=0)
     is_terminal: bool = DbField(default=False)
-    completed_at: datetime | None = DbField(default=None)
+    completed_at: datetime | None = instant_field(default=None)
 
     def validate_existing_scope(
         self,

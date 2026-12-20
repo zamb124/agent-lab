@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from uuid import UUID
 
 from pydantic import Field
@@ -23,6 +22,7 @@ from apps.wiki.models.domain import (
 )
 from apps.wiki.models.page import WikiPage
 from core.clients.wiki_models import WikiMarkdown
+from core.utils.time import Instant, UTCInput
 
 
 class WikiPageCreateRequest(WikiBaseModel):
@@ -38,7 +38,7 @@ class WikiPageCreateRequest(WikiBaseModel):
 
 
 class WikiPageContentUpdateRequest(WikiBaseModel):
-    expected_updated_at: datetime | None = None
+    expected_updated_at: UTCInput | None = None
     request_id: UUID | None = None
     content: ProseMirrorNode | None = None
     markdown: WikiMarkdown | None = Field(
@@ -142,7 +142,7 @@ class WikiPublicPageResponse(WikiBaseModel):
     cover_url: str = ""
     is_full_width: bool = False
     content: ProseMirrorNode
-    updated_at: datetime
+    updated_at: Instant
 
 
 class WikiPublicPageSummary(WikiBaseModel):

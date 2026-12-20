@@ -111,6 +111,8 @@ alwaysApply: false
 
 ### Плавающие слои
 
+- Модалка, нижняя панель, палитра и popover подключают `trackModalLayer` из `core/frontend/static/lib/utils/modal-z-stack.ts`. Общим монтированием и освобождением модалок и панелей управляет `OverlayStack` из `core/frontend/static/lib/base/overlay-stack.ts`. Владелец формы отвечает за результат и разрешение закрыть. Уведомления проецирует `PlatformApp` из `state.notify.toasts`. Для одной обновляемой записи сохраняй её `id`. Не выделяй уведомлению следующий номер модального слоя. [без гейта]
+
 - Одна команда закрытия имеет одного верхнего получателя в документе. Учитывай незавершённую композицию ввода, обработанный Escape, запрет закрытия и незавершённый выход. Повторная обработка на нижнем уровне и одновременный переход по истории запрещены. `[без гейта]`
 - Модальный контекст удерживает фокус с дочерними слоями, изолирует фон и освобождает прокрутку после последнего владельца. При закрытии верни фокус к живому инициатору, при его удалении к доступному соседу, при навигации к назначению. `[без гейта]`
 - Для результата с видимым объектом используй статус у объекта. Глобальное уведомление не дублирует его, не перехватывает фокус и не перекрывает команды. Отмена требует доступной обратной операции с повторной проверкой прав. `[без гейта]`
@@ -197,6 +199,6 @@ alwaysApply: false
 
 - `scripts/gates/frontend/ui_canon.sh` (`make check-ui-canon`) — п.0 `transition: all`; п.5 `new CustomEvent` в `apps/**`; п.9 и 14 открытие модалок; п.10 window-события и `CustomEvent('navigate')`; п.11 геттеры в core; п.13 прямой dispatch `UI_TOAST_SHOW`, `UI_MODAL_*`, `UI_CLIPBOARD_COPY_REQUESTED`, `ROUTER_NAVIGATE_REQUESTED` в pages/modals; п.20 `*-mobile-app-header`, локальные bottom-nav, sheet-stack и top-bar, `this.openSidebar()`; п.21 `bottomSheetKind`; п.36 long-text-редактор; п.37 колокольчик в `<platform-user>`.
 - `scripts/gates/frontend/core_frontend_canon.py` (`make check-core-frontend-canon`) — база core-компонентов, `modalKind` + `registerModalKind`, `bottomSheetKind` + `registerBottomSheetKind`.
-- `scripts/gates/frontend/ui_kit_docs.py` (`make lint-ts`) — каталог UIKDS ↔ файлы компонентов.
+- `scripts/gates/frontend/ui_kit_docs.py` (`make lint-ts`) сверяет каталог UIKDS с файлами компонентов. Для `production` проверяет L1, в том числе локальные импорты, `skip/only` и признаки контракта, ограниченного регистрацией. Реальный сценарий и доступность проверяй в браузере.
 - `tests/frontend_core/unit/utils/ui-icon-assets.spec.ts` — у каждого `name` иконки в `core/frontend/static/lib/**` и `apps/**` есть ассет.
 - `make ui` (`lint-ts` + `test-frontend-core`, WTR с UIKDS L1), `make ui-doc` (Playwright L2 + генерация доков).

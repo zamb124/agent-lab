@@ -114,7 +114,7 @@ interface SharedChannelRecord {
 }
 
 import { CoreEvents } from '../events/contract.js';
-import { resolveAvatarImageSrc } from '../utils/placeholder-avatar.js';
+import { UserAvatar } from './user-avatar.js';
 import './platform-button.js';
 import './platform-icon.js';
 import './platform-work-item-badge.js';
@@ -200,7 +200,6 @@ export class PlatformUserInfoModal extends PlatformFormModal {
         userId: { type: String, attribute: 'user-id' },
         _roles: { state: true },
         _rolesDirty: { state: true },
-        _avatarLgFallback: { state: true },
         _sharedChannels: { state: true },
         _sharedChannelsLoading: { state: true },
         _sharedChannelsError: { state: true },
@@ -208,12 +207,11 @@ export class PlatformUserInfoModal extends PlatformFormModal {
     declare userId: string;
     declare _roles: Set<string>;
     declare _rolesDirty: boolean;
-    declare _avatarLgFallback: number;
+    private readonly avatar = new UserAvatar(this);
     declare _sharedChannels: SharedChannelRecord[];
     declare _sharedChannelsLoading: boolean;
     declare _sharedChannelsError: string;
 
-    private _avatarLgSig: string;
     private _sharedChannelsPeerId: string;
     private _sharedChannelsOp: OpController | null;
     private _teamSel: SelectController<TeamSliceView>;
@@ -437,8 +435,6 @@ export class PlatformUserInfoModal extends PlatformFormModal {
         this.userId = '';
         this._roles = new Set();
         this._rolesDirty = false;
-        this._avatarLgFallback = 0;
-        this._avatarLgSig = '';
         this._sharedChannels = [];
         this._sharedChannelsLoading = false;
         this._sharedChannelsError = '';
@@ -487,8 +483,6 @@ export class PlatformUserInfoModal extends PlatformFormModal {
         }
         if (changed.has('userId') && this.userId) {
             this._rolesDirty = false;
-            this._avatarLgFallback = 0;
-            this._avatarLgSig = '';
             this._sharedChannels = [];
             this._sharedChannelsLoading = false;
             this._sharedChannelsError = '';
@@ -510,15 +504,6 @@ export class PlatformUserInfoModal extends PlatformFormModal {
             }
         }
         const resolvedAvatar = this._resolveUser();
-        if (resolvedAvatar && resolvedAvatar.user) {
-            const u = resolvedAvatar.user;
-            const au = typeof u.avatar_url === 'string' ? u.avatar_url : '';
-            const sig = `${u.user_id}|${au}`;
-            if (this._avatarLgSig !== sig) {
-                this._avatarLgSig = sig;
-                this._avatarLgFallback = 0;
-            }
-        }
         this._maybeLoadSharedChannels(resolvedAvatar);
     }
 
@@ -615,28 +600,8 @@ export class PlatformUserInfoModal extends PlatformFormModal {
         return { isOwn: false, source: 'unknown', user: null };
     }
 
-    _onAvatarLgError(): void {
-        const resolved = this._resolveUser();
-        if (!resolved || !resolved.user) return;
-        const u = resolved.user;
-        const hadUrl = typeof u.avatar_url === 'string' && u.avatar_url.length > 0;
-        if (this._avatarLgFallback === 0 && hadUrl) {
-            this._avatarLgFallback = 1;
-        } else {
-            this._avatarLgFallback = 2;
-        }
-    }
-
     _renderAvatarLg(user: UserInfoUser): TemplateResult {
-        if (this._avatarLgFallback >= 2) {
-            return html`<div class="avatar-lg">${(user.name || '?').trim().charAt(0).toUpperCase()}</div>`;
-        }
-        const hadUrl = typeof user.avatar_url === 'string' && user.avatar_url.length > 0;
-        const resolved = resolveAvatarImageSrc({
-            avatarUrl: this._avatarLgFallback === 0 && hadUrl && typeof user.avatar_url === 'string' ? user.avatar_url : null,
-            seed: user.user_id,
-        });
-        return html`<div class="avatar-lg"><img src=${resolved.src} alt=${user.name} @error=${this._onAvatarLgError} /></div>`;
+        return html`<div class="avatar-lg" aria-hidden="true">${this.avatar.render(user)}</div>`;
     }
 
     _canEditRoles(): boolean {

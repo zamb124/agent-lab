@@ -9,7 +9,7 @@ from oxyde import Field as DbField
 from oxyde import Index
 
 from apps.shop.models.enums import ShopKind, ShopStatus
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
 
 
@@ -68,10 +68,10 @@ class Shop(PlatformModel):
     demo_template: str | None = DbField(default=None, max_length=40)
     plan: str = DbField(default="free", max_length=32)
     created_by_user_id: str = DbField(max_length=100)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
-    published_at: datetime | None = DbField(default=None)
-    deleted_at: datetime | None = DbField(default=None)
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
+    published_at: datetime | None = instant_field(default=None)
+    deleted_at: datetime | None = instant_field(default=None)
 
     @classmethod
     async def get_by_id(cls, shop_id: str) -> Self | None:

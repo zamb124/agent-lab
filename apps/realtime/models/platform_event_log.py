@@ -10,7 +10,7 @@ from oxyde import Index, Q
 from oxyde.queries.select import Query
 
 from core.events.contract import EventDelivery, PlatformEvent, PlatformEventMeta
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.realtime.models import BusProcessingState
 from core.types import JsonObject, JsonValue
 from core.utils.time import utcnow
@@ -27,14 +27,14 @@ class PlatformEventLog(PlatformModel):
     company_id: str = DbField(max_length=100)
     meta: JsonObject = DbField(db_type="JSONB")
     processing_state: str = DbField(max_length=32)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     payload: JsonValue = DbField(default=None, db_type="JSONB")
     delivery: JsonObject | None = DbField(default=None, db_type="JSONB")
     owner_service: str | None = DbField(default=None, max_length=64)
     causation_id: str | None = DbField(default=None, max_length=64)
     terminal_of_event_id: str | None = DbField(default=None, max_length=64)
-    deadline_at: datetime | None = DbField(default=None)
+    deadline_at: datetime | None = instant_field(default=None)
 
     @classmethod
     async def create(cls, row: Self) -> Self:

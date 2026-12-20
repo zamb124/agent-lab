@@ -15,7 +15,7 @@ from core.ai.models.contracts import (
     ArtificialAnalysisIndices,
 )
 from core.ai.providers import AICapability
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
 
 
@@ -58,7 +58,7 @@ class AIModelRecord(PlatformModel):
     artificial_analysis: ArtificialAnalysisIndices | None = DbField(default=None, db_type="JSONB")
     availability_status: AIAvailabilityStatus = "unknown"
     metadata_status: AIModelMetadataStatus = "discovered"
-    last_seen_at: datetime | None = None
+    last_seen_at: datetime | None = instant_field(default=None)
     payload: JsonObject = DbField(default_factory=dict, db_type="JSONB")
 
     @model_validator(mode="after")

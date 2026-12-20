@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 from collections import defaultdict
-from datetime import datetime, timezone
 
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.models.tool_tag_group import (
@@ -18,6 +17,7 @@ from core.ai.resolver import resolve_ai_model
 from core.ai.runtime import LLMRuntime
 from core.logging import get_logger
 from core.types import JsonObject, JsonValue
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -54,7 +54,7 @@ class ToolTagGroupService:
                 description_ru=described.description_ru[:_DESCRIPTION_MAX_LEN],
                 description_en=described.description_en[:_DESCRIPTION_MAX_LEN],
                 content_hash=content_hash,
-                updated_at=datetime.now(timezone.utc),
+                updated_at=utcnow(),
             )
             _ = await ToolTagGroup.set(record)
             updated += 1

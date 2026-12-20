@@ -1,7 +1,7 @@
 /**
  * Вход Linnex Desktop: ссылка клиента без параметра — ошибка ссылки,
  * без сессии — приглашение войти, сотрудник подтверждает вход командой с device_name;
- * кнопка в работе гаснет общей непрозрачностью, отказ сервера показывает причину на месте.
+ * кнопка в работе сохраняет размер и блокирует повтор, отказ сервера показывает причину на месте.
  */
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
@@ -109,7 +109,6 @@ async function shoot(el: HTMLElement, path: string): Promise<void> {
 
 async function mountPage(): Promise<TestEl> {
     await fixture<TestEl>(html`
-        <span id="muted" style="display:none;opacity:var(--opacity-disabled);"></span>
         <desktop-auth-page></desktop-auth-page>
     `);
     const root = page();
@@ -267,13 +266,11 @@ describe('desktop auth page', function () {
         });
     }
 
-    it('подтверждение шлёт payload ссылки с device_name, кнопка в работе гаснет, отказ показывает причину', async () => {
+    it('подтверждение шлёт payload ссылки с device_name, кнопка в работе блокирует повтор, отказ показывает причину', async () => {
         openLink(LINK);
         getPlatformBus().dispatch(CoreEvents.AUTH_VALIDATED, { user: { user_id: 'u-1', company_id: 'c-1' } }, { source: 'system' });
         const root = await mountPage();
-        const muted = document.querySelector('#muted');
-        if (!(muted instanceof HTMLElement)) throw new Error('desktop auth opacity probe required');
-        const mutedOpacity = getComputedStyle(muted).opacity;
+        const initialWidth = ctaButton(root).offsetWidth;
         expect(textOf(root, 'p')).to.equal(shown(frontendEn.desktop_auth.description));
         expect(ctaHost(root).textContent?.trim()).to.equal(frontendEn.desktop_auth.approve);
         expect(getComputedStyle(ctaButton(root)).opacity).to.equal('1');
@@ -299,13 +296,16 @@ describe('desktop auth page', function () {
         expect(JSON.parse(String(calls[0]?.body))).to.deep.equal({
             code_challenge: 'chal-1', handoff_state: 'st-1', callback_port: 9, device_name: 'Linnex Agent · box',
         });
-        expect(ctaHost(root).textContent?.trim()).to.equal(frontendEn.desktop_auth.busy);
-        // platform-button анимирует opacity: ждём конец перехода, а не промежуточный кадр.
-        await waitUntil(
-            () => getComputedStyle(ctaButton(root)).opacity === mutedOpacity,
-            'desktop auth busy opacity',
-            { timeout: 3000 },
-        );
+        expect(ctaButton(root).getAttribute('aria-label')).to.equal(frontendEn.desktop_auth.busy);
+        expect(ctaButton(root).getAttribute('aria-busy')).to.equal('true');
+        expect(ctaButton(root).offsetWidth).to.equal(initialWidth);
+        expect(getComputedStyle(ctaButton(root)).opacity).to.equal('1');
+        ctaButton(root).click();
+        expect(calls).to.have.length(1);
+        const spinner = shadow(ctaHost(root)).querySelector('platform-spinner');
+        if (!spinner) throw new Error('desktop auth spinner required');
+        await Promise.all(spinner.getAnimations().map(animation => animation.finished));
+        expect(getComputedStyle(spinner).opacity).to.equal('1');
         await shoot(cardOf(root), BUSY_SHOT);
 
         pending.dispatchEvent(new Event('release'));
@@ -314,11 +314,9 @@ describe('desktop auth page', function () {
             frontendEn.desktop_auth.approval_failed.replace('{{detail}}', 'Access denied'),
         );
         expect(ctaHost(root).textContent?.trim()).to.equal(frontendEn.desktop_auth.approve);
-        await waitUntil(
-            () => getComputedStyle(ctaButton(root)).opacity === '1',
-            'desktop auth rejected opacity',
-            { timeout: 3000 },
-        );
+        expect(ctaButton(root).hasAttribute('aria-busy')).to.be.false;
+        expect(ctaButton(root).hasAttribute('aria-label')).to.be.false;
+        expect(ctaButton(root).offsetWidth).to.equal(initialWidth);
         await shoot(cardOf(root), ERROR_SHOT);
         expect(calls).to.have.length(1);
         ctaButton(root).click();

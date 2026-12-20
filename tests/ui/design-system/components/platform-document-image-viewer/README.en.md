@@ -29,7 +29,7 @@ The component provides the shared platform interface for document image viewer. 
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- A new URL retries after a failure. A late error from the previous image cannot hide the current one.
 
 ## Keyboard and accessibility
 

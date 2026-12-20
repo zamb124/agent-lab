@@ -1,4 +1,5 @@
-import { fixture, html, expect } from '../helpers/render.js';
+import { isI18nBundleReady } from '@platform/lib/events/effects/i18n.effect.js';
+import { fixture, html, expect, waitUntil } from '../helpers/render.js';
 import { bootstrapTestBus, resetPlatformState } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -21,6 +22,9 @@ describe('Company code time', () => {
         it(`shows a single rate and UTC renewal in ${locale}`, async () => {
             const host = await fixture<SandboxTimeHost>(html`<sandbox-time-host></sandbox-time-host>`);
             const bus = getPlatformBus();
+            // Bootstrap loads its own locale asynchronously and can otherwise replace the test language.
+            await waitUntil(() => isI18nBundleReady(bus.getState().i18n), 'initial locale ready');
+
             bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale, bundle: { platform } }, { source: 'system' });
             bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale, default_namespace: 'platform' }, { source: 'system' });
             for (const remaining_ms of [600000, 300000, 50, 0]) {

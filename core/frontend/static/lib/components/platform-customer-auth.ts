@@ -21,6 +21,8 @@
  * Все провайдеры, fallback и коды — на стороне core-роутера; компонент
  * ничего не знает о конкретных провайдерах, кроме подписей кнопок.
  */
+import { buttonFeedbackStyles } from '../styles/shared/button.styles.js';
+
 import { css, html, nothing } from 'lit';
 
 import { PlatformElement } from '../platform-element/index.js';
@@ -210,6 +212,8 @@ export class PlatformCustomerAuth extends PlatformElement {
     }
 
     static override styles = css`
+
+        ${buttonFeedbackStyles}
         :host { display: contents; }
 
         .overlay {
@@ -331,15 +335,11 @@ export class PlatformCustomerAuth extends PlatformElement {
             border: 0; border-radius: var(--control-radius, 10px);
             background: var(--pca-accent); color: var(--pca-on-accent);
             cursor: pointer;
-            box-shadow: var(--platform-btn-primary-shadow, none);
-            transition: transform 0.12s, box-shadow 0.18s, filter 0.15s;
+            --_hover: color-mix(in srgb, var(--pca-accent) 93%, var(--pca-on-accent));
+            --_press: color-mix(in srgb, var(--pca-accent) 86%, var(--pca-on-accent));
         }
-        button.primary:hover:not(:disabled) {
-            transform: translateY(-1px);
-            box-shadow: var(--platform-btn-primary-shadow-hover, none);
-        }
-        button.primary:active:not(:disabled) { transform: translateY(0) scale(0.985); }
-        button.primary:disabled { opacity: var(--opacity-disabled); box-shadow: none; cursor: default; }
+
+        button.primary:disabled { cursor: default; }
 
         button.method {
             display: flex; align-items: center; gap: 12px; width: 100%;
@@ -403,7 +403,6 @@ export class PlatformCustomerAuth extends PlatformElement {
         }
         .ok svg { width: 20px; height: 20px; flex: 0 0 20px; }
 
-        button.primary:focus-visible,
         button.method:focus-visible,
         button.ghost:focus-visible,
         .x:focus-visible {
@@ -722,7 +721,7 @@ export class PlatformCustomerAuth extends PlatformElement {
                                        (this._phone = (e.target as HTMLInputElement).value)}
                                    @keydown=${(e: KeyboardEvent) =>
                                        e.key === 'Enter' && !e.isComposing && !busy && this._start()} />
-                            <button class="primary" ?disabled=${busy}
+                            <button class="btn primary" ?disabled=${busy}
                                     @click=${this._start}>${this._t('continue')}</button>
                         </div>
                     ` : nothing}
@@ -763,7 +762,7 @@ export class PlatformCustomerAuth extends PlatformElement {
                                        (this._code = (e.target as HTMLInputElement).value)}
                                    @keydown=${(e: KeyboardEvent) =>
                                        e.key === 'Enter' && !e.isComposing && !busy && this._code.trim() && this._verify()} />
-                            <button class="primary" ?disabled=${busy || !this._code.trim()}
+                            <button class="btn primary" ?disabled=${busy || !this._code.trim()}
                                     @click=${this._verify}>${this._t('confirm')}</button>
                             ${this._resendIn > 0
                                 ? html`<p class="hint">${this._t('resend')} · ${this._resendIn}s</p>`
@@ -785,7 +784,7 @@ export class PlatformCustomerAuth extends PlatformElement {
                                         <img class="qr" alt="QR"
                                              src="${this.apiBase}/deeplink-qr.svg?u=${encodeURIComponent(this._deepLink)}" />
                                         <p class="qrcap">${this._t('scan_qr')}</p>` : nothing}
-                                    <button class="primary" @click=${() =>
+                                    <button class="btn primary" @click=${() =>
                                         window.open(this._deepLink!, '_blank')}>
                                         ${this._t('open_app')}
                                     </button>

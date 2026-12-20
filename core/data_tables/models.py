@@ -16,10 +16,11 @@ from core.documents.viewer.models import (
 )
 from core.models import StrictBaseModel
 from core.types import JsonObject, JsonValue
+from core.utils.time import InstantText
 
 DATA_TABLE_CONTENT_TYPE = "application/vnd.sqlite3"
 DATA_TABLE_EXTENSION = ".sqlite"
-DATA_TABLE_SCHEMA_VERSION = 1
+DATA_TABLE_SCHEMA_VERSION = 2
 PLATFORM_META_TABLE = "_platform_meta"
 PLATFORM_COLUMNS_TABLE = "_platform_columns"
 SYSTEM_COLUMNS: frozenset[str] = frozenset({"row_id", "created_at", "updated_at"})
@@ -125,8 +126,8 @@ class DataTablePromoteRequest(StrictBaseModel):
 
 class DataTableRow(StrictBaseModel):
     row_id: int
-    created_at: str
-    updated_at: str
+    created_at: InstantText
+    updated_at: InstantText
     values: JsonObject
 
 

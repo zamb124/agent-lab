@@ -7,6 +7,8 @@ description: "Backend-разработка Платформы: новая фич
 
 При работе с платформой → `main.mdc` § Единый контракт действия.
 
+При работе со временем → `database.mdc` § Время и часовые пояса. Общие сценарии Python и UI — `tests/fixtures/local_minutes.json`. Проверь отказ на входе без смещения и сквозное равенство момента через ORM, SQL и событие. Запусти `uv run python -m scripts.gates.backend.instants` и `tests/core/db/test_instants.py`. Для схемы повтори `docs/research/timezone-contract-2026-12/rehearse.py` с `PYTHONPATH=.`. Во входе UI используй UTCInput, проверяй отказ на ненулевом смещении до нормализации через HTTP и Realtime.
+
 Процедура backend-изменения. Нормы — в `.cursor/rules/`; скил их не пересказывает.
 
 ## Перед правкой

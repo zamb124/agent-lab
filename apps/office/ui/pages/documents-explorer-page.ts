@@ -1106,6 +1106,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         const ragHint = catalog.rag_index_enabled === true;
         return html`
             <platform-file-row
+                action="browse"
                 item-kind="catalog"
                 item-key=${this._catalogItemKey(catalog)}
                 file-name=${catalog.title as string}
@@ -1131,6 +1132,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         const ragHint = catalog.rag_index_enabled === true;
         return html`
             <platform-file-card
+                action="browse"
                 item-kind="catalog"
                 item-key=${this._catalogItemKey(catalog)}
                 file-name=${catalog.title as string}
@@ -1151,15 +1153,16 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
     private _renderList(docs: OfficeDocumentItem[]) {
         const state = this._documents.state;
         const selectedIds = new Set(Array.isArray(state.selectedFileIds) ? state.selectedFileIds : []);
-        const allSelected = docs.length > 0 && docs.every((d: OfficeDocumentItem) => selectedIds.has(documentFileId(d)));
+        const selectedCount = docs.reduce((count, doc) => count + Number(selectedIds.has(documentFileId(doc))), 0);
         const childCatalogs = this._visibleChildCatalogs();
         return html`
             <platform-file-table
                 .columns=${this._tableColumns()}
                 sort-key=${state.sortKey}
                 sort-dir=${state.sortDir}
-                selectable
-                ?all-selected=${allSelected}
+                ?selectable=${docs.length > 0}
+                .allSelected=${docs.length > 0 && selectedCount === docs.length}
+                .someSelected=${selectedCount > 0 && selectedCount < docs.length}
                 aria-label=${this.t('list.tableAria')}
                 @sort-change=${this._onSortChange}
                 @select-all-toggle=${this._onSelectAllToggle}
@@ -1167,6 +1170,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                 ${repeat(childCatalogs, (catalog: Record<string, unknown>) => this._catalogItemKey(catalog), (catalog: Record<string, unknown>) => this._renderCatalogRow(catalog))}
                 ${repeat(docs, (doc: OfficeDocumentItem) => doc.file_id, (doc: OfficeDocumentItem) => html`
                     <platform-file-row
+                        action="browse"
                         item-key=${doc.file_id}
                         file-name=${doc.title}
                         file-size=${doc.file_size}
@@ -1209,6 +1213,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                 ${repeat(childCatalogs, (catalog: Record<string, unknown>) => this._catalogItemKey(catalog), (catalog: Record<string, unknown>) => this._renderCatalogCard(catalog))}
                 ${repeat(docs, (doc: OfficeDocumentItem) => doc.file_id, (doc: OfficeDocumentItem) => html`
                     <platform-file-card
+                        action="browse"
                         item-key=${doc.file_id}
                         file-name=${doc.title}
                         file-size=${doc.file_size}

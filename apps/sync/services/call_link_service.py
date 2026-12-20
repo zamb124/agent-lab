@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 from apps.sync.constants import CHANNEL_TYPE_CALENDAR_MEETING
@@ -35,12 +35,12 @@ from core.models.identity_models import User
 from core.pagination import OffsetPage
 from core.short_links.models import PlatformShortLink
 from core.short_links.service import ShortLinkService
-from core.utils.time import ensure_utc
+from core.utils.time import utcnow
 from core.websocket import WsCommandError
 
 
 def _ttl_hours_from_schedule(scheduled_end: datetime, now: datetime) -> int:
-    delta = ensure_utc(scheduled_end) - ensure_utc(now)
+    delta = scheduled_end - now
     hours = int(delta.total_seconds() / 3600.0) + 2
     return max(1, min(168, hours))
 
@@ -145,8 +145,8 @@ class SyncCallLinkService:
                     link_token=row.link_token,
                     channel_id=row.channel_id,
                     title=row.title,
-                    scheduled_start_at=ensure_utc(row.scheduled_start_at),
-                    scheduled_end_at=ensure_utc(row.scheduled_end_at),
+                    scheduled_start_at=row.scheduled_start_at,
+                    scheduled_end_at=row.scheduled_end_at,
                     calendar_event_id=row.calendar_event_id,
                     join_url=join_url,
                     expires_at=row.expires_at,
@@ -209,7 +209,7 @@ class SyncCallLinkService:
                 channel_type=CHANNEL_TYPE_CALENDAR_MEETING,
                 name=scheduled_title.strip(),
                 is_private=False,
-                created_at=datetime.now(UTC),
+                created_at=utcnow(),
                 created_by_user_id=actor_id,
                 pinned_message_ids=[],
             )
@@ -228,7 +228,7 @@ class SyncCallLinkService:
             except Exception:
                 _ = await SyncChannel.delete_by_id(channel_id)
                 raise
-            now = datetime.now(UTC)
+            now = utcnow()
             ttl_hours = _ttl_hours_from_schedule(scheduled_end_at, now)
             expires_at = now + timedelta(hours=ttl_hours)
             calendar_title = scheduled_title.strip()
@@ -247,7 +247,7 @@ class SyncCallLinkService:
                 AuthzObject.sync_channel(channel_id), user_id=actor_id
             ):
                 raise WsCommandError("forbidden", "No access to channel.", error_code="forbidden")
-            expires_at = datetime.now(UTC) + timedelta(hours=ttl_hours)
+            expires_at = utcnow() + timedelta(hours=ttl_hours)
             if body.call_id:
                 existing = await SyncCall.require_call(body.call_id)
                 if existing.channel_id != channel_id:
@@ -379,15 +379,15 @@ class SyncCallLinkService:
                 "Link must have schedule bounds.",
                 error_code="ws_invalid_payload",
             )
-        scheduled_start = ensure_utc(raw_start)
-        scheduled_end = ensure_utc(raw_end)
+        scheduled_start = raw_start
+        scheduled_end = raw_end
         if scheduled_start >= scheduled_end:
             raise WsCommandError(
                 "ws_invalid_payload", "Invalid meeting interval.", error_code="ws_invalid_payload"
             )
 
         scheduled_title = body.scheduled_title if body.scheduled_title is not None else link.title
-        now = datetime.now(UTC)
+        now = utcnow()
         expires_at = now + timedelta(hours=_ttl_hours_from_schedule(scheduled_end, now))
 
         await SyncCallLink.update_calendar_call_link(
@@ -542,7 +542,7 @@ class SyncCallLinkService:
                     call_type="video",
                     status="active",
                     livekit_room_name=livekit_room,
-                    started_at=datetime.now(UTC),
+                    started_at=utcnow(),
                     created_by_user_id=link.created_by_user_id,
                 )
                 _ = await SyncCall.set(started_call)
@@ -563,7 +563,7 @@ class SyncCallLinkService:
                 call_type="video",
                 status="active",
                 livekit_room_name=livekit_room_name,
-                started_at=datetime.now(UTC),
+                started_at=utcnow(),
                 created_by_user_id=link.created_by_user_id,
             )
             _ = await SyncCall.set(call)

@@ -6,6 +6,7 @@
 import { html, nothing } from 'lit';
 import { shown, blockText as text } from '../runtime/templating.js';
 import { flowUIText } from '../utils/text.js';
+import { localMinute, resolveMinute } from '../../utils/instant.js';
 import { formatFileSize } from '../../utils/format-file-size.js';
 import { flowUIGlyph } from '../utils/glyph.js';
 import type { FlowUiBlock, FlowUiBlockRenderer, FlowUiRenderContext } from '../runtime/flow-ui-store.js';
@@ -156,10 +157,35 @@ export const INPUT_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Objec
     },
 
     datetime_input(block, ctx) {
-        const value = currentValue(block, ctx, shown(text(ctx, block.default)));
-        return fieldShell(block, ctx, html`<input id=${`fu-${block.block_id}`} type="datetime-local" .value=${String(value)}
-            ?disabled=${ctx.readonly} ?required=${block.required}
-            @change=${(event: Event) => commit(block, ctx, controlValue(event))}>`);
+        const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const state = ctx.store.localState(String(block.block_id));
+        const wire = String(currentValue(block, ctx, shown(text(ctx, block.default))));
+        const local = typeof state.pendingMinute === 'string' ? state.pendingMinute : wire ? localMinute(wire, zone) : '';
+        const resolution = resolveMinute(local, zone, undefined, wire);
+        const choose = (minute: string, offset?: string) => {
+            const { value } = resolveMinute(minute, zone, offset, wire);
+            if (minute && !value) {
+                state.pendingMinute = minute;
+                ctx.requestUpdate();
+                return;
+            }
+            delete state.pendingMinute;
+            commit(block, ctx, value ?? '');
+        };
+        return fieldShell(block, ctx, html`
+            <input id=${`fu-${block.block_id}`} type="datetime-local" .value=${local}
+                ?disabled=${ctx.readonly} ?required=${block.required}
+                @change=${(event: Event) => choose(controlValue(event))}>
+            <small>${zone}</small>
+            ${local && !resolution.offsets.length ? html`<span class="error" role="alert">${flowUIText(ctx.locale, 'time_gap')}</span>` : nothing}
+            ${resolution.offsets.length > 1 ? html`<label>${flowUIText(ctx.locale, 'time_fold')}
+                <select ?disabled=${ctx.readonly} @change=${(event: Event) => choose(local, selectElement(event).value)}>
+                    <option disabled .selected=${!resolution.selected}>—</option>
+                    ${resolution.offsets.map(offset => html`<option .value=${offset}
+                        .selected=${resolution.selected === offset}>UTC${offset}</option>`)}
+                </select>
+            </label>` : nothing}
+        `);
     },
 
     file_upload(block, ctx) {

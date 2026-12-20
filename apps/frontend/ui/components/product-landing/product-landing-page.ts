@@ -239,7 +239,7 @@ export class ProductLandingPage extends PlatformPage {
                 <p class="marketing-download-subtitle">${this._t('dl_subtitle')}</p>
                 ${primary ? html`
                     <div class="marketing-download-actions">
-                        <a class="marketing-download-link marketing-download-link--primary" href=${primary.url} download>
+                        <a class="marketing-download-link btn primary" href=${primary.url} download>
                             ${this._t('dl_action')} — ${this._t(`dl_os_${primary.os}`)}
                         </a>
                     </div>
@@ -248,7 +248,7 @@ export class ProductLandingPage extends PlatformPage {
                     <span class="marketing-download-other-label">${this._t('dl_other')}</span>
                     <div class="marketing-download-other-grid">
                         ${secondary.map((target) => html`
-                                <a class="marketing-download-link marketing-download-link--secondary" href=${target.url} download>
+                                <a class="marketing-download-link btn secondary" href=${target.url} download>
                                     ${this._t(`dl_os_${target.os}`)}
                                 </a>
                             `,
@@ -327,7 +327,7 @@ export class ProductLandingPage extends PlatformPage {
             <section class="marketing-features" data-cosmic-chapter data-cosmic-hue="222" data-cosmic-label=${label}>
                 <div class="marketing-features-grid">
                     ${features.map(({ title, description }) => html`
-                            <div class="marketing-feature-card glass-medium glass-interactive">
+                            <div class="marketing-feature-card glass-medium">
                                 <h3 class="marketing-feature-title">${title}</h3>
                                 <p class="marketing-feature-description">${description}</p>
                             </div>

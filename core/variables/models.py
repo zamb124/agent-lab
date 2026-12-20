@@ -14,7 +14,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime
 from enum import Enum
 from typing import Literal, TypeVar, cast
 
@@ -22,6 +21,7 @@ from pydantic import Field
 
 from core.models import StrictBaseModel
 from core.types import JsonValue, require_json_object, require_json_value
+from core.utils.time import Instant
 
 
 class VariableEntry(StrictBaseModel):
@@ -133,8 +133,8 @@ class PlatformVariable(StrictBaseModel):
     description: str = ""
     order: int | None = None
     groups: list[str] = Field(default_factory=list)
-    created_at: datetime | None = None
-    updated_at: datetime | None = None
+    created_at: Instant | None = None
+    updated_at: Instant | None = None
 
 
 class ResolutionContext(StrictBaseModel):

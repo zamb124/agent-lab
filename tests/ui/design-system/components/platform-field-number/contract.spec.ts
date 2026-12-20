@@ -1,8 +1,18 @@
+import { checkFieldFeedback } from '../../helpers/field-feedback.js';
 import { fixture, html, expect, elementUpdated } from '../../../../frontend_core/browser/helpers/render.js';
 import { bootstrapTestBus, resetPlatformState } from '../../../../frontend_core/browser/helpers/reset.js';
 import { qs, shadow } from '../../../../frontend_core/browser/helpers/dom.js';
 import type { PlatformFieldNumber } from '@platform/lib/components/fields/platform-field-number.js';
 import '@platform/lib/components/fields/platform-field-number.js';
+
+it('number / input exposes feedback, keeps focus, and disables the native control', async () => {
+    const control = await checkFieldFeedback('number', ['platform-field-number', 'input']);
+    expect(control.matches(':disabled')).to.be.true;
+});
+it('integer / input exposes feedback, keeps focus, and disables the native control', async () => {
+    const control = await checkFieldFeedback('integer', ['platform-field-number', 'input']);
+    expect(control.matches(':disabled')).to.be.true;
+});
 
 describe('platform-field-number', () => {
     beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });

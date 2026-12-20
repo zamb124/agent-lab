@@ -7,7 +7,6 @@
 
 const _SUPPORTED_LOCALES = Object.freeze(new Set(['ru', 'en']));
 const _CANONICAL_ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const _CANONICAL_ISO_DATETIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
 
 function _pad2(value: number): string {
     return String(value).padStart(2, '0');
@@ -75,30 +74,6 @@ export function formatPlatformDateTime(input: unknown, locale: string): string {
  */
 export function formatPlatformTime(input: Date | string | number, locale: string): string {
     return formatPlatformDate(input, locale, { hour: '2-digit', minute: '2-digit' });
-}
-
-/**
- * @param {string|null|undefined} value
- * @returns {string}
- */
-export function normalizeIsoDateTimeForField(value: string | null | undefined): string {
-    if (value === null || value === undefined) {
-        return '';
-    }
-    if (typeof value !== 'string') {
-        throw new Error('normalizeIsoDateTimeForField: value must be string');
-    }
-    if (value.length === 0) {
-        return '';
-    }
-    if (_CANONICAL_ISO_DATETIME.test(value)) {
-        return value;
-    }
-    const parsed = _toDate(value);
-    if (parsed === null) {
-        throw new Error(`normalizeIsoDateTimeForField: invalid datetime: ${value}`);
-    }
-    return `${parsed.getFullYear()}-${_pad2(parsed.getMonth() + 1)}-${_pad2(parsed.getDate())}T${_pad2(parsed.getHours())}:${_pad2(parsed.getMinutes())}`;
 }
 
 /**

@@ -20,7 +20,7 @@ from core.a2a.codec import A2AMessage
 from core.files.file_ref import FileRef
 from core.models import StrictBaseModel
 from core.models.context_models import Context
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.secrets.crypto import decrypt_secret, encrypt_secret
 from core.types import JsonObject
 from core.utils.time import utcnow
@@ -73,7 +73,7 @@ class FlowDispatch(PlatformModel):
     message_id: str | None = DbField(default=None)
     message_hash: str | None = DbField(default=None)
     command_encrypted: str | None = DbField(default=None, db_type="TEXT", repr=False)
-    deliver_at: datetime | None = DbField(default=None)
+    deliver_at: datetime | None = instant_field(default=None)
 
     @classmethod
     async def stage(cls, run: FlowRun) -> Self:

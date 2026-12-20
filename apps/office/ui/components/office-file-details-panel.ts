@@ -2,6 +2,7 @@
  * office-file-details-panel — сведения выбранного файла или каталога.
  */
 
+import { ragIndexIcon } from '@platform/lib/components/file-entry.js';
 import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -328,27 +329,20 @@ export class OfficeFileDetailsPanel extends PlatformElement {
         `;
     }
 
-    private _ragIndexIconName(status: string) {
-        if (status === 'ready') return 'check';
-        if (status === 'pending') return 'hourglass-top';
-        if (status === 'failed') return 'alert-triangle';
-        if (status === 'absent') return 'database';
-        throw new Error(`office-file-details-panel: unknown rag_index_status '${status}'`);
-    }
-
     private _renderRagIndexRow(doc: Record<string, unknown>) {
         const status = doc.rag_index_status;
         if (typeof status !== 'string') {
             return '';
         }
-        if (status !== 'ready' && status !== 'pending' && status !== 'failed' && status !== 'absent') {
+        const icon = ragIndexIcon(status);
+        if (!icon) {
             throw new Error(`office-file-details-panel: unknown rag_index_status '${status}'`);
         }
         return html`
             <div class="meta-row">
                 <span class="meta-label">${this.t('details.ragIndex')}</span>
                 <span class="meta-value rag-index-value rag-index-value--${status}">
-                    <platform-icon name=${this._ragIndexIconName(status)} size="16"></platform-icon>
+                    <platform-icon name=${icon} size="16"></platform-icon>
                     ${this.t(`rag_index.${status}`)}
                 </span>
             </div>

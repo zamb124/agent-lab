@@ -17,7 +17,7 @@ import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResu
 import { repeat } from 'lit/directives/repeat.js';
 
 import { PlatformElement } from '../platform-element/index.js';
-import { nextModalLayerZIndex, trackModalLayer } from '../utils/modal-z-stack.js';
+import { nextModalLayerZIndex, ownsModalDismiss, trackModalLayer } from '../utils/modal-z-stack.js';
 import './platform-icon.js';
 
 function queryText(event: Event): string {
@@ -205,7 +205,7 @@ export class PlatformCommandPalette extends PlatformElement {
         this._searchTimer = null;
         this._requestSeq = 0;
         this._onGlobalKeyDown = this._onGlobalKeyDown.bind(this);
-        trackModalLayer(this, () => this.hide());
+        trackModalLayer(this, () => this.hide(), 'dialog');
     }
 
     override connectedCallback(): void {
@@ -348,7 +348,7 @@ export class PlatformCommandPalette extends PlatformElement {
     }
 
     _onScrimClick() {
-        this.hide();
+        if (ownsModalDismiss(this)) this.hide();
     }
 
     override render(): TemplateResult | typeof nothing {

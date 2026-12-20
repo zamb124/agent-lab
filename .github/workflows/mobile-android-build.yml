@@ -12,7 +12,9 @@
 #   ANDROID_GOOGLE_SERVICES_JSON_BASE64        — google-services.json для FCM в сборке
 #   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64    — service account JSON Play Developer API
 #                                                (Play Console → Users and permissions),
-#                                                нужен только если upload_to_play=true
+#                                                для upload_to_play или проверки карточки Play
+#   RUSTORE_PRIVATE_KEY                         — Base64 PKCS#8 из консоли, только для существующего черновика
+#   RUSTORE_KEY_ID и RUSTORE_DRAFT_ID           — переменные окружения продукта, ID ключа и версии
 name: mobile-android-build
 
 on:
@@ -138,27 +140,52 @@ jobs:
         env:
           PRODUCT: ${{ inputs.product }}
           WORK: ${{ steps.product.outputs.dir }}
-          ASO_DRAFT: ${{ inputs.draft_listing != 'none' && inputs.draft_listing || '' }}
+          CHANNELS: ${{ inputs.draft_listing }}
           UPLOAD: ${{ inputs.upload_to_play }}
-          PLAY_KEY: ${{ contains(inputs.draft_listing, 'play') && secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64 || '' }}
-          RUSTORE_TOKEN: ${{ contains(inputs.draft_listing, 'rustore') && secrets.RUSTORE_TOKEN || '' }}
-          DRAFT_ID: ${{ vars.RUSTORE_DRAFT_ID }}
           MAIN_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          if [[ -n $ASO_DRAFT && $UPLOAD == true ]]; then
+          if [[ $CHANNELS != none && $UPLOAD == true ]]; then
             echo "::error::Для черновика отключите upload_to_play"
             exit 1
           fi
-          if [[ -n $ASO_DRAFT && $GITHUB_REF_NAME != "$MAIN_BRANCH" ]]; then exit 1; fi
+          if [[ $CHANNELS != none && $GITHUB_REF != "refs/heads/$MAIN_BRANCH" ]]; then exit 1; fi
+          node mobile/scripts/aso.ts "$PRODUCT" android "$WORK"
+
+      - name: Update existing store drafts without review
+        if: inputs.draft_listing != 'none' && !inputs.upload_to_play
+        env:
+          PRODUCT: ${{ inputs.product }}
+          ASO_OUT: ${{ steps.listing.outputs.aso }}
+          ASO_DRAFT: ${{ inputs.draft_listing }}
+          PLAY_KEY: ${{ contains(inputs.draft_listing, 'play') && secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_BASE64 || '' }}
+          RUSTORE_TOKEN: ${{ contains(inputs.draft_listing, 'rustore') && secrets.RUSTORE_TOKEN || '' }}
+          RUSTORE_PRIVATE_KEY: ${{ contains(inputs.draft_listing, 'rustore') && secrets.RUSTORE_PRIVATE_KEY || '' }}
+          RUSTORE_KEY_ID: ${{ vars.RUSTORE_KEY_ID }}
+          DRAFT_ID: ${{ vars.RUSTORE_DRAFT_ID }}
+        run: |
+          : "${ASO_OUT:?}"
+          umask 077
+          keys=$(mktemp -d "$RUNNER_TEMP/aso-keys.XXXXXXXX")
+          trap 'rm -rf "$keys"' EXIT
           if [[ $ASO_DRAFT == *play* ]]; then
-            umask 077
-            export PLAY_JSON="$RUNNER_TEMP/aso-key.json"
-            trap 'rm -f "$PLAY_JSON"' EXIT
+            export PLAY_JSON="$keys/play.json"
             printf '%s' "$PLAY_KEY" | base64 -d > "$PLAY_JSON"
             unset PLAY_KEY
           fi
-          if [[ $ASO_DRAFT == *rustore* ]]; then export "RUSTORE_DRAFT_${PRODUCT^^}=$DRAFT_ID"; fi
-          node mobile/scripts/aso.ts "$PRODUCT" android "$WORK"
+          if [[ $ASO_DRAFT == *rustore* ]]; then
+            export "RUSTORE_DRAFT_$(printf '%s' "$PRODUCT" | tr '[:lower:]' '[:upper:]')=${DRAFT_ID:?}"
+            if [[ -n $RUSTORE_PRIVATE_KEY ]]; then
+              export RUSTORE_KEY_FILE="$keys/rustore.key"
+              printf '%s' "$RUSTORE_PRIVATE_KEY" > "$RUSTORE_KEY_FILE"
+              unset RUSTORE_PRIVATE_KEY
+            fi
+          fi
+          node --input-type=module <<'JS'
+          import { listings } from './mobile/scripts/aso.ts';
+          import { stageDrafts } from './mobile/scripts/aso-drafts.ts';
+          const rows = listings().filter(r => r.key === process.env.PRODUCT && r.store !== 'apple');
+          await stageDrafts(process.env.ASO_OUT, rows, process.env.ASO_DRAFT);
+          JS
 
       - name: Store listing and screenshots
         if: steps.listing.outputs.aso != ''

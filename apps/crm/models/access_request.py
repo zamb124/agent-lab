@@ -9,7 +9,7 @@ from oxyde import Field as DbField
 from oxyde import Index, Query, atomic
 from pydantic import PrivateAttr
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 
 
 class AccessRequest(PlatformModel):
@@ -33,8 +33,8 @@ class AccessRequest(PlatformModel):
     owner_id: str = DbField(max_length=100, db_index=True)
     resource_type: str = DbField(max_length=50)
     resource_id: str = DbField(max_length=100, db_index=True)
-    created_at: datetime = DbField()
-    updated_at: datetime = DbField()
+    created_at: datetime = instant_field()
+    updated_at: datetime = instant_field()
     message: str | None = DbField(default=None, db_type="TEXT")
     status: str = DbField(default="pending", max_length=20)
     include_dependencies: bool = DbField(default=False)

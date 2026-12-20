@@ -31,7 +31,7 @@ The component provides the shared platform interface for date picker. The implem
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- Checks calendar placement in a short viewport, weekday translations and time labels.
 
 ## Keyboard and accessibility
 

@@ -29,7 +29,7 @@ describe('platform-calendar-modal', () => {
             shadow(calendar).append(chip);
             for (const { key, dot } of COLOR_PALETTE) {
                 chip.style.cssText = calendar._eventStyle({
-                    event_id: key, start_at: '2026-12-18T09:00Z', end_at: '2026-12-18T10:00Z',
+                    event_id: key, timezone: 'UTC', start_at: '2026-12-18T09:00:00Z', end_at: '2026-12-18T10:00:00Z',
                     metadata: { event_color: key },
                 });
                 // Read the actual palette endpoint, not a transient interpolation between two colors.

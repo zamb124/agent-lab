@@ -19,7 +19,7 @@
 
 ## Публичный контракт
 
-- Публичные реактивные свойства: `fileName`, `mimeType`, `fileSize`, `sizeLabel`, `dateLabel`, `retentionLabel`, `typeLabel`, `authorUserId`, `authorName`, `selected`, `selectable`, `draggable`, `dropTarget`, `itemKind`, `itemKey`, `indexStatus`, `indexStatusLabel`, `hintIcon`, `hintIconLabel`.
+- Публичные реактивные свойства: `action`, `fileName`, `mimeType`, `fileSize`, `sizeLabel`, `dateLabel`, `retentionLabel`, `typeLabel`, `authorUserId`, `authorName`, `selected`, `selectable`, `draggable`, `dropTarget`, `itemKind`, `itemKey`, `indexStatus`, `indexStatusLabel`, `hintIcon`, `hintIconLabel`.
 - DOM-события из реализации: `open`, `activate`, `select-toggle`, `row-dragstart`, `row-dragover`, `row-dragleave`, `row-drop`.
 - Значимые элементы шаблона: `platform-icon`, `input`, `platform-user-chip`.
 
@@ -29,11 +29,13 @@
 
 Контрактные проверки:
 
-- Контрактный тест проверяет регистрацию custom element; отдельное интерактивное поведение тестом не закреплено.
+- [Строка папки, размер и цель перетаскивания](../../../../frontend_core/browser/components/platform-file-row.spec.ts).
 
 ## Клавиатура и доступность
 
-Собственного обработчика клавиш нет; ввод и фокус опираются на нативный `<input>`. Дополнительные сочетания реализация не объявляет. Доступность в шаблоне закреплена через `role`, `aria-label`, role `img`, role `row`, role `cell`.
+Имя файла — кнопка. По умолчанию Enter или пробел отправляют `open`. В режиме `action="browse"` клик или пробел выбирают, Enter или двойной клик открывают через `activate`. Режим `action="preview"` оставляет статичное имя. Действия в слоте `actions` независимы.
+
+[Проверка общих действий](../../../../frontend_core/browser/components/file-entry.spec.ts)
 
 ## Мобильные устройства
 

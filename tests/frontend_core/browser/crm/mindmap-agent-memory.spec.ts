@@ -120,7 +120,8 @@ describe('crm mindmap — agent memory graph', () => {
         return { canvas, hit, ring, face };
     }
 
-    it('keeps a single rounded selection with a constant gap and weight when zooming', async () => {
+    it('keeps a single rounded selection with a constant gap and weight when zooming', async function () {
+        this.timeout(10_000); // Includes Playwright pointer events and screenshot encoding.
         const { canvas, hit, ring, face } = await singleNodeMap();
         const bounds = hit.getBoundingClientRect();
         await sendMouse({ type: 'click', position: [Math.round(bounds.x + bounds.width / 2), Math.round(bounds.y + bounds.height / 2)] });

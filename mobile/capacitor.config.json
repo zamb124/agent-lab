@@ -13,7 +13,7 @@
   },
   "ios": {
     "contentInset": "never",
-    "limitsNavigationsToAppBoundDomains": false,
+    "limitsNavigationsToAppBoundDomains": true,
     "appendUserAgent": "Linnex/1"
   },
   "android": {

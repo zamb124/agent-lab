@@ -29,7 +29,7 @@ The component provides the shared platform interface for animated number.
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The first frame displays the final value. Updates preserve the configured precision.
 
 ## Keyboard and accessibility
 

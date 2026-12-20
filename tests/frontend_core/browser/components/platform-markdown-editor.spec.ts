@@ -501,7 +501,7 @@ describe('platform-markdown-editor fail-closed', () => {
             expect(modal, 'platformPrompt открывает модалку').to.exist;
             await modal.updateComplete;
             if (value === null) {
-                modal._onCancel();
+                modal.close();
             } else {
                 modal.inputValue = value;
                 modal._onConfirm();

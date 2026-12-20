@@ -4,12 +4,12 @@
 
 - Открой корень Git с актуальными `mobile/`, `mk/mobile.mk` и `.cursor/skills/mobile-engineer/`. Установи Node 24 или 26, npm и инструменты нужной ОС ниже. `make mobile-test` проверяет четыре профиля без ключей. Зависимости проекта устанавливаются автоматически по lock-файлам.
 - Запусти `make mobile-check` или укажи `PLATFORM=ios` / `PLATFORM=android`. Команда проверяет локальное окружение и читает Play internal. Права на отправку подтверждает только принятая загрузка.
-- Сверь [требования Apple к SDK](https://developer.apple.com/support/upcoming-requirements/) и [Google к target API](https://developer.android.com/google/play/requirements/target-sdk). Открой обе консоли по [ссылкам профилей](SKILL.md), проверь соглашения, подписку Apple, права и загруженные номера. Учитывай истёкшие и обрабатываемые сборки Apple, в Play — весь App Bundle Explorer, включая другие треки.
+- Сверь [требования Apple к SDK](https://developer.apple.com/support/upcoming-requirements/) и [Google к target API](https://developer.android.com/google/play/requirements/target-sdk). Открой консоли Apple, Google Play и RuStore по [ссылкам профилей](SKILL.md), проверь соглашения, подписку Apple, права и загруженные номера. Учитывай истёкшие и обрабатываемые сборки Apple, в Play — весь App Bundle Explorer, включая другие треки.
 - Выполни [команды выпуска](SKILL.md#повторный-выпуск). Перед отправкой проверь установку, вход, выбор компании, основной сценарий и возврат в нужный экран. Обе команды печатают пути к бинарнику и витрине выбранной ОС. Перенеси папку с `index.html` до очистки временных файлов. В CI скачай артефакт с суффиксом `-aso`.
 
 ## Параметры CI
 
-После [первичной настройки](setup.md) агент запускает команды из доверенной ветки. Входы — `PRODUCT` (linnex или agents), `VERSION` (x.y.z), `BUILD` (положительное целое выше использованных в этом сторе для ID). Экспортируй их в окружение из релиза CI. Один выпуск на ID одновременно. Секреты только из защищённого окружения, без печати значений.
+После [первичной настройки](setup.md) агент запускает команды из доверенной ветки. Входы — `PRODUCT` (linnex или agents), `VERSION` (x.y.z), `BUILD` (положительное целое выше использованных в этом сторе для ID). Экспортируй их в окружение из релиза CI. Если origin указывает на GitVerse, для команд GitHub CLI задай `GH_REPO=zamb124/agent-lab` через export. Проверь окружения командой `gh api repos/zamb124/agent-lab/environments --jq '.environments[].name'`. Один выпуск на ID одновременно. Секреты только из защищённого окружения, без печати значений.
 
 ## Android
 
@@ -37,6 +37,10 @@ fastlane supply --package_name "$package" --json_key "$PLAY_JSON" --track "$SOUR
   --version_code "$BUILD" --track_promote_to production --track_promote_release_status completed \
   --skip_upload_apk --skip_upload_aab --skip_upload_metadata --skip_upload_images --skip_upload_screenshots --skip_upload_changelogs
 ```
+
+## RuStore
+
+Для текущего пакета открой [версии RuStore](SKILL.md) и следуй [проверке APK](rustore.md). В Android workflow выбор `draft_listing=rustore` требует отключённого `upload_to_play`. [Доступ и ограничения](../../../mobile/docs/ASO.md#доступ-к-rustore) действуют и локально. Отдельный ключ доступа к RuStore не заменяет подпись APK.
 
 ## iOS
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from enum import StrEnum
 from typing import Final
 
@@ -13,6 +12,7 @@ from pydantic import (
 
 from core.models.base import StrictBaseModel
 from core.types import JsonObject
+from core.utils.time import Instant
 
 INBOX_FOLDER: Final[str] = "INBOX"
 CONNECTION_UPSERT_MAX_ATTEMPTS: Final[int] = 5
@@ -206,7 +206,7 @@ class MailMessageListItem(StrictBaseModel):
     attachment_count: int = 0
     unread: bool = True
     flagged: bool = False
-    date: datetime | None = None
+    date: Instant | None = None
     in_reply_to: str | None = None
     references: str | None = None
     rag_index_status: MailRagIndexStatus = MailRagIndexStatus.SKIPPED
@@ -316,7 +316,7 @@ class MailboxBindingMember(StrictBaseModel):
     user_id: str
     company_id: str
     role: MailboxBindingMemberRole
-    created_at: datetime
+    created_at: Instant
 
 
 class MailboxBindingMemberPayload(StrictBaseModel):
@@ -460,7 +460,7 @@ class InboundMailMessage(StrictBaseModel):
     flagged: bool = False
     answered: bool = False
     draft: bool = False
-    date: datetime | None = None
+    date: Instant | None = None
     in_reply_to: str | None = None
     references: str | None = None
     attachments: list[MailAttachment] = Field(default_factory=list)

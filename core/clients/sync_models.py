@@ -6,6 +6,8 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from core.utils.time import InstantText
+
 ChannelTypeLiteral = Literal["direct", "topic"]
 
 
@@ -248,7 +250,7 @@ class ChannelSummary(BaseModel):
     unread_count: int | None
     mention_unread_count: int | None
     last_message_preview: str | None
-    last_message_at: str | None
+    last_message_at: InstantText | None
 
 
 class SyncPage(BaseModel):
@@ -266,7 +268,7 @@ class ThreadSummary(BaseModel):
     channel_id: str
     root_message_id: str
     title: str | None
-    created_at: str | None
+    created_at: InstantText | None
     created_by_user_id: str | None
 
 
@@ -283,7 +285,7 @@ class MessageSummary(BaseModel):
     thread_id: str | None
     parent_message_id: str | None
     sender_user_id: str | None
-    sent_at: str | None
+    sent_at: InstantText | None
     text_preview: str
 
 

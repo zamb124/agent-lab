@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
 from typing import Literal
 
 from core.ai.runtime import LLMRuntime
@@ -56,6 +55,7 @@ from core.types import (
 )
 from core.ui_document.document import FlowUISuggestedPrompts
 from core.ui_document.protocol import CONVERSATION_SLOT_ID, FlowUINavigate, FlowUIRender
+from core.utils.time import utcnow
 
 HTTP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD")
 LogLevel = Literal["debug", "info", "warning", "error"]
@@ -308,7 +308,7 @@ class PlatformOperations(Operations):
         causation_id = context.source_tool_call_id or call_id
         envelope = PlatformEffectEnvelope(
             effect_id=effect_id,
-            issued_at=datetime.now(UTC),
+            issued_at=utcnow(),
             origin=PlatformEffectOrigin(
                 capability_call_id=call_id,
                 causation_id=causation_id,

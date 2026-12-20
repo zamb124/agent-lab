@@ -63,6 +63,7 @@ class ToolVm:
 
     def __init__(self) -> None:
         self._programs: dict[tuple[str, CapabilityLanguage, str], CodeValidationResponse] = {}
+        self.observed: set[tuple[str, str, str]] = set()
 
     async def invoke(
         self,
@@ -137,4 +138,6 @@ class ToolVm:
         )
         reply = await client.execute(invocation, timeout=130)
         await assert_vm_execution(context.flow_id, key)
+        outcome = reply.interrupt.kind if reply.interrupt else reply.status
+        self.observed.add((language, tool, outcome))
         return reply

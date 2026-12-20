@@ -15,7 +15,7 @@ from apps.flows.src.models.evaluation_lab.contracts import (
     EvaluationMonitorObservationState,
 )
 from core.models import StrictBaseModel
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 from core.types import JsonObject
 
 
@@ -42,7 +42,7 @@ class EvaluationMonitorObservation(CompanyScopedModel):
     state: EvaluationMonitorObservationState = DbField()
     span_count: int = DbField(ge=0)
     payload: JsonObject = DbField(db_type="JSONB")
-    sampled_at: datetime = DbField()
+    sampled_at: datetime = instant_field()
     company_id: str = DbField(default="", db_index=True)
     task_id: str | None = DbField(default=None)
     session_id: str | None = DbField(default=None)

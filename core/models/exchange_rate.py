@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from typing import ClassVar, Self
 from uuid import uuid4
 
 from oxyde import Field as DbField
 from oxyde import Index
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
+from core.utils.time import utcnow
 
 
 class ExchangeRate(PlatformModel):
@@ -31,7 +32,7 @@ class ExchangeRate(PlatformModel):
     quote_currency: str = DbField(max_length=3)
     rate: float = DbField()
     effective_on: date = DbField()
-    fetched_at: datetime = DbField(db_index=True)
+    fetched_at: datetime = instant_field(db_index=True)
 
     @classmethod
     async def latest_for_pair_by_fetched_at_desc(
@@ -72,7 +73,7 @@ class ExchangeRate(PlatformModel):
             quote_currency=quote_currency,
             rate=rate,
             effective_on=effective_on,
-            fetched_at=datetime.now(timezone.utc),
+            fetched_at=utcnow(),
         )
         _ = await cls.set(row)
         return row

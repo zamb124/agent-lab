@@ -30,7 +30,7 @@ The component provides the shared platform interface for llm context editor. The
 
 Contract checks:
 
-- The contract test verifies custom-element registration; it does not fix additional interactive behavior.
+- The editor is tested for mode changes, inherited token budgets and enabling reranking.
 
 ## Keyboard and accessibility
 

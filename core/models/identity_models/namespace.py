@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import ClassVar, Self, override
 
 from oxyde import Field as DbField
@@ -14,8 +14,9 @@ from core.models.identity_models.contracts import (
     NamespaceKind,
     NamespaceSyncSettings,
 )
-from core.models.platform_model import CompanyScopedModel
+from core.models.platform_model import CompanyScopedModel, instant_field
 from core.types import require_json_object
+from core.utils.time import utcnow
 
 
 class Namespace(CompanyScopedModel):
@@ -73,13 +74,13 @@ class Namespace(CompanyScopedModel):
         title="Настройки Sync",
         description="Опционально: дефолты транскрипции и речи в ленту для каналов пространства",
     )
-    created_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+    created_at: datetime = instant_field(
+        default_factory=utcnow,
         title="Создан",
         description="Время создания namespace",
     )
-    updated_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+    updated_at: datetime = instant_field(
+        default_factory=utcnow,
         title="Обновлен",
         description="Время последнего обновления namespace",
     )

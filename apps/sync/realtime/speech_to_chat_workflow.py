@@ -7,7 +7,6 @@ import contextlib
 import hashlib
 import math
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
@@ -60,6 +59,7 @@ from core.logging import get_logger
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.types import JsonValue
+from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -471,7 +471,7 @@ class SpeechToChatPoll:
                             call_id=call_id,
                         )
 
-        now = datetime.now(UTC)
+        now = utcnow()
         total_track_minutes = 0
         for row in rows:
             secs = (now - row.created_at).total_seconds()

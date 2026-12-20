@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Literal, Protocol
 
 from a2a.types import Message
@@ -34,6 +34,7 @@ from core.types import (
     require_json_array,
     require_json_object,
 )
+from core.utils.time import format_instant, utcnow
 
 RuntimeMemoryCompaction = Literal["raw"]
 
@@ -137,7 +138,7 @@ class CRMContextMemorySource:
             "budget": self._recall_budget,
             "max_tokens": self._max_tokens,
         }
-        started = datetime.now(timezone.utc)
+        started = utcnow()
         publication = self._publication
         if publication is not None:
             if self._state is None:
@@ -165,11 +166,11 @@ class CRMContextMemorySource:
                 "read_scope": self._read_scope,
             })
             if self._freshness_days is not None:
-                now = datetime.now(timezone.utc)
-                recall_request["occurred_start"] = (
+                now = utcnow()
+                recall_request["occurred_start"] = format_instant(
                     now - timedelta(days=self._freshness_days)
-                ).isoformat()
-                recall_request["occurred_end"] = now.isoformat()
+                )
+                recall_request["occurred_end"] = format_instant(now)
             response = await self._crm_client.recall_memory(recall_request)
         mission = response.get("recall_mission")
         items = require_json_array(response.get("items"), "crm.recall_memory.items")
@@ -197,7 +198,7 @@ class CRMContextMemorySource:
                             else 0,
                         }
                     )
-            duration_ms = int((datetime.now(timezone.utc) - started).total_seconds() * 1000)
+            duration_ms = int((utcnow() - started).total_seconds() * 1000)
             await on_recall(
                 namespace=self._namespace,
                 query_preview=clean_query[:200],

@@ -62,7 +62,8 @@ export function listings(data: Catalog = catalog, products = mobileProducts()) {
                     }
                     fields[field] = value;
                 }
-                rows.push({ key, name: product.name, icon: product.icon, locale, store, fields, queries, shots, appId: product.ios, appStoreId: product.appStoreId });
+                rows.push({ key, name: product.name, icon: product.icon, locale, store, fields, queries, shots,
+                    appId: product.ios, appStoreId: product.appStoreId, ruStoreId: product.ruStoreId });
             }
         }
     }

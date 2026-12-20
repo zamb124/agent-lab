@@ -5,7 +5,7 @@ from typing import ClassVar
 
 from oxyde import Field as DbField
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.utils.time import utcnow
 
 
@@ -20,4 +20,4 @@ class MemoryFeed(PlatformModel):
     feed_id: str = DbField(db_pk=True, max_length=200)
     page: int = 1
     cycles: int = 0
-    checked_at: datetime = DbField(default_factory=utcnow)
+    checked_at: datetime = instant_field(default_factory=utcnow)

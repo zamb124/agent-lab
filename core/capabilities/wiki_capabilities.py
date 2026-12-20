@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Self
 
-from pydantic import AwareDatetime, Field, model_validator
+from pydantic import Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from core.capabilities.domain import AccessTarget, CapabilityDomain
@@ -38,6 +38,7 @@ from core.clients.wiki_models import (
     WikiUpdatePropertiesArgs,
 )
 from core.types import JsonObject
+from core.utils.time import Instant, format_instant
 
 _ReviewBody = Annotated[WikiMarkdown, Field(min_length=1, max_length=100_000, pattern=r"\S")]
 
@@ -61,7 +62,7 @@ class WikiEditProposal(WikiUpdateMarkdownArgs, frozen=True):
     """Replace only the page body. Read wiki.get_markdown first and pass its updated_at as expected_updated_at."""
 
     wiki_page_id: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
-    expected_updated_at: AwareDatetime = Field(description="Exact updated_at from wiki.get_markdown.")
+    expected_updated_at: Instant = Field(description="Exact updated_at from wiki.get_markdown.")
     markdown: _ReviewBody = Field(description="Full replacement Markdown.")
     title: SkipJsonSchema[str | None] = None
     create_revision: SkipJsonSchema[bool] = True
@@ -83,7 +84,7 @@ async def _edit_preview(client: WikiClient, args: WikiUpdateMarkdownArgs) -> Jso
         "subject": access.page.title,
         "body_field": "markdown",
         "wiki_page_id": access.page.wiki_page_id,
-        "expected_updated_at": args.expected_updated_at.isoformat(),
+        "expected_updated_at": format_instant(args.expected_updated_at),
     }
 
 

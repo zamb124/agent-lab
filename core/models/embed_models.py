@@ -1,14 +1,15 @@
 """Models for universal embedded Flow UI surfaces."""
 
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import Enum
 from typing import ClassVar, Literal, Self, override
 
 from oxyde import Field as DbField
 from pydantic import BaseModel, Field
 
-from core.models.platform_model import PlatformModel
+from core.models.platform_model import PlatformModel, instant_field
 from core.ui_document.document import FlowUIConversationSettings, FlowUIPageId
+from core.utils.time import utcnow
 
 
 class EmbedStatus(str, Enum):
@@ -187,7 +188,7 @@ class EmbedConfig(PlatformModel):
         description="Счетчик использований виджета",
         json_schema_extra={"readonly": True},
     )
-    last_used_at: datetime | None = Field(
+    last_used_at: datetime | None = instant_field(
         default=None,
         title="Последнее использование",
         description="Время последнего использования",
@@ -195,8 +196,8 @@ class EmbedConfig(PlatformModel):
     )
 
     # Метаданные
-    created_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+    created_at: datetime = instant_field(
+        default_factory=utcnow,
         title="Создан",
         description="Время создания виджета",
         json_schema_extra={"readonly": True},
@@ -206,8 +207,8 @@ class EmbedConfig(PlatformModel):
         description="user_id создателя виджета",
         json_schema_extra={"readonly": True},
     )
-    updated_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+    updated_at: datetime = instant_field(
+        default_factory=utcnow,
         title="Обновлен",
         description="Время последнего обновления",
         json_schema_extra={"readonly": True},
@@ -243,7 +244,7 @@ class EmbedConfig(PlatformModel):
     @override
     async def pre_save(self, *, is_create: bool, update_fields: set[str] | None = None) -> None:
         _ = is_create, update_fields
-        self.updated_at = datetime.now(timezone.utc)
+        self.updated_at = utcnow()
 
 
 class EmbedInterfaceLook(BaseModel):

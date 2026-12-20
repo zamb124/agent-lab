@@ -5,10 +5,10 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
 
 from core.clients.redis_client import RedisClient
 from core.types import JsonObject, parse_json_object
+from core.utils.time import utcnow_iso
 
 
 class DailySummaryCacheService:
@@ -79,7 +79,7 @@ class DailySummaryCacheService:
         ttl_seconds: int = 60 * 10,
     ) -> bool:
         key = self._revalidating_key(company_id=company_id, namespace=namespace, date_str=date_str)
-        return await self._redis.set_nx(key, datetime.now(UTC).isoformat(), ttl_seconds)
+        return await self._redis.set_nx(key, utcnow_iso(), ttl_seconds)
 
     async def clear_revalidating(
         self, company_id: str, namespace: str | None, date_str: str
@@ -194,7 +194,7 @@ class DailySummaryCacheService:
         ttl_seconds: int = 60 * 10,
     ) -> bool:
         key = self._period_revalidating_key(company_id, namespace, date_from, date_to)
-        return await self._redis.set_nx(key, datetime.now(UTC).isoformat(), ttl_seconds)
+        return await self._redis.set_nx(key, utcnow_iso(), ttl_seconds)
 
     async def clear_period_revalidating(
         self,
